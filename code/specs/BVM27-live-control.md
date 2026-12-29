@@ -1,0 +1,1767 @@
+# BVM27 — Live control: uploads of any advertised size, and stopping a run
+
+**Status:** proposed design, revision 3, 2026-12-28 (after review rounds 1
+and 2, on `2670533ee3` and `01a46b7f1d`). No implementation. Scope: V1.
+**Issues:** #24181 (uploads), #24182 (stop).
+**Base:** written on `f79f0916ad` of `claude/bvm22-step1`. That branch has
+since gained fixes (`094d45e395`, `2b06ba60aa`) that this document already
+follows; see [Conflicts with BVM22 step 1](#conflicts-with-bvm22-step-1).
+The branch is rebased when that fix round lands.
+**Changes:** [BVM01](BVM01-board-vm-protocol.md),
+[BVM03](BVM03-board-vm-rust-runtime.md),
+[BVM22](BVM22-static-capability-tables.md), BVM04 / BVM04e / BVM04h,
+[BVM09](BVM09-board-vm-protocol-conformance-corpus.md),
+[BVM14](BVM14-board-port-contract-and-qualification.md) and
+[BVM20](BVM20-interactive-to-native-benchmark.md); see
+[Amendments](#7-amendments).
+
+Nothing is released, so every old path named here is deleted in the step that
+replaces it. There is no compatibility layer and no second wire form.
+
+## The two defects
+
+Both are reproduced by the tests in `board-vm-port-tests` (commit
+`0c03d63ab8`, branch `claude/board-vm-stop-upload-repro`).
+
+**Uploads.** A board advertises a program store of 8,192 bytes (ESP32, Pico)
+or 4,096 (Uno R4, TCP). No serial port can receive more than 248.
+
+```text
+host                                  board
+  PROGRAM_CHUNK(offset 0, whole module) ->
+                                        copies the bytes, then echoes them
+                                        into a 256-byte payload buffer
+  n <= 248   fits
+  n >= 249   the echo does not fit: BoardFault
+  n >= 496   the request does not fit the board's frame: no reply at all
+  n >= 505   the client cannot build the frame: local OutputTooSmall
+```
+
+The client never splits a module, the three failures look unrelated, `sim://`
+accepts 504 bytes and so hides the limit, and `PROGRAM_BEGIN` clears the
+loaded program, so a failed upload also loses the one that worked.
+
+**Stop.** A host cannot reliably stop a program.
+
+| Observed | Where |
+| --- | --- |
+| A foreground `RUN` executes inside the frame handler and reads no bytes, so `STOP` waits until the run ends | every port |
+| `time_budget_ms` is encoded, decoded and read by nothing | every port |
+| A background run gets one slice and never advances, while the board answers `running` | ESP32, Pico, Uno R4 UART server, bench live loop, loopback / `sim://` |
+| The foreground instruction budget is whatever the host sends, up to 2^32 | every serial port; only the TCP server caps it |
+| The client's `run` holds the client until the report arrives, so it cannot send `STOP` at all | `board-vm-client` |
+| The serial client's timeout is 1 s whatever the run was asked to do | `board-vm-serial` |
+
+## Decisions
+
+| # | Question | Decision |
+| --- | --- | --- |
+| 1 | How a chunk is acknowledged | By program id, offset, length and the next offset the board expects. No echo |
+| 2 | Who splits | The host, into chunks of at most the `max_chunk_bytes` the board states for this upload, never more than `max_frame_payload - 8` |
+| 3 | Chunk order | In order only. A chunk starts where the last one ended, or repeats the last accepted chunk exactly |
+| 4 | Integrity | CRC-32 over the whole module, declared in `PROGRAM_BEGIN`, checked at `PROGRAM_END` before validation |
+| 5 | Replacing a program | An upload is written into free space of one program arena and becomes a program only when `PROGRAM_END` has validated it. Until then nothing about loaded programs, runs or resources changes. The commit itself releases everything the VM holds, as `PROGRAM_BEGIN` did |
+| 6 | A board with no room for both | It answers `ProgramSpaceUnavailable`. The host may repeat `PROGRAM_BEGIN` with `discard_first`, which states that a failed upload leaves no program |
+| 7 | One run engine | A foreground run and a background run are the same engine: the firmware loop looks at the transport, then runs a slice. The only difference is when `RUN` is answered |
+| 8 | How `STOP` reaches a run | As an ordinary frame, read between slices by the transport's nonblocking read. A slice ends only at a check point of BVM03, or inside a sleep. The interpreter's loop gains no instruction |
+| 9 | What bounds a slice | An instruction quantum (the existing meter), a wall-clock quantum tested when a waiting call returns, and sleeps that yield |
+| 10 | `time_budget_ms` | Honoured: wall time of the whole run on the board's clock, checked between slices |
+| 11 | Foreground budgets | Capped on every port by two port constants. A request above a cap is refused, not clamped |
+| 12 | Background runs | Every V1 firmware loop drives them, because the same loop drives foreground runs. Feature bit `background_runs` says so; a board without it refuses a background `RUN` with `UnsupportedCapability` |
+| 13 | Continuing a foreground run | Not possible. A foreground run that ends for any reason is over and released (BVM22). A program that must outlive one request runs in the background |
+| 14 | What a host can know about a run | The board keeps a **last-run record**. `RUN_STATUS` reads it, and a `RUN` repeated with the same request id in the same session returns it instead of running again. A session is numbered by the board, one per `HELLO`; `RUN` names the session it was sent for and is refused in any other; nothing is required of the host's nonce. So `RUN` is safe to repeat, and a lost request, a lost report, a stop and a reboot are four distinguishable things |
+| 15 | Writes | A transport write is bounded like a read. A response that cannot be written in time is dropped and counted; the loop never blocks |
+| 16 | Ejected images | The same ways to end a run. The stop source is injected by the image instead of read from a frame; there is no default |
+| 17 | Host timeouts | Computed per request from the budget the host sent and the board's table, never a fixed second for `RUN` |
+
+## Trust model
+
+BVM27 adds no security boundary, and nothing in it should be read as one.
+
+- **No request is authenticated.** Whoever can write to the link has full
+  control: of the program, of every output the board can drive, of stored
+  programs, and of the bootloader (`BOOTLOADER_REBOOT`). A second host on
+  the same link is as trusted as the first.
+- **One host per session.** A session is what one `HELLO` started, and the
+  protocol assumes one host uses it. `RUN` names its session
+  ([2.3](#23-the-last-run-record-and-run_status)), so a host that sent its
+  own `HELLO` can neither have its `RUN` executed in another host's session
+  nor be handed another session's report. That is protection against
+  accidents between hosts that each greet the board. It is not isolation:
+  the session number is in every `RUN_STATUS` answer, so a second host that
+  sends no `HELLO` can read it and act inside the first host's session, and
+  the two are then indistinguishable to the board. In particular a `RUN`
+  from one of them with the request id and payload of the other's is taken
+  for a repeat and answered with the other's report. That is the residual
+  case, and it is the same statement as the first bullet: access to the
+  link is full control. Only `RUN` names a session, because only `RUN` is
+  promised to run once; `STOP`, the upload requests and the rest act on
+  whatever session is current.
+- **CRC-32, the request id, the session number and the boot nonce detect
+  accidents only.** They are not secret, not unpredictable in any sense an
+  attacker must respect, and must never be used as a security value, in this
+  specification or a later one. A CRC-32 collision is trivial to construct
+  on purpose. So `already_loaded` is not a defence: someone with the link
+  can preload a different module of the same id, length and CRC, and an
+  upload made without `force` will then run theirs.
+- **`STORE_PROGRAM` states what it expects.** Today it carries only an id,
+  so a commit by another host between this host's `PROGRAM_END` and its
+  `STORE_PROGRAM` would be what gets persisted. `STORE_PROGRAM` gains
+  `total_len` and `program_crc32`, and the board refuses with
+  `ProgramNotLoaded` unless the loaded program has that id, length and CRC.
+  This closes the accidental race. It does not stop a deliberate one, for
+  the reason above.
+- **The TCP server binds the loopback address by default** and is for
+  trusted networks only. Binding anything else is an explicit option whose
+  documentation says that it gives the network full control of the board.
+- **Request floods are accepted.** A host can send bytes without end. The
+  board's memory is fixed, one `poll` reads a bounded number of bytes, and
+  runs keep advancing. On a UART whose receive buffer drops, a flood can
+  push a `STOP` out of the buffer; the flooding party already had control.
+- **Authenticated uploads** (signed modules, or a pairing secret
+  established out of band) are out of scope for V1 and are an
+  [owner question](#8-owner-questions) for later. Wireless transports
+  (BVM16) must not ship without an answer to it.
+
+## 1. Upload
+
+### 1.1 Sizes, and one place they are stated
+
+Each port crate exports one constant, `PORT_LIMITS`, and its firmware, its
+host table (BVM22 section 3) and its virtual board ([1.8](#18-the-simulator-and-the-fakes))
+are all built from it.
+
+```rust
+pub struct PortLimits {
+    pub max_frame_payload: u16,          // P: largest payload either side sends
+    pub wire_bytes: usize,               // receive buffer for one encoded frame
+    pub raw_bytes: usize,                // one decoded frame
+    pub rx_buffer_bytes: usize,          // what the transport holds unread
+    pub rx_overflow: RxOverflow,         // Drops (UART) or Blocks (USB CDC, TCP)
+    pub write_deadline_ms: u16,          // see 2.3
+    pub tx_bytes_per_second: u32,        // slowest rate the port's link is used at
+    pub boot_nonce: BootNonceSource,     // see 2.3
+    pub program_arena_bytes: usize,      // A: see 1.4
+    pub max_program_bytes: u32,          // M: largest module accepted
+    pub program_slots: usize,            // loaded programs; 1 in V1
+    pub background_runs: bool,           // see 2.7
+    pub slice_instructions: u32,         // q: see 2.2
+    pub poll_interval_ms: u16,           // see 2.2
+    pub clock_tick_ms: u16,              // largest step of now_ms; 1 on the V1 ports
+    pub max_foreground_instructions: u32,
+    pub max_foreground_ms: u32,
+    pub stop_latency_ms: u32,            // qualified worst case, see 2.5
+    pub end_timeout_ms: u32,             // qualified worst case of PROGRAM_END:
+                                         // validation, the release at commit, packing
+    pub store_timeout_ms: u32,           // qualified worst case of STORE_PROGRAM
+}
+```
+
+`frame(n)` below is the wire length of a frame with an `n`-byte payload:
+`n + 9` raw bytes, plus COBS and the delimiter.
+
+The device and endpoint types assert at compile time:
+
+```text
+raw_bytes   >= P + 9         version, flags, type, id (2), length (<= 2), CRC (2)
+wire_bytes  >= frame(P) = raw_bytes + ceil(raw_bytes / 254) + 1
+every response the device can encode is at most P bytes
+P >= 96                      HELLO_ACK and RUN_STATUS fit
+slice_instructions > 0, poll_interval_ms > 0, tx_bytes_per_second > 0
+                             each is a divisor or a loop bound
+0 < clock_tick_ms <= poll_interval_ms
+                             so a working clock moves within any 2 · poll ms of
+                             sleep, and the stuck-clock test of 2.2 cannot
+                             fire on it
+rx_buffer_bytes >= 2 · frame(R)   R = the largest request that is not a chunk:
+                                  HELLO with a 32-byte host name, 39 bytes;
+                                  so at least 100 (this also covers the 64
+                                  bytes of control requests of 2.4)
+write_deadline_ms >= 2 · frame(P) · 1000 / tx_bytes_per_second
+                             a response that the link can carry is never dropped
+arena_need(max_program_bytes) <= program_arena_bytes
+```
+
+So a frame whose payload is at most `P` always fits, in both directions, and
+"response too large for the board" cannot happen for an upload.
+
+**Chunks while a run exists.** A slice is not reading the transport. On a
+port whose receive buffer drops what does not fit (`rx_overflow = Drops`), a
+chunk frame that arrives during a slice, and the host's one repeat of it,
+must both fit:
+
+```text
+max_chunk_bytes, idle             = P - 8
+max_chunk_bytes, a run exists     = P - 8                      if rx_overflow = Blocks,
+                                                               or rx_buffer_bytes >= 2 · frame(P)
+                                  = largest n with 2 · frame(n + 8) <= rx_buffer_bytes
+                                                               otherwise
+```
+
+Both values are `const` per port, and both are in the host table (the
+second as `run_time_max_chunk_bytes`; 0 means the port serves no uploads
+while a run exists). The board picks one when `PROGRAM_BEGIN` arrives and
+states it in the response; the host never guesses which applies.
+
+On a port where the two values differ, a run that starts after an upload
+began would leave that upload sized for an idle board. So there, and only
+there, **a background `RUN` that actually starts discards a staging upload
+that was given the idle value.** A `RUN` that is refused, or that is a
+repeat of the recorded request id, discards nothing. The `RUN` proceeds. The uploader's next request is answered
+`UploadDiscardedByRun` (`0x0219`), a code of its own so that it is not taken
+for a lost session, and it starts again at the smaller size. Refusing the
+`RUN` instead would let one abandoned upload block every background run
+until something discarded it.
+
+A port whose second value would be below 16 sets it to 0 and answers
+`PROGRAM_BEGIN` with `UploadsUnavailableDuringRun` (`0x021A`) while a run
+exists.
+
+V1 keeps today's buffers (wire 1,024, raw 512, payload 256). The assertions
+would allow wire 271 and raw 265, which is 1,248 bytes less static RAM per
+endpoint; that reduction is measured and decided in step W0, not assumed.
+
+### 1.2 Messages
+
+`PROGRAM_BEGIN` request:
+
+```text
+program_id: u16
+format: u8            # 0x01 = BVM bytecode module
+flags: u8             # bit 0: discard_first; bit 1: restart; bit 2: force;
+                      # bits 3..7 must be 0
+total_len: u32
+program_crc32: u32    # CRC-32 (IEEE) of the whole module
+```
+
+`PROGRAM_BEGIN` response:
+
+```text
+program_id: u16
+state: u8             # 0 = receiving, 1 = already_loaded
+next_offset: u32      # where the next chunk must start
+max_chunk_bytes: u16  # the most bytes one chunk of this upload may carry
+```
+
+`PROGRAM_CHUNK` request (unchanged):
+
+```text
+program_id: u16
+offset: u32
+bytes: byte_array     # at most max_chunk_bytes
+```
+
+`PROGRAM_CHUNK` response:
+
+```text
+program_id: u16
+offset: u32           # of the chunk acknowledged
+len: u16              # of the chunk acknowledged
+next_offset: u32      # offset + len
+```
+
+`PROGRAM_END` request (unchanged): `program_id: u16`.
+
+`PROGRAM_END` response:
+
+```text
+program_id: u16
+total_len: u32
+program_crc32: u32    # computed by the board over the bytes it holds
+```
+
+The chunk header is 8 bytes (id 2, offset 4, a two-byte length), so the
+largest chunk is `P - 8`: 248 bytes on every V1 port.
+
+| Module | Chunks at 248 bytes | Bytes on the wire, about |
+| ---: | ---: | ---: |
+| 248 | 1 | 300 |
+| 4,096 | 17 | 4,800 |
+| 8,192 | 34 | 9,500 |
+
+At 115,200 baud that is about 0.9 s for 8,192 bytes, one request in flight at
+a time.
+
+### 1.3 The board's rules
+
+The board keeps one **staging upload**: program id, declared length and CRC,
+`received_len`, and the offset and length of the last accepted chunk.
+
+`PROGRAM_BEGIN`, in this order:
+
+1. A foreground run is in flight: `Busy`. A release is pending (BVM22):
+   `BoardFault`, "resource cleanup failed".
+2. Unknown format or reserved flag bits: `InvalidFrame`.
+3. `total_len` shorter than a module header: `InvalidProgram`. `total_len`
+   above `max_program_bytes`: `ProgramTooLarge`.
+4. A loaded program has the same id, length and CRC, and `force` is clear:
+   the staging upload, whatever it holds, is discarded, and the answer is
+   `already_loaded` with `next_offset = total_len`. The host sends no chunks
+   and no `PROGRAM_END`.
+5. The staging upload has the same id, format, length and CRC, and `restart`
+   is clear: answer `receiving` with its `received_len`. This is how a host
+   continues after `ChunkOutOfOrder`, and what makes a repeated
+   `PROGRAM_BEGIN` harmless.
+6. Otherwise the staging upload is discarded and a new one starts, if there
+   is room ([1.4](#14-atomic-replace-and-its-ram)). If there is not: with
+   `discard_first` clear, `ProgramSpaceUnavailable`; with it set, the program
+   this upload would replace is dropped first (a run of it is stopped and
+   released as for `STOP`; if the release fails the request is refused with
+   `BoardFault` and nothing is dropped). `discard_first` drops nothing when
+   there is room without it.
+
+**Which program an upload replaces.** With `program_slots = 1` it is the
+slot's occupant, **whatever its id**: the board holds one program, and a
+successful upload of any id becomes that program. With more slots (W14) it is
+the program with the same id, or nothing if a slot is free.
+
+The two flags switch off one step each, and are independent:
+
+| Flag | Switches off | Set by the host |
+| --- | --- | --- |
+| `restart` | step 5, continuing a staging upload | on the first `PROGRAM_BEGIN` of every upload, so bytes staged by an abandoned upload are never continued by accident; clear only to continue the upload it is in the middle of |
+| `force` | step 4, `already_loaded` | only when the caller asks for the bytes to be sent whatever is loaded, and by every flow that ends in `STORE_PROGRAM` |
+
+So the ordinary upload (`restart`, not `force`) of a module that is already
+loaded is one exchange, on every board, and never needs `discard_first`.
+
+`PROGRAM_BEGIN` does not stop a run, release resources or clear a program,
+except in the `discard_first` case just stated.
+
+`PROGRAM_CHUNK`, in this order:
+
+| Condition | Answer |
+| --- | --- |
+| A foreground run is in flight | `Busy` |
+| The staging upload was discarded by a background `RUN` (1.1) | `UploadDiscardedByRun`, once; the mark is cleared by the next `PROGRAM_BEGIN` |
+| No staging upload, or another program id | `NoUploadInProgress` |
+| `len == 0`, or `len > max_chunk_bytes` for this upload | `InvalidFrame` |
+| `offset` and length equal the last accepted chunk, and the bytes equal what is held | the same acknowledgement again |
+| `offset` and length equal the last accepted chunk, and the bytes differ | `ChunkConflict`; **the staging upload is discarded** |
+| `offset != received_len` | `ChunkOutOfOrder`, with `detail = received_len`; the staging upload is unchanged |
+| `offset + len > total_len`, or the sum overflows | `ChunkOutOfRange` |
+| otherwise | copy, `received_len += len`, acknowledge |
+
+A chunk that arrives late from an earlier, abandoned upload (a delayed
+duplicate, or a second host) is either out of order, or a repeat of the last
+chunk with other bytes. The first changes nothing. The second discards the
+staging upload rather than leave bytes of two uploads mixed in it; the CRC
+at `PROGRAM_END` would catch the mix, but only after the whole upload.
+
+Today's device accepts a chunk at any offset and tracks only the highest end
+it has seen, so a module with a hole reaches the CRC check. In-order chunks
+remove holes by construction.
+
+`PROGRAM_END`, in this order:
+
+| Condition | Answer |
+| --- | --- |
+| A foreground run is in flight | `Busy` |
+| A release is pending | `BoardFault`, "resource cleanup failed" |
+| The staging upload was discarded by a background `RUN` (1.1) | `UploadDiscardedByRun`, once; the mark is cleared by the next `PROGRAM_BEGIN` |
+| No staging upload for this id, but a loaded program with this id | the acknowledgement for that program (a repeated `PROGRAM_END` is harmless) |
+| No staging upload for this id | `NoUploadInProgress` |
+| `received_len != total_len` | `UploadIncomplete`, `detail = received_len`; the staging upload stays, so the host can continue |
+| CRC differs | `ProgramCrcMismatch`; the staging upload is discarded |
+| Validation fails (BVM02, and the feature bit of every call after BVM22 step 3) | `InvalidBytecode` with the offset; the staging upload is discarded |
+| The module is flagged `FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES` | `InvalidProgram`, "persistent handles are not supported on a live device"; the staging upload is discarded ([1.9](#19-what-a-commit-releases)) |
+| The release that precedes the commit fails ([1.4](#14-atomic-replace-and-its-ram)) | `BoardFault`, "resource cleanup failed". A run in progress is dropped (BVM22), **the staging upload is discarded**, the old program stays loaded, and the release stays pending. A repeated `PROGRAM_END` therefore meets the pending release and commits nothing |
+| otherwise | commit ([1.4](#14-atomic-replace-and-its-ram)), acknowledge |
+
+What discards the staging upload, in one place:
+
+| Event | Staging upload |
+| --- | --- |
+| `HELLO`, `RESET_VM`, a board reset | discarded |
+| `PROGRAM_BEGIN` that does not continue it (including `already_loaded`) | discarded |
+| A background `RUN`, on a port whose chunk size shrinks while a run exists, when the staging upload has the idle size | discarded, and marked for `UploadDiscardedByRun` |
+| `ChunkConflict`, `ProgramCrcMismatch`, a validation failure, a failed release at `PROGRAM_END` | discarded |
+| `STOP`, any other `RUN` (with or without `reset_vm_before_run`), `RUN_STATUS`, `PING`, `ChunkOutOfOrder`, `ChunkOutOfRange`, `UploadIncomplete` | kept: an upload is not a resource of the VM |
+
+### 1.4 Atomic replace, and its RAM
+
+Programs live in one arena.
+
+```text
+arena: [u8; A]
+
+| loaded program(s), packed from offset 0 |  staging upload  |   free   |
+0                                         used               used + received_len
+```
+
+- The staging upload is written directly after the loaded programs, in bytes
+  no loaded program refers to.
+- **Commit** is two steps in a fixed order. First, everything the VM holds
+  is released ([1.9](#19-what-a-commit-releases)); if that fails the commit
+  is refused. Then one assignment to the slot table: the slot now names the
+  staged bytes. Before the assignment, every failure leaves the table as it
+  was. After it, the bytes the slot named before are free, and the arena is
+  packed again (one `copy_within` of at most `A` bytes).
+- A run in progress keeps its place by code offset, not by address, and
+  packing happens in the frame handler, between slices, so a program of
+  another slot may move while it is paused.
+
+Room is decided at `PROGRAM_BEGIN`, so no chunk is sent for an upload that
+cannot be committed:
+
+```text
+need = arena_need(total_len)      # total_len today; see 1.7 for BVM25
+free = A - sum of loaded programs' arena bytes
+
+total_len > M     ProgramTooLarge
+need <= free      receiving (and a free slot, when program_slots > 1)
+otherwise         ProgramSpaceUnavailable (detail = free);
+                  with discard_first, the program this upload replaces is
+                  dropped and the test is made again
+```
+
+**Two advertised numbers.** A host table carries both, and they are
+different things:
+
+| Number | Meaning | Definition |
+| --- | --- | --- |
+| `max_program_bytes` (`M`) | the longest module the board ever accepts | a port constant with `arena_need(M) <= A` |
+| `atomic_replace_bytes` | the longest module that replaces **any** loaded program without `discard_first` | the largest `n <= M` with `arena_need(n) + arena_need(M) <= A`; 0 if there is none |
+
+A module longer than `atomic_replace_bytes` may still be replaced atomically
+when what is loaded happens to be small; the board decides from the real
+free space, and the number is only what the host can promise in advance.
+
+RAM, with `S` = `program_slots`:
+
+| Item | Bytes |
+| --- | ---: |
+| Staging state (id, flags, length, CRC, received length, last chunk) | 24 |
+| Slot table (id, offset, source length, image length, CRC) | 16 · S |
+| Last-run record, with the request it compares repeats against, and its session number ([2.3](#23-the-last-run-record-and-run_status)) | 88 |
+| Run state (owed sleep, stuck-clock accounting, budgets, the waiting request) | 40 |
+| The arena | `A` (already there as `[u8; MAX_PROGRAM_BYTES]`) |
+
+There is no second program buffer. What a port chooses is `A`, and `A` is
+**not fixed by this document**: it depends on `arena_need`, which BVM25
+defines. The proposal is stated in terms of it:
+
+| Board | Static RAM of the live bench image today | `A` today | `M` | Proposed `A` | `atomic_replace_bytes` |
+| --- | ---: | ---: | ---: | --- | ---: |
+| ESP32 DevKit V1 | 40,972 | 8,192 | 8,192 | `2 · arena_need(8,192)`; 16,384 with today's identity | 8,192 |
+| Raspberry Pi Pico | 24,024 | 8,192 | 8,192 | `2 · arena_need(8,192)`; 16,384 today | 8,192 |
+| Arduino Uno R4 WiFi (32 KB RAM, 1 KB main stack) | 22,728 | 4,096 | largest `n` with `arena_need(n) <= 4,096`; 4,096 today | 4,096 (+0) | 0 |
+| TCP virtual board | host | 4,096 | as the board it models | | |
+
+The static RAM column is each board's own toolchain report for BVM20's live
+image (run `compare-final-c`); W0 measures the full firmware images. The
+Uno R4 has about 10 KB between its static RAM and the end of memory for
+every stack and the core's heap, so it keeps one arena's worth. If BVM25's
+image is larger than its source, the Uno R4's `M` falls below 4,096 and the
+larger boards' `A` rises; both are decided in W15, with measurements.
+
+**What a board too small for two copies does.** It says so, at
+`PROGRAM_BEGIN`, with `ProgramSpaceUnavailable` and the free byte count. It
+never drops a program on its own. The host then chooses:
+
+| Host policy | Behaviour |
+| --- | --- |
+| `Atomic` | The upload fails with the typed error `ReplaceNeedsDiscard { free, need }`. The loaded program is untouched |
+| `AtomicOrDiscard` | The host repeats `PROGRAM_BEGIN` with `discard_first`. The upload report says `replaced: Discarded`. If the upload then fails, the board has no program, and the error says so |
+
+Proposed defaults: `AtomicOrDiscard` for an interactive session, `Atomic`
+for any flow that ends in `STORE_PROGRAM`.
+
+A consequence on a board whose `atomic_replace_bytes` is 0 (the Uno R4): a
+store flow uploads with `force` and `Atomic`, `force` rules out
+`already_loaded`, and nothing fits beside a loaded program of full size, so
+the upload ends in `ReplaceNeedsDiscard` whenever anything large is loaded.
+Storing on such a board therefore needs the caller to ask for the discard
+explicitly. That is intended: the alternative is to trust a CRC-32 match as
+identity, and no stronger digest is added to avoid it.
+
+### 1.5 Typed errors at every size boundary
+
+New error codes (BVM01), all in the program group:
+
+| Code | Name | `detail` |
+| ---: | --- | --- |
+| `0x0210` | `ProgramTooLarge` | `max_program_bytes` |
+| `0x0211` | `ProgramSpaceUnavailable` | arena bytes free now |
+| `0x0212` | `NoUploadInProgress` | — |
+| `0x0213` | `ChunkOutOfOrder` | the offset the board expects |
+| `0x0214` | `ChunkOutOfRange` | `total_len` |
+| `0x0215` | `ChunkConflict` | the chunk's offset |
+| `0x0216` | `UploadIncomplete` | `received_len` |
+| `0x0217` | `ProgramCrcMismatch` | the CRC the board computed |
+| `0x0218` | `ProgramNotLoaded` | the id that is loaded, or `0xFFFF` if none |
+| `0x0219` | `UploadDiscardedByRun` | — |
+| `0x021A` | `UploadsUnavailableDuringRun` | — |
+
+`detail` is the `ErrorPayload` field BVM01 calls `bytecode_offset`. The field
+keeps its position and width and is renamed `detail`; for run-time and
+validation errors it is still the bytecode offset.
+
+`RUN` and `STORE_PROGRAM` naming a program id that is not loaded are refused
+with `ProgramNotLoaded`. Today's device refuses a `RUN` whose id differs from
+the loaded one with the untyped `InvalidProgram` (`handle_run`,
+`run.program_id != self.program_id`); the refusal stays and gets its own
+code.
+
+Every boundary, and who reports it:
+
+| Boundary | Host, before sending | Board, if a host sends it anyway |
+| --- | --- | --- |
+| Module longer than `max_program_bytes` | `ModuleTooLarge { len, max }` from the host table | `ProgramTooLarge` |
+| Module fits an empty board but not beside what is loaded | — (the host may not know what is loaded) | `ProgramSpaceUnavailable` |
+| Chunk above this upload's `max_chunk_bytes` | Cannot be built: the splitter takes it from the `PROGRAM_BEGIN` response | `InvalidFrame` |
+| Any payload above `P` | `PayloadExceedsBoardLimit { len, max }` | `PayloadTooLarge` if the frame fits the board's wire buffer. A frame longer than the wire buffer is discarded to its delimiter with no reply, because it cannot be CRC-checked and its request id is not trusted |
+| `max_frame_payload` in `HELLO_ACK` below 96, or above what the client's own buffers hold | `BoardFrameLimitUnusable { board, client }` at the handshake | — |
+| A response longer than `P` | `ResponseTooLarge` (a board fault; the session ends) | Cannot be encoded: compile-time assertion |
+| Chunk past the declared length | Cannot be built | `ChunkOutOfRange` |
+| Fewer bytes than declared at `PROGRAM_END` | Cannot happen in the splitter | `UploadIncomplete` |
+| Module shorter than a module header | `InvalidModule` | `InvalidProgram` at `PROGRAM_BEGIN` |
+
+The client's `OutputTooSmall` for a module that is merely long is deleted: a
+client with allocation sizes its buffers from `HELLO_ACK`; a fixed-buffer
+client chunks by the smaller of its own payload capacity and the board's, and
+refuses the handshake if it cannot hold a `P`-byte response.
+
+### 1.6 The host
+
+```text
+upload(program_id, module, policy):
+  refuse locally if len > table.max_program_bytes
+  BEGIN(restart)
+    ProgramSpaceUnavailable and policy allows  -> BEGIN(restart | discard_first)
+    already_loaded                             -> done, nothing sent
+  require ack.next_offset <= len, and while receiving
+          1 <= ack.max_chunk_bytes <= P - 8
+  offset = ack.next_offset; n = min(ack.max_chunk_bytes, client capacity)
+  while offset < len:
+    CHUNK(offset, module[offset .. offset + min(n, len - offset)])
+    require the ack names this id, offset and length,
+            and ack.next_offset == offset + bytes sent; offset = ack.next_offset
+  END; check the ack's length and CRC against the module
+```
+
+The host does no arithmetic on a value from the board before checking it.
+Each `require` above that fails is a protocol error: the upload stops and
+the session is not reused. Without them a board (or a corrupted response)
+that returned `next_offset` beyond the module, or a zero chunk size, would
+make the splitter slice out of range or loop for ever.
+
+Rules for what goes wrong:
+
+| Event | Host |
+| --- | --- |
+| No reply within the request's deadline ([2.8](#28-host-timeouts)) | Send the same request again with a new request id, at most three times in all; then `LinkLost` |
+| A response arrives for a request id this upload has already given up on | Dropped. The session keeps the ids it superseded during this upload; a response for any other unknown id is a protocol error |
+| `ChunkOutOfOrder` | Send `PROGRAM_BEGIN` again without `restart`; continue from the `next_offset` it returns. Twice in one upload is a protocol error |
+| `ChunkConflict` | The staging upload is gone. Start the upload again from `BEGIN(restart)`, once; a second conflict is a protocol error |
+| `Busy` | Only a foreground run in flight causes it, and that run belongs to another session (this one would be waiting for it). Not retried. The upload fails with `BoardBusy`; the staging upload is as it was |
+| `UploadDiscardedByRun` | A background run started and discarded the staging upload. Start again from `BEGIN(restart)`, once, at the chunk size that response states |
+| `UploadsUnavailableDuringRun` | The upload fails with that typed error; the caller stops the run or waits |
+| `NoUploadInProgress` after a chunk was acknowledged | The board lost the staging upload (`HELLO` from another host, a reset). Confirm with `RUN_STATUS` (boot nonce), then start again once |
+
+BVM04e's rule that every upload error is fatal is replaced by this table.
+`UploadReport` gains `chunks`, `retries`, `replaced: Fresh | Atomic |
+Discarded | AlreadyLoaded`.
+
+### 1.7 Composition
+
+**Several loaded programs** (BVM26 review B1 (b), pending owner approval).
+The design above is that cache with `program_slots = 1`. Raising the constant
+is W14:
+
+- An upload replaces the program with the same id, or takes a free slot.
+- `RUN` selects a slot by `program_id`; an unknown id is `ProgramNotLoaded`.
+- `already_loaded` is the "upload once, run again" path: one exchange.
+- `PROGRAM_BEGIN` never chooses a victim among other ids. The host frees
+  room with a new message `PROGRAM_DROP { program_id }` (type `0x17`),
+  answered with the arena bytes free. A full slot table is
+  `ProgramSpaceUnavailable` like a full arena.
+- `atomic_replace_bytes` is then a statement about one slot with the others
+  empty; the board's answer at `PROGRAM_BEGIN` remains the truth.
+- **"A commit releases everything the VM holds" (1.9) must be restated
+  when W14 is designed.** With one slot it can only release the replaced
+  program's run and what earlier runs kept. With several, it would end a
+  run of a program in another slot that the upload does not touch.
+
+**The key is the id; the CRC only detects disagreement.** A CRC-32 match is
+not proof that two modules are the same. So `already_loaded`, and a `RUN` by
+id of a program this host did not upload in this session, can in principle
+run bytes that differ from the host's module with the same length and CRC
+(an accidental chance of 2^-32 per comparison). A host that cannot accept
+that sets `force`, which always uploads. `STORE_PROGRAM` always stores the
+board's validated bytes, and a flow that ends in it uploads with `force`.
+
+Session-held resources (B1 (a), feature bit 22) are not designed here.
+
+**Translate at upload** (BVM25, in progress; not available to read when this
+was written). The contract BVM27 needs from it:
+
+1. `arena_need(total_len)`, a `const fn` bounding the arena bytes a module of
+   that length needs for its source and its translated image together. The
+   board reserves that at `PROGRAM_BEGIN`, so translation cannot run out of
+   room after the chunks were sent. `max_program_bytes` and
+   `atomic_replace_bytes` are derived from it ([1.4](#14-atomic-replace-and-its-ram)).
+2. Translation happens inside `PROGRAM_END`, after the CRC and validation,
+   into the reserved bytes after the source. A translation failure is a
+   validation failure: the staging upload is discarded, loaded programs are
+   untouched.
+3. The image is position independent within the arena (offsets, not
+   addresses), because packing moves it.
+4. A slot records the source length and the image length. The source is kept
+   when the board has `stored_programs` (BVM22 P9: what is stored is the
+   validated upload) and may be dropped otherwise.
+5. Errors and run reports name source bytecode offsets.
+6. `end_timeout_ms` is qualified with translation included, beside the
+   validation, the release at commit and the packing it already covers.
+7. The virtual board runs the same translator, so its arena fills as the
+   board's does.
+8. BVM25 and W5 edit the same dispatch loop; they are sequenced, not
+   parallel ([6](#6-work-breakdown)).
+
+### 1.8 The simulator and the fakes
+
+A fake that is more generous than a board hides exactly the defects above. So
+there is no fake board with limits of its own.
+
+- A **virtual board** is the real `BoardVmDevice` and `DeviceStreamEndpoint`,
+  instantiated from one port's `PORT_LIMITS`, over a fake wire and a fake
+  HAL. `board-vm-loopback`'s own dispatcher and its
+  `DEFAULT_MAX_FRAME_PAYLOAD` are deleted; loopback becomes a virtual board.
+- `sim://<board-id>` selects the profile of that board. `sim://` with no
+  board id is refused: there is no generic profile.
+- The **fake wire** models what the port's transport does with bytes the
+  firmware has not read: it holds `rx_buffer_bytes` and then drops or blocks
+  the writer, per `rx_overflow`. Its write side can stall, to exercise the
+  write deadline. It can delay, drop, duplicate and corrupt bytes, and cut
+  the link, from a seeded plan. This is the fault-injecting link of the
+  unmerged branch `claude/board-vm-transport-faults`; W9a depends on it.
+- The **fake clock** is injected and shared by the board's `now_ms`, the wire
+  and the host's timeouts. Every fake HAL call advances it by a duration the
+  test assigns.
+- Clients that link the shared Rust client test against this virtual board
+  through `board-vm-language-core`. Own-codec clients (TypeScript, Go, C and
+  C++, Java, C#) cannot link it, so BVM09 gains **fault scripts**: a
+  language-neutral list of "expect these request bytes; then answer these
+  bytes, or nothing, or these bytes twice, after this delay", recorded from
+  the virtual board under each row of [4.3](#43-fault-injection). Each
+  client runs them against a scripted peer written in its own language.
+  Transcripts of successful sessions alone are not enough.
+- One test per port asserts that the virtual board and the firmware are
+  built from the same `PORT_LIMITS` item, and that a module of
+  `max_program_bytes` uploads, runs and is replaced on that profile.
+
+Documentation that names `sim://` without a board, updated in W9b: the
+`board-vm-cli` README and help text, the `board-vm-session` README and
+BVM04h's examples, the Elixir, Ruby, Python, Lua and AWK package READMEs,
+BVM15's walkthrough, and the browser demo's default URL. W9b greps for
+`sim://` and lists what it changed.
+
+### 1.9 What a commit releases
+
+`PROGRAM_BEGIN` used to release everything, at the start of an upload. That
+release moves to the **commit**:
+
+| Moment | Release |
+| --- | --- |
+| `PROGRAM_BEGIN`, `PROGRAM_CHUNK`, a `PROGRAM_END` that fails | Nothing. A failed or abandoned upload disturbs no program, no run, no handle and no output |
+| `already_loaded` | Nothing: nothing is replaced |
+| A `PROGRAM_END` that commits | Everything, through `Runtime::release_all`, before the slot is assigned: a run in progress is discarded, and whatever an earlier run kept (handles, PWM and DAC outputs, the LED matrix, the operand stack) is released. If the release fails the commit is refused |
+
+So a successful replace still releases, as BVM22 requires, and a new program
+starts with nothing open, nothing driven and an empty stack. It inherits
+nothing.
+
+This is deliberately not the "host-held outputs" of BVM26 review B1 (a). An
+output that stays driven across a change of program, with no program that
+owns it, is safe only with the precondition BVM26 attaches to it (release on
+link loss for actuators that can do harm, bit 23). BVM27 does not grant it by
+accident. Keeping resources across a commit is exactly B1 (a), it is the
+owner's decision there, and when it is made it changes one row of the table
+above.
+
+What still works without it: a program that is `already_loaded` is run
+again with keep as often as the host likes, with no upload and no release
+in between.
+
+**Flagged modules.** A module flagged
+`FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES` needs an entry depth of 1. After a
+commit the stack is empty, so, as BVM22 step 1 found, it can never start on
+a live device. Rather than load a program that can only be refused at every
+`RUN`, the board refuses it at `PROGRAM_END` (`InvalidProgram`), and the
+host's `admit` refuses it before upload under both policies. The flag stays
+meaningful to a `Runtime` used directly.
+
+## 2. Stop
+
+### 2.1 One run engine
+
+```text
+firmware loop, every port:
+
+  loop:
+    endpoint.poll(&mut device)        # the only entry point
+    port housekeeping (LED matrix refresh, watchdog service)
+
+endpoint.poll:
+  1. read the bytes that are ready, stopping at the first frame delimiter and
+     after at most wire_bytes bytes; if a frame is complete, dispatch it and
+     write its response
+  2. if a run exists, run one slice;
+     if the run ended and a RUN request is waiting for it, write its report
+```
+
+**Step 2 happens in every poll, whatever step 1 returned**: no byte, a
+frame, a malformed frame, a read error (the Uno R4's CDC returns
+`NotConnected` from `try_read_byte` when the cable is pulled,
+`board-vm-uno-r4-usb-cdc`), or a failed write. `poll` returns what happened
+for the firmware to count or show; it never returns before the slice.
+
+`RUN` creates the run and returns to the loop. `serve_one`, `serve_available`,
+`poll_background`, `read_byte` and the blocking default of `try_read_byte`
+are deleted: a firmware loop cannot serve without also driving runs, and
+cannot block in a read. The transport contract is in
+[2.3](#23-the-last-run-record-and-run_status) and BVM14.
+
+| | Foreground | Background (`background_run` flag) |
+| --- | --- | --- |
+| `RUN` is answered | when the run ends | after the first slice, with `running` or the final status |
+| Requests served meanwhile | the control requests below; anything else gets `Busy` | all |
+| Budgets | required and capped ([2.6](#26-budgets)) | optional |
+| Ends with budget | over; released; `budget_exceeded` | over; released; recorded; nothing is sent (no request is waiting) |
+| Survives the host going away | no: a new `HELLO` ends it, and its time budget ends it | yes |
+| A new `RUN` while it exists | `Busy` | the old run is discarded and released first (BVM22) |
+
+**Control requests** are `STOP`, `RESET_VM`, `PING`, `HELLO`, `RUN_STATUS`
+and `BOOTLOADER_REBOOT`. They are served while a foreground run is in
+flight. `Busy` is a new error code, `0x0006`: the request was well formed and
+the board will not serve it until the foreground run in flight has ended.
+
+### 2.2 What ends a slice
+
+A slice is given two limits by the device:
+
+```text
+instructions = min(slice_instructions, instructions left in the run's budget)
+wall_ms      = min(poll_interval_ms,   time left in the run's budget)
+```
+
+At slice entry, in this order:
+
+1. **A sleep is owed** (below): continue it. If it is still not complete the
+   slice ends here, whatever the two limits are. If it completes, go on to
+   check point 3's test, as if the call had just returned.
+2. `instructions == 0`: the slice ends (BVM03: a zero budget executes
+   nothing).
+
+Then it ends, pausing the run, at the first of:
+
+| Check point (BVM03) | Slice ends when | Work added to today's loop |
+| --- | --- | --- |
+| 1. Slice entry | as above | one clock read per slice |
+| 2. After a taken backward jump | instructions executed in the slice >= `instructions` | **none**: this is the meter's existing comparison, with the quantum as its budget |
+| 3. After a waiting call returns | as 2, or `now_ms - slice_start >= wall_ms` | one clock read, one subtraction, one comparison per waiting call |
+
+The five calls that return at once (`gpio.open/write/read/close`,
+`time.now_ms`) are still not check points, so a pin loop pays nothing per
+lap.
+
+**Sleeps yield.** `time.sleep_ms(d)` with `d <= poll_interval_ms` is one HAL
+sleep, as today. A longer sleep is an **owed sleep**, kept in the run cursor:
+
+```text
+owed sleep: start_ms (the clock when the call began), duration d,
+            the call's offset
+
+each quantum:   elapsed = now_ms.wrapping_sub(start_ms)
+                if elapsed >= d: the sleep is complete         # tested first
+                hal_sleep(min(poll_interval_ms, d - elapsed))  # below
+```
+
+`elapsed >= d` is tested before `d - elapsed` is computed, so the
+subtraction cannot underflow when the clock jumped past the end of the
+sleep; the implementation also writes it as a saturating subtraction.
+
+**A clock that is not advancing ends the run.** The accounting belongs to
+the run, not to one sleep call, so that many short sleeps are caught as
+surely as one long one. The run cursor keeps two words, set to
+`(now_ms, 0)` when the run starts:
+
+```text
+stuck_at_ms   the clock reading at which the sum below was last reset
+stuck_ms      milliseconds of sleep requested from the HAL since then (saturating)
+
+hal_sleep(q):                  # every HAL sleep: a short sleep, or one quantum
+    hal.sleep_ms(q)
+    t = now_ms                 # the read check point 3 makes anyway
+    if t != stuck_at_ms:  stuck_at_ms = t;  stuck_ms = 0      # the clock moved
+    else:                 stuck_ms = stuck_ms.saturating_add(q)
+                          if stuck_ms > 2 * poll_interval_ms:
+                              the run faults: ClockStuck
+```
+
+- The sum is of **requested** milliseconds, across sleep calls, since the
+  clock last moved. `sleep_ms(0)` adds nothing, so a loop of zero sleeps
+  never trips it (on a stopped clock it ends by its instruction cap, as a
+  loop with no sleep does). A sleep shorter than the clock's tick adds its
+  few milliseconds and the sum is reset at the next tick; because
+  `clock_tick_ms <= poll_interval_ms`, a working clock moves long before
+  `2 · poll_interval_ms` of honoured sleep has been requested.
+- On a clock that never moves, the run faults at the HAL sleep that takes
+  the sum past `2 · poll_interval_ms`, whatever mix of sleeps got it there:
+  the third quantum of one long sleep, or the 21st `sleep_ms(1)` of a loop
+  with a 10 ms poll interval, or the third `sleep_ms(10)`. It is reported as
+  `BoardFault`, "board clock is not advancing", and everything is released
+  as for any fault (BVM22).
+- **No sleep longer than `poll_interval_ms` completes on a stopped clock.**
+  An owed sleep completes only when the clock says `d` has passed; until
+  then its quanta go on, and the third of them without a tick is the fault.
+  Stated without slices, so that a runtime that makes one HAL call per
+  sleep (the embedded runner, and the reference of L5) faults at the same
+  call: a run faults at the first sleep call in which the sum passes
+  `2 · poll_interval_ms`, or whose own `d` is greater than
+  `poll_interval_ms` and has been requested in full without the clock
+  moving.
+- The clock moving at all resets the sum. A HAL whose sleep returns early,
+  or a slow clock, therefore cannot end an owed sleep before `d` has passed
+  on the clock; it only makes more quanta. A HAL whose sleep returns at once
+  **and** whose clock does not move while more than `2 · poll_interval_ms`
+  is requested is the same fault: the board cannot tell it from a stopped
+  clock, and either way it cannot keep time.
+- Letting a sleep "complete" on a stopped clock instead would leave a
+  foreground run's time cap open: with no clock, the only limit left is the
+  instruction cap, and a program that mostly sleeps reaches it very slowly.
+  A board whose clock has stopped is broken, and says so.
+- A sleep of at most `poll_interval_ms` is one HAL sleep and lasts what the
+  HAL makes it last; the engine adds the accounting above and nothing else.
+- The call is counted once, when it starts. Check point 3 is evaluated once,
+  when the sleep completes.
+- By the board's clock a sleep lasts at least `d` (unless cut, below) and at
+  most `d` plus one clock tick plus one poll turn; a poll turn includes at
+  most one frame dispatch.
+- The cursor gains 20 bytes: 12 for the owed sleep, 8 for the stuck-clock
+  accounting. The accounting costs one comparison per HAL sleep and no extra
+  clock read.
+
+**What cuts an owed sleep short.** Only three things: `STOP` (or another
+request that ends the run), the run's **time** budget, and a fault (of the
+HAL sleep, or `ClockStuck`). The run's **instruction** budget does not: a run whose count
+reached its budget at the sleep's call finishes the sleep first and then
+ends at check point 3, exactly where a single slice would end it.
+
+**The run's stop point does not depend on slicing.** A run with instruction
+budget `B` ends at the first check point at which its total executed count is
+at least `B`, whatever the slice limits were and whenever the clock test
+fired. Every slice ends at a check point or inside an owed sleep; an owed
+sleep completes before any instruction test; and the last slice is given
+exactly what is left. So the run ends at the same instruction, with the same
+count, status and stack, as one slice of budget `B` (BVM03's bound
+`B - 1 + L`, its determinism and its exact count).
+
+Its HAL trace is equal **modulo sleep splitting**: one `sleep_ms(d)` of the
+single slice appears as several consecutive `sleep_ms` calls whose durations
+sum to at least `d` and, on a clock that advances, to less than
+`d + poll_interval_ms`. Nothing else in the trace differs. Tests compare
+traces after merging the quanta of one owed sleep (the fake HAL is told
+which calls belong to one).
+
+BVM03's sentence "Each slice starts with an independent budget; it is never
+derived from the cumulative cursor total" stays true of the runtime, which is
+handed a limit. It is amended to say that the device derives that limit from
+what is left of the run's budget, which it tracks itself.
+
+`DEFAULT_BACKGROUND_INSTRUCTION_SLICE = 1` and `limit_background_budget` are
+deleted. They bounded latency by making every lap a slice; the clock test and
+the yielding sleep bound it directly.
+
+### 2.3 The last-run record and `RUN_STATUS`
+
+Without a record, a host whose `RUN` got no report cannot tell four cases
+apart: the request never arrived, the report was lost, the run was stopped,
+or the board reset. Sending `STOP` to find out destroys the evidence and
+releases state a halted run kept. So the board keeps one record.
+
+```text
+last-run record (88 bytes of RAM, cleared at boot):
+  request_id: u16        # of the RUN that started the run
+  session: u32           # the board's session number when it started
+  program_id: u16
+  mode: u8               # foreground, background
+  state: u8              # in_flight, ended
+  end_reason: u8         # below; valid when ended
+  the RunReport the run ended with (status, count, elapsed, depth, handles,
+    the returned value), or the fields of its ErrorPayload
+```
+
+| `end_reason` | Meaning |
+| ---: | --- |
+| 0 | halted or returned a value |
+| 1 | faulted |
+| 2 | instruction budget (reported when both budgets are reached at one check point) |
+| 3 | time budget |
+| 4 | stopped by `STOP`, `RESET_VM` or `BOOTLOADER_REBOOT` |
+| 5 | ended by `HELLO` (a foreground run whose host went away) |
+| 6 | discarded by a new `RUN`, a replacing commit, `discard_first` or `STORE_PROGRAM` |
+
+**Sessions are numbered by the board.** At boot there is no session. The
+first `HELLO` of a boot starts session `board_nonce.wrapping_mul(0x9E37_79B1)`
+(1 if that is 0); every later `HELLO` starts the next number, skipping 0 when
+it wraps. So 0 is never a session: it is what `RUN_STATUS` shows before the
+first `HELLO` since boot, and a wrap never produces a false `NoSession`. The
+new number is returned in `HELLO_ACK` (a `session: u32` field), so the host
+knows which session is its own. It requires nothing of the host: the
+host nonces in the tree are constants (`DEFAULT_HOST_NONCE` in
+`board-vm-cli`, `HOST_NONCE` in `board-vm-browser`) and request ids restart
+with every host process, so a record keyed on them would answer the second
+run of the same command line with the first one's report and not run the
+program.
+
+The numbering starts from the boot nonce, not from 1, so that a number
+issued before a reset is not issued again after it: otherwise a `RUN` frame
+held in a USB-to-serial bridge across a reset would be current again as
+soon as someone greeted the new boot. With a random nonce, the case that
+matters, one particular old number (the one a delayed frame carries) being
+issued again by a later boot that sees `h` `HELLO`s, has probability about
+`h / 2^32`. (Two boots of `h` `HELLO`s each sharing any number at all is
+about `2h / 2^32`; nothing here depends on that.) With a boot-counter nonce the odd multiplier puts consecutive
+boots far apart; W6c checks exhaustively that no two of the first 65,536
+boots share a number within their first 1,024 sessions. Beyond those
+bounds, and after 2^32 `HELLO`s in one boot, a number can repeat; that is
+the limit of the claim.
+
+**`RUN` names its session.** `RunRequest` gains `session: u32`, the number
+the host got in its `HELLO_ACK`. A `RUN` whose `session` is not the board's
+current one is refused with `StaleSession` (`0x0008`): nothing starts,
+nothing is released, and the record is not read or written. So a host whose
+session has been superseded by another `HELLO`, and a `RUN` frame that
+arrives late from an earlier session, run nothing; and the record always
+belongs to the session that started the run it describes. The cost is 4
+bytes in the request (11 become 15) and one comparison per `RUN`.
+
+A `RUN` is checked in this order, and the first that applies answers it:
+
+1. it does not decode: `InvalidFrame`;
+2. no `HELLO` since boot: `NoSession`;
+3. `session` is not the current session: `StaleSession`;
+4. its request id is the record's (the repeat rule below);
+5. everything else: `Busy`, the budgets, the program id, the entry-depth
+   rule, a pending release.
+
+Until a `HELLO` since boot, the
+board refuses `RUN`, `PROGRAM_BEGIN`, `PROGRAM_CHUNK`, `PROGRAM_END` and
+`STORE_PROGRAM` with `NoSession` (`0x0007`). A host that gets `NoSession` in
+the middle of a session knows the board reset. This is the reset detection
+BVM26's review asked for (owner question 4 there), and BVM26 can rely on it.
+
+**The record is written only by a run that started.** A `RUN` that is
+refused (`Busy`, `BudgetNotAllowed`, `ProgramNotLoaded`, `NoSession`,
+`StaleSession`, the
+entry-depth rule, a pending release) leaves the record as it was.
+
+**`RUN` is safe to repeat.** After the session checks and before any other,
+`Busy` included, a `RUN` whose request id equals the record's, when the
+record's session is the current one, is compared with the request that
+started the run:
+
+- the same payload: it is the same request, received again, and is answered
+  from the table below;
+- a different payload: `InvalidFrame`, "request id reused". Nothing runs and
+  the record is unchanged.
+
+| Record state | Answer |
+| --- | --- |
+| `in_flight`, foreground | nothing new starts; the one report is sent when the run ends. (The record's session is the current one by construction: a `HELLO` ends a foreground run) |
+| `in_flight`, background | the `running` report again |
+| `ended` | the recorded report (or error) again; **the program does not run again** |
+
+The record keeps the 11 bytes of the `RunRequest` that precede `session`
+for that comparison; `session` itself is the record's own field. Within
+a session the host never gives the request id of its last `RUN` to another
+request, including when its 16-bit counter wraps: the allocator skips it. A
+new `HELLO` starts a new session, so a new process's `RUN` is never taken
+for an old one, whatever ids it uses, and an old process's `RUN` is refused.
+What this does not cover is two hosts in **one** session, that is, a second
+host that sent no `HELLO` of its own: the Trust model says why.
+
+**The boot nonce is per boot.** `board_nonce` in `HELLO_ACK` and
+`RUN_STATUS` must differ from one boot to the next. Today it is a constant
+on every port (`ESP32_DEFAULT_BOARD_NONCE`, `PICO_DEFAULT_BOARD_NONCE`, the
+Uno R4 servers' `BOARD_NONCE`), so a reset is invisible. Each port names its
+source in `PORT_LIMITS.boot_nonce`:
+
+| Port | Source | Guarantee |
+| --- | --- | --- |
+| ESP32 | the hardware random number generator, read once at boot | differs with probability 1 - 2^-32 |
+| Pico (RP2040) | 32 bits gathered from the ring oscillator's random bit at boot | the same, to be shown in W1: the bit is biased, so more than 32 samples are folded |
+| Uno R4 (RA4M1) | **to be confirmed in W1.** The chip's crypto engine has a true random number generator; whether the port can reach it from this firmware is not yet checked. If it cannot: a boot counter in data flash, incremented at boot | random source: as above. Counter: always differs, at the cost of one data-flash write per boot |
+| Virtual board, TCP server | a counter the harness increments at each simulated boot | always differs |
+
+The nonce tells one boot from the next and nothing more. It is not a
+security value and must never be used as one (Trust model). If a port's
+source is the data-flash counter and the write of the new value fails at
+boot, the port does not enter a live session: it must not go on with the
+old value, which the host would take for "no reset". It signals the failure
+the way its other boot faults are signalled and serves nothing.
+
+A port with no qualified source does not build (`BootNonceSource` has no
+"constant" variant). `NoSession` detects a reset even
+if two boots drew the same nonce; the nonce detects it without sending a
+request that could be refused.
+
+**`RUN_STATUS`** (type `0x16`, host to board, empty payload) is answered
+with:
+
+```text
+board_nonce: u32          # as in HELLO_ACK; a new value means the board reset
+state: u8                 # 0 = no run since boot, 1 = in flight, 2 = ended
+request_id: u16           # of that run's RUN
+session: u32              # the board's current session; 0 = no HELLO since boot
+run_session: u32          # the session the recorded run started in
+mode: u8
+end_reason: u8
+dropped_responses: u16    # responses the board could not write (below); saturating
+report: RunReport         # the running counts if in flight, else the final report
+error_code: u16           # 0 unless the run ended with an ERROR
+detail: u32
+```
+
+It changes nothing and is served in every state. It is how a host learns
+that a background run ended on its own.
+
+**The transport contract, both directions** (BVM14 checks each on hardware):
+
+| | Rule |
+| --- | --- |
+| Read | `try_read_byte` does not wait. An error is "no byte" for this poll |
+| Write | `write_all` and `flush` return within `write_deadline_ms`, written or not. Past the deadline the rest of the response is dropped, `dropped_responses` is incremented, and the loop goes on. If part of the frame was written, the endpoint writes one `0x00` delimiter before its next response, so the host discards the fragment as one malformed frame instead of joining it to the next. The deadline is at least twice the time the link needs for the largest frame (1.1) |
+| Disconnect | Reads and writes fail at once; runs continue |
+| Flood | Bytes without end are read a bounded number per poll; runs continue; memory is fixed. On a `Drops` port a `STOP` may be lost among them (Trust model) |
+| Unread bytes | The transport holds `rx_buffer_bytes` and then does what `rx_overflow` says |
+
+The Uno R4's CDC write loop spins while `write_available() == 0` and the
+host is connected (`write_packet`, `board-vm-uno-r4-usb-cdc`), so a host
+that stops reading stalls the board and its program. That loop gets the
+deadline. A dropped response is never retried by the board: every request is
+now safe for the host to repeat, and `RUN_STATUS` recovers a run's report.
+
+### 2.4 What `STOP` does
+
+`STOP` is read in step 1 of `poll`, between two slices.
+
+| State when `STOP` is dispatched | Effect | Responses, in order |
+| --- | --- | --- |
+| Foreground run in flight | run discarded, everything released | `RUN_REPORT` for the `RUN` request: `stopped`, its instruction count and elapsed time. Then `RUN_REPORT` for the `STOP` request: `stopped`, the same count and time |
+| Background run | run discarded, everything released | `RUN_REPORT` for `STOP`: `stopped`, the run's count and time |
+| No run | everything released, **kept handles and outputs included**, as today | `RUN_REPORT` for `STOP`: `stopped`, zeros |
+| Release fails | BVM22: the release stays pending | `BoardFault`, "resource cleanup failed", for `STOP`; and for the `RUN` if one was waiting |
+
+Every admitted request gets exactly one response with its own id, with two
+exceptions: a `RUN` ended by `HELLO`, and a response dropped at the write
+deadline. `STOP` is safe to repeat: a second one finds no run.
+
+**A `STOP` that loses the race with a halt.** If the run halted with keep
+just before the `STOP` was dispatched, the `STOP` finds no run and releases
+what the halt kept. That is what `STOP` means, and the host can see it
+happened: its `RUN` report says `halted`, and the record's `end_reason` is 0,
+not 4. A host that wants the report without that risk asks `RUN_STATUS`
+instead.
+
+The other control requests in flight:
+
+| Request | Effect on a foreground run |
+| --- | --- |
+| `RESET_VM` | as `STOP`; answered with its own empty response after the `RUN`'s report |
+| `BOOTLOADER_REBOOT` | as `STOP`; the `RUN`'s report, then its own response, then the reboot. It is served, not `Busy`: a board must be recoverable while a program runs |
+| `PING`, `RUN_STATUS` | answered between slices; change nothing |
+| `HELLO` | ends the run (stopped, released, `end_reason` 5) and sends no report for the old `RUN`. If the release fails, `HELLO` is still answered; the release stays pending and the new session's `RUN` is refused until `RESET_VM` |
+
+**Release** follows BVM22's table through `Runtime::release_all`, unchanged.
+Three rows are restated because this design moves them:
+
+| Event | Release |
+| --- | --- |
+| `PROGRAM_BEGIN` | Nothing (was: everything). With `discard_first`, everything, when it drops a program |
+| A commit at `PROGRAM_END` | Everything, before the slot is assigned, whether or not a run is in progress; a failed release refuses the commit (1.9) |
+| A run ends with `budget_exceeded`, foreground or background | Everything. A slice that ends on its quantum is a pause and releases nothing |
+
+**Requests in flight, and `pipelining`.** BVM01 says at most one request may
+be in flight on a board that does not advertise `pipelining` (BVM22 bit 2).
+That sentence becomes: at most one **ordinary** request. On every live
+board, while a `RUN` is in flight, the host may also have **one control
+request** outstanding, and may have sent at most 64 bytes of them that the
+board has not answered. This is not pipelining: the board serves them
+between slices in arrival order, they are a closed list, and none starts
+work. `pipelining` keeps its meaning, any requests in flight, and no V1
+board sets it.
+
+### 2.5 Cost and bounds
+
+**Per check point.** From the table in 2.2: nothing at a backward jump; one
+clock read and compare after a waiting call; one clock read per slice.
+
+**Per slice turn** (leaving the interpreter, `try_read_byte` returning "no
+byte", comparing the run's deadline and budget, housekeeping, entering
+again). It happens once per `slice_instructions` instructions or
+`poll_interval_ms`, whichever comes first. With `T` the cycles of one turn
+and `n` the instructions of one lap, the cost per lap is
+`T · n / slice_instructions`.
+
+| | ESP32 | Pico | Uno R4 |
+| --- | ---: | ---: | ---: |
+| Cycles per `toggle` lap today (BVM03) | 1,319 | 1,344 | 1,282 |
+| Proposed `slice_instructions` | 1,024 | 1,024 | 1,024 |
+| Proposed `poll_interval_ms` | 10 | 10 | 10 |
+| Turn, cycles | not measured | not measured | not measured; includes `tud_task_ext` |
+| Cost per 5-instruction lap if a turn is 1,000 cycles | 5 (0.4%) | 5 | 5 |
+| Cost per 5-instruction lap if a turn is 10,000 cycles | 49 (3.7%) | 49 | 49 |
+
+**No turn has been measured.** On the Uno R4 every `try_read_byte` runs the
+USB stack (`poll` calls `tud_task_ext`), so its turn is certainly more than
+the bare loop's. W0 measures the turn and the clock read on the three boards
+before anything is built, and `slice_instructions` is then chosen per port
+so that the cost per lap is under a stated share. BVM03's rule applies: the
+change alters the loop's machine code, so BVM20's tables are measured again
+and none is quoted across this change.
+
+**Why the work is bounded.** One `poll` reads at most `wire_bytes` bytes,
+dispatches at most one frame, writes at most two responses each within
+`write_deadline_ms`, and runs at most one slice. A slice executes at most
+`slice_instructions - 1 + L` instructions (BVM03, `L` = code length) and,
+once `poll_interval_ms` has passed, at most one more waiting call.
+
+**Stop latency**, from the last byte of `STOP` reaching the board's receive
+buffer to the last byte of its response leaving:
+
+```text
+T_stop <= E + D + poll_interval_ms + W + H + R + 2 · write_deadline_ms
+
+E = the longest dispatch of one earlier frame still being served:
+    0 during a foreground run (only control requests are served);
+    end_timeout_ms or store_timeout_ms during a background run with an upload
+D = (slice_instructions - 1 + L) · c    c = cycles of the slowest call that returns at once
+W = the longest single waiting call the board's features allow
+    (a sleep contributes at most poll_interval_ms)
+H = one round of port housekeeping
+R = the time of release_all
+2 · write_deadline_ms = the RUN's report, then the STOP's response
+```
+
+| | ESP32 (240 MHz, `L` 8,192) | Pico (125 MHz, 8,192) | Uno R4 (48 MHz, 4,096) |
+| --- | ---: | ---: | ---: |
+| `D`, worst case at `c` = 1,000 cycles | 38 ms | 74 ms | 107 ms |
+| `D`, a pin loop (about 300 cycles per instruction) | 1.3 ms | 2.5 ms | 6.4 ms |
+
+These rows are arithmetic on the proposed constants and BVM03's cycle
+counts, not measurements.
+
+`W` is what dominates on a board with buses or sockets: BVM03's wall-time
+bound gives `32 · T` for the DNS exchange. A waiting call also starves
+whatever the loop services: on the Uno R4, USB is serviced only by `poll`,
+so a long `W` makes the host see a stalled device. `stop_latency_ms` in
+`PORT_LIMITS` is the qualified value of the whole expression for that port.
+A port whose `W` is unbounded cannot be qualified, and that is a port defect
+to fix, not a number to pick. (BVM22's fix `2b06ba60aa` stopped the Uno R4's
+Qwiic bus and `Serial1` from locking the board; W13 measures what bound
+they now have.)
+
+Three things this design changes on a board and has not measured; each is a
+W0 or W13 measurement with a pass condition in [4.5](#45-per-port-qualification-on-hardware-bvm14):
+
+| Measure | Why |
+| --- | --- |
+| Stack high-water of `poll` with a slice inside it, on the Uno R4's 1 KB main stack | the run now nests under the endpoint instead of under a frame handler |
+| The longest gap between two housekeeping rounds (a slice, plus `PROGRAM_END` with validation) against each port's watchdog and USB service needs | the loop is the only thing servicing them |
+| Jitter of a pin loop: the distribution of lap times, not the median | a slice turn, and a blocking response write (about 2 ms for a UART report), land inside some laps |
+
+### 2.6 Budgets
+
+`RunRequest` keeps its layout and gains `session: u32` at the end
+([2.3](#23-the-last-run-record-and-run_status)). Both budgets limit the **whole run**, and
+each value means the same thing in both modes:
+
+| Value | `instruction_budget` | `time_budget_ms` |
+| --- | --- | --- |
+| 0 | executes nothing (BVM03) | refused, `BudgetNotAllowed` |
+| `1 ..= cap` | that many, rounded up to a check point | that long, overshooting by at most one slice |
+| above the cap, below `0xFFFF_FFFF` | foreground: refused. Background: allowed | the same |
+| `0xFFFF_FFFF` | no limit. Background only; foreground: refused | the same |
+
+A refused request gets `BudgetNotAllowed` (`0x0221`, `detail` = the cap it
+exceeded, or 0 for a zero time budget) before anything runs. It is not
+clamped: a host that asked for a minute and got ten seconds must be told.
+The host knows both caps from its table and refuses locally first.
+
+`time_budget_ms` is measured on the board's clock from the same instant as
+`elapsed_ms`, with wrapping subtraction, and compared between slices. A run
+that reaches a budget ends with status `budget_exceeded`; `end_reason` in the
+record says which, the instruction budget if both.
+
+**The caps are per port.** `max_foreground_ms` is proposed as 10,000 on
+every V1 port. The instruction cap exists so that a run ends even where the
+clock does not advance; it must not end a run before the time cap does. So:
+
+```text
+max_foreground_instructions = 2 · (instructions per second of the fastest loop) · max_foreground_ms / 1000
+```
+
+A single figure for every board would be wrong by a factor of five:
+1,000,000 instructions is about 1.1 s on the ESP32 and about 5.6 s on the
+Uno R4. With those rates the formula gives about 18,000,000 for the ESP32
+and 3,600,000 for the Uno R4; W0 measures the rate on each board and the
+constants are set from it. The TCP server's `MAX_FOREGROUND_INSTRUCTIONS`
+and its `admit_run` cap are deleted in favour of the same two constants in
+its `PORT_LIMITS`.
+
+### 2.7 The feature bit, and continuing a run
+
+BVM22 owns the feature registry. BVM27 requests one bit; the coordinator has
+assigned the next three together:
+
+| Bit | Name | Requested by | Set when the board |
+| ---: | --- | --- | --- |
+| 21 | `background_runs` | BVM27 | advances a run while no request is in flight |
+| 22 | `held_resources` | BVM26 | (defined there) |
+| 23 | `link_loss_release` | BVM26 | (defined there) |
+
+- The bit and the refusal come from one place: `PORT_LIMITS.background_runs`.
+  `features!` sets bit 21 from it, and the device refuses a `RUN` with
+  `background_run` set when it is false: `UnsupportedCapability` (`0x0100`),
+  "background runs not supported", before anything runs. That is the error
+  BVM03's "Main Loop" names. They cannot disagree.
+- The host checks the bit first and reports `BackgroundRunsUnsupported`
+  without sending.
+- A board must not answer `running` unless it will run another slice without
+  being asked.
+- Every V1 live port sets it, because `endpoint.poll` is the only loop body
+  there is. A later port whose transport can only be read by blocking cannot
+  run this engine in the background, and the host must know before it
+  deploys a rule.
+- Rule among bits, checked at build time: `stored_programs` with boot autorun
+  requires `background_runs`.
+- BVM14 qualification for the bit: a background run advances with a silent
+  host, on hardware.
+
+**A foreground run cannot be continued.** When it ends for any reason it is
+over: its cursor is gone and, except for a halt with keep, everything it held
+is released. A second `RUN` with a new request id starts at instruction 0.
+This is BVM22's rule and BVM27 keeps it: a cursor that outlives its request
+needs an owner and a lifetime, "continue" after a release would resume a
+program whose handles are closed, and the cases it would serve have answers.
+
+| The host wants | It uses |
+| --- | --- |
+| A longer run | a larger budget, up to the caps |
+| A program that outlives one request | a background run, `RUN_STATUS` and `STOP` |
+| State carried from one run to the next | a halt with `keep_handles_after_run` (BVM22) |
+
+### 2.8 Host timeouts
+
+The host's wait is derived from what it asked for. The board's clock, not
+the host's, enforces the budget; the host's deadline only detects a board
+that has stopped answering. Every deadline includes `stop_latency_ms`,
+because a board may be inside a slice of a background run when any request
+arrives, and the host does not always know that one exists.
+
+```text
+base = transport default (1 s on serial) + stop_latency_ms
+```
+
+| Request | Deadline |
+| --- | --- |
+| `HELLO`, `PING`, `RUN_STATUS`, `PROGRAM_BEGIN`, `PROGRAM_CHUNK`, `STOP`, `RESET_VM` | `base` |
+| `PROGRAM_END` | `base + end_timeout_ms` |
+| `STORE_PROGRAM` | `base + store_timeout_ms` |
+| `RUN`, background | `base` (the first slice) |
+| `RUN`, foreground | `base + time_budget_ms + time_budget_ms / 50 + 1`, in saturating integer milliseconds |
+
+The fiftieth (2%) is an allowance for the difference between the board's clock and the
+host's. It is a proposal: W13 measures each board's clock against the host
+and the allowance is set per port from that.
+
+**When a foreground `RUN` passes its deadline** the host does not send
+`STOP`. It asks:
+
+```text
+mine = the session number this host got in its own HELLO_ACK; every RUN carries it
+
+RUN_STATUS (repeated at most three times, deadline base each)
+  no answer                           -> BoardUnresponsive; the session is not reused
+  board_nonce changed                 -> BoardReset; the run is gone. The RUN is NOT
+                                         sent again: the program may have caused it
+  session != mine                     -> SessionLost: another HELLO has happened (another
+                                         host, or this board reset and was greeted).
+                                         The outcome of the RUN is unknown. It is NOT
+                                         sent again, and nothing is waited on or stopped
+  session == mine, and the record is:
+    in flight, this id, run_session == mine
+                                      -> the board is slow: wait one more base,
+                                         then STOP (below)
+    ended, this id, run_session == mine
+                                      -> the report was lost: use the recorded one.
+                                         Nothing kept is disturbed
+    this id, run_session != mine      -> an old session's run that happens to share the
+                                         id. It is not this host's: not waited on, not
+                                         stopped, and the RUN is NOT sent again;
+                                         the error is SessionLost
+    another id, or no run             -> the RUN never arrived: send it again with the
+                                         same request id, once
+  NoSession to the repeated RUN       -> BoardReset, as above
+  StaleSession to any RUN, first or repeated
+                                      -> SessionLost. This one is certain: the board
+                                         refused the RUN before anything started
+```
+
+The `RUN` is sent again in exactly one case: the board is still in this
+host's session and its record shows that this request never started a run.
+If a `HELLO` from elsewhere lands between that `RUN_STATUS` and the `RUN`
+sent again, the board refuses the `RUN` with `StaleSession`, because the
+frame names the old session. So this holds without a condition on timing: a
+`RUN` runs only in the session it names, at most once, and its sender is
+never given a report from another session. The one assumption is one host
+per session (Trust model).
+In every other case the host reports a typed error and leaves the decision
+to its caller, because a second run of a program that moves an actuator is
+worse than an error.
+
+**`STOP`** is repeated like any other request: a new request id, at most
+three times in all, each waiting `base`; then `BoardUnresponsive`.
+
+The client API changes to match:
+
+```rust
+let run = client.start_run(program_id, flags, budgets)?;   // RUN sent
+run.stop()?;                    // may be called while the run is in flight
+let report = run.wait()?;       // the RUN's report
+```
+
+`run()` remains as `start_run(..)?.wait()`. `wait_or_stop(&StopSignal)`
+takes a flag another thread may set (a Ctrl-C handler); the wait loop reads
+with a short timeout, sends `STOP` when the flag is set, and then collects
+both reports. While a `RUN` is in flight the session accepts a response for
+either outstanding id; a repeated response for a control id it has already
+completed is dropped, and any other id is a protocol error. The session
+program of BVM04h gains `stop` and `status` lines that are accepted while
+`run` is waiting.
+
+`STORE_PROGRAM` is checked first (id, length and CRC; a refused store
+changes nothing, a running program included). One that passes discards a
+background run before it writes (BVM22's release
+table), so a flash erase never stalls a running program. It does stall the
+loop, and on a chip that cannot service USB while it erases flash (the
+RP2040 runs with interrupts off during an erase) the host may see the device
+stall for the length of the erase. `store_timeout_ms` is that port's
+qualified figure, and the port must show the host does not drop the device
+during it.
+
+## 3. Ejected images
+
+A run ends in the same ways on every deployment:
+
+| Ending | Live image | Embedded VM image | Native C |
+| --- | --- | --- | --- |
+| Halt | BVM22's release, keep honoured | the same | the function returns; the admitted module closed its handles |
+| Fault | release, then the fault | release; on failure the fault-stop hook | fault status; the firmware calls its fault-stop hook (BVM22) |
+| Budget | `budget_exceeded`, release | none unless the build sets one | none |
+| Stop | a `STOP` frame between slices | the stop source between slices | the stop hook at stop points, if emitted |
+| Reset or power | — | — | — |
+
+`STOP` is defined once: **between two slices, the stop source said stop; the
+run is discarded there and everything is released.** What differs is the
+stop source.
+
+**The stop source is injected, and has no default.** The embedded runner
+takes it as a parameter:
+
+```rust
+pub trait StopSource { fn stop_requested(&mut self) -> bool; }
+
+EmbeddedRunner::new(runtime, module, stop_source, limits)
+```
+
+It is not a `BoardHal` method with a body that returns `false`: a port that
+forgot to implement it would silently build an image that cannot be stopped.
+An image with no stop source passes the named type `NeverStops`, and its
+eject report then says "this image cannot be stopped except by reset". The
+report says the same of every native C image built without `stop_points`. The
+live device's stop source is its endpoint.
+
+- **Embedded VM image.** It runs the same engine: one slice, then the stop
+  source and the port's housekeeping. After a stop it releases through
+  `release_all`; if that fails it calls the port's `fault_stop` hook, as
+  BVM22 step 1 does for any failed release with no host. Then it halts and
+  does not restart. It links no protocol endpoint and no frame decoder.
+- **Native C.** By default no stop point is emitted: the function runs to
+  its own end, exactly as a VM run with `NeverStops` and no budget. With the
+  ejector option `stop_points`:
+  - after each taken backward jump, and after each hook that may wait
+    returns, the C tests `bvm_hook_stop_requested()`;
+  - a `time.sleep_ms(d)` whose `d` is above the quantum, or not a constant,
+    is emitted as a loop of `bvm_hook_sleep_ms` calls of at most one quantum
+    with the test after each, so a 65 s sleep is stopped within one quantum,
+    as in the VM. The quantum is an ejector option and defaults to the
+    port's `poll_interval_ms`;
+  - on true the function returns `BVM_NATIVE_STOPPED`. The firmware around
+    it **must** then call the port's `fault_stop` hook before doing anything
+    else: the function has released nothing, and its outputs are still
+    driven. The generated header says so beside the status, and the
+    template firmware of each port does it.
+
+  The cost is one call and one branch per lap, paid only by images that ask
+  for it; BVM20's native numbers are for images without it.
+
+**Native C does not release.** BVM22 records that an ejected function
+returns and leaves its pins as they are, and that the firmware around it
+must call its fault-stop hook; releasing inside the function is BVM22 step 5.
+Until that step, a stopped native image is made safe by `fault_stop`, not by
+the release the VM performs, and the equivalence below compares **the trace
+up to the stop only**.
+
+**Stop points are numbered** `1, 2, …` in the order they are passed: each
+taken backward jump, each return of a call that may wait, and each sleep
+quantum of a long sleep. Slice entry is not a stop point (native code has no
+slices), and neither is a slice that ends on its instruction or wall
+quantum. The property: for every admitted module and every `k`, the HAL
+trace of the native function whose hook first returns true at stop point `k`
+equals, modulo sleep splitting, the trace of the interpreter whose stop
+source first returns true at stop point `k`, when the interpreter runs with
+`slice_instructions = 1` and the same quantum. After BVM22 step 5 the
+comparison extends through the release.
+
+## 4. Testing
+
+### 4.1 The reproduction tests flip
+
+`board-vm-port-tests` moves onto this branch. Every test that asserts a
+defect is rewritten to assert the fix, keeps its place, and loses the
+`defect_2418x_` prefix.
+
+| Test today | Asserts after |
+| --- | --- |
+| `defect_24181_{esp32,pico}_takes_at_most_248_bytes_of_its_8192` | every size from the smallest module to 8,192 uploads and runs; 8,193 is `ModuleTooLarge` locally and `ProgramTooLarge` from the board |
+| `defect_24181_uno_r4_serial_usb_takes_at_most_248_bytes_of_its_4096` | the same to 4,096; and replacing a 3,000-byte program with another is `ReplaceNeedsDiscard` under `Atomic` with the old program still running |
+| the sweep's four outcomes (uploads / `BoardFault` / silence / `OutputTooSmall`) | one outcome below the limit, one typed error above it; "no reply" does not occur through the client |
+| the `sim://` 504-byte case | `sim://<board>` has that board's limits exactly |
+| `a_foreground_run_of_an_endless_loop_returns_at_the_instruction_budget` | unchanged, and the count equals the single-slice count |
+| `a_budget_exceeded_foreground_run_cannot_be_resumed` | still cannot; nothing it opened is open; the same request id returns the same report without running |
+| `defect_24182_time_budget_ms_is_ignored` | a 1 ms limit ends the sleeping loop within one slice of 1 ms, `budget_exceeded`, `end_reason` 3 |
+| `defect_24182_the_largest_budget_keeps_the_board_away_indefinitely` | the request is refused with `BudgetNotAllowed` |
+| `defect_24182_stop_during_a_foreground_run_waits_for_the_run_to_end` | the run's report is `stopped`, then the `STOP` report, within the bound of 2.5 on fake time |
+| `defect_24182_{esp32,pico,bench_live_loop_shape,uno_r4_uart}_background_run_stalls_after_one_slice` | the program advances with a silent host and `STOP` ends it; the loop bodies are the real `endpoint.poll`, not reproductions |
+| `defect_24182_loopback_background_run_never_advances` | the virtual board advances as its port does |
+| `uno_r4_serial_usb_…` and `tcp_server_background_run_advances_and_stops` | unchanged in what they assert; rewritten onto `endpoint.poll` |
+
+### 4.2 Properties
+
+| # | Property | Method |
+| --- | --- | --- |
+| L1 | For every port profile and every module length from the smallest valid module to `max_program_bytes`: the upload succeeds, the board holds exactly the module's bytes, and it runs. For every length up to `atomic_replace_bytes` it replaces any loaded program without `discard_first` | Exhaustive over lengths on each virtual board |
+| L2 | **Atomic replace.** Over any sequence of: uploads (complete, abandoned at any chunk, failing CRC, failing validation, refused for space), `HELLO`, `RESET_VM`, runs, stops, **delayed duplicates of any earlier frame, and frames from a second host with its own request ids**: every loaded program is byte-identical to some upload that passed `PROGRAM_END`; an upload that did not pass, without `discard_first`, changes no loaded program, no run and no resource; and a loaded program is never a mix of two uploads | Stateful property test against a model; restates BVM22 P9 per slot |
+| L3 | Any split of a module into in-order chunks of 1 to `max_chunk_bytes`, with any chunk or acknowledgement repeated immediately any number of times, loads the same bytes. A repeat that arrives **after later chunks** is refused and loads nothing wrong. Any other order is refused with the board's expected offset | Property test |
+| L4 | For every frame length from 0 to twice the wire buffer: the board answers with a typed error or (only above the wire buffer) stays silent, and the next valid frame is served | Exhaustive per profile |
+| L5 | **Slicing independence.** For every program, budget, slice quantum, wall quantum and clock schedule (including a clock that stops at any point, where both runs fault with `ClockStuck` at the same sleep call): the sliced run ends at the same instruction, with the same count, status and stack, as one slice with that budget, and with the same HAL trace modulo sleep splitting. Includes programs whose budget is reached at a sleep | Property test against the single-slice runtime of BVM03's `budget_horizon.rs` |
+| L6 | **Stop is bounded by the formula.** The fake HAL assigns every call a duration, housekeeping a duration and each write a duration. For every program on every profile and a `STOP` injected at any fake-time instant, the response leaves within `E + D + poll + W + H + R + 2·write` **computed from the durations assigned in that test**, not within the port's `stop_latency_ms` constant. Afterwards BVM22 P10 holds and a valid module runs | Property test over injection times, programs with long sleeps and every waiting call kind |
+| L7 | **On a clock that advances** (at any rate, including one that runs slow and one that jumps past the end of the sleep): a sleep of `d` ms with `d > poll_interval_ms` lasts, on the fake clock, at least `d` and at most `d + 1` + one poll turn (one dispatch included), **including with a HAL whose sleep returns early by any amount**, and no subtraction underflows; a sleep with `1 <= d <= poll_interval_ms` is exactly one HAL sleep of `d`; `d = 0` completes at once. For every `d` in 0..=65,535. **On a clock that never advances**, for every sequence of sleep calls with any `d` in 0..=65,535: the run faults with `ClockStuck` at exactly the HAL sleep that takes the sum of requested milliseconds since the run started past `2 · poll_interval_ms`, and is released; no sleep longer than `poll_interval_ms` completes; zero sleeps alone never fault. **On a clock that stops and restarts**: the sum is 0 again after the first HAL sleep that sees the clock moved, so a run faults if and only if more than `2 · poll_interval_ms` is requested within one stopped stretch. A working clock with `clock_tick_ms <= poll_interval_ms` and a HAL that honours its sleeps never faults | Exhaustive over `d` at fixed interleavings; property test over interleavings, sleep sequences and clock schedules |
+| L8 | With a silent host, a background run's HAL trace equals the foreground trace of the same program on every profile, modulo sleep splitting | Property test |
+| L9 | Every admitted request gets exactly one response with its id, in every interleaving of `RUN`, the six control requests and upload requests, except a foreground `RUN` ended by `HELLO` and a response dropped at the write deadline; the `RUN`'s report precedes the `STOP`'s | Stateful property test |
+| L10 | A request is accepted if and only if both budgets are allowed for its mode by the table of 2.6; accepted foreground runs end within `max_foreground_ms` + one slice of fake time; on a stuck clock they end by the instruction cap or by `ClockStuck`, whichever comes first, and `ClockStuck` comes before more than `2 · poll_interval_ms` + one HAL sleep has been requested in sleeps of any length | Boundary-exhaustive at each cap, 0 and `0xFFFF_FFFF`; property test between |
+| L11 | Native C with stop points: the trace-prefix equivalence of section 3, for every admitted module and every `k` up to a bound, including modules with sleeps longer than the quantum | Differential test in the ejector |
+| L12 | The virtual board and the firmware of each port are built from the same `PORT_LIMITS` | A test that names the constant item, per port |
+| L13 | After any sequence of runs (with and without keep), uploads and commits: a `RUN` starts only if the stack's depth equals the module's validated entry depth; otherwise `InvalidProgram` and no state changes. A flagged module is never loaded: `PROGRAM_END` refuses it and host `admit` refuses it first | Stateful property test; extends BVM22 P2 over commits |
+| L14 | **A commit releases; nothing else in an upload does.** Immediately after any commit BVM22 P10's released state holds (nothing open, nothing driven, stack empty). After any `PROGRAM_BEGIN`, chunk, failed `PROGRAM_END` or `already_loaded`, every handle, output and stack value is exactly as before | BVM22's P10 test with uploads added to its alphabet |
+| L15 | For every pair of programs A (ends with keep, handles open, outputs driven) and B (committed afterwards): every resource A held is in the safe state before B's first instruction, and B can open any pin A held | Property test over generated pairs |
+| L16 | **`RUN` runs once, in the session it names, and a host only acts on its own run.** A `RUN` whose `session` is not the board's current one gets `StaleSession`: the HAL trace has no call from it, nothing is released and the record is unchanged; this is tested before the repeat rule, so a stale `RUN` with the record's request id is not answered from the record. **Interleaved second host:** for every interleaving of two hosts' `HELLO`, `RUN`, repeated `RUN`, `RUN_STATUS` and recovery steps, with equal host nonces, request ids and payloads allowed, and with a `HELLO` allowed between any two frames (between a `RUN_STATUS` and the `RUN` sent again included): each `RUN` request a host makes runs its program at most once; no host is given a report of a run started in another session; every `RUN` sent for a superseded session ends in `SessionLost`. **Stale `RUN`:** a `RUN` frame delivered after any number of later `HELLO`s, or after a reboot followed by `HELLO`s (within the bounds of 2.3), runs nothing. Not covered, by the Trust model: two hosts in one session. A host whose `RUN_STATUS` shows `session` different from its own, or its request id with another `run_session`, reports `SessionLost` and sends no `RUN` and no `STOP`. Also: **`RUN` runs once.** Assuming the link delivers each direction in order (frames may be lost or duplicated, not reordered; every V1 transport is a byte stream): for every sequence in which a `RUN` frame is delivered 1 to 4 times at any points (in flight, after the end, after other requests, while another request would get `Busy`), the program's HAL trace is that of one run, and every delivery in the same session gets the same report. After a `HELLO`, the same request id starts a new run, **with a host whose nonce and request ids are identical in both sessions**. A host that issues 65,536 requests never gives the last `RUN`'s id to another request. The same id with another payload is `InvalidFrame` and runs nothing. A refused `RUN` does not change the record | Stateful property test |
+| L17 | `RUN_STATUS` at any point agrees with a model of the last run (state, request id, end reason, report), and changes nothing | Stateful property test |
+| L18 | **No poll blocks.** With a write side that accepts no bytes and a read side that errors, every `poll` returns within `2 · write_deadline_ms` + one slice of fake time, a run keeps advancing, and `dropped_responses` counts each dropped response | Property test on each profile |
+| L20 | **A reboot is visible.** For every point in a session at which the virtual board reboots: `board_nonce` differs from the previous boot's, the first session of the new boot is a number the previous boot did not issue, the next `RUN` or upload request is `NoSession`, the host reports `BoardReset`, and no `RUN` is sent again after it |  Stateful property test with reboots in the alphabet |
+| L21 | An ordinary upload of a module that is already loaded is one exchange on every profile and releases nothing; with `force` it uploads. On a profile where chunk sizes differ, a background `RUN` during an idle-sized upload starts, and the uploader gets `UploadDiscardedByRun` and completes at the smaller size | Property test |
+| L22 | **`STORE_PROGRAM` stores only what it names.** For every loaded program and every `STORE_PROGRAM` whose `program_id`, `total_len` or `program_crc32` differs from the loaded program's in any one field, any two, or all three (each field also off by one and with one bit flipped): the answer is `ProgramNotLoaded`, the fake flash records no erase and no write, the stored program is byte for byte what it was, and a background run is not discarded. With all three equal the store happens and what is stored has that length and CRC. Stateful: for every interleaving in which a second host commits a program (the same id included, the same id and length included) between the first host's `PROGRAM_END` and its `STORE_PROGRAM`, the first host's store gets `ProgramNotLoaded` and flash is untouched, unless the second host's bytes have the same id, length and CRC (the deliberate case the Trust model leaves open) | Exhaustive over the field combinations on the fake flash; stateful property test with two hosts |
+| L19 | On a `Drops` profile, a host that follows 1.6 with a run in progress never overflows the receive buffer; with `max_chunk_bytes` raised by one the buffer does overflow in some schedule | Property test over slice and arrival schedules |
+
+### 4.3 Fault injection
+
+Each row is injected, asserted handled, and asserted recovered (a later
+upload and run succeed), on every port profile, from a seeded plan.
+
+| Fault | Expected |
+| --- | --- |
+| The `RUN` request lost | Deadline; `RUN_STATUS` shows another record or none; the host sends the `RUN` again with the same id; it runs once |
+| The `RUN`'s report lost, no `STOP` sent | Deadline; `RUN_STATUS` shows `ended` with this id; the host uses the recorded report; a halt's kept state is intact |
+| The `RUN` request delivered twice | One run; one report per delivery, identical |
+| The board resets mid-run | `RUN_STATUS` carries a new `board_nonce`; the host reports `BoardReset` and does **not** send the `RUN` again; after `HELLO` it finds no program and no run |
+| A second host sends `HELLO` while the first waits on a `RUN` whose report was lost | The first host's `RUN_STATUS` shows another `session`: `SessionLost`, outcome unknown; the `RUN` is not sent again and the second host's run is neither waited on nor stopped |
+| An old session's ended run has the request id the new session's lost `RUN` used | `run_session` differs: `SessionLost`; the program does not run a second time and the old report is not taken for the new one |
+| A second host has already sent `HELLO`; the first, unaware, sends a `RUN` | `StaleSession`: nothing runs, the record is unchanged, the first host reports `SessionLost`. The second host's later `RUN` with the same request id and payload runs its own program once and is not answered from a record of the first |
+| A second host's `HELLO` lands between the first host's `RUN_STATUS` ("never arrived") and its `RUN` sent again | `StaleSession` to the `RUN` sent again; `SessionLost`; nothing runs |
+| A `RUN` frame from an earlier session is delivered late, after a later `HELLO`, or after a reset and a `HELLO` | `StaleSession`; nothing runs. Before any `HELLO` of the new boot: `NoSession` |
+| The same command line run twice (same host nonce, same request ids) | The program runs twice: the second `HELLO` is a new session |
+| A partial response write (the host stops reading mid-frame, then resumes) | The host sees one malformed frame, then well-formed ones; its request is repeated and answered |
+| A background `RUN` from a second host during an idle-sized upload, on a `Drops` profile | The run starts; the uploader gets `UploadDiscardedByRun` and finishes at the smaller chunk size |
+| `STOP` lost | The host's `STOP` deadline passes; it sends `STOP` again; the run stops |
+| `STOP` duplicated on the wire (same id) | Two responses with that id; the host drops the second; the board is idle and released |
+| `STOP` sent twice by the host (two ids) | The second is answered `stopped` with zeros |
+| `STOP` arrives as the run halts with keep | The `RUN` report says `halted`; the `STOP` report says `stopped` with zeros; the kept state is released; the record's `end_reason` is 0 |
+| The `RUN`'s report lost after a `STOP` | The host has the `STOP` report; `RUN_STATUS` confirms `end_reason` 4 |
+| `STOP` between two chunks of an upload | A background run stops; the upload continues and commits |
+| `STOP` bytes interleaved inside a chunk frame | The chunk fails its CRC and gets no reply; the host repeats the chunk; the host's `STOP` retry covers a `STOP` that did not survive |
+| A chunk lost; an acknowledgement lost; a chunk duplicated at once | The host repeats; the board acknowledges the repeat; the module loads once |
+| A chunk of an abandoned upload delivered late, into a new upload | `ChunkOutOfOrder` (nothing changes), or `ChunkConflict` (staging discarded, the host restarts once); never a commit of mixed bytes |
+| A response to a superseded request id arrives late | Dropped by the host; the upload continues |
+| A chunk corrupted so that its frame CRC still passes (injected below the frame layer) | `ProgramCrcMismatch` at `PROGRAM_END`; the old program still runs |
+| Link drop mid-upload, at every chunk boundary and inside a chunk | The host reports `LinkLost` after its retries; the board still has and still runs the old program; after `HELLO` a new upload succeeds |
+| Link drop during a foreground run | The run ends by its time budget and is released; a later `HELLO` finds an idle board. With the `HELLO` arriving first, the run is ended by it |
+| Link drop during a background run | The run continues; `HELLO`, `RUN_STATUS`, then `STOP` ends it |
+| The host stops reading (the write side stalls) | Each response is dropped at `write_deadline_ms` and counted; the run advances throughout; when the host reads again `RUN_STATUS` reports the count |
+| `try_read_byte` errors on every call for a while (cable out) | The run advances on every poll; when reads work again the next frame is served |
+| Host sends 64 bytes of control requests during one long waiting call | None is lost; each is answered after the call |
+| Chunks sent during a background run on a `Drops` port | None is lost at the stated `max_chunk_bytes` |
+| Host floods bytes with no delimiter during a run | The run keeps advancing: one `poll` reads at most `wire_bytes` |
+| The clock does not advance | A run that sleeps faults with `ClockStuck` at the HAL sleep that takes the requested total past `2 · poll_interval_ms` (the third quantum of a long sleep; the third `sleep_ms(10)` of a loop at a 10 ms poll interval) and is released; a run that never sleeps, or only sleeps 0, ends by its instruction cap. A later run on a working clock succeeds |
+| The clock stops for a while and restarts | At most `2 · poll_interval_ms` requested in the stopped stretch: no fault, and owed sleeps still last at least `d` by the clock. More: `ClockStuck`, as above |
+| `release_all` fails on `STOP`; on a replacing commit; on `HELLO` during a foreground run | BVM22: `BoardFault`, release pending, `RUN` refused until `RESET_VM`. The commit is refused, the staging upload is discarded and a repeated `PROGRAM_END` commits nothing. `HELLO` is answered |
+| Arena full; `discard_first` then a failed upload | The typed error for each; in the second, `RUN` is `ProgramNotLoaded` and a new upload succeeds |
+| `Busy` on an upload request (a second host starts a foreground run) | The upload fails with `BoardBusy`, unretried; the staging upload is intact; the caller's later retry continues or restarts |
+| `STORE_PROGRAM` during a background run | The run is discarded and released first (`end_reason` 6); the store completes within `store_timeout_ms` |
+| Another host commits a different program between this host's `PROGRAM_END` and its `STORE_PROGRAM` | `ProgramNotLoaded`; no flash erase or write; what was stored before is still stored; the host reports that the loaded program is not the one it uploaded. Uploading again with `force` and storing succeeds |
+
+### 4.4 Negative controls
+
+Each must make the named test fail.
+
+| Test | Controls |
+| --- | --- |
+| L1 | The host's chunk size raised by one byte; the board's echo restored |
+| L2 | `PROGRAM_BEGIN` clearing the loaded program; the slot assigned before validation; the slot assigned before the release of a replaced run; packing skipped after a commit; the CRC not checked at `PROGRAM_END`; `discard_first` dropping a program when there was room without it; `already_loaded` answered when the id and length match and the CRC differs; `ChunkConflict` leaving the staging upload in place |
+| L3 | A chunk accepted at any offset; a repeat with different bytes acknowledged |
+| L5 | The last slice given the full quantum instead of what is left; the clock test ending a slice anywhere but a check point; the instruction test made before an owed sleep completes; the sleep's end computed without wrapping subtraction; the stuck-clock test removed; the stuck-clock test completing the sleep instead of faulting; the stuck sum kept per sleep call instead of per run, so a loop of short sleeps never faults; the sum not reset when the clock moves; `d - elapsed` computed before `elapsed >= d` is tested |
+| L6 | A firmware loop that serves without running a slice; a loop that runs a slice without reading the transport; the sleep yield removed; the clock test removed; a term dropped from the formula |
+| L7 | The start taken at the slice's entry instead of the call's; the stuck sum counting calls instead of requested milliseconds, so zero sleeps fault; the threshold at `poll_interval_ms` or below, so a working clock with a coarse tick faults; an owed sleep completing when the HAL has been asked for `d` in total instead of when the clock shows it, so an early-returning HAL ends a sleep short |
+| L9 | `STOP` in flight answered once only; the `RUN` left unanswered |
+| L10 | A cap clamped instead of refused; `time_budget_ms` not compared; 0 treated as "no limit" |
+| L12 | A virtual board with one limit changed by one |
+| L13 | The entry-depth check skipped after a commit; a flagged module committed |
+| L16 | The record not consulted, so a repeated `RUN` runs again; the record matched on request id without the session; `RunRequest.session` not compared, or compared after the repeat rule; `StaleSession` writing the record; the session numbering restarting at 1 on every boot; the session taken from the host's nonce; the host re-sending a `RUN` when `session` is not its own, or acting on its request id with another `run_session`; `Busy` tested before the repeat; a refused `RUN` writing the record |
+| L14 | The release at commit skipped; a release at `PROGRAM_BEGIN` restored |
+| L20 | A constant boot nonce; `NoSession` not enforced; the host re-sending the `RUN` after a nonce change |
+| L21 | `restart` also switching off `already_loaded`; a background `RUN` answered `Busy` while an upload is staged |
+| L22 | The length not compared; the CRC not compared; the id alone compared (today's behaviour); the comparison made after the erase; the check never switched on, so the board accepts any value as it does between W2 and W3; a background run discarded before the comparison |
+| L18 | The write deadline removed; `poll` returning before the slice on a read error; no delimiter after a partial write |
+| L19 | The idle `max_chunk_bytes` stated while a run exists |
+
+### 4.5 Per-port qualification on hardware (BVM14)
+
+On each of the ESP32 DevKit V1, the Raspberry Pi Pico and the Arduino Uno R4
+WiFi (SerialUSB and UART servers), and the TCP server on a host. Full runs
+only, 30 trials per cell, median, interquartile range, minimum and maximum,
+everything the board sent kept (BVM20's rules).
+
+| Check | Pass |
+| --- | --- |
+| Upload at the smallest module, 248, 249, half and all of `max_program_bytes` | Each loads and runs; the CRC the board reports equals the host's |
+| Upload one byte over | `ProgramTooLarge`; the previous program still runs |
+| Replace while a background blink runs | The LED keeps blinking through the chunks, on a logic analyser or the board's own timestamps, and changes pattern at the commit |
+| Cable pulled mid-upload, re-plugged | The old program is still loaded and runs |
+| Cable pulled during a background run for 60 s | The program advances the whole time (pin trace): reads erroring does not stop it |
+| Host stops reading for 10 s during a background run | The program advances; `dropped_responses` rises; no reset |
+| `STOP` during: a pin loop, a 60 s sleep, a loop of the slowest waiting call the board offers | Response within the port's `stop_latency_ms`; every pin the program drove is undriven afterwards (BVM22's safe state) |
+| **`rx_buffer_bytes` and `rx_overflow`** | The host sends `rx_buffer_bytes` bytes during a waiting call longer than their transmission: all are served. One byte more: lost on a `Drops` port, delayed on a `Blocks` port. The measured figure is at least the constant |
+| Board reset during a foreground run | The host reports `BoardReset` and does not run the program again |
+| Boot nonce over 1,000 resets (power, pin and software resets) | No two consecutive boots give the same value; the port's stated source is the one in use |
+| Sleep accuracy, 1 ms to 60 s | Within the bound of L7, measured on a pin |
+| Slice turn and clock read, cycles | Recorded; `slice_instructions` is set from them |
+| Instructions per second of the fastest loop; the board's clock against the host's | Recorded; `max_foreground_instructions` and the deadline allowance are set from them |
+| Stack high-water of the main stack during a slice under `poll` | Below the stack's size with a stated margin; on the Uno R4, of 1 KB |
+| Longest gap between housekeeping rounds, including a `PROGRAM_END` of `max_program_bytes` | Inside the port's watchdog period and USB service need |
+| Lap-time distribution of `toggle` (jitter), and `toggle` / `mix` medians, before and after | Recorded under BVM20; no threshold is set here |
+| `STORE_PROGRAM` on ports that have it | Completes within `store_timeout_ms`; the host does not lose the device |
+| Static RAM and flash, before and after | Recorded |
+
+`stop_latency_ms`, `end_timeout_ms` and `store_timeout_ms` in a port's
+`PORT_LIMITS` are the measured maxima with a stated margin. A port whose
+values were not measured on hardware is not qualified, and a missing
+measurement is not a pass.
+
+## 5. What is deleted
+
+| Deleted | Replaced by |
+| --- | --- |
+| The chunk echo and its response codec | The acknowledgement |
+| `upload_program` sending one chunk | The splitter |
+| `UploadState.received_len = max(end)` (chunks at any offset) | In-order chunks |
+| `PROGRAM_BEGIN` calling `stop_and_reset` and zeroing `program_len` | The staging upload |
+| The synchronous `handle_run` | The run engine |
+| `poll_background`, `limit_background_budget`, `DEFAULT_BACKGROUND_INSTRUCTION_SLICE` | `endpoint.poll`, `slice_instructions`, `poll_interval_ms` |
+| `serve_one`, `serve_available`, `read_byte`, the blocking default of `try_read_byte` | `endpoint.poll`; `try_read_byte` required |
+| Write loops with no deadline (the Uno R4 CDC's `write_packet` spin) | `write_deadline_ms` |
+| The hand-written loops of the Uno R4 UART server and the bench live loop | The same `endpoint.poll` |
+| The TCP server's own foreground cap and background budget | `PORT_LIMITS` |
+| `board-vm-loopback`'s dispatcher and limits; `sim://` without a board | The virtual board |
+| The client's `OutputTooSmall` for long modules; the fixed 1 s wait on `RUN` | Sized buffers; computed deadlines |
+| BVM04e: upload errors are fatal | Repeatable requests |
+| The untyped `InvalidProgram` for a `RUN` of an id that is not loaded | `ProgramNotLoaded` |
+
+## 6. Work breakdown
+
+Each row is one pull request, in dependency order, stacked on
+`claude/bvm22-step1` after its fix round. Tests are written first in each.
+
+The run engine comes **before** the board's upload, because the upload's
+rules name runs (`Busy`, a replaced run's release, chunk sizes while a run
+exists) and would otherwise be written twice.
+
+| # | Depends on | Content | Flips or adds |
+| --- | --- | --- | --- |
+| W0 | — | **Measurement first.** On the three boards: cycles of one slice turn (today's `poll_background` with budget 1 is the proxy) and of `now_ms`; instructions per second; upload wall time; static RAM and flash of each live image; main-stack high-water; what each transport really holds unread and what it does when full. `board-vm-port-tests` moves here unchanged | Baseline numbers; the constants of 2.5 and 2.6 chosen |
+| W0b | W0 | **Specifications first.** BVM01, BVM03, BVM14 and BVM22 amended as in section 7, before any code | — |
+| W1 | W0b | `PortLimits` and `PORT_LIMITS` in each port crate (`clock_tick_ms` included); the compile-time assertions; firmware and the TCP server read them. **A per-boot `board_nonce` on every port** from its named source (the RA4M1's source is settled here), replacing the constants. No other behaviour change | L12 for firmware; compile-fail tests, including a port with no nonce source |
+| W9a | W1, `claude/board-vm-transport-faults` (unmerged) | The fake wire (receive buffer, overflow policy, stalled writes, seeded faults), the shared fake clock, and the virtual board on **today's** device. Everything after this is tested on it | L4, L12 for the simulator |
+| W2 | W0b | Protocol codecs, **in every codec in one pull request**: Rust `board-vm-protocol`, and the TypeScript, Go, C and C++, Java and C# codecs. New `PROGRAM_*` payloads, `RUN_STATUS`, `HELLO_ACK.session`, `RUN.session`, `STORE_PROGRAM` with `total_len` and `program_crc32`, the error codes (`StaleSession` included), `detail`; BVM09 frame rows. Every wire layout this specification changes is in this one pull request, so that an own-codec client keeps decoding and encoding from W2 on; the board gives the new fields their meaning later (W6c, and W3 for `STORE_PROGRAM`), sending 0 and accepting any value until then. The same pull request makes every client copy `HELLO_ACK.session` into its `RUN`s and fill `STORE_PROGRAM` from the module it uploaded, so no client starts being refused when the board begins to check. The chunk-echo codec is deleted everywhere at once, so no client is left unable to decode a board | Codec vectors in every language |
+| W5 | W1; **sequenced with BVM25**, which edits the same dispatch loop (whichever lands second rebases; they are not built in parallel) | Runtime: slice limits, the clock test at check point 3, owed sleeps, the per-run stuck-clock accounting and `ClockStuck` | L5, L7; `budget_horizon.rs` against sliced runs |
+| W6a | W2, W5, W9a | Transport contract: `try_read_byte` required, bounded `write_all`, `dropped_responses`; `endpoint.poll` with "a slice in every poll", still driving the old background run. Deletes `serve_one`, `serve_available`, `poll_background` | L18 |
+| W6b | W6a | The run engine: run state with the waiting request, foreground runs driven by the loop, control requests in flight, `Busy`, whole-run budgets, the caps and `BudgetNotAllowed`, the restated release rows. Deletes the synchronous run | L6, L8, L9, L10; the device-level #24182 flips |
+| W6c | W6b | Board behaviour only; the fields are on the wire since W2. Session numbering from the boot nonce (with the exhaustive no-repeat check of 2.3), `NoSession`, `StaleSession` for a `RUN` naming another session; the last-run record, `RUN` repeated by request id, `RUN_STATUS`, `end_reason` | L16, L17, L20 |
+| W7 | W6b | Every firmware loop is `endpoint.poll`: ESP32 and Pico firmware crates, both Uno R4 servers (with the CDC write deadline), the bench live loop, the TCP server | The per-loop #24182 flips, on real loop bodies |
+| W3 | W6b | Board upload: staging, arena with one slot, in-order chunks, `restart`, `max_chunk_bytes`, CRC at end, commit and packing, typed errors, `force`, `already_loaded`, the release at commit, `ProgramNotLoaded`, `STORE_PROGRAM` checking length and CRC, `UploadDiscardedByRun`, the flagged-module refusal at `PROGRAM_END` and in host `admit` | L2, L3, L13, L14, L15, L19, L21, L22; board half of the #24181 flips |
+| W4 | W3 | Rust client upload: splitter, buffer sizing at `HELLO_ACK`, the recovery table of 1.6, policies, `UploadReport`; CLI and `board-vm-host` | L1; the rest of the #24181 flips |
+| W8 | W6c | Rust client run control: `start_run`, `stop`, `wait_or_stop`, two outstanding ids, computed deadlines, the `RUN_STATUS` recovery of 2.8, `BoardReset`, `SessionLost`, `BoardUnresponsive`; CLI Ctrl-C | The client-level #24182 flips |
+| W9b | W4, W8 | Loopback and `sim://<board>` rebuilt on the virtual board; the full fault matrix of 4.3; fault scripts recorded into BVM09; the `sim://` documentation | The `sim://` and loopback flips |
+| W10 | W8, BVM22 step 3 | Feature bit 21 from `PORT_LIMITS.background_runs`, the build rule, the host check; `board-vm-session` (`stop`, `status`), AWK, Lua, Elixir, Ruby and Python through the shared Rust client | Session transcripts in BVM09 |
+| W11a–e | W9b, BVM22 step 4 | Own-codec clients, one pull request each: TypeScript, Go, C and C++, Java, C#. Splitter, recovery table, deadlines, control requests in flight, against the BVM09 fault scripts | Per-client conformance |
+| W12 | W5; BVM22 step 5 for the release half | Eject: the embedded runner on the slice engine with an injected `StopSource`; `native_c` option `stop_points` with quantised sleeps and `BVM_NATIVE_STOPPED`; the eject report line. Before step 5 it lands with the trace-prefix comparison only | L11 |
+| W13 | W7, W9b | Hardware qualification of 4.5 on the three boards; the qualified constants set from it; BVM20 re-measured; BVM20 and BVM14 results recorded | Qualification records |
+| W14 | W3, owner approval of B1 (b) | Several slots: `program_slots > 1`, `PROGRAM_DROP`, run by id across slots; the commit's release row restated so that it does not end another slot's run (1.7) | L2 over several slots |
+| W15 | W3, BVM25 | `arena_need`, translation inside `PROGRAM_END`, position-independent images, `A`, `max_program_bytes` and `atomic_replace_bytes` fixed per port, `end_timeout_ms` with translation | L1 and L2 with the translator |
+
+Between W2 and its own W11 item, an own-codec client can decode every frame
+a board sends, names its session in `RUN` and states length and CRC in
+`STORE_PROGRAM`, but still uploads one chunk and waits a fixed second; it is
+correct for modules up to 248 bytes and fails with a typed board error above
+that, as today.
+
+#24181 closes with W4 for the Rust path and W11 for every client. #24182
+closes with W8 for the Rust path, and is qualified by W13.
+
+### Conflicts with BVM22 step 1
+
+This branch is based on `f79f0916ad`. `claude/bvm22-step1` has moved on
+(`094d45e395`, `2b06ba60aa`) and is still in a fix round, so this branch is
+not rebased yet. Where this document meets those fixes it follows them:
+
+| BVM22 step 1 now does | BVM27 |
+| --- | --- |
+| A failed release with no host calls the port's `fault_stop` hook | The embedded runner does the same after a stop (section 3). On a live image a failed release on `STOP`, `HELLO` or a commit stays pending for `RESET_VM`, as BVM22 says for a live image |
+| `BOOTLOADER_REBOOT` is a request the device serves | It is a control request: served during a foreground run, never `Busy` (2.4) |
+| `HELLO` is answered whatever state a release is in | `HELLO` during a foreground run whose release fails is answered; the release stays pending (2.4) |
+| The Uno R4's Qwiic bus and `Serial1` no longer lock the board | Their bound is what W13 measures as `W` |
+
+## 7. Amendments
+
+These are made by W0b, before code.
+
+### BVM01
+
+| Section | Change |
+| --- | --- |
+| Request ID | "At most one request may be in flight on boards that do not advertise `transport.pipelining`" becomes "at most one ordinary request", with the control-request rule of 2.4. The session accepts a response for either outstanding id and drops responses to ids it superseded |
+| Message Types | `0x16 RUN_STATUS` (host to board) and its response; `0x17 PROGRAM_DROP` reserved for W14. `BOOTLOADER_REBOOT`, which the device serves today, is entered in the table |
+| `ProgramBegin` | Gains `flags` (`discard_first`, `restart`, `force`). "The board allocates or clears a temporary upload buffer" becomes the staging rules of 1.3. The response is `program_id`, `state`, `next_offset`, `max_chunk_bytes`, not an echo |
+| `ProgramChunk` | "A retransmit of identical bytes at the same offset" is narrowed to the last accepted chunk; chunks are in order. The response is the acknowledgement of 1.2 |
+| `ProgramEnd` | The response carries `total_len` and the board's CRC. "Ready to run" becomes "committed: the program is now these bytes; until this response the previous program was intact" |
+| `RunRequest` | Both budgets limit the whole run, with the value table of 2.6; `background_run` requires the feature bit; gains `session: u32` at the end (15 bytes); a `RUN` naming a session that is not current is refused with `StaleSession` before anything else; a repeated `RUN` with the same request id in the same session does not run again |
+| `RunReport` | `budget_exceeded` covers the time budget, now enforced. A `STOP` report carries the stopped run's instruction count. A foreground `RUN` stopped by `STOP` is answered `stopped` |
+| New: `RunStatus` | The payload of 2.3 |
+| `StoreProgram` | Gains `total_len: u32` and `program_crc32: u32`; refused with `ProgramNotLoaded` unless the loaded program matches all three (Trust model) |
+| Overview, Future Extensions | The trust model of BVM27: no request is authenticated; CRCs, ids and nonces are not security values; one host per session |
+| `ErrorPayload` | `bytecode_offset` is renamed `detail`, same position and width |
+| `HelloAck` | Gains `session: u32`, the number of the session this `HELLO` started, never 0 and not restarted at 1 by a reset. `board_nonce` must differ from one boot to the next. A `HELLO` starts a session; before the first one since boot the board answers `NoSession` to `RUN`, the `PROGRAM_*` requests and `STORE_PROGRAM` |
+| Error Codes | Adds `0x0006 Busy`, `0x0007 NoSession`, `0x0008 StaleSession`, `0x0210`–`0x021A`, `0x0221 BudgetNotAllowed`. `PayloadTooLarge` is no longer used for a module that is too long |
+| Flow Control | Rewritten: the assertions of 1.1; the host splits by `max_chunk_bytes`; "it may return `BoardBusy`" becomes `Busy` with the control requests excepted; "must still accept `STOP`, `PING`, and `READ_STATE`" becomes "serves every request during a background run" |
+| Host operation response mapping (BVM04e) | The `PROGRAM_*` identity rows become the acknowledgement fields; "BEGIN, CHUNK, and END board errors are fatal" is replaced by 1.6; `RUN` is repeatable by request id; the recovery of 2.8 |
+
+### BVM03
+
+| Section | Change |
+| --- | --- |
+| Memory Model | The program buffer becomes the arena; the device holds the staging state, the slot table and the last-run record |
+| Main Loop | The pseudo-code becomes `endpoint.poll` (2.1), a slice in every poll. "Boards without background execution … return `UnsupportedCapability` or `BoardBusy`" becomes: `UnsupportedCapability` when `background_runs` is false. `serve_available`, `serve_one` and the blocking default are removed. The transport contract covers writes |
+| Instruction Budget, "Check points" | Check point 3 also ends a slice whose wall quantum has passed. Slice entry first continues an owed sleep, then tests a zero limit |
+| "The wall-time bound" | The 65.535 s term becomes `poll_interval_ms`: a sleep yields, and a run that requests more than `2 · poll_interval_ms` of sleep, in sleeps of any length, while the clock does not move faults with `ClockStuck` |
+| "What follows" | "Background slices" and "A budget of 1 is at most one lap" are replaced by 2.2. "Each slice starts with an independent budget" is kept for the runtime and gains: the device derives the limit from what is left of the run's budget. Determinism is restated for the run, with the HAL trace equal modulo sleep splitting |
+| Handle Table, "When a program ends" | A device does not load a module flagged for persistent handles (1.9) |
+| Public API | `run_slice` takes the two slice limits; the cursor carries the owed sleep; `StopSource` and `EmbeddedRunner` |
+| Eject Packaging | Section 3 |
+| Test Strategy | L5 to L8, L13 to L18 |
+
+### BVM22
+
+BVM22 owns the feature registry and the release table; these are requests to
+it.
+
+| Section | Change |
+| --- | --- |
+| The feature registry | Bits 21 `background_runs` (BVM27), 22 `held_resources` and 23 `link_loss_release` (BVM26). Bit 2 `pipelining`: its text gains "control requests during a run are not pipelining". Build rule: `stored_programs` with autorun requires `background_runs`. Bit 21 is generated from `PORT_LIMITS.background_runs` |
+| Run-time faults and release, "When it runs" | The three rows of 2.4: the release `PROGRAM_BEGIN` performed moves to the commit at `PROGRAM_END` |
+| Run entry state | "`PROGRAM_BEGIN` releases everything and empties the stack" becomes "a commit does"; a flagged module is refused at `PROGRAM_END` and by `admit` (1.9) |
+| Host tables | Gain what a host needs from `PORT_LIMITS`: `max_program_bytes`, `atomic_replace_bytes`, the two caps, `stop_latency_ms`, `end_timeout_ms`, `store_timeout_ms`, `background_runs`, `run_time_max_chunk_bytes` (0 = no uploads during a run) |
+| Properties | P2 and P10 gain uploads and commits in their alphabets (L13, L14). P9 is stated per slot (L2) |
+| Section 4, native C | `stop_points`; release in the ejected function remains step 5 |
+
+### Others
+
+| Specification | Change |
+| --- | --- |
+| BVM04, BVM04h | `start_run` / `stop` / `wait` / `status`; upload policies and report; the `stop` and `status` session lines; error kinds for the new codes |
+| BVM09 | Frame rows for the new payloads and codes; session transcripts; **fault scripts** for own-codec clients |
+| BVM14 | The qualification table of 4.5; the transport contract of 2.3, both directions |
+| BVM20 | The live mode's call region now includes slice turns; results before and after are reported separately; jitter is reported beside the median |
+| BVM26 | Review B1: an upload no longer releases at `PROGRAM_BEGIN`, but a commit releases everything, so host-held outputs across a change of program remain B1 (a), gated on the owner's decision and on `link_loss_release`; when granted it changes one row of 1.9. `already_loaded` gives "upload once, run again with keep" without it. Reset detection (review question 4) is `NoSession` and the per-boot nonce of 2.3. `deploy` (review M5) maps to a background run, `RUN_STATUS` and `STOP`; a typed `Busy`; B1 (b) is W14 |
+
+## 8. Owner questions
+
+Each states the proposal the design is written to. A different answer
+changes the section named.
+
+1. **Arena size** (1.4). Propose `A = 2 · arena_need(8,192)` on the ESP32
+   and Pico (+8,192 bytes of static RAM each with today's identity), so any
+   module is replaced atomically, and one arena on the Uno R4, which then
+   needs `discard_first` whenever two programs do not fit. The figure is
+   fixed only after BVM25 defines `arena_need`.
+2. **Default replace policy** (1.4). Propose `AtomicOrDiscard` for
+   interactive sessions, with the report saying which happened, and `Atomic`
+   for any flow that stores.
+3. **Foreground caps** (2.6). Propose 10 s on every port and an instruction
+   cap per port of twice what the board can execute in that time.
+4. **Where the upload's release happens** (1.9). Propose: at the commit,
+   not at `PROGRAM_BEGIN`, so that a failed or abandoned upload disturbs
+   nothing and a successful replace still releases everything. Keeping
+   outputs driven across a commit is not proposed here: that is exactly
+   BVM26 B1 (a), with its link-loss precondition, and is the owner's
+   decision in BVM26.
+5. **Several program slots** (B1 (b), 1.7). Designed as W14; needs the
+   approval the BVM26 review asked for.
+6. **Is a foreground run only a dead-man timer?** A foreground run ends when
+   its host goes away (its time budget, or the next `HELLO`). A background
+   run does not: it keeps driving its outputs with no host for as long as it
+   likes. If a product needs "outputs go safe when the link is lost", is
+   that `link_loss_release` (BVM26, bit 23) applied to background runs, or
+   should a background run be required to carry a time budget unless the
+   host opts out? Proposed: the former; BVM27 adds nothing.
+7. **Does a new session learn that a background run exists?** Proposed: the
+   host sends `RUN_STATUS` after every `HELLO`; no field is added to
+   `HELLO_ACK`.
+8. **A recovery input for ejected products** (section 3). The injected stop
+   source is enough for a stop. Whether a board must name a recovery input
+   (a button held at boot) is a question for the first port that autoruns a
+   stored program.
+9. **Authenticated uploads** (Trust model). Out of scope for V1. Later:
+   signed modules, or a pairing secret established out of band? Needed
+   before any wireless transport ships.
+
+## Later
+
+- Events: an unsolicited report when a background run ends, instead of
+  polling `RUN_STATUS`.
+- Waiting calls other than sleep that yield (a bus transfer with a deadline,
+  a socket read), which would shrink `W`.
+- A larger `max_frame_payload` on boards with RAM for it, for faster
+  uploads.
+- Resuming an upload across sessions.
+- An `end_reason` in `RunReport` itself.
