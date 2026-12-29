@@ -558,9 +558,12 @@ while the DAC drives it, A4/A5 while the header I²C bus is open, a GPIO
 handle's pin): the runtime refuses it there with `ResourceBusy` before the
 HAL is called ("One owner per pin"). It holds nothing afterwards. The SPI chip select
 is recorded by the port and released by the bus's close, above. Wi-Fi
-association is not reachable from a program yet (no call joins a network),
-so it is neither recorded nor released; the call that adds it must add its
-release here.
+association is a call the runtime dispatches (`network.wifi_associate`,
+which the Uno R4 port forwards to its backend), but no real backend
+implements it yet: every one answers `UnsupportedMode` (the backend trait's
+default), so no program can join a network, and association is neither
+recorded nor released. The backend that implements it must add its release
+here (a disconnect on release, and in the fault-stop hook).
 
 Releasing something the HAL never opened or drove returns `Ok`: a pin never
 driven, a bus never opened, a feature the board does not offer. The runtime
@@ -637,7 +640,7 @@ release failed. What follows depends on the image and the request:
 | Image or request | After the hook |
 | --- | --- |
 | Live, any request | Keeps serving in the release-pending state: answers `HELLO`, refuses `RUN` and `RUN_STORED` with `BoardFault`, "resource cleanup failed". `STOP`, a reset-flagged `RUN` and `PROGRAM_BEGIN` retry the release, and a retry that completes it ends the pending state |
-| Live, `RESET_VM` | Retries the release. If it fails again, the hook runs again and the runtime forgets everything it recorded: the pin-driving resources (GPIO and bus handles, PWM and DAC pins, the matrix), which the hook has undriven, and the sockets (TCP, UDP and the pending DNS socket), which the hook cannot reach and which are abandoned. The VM is reset either way and the pending state ends, so the board does not lock. If the hook reported a release it could not make, a pin may still be driven, and the runtime no longer records it. If no socket was abandoned and the hook undrove everything, the answer is the usual empty `RESET_VM`; otherwise it is `BoardFault` naming what is left, the still-driven pins first ("reset; pins may still be driven; abandoned tcp sockets"), because the empty answer BVM01 requires cannot carry the report |
+| Live, `RESET_VM` | Retries the release. If it fails again, the hook runs again and the runtime forgets everything it recorded: the pin-driving resources (GPIO and bus handles, PWM and DAC pins, the matrix, chip selects), which the hook has undriven if it reports success, and the sockets (TCP, UDP and the pending DNS socket), which the hook cannot reach and which are abandoned. The VM is reset either way and the pending state ends, so the board does not lock. If the hook reported a release it could not make, a pin may still be driven, and the runtime no longer records it. If no socket was abandoned and the hook undrove everything, the answer is the usual empty `RESET_VM`; otherwise it is `BoardFault` naming what is left, the still-driven pins first ("reset; pins may still be driven; abandoned tcp sockets"), because the empty answer BVM01 requires cannot carry the report |
 | Live, `BOOTLOADER_REBOOT` | Reboots anyway: a board that cannot release can always be reflashed, and the reboot clears what the runtime still recorded |
 | Embedded | Halts: starts no further run and does not restart |
 
@@ -709,8 +712,10 @@ step named:
   the reserved pins above; the pin tables (`ESP32_DEVKIT_V1_DIGITAL_PINS`,
   `ARDUINO_SERIAL_LINK_DIGITAL_PINS`, the Mega's, `PICO_W_DIGITAL_PINS`)
   give them no mode, and the host tables are built from the same constants.
-  Wi-Fi association is not a runtime resource yet (no call joins a
-  network), so there is nothing of it to release or abandon. On the Uno R4 it
+  Wi-Fi association is not a runtime resource yet: the runtime dispatches
+  `network.wifi_associate`, but no real backend implements it (each answers
+  `UnsupportedMode`), so there is nothing of it to release or abandon. The
+  backend that implements it must add its release. On the Uno R4 it
   goes through every release the backend has, not only `release_gpio`
   (a backend's GPIO release covers only the pins its GPIO open drove): each
   header pin with a mode, each PWM pin, the DAC pin, every I²C, SPI, UART
