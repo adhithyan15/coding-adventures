@@ -12,7 +12,7 @@
 //! row skipped.
 
 use board_vm_ir::features::{
-    call_feature, Feature, FeatureRule, FeatureSet, FeatureSetError, CALL_FEATURES,
+    call_feature, Feature, FeatureRule, FeatureSet, FeatureSetError, PortFacts, CALL_FEATURES,
     ENCODED_FEATURE_SET_LEN,
 };
 use board_vm_ir::CapabilitySet;
@@ -478,8 +478,34 @@ fn a_rule_added_anywhere_in_the_section_is_seen() {
     }
 }
 
-/// Every combination of the five bits a rule names, and the port's latch,
-/// with all the other bits clear and then all set.
+const RESERVED: [Feature; 3] = [
+    Feature::PinInterrupts,
+    Feature::HeldResources,
+    Feature::LinkLossRelease,
+];
+
+/// The reserved set, checked against the registry table's own words.
+#[test]
+fn reserved_features_are_the_ones_the_specification_reserves() {
+    let mut rows = spec_table("### One table");
+    rows.pop();
+    let marked: Vec<&str> = rows
+        .iter()
+        .filter(|row| row[2].contains("**Reserved**") || row[2].contains("no board can set it"))
+        .map(|row| row[1].trim_matches('`'))
+        .collect();
+    let reserved: Vec<&str> = FeatureSet::RESERVED.features().map(Feature::name).collect();
+    assert_eq!(reserved, marked);
+    assert_eq!(
+        FeatureSet::RESERVED.features().collect::<Vec<_>>(),
+        RESERVED
+    );
+}
+
+/// Every combination of the nine bits a rule names and the three port facts,
+/// with every other registered and unregistered bit clear and then set. The
+/// expected answer is a separate list of the rules, written as BVM22 states
+/// them.
 #[test]
 fn the_first_broken_rule_for_every_combination() {
     let named = [
@@ -488,39 +514,56 @@ fn the_first_broken_rule_for_every_combination() {
         Feature::Dns,
         Feature::Udp,
         Feature::Watchdog,
+        Feature::BackgroundRuns,
+        Feature::PinInterrupts,
+        Feature::HeldResources,
+        Feature::LinkLossRelease,
     ];
     let others = !named.iter().fold(0, |bits, f| bits | 1_u64 << *f as u8);
-    for combination in 0..32_u32 {
-        let has = |index: u32| combination >> index & 1 == 1;
-        let (live_vm, stored, dns, udp, watchdog) = (has(0), has(1), has(2), has(3), has(4));
+    for combination in 0..1_u32 << (named.len() + 3) {
+        let has = |index: usize| combination >> index & 1 == 1;
         let mut set = FeatureSet::EMPTY;
         for (index, &feature) in named.iter().enumerate() {
-            if has(index as u32) {
+            if has(index) {
                 set = set.with(feature);
             }
         }
-        for latch in [false, true] {
-            let broken: Vec<FeatureRule> = [
-                (
-                    stored && !live_vm,
-                    FeatureRule::StoredProgramsRequiresLiveVm,
-                ),
-                (dns && !udp, FeatureRule::DnsRequiresUdp),
-                (
-                    watchdog && stored && !latch,
-                    FeatureRule::WatchdogWithStoredProgramsRequiresLatch,
-                ),
-            ]
+        let port = PortFacts {
+            watchdog_latch: has(9),
+            boot_autorun: has(10),
+            image_watchdog_shares_program_timer: has(11),
+        };
+        let on = |feature| set.contains(feature);
+        let stored = on(Feature::StoredPrograms);
+        let watchdog = on(Feature::Watchdog);
+        let mut broken = vec![
+            (
+                stored && !on(Feature::LiveVm),
+                FeatureRule::StoredProgramsRequiresLiveVm,
+            ),
+            (
+                on(Feature::Dns) && !on(Feature::Udp),
+                FeatureRule::DnsRequiresUdp,
+            ),
+            (
+                watchdog && stored && !port.watchdog_latch,
+                FeatureRule::WatchdogWithStoredProgramsRequiresLatch,
+            ),
+            (
+                stored && port.boot_autorun && !on(Feature::BackgroundRuns),
+                FeatureRule::BootAutorunRequiresBackgroundRuns,
+            ),
+            (
+                watchdog && port.image_watchdog_shares_program_timer,
+                FeatureRule::WatchdogSharesImageTimer,
+            ),
+        ];
+        broken.extend(RESERVED.map(|f| (on(f), FeatureRule::ReservedFeature(f))));
+        let expected = broken
             .into_iter()
-            .filter_map(|(is_broken, rule)| is_broken.then_some(rule))
-            .collect();
-            for set in [set, FeatureSet::from_bits(set.bits() | others)] {
-                assert_eq!(
-                    set.first_broken_rule(latch),
-                    broken.first().copied(),
-                    "{combination:#07b}, latch {latch}"
-                );
-            }
+            .find_map(|(is_broken, rule)| is_broken.then_some(rule));
+        for set in [set, FeatureSet::from_bits(set.bits() | others)] {
+            assert_eq!(set.first_broken_rule(port), expected, "{combination:#014b}");
         }
     }
 }
@@ -560,6 +603,30 @@ fn errors_and_rules_say_what_is_wrong() {
         (
             FeatureRule::WatchdogWithStoredProgramsRequiresLatch,
             "watchdog with stored_programs requires the port's watchdog latch",
+        ),
+        (
+            FeatureRule::BootAutorunRequiresBackgroundRuns,
+            "stored_programs with boot autorun requires background_runs",
+        ),
+        (
+            FeatureRule::WatchdogSharesImageTimer,
+            "watchdog needs a timer the image's own watchdog does not use",
+        ),
+        (
+            FeatureRule::ReservedFeature(Feature::PinInterrupts),
+            "pin_interrupts is reserved",
+        ),
+        (
+            FeatureRule::ReservedFeature(Feature::HeldResources),
+            "held_resources is reserved",
+        ),
+        (
+            FeatureRule::ReservedFeature(Feature::LinkLossRelease),
+            "link_loss_release is reserved",
+        ),
+        (
+            FeatureRule::ReservedFeature(Feature::Gpio),
+            "a reserved feature is set",
         ),
     ] {
         assert_eq!(rule.to_string(), words);

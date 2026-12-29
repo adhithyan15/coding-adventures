@@ -279,8 +279,27 @@ pub const ENCODED_FEATURE_SET_LEN: usize = 1 + WORDS_SENT as usize * WORD_BYTES;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FeatureSet(u64);
 
-/// A rule that ties one bit of a set to another (BVM22, section 1). A
-/// firmware image whose set breaks one must not build.
+/// What a port knows about itself that no bit records, and that some rule
+/// needs.
+///
+/// There is deliberately no `Default`: for two of these facts `false` is the
+/// permissive answer, so a port has to state each one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PortFacts {
+    /// The port can tell a watchdog reset from any other, and keeps that in
+    /// storage that survives every reset (`WATCHDOG_LATCH`).
+    pub watchdog_latch: bool,
+    /// The image runs a stored program at boot.
+    pub boot_autorun: bool,
+    /// The image owns a watchdog for its own halt (`image_watchdog_ms > 0`)
+    /// and the program's watchdog calls would use that same timer. One timer
+    /// cannot serve both: the firmware loop feeds the first, the program the
+    /// second.
+    pub image_watchdog_shares_program_timer: bool,
+}
+
+/// A rule about which bits a firmware image may set (BVM22, section 1). An
+/// image whose set breaks one must not build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FeatureRule {
     /// A program reaches a storage slot only through an upload.
@@ -291,6 +310,13 @@ pub enum FeatureRule {
     /// the watchdog resets the board, so the port has to be able to latch
     /// that fact across resets.
     WatchdogWithStoredProgramsRequiresLatch,
+    /// A program started at boot is a run with no request in flight.
+    BootAutorunRequiresBackgroundRuns,
+    /// The image's own watchdog and the program's need separate timers.
+    WatchdogSharesImageTimer,
+    /// The feature has no HAL trait, or is not specified yet, so no board can
+    /// offer it.
+    ReservedFeature(Feature),
 }
 
 impl FeatureRule {
@@ -303,6 +329,16 @@ impl FeatureRule {
             Self::WatchdogWithStoredProgramsRequiresLatch => {
                 "watchdog with stored_programs requires the port's watchdog latch"
             }
+            Self::BootAutorunRequiresBackgroundRuns => {
+                "stored_programs with boot autorun requires background_runs"
+            }
+            Self::WatchdogSharesImageTimer => {
+                "watchdog needs a timer the image's own watchdog does not use"
+            }
+            Self::ReservedFeature(Feature::PinInterrupts) => "pin_interrupts is reserved",
+            Self::ReservedFeature(Feature::HeldResources) => "held_resources is reserved",
+            Self::ReservedFeature(Feature::LinkLossRelease) => "link_loss_release is reserved",
+            Self::ReservedFeature(_) => "a reserved feature is set",
         }
     }
 }
@@ -356,16 +392,29 @@ impl FeatureSet {
     /// The set with no features, which is also `FeatureSet::default()`.
     pub const EMPTY: Self = Self(0);
 
+    /// The features no board may set: `pin_interrupts` has no call or HAL
+    /// trait, and `held_resources` and `link_loss_release` are not specified.
+    /// Specifying one removes it from here.
+    pub const RESERVED: Self = Self::EMPTY
+        .with(Feature::PinInterrupts)
+        .with(Feature::HeldResources)
+        .with(Feature::LinkLossRelease);
+
     /// This set plus `feature`. With [`FeatureSet::EMPTY`] this builds a set
     /// at compile time:
     ///
     /// ```
-    /// use board_vm_ir::features::{Feature, FeatureSet};
+    /// use board_vm_ir::features::{Feature, FeatureSet, PortFacts};
     ///
     /// const SET: FeatureSet = FeatureSet::EMPTY
     ///     .with(Feature::LiveVm)
     ///     .with(Feature::Gpio);
-    /// const _: () = assert!(SET.first_broken_rule(false).is_none());
+    /// const PORT: PortFacts = PortFacts {
+    ///     watchdog_latch: false,
+    ///     boot_autorun: false,
+    ///     image_watchdog_shares_program_timer: false,
+    /// };
+    /// const _: () = assert!(SET.first_broken_rule(PORT).is_none());
     /// ```
     pub const fn with(self, feature: Feature) -> Self {
         Self(self.0 | feature.mask())
@@ -380,28 +429,45 @@ impl FeatureSet {
             .filter(move |&feature| self.contains(feature))
     }
 
-    /// The first rule among bits that this set breaks, in the order BVM22
-    /// lists them, or `None` if it keeps them all. This is the only place the
+    /// The first rule that a firmware image with this set and this port
+    /// breaks, or `None` if it keeps them all. This is the only place the
     /// rules are written down in code.
     ///
-    /// `watchdog_latch` is a fact about the port, not a bit: whether it can
-    /// tell a watchdog reset from another and remember it (`WATCHDOG_LATCH`).
-    ///
-    /// | set has | and lacks | broken rule |
+    /// | set has | and | broken rule |
     /// | --- | --- | --- |
-    /// | `stored_programs` | `live_vm` | [`FeatureRule::StoredProgramsRequiresLiveVm`] |
-    /// | `dns` | `udp` | [`FeatureRule::DnsRequiresUdp`] |
-    /// | `watchdog`, `stored_programs` | the latch | [`FeatureRule::WatchdogWithStoredProgramsRequiresLatch`] |
-    pub const fn first_broken_rule(self, watchdog_latch: bool) -> Option<FeatureRule> {
+    /// | `stored_programs` | no `live_vm` | [`FeatureRule::StoredProgramsRequiresLiveVm`] |
+    /// | `dns` | no `udp` | [`FeatureRule::DnsRequiresUdp`] |
+    /// | `watchdog`, `stored_programs` | no watchdog latch | [`FeatureRule::WatchdogWithStoredProgramsRequiresLatch`] |
+    /// | `stored_programs` | boot autorun, no `background_runs` | [`FeatureRule::BootAutorunRequiresBackgroundRuns`] |
+    /// | `watchdog` | the image owns that timer | [`FeatureRule::WatchdogSharesImageTimer`] |
+    /// | a [`FeatureSet::RESERVED`] bit | | [`FeatureRule::ReservedFeature`] |
+    ///
+    /// The rows are checked in that order.
+    ///
+    /// This is a check on a **firmware build**. A host must not apply it to a
+    /// board's reply: a newer board may set a bit that was reserved when the
+    /// host was built, and a host never refuses a board for that.
+    pub const fn first_broken_rule(self, port: PortFacts) -> Option<FeatureRule> {
         let stored = self.contains(Feature::StoredPrograms);
+        let watchdog = self.contains(Feature::Watchdog);
         if stored && !self.contains(Feature::LiveVm) {
             Some(FeatureRule::StoredProgramsRequiresLiveVm)
         } else if self.contains(Feature::Dns) && !self.contains(Feature::Udp) {
             Some(FeatureRule::DnsRequiresUdp)
-        } else if stored && self.contains(Feature::Watchdog) && !watchdog_latch {
+        } else if stored && watchdog && !port.watchdog_latch {
             Some(FeatureRule::WatchdogWithStoredProgramsRequiresLatch)
+        } else if stored && port.boot_autorun && !self.contains(Feature::BackgroundRuns) {
+            Some(FeatureRule::BootAutorunRequiresBackgroundRuns)
+        } else if watchdog && port.image_watchdog_shares_program_timer {
+            Some(FeatureRule::WatchdogSharesImageTimer)
         } else {
-            None
+            // The lowest reserved bit that is set. With none set this is bit
+            // 64, which is no feature.
+            let lowest = (self.0 & Self::RESERVED.0).trailing_zeros() as u8;
+            match Feature::from_bit(lowest) {
+                Some(feature) => Some(FeatureRule::ReservedFeature(feature)),
+                None => None,
+            }
         }
     }
 
