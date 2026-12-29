@@ -4,6 +4,7 @@ use core::convert::TryFrom;
 
 /// The feature registry, the call-to-bit map and the feature set (BVM22).
 pub mod features;
+pub mod signature;
 
 pub const MODULE_MAGIC: [u8; 4] = *b"BVM1";
 pub const MODULE_VERSION: u8 = 1;
@@ -141,61 +142,6 @@ pub const CAP_NETWORK_DNS_EXCHANGE_UDP: u16 = 0x4E;
 pub const CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY: u16 = 0x4F;
 pub const CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK: u16 = 0x50;
 pub const CAP_STORAGE_SIZE: u16 = 0x51;
-
-const CAP_GPIO_OPEN_U8: u8 = CAP_GPIO_OPEN as u8;
-const CAP_GPIO_WRITE_U8: u8 = CAP_GPIO_WRITE as u8;
-const CAP_GPIO_READ_U8: u8 = CAP_GPIO_READ as u8;
-const CAP_GPIO_CLOSE_U8: u8 = CAP_GPIO_CLOSE as u8;
-const CAP_TIME_SLEEP_MS_U8: u8 = CAP_TIME_SLEEP_MS as u8;
-const CAP_TIME_NOW_MS_U8: u8 = CAP_TIME_NOW_MS as u8;
-const CAP_PWM_WRITE_U8: u8 = CAP_PWM_WRITE as u8;
-const CAP_ADC_READ_U8: u8 = CAP_ADC_READ as u8;
-const CAP_DAC_WRITE_U12_U8: u8 = CAP_DAC_WRITE_U12 as u8;
-const CAP_I2C_OPEN_U8: u8 = CAP_I2C_OPEN as u8;
-const CAP_I2C_WRITE_U8_U8: u8 = CAP_I2C_WRITE_U8 as u8;
-const CAP_I2C_READ_U8_U8: u8 = CAP_I2C_READ_U8 as u8;
-const CAP_I2C_WRITE_CAP_U8: u8 = CAP_I2C_WRITE as u8;
-const CAP_I2C_READ_CAP_U8: u8 = CAP_I2C_READ as u8;
-const CAP_I2C_TRANSFER_U8: u8 = CAP_I2C_TRANSFER as u8;
-const CAP_SPI_OPEN_U8: u8 = CAP_SPI_OPEN as u8;
-const CAP_SPI_TRANSFER_U8: u8 = CAP_SPI_TRANSFER as u8;
-const CAP_UART_OPEN_U8: u8 = CAP_UART_OPEN as u8;
-const CAP_UART_WRITE_U8: u8 = CAP_UART_WRITE as u8;
-const CAP_UART_READ_U8: u8 = CAP_UART_READ as u8;
-const CAP_LED_MATRIX_FRAME_U8: u8 = CAP_LED_MATRIX_FRAME as u8;
-const CAP_CAN_OPEN_U8: u8 = CAP_CAN_OPEN as u8;
-const CAP_CAN_WRITE_U8: u8 = CAP_CAN_WRITE as u8;
-const CAP_CAN_READ_U8: u8 = CAP_CAN_READ as u8;
-const CAP_RTC_NOW_U8: u8 = CAP_RTC_NOW as u8;
-const CAP_RTC_SET_U8: u8 = CAP_RTC_SET as u8;
-const CAP_WATCHDOG_CONFIGURE_U8: u8 = CAP_WATCHDOG_CONFIGURE as u8;
-const CAP_WATCHDOG_KICK_U8: u8 = CAP_WATCHDOG_KICK as u8;
-const CAP_STORAGE_WRITE_U8: u8 = CAP_STORAGE_WRITE as u8;
-const CAP_STORAGE_READ_U8: u8 = CAP_STORAGE_READ as u8;
-const CAP_STORAGE_SIZE_U8: u8 = CAP_STORAGE_SIZE as u8;
-const CAP_NETWORK_TCP_OPEN_U8: u8 = CAP_NETWORK_TCP_OPEN as u8;
-const CAP_NETWORK_TCP_WRITE_U8: u8 = CAP_NETWORK_TCP_WRITE as u8;
-const CAP_NETWORK_TCP_READ_U8: u8 = CAP_NETWORK_TCP_READ as u8;
-const CAP_NETWORK_TCP_CLOSE_U8: u8 = CAP_NETWORK_TCP_CLOSE as u8;
-const CAP_NETWORK_UDP_OPEN_U8: u8 = CAP_NETWORK_UDP_OPEN as u8;
-const CAP_NETWORK_UDP_WRITE_U8: u8 = CAP_NETWORK_UDP_WRITE as u8;
-const CAP_NETWORK_UDP_READ_U8: u8 = CAP_NETWORK_UDP_READ as u8;
-const CAP_NETWORK_UDP_CLOSE_U8: u8 = CAP_NETWORK_UDP_CLOSE as u8;
-const CAP_NETWORK_WIFI_ASSOCIATE_U8: u8 = CAP_NETWORK_WIFI_ASSOCIATE as u8;
-const CAP_NETWORK_WIFI_DISCONNECT_U8: u8 = CAP_NETWORK_WIFI_DISCONNECT as u8;
-const CAP_NETWORK_WIFI_STATUS_U8: u8 = CAP_NETWORK_WIFI_STATUS as u8;
-const CAP_NETWORK_DNS_RESOLVE_U8: u8 = CAP_NETWORK_DNS_RESOLVE as u8;
-const CAP_NETWORK_TCP_CONNECTED_U8: u8 = CAP_NETWORK_TCP_CONNECTED as u8;
-const CAP_NETWORK_UDP_AVAILABLE_U8: u8 = CAP_NETWORK_UDP_AVAILABLE as u8;
-const CAP_NETWORK_DNS_SET_SERVER_U8: u8 = CAP_NETWORK_DNS_SET_SERVER as u8;
-const CAP_NETWORK_TCP_AVAILABLE_U8: u8 = CAP_NETWORK_TCP_AVAILABLE as u8;
-const CAP_NETWORK_DNS_QUERY_U8: u8 = CAP_NETWORK_DNS_QUERY as u8;
-const CAP_NETWORK_DNS_RESPONSE_IPV4_U8: u8 = CAP_NETWORK_DNS_RESPONSE_IPV4 as u8;
-const CAP_NETWORK_UDP_WRITE_BYTES_U8: u8 = CAP_NETWORK_UDP_WRITE_BYTES as u8;
-const CAP_NETWORK_UDP_READ_BYTES_U8: u8 = CAP_NETWORK_UDP_READ_BYTES as u8;
-const CAP_NETWORK_DNS_EXCHANGE_UDP_U8: u8 = CAP_NETWORK_DNS_EXCHANGE_UDP as u8;
-const CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY_U8: u8 = CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY as u8;
-const CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK_U8: u8 = CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK as u8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Op {
@@ -1029,107 +975,17 @@ impl DepthWindow {
 /// Branches report the effect on the fall-through path; a conditional jump pops
 /// its condition on both paths. Unknown capability ids report `(0, 0)` because
 /// validation rejects them separately.
+///
+/// The numbers come from the typed signature table ([`signature`]), the one
+/// place each instruction's and capability's operands and results are written
+/// (BVM22, "Run entry state", precondition 5).
 pub fn stack_effect(op: Op) -> (i16, i16) {
-    match op {
-        Op::Halt | Op::Nop | Op::JumpS8(_) => (0, 0),
-        Op::PushFalse
-        | Op::PushTrue
-        | Op::PushU8(_)
-        | Op::PushU16(_)
-        | Op::PushU32(_)
-        | Op::PushI16(_)
-        | Op::PushBytes { .. } => (0, 1),
-        Op::Dup => (1, 2),
-        Op::Drop => (1, 0),
-        Op::Swap => (2, 2),
-        Op::Over => (2, 3),
-        Op::JumpIfFalseS8(_) | Op::JumpIfTrueS8(_) => (1, 0),
-        Op::CallU8(CAP_GPIO_OPEN_U8) | Op::CallU16(CAP_GPIO_OPEN) => (2, 1),
-        Op::CallU8(CAP_GPIO_WRITE_U8) | Op::CallU16(CAP_GPIO_WRITE) => (2, 0),
-        Op::CallU8(CAP_GPIO_READ_U8) | Op::CallU16(CAP_GPIO_READ) => (1, 1),
-        Op::CallU8(CAP_GPIO_CLOSE_U8) | Op::CallU16(CAP_GPIO_CLOSE) => (1, 0),
-        Op::CallU8(CAP_TIME_SLEEP_MS_U8) | Op::CallU16(CAP_TIME_SLEEP_MS) => (1, 0),
-        Op::CallU8(CAP_TIME_NOW_MS_U8) | Op::CallU16(CAP_TIME_NOW_MS) => (0, 1),
-        Op::CallU8(CAP_PWM_WRITE_U8) | Op::CallU16(CAP_PWM_WRITE) => (2, 0),
-        Op::CallU8(CAP_ADC_READ_U8) | Op::CallU16(CAP_ADC_READ) => (1, 1),
-        Op::CallU8(CAP_DAC_WRITE_U12_U8) | Op::CallU16(CAP_DAC_WRITE_U12) => (2, 0),
-        Op::CallU8(CAP_I2C_OPEN_U8) | Op::CallU16(CAP_I2C_OPEN) => (1, 1),
-        Op::CallU8(CAP_I2C_WRITE_U8_U8) | Op::CallU16(CAP_I2C_WRITE_U8) => (3, 0),
-        Op::CallU8(CAP_I2C_READ_U8_U8) | Op::CallU16(CAP_I2C_READ_U8) => (2, 1),
-        Op::CallU8(CAP_I2C_WRITE_CAP_U8) | Op::CallU16(CAP_I2C_WRITE) => (3, 0),
-        Op::CallU8(CAP_I2C_READ_CAP_U8) | Op::CallU16(CAP_I2C_READ) => (3, 1),
-        Op::CallU8(CAP_I2C_TRANSFER_U8) | Op::CallU16(CAP_I2C_TRANSFER) => (4, 1),
-        Op::CallU8(CAP_SPI_OPEN_U8) | Op::CallU16(CAP_SPI_OPEN) => (1, 1),
-        Op::CallU8(CAP_SPI_TRANSFER_U8) | Op::CallU16(CAP_SPI_TRANSFER) => (4, 1),
-        Op::CallU8(CAP_UART_OPEN_U8) | Op::CallU16(CAP_UART_OPEN) => (1, 1),
-        Op::CallU8(CAP_UART_WRITE_U8) | Op::CallU16(CAP_UART_WRITE) => (2, 0),
-        Op::CallU8(CAP_UART_READ_U8) | Op::CallU16(CAP_UART_READ) => (1, 1),
-        Op::CallU8(CAP_LED_MATRIX_FRAME_U8) | Op::CallU16(CAP_LED_MATRIX_FRAME) => (3, 0),
-        Op::CallU8(CAP_CAN_OPEN_U8) | Op::CallU16(CAP_CAN_OPEN) => (1, 1),
-        Op::CallU8(CAP_CAN_WRITE_U8) | Op::CallU16(CAP_CAN_WRITE) => (2, 0),
-        Op::CallU8(CAP_CAN_READ_U8) | Op::CallU16(CAP_CAN_READ) => (1, 1),
-        Op::CallU8(CAP_RTC_NOW_U8) | Op::CallU16(CAP_RTC_NOW) => (0, 1),
-        Op::CallU8(CAP_RTC_SET_U8) | Op::CallU16(CAP_RTC_SET) => (1, 0),
-        Op::CallU8(CAP_WATCHDOG_CONFIGURE_U8) | Op::CallU16(CAP_WATCHDOG_CONFIGURE) => (1, 0),
-        Op::CallU8(CAP_WATCHDOG_KICK_U8) | Op::CallU16(CAP_WATCHDOG_KICK) => (0, 0),
-        Op::CallU8(CAP_STORAGE_WRITE_U8) | Op::CallU16(CAP_STORAGE_WRITE) => (3, 0),
-        Op::CallU8(CAP_STORAGE_READ_U8) | Op::CallU16(CAP_STORAGE_READ) => (3, 1),
-        Op::CallU8(CAP_STORAGE_SIZE_U8) | Op::CallU16(CAP_STORAGE_SIZE) => (1, 1),
-        Op::CallU8(CAP_NETWORK_TCP_OPEN_U8) | Op::CallU16(CAP_NETWORK_TCP_OPEN) => (3, 1),
-        Op::CallU8(CAP_NETWORK_TCP_WRITE_U8) | Op::CallU16(CAP_NETWORK_TCP_WRITE) => (2, 0),
-        Op::CallU8(CAP_NETWORK_TCP_READ_U8) | Op::CallU16(CAP_NETWORK_TCP_READ) => (1, 1),
-        Op::CallU8(CAP_NETWORK_TCP_CLOSE_U8) | Op::CallU16(CAP_NETWORK_TCP_CLOSE) => (1, 0),
-        Op::CallU8(CAP_NETWORK_TCP_CONNECTED_U8) | Op::CallU16(CAP_NETWORK_TCP_CONNECTED) => (1, 1),
-        Op::CallU8(CAP_NETWORK_TCP_AVAILABLE_U8) | Op::CallU16(CAP_NETWORK_TCP_AVAILABLE) => (1, 1),
-        Op::CallU8(CAP_NETWORK_UDP_OPEN_U8) | Op::CallU16(CAP_NETWORK_UDP_OPEN) => (3, 1),
-        Op::CallU8(CAP_NETWORK_UDP_WRITE_U8) | Op::CallU16(CAP_NETWORK_UDP_WRITE) => (2, 0),
-        Op::CallU8(CAP_NETWORK_UDP_READ_U8) | Op::CallU16(CAP_NETWORK_UDP_READ) => (1, 1),
-        Op::CallU8(CAP_NETWORK_UDP_CLOSE_U8) | Op::CallU16(CAP_NETWORK_UDP_CLOSE) => (1, 0),
-        Op::CallU8(CAP_NETWORK_UDP_AVAILABLE_U8) | Op::CallU16(CAP_NETWORK_UDP_AVAILABLE) => (1, 1),
-        Op::CallU8(CAP_NETWORK_UDP_WRITE_BYTES_U8) | Op::CallU16(CAP_NETWORK_UDP_WRITE_BYTES) => {
-            (2, 0)
-        }
-        Op::CallU8(CAP_NETWORK_UDP_READ_BYTES_U8) | Op::CallU16(CAP_NETWORK_UDP_READ_BYTES) => {
-            (2, 1)
-        }
-        Op::CallU8(CAP_NETWORK_WIFI_ASSOCIATE_U8) | Op::CallU16(CAP_NETWORK_WIFI_ASSOCIATE) => {
-            (3, 1)
-        }
-        Op::CallU8(CAP_NETWORK_WIFI_DISCONNECT_U8) | Op::CallU16(CAP_NETWORK_WIFI_DISCONNECT) => {
-            (1, 0)
-        }
-        Op::CallU8(CAP_NETWORK_WIFI_STATUS_U8) | Op::CallU16(CAP_NETWORK_WIFI_STATUS) => (1, 1),
-        Op::CallU8(CAP_NETWORK_DNS_RESOLVE_U8) | Op::CallU16(CAP_NETWORK_DNS_RESOLVE) => (2, 1),
-        Op::CallU8(CAP_NETWORK_DNS_SET_SERVER_U8) | Op::CallU16(CAP_NETWORK_DNS_SET_SERVER) => {
-            (2, 0)
-        }
-        Op::CallU8(CAP_NETWORK_DNS_QUERY_U8) | Op::CallU16(CAP_NETWORK_DNS_QUERY) => (2, 1),
-        Op::CallU8(CAP_NETWORK_DNS_RESPONSE_IPV4_U8)
-        | Op::CallU16(CAP_NETWORK_DNS_RESPONSE_IPV4) => (2, 1),
-        Op::CallU8(CAP_NETWORK_DNS_EXCHANGE_UDP_U8) | Op::CallU16(CAP_NETWORK_DNS_EXCHANGE_UDP) => {
-            (5, 1)
-        }
-        Op::CallU8(CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY_U8)
-        | Op::CallU16(CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY) => (7, 1),
-        Op::CallU8(CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK_U8)
-        | Op::CallU16(CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK) => (8, 1),
-        Op::CallU8(_) | Op::CallU16(_) => (0, 0),
-        Op::ReturnTop => (1, 0),
-        //                      pops pushes
-        Op::LocalGet(_) => (0, 1),
-        Op::LocalSet(_) => (1, 0),
-        Op::AddU32
-        | Op::SubU32
-        | Op::MulU32
-        | Op::AndU32
-        | Op::OrU32
-        | Op::XorU32
-        | Op::ShlU32
-        | Op::ShrU32
-        | Op::EqU32
-        | Op::LtU32 => (2, 1),
-        Op::NezU32 | Op::BoolToU32 => (1, 1),
-    }
+    let effect = match op {
+        Op::CallU8(id) => signature::call_stack_effect(id as u16),
+        Op::CallU16(id) => signature::call_stack_effect(id),
+        _ => signature::instruction_stack_effect(op),
+    };
+    effect.unwrap_or((0, 0))
 }
 
 #[inline(always)]

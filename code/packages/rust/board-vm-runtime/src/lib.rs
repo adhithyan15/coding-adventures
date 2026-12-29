@@ -1,9 +1,13 @@
 #![no_std]
 
 use board_vm_ir::{
-    decode_next, validate, CapabilitySet, Module, Op, CAP_ADC_READ, CAP_CAN_OPEN, CAP_CAN_READ,
-    CAP_CAN_WRITE, CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE,
-    CAP_I2C_OPEN, CAP_I2C_READ, CAP_I2C_READ_U8, CAP_I2C_TRANSFER, CAP_I2C_WRITE, CAP_I2C_WRITE_U8,
+    decode_next,
+    signature::{
+        call_signature, dns_response_length_fits, gpio_mode_is_valid, pin_exists, read_length_fits,
+    },
+    validate, CapabilitySet, Module, Op, CAP_ADC_READ, CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE,
+    CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_I2C_OPEN,
+    CAP_I2C_READ, CAP_I2C_READ_U8, CAP_I2C_TRANSFER, CAP_I2C_WRITE, CAP_I2C_WRITE_U8,
     CAP_LED_MATRIX_FRAME, CAP_NETWORK_DNS_EXCHANGE_UDP, CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK,
     CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY, CAP_NETWORK_DNS_QUERY, CAP_NETWORK_DNS_RESOLVE,
     CAP_NETWORK_DNS_RESPONSE_IPV4, CAP_NETWORK_DNS_SET_SERVER, CAP_NETWORK_TCP_AVAILABLE,
@@ -1756,7 +1760,7 @@ where
             }
             CAP_I2C_READ => {
                 let len = self.pop_u8(ip)?;
-                if len as usize > MAX_BYTE_BUFFER_LEN {
+                if !read_length_fits(u32::from(len)) {
                     return Err(RuntimeError {
                         ip,
                         kind: RuntimeErrorKind::ByteBufferTooLarge,
@@ -1776,7 +1780,7 @@ where
             }
             CAP_I2C_TRANSFER => {
                 let read_len = self.pop_u8(ip)?;
-                if read_len as usize > MAX_BYTE_BUFFER_LEN {
+                if !read_length_fits(u32::from(read_len)) {
                     return Err(RuntimeError {
                         ip,
                         kind: RuntimeErrorKind::ByteBufferTooLarge,
@@ -1807,7 +1811,7 @@ where
             }
             CAP_SPI_TRANSFER => {
                 let read_len = self.pop_u8(ip)?;
-                if read_len as usize > MAX_BYTE_BUFFER_LEN {
+                if !read_length_fits(u32::from(read_len)) {
                     return Err(RuntimeError {
                         ip,
                         kind: RuntimeErrorKind::ByteBufferTooLarge,
@@ -1933,7 +1937,7 @@ where
             }
             CAP_STORAGE_READ => {
                 let len = self.pop_u8(ip)?;
-                if len as usize > MAX_BYTE_BUFFER_LEN {
+                if !read_length_fits(u32::from(len)) {
                     return Err(RuntimeError {
                         ip,
                         kind: RuntimeErrorKind::ByteBufferTooLarge,
@@ -2082,6 +2086,14 @@ where
             }
             CAP_NETWORK_UDP_READ_BYTES => {
                 let len = self.pop_u8(ip)?;
+                // As the I2C, SPI and storage reads: a length no buffer can
+                // hold is refused before the board is asked for it.
+                if !read_length_fits(u32::from(len)) {
+                    return Err(RuntimeError {
+                        ip,
+                        kind: RuntimeErrorKind::ByteBufferTooLarge,
+                    });
+                }
                 let handle = self.pop_handle(ip)?;
                 let token = self.handle_token(handle, HandleKind::NetworkUdp, ip)?;
                 let bytes =
@@ -2551,10 +2563,16 @@ where
 
     fn pop_gpio_mode(&mut self, ip: usize) -> Result<GpioMode, RuntimeError> {
         match self.pop_slot(ip)? {
-            Slot::U8(0) => Ok(GpioMode::Input),
-            Slot::U8(1) => Ok(GpioMode::Output),
-            Slot::U8(2) => Ok(GpioMode::InputPullup),
-            Slot::U8(3) => Ok(GpioMode::InputPulldown),
+            // The range is the signature table's predicate; the numbering is
+            // BVM02's. A mode the predicate admitted and this match did not
+            // name would still be refused.
+            slot @ Slot::U8(mode) if gpio_mode_is_valid(mode) => match mode {
+                0 => Ok(GpioMode::Input),
+                1 => Ok(GpioMode::Output),
+                2 => Ok(GpioMode::InputPullup),
+                3 => Ok(GpioMode::InputPulldown),
+                _ => Err(self.mismatch(slot, ip)),
+            },
             other => Err(self.mismatch(other, ip)),
         }
     }
@@ -2574,7 +2592,7 @@ where
     /// first matters: an adapter may attach the pin and then fail, and
     /// releasing a pin never driven is harmless.
     fn record_driven(&mut self, pin: u16, output: Output, ip: usize) -> Result<(), RuntimeError> {
-        if pin >= H::PIN_COUNT {
+        if !pin_exists(u32::from(pin), H::PIN_COUNT) {
             return Err(RuntimeError {
                 ip,
                 kind: RuntimeErrorKind::InvalidPin,
@@ -2832,7 +2850,7 @@ where
         response_len: u8,
         ip: usize,
     ) -> Result<ByteBuffer, RuntimeError> {
-        if response_len == 0 || response_len as usize > MAX_BYTE_BUFFER_LEN {
+        if !dns_response_length_fits(u32::from(response_len)) {
             return Err(RuntimeError {
                 ip,
                 kind: RuntimeErrorKind::ByteBufferTooLarge,
@@ -3349,6 +3367,21 @@ const fn returns_at_once(capability_id: u16) -> bool {
     )
 }
 
+/// [`returns_at_once`] is a `matches!` rather than a read of the signature
+/// table because it sits in the dispatch loop. This checks the two agree for
+/// every id there is, at compile time, at no cost to the run.
+const _: () = {
+    let mut id = 0u32;
+    while id <= u16::MAX as u32 {
+        let listed = match call_signature(id as u16) {
+            Some(row) => row.returns_at_once,
+            None => false,
+        };
+        assert!(returns_at_once(id as u16) == listed);
+        id += 1;
+    }
+};
+
 /// The check point after a capability call (see the `CALL` arms of the
 /// dispatch loop). The slice ends here when all three hold:
 ///
@@ -3446,6 +3479,10 @@ fn is_retryable_dns_udp_exchange_error(kind: RuntimeErrorKind) -> bool {
 
 #[cfg(test)]
 extern crate std;
+
+/// Every row of the signature table, driven through this interpreter.
+#[cfg(test)]
+mod signature_tests;
 
 #[cfg(test)]
 mod tests {

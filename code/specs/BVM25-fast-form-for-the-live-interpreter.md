@@ -346,7 +346,7 @@ Per instruction and per capability call, the table gives:
 | --- | --- | --- |
 | operands, in pop order, each with its accepted type set | mode: `{u8}`; pin: `{u8, u16}` | handle: `{handle}` |
 | result type | `handle` (kind GPIO) | none |
-| value-dependent faults, in the order they are tested, with how many operands are popped when each is raised | mode not in 0..=3: `TypeMismatch`, 1 popped; no free handle slot: `ResourceBusy`, 2 popped; HAL error, 2 popped, no handle allocated | closed, stale or wrong-kind handle: `HandleNotFound`, 1 popped; HAL error, 1 popped, **handle stays open** |
+| value-dependent faults, in the order they are tested, with how many operands are popped when each is raised | mode not in 0..=3: `TypeMismatch`, 1 popped; no free handle slot, a GPIO handle already open on the pin, or a pin another owner holds: `ResourceBusy`, 2 popped; HAL error, 2 popped, no handle allocated | closed, stale or wrong-kind handle: `HandleNotFound`, 1 popped; HAL error, 1 popped, **handle stays open** |
 | handle kind required | none | GPIO |
 | closes its handle operand | no | yes |
 | returns at once (not a check point) | yes | yes |
@@ -363,6 +363,14 @@ The accepted sets of the 33 instructions, as the interpreter has them at
 | `JUMP_IF_FALSE JUMP_IF_TRUE` | `{bool}` | |
 | `PUSH_FALSE PUSH_TRUE`, `PUSH_U8`, `PUSH_U16`, `PUSH_U32`, `PUSH_I16` | | `bool`, `u8`, `u16`, `u32`, `i16` |
 | `DUP OVER SWAP DROP LOCAL_GET LOCAL_SET RETURN_TOP` | any | the operand's own |
+| `PUSH_BYTES` | | `bytes` |
+| `HALT NOP JUMP` | none | none |
+| `CALL_U8 CALL_U16` | the called capability's row | the called capability's row |
+
+A type set in the table has eight members: the seven a fast-form slot can
+hold (see "Types: what the type pass proves") and `bytes`. `bytes` is never
+held in a fast-form slot; a program that would need one has no image
+(`UsesByteValues`, "Byte buffers").
 
 One invariant of the table is itself tested: **an arm does not look at the
 tag of an operand beyond testing that it is in the accepted set.** `SUB`
@@ -380,7 +388,21 @@ is closed and no other.** The close masks rely on both halves.
 
 `gpio.open`'s mode is the case that shows why value-dependent faults belong
 in the table: mode 4 is a `u8`, passes any type rule, and is a `TypeMismatch`
-at run time with the mode popped and the pin still on the stack.
+at run time with the mode popped and the pin still on the stack. In the
+table such a range is data: the fault names its operand, and its test is a
+`const fn` predicate that the interpreter calls too, so the type pass and
+translator do not write the rule again.
+
+Three places where the code is more particular than "the table's order"
+suggests:
+
+* `network.udp.read_bytes` refuses a length above 32 (`ByteBufferTooLarge`,
+  1 popped, the HAL not asked) like the other bounded reads. It did not
+  until this table listed what each call checks.
+* A DNS exchange tests its response length (0 or above 32) only after every
+  operand is popped, and retry and fallback test the wait bound before it.
+* A DNS row lists a malformed hostname before a too-long query, but the
+  encoder reports whichever it meets first as it walks the hostname.
 
 ### The frame
 
@@ -606,10 +628,12 @@ handle is not a literal), and the temporary is dead outside a swap, so a
 handle copy left in it is never read.
 
 **Every closing call does this, not only `gpio.close`.** The signature
-table marks each call that closes its handle operand (the network's
-`tcp_close` and `udp_close`, and the bus closes BVM22 step 1 adds, beside
-`gpio.close`). A closing call that goes through the bridge carries the same
-two masks. Its existing arm rewrites the copies on the tagged stack, which
+table marks each call that closes its handle operand. There are three:
+`gpio.close`, `network.tcp.close` and `network.udp.close`. (The HAL's
+`i2c_close`, `spi_close`, `uart_close` and `can_close` are release hooks the
+runtime calls when it lets go of what a run holds; no capability calls them,
+so no row closes a bus handle.) The two network closes, which go through the
+bridge, carry the same two masks. Its existing arm rewrites the copies on the tagged stack, which
 during a fast run holds only the call's own operands; the bridge then
 rewrites the frame's copies through the masks, after the arm has returned
 success. A close that faults rewrites nothing, as in the stack interpreter.
@@ -805,7 +829,8 @@ only at a check point or inside an owed sleep.
 ### Faults, and the paths that end a run
 
 * **Only calls fault** in a translated program, and each call's faults are
-  the signature table's rows: tested in the table's order, with the same
+  the signature table's rows: tested in the table's order (but for the DNS
+  hostname exception in "One signature table"), with the same
   kinds. A value-dependent fault whose operand is a constant (`gpio.open`
   with mode 4) is tested by the translator, which then makes no image; one
   whose operand is computed is tested by the operation at run time.
@@ -928,12 +953,16 @@ conditions, and adds four of its own.
 | 2. The run starts at offset 0 with exactly the validated entry depth | The fast loop is entered only at word 0, under BVM22's entry-depth rule (step 1 of the work breakdown: it is not in the code today). The entry types are fixed: an empty stack, or one `handle` for a module with the persistent-handles flag, whose tagged entry value is copied into slot 8 after the per-run check that its tag is `handle` (depth alone is not enough: a kept `u32` would be read as a handle) |
 | 3. A resumed run continues only from a cursor the board saved, for the same module, with the stack untouched | The fast cursor is the board's own and carries the image's key. It is never sent and a host cannot supply one |
 | 4. The program bytes have not changed since validation | The key holds the slot's upload generation; a commit discards the image and ends the run. The cache is a private field no protocol command addresses |
-| 5. Validator and interpreter take each instruction's stack effect from one table | The signature table: stack effects, operand sets, results and faults, read by the interpreter's arms, the type pass and the translator |
+| 5. Validator and interpreter take each instruction's stack effect from one table | The signature table. Met today by the validator reading it and tests checking the interpreter's arms against it, row by row; see the note below. The type pass and translator will read it |
 | Array accesses bounds-checked or proven in bounds | Every index is masked to a power-of-two array; no `unsafe`; and the image check proves the fields in range without the masks |
 | (added) The image is well formed | The independent image check |
 | (added) The fast loop computes what the stack interpreter computes | The differential test, which fails closed |
 | (added) A stale handle copy cannot match a new handle | Close masks |
 | (added) A corrupted image is memory safe | `TRAP` as operation 0 and as fill; total arithmetic; masked indexes; a zero count on a taken backward jump traps; the frame is zeroed per run. **Authority is not bounded for an unchecked or post-check-corrupted image**: its words can name any call the board has, with any slot as argument. What still stands between such an image and hardware is the handle test, the bridge's capability test and the HAL's own pin checks |
+
+Note on precondition 5: the interpreter's arms are still written by hand and
+are not generated from the table. "Generated from one table" closes with
+BVM22 step 3's generated dispatch.
 
 What stays at run time: the handle test on every call that takes one, every
 check the HAL makes, value-dependent faults on computed operands, the budget
