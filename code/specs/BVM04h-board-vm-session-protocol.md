@@ -462,13 +462,31 @@ Every `run` carries the session number of the session program's own
 - **A background run outlives the session that started it.** It keeps
   running, and keeps its outputs driven, after a `HELLO` (this session's or
   another host's), after `quit`, after end of input, and after the link is
-  lost. Closing the session program does not make the board safe. Unless
-  the program halts or returns by itself, what ends a background run is
-  exactly this list (BVM27 2.3, the `end_reason` table): `STOP`; `RESET_VM`;
-  `BOOTLOADER_REBOOT`; a new `RUN`; a commit that replaces its program; an
-  upload with `discard_first`; `STORE_PROGRAM`; a fault; its instruction
-  budget; a reset of the board. Each of them releases everything the run
-  held.
+  lost. Closing the session program does not make the board safe.
+- **What ends a background run this session started** (BVM27 2.3, the
+  `end_reason` table):
+  - the program halts or returns by itself. The session's `run` sets no
+    keep flag, so this releases everything too;
+  - `STOP`, `RESET_VM` or `BOOTLOADER_REBOOT`;
+  - a new `RUN`;
+  - a commit that replaces its program. An upload with `discard_first`
+    ends the run earlier, at `PROGRAM_BEGIN`, only when the board has to
+    drop that program to make room; when the upload fits beside it, the
+    run goes on until the commit;
+  - `STORE_PROGRAM`;
+  - a fault;
+  - its instruction budget;
+  - a reset of the board.
+
+  Nothing else ends it. The list is complete for a run this session
+  started, because the session sends `time_budget_ms = 0xFFFF_FFFF`. A
+  background run another host started with a time budget also ends at
+  that budget (`end_reason` 3).
+
+  In every case the board releases everything the run held, which means
+  the release is **attempted**. A release that fails stays pending and is
+  retried as BVM22's release table and BVM27 2.4 describe; until it
+  succeeds the output may still be driven, and the board reports it.
   A client that needs the outputs released sends `stop` and reads its
   answer before it closes.
 - The line's own limit on `instruction_budget` (section 6: 10,000,000) is
@@ -622,12 +640,26 @@ hatch.** This changes today's `upload`.
 
   | Endpoint | Raw authority |
   | --- | --- |
-  | `serial://`, and `--port` | may be granted |
+  | `serial://`, and `--port` | may be granted, on the assumption stated below |
   | `sim://`, the in-process board of section 2, which is private to this session program and has one client | may be granted |
-  | `tcp://` (localhost included), `ble://`, Bluetooth classic, a virtual board served to more than one client, and any endpoint added later until it is added to this table | refused |
+  | `tcp://` (localhost included), `ble://`, the Bluetooth classic endpoint scheme, a virtual board served to more than one client, an endpoint with no scheme, and any endpoint added later until it is added to this table | refused |
 
   The test is the endpoint's scheme against this table, made when the
   session is opened; a scheme the session does not recognise is refused.
+  An endpoint written with no scheme is refused raw authority as well:
+  today's endpoint parser reads a bare string as a TCP address, and raw
+  authority never follows from a guess.
+
+  **The serial rows rest on an assumption the session cannot check.** A
+  scheme says nothing about what is behind a serial path. A paired
+  Bluetooth serial port (`/dev/cu.<name>`, `/dev/rfcomm0`, a COM port), a
+  pty made by `socat` or `ser2net`, and a shared serial bridge all open as
+  serial ports, and the session does not try to detect them. Raw authority
+  on `--port` or `serial://` therefore assumes that the path is a locally
+  attached, wired device used by this program alone. Whoever grants raw
+  authority asserts that. They must not grant it on a Bluetooth serial
+  port, a network-backed pty or a shared bridge, although the session
+  cannot tell and will not refuse.
   `raw on` is an explicit choice made again in each session, and it is
   recorded in the session log.
 - Every module the session builds, raw or not, passes the same shared
