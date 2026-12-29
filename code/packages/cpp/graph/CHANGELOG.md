@@ -6,6 +6,9 @@ All notable changes to this package will be documented in this file.
 
 ### Added
 
+- Add standalone iterative `articulation_points(const Graph&)` returning
+  sorted cut vertices across all connected components.
+
 - Add standalone iterative `is_bipartite(const Graph&)` over all components,
   with explicit loop rejection and weight-independent two-coloring.
 

@@ -26,7 +26,8 @@ graph algorithms.
   The standalone `two_edge_connected_components.hpp` header adds the sorted
   partition that survives every individual edge deletion. The standalone
   `eulerian_trail.hpp` header adds a deterministic edge-once walk. The
-  standalone `bipartite.hpp` header adds a whole-graph two-color query.
+  standalone `bipartite.hpp` header adds a whole-graph two-color query. The
+  standalone `articulation_points.hpp` header adds sorted cut vertices.
 
 Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 (carrying an `ErrorKind`). Edge sorting uses a faithful `total_cmp` (Rust
@@ -43,6 +44,7 @@ Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 #include "two_edge_connected_components.hpp"
 #include "eulerian_trail.hpp"
 #include "bipartite.hpp"
+#include "articulation_points.hpp"
 namespace g = ca::graph;
 
 g::Graph gr(g::Repr::AdjacencyList);
@@ -59,6 +61,7 @@ auto cut_edges = g::bridges(gr);
 auto durable_edge_components = g::two_edge_connected_components(gr);
 auto trail = g::eulerian_trail(gr); // optional<vector<string>>
 bool bipartite = g::is_bipartite(gr);
+auto cut_vertices = g::articulation_points(gr);
 // forest.edges, forest.components, forest.total_weight
 ```
 
@@ -126,6 +129,15 @@ edge between equally colored vertices returns false. Edge weights do not
 affect the result. Ordered map lookups cost O(log V): adjacency-list time is
 O((V+E) log V), matrix row scans give O(V² log V) worst-case time, and the
 color map and queue use O(V) auxiliary storage.
+
+`articulation_points(gr)` returns sorted node IDs whose removal increases
+the original number of connected components. Isolates and loops do not
+create cut vertices; weights and properties do not affect the result. The
+iterative low-link traversal applies the root child-count and non-root low
+threshold rules without recursion proportional to path depth. Ordered maps
+give O((V+E) log V) adjacency-list time, matrix row scans give O(V² log V)
+worst-case time. Retained per-frame neighbor copies use O(V+E) auxiliary
+storage for adjacency lists and O(V²) worst-case for matrices.
 
 `minimum_spanning_tree` keeps its connected-only behavior and throws
 `ErrorKind::NotConnected` when the graph is disconnected. The additive forest

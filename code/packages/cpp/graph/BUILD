@@ -35,3 +35,7 @@ sh tools/run_bipartite.sh
 sh tools/public_bipartite_consumer.sh
 sh tools/negative_bipartite_controls.sh
 sh tools/fuzz_bipartite_gcc.sh
+sh tools/run_articulation_points.sh
+sh tools/public_articulation_consumer.sh
+sh tools/negative_articulation_controls.sh
+sh tools/fuzz_articulation_gcc.sh
