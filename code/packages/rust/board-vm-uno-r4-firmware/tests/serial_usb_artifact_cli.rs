@@ -9,7 +9,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Once;
+use std::sync::{Mutex, Once, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -472,9 +472,18 @@ fn invocation_record(tool: &str, args: &[&str]) -> String {
 /// that starts a process while the writing descriptor is open hands the child
 /// a copy of it until the child's own `exec`. The first run below waits that
 /// out; after it, nothing holds the file open for writing again.
+///
+/// Installing is one thread at a time. Otherwise two tests can both find a
+/// stub missing and both write it, and the later rename swaps a file not yet
+/// run into place under the first test's run.
+static INSTALLING: Mutex<()> = Mutex::new(());
+
 fn install_stub(name: &str, at: &Path, contents: &str) {
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("bvms00c-stubs");
     fs::create_dir_all(&directory).expect("create the shared stub directory");
+    // A test that failed while installing leaves nothing half done: the
+    // shared name only ever holds a whole file.
+    let _one_at_a_time = INSTALLING.lock().unwrap_or_else(PoisonError::into_inner);
     let shared = directory.join(name);
     if fs::read_to_string(&shared).ok().as_deref() != Some(contents) {
         // Written aside and renamed: tests run side by side.
