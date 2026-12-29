@@ -54,7 +54,7 @@ func repositoryTriggerSnapshotFor(t *testing.T) ([]discovery.Package, *directedg
 			entry.err = fmt.Errorf("discovery found no packages under %s/code", root)
 			return
 		}
-		entry.graph, entry.triggers, entry.err = resolver.ResolveWithTestTriggers(entry.packages)
+		entry.graph, entry.triggers, entry.err = resolveWithTestTriggers(entry.packages)
 	})
 	if entry.err != nil {
 		t.Fatalf("discover and resolve repository packages: %v", entry.err)

@@ -44,7 +44,7 @@ func TestBoardVMProtocolDeclaresWarrantProviderOnEveryBuildFront(t *testing.T) {
 
 	packages, _, _ := repositoryTriggerSnapshotFor(t)
 	for _, goos := range []string{"linux", "darwin", "windows"} {
-		view, err := platformGraphResolver(packages)(goos, packages)
+		view, err := platformGraphResolver(resolverTestRoot, packages)(goos, packages)
 		if err != nil {
 			t.Fatalf("resolve %s graph: %v", goos, err)
 		}

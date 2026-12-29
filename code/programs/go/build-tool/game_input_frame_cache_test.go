@@ -16,7 +16,6 @@ import (
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/executor"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 const (
@@ -119,7 +118,7 @@ func writeGameInputCacheFixture(t *testing.T) (string, []discovery.Package, *dir
 	}
 	ensureFixedPointReaderPackages(t, root)
 	ensureBoardVMIRDependencyPackage(t, root)
-	graph, _, err := resolver.ResolveWithTestTriggers(packages)
+	graph, _, err := resolveWithTestTriggers(packages)
 	if err != nil {
 		t.Fatalf("resolve complete cache fixture: %v", err)
 	}
@@ -291,7 +290,7 @@ func runGameInputFrameCacheProbe(
 	}
 	cachePath := filepath.Join(root, ".build-cache.json")
 	buildCache := cache.New()
-	buildCache.Load(cachePath)
+	buildCache.Load(cachePath, readBounded)
 	results := executor.ExecuteBuilds(
 		executionPackages, graph, buildCache, packageHashes, depsHashes,
 		false, false, 1, nil, nil, false,
@@ -476,7 +475,7 @@ func TestRepositoryProofToolDiffClosureSurvivesTypeScriptExecutionFilter(t *test
 		t.Fatal(err)
 	}
 	packages = packagesForPlatform(packages, runtime.GOOS)
-	graph, triggers, err := resolver.ResolveWithTestTriggers(packages)
+	graph, triggers, err := resolveWithTestTriggers(packages)
 	if err != nil {
 		t.Fatalf("resolve live repository package graph: %v", err)
 	}

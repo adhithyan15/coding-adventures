@@ -32,7 +32,7 @@ var fmtBaseline = map[string]int{
 	"internal/hasher":    105,
 	"internal/plan":      34,
 	"internal/reporter":  11,
-	"internal/resolver":  31,
+	"internal/resolver":  29,
 	"internal/starlark":  4,
 	"internal/validator": 116,
 }

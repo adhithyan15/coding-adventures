@@ -10,7 +10,6 @@ import (
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 // Literal expectations are independent of the production selector/path helper.
@@ -219,7 +218,7 @@ func TestSnapshotCatalogPlanAddsPrerequisitesWithoutDependents(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(consumer.Path, "package.json"), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}

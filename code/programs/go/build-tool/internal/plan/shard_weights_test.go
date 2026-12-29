@@ -467,7 +467,7 @@ func writeWeights(t *testing.T, body string) string {
 
 func TestLoadShardWeights(t *testing.T) {
 	good := writeWeights(t, `{"schema":"ci-package-durations-v1","unit":"seconds","source":{"runs":[1]},"durations":{"go/x":1.5}}`)
-	weights, err := LoadShardWeights(good)
+	weights, err := LoadShardWeights(good, readBounded)
 	if err != nil {
 		t.Fatalf("valid file rejected: %v", err)
 	}
@@ -487,7 +487,7 @@ func TestLoadShardWeights(t *testing.T) {
 		"negative":  {writeWeights(t, `{"schema":"ci-package-durations-v1","unit":"seconds","durations":{"a":-1}}`), "a has duration -1"},
 		"wrongtype": {writeWeights(t, `{"schema":"ci-package-durations-v1","unit":"seconds","durations":{"a":"1"}}`), "SHARD_WEIGHTS_INVALID"},
 	} {
-		if _, err := LoadShardWeights(tc.path); err == nil || !strings.Contains(err.Error(), tc.code) {
+		if _, err := LoadShardWeights(tc.path, readBounded); err == nil || !strings.Contains(err.Error(), tc.code) {
 			t.Fatalf("%s: got %v, want error containing %q", name, err, tc.code)
 		}
 	}

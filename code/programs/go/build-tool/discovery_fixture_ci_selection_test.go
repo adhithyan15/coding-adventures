@@ -14,7 +14,6 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 const discoveryRegistryFixturePath = "code/specs/fixtures/build-tool-v1/cases/discovery-language-registry.json"
@@ -162,7 +161,7 @@ func TestDiscoveryRegistryFixtureRenameKeepsDeletedSourcePath(t *testing.T) {
 func TestDiscoveryRegistryFixtureBuildPlanWritesNothingWhenConsumerMissing(t *testing.T) {
 	root := t.TempDir()
 	packages := discoveryRegistryPackages(root)[1:]
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +181,7 @@ func TestDiscoveryRegistryFixtureBuildPlanWritesNothingWhenConsumerMissing(t *te
 func TestDiscoveryRegistryFixtureBuildPlanKeepsEveryPlatformAndToolchain(t *testing.T) {
 	root := t.TempDir()
 	packages := discoveryRegistryPackages(root)
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}

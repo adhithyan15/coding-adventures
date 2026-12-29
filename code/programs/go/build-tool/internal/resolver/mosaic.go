@@ -75,7 +75,6 @@ package resolver
 import (
 	"bytes"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -150,7 +149,7 @@ func (err *MosaicManifestError) Error() string {
 // readMosaicManifestBytes returns the manifest's bytes, found=false when the
 // package has no manifest, or an error when the manifest is not a regular
 // file or exceeds maxMosaicManifestBytes.
-func readMosaicManifestBytes(pkgPath string) (data []byte, found bool, err error) {
+func (m *manifests) readMosaicManifestBytes(pkgPath string) (data []byte, found bool, err error) {
 	path := filepath.Join(pkgPath, mosaicManifestName)
 	info, statErr := os.Lstat(path)
 	if statErr != nil {
@@ -162,17 +161,9 @@ func readMosaicManifestBytes(pkgPath string) (data []byte, found bool, err error
 	if !info.Mode().IsRegular() {
 		return nil, false, &MosaicManifestError{Path: path, Reason: "is not a regular file"}
 	}
-	file, openErr := os.Open(path)
-	if openErr != nil {
-		return nil, false, &MosaicManifestError{Path: path, Reason: openErr.Error()}
-	}
-	defer file.Close()
-	data, readErr := io.ReadAll(io.LimitReader(file, maxMosaicManifestBytes+1))
+	data, readErr := m.bytes(path, maxMosaicManifestBytes)
 	if readErr != nil {
 		return nil, false, &MosaicManifestError{Path: path, Reason: readErr.Error()}
-	}
-	if len(data) > maxMosaicManifestBytes {
-		return nil, false, &MosaicManifestError{Path: path, Reason: fmt.Sprintf("is larger than %d bytes", maxMosaicManifestBytes)}
 	}
 	return data, true, nil
 }
@@ -200,8 +191,8 @@ func readMosaicManifestBytes(pkgPath string) (data []byte, found bool, err error
 //
 // It returns found=false when there is no manifest, and a *MosaicManifestError
 // for any shape listed at the top of this file.
-func readMosaicManifestTables(pkgPath string) (keys map[string][]string, values map[string]string, found bool, err error) {
-	data, found, err := readMosaicManifestBytes(pkgPath)
+func (m *manifests) readMosaicManifestTables(pkgPath string) (keys map[string][]string, values map[string]string, found bool, err error) {
+	data, found, err := m.readMosaicManifestBytes(pkgPath)
 	if err != nil || !found {
 		return nil, nil, found, err
 	}
@@ -303,8 +294,8 @@ func readMosaicManifestTables(pkgPath string) (keys map[string][]string, values 
 //
 // A manifest the reader refuses also names nothing here; parseMosaicDeps
 // reports the error for the same package, so the plan still stops.
-func readMosaicPackageName(pkgPath string) string {
-	_, values, found, err := readMosaicManifestTables(pkgPath)
+func (m *manifests) readMosaicPackageName(pkgPath string) string {
+	_, values, found, err := m.readMosaicManifestTables(pkgPath)
 	if err != nil || !found {
 		return ""
 	}
@@ -316,8 +307,8 @@ func readMosaicPackageName(pkgPath string) string {
 // unique. A dependency that names pkg itself is dropped rather than turned
 // into a self-loop (the manifest validator reports that case; the build
 // graph must stay acyclic regardless).
-func parseMosaicDeps(pkg discovery.Package, knownNames map[string]string) ([]string, error) {
-	keys, _, found, err := readMosaicManifestTables(pkg.Path)
+func (m *manifests) parseMosaicDeps(pkg discovery.Package, knownNames map[string]string) ([]string, error) {
+	keys, _, found, err := m.readMosaicManifestTables(pkg.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -359,7 +350,7 @@ func parseMosaicDeps(pkg discovery.Package, knownNames map[string]string) ([]str
 // other ecosystems here, a library and a program may not share a name either:
 // the library would silently win every edge meant for the program, and no
 // Mosaic package or app in the repository shares a name today.
-func checkMosaicNameCollisions(packages []discovery.Package) error {
+func (m *manifests) checkMosaicNameCollisions(packages []discovery.Package) error {
 	type claim struct{ pkg, path string }
 	claims := make(map[string]claim)
 	for _, pkg := range packages {
@@ -367,7 +358,7 @@ func checkMosaicNameCollisions(packages []discovery.Package) error {
 			continue
 		}
 		names := []string{strings.ToLower(filepath.Base(pkg.Path))}
-		if manifestName := readMosaicPackageName(pkg.Path); manifestName != "" && manifestName != names[0] {
+		if manifestName := m.readMosaicPackageName(pkg.Path); manifestName != "" && manifestName != names[0] {
 			names = append(names, manifestName)
 		}
 		for _, name := range names {

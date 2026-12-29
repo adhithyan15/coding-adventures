@@ -13,7 +13,6 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 // A neutral runner reading a case does not make it a native BUILD reader.
@@ -176,7 +175,7 @@ func TestPlanFixtureCheckedCorpusAndNativeReferences(t *testing.T) {
 func TestPlanFixtureUnforcedPlanAndAtomicity(t *testing.T) {
 	root := t.TempDir()
 	packages := planTestPackages(root)
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +222,7 @@ func TestPlanFixtureUnforcedPlanAndAtomicity(t *testing.T) {
 		if tc.name == "missing-reader" {
 			available = []discovery.Package{packages[len(packages)-1]}
 		}
-		availableGraph, err := resolver.ResolveDependencies(available)
+		availableGraph, err := resolveDependencies(available)
 		if err != nil {
 			t.Fatal(err)
 		}

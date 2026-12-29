@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/validator"
 )
 
 func snapshotPackage(root, rel, name, language string) discovery.Package {
@@ -40,9 +41,9 @@ func TestResolveWithTestTriggersAdmitsBeforeGraphAndLanguageNames(t *testing.T) 
 	var reads []string
 	read := func(path string) ([]byte, bool, error) {
 		reads = append(reads, filepath.Clean(path))
-		return readCargoManifestBytes(path)
+		return diskManifests().readCargoManifestBytes(path)
 	}
-	_, _, err := resolveWithTestTriggersAgainst(packages, packages, read)
+	_, _, err := diskManifests().resolve(packages, packages, read)
 	var manifestErr *CargoManifestError
 	if !errors.As(err, &manifestErr) || !strings.Contains(manifestErr.Reason, "more than 256 lines") {
 		t.Fatalf("resolution error = %v, want the strict continuation-line refusal", err)
@@ -63,9 +64,9 @@ func TestSelectedCargoRefusalsUseCallerOrder(t *testing.T) {
 	var reads []string
 	read := func(path string) ([]byte, bool, error) {
 		reads = append(reads, filepath.Clean(path))
-		return readCargoManifestBytes(path)
+		return diskManifests().readCargoManifestBytes(path)
 	}
-	_, _, err := resolveWithTestTriggersAgainst([]discovery.Package{second, first}, []discovery.Package{second, first}, read)
+	_, _, err := diskManifests().resolve([]discovery.Package{second, first}, []discovery.Package{second, first}, read)
 	var manifestErr *CargoManifestError
 	if !errors.As(err, &manifestErr) || manifestErr.Path != filepath.Join(second.Path, "Cargo.toml") {
 		t.Fatalf("selected-root error = %v, want caller-first manifest %s", err, filepath.Join(second.Path, "Cargo.toml"))
@@ -93,7 +94,7 @@ func TestResolveWithTestTriggersReusesSnapshotAcrossRolesAndCalls(t *testing.T) 
 	readFirst := func(path string) ([]byte, bool, error) {
 		key := filepath.Clean(path)
 		firstReads[key]++
-		data, found, err := readCargoManifestBytes(path)
+		data, found, err := diskManifests().readCargoManifestBytes(path)
 		if err == nil && found && key == filepath.Clean(sharedManifest) {
 			mutationCalls++
 			// Change the file after the guarded read. Every role in this resolver
@@ -105,7 +106,7 @@ func TestResolveWithTestTriggersReusesSnapshotAcrossRolesAndCalls(t *testing.T) 
 		}
 		return data, found, err
 	}
-	graph, triggers, err := resolveWithTestTriggersAgainst(packages, packages, readFirst)
+	graph, triggers, err := diskManifests().resolve(packages, packages, readFirst)
 	if mutationCalls != 1 {
 		t.Fatalf("post-capture mutation callback ran %d times, want exactly once", mutationCalls)
 	}
@@ -128,9 +129,9 @@ func TestResolveWithTestTriggersReusesSnapshotAcrossRolesAndCalls(t *testing.T) 
 	var secondReads = make(map[string]int)
 	readSecond := func(path string) ([]byte, bool, error) {
 		secondReads[filepath.Clean(path)]++
-		return readCargoManifestBytes(path)
+		return diskManifests().readCargoManifestBytes(path)
 	}
-	graph, triggers, err = resolveWithTestTriggersAgainst(packages, packages, readSecond)
+	graph, triggers, err = diskManifests().resolve(packages, packages, readSecond)
 	if err != nil {
 		t.Fatalf("second resolution: %v", err)
 	}
@@ -154,10 +155,10 @@ func TestSelectedRootAndClosureKeepDifferentCargoRoles(t *testing.T) {
 	rootPkg := snapshotPackage(root, "root", "rust/root", "rust")
 	appPkg := snapshotPackage(root, "app", "rust/app", "rust")
 	libPkg := snapshotPackage(root, "lib", "rust/lib", "rust")
-	if _, _, err := ResolveWithTestTriggersAgainst([]discovery.Package{rootPkg, libPkg}, []discovery.Package{rootPkg, appPkg, libPkg}); err != nil {
+	if _, _, err := ResolveWithTestTriggersAgainst(testRoot, validator.DiskFiles(testRoot), []discovery.Package{rootPkg, libPkg}, []discovery.Package{rootPkg, appPkg, libPkg}); err != nil {
 		t.Fatalf("root-screen-accepted link sub-table was refused without closure traversal: %v", err)
 	}
-	if _, _, err := ResolveWithTestTriggersAgainst([]discovery.Package{rootPkg, appPkg, libPkg}, []discovery.Package{rootPkg, appPkg, libPkg}); err == nil ||
+	if _, _, err := ResolveWithTestTriggersAgainst(testRoot, validator.DiskFiles(testRoot), []discovery.Package{rootPkg, appPkg, libPkg}, []discovery.Package{rootPkg, appPkg, libPkg}); err == nil ||
 		!strings.Contains(err.Error(), "dependency table in a shape this reader does not model") {
 		t.Fatalf("reached closure did not surface the closure-role refusal: %v", err)
 	}
@@ -173,9 +174,9 @@ func TestFilteredRunIgnoresInvalidKnownOnlyTriggerManifest(t *testing.T) {
 	var reads []string
 	read := func(path string) ([]byte, bool, error) {
 		reads = append(reads, filepath.Clean(path))
-		return readCargoManifestBytes(path)
+		return diskManifests().readCargoManifestBytes(path)
 	}
-	if _, _, err := resolveWithTestTriggersAgainst([]discovery.Package{selected}, []discovery.Package{selected, known}, read); err != nil {
+	if _, _, err := diskManifests().resolve([]discovery.Package{selected}, []discovery.Package{selected, known}, read); err != nil {
 		t.Fatalf("unselected known-only trigger table vetoed filtered run: %v", err)
 	}
 	selectedManifest := filepath.Clean(filepath.Join(selected.Path, "Cargo.toml"))
@@ -200,12 +201,12 @@ func TestCargoSnapshotMissingRootVersusReachedLinkedManifest(t *testing.T) {
 		"missing/BUILD":  "",
 	})
 	empty := snapshotPackage(root, "empty", "rust/empty", "rust")
-	if _, triggers, err := ResolveWithTestTriggersAgainst([]discovery.Package{empty}, []discovery.Package{empty}); err != nil || len(triggers) != 0 {
+	if _, triggers, err := ResolveWithTestTriggersAgainst(testRoot, validator.DiskFiles(testRoot), []discovery.Package{empty}, []discovery.Package{empty}); err != nil || len(triggers) != 0 {
 		t.Fatalf("missing selected root manifest = triggers %v, error %v; want found=false behavior", triggers, err)
 	}
 	app := snapshotPackage(root, "app", "rust/app", "rust")
 	missing := snapshotPackage(root, "missing", "python/missing", "python")
-	_, _, err := ResolveWithTestTriggersAgainst([]discovery.Package{app}, []discovery.Package{app, missing})
+	_, _, err := ResolveWithTestTriggersAgainst(testRoot, validator.DiskFiles(testRoot), []discovery.Package{app}, []discovery.Package{app, missing})
 	if err == nil || !strings.Contains(err.Error(), "has no Cargo.toml") {
 		t.Fatalf("missing reached linked manifest error = %v, want refusal", err)
 	}
@@ -225,9 +226,9 @@ func TestMosaicCollisionPrecedesSelectedCargoRefusal(t *testing.T) {
 	reads := 0
 	read := func(path string) ([]byte, bool, error) {
 		reads++
-		return readCargoManifestBytes(path)
+		return diskManifests().readCargoManifestBytes(path)
 	}
-	_, _, err := resolveWithTestTriggersAgainst(packages, packages, read)
+	_, _, err := diskManifests().resolve(packages, packages, read)
 	if err == nil || !strings.Contains(err.Error(), `claims the Mosaic package name "duplicate"`) {
 		t.Fatalf("collision+invalid Cargo error = %v, want Mosaic collision first", err)
 	}
@@ -256,9 +257,9 @@ func TestOnePhysicalManifestKeepsEachSelectedLanguageRole(t *testing.T) {
 			counts := make(map[string]int)
 			read := func(path string) ([]byte, bool, error) {
 				counts[filepath.Clean(path)]++
-				return readCargoManifestBytes(path)
+				return diskManifests().readCargoManifestBytes(path)
 			}
-			graph, triggers, err := resolveWithTestTriggersAgainst(packages, packages, read)
+			graph, triggers, err := diskManifests().resolve(packages, packages, read)
 			if err != nil {
 				t.Fatalf("resolution: %v", err)
 			}
@@ -294,9 +295,9 @@ func TestOnePhysicalManifestDefersSecondaryRoleRefusalInCallerOrder(t *testing.T
 			var reads []string
 			read := func(path string) ([]byte, bool, error) {
 				reads = append(reads, filepath.Clean(path))
-				return readCargoManifestBytes(path)
+				return diskManifests().readCargoManifestBytes(path)
 			}
-			_, _, err := resolveWithTestTriggersAgainst(packages, packages, read)
+			_, _, err := diskManifests().resolve(packages, packages, read)
 			var manifestErr *CargoManifestError
 			if !errors.As(err, &manifestErr) || manifestErr.Path != filepath.Join(shared, "Cargo.toml") ||
 				!strings.Contains(manifestErr.Reason, "shape this reader does not model") {
@@ -348,9 +349,9 @@ func TestSecondaryRoleRefusalDoesNotPreemptInterleavedSelectedRoot(t *testing.T)
 			counts := make(map[string]int)
 			read := func(path string) ([]byte, bool, error) {
 				counts[filepath.Clean(path)]++
-				return readCargoManifestBytes(path)
+				return diskManifests().readCargoManifestBytes(path)
 			}
-			_, _, err := resolveWithTestTriggersAgainst(test.packages, test.packages, read)
+			_, _, err := diskManifests().resolve(test.packages, test.packages, read)
 			var manifestErr *CargoManifestError
 			if !errors.As(err, &manifestErr) || manifestErr.Path != test.wantPath || !strings.Contains(manifestErr.Reason, test.wantReason) {
 				t.Fatalf("selected-root refusal = %v; want path %q and reason containing %q", err, test.wantPath, test.wantReason)
@@ -390,7 +391,7 @@ func TestAliasRetargetCannotRekeyCapturedCargoFacts(t *testing.T) {
 	read := func(path string) ([]byte, bool, error) {
 		key := filepath.Clean(path)
 		counts[key]++
-		data, found, err := readCargoManifestBytes(path)
+		data, found, err := diskManifests().readCargoManifestBytes(path)
 		if err == nil && found && key == filepath.Join(realA, "Cargo.toml") && !retargeted {
 			if removeErr := os.Remove(alias); removeErr != nil {
 				t.Fatalf("remove alias after snapshot capture: %v", removeErr)
@@ -402,7 +403,7 @@ func TestAliasRetargetCannotRekeyCapturedCargoFacts(t *testing.T) {
 		}
 		return data, found, err
 	}
-	snapshots := newCargoManifestSnapshots(read)
+	snapshots := diskManifests().newCargoManifestSnapshots(read)
 	prepareErr := snapshots.prepareSelected(packages)
 	if !retargeted || counts[filepath.Join(realA, "Cargo.toml")] != 1 {
 		t.Fatalf("selected alias retarget injection did not fire exactly once before checking preparation: retargeted=%t reads=%v", retargeted, counts)
@@ -446,7 +447,7 @@ func TestClosureRefusesAliasRetargetDuringCanonicalRead(t *testing.T) {
 	read := func(path string) ([]byte, bool, error) {
 		key := filepath.Clean(path)
 		counts[key]++
-		data, found, err := readCargoManifestBytes(path)
+		data, found, err := diskManifests().readCargoManifestBytes(path)
 		if err == nil && found && key == filepath.Join(realA, "Cargo.toml") && !retargeted {
 			if removeErr := os.Remove(alias); removeErr != nil {
 				t.Fatalf("remove alias after closure capture: %v", removeErr)
@@ -458,7 +459,7 @@ func TestClosureRefusesAliasRetargetDuringCanonicalRead(t *testing.T) {
 		}
 		return data, found, err
 	}
-	snapshots := newCargoManifestSnapshots(read)
+	snapshots := diskManifests().newCargoManifestSnapshots(read)
 	if err := snapshots.prepareSelected(packages); err != nil {
 		t.Fatalf("prepare selected snapshots: %v", err)
 	}
@@ -476,7 +477,7 @@ func TestClosureRefusesAliasRetargetDuringCanonicalRead(t *testing.T) {
 func TestSelectedManifestWithUnresolvedDirectoryAndFoundBytesRefuses(t *testing.T) {
 	root := makeCanonicalSnapshotFixture(t, map[string]string{".git/HEAD": "ref: refs/heads/main\n"})
 	pkg := discovery.Package{Name: "rust/missing", Path: filepath.Join(root, "missing"), Language: "rust"}
-	snapshots := newCargoManifestSnapshots(func(path string) ([]byte, bool, error) {
+	snapshots := diskManifests().newCargoManifestSnapshots(func(path string) ([]byte, bool, error) {
 		if path != filepath.Join(pkg.Path, "Cargo.toml") {
 			t.Fatalf("reader path = %q; want logical missing path", path)
 		}
@@ -497,7 +498,7 @@ func TestStrictRootRefusalPrecedesIdentityAndLenientProjections(t *testing.T) {
 	})
 	pkg := snapshotPackage(root, "subject", "rust/subject", "rust")
 	nameCalls, linkCalls := 0, 0
-	snapshots := newCargoManifestSnapshots(nil)
+	snapshots := diskManifests().newCargoManifestSnapshots(nil)
 	snapshots.packageNameProjection = func(string) string {
 		nameCalls++
 		return "subject"
@@ -523,7 +524,7 @@ func TestDeferredClosureErrorRetainsOnlyBoundedDiagnostic(t *testing.T) {
 	})
 	source := snapshotPackage(root, "source", "rust/source", "rust")
 	app := snapshotPackage(root, "app", "rust/app", "rust")
-	_, _, err := ResolveWithTestTriggersAgainst([]discovery.Package{source, app}, []discovery.Package{source, app})
+	_, _, err := ResolveWithTestTriggersAgainst(testRoot, validator.DiskFiles(testRoot), []discovery.Package{source, app}, []discovery.Package{source, app})
 	var manifestErr *CargoManifestError
 	if !errors.As(err, &manifestErr) || manifestErr.Path != filepath.Join(source.Path, "Cargo.toml") {
 		t.Fatalf("deferred closure error = %v, want source manifest refusal", err)

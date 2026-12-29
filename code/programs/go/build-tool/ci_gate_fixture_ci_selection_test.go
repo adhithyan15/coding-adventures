@@ -13,7 +13,6 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 const ciGateFixturePath = "code/specs/fixtures/build-tool-v1/cases/ci-gate-selection-shared-pattern-at-limit.json"
@@ -146,13 +145,13 @@ func TestCIGateFixtureRenameRetainsDeletedSource(t *testing.T) {
 func TestCIGateFixtureNativePlanFailsClosedAndSelectsToolchains(t *testing.T) {
 	root := t.TempDir()
 	packages := ciGateFixturePackages(root)
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}
 	planPath := filepath.Join(root, "plan.json")
 	missing := packages[1:]
-	missingGraph, err := resolver.ResolveDependencies(missing)
+	missingGraph, err := resolveDependencies(missing)
 	if err != nil {
 		t.Fatal(err)
 	}

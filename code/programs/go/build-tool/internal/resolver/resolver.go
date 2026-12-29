@@ -160,10 +160,10 @@ func repositoryManifestPath(path string) string {
 //  1. Find the "dependencies = [" line
 //  2. Collect lines until we hit "]"
 //  3. Extract quoted strings and strip version specifiers
-func parsePythonDeps(pkg discovery.Package, knownNames map[string]string) []string {
+func (m *manifests) parsePythonDeps(pkg discovery.Package, knownNames map[string]string) []string {
 	pyproject := filepath.Join(pkg.Path, "pyproject.toml")
-	data, err := os.ReadFile(pyproject)
-	if err != nil {
+	data, found := m.read(pyproject)
+	if !found {
 		return nil
 	}
 
@@ -243,7 +243,7 @@ func extractDeps(line string, knownNames map[string]string, deps *[]string) {
 //
 // Only calls on the Gem::Specification block receiver are authoritative.
 // Development dependencies and other metadata do not affect build ordering.
-func parseRubyDeps(pkg discovery.Package, knownNames map[string]string) []string {
+func (m *manifests) parseRubyDeps(pkg discovery.Package, knownNames map[string]string) []string {
 	// Find .gemspec files in the package directory
 	entries, err := os.ReadDir(pkg.Path)
 	if err != nil {
@@ -261,8 +261,8 @@ func parseRubyDeps(pkg discovery.Package, knownNames map[string]string) []string
 		return nil
 	}
 
-	data, err := os.ReadFile(gemspecPath)
-	if err != nil {
+	data, found := m.read(gemspecPath)
+	if !found {
 		return nil
 	}
 
@@ -339,7 +339,7 @@ func firstRubyQuotedString(value string) string {
 	return value[1 : closing+1]
 }
 
-func rubySpecificationNames(packagePath string) []string {
+func (m *manifests) rubySpecificationNames(packagePath string) []string {
 	entries, err := os.ReadDir(packagePath)
 	if err != nil {
 		return nil
@@ -349,8 +349,8 @@ func rubySpecificationNames(packagePath string) []string {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".gemspec") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(packagePath, entry.Name()))
-		if err != nil {
+		data, found := m.read(filepath.Join(packagePath, entry.Name()))
+		if !found {
 			continue
 		}
 		text := string(data)
@@ -390,10 +390,10 @@ func rubySpecificationNames(packagePath string) []string {
 //	)
 //
 // We parse both forms and map module paths to our internal package names.
-func parseGoDeps(pkg discovery.Package, knownNames map[string]string) []string {
+func (m *manifests) parseGoDeps(pkg discovery.Package, knownNames map[string]string) []string {
 	goMod := filepath.Join(pkg.Path, "go.mod")
-	data, err := os.ReadFile(goMod)
-	if err != nil {
+	data, found := m.read(goMod)
+	if !found {
 		return nil
 	}
 
@@ -442,9 +442,9 @@ func parseGoDeps(pkg discovery.Package, knownNames map[string]string) []string {
 // Only direct keys of the root dependencies and devDependencies objects are
 // authoritative. Version specifiers and file:/workspace: references are
 // ignored -- we only care about the package name.
-func parseTypescriptDeps(pkg discovery.Package, knownNames map[string]string) []string {
+func (m *manifests) parseTypescriptDeps(pkg discovery.Package, knownNames map[string]string) []string {
 	packageJSON := filepath.Join(pkg.Path, "package.json")
-	manifest, ok := readPackageJSON(packageJSON)
+	manifest, ok := m.readPackageJSON(packageJSON)
 	if !ok {
 		return nil
 	}
@@ -461,9 +461,9 @@ func parseTypescriptDeps(pkg discovery.Package, knownNames map[string]string) []
 	return internalDeps
 }
 
-func readPackageJSON(path string) (map[string]json.RawMessage, bool) {
-	data, err := os.ReadFile(path)
-	if err != nil {
+func (m *manifests) readPackageJSON(path string) (map[string]json.RawMessage, bool) {
+	data, found := m.read(path)
+	if !found {
 		return nil, false
 	}
 
@@ -508,10 +508,10 @@ func packageJSONDependencyNames(raw json.RawMessage) []string {
 //
 // We only need the dependency keys, so a small line-oriented parser is
 // sufficient here.
-func parseDartDeps(pkg discovery.Package, knownNames map[string]string) []string {
+func (m *manifests) parseDartDeps(pkg discovery.Package, knownNames map[string]string) []string {
 	pubspec := filepath.Join(pkg.Path, "pubspec.yaml")
-	data, err := os.ReadFile(pubspec)
-	if err != nil {
+	data, found := m.read(pubspec)
+	if !found {
 		return nil
 	}
 
@@ -634,9 +634,9 @@ func isDartPackageIdentifier(value string) bool {
 // lookup and graph construction. This helper remains available to focused
 // callers; it uses the same guarded reader and one-line entry caps as the
 // shared per-resolution snapshot path.
-func parseRustDeps(pkg discovery.Package, knownNames map[string]string) ([]string, error) {
+func (m *manifests) parseRustDeps(pkg discovery.Package, knownNames map[string]string) ([]string, error) {
 	cargoToml := filepath.Join(pkg.Path, "Cargo.toml")
-	data, found, err := readCargoManifestBytes(cargoToml)
+	data, found, err := m.readCargoManifestBytes(cargoToml)
 	if err != nil || !found {
 		return nil, err
 	}
@@ -1120,7 +1120,7 @@ func inDependencyScope(packageLanguage, scope string) bool {
 // parseOCamlDeps unions the process-free local dependency declarations from
 // one unambiguous root opam manifest and the fixed Dune files owned by OCAML04.
 // It never follows pins or referenced paths and never executes opam or Dune.
-func parseOCamlDeps(pkg discovery.Package, knownNames map[string]string) []string {
+func (m *manifests) parseOCamlDeps(pkg discovery.Package, knownNames map[string]string) []string {
 	seen := make(map[string]bool)
 	add := func(candidate string) {
 		candidate = strings.ToLower(strings.TrimSpace(candidate))
@@ -1130,8 +1130,7 @@ func parseOCamlDeps(pkg discovery.Package, knownNames map[string]string) []strin
 	}
 
 	if manifest := findOCamlOpamFile(pkg.Path); manifest != "" {
-		data, err := os.ReadFile(manifest)
-		if err == nil {
+		if data, found := m.read(manifest); found {
 			if body, ok := opamListField(string(data), "depends"); ok {
 				for _, candidate := range opamDependencyNames(body) {
 					add(candidate)
@@ -1146,8 +1145,8 @@ func parseOCamlDeps(pkg discovery.Package, knownNames map[string]string) []strin
 		if infoErr != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		data, readErr := os.ReadFile(manifestPath)
-		if readErr != nil {
+		data, found := m.read(manifestPath)
+		if !found {
 			continue
 		}
 		for _, candidate := range duneLibraryCandidates(string(data)) {
@@ -1182,14 +1181,14 @@ func findOCamlOpamFile(pkgPath string) string {
 	return manifest
 }
 
-func readOCamlPackageNames(pkgPath string) []string {
+func (m *manifests) readOCamlPackageNames(pkgPath string) []string {
 	manifest := findOCamlOpamFile(pkgPath)
 	if manifest == "" {
 		return nil
 	}
 	names := []string{strings.ToLower(strings.TrimSuffix(filepath.Base(manifest), filepath.Ext(manifest)))}
-	data, err := os.ReadFile(manifest)
-	if err != nil {
+	data, found := m.read(manifest)
+	if !found {
 		return names
 	}
 	visible := stripOpamComments(string(data))
@@ -1398,10 +1397,10 @@ func duneLibraryCandidates(source string) []string {
 //
 // We capture the dependency atom for path-based local deps, regardless of
 // whether it uses the conventional `coding_adventures_` prefix.
-func parseElixirDeps(pkg discovery.Package, knownNames map[string]string) []string {
+func (m *manifests) parseElixirDeps(pkg discovery.Package, knownNames map[string]string) []string {
 	mixExs := filepath.Join(pkg.Path, "mix.exs")
-	data, err := os.ReadFile(mixExs)
-	if err != nil {
+	data, found := m.read(mixExs)
+	if !found {
 		return nil
 	}
 
@@ -1583,7 +1582,7 @@ func elixirDepsBody(text string) string {
 // "coding-adventures-" and map them to internal package names. Version
 // specifiers are stripped. The rockspec format uses hyphens in package names,
 // matching the Python/PyPI convention.
-func parseLuaDeps(
+func (m *manifests) parseLuaDeps(
 	pkg discovery.Package,
 	knownNames map[string]string,
 ) ([]string, error) {
@@ -1604,8 +1603,8 @@ func parseLuaDeps(
 		return nil, nil
 	}
 
-	data, err := os.ReadFile(rockspecPath)
-	if err != nil {
+	data, found := m.read(rockspecPath)
+	if !found {
 		return nil, nil
 	}
 	if !utf8.Valid(data) {
@@ -1696,10 +1695,10 @@ func mapLuaDep(depStr string, knownNames map[string]string, deps *[]string) {
 // Only top-level runtime declarations are authoritative. Requirements inside
 // `on ... => sub { ... }` phase blocks are ignored, as are comments and all
 // Makefile.PL dependency tables. External dependencies are silently skipped.
-func parsePerlDeps(pkg discovery.Package, knownNames map[string]string) []string {
+func (m *manifests) parsePerlDeps(pkg discovery.Package, knownNames map[string]string) []string {
 	cpanfile := filepath.Join(pkg.Path, "cpanfile")
-	data, err := os.ReadFile(cpanfile)
-	if err != nil {
+	data, found := m.read(cpanfile)
+	if !found {
 		return nil
 	}
 
@@ -1791,9 +1790,9 @@ func hidePerlStringContents(line string) string {
 
 var perlNamePattern = regexp.MustCompile(`\bNAME\s*=>\s*['"]([^'"]+)['"]`)
 
-func perlPackageNames(packagePath string) []string {
-	data, err := os.ReadFile(filepath.Join(packagePath, "Makefile.PL"))
-	if err != nil {
+func (m *manifests) perlPackageNames(packagePath string) []string {
+	data, found := m.read(filepath.Join(packagePath, "Makefile.PL"))
+	if !found {
 		return nil
 	}
 	for _, line := range strings.Split(string(data), "\n") {
@@ -1818,10 +1817,10 @@ func perlPackageNames(packagePath string) []string {
 // directory name back to our internal package name. External dependencies
 // (declared with `url:`) are silently skipped because they don't match this
 // `path:` form.
-func parseSwiftDeps(pkg discovery.Package, knownNames map[string]string) []string {
+func (m *manifests) parseSwiftDeps(pkg discovery.Package, knownNames map[string]string) []string {
 	manifest := filepath.Join(pkg.Path, "Package.swift")
-	data, err := os.ReadFile(manifest)
-	if err != nil {
+	data, found := m.read(manifest)
+	if !found {
 		return nil
 	}
 
@@ -2013,14 +2012,14 @@ func swiftPathIsAbsolute(path string) bool {
 // retain the coding-adventures-* prefix. Both aliases are registered in
 // buildKnownNamesForLanguage, so this parser maps only names belonging to
 // discovered Haskell packages.
-func parseHaskellDeps(pkg discovery.Package, knownNames map[string]string) []string {
+func (m *manifests) parseHaskellDeps(pkg discovery.Package, knownNames map[string]string) []string {
 	cabalFile := findCabalFile(pkg.Path)
 	if cabalFile == "" {
 		return nil
 	}
 
-	data, err := os.ReadFile(cabalFile)
-	if err != nil {
+	data, found := m.read(cabalFile)
+	if !found {
 		return nil
 	}
 
@@ -2065,12 +2064,12 @@ func parseHaskellDeps(pkg discovery.Package, knownNames map[string]string) []str
 // .csproj and .fsproj files directly inside the package root. Referenced paths
 // are normalized lexically and matched against already discovered root project
 // files in the shared .NET scope; the targets are never opened or followed.
-func parseDotnetDeps(pkg discovery.Package, knownProjectPaths map[string]string) []string {
+func (m *manifests) parseDotnetDeps(pkg discovery.Package, knownProjectPaths map[string]string) []string {
 	projectFiles := rootDotnetProjectFiles(pkg.Path)
 	seen := make(map[string]bool)
 	for _, projectFile := range projectFiles {
-		data, err := os.ReadFile(projectFile)
-		if err != nil {
+		data, found := m.read(projectFile)
+		if !found {
 			continue
 		}
 		for _, include := range dotnetProjectReferenceIncludes(string(data)) {
@@ -2326,10 +2325,10 @@ func parseBuildToolDeps(pkg discovery.Package, knownPackageNames map[string]bool
 // paths are normalized lexically and matched to discovered package roots in
 // the same language scope. The reader never follows or reads a referenced
 // path.
-func parseGradleDeps(pkg discovery.Package, knownPaths map[string]string) []string {
+func (m *manifests) parseGradleDeps(pkg discovery.Package, knownPaths map[string]string) []string {
 	settingsFile := filepath.Join(pkg.Path, "settings.gradle.kts")
-	data, err := os.ReadFile(settingsFile)
-	if err != nil {
+	data, found := m.read(settingsFile)
+	if !found {
 		return nil
 	}
 
@@ -2424,29 +2423,6 @@ func normalizedGradlePackagePath(path string) string {
 	return strings.ToLower(filepath.Clean(path))
 }
 
-// buildKnownNames creates a mapping from ecosystem-specific dependency names
-// to our internal package names.
-//
-// This mapping is the "Rosetta Stone" of our build system. Each language
-// ecosystem uses its own naming convention for packages:
-//
-//   - Python: "coding-adventures-logic-gates" → "python/logic-gates"
-//   - Ruby:   "coding_adventures_logic_gates" → "ruby/logic_gates"
-//   - Go:     full module path → "go/module-name"
-//   - Perl:   "coding-adventures-logic-gates" → "perl/logic-gates"
-//
-// By building this mapping upfront, we can resolve dependencies across
-// languages without hard-coding specific package names.
-//
-// When a library package and a program share the same external dep name
-// (e.g., the grammar-tools library and the grammar-tools program both use
-// Cargo crate name "grammar-tools"), the LIBRARY always takes priority. This
-// prevents a program that depends on its own library from resolving the dep
-// to itself and creating a self-loop.
-func buildKnownNames(packages []discovery.Package) map[string]string {
-	return buildKnownNamesForLanguage(packages, "")
-}
-
 func buildKnownGradlePathsForLanguage(packages []discovery.Package, language string) map[string]string {
 	known := make(map[string]string)
 	scope := dependencyScope(language)
@@ -2472,12 +2448,12 @@ func buildKnownDotnetProjectPaths(packages []discovery.Package) map[string]strin
 	return known
 }
 
-func buildKnownNamesForLanguage(packages []discovery.Package, language string) map[string]string {
-	known, _ := buildKnownNamesForLanguageWithCargo(packages, language, nil)
+func (m *manifests) buildKnownNamesForLanguage(packages []discovery.Package, language string) map[string]string {
+	known, _ := m.buildKnownNamesForLanguageWithCargo(packages, language, nil)
 	return known
 }
 
-func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language string, snapshots *cargoManifestSnapshots) (map[string]string, error) {
+func (m *manifests) buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language string, snapshots *cargoManifestSnapshots) (map[string]string, error) {
 	known := make(map[string]string)
 	knownLanguage := make(map[string]string)
 	ambiguous := make(map[string]bool)
@@ -2565,7 +2541,7 @@ func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language 
 			// Convert dir name to gem name: "logic_gates" → "coding_adventures_logic_gates"
 			gemName := "coding_adventures_" + strings.ToLower(filepath.Base(pkg.Path))
 			setKnown(gemName, pkg.Name, pkg.Path, pkg.Language)
-			for _, declaredName := range rubySpecificationNames(pkg.Path) {
+			for _, declaredName := range m.rubySpecificationNames(pkg.Path) {
 				setKnown(declaredName, pkg.Name, pkg.Path, pkg.Language)
 			}
 
@@ -2574,8 +2550,8 @@ func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language 
 			// unique across packages and programs (they include the full path),
 			// so the standard map write is safe here.
 			goMod := filepath.Join(pkg.Path, "go.mod")
-			data, err := os.ReadFile(goMod)
-			if err != nil {
+			data, found := m.read(goMod)
+			if !found {
 				continue
 			}
 			for _, line := range strings.Split(string(data), "\n") {
@@ -2594,7 +2570,7 @@ func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language 
 			setKnown(strings.ToLower(filepath.Base(pkg.Path)), pkg.Name, pkg.Path, pkg.Language)
 
 			packageJSON := filepath.Join(pkg.Path, "package.json")
-			if manifest, ok := readPackageJSON(packageJSON); ok {
+			if manifest, ok := m.readPackageJSON(packageJSON); ok {
 				if declaredName := packageJSONName(manifest); declaredName != "" {
 					setKnown(declaredName, pkg.Name, pkg.Path, pkg.Language)
 				}
@@ -2613,7 +2589,7 @@ func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language 
 					return nil, err
 				}
 			} else {
-				cargoName = readCargoPackageName(pkg.Path)
+				cargoName = m.readCargoPackageName(pkg.Path)
 			}
 			if cargoName != "" {
 				setKnown(cargoName, pkg.Name, pkg.Path, pkg.Language)
@@ -2633,7 +2609,7 @@ func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language 
 					return nil, err
 				}
 			} else {
-				cargoName = readCargoPackageName(pkg.Path)
+				cargoName = m.readCargoPackageName(pkg.Path)
 			}
 			if cargoName != "" {
 				setKnown(cargoName, pkg.Name, pkg.Path, pkg.Language)
@@ -2647,8 +2623,7 @@ func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language 
 			setKnown(baseName, pkg.Name, pkg.Path, pkg.Language)
 
 			mixExs := filepath.Join(pkg.Path, "mix.exs")
-			data, err := os.ReadFile(mixExs)
-			if err == nil {
+			if data, found := m.read(mixExs); found {
 				re := regexp.MustCompile(`app:\s*:([a-z0-9_]+)`)
 				if match := re.FindStringSubmatch(string(data)); len(match) == 2 {
 					setKnown(strings.ToLower(strings.TrimSpace(match[1])), pkg.Name, pkg.Path, pkg.Language)
@@ -2662,8 +2637,7 @@ func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language 
 			setKnown(baseName, pkg.Name, pkg.Path, pkg.Language)
 
 			pubspec := filepath.Join(pkg.Path, "pubspec.yaml")
-			data, err := os.ReadFile(pubspec)
-			if err == nil {
+			if data, found := m.read(pubspec); found {
 				re := regexp.MustCompile(`(?m)^name\s*:\s*([a-z0-9_]+)\s*$`)
 				if match := re.FindStringSubmatch(string(data)); len(match) == 2 {
 					setKnown(strings.ToLower(strings.TrimSpace(match[1])), pkg.Name, pkg.Path, pkg.Language)
@@ -2691,7 +2665,7 @@ func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language 
 			} {
 				setKnown(alias, pkg.Name, pkg.Path, pkg.Language)
 			}
-			for _, declaredName := range perlPackageNames(pkg.Path) {
+			for _, declaredName := range m.perlPackageNames(pkg.Path) {
 				setKnown(declaredName, pkg.Name, pkg.Path, pkg.Language)
 			}
 
@@ -2708,7 +2682,7 @@ func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language 
 			dirBase := strings.ToLower(filepath.Base(pkg.Path))
 			setKnown(dirBase, pkg.Name, pkg.Path, pkg.Language)
 			setKnown("coding-adventures-"+dirBase, pkg.Name, pkg.Path, pkg.Language)
-			if cabalName := readCabalPackageName(pkg.Path); cabalName != "" {
+			if cabalName := m.readCabalPackageName(pkg.Path); cabalName != "" {
 				setKnown(cabalName, pkg.Name, pkg.Path, pkg.Language)
 			}
 
@@ -2719,7 +2693,7 @@ func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language 
 			setKnown(dirBase, pkg.Name, pkg.Path, pkg.Language)
 			setKnown("coding-adventures-"+dirBase, pkg.Name, pkg.Path, pkg.Language)
 			setKnown("coding_adventures_"+strings.ReplaceAll(dirBase, "-", "_"), pkg.Name, pkg.Path, pkg.Language)
-			for _, declaredName := range readOCamlPackageNames(pkg.Path) {
+			for _, declaredName := range m.readOCamlPackageNames(pkg.Path) {
 				setKnown(declaredName, pkg.Name, pkg.Path, pkg.Language)
 			}
 
@@ -2739,7 +2713,7 @@ func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language 
 			// resolves. See mosaic.go.
 			dirBase := strings.ToLower(filepath.Base(pkg.Path))
 			setKnown(dirBase, pkg.Name, pkg.Path, pkg.Language)
-			if manifestName := readMosaicPackageName(pkg.Path); manifestName != "" {
+			if manifestName := m.readMosaicPackageName(pkg.Path); manifestName != "" {
 				setKnown(manifestName, pkg.Name, pkg.Path, pkg.Language)
 			}
 
@@ -2757,8 +2731,8 @@ func buildKnownNamesForLanguageWithCargo(packages []discovery.Package, language 
 
 var cargoPackageNamePattern = regexp.MustCompile(`(?m)^\s*name\s*=\s*"([^"]+)"`)
 
-func readCargoPackageName(pkgPath string) string {
-	data, found, err := readCargoManifestBytes(filepath.Join(pkgPath, "Cargo.toml"))
+func (m *manifests) readCargoPackageName(pkgPath string) string {
+	data, found, err := m.readCargoManifestBytes(filepath.Join(pkgPath, "Cargo.toml"))
 	if err != nil || !found {
 		return ""
 	}
@@ -2794,13 +2768,13 @@ func findCabalFile(pkgPath string) string {
 	return cabalFile
 }
 
-func readCabalPackageName(pkgPath string) string {
+func (m *manifests) readCabalPackageName(pkgPath string) string {
 	cabalFile := findCabalFile(pkgPath)
 	if cabalFile == "" {
 		return ""
 	}
-	data, err := os.ReadFile(cabalFile)
-	if err != nil {
+	data, found := m.read(cabalFile)
+	if !found {
 		return ""
 	}
 	re := regexp.MustCompile(`(?m)^\s*name\s*:\s*([a-zA-Z0-9][a-zA-Z0-9-]*)\s*$`)
@@ -2811,41 +2785,32 @@ func readCabalPackageName(pkgPath string) string {
 	return strings.ToLower(strings.TrimSpace(string(match[1])))
 }
 
-// ResolveDependencies parses package metadata to discover dependencies
-// and builds a directed graph.
+// ResolveWithTestTriggersAgainst parses package metadata and returns the build
+// graph together with the Cargo dev-dependency relation that change detection
+// applies one hop past the graph's closure.
 //
-// The graph contains all discovered packages as nodes. Edges represent
-// build ordering: an edge from A to B means "A must be built before B"
-// (because B depends on A). External dependencies — those not found
-// among the discovered packages — are silently skipped.
+// The graph contains all of packages as nodes. An edge from A to B means "A
+// must be built before B" (because B depends on A). External dependencies,
+// those not found among the discovered packages, are silently skipped. Graph
+// edges resolve by name, as each ecosystem names its dependencies; test
+// triggers resolve Cargo path entries by directory (see test_triggers.go), so
+// no crate can capture another's triggers by name.
 //
-// This function is the main entry point for dependency resolution. It also
-// reads every Cargo dev-dependency table (see test_triggers.go) and fails on a
-// malformed one, so no caller can resolve a graph while silently dropping a
-// test trigger; callers that need the triggers use ResolveWithTestTriggers.
-func ResolveDependencies(packages []discovery.Package) (*directedgraph.Graph, error) {
-	graph, _, err := ResolveWithTestTriggers(packages)
-	return graph, err
+// packages may be a filtered list (a -language run); known is every discovered
+// package, against which Cargo path entries resolve, so a path into a
+// filtered-out package is not mistaken for an unlisted crate.
+//
+// files is the only access to the checkout's manifests, and repoRoot is what
+// the package paths are relative to. A manifest that is present but refused
+// fails the whole resolution (see manifests.go).
+func ResolveWithTestTriggersAgainst(repoRoot string, files RepoFiles, packages, known []discovery.Package) (*directedgraph.Graph, TestTriggers, error) {
+	m := newManifests(repoRoot, files)
+	return m.resolve(packages, known, m.readCargoManifestBytes)
 }
 
-// ResolveWithTestTriggers returns the build graph together with the Cargo
-// dev-dependency relation that change detection applies one hop past the
-// graph's closure. Graph edges resolve by name, as each ecosystem names its
-// dependencies; test triggers resolve Cargo path entries by directory (see
-// test_triggers.go), so no crate can capture another's triggers by name.
-func ResolveWithTestTriggers(packages []discovery.Package) (*directedgraph.Graph, TestTriggers, error) {
-	return ResolveWithTestTriggersAgainst(packages, packages)
-}
-
-// ResolveWithTestTriggersAgainst is ResolveWithTestTriggers for a filtered
-// package list (a -language run): the graph and the triggers cover packages,
-// but Cargo path entries resolve against known, every discovered package, so
-// a path into a filtered-out package is not mistaken for an unlisted crate.
-func ResolveWithTestTriggersAgainst(packages, known []discovery.Package) (*directedgraph.Graph, TestTriggers, error) {
-	return resolveWithTestTriggersAgainst(packages, known, readCargoManifestBytes)
-}
-
-func resolveWithTestTriggersAgainst(packages, known []discovery.Package, read cargoManifestReadFunc) (*directedgraph.Graph, TestTriggers, error) {
+// resolve is ResolveWithTestTriggersAgainst with the Cargo reader as a
+// parameter, so that a test can watch or change what each read returns.
+func (m *manifests) resolve(packages, known []discovery.Package, read cargoManifestReadFunc) (*directedgraph.Graph, TestTriggers, error) {
 	graph := directedgraph.New()
 
 	// First, add all packages as nodes. Even packages with no dependencies
@@ -2856,14 +2821,14 @@ func resolveWithTestTriggersAgainst(packages, known []discovery.Package, read ca
 
 	// A Mosaic name claimed twice would silently redirect edges; refuse it
 	// before any table is built (see checkMosaicNameCollisions).
-	if err := checkMosaicNameCollisions(packages); err != nil {
+	if err := m.checkMosaicNameCollisions(packages); err != nil {
 		return nil, nil, err
 	}
 
 	// Admit selected Cargo roots in caller order before language-name probing,
 	// normal graph expansion, or trigger traversal. The compact per-role facts
 	// are derived from each guarded snapshot and shared by all resolver stages.
-	cargoSnapshots := newCargoManifestSnapshots(read)
+	cargoSnapshots := m.newCargoManifestSnapshots(read)
 	if err := cargoSnapshots.prepareSelected(packages); err != nil {
 		return nil, nil, err
 	}
@@ -2875,7 +2840,7 @@ func resolveWithTestTriggersAgainst(packages, known []discovery.Package, read ca
 	knownPackageNames := make(map[string]bool, len(packages))
 	nameTable := func(language string) (map[string]string, error) {
 		if _, ok := knownNamesByLanguage[language]; !ok {
-			knownNames, err := buildKnownNamesForLanguageWithCargo(packages, language, cargoSnapshots)
+			knownNames, err := m.buildKnownNamesForLanguageWithCargo(packages, language, cargoSnapshots)
 			if err != nil {
 				return nil, err
 			}
@@ -2886,6 +2851,9 @@ func resolveWithTestTriggersAgainst(packages, known []discovery.Package, read ca
 	for _, pkg := range packages {
 		knownPackageNames[pkg.Name] = true
 		if _, err := nameTable(pkg.Language); err != nil {
+			return nil, nil, err
+		}
+		if err := m.err(); err != nil {
 			return nil, nil, err
 		}
 		if (pkg.Language == "java" || pkg.Language == "kotlin") && knownGradlePathsByLanguage[pkg.Language] == nil {
@@ -2899,15 +2867,15 @@ func resolveWithTestTriggersAgainst(packages, known []discovery.Package, read ca
 		knownNames := knownNamesByLanguage[pkg.Language]
 		switch pkg.Language {
 		case "python":
-			deps = parsePythonDeps(pkg, knownNames)
+			deps = m.parsePythonDeps(pkg, knownNames)
 		case "ruby":
-			deps = parseRubyDeps(pkg, knownNames)
+			deps = m.parseRubyDeps(pkg, knownNames)
 		case "go":
-			deps = parseGoDeps(pkg, knownNames)
+			deps = m.parseGoDeps(pkg, knownNames)
 		case "typescript":
-			deps = parseTypescriptDeps(pkg, knownNames)
+			deps = m.parseTypescriptDeps(pkg, knownNames)
 		case "dart":
-			deps = parseDartDeps(pkg, knownNames)
+			deps = m.parseDartDeps(pkg, knownNames)
 		case "rust", "wasm":
 			var err error
 			deps, err = parseRustDepsFromSnapshots(pkg, knownNames, cargoSnapshots)
@@ -2915,31 +2883,36 @@ func resolveWithTestTriggersAgainst(packages, known []discovery.Package, read ca
 				return nil, nil, err
 			}
 		case "elixir":
-			deps = parseElixirDeps(pkg, knownNames)
+			deps = m.parseElixirDeps(pkg, knownNames)
 		case "lua":
 			var err error
-			deps, err = parseLuaDeps(pkg, knownNames)
+			deps, err = m.parseLuaDeps(pkg, knownNames)
 			if err != nil {
 				return nil, nil, err
 			}
 		case "perl":
-			deps = parsePerlDeps(pkg, knownNames)
+			deps = m.parsePerlDeps(pkg, knownNames)
 		case "swift":
-			deps = parseSwiftDeps(pkg, knownNames)
+			deps = m.parseSwiftDeps(pkg, knownNames)
 		case "haskell":
-			deps = parseHaskellDeps(pkg, knownNames)
+			deps = m.parseHaskellDeps(pkg, knownNames)
 		case "ocaml":
-			deps = parseOCamlDeps(pkg, knownNames)
+			deps = m.parseOCamlDeps(pkg, knownNames)
 		case "java", "kotlin":
-			deps = parseGradleDeps(pkg, knownGradlePathsByLanguage[pkg.Language])
+			deps = m.parseGradleDeps(pkg, knownGradlePathsByLanguage[pkg.Language])
 		case "dotnet", "csharp", "fsharp":
-			deps = parseDotnetDeps(pkg, knownDotnetProjectPaths)
+			deps = m.parseDotnetDeps(pkg, knownDotnetProjectPaths)
 		case "mosaic":
 			var err error
-			deps, err = parseMosaicDeps(pkg, knownNames)
+			deps, err = m.parseMosaicDeps(pkg, knownNames)
 			if err != nil {
 				return nil, nil, err
 			}
+		}
+		// A refused manifest contributed nothing above; that is not the same
+		// as declaring nothing.
+		if err := m.err(); err != nil {
+			return nil, nil, err
 		}
 		// ADJ packages have no ecosystem manifest the resolver can lean on,
 		// so their hand-written dependencies are checked, not filtered.
@@ -2975,10 +2948,9 @@ func resolveWithTestTriggersAgainst(packages, known []discovery.Package, read ca
 	if err != nil {
 		return nil, nil, err
 	}
+	// The trigger walk reads too (the exemption ledger).
+	if err := m.err(); err != nil {
+		return nil, nil, err
+	}
 	return graph, triggers, nil
-}
-
-// BuildKnownNames is exported for testing. It delegates to buildKnownNames.
-func BuildKnownNames(packages []discovery.Package) map[string]string {
-	return buildKnownNames(packages)
 }

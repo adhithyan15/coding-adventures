@@ -14,7 +14,6 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 const resolutionFixturePrefix = "code/specs/fixtures/build-tool-v1/cases/"
@@ -158,7 +157,7 @@ func TestResolutionFixturePlanIsUnforcedAndAtomic(t *testing.T) {
 	root := t.TempDir()
 	packages := resolutionTestPackages(root)
 	planPath := filepath.Join(root, "plan.json")
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +200,7 @@ func TestResolutionFixturePlanIsUnforcedAndAtomic(t *testing.T) {
 			missing = append(missing, pkg)
 		}
 	}
-	missingGraph, err := resolver.ResolveDependencies(missing)
+	missingGraph, err := resolveDependencies(missing)
 	if err != nil {
 		t.Fatal(err)
 	}

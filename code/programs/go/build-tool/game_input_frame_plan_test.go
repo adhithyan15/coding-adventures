@@ -23,6 +23,10 @@ func TestBuildToolPlanProcessHelper(t *testing.T) {
 	if encoded == "" {
 		return
 	}
+	// A parent may also cap this process's memory (hostile_build_link_main_test.go).
+	if err := limitChildMemory(os.Getenv(planProcessMemoryEnv)); err != nil {
+		t.Fatalf("limit subprocess memory: %v", err)
+	}
 	var args []string
 	if err := json.Unmarshal([]byte(encoded), &args); err != nil {
 		t.Fatalf("decode subprocess arguments: %v", err)

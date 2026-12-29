@@ -653,9 +653,10 @@ outside it:
   a sub-table): Cargo takes that entry's path from the workspace root's
   `[workspace.dependencies]`, which the edge reader never opens;
 - a manifest that is not a regular file or exceeds 1 MiB, or one entry
-  continuing past 256 lines or 64 KiB. The file is opened once, and the open
-  handle must be the very regular file the size check saw (`os.SameFile`),
-  so a symlink swapped in between is refused rather than followed.
+  continuing past 256 lines or 64 KiB. A link at the manifest itself is
+  refused; the read then goes through the bounded repository reader (see
+  "Manifest and tool file reads"), which rechecks the open file and cannot
+  leave the repository even if the name is swapped in between.
 
 The regression test for these limits constructs its manifest before starting
 the parser timer. Its strict one-second budget measures refusal of the
@@ -756,6 +757,20 @@ local. Review of the first step is the control. The fixed-point test-only
 reader described below is a separately registered exception: it reads
 metadata from a different package without making that package's ordinary
 dependents inherit the files.
+
+**Manifest and tool file reads.** The resolver reads manifests before any
+validator runs, so the Go tool gives it the same bounded reader, injected at the
+command (`resolver.RepoFiles`). Every dependency manifest is capped at 1 MiB (the
+largest in the repository is about 43 KiB), as are `code/BUILD-EXEMPTIONS`, the
+CI gate registry and `evidence.bindings`; shard weights are capped at 4 MiB and
+the build cache at 16 MiB. A manifest that is absent declares nothing, as
+before. One that is present but refused (a link loop, no permission, a way out
+of the repository, not a regular file, too large) stops the run with
+`METADATA_UNREADABLE` (`CargoManifestError` or `MosaicManifestError` for those
+two) naming it, so a refusal can never pass as "no dependencies". OCaml
+manifests keep their stricter rule: only regular files are looked at, so links
+are not followed. A refused CI gate registry or shard weights file is an error;
+a refused build cache is reported and ignored, which rebuilds everything.
 
 **Validator file reads.** A pull request chooses what is at every path the
 `-validate-build-files` checks open, so the Go validator reads files only as

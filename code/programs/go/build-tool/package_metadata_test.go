@@ -11,7 +11,6 @@ import (
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitdiff"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 // metadataWorld writes a miniature Cargo repository:
@@ -99,7 +98,7 @@ func checkedOut(t *testing.T, root string, statuses gitdiff.ChangeStatuses) {
 // platform's list.
 func planFor(t *testing.T, root string, packages []discovery.Package, changed []string, statuses gitdiff.ChangeStatuses) ([]string, map[string][]string) {
 	t.Helper()
-	graph, triggers, err := resolver.ResolveWithTestTriggersAgainst(packages, packages)
+	graph, triggers, err := resolveAgainst(packages, packages)
 	if err != nil {
 		t.Fatal(err)
 	}

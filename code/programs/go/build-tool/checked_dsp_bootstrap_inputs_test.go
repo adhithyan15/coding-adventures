@@ -51,7 +51,7 @@ func TestDSPFiltersBootstrapChangesSelectTheirConsumers(t *testing.T) {
 		}
 	}
 	windowsPackages := packagesForPlatform(packages, "windows")
-	windowsGraph, windowsTriggers, err := resolver.ResolveWithTestTriggersAgainst(windowsPackages, windowsPackages)
+	windowsGraph, windowsTriggers, err := resolveAgainst(windowsPackages, windowsPackages)
 	if err != nil {
 		t.Fatalf("the actual Windows dependency graph must resolve: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestDSPFiltersBootstrapChangesSelectTheirConsumers(t *testing.T) {
 		withoutWindowsAnnotation[i].BuildContent = strings.Replace(withoutWindowsAnnotation[i].BuildContent, annotation, "", 1)
 		withoutWindowsAnnotation[i].BuildCommands = strings.Split(withoutWindowsAnnotation[i].BuildContent, "\n")
 	}
-	withoutGraph, withoutTriggers, err := resolver.ResolveWithTestTriggersAgainst(withoutWindowsAnnotation, withoutWindowsAnnotation)
+	withoutGraph, withoutTriggers, err := resolveAgainst(withoutWindowsAnnotation, withoutWindowsAnnotation)
 	if err != nil {
 		t.Fatalf("the mutated Windows graph must resolve: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestDSPFiltersBootstrapChangesSelectTheirConsumers(t *testing.T) {
 				filtered = append(filtered, pkg)
 			}
 		}
-		languageGraph, languageTriggers, err := resolver.ResolveWithTestTriggersAgainst(filtered, packages)
+		languageGraph, languageTriggers, err := resolveAgainst(filtered, packages)
 		if err != nil {
 			t.Fatalf("the %s dependency graph must resolve: %v", language, err)
 		}

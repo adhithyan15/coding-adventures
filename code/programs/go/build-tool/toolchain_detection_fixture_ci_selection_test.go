@@ -14,7 +14,6 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 const toolchainDetectionFixturePath = "code/specs/fixtures/build-tool-v1/cases/toolchain-detection-shared.json"
@@ -178,7 +177,7 @@ func TestToolchainFixturePlanIsUnforcedCompleteAndAtomic(t *testing.T) {
 	packages := toolchainDetectionFixturePackages(root)
 	planPath := filepath.Join(root, "plan.json")
 	missing := packages[1:]
-	missingGraph, err := resolver.ResolveDependencies(missing)
+	missingGraph, err := resolveDependencies(missing)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +189,7 @@ func TestToolchainFixturePlanIsUnforcedCompleteAndAtomic(t *testing.T) {
 	if _, err := os.Stat(planPath); !os.IsNotExist(err) {
 		t.Fatalf("partial plan written: %v", err)
 	}
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}

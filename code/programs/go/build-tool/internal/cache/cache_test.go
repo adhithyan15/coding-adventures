@@ -2,6 +2,8 @@ package cache
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -21,7 +23,7 @@ func TestNewCacheIsEmpty(t *testing.T) {
 
 func TestLoadMissingFile(t *testing.T) {
 	c := New()
-	c.Load("/nonexistent/path/.build-cache.json")
+	c.Load("/nonexistent/path/.build-cache.json", readBounded)
 	entries := c.Entries()
 	if len(entries) != 0 {
 		t.Fatalf("expected 0 entries for missing file, got %d", len(entries))
@@ -34,7 +36,7 @@ func TestLoadMalformedJSON(t *testing.T) {
 	os.WriteFile(path, []byte("not valid json{{{"), 0644)
 
 	c := New()
-	c.Load(path)
+	c.Load(path, readBounded)
 	entries := c.Entries()
 	if len(entries) != 0 {
 		t.Fatalf("expected 0 entries for malformed json, got %d", len(entries))
@@ -56,7 +58,7 @@ func TestSaveAndLoad(t *testing.T) {
 
 	// Load into a fresh cache.
 	c2 := New()
-	c2.Load(path)
+	c2.Load(path, readBounded)
 	entries := c2.Entries()
 
 	if len(entries) != 2 {
@@ -168,5 +170,20 @@ func TestRecordSetsTimestamp(t *testing.T) {
 	entries := c.Entries()
 	if entries["python/pkg-a"].LastBuilt == "" {
 		t.Fatal("last_built should be set")
+	}
+}
+
+// A cache that is there but refused starts empty and says why; an absent one
+// is not worth a word.
+func TestLoadReportsARefusedCacheFile(t *testing.T) {
+	c := New()
+	refusal := errors.New("not a regular file")
+	read := func(string, int) ([]byte, error) { return nil, refusal }
+	if err := c.Load("cache", read); !errors.Is(err, refusal) {
+		t.Fatalf("got %v", err)
+	}
+	read = func(string, int) ([]byte, error) { return nil, fs.ErrNotExist }
+	if err := c.Load("cache", read); err != nil {
+		t.Fatalf("an absent cache: %v", err)
 	}
 }

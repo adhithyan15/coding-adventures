@@ -66,6 +66,7 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/validator"
 )
 
 // languagePlanSelection reports what selectPrerequisiteClosedLanguage chose.
@@ -193,7 +194,7 @@ func foreignTaint(view platformView, packages []discovery.Package, language stri
 
 // platformGraphResolver is the production graphForPlatform: the same
 // per-platform BUILD-file overlay and resolution emitBuildPlanAgainst uses.
-func platformGraphResolver(known []discovery.Package) graphForPlatform {
+func platformGraphResolver(repoRoot string, known []discovery.Package) graphForPlatform {
 	return func(goos string, packages []discovery.Package) (platformView, error) {
 		platformPackages, err := overlayPlatformBuildFiles(packages, goos, true)
 		if err != nil {
@@ -203,7 +204,7 @@ func platformGraphResolver(known []discovery.Package) graphForPlatform {
 		if platformKnown == nil {
 			platformKnown = platformPackages
 		}
-		graph, triggers, err := resolver.ResolveWithTestTriggersAgainst(platformPackages, platformKnown)
+		graph, triggers, err := resolver.ResolveWithTestTriggersAgainst(repoRoot, validator.DiskFiles(repoRoot), platformPackages, platformKnown)
 		if err != nil {
 			return platformView{}, err
 		}

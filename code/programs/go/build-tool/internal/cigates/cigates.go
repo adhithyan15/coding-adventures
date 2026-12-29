@@ -55,7 +55,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -170,13 +169,18 @@ type Registry struct {
 	Gates         map[string]Gate `json:"gates"`
 }
 
+// maxRegistryBytes bounds the registry, which is about 34 KiB.
+const maxRegistryBytes = 1 << 20
+
 // Load reads and validates the registry at path.
+//
+// read is the only access to the file, and must refuse rather than truncate.
 //
 // Validation is strict on purpose. A gate with neither packages nor paths can
 // never fire, which would make it silently dead — the exact failure mode this
 // package exists to prevent — so it is rejected rather than tolerated.
-func Load(path string) (*Registry, error) {
-	data, err := os.ReadFile(path)
+func Load(path string, read func(path string, maxBytes int) ([]byte, error)) (*Registry, error) {
+	data, err := read(path, maxRegistryBytes)
 	if err != nil {
 		return nil, fmt.Errorf("read CI gate registry %s: %w", path, err)
 	}

@@ -18,7 +18,6 @@ import (
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/graphdiff"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 func writeGameClockCacheFixture(t *testing.T) (string, discovery.Package, *directedgraph.Graph) {
@@ -90,7 +89,7 @@ func writeGameClockCacheFixture(t *testing.T) (string, discovery.Package, *direc
 		Name: "rust/game-clock", Language: "rust", Path: packageRoot,
 		BuildContent: build, BuildCommands: []string{build},
 	}
-	graph, _, err := resolver.ResolveWithTestTriggers([]discovery.Package{pkg})
+	graph, _, err := resolveWithTestTriggers([]discovery.Package{pkg})
 	if err != nil {
 		t.Fatalf("create game-clock cache graph: %v", err)
 	}
@@ -111,7 +110,7 @@ func runGameClockCacheProbe(t *testing.T, root string, pkg discovery.Package, gr
 	}
 	cachePath := filepath.Join(root, ".build-cache.json")
 	buildCache := cache.New()
-	buildCache.Load(cachePath)
+	buildCache.Load(cachePath, readBounded)
 	results := executor.ExecuteBuilds([]discovery.Package{pkg}, graph, buildCache, packageHashes, depsHashes,
 		false, false, 1, nil, nil, false)
 	result, ok := results[pkg.Name]

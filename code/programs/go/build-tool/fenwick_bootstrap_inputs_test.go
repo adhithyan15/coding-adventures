@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 // TestFenwickBootstrapBuildEdgesUsePlatformSelectedFronts reads the real
@@ -33,7 +32,7 @@ func TestFenwickBootstrapBuildEdgesUsePlatformSelectedFronts(t *testing.T) {
 			}
 
 			packages := []discovery.Package{bootstrap, fenwick}
-			graph, triggers, err := resolver.ResolveWithTestTriggers(packages)
+			graph, triggers, err := resolveWithTestTriggers(packages)
 			if err != nil {
 				t.Fatalf("resolve real %s BUILD and manifest contents: %v", platform, err)
 			}
@@ -64,7 +63,7 @@ func TestFenwickBootstrapBuildEdgesUsePlatformSelectedFronts(t *testing.T) {
 				mutated[index].BuildContent = strings.Replace(mutated[index].BuildContent, annotation+"\n", "", 1)
 				mutated[index].BuildCommands = strings.Split(mutated[index].BuildContent, "\n")
 			}
-			withoutGraph, withoutTriggers, err := resolver.ResolveWithTestTriggers(mutated)
+			withoutGraph, withoutTriggers, err := resolveWithTestTriggers(mutated)
 			if err != nil {
 				t.Fatalf("resolve %s graph without annotation: %v", platform, err)
 			}

@@ -14,7 +14,6 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 const testTriggerFixturePath = "code/specs/fixtures/build-tool-v1/cases/test-trigger-selection-one-hop.json"
@@ -144,7 +143,7 @@ func TestTestTriggerFixtureRenameKeepsDeletedSourcePath(t *testing.T) {
 func TestTestTriggerFixturePlanKeepsPrerequisitesPlatformsAndToolchains(t *testing.T) {
 	root := t.TempDir()
 	packages := testTriggerFixturePackages(root)
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitdiff"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 func symlinkOrSkip(t *testing.T, target, link string) {
@@ -154,7 +153,7 @@ func TestTypeChangeThroughThePortStillPropagates(t *testing.T) {
 	if !roots["rust/meta"] || local["rust/meta"] {
 		t.Fatalf("roots = %v local = %v: the retyped manifest must propagate", roots, local)
 	}
-	graph, _, err := resolver.ResolveWithTestTriggersAgainst(packages, packages)
+	graph, _, err := resolveAgainst(packages, packages)
 	if err != nil {
 		t.Fatal(err)
 	}

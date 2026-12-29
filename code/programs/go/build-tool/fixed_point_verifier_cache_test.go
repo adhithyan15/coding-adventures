@@ -11,7 +11,6 @@ import (
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/executor"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 func runFixedPointReaderCacheProbe(t *testing.T, root, name string) (string, string) {
@@ -19,7 +18,7 @@ func runFixedPointReaderCacheProbe(t *testing.T, root, name string) (string, str
 	packageRoot := filepath.Join(root, "code/packages/rust", name)
 	build := "echo fixed-point-reader-cache-probe"
 	pkg := discovery.Package{Name: "rust/" + name, Language: "rust", Path: packageRoot, BuildContent: build, BuildCommands: []string{build}}
-	graph, _, err := resolver.ResolveWithTestTriggers([]discovery.Package{pkg})
+	graph, _, err := resolveWithTestTriggers([]discovery.Package{pkg})
 	if err != nil {
 		t.Fatalf("create %s reader cache graph: %v", name, err)
 	}
@@ -35,7 +34,7 @@ func runFixedPointReaderCacheProbe(t *testing.T, root, name string) (string, str
 	}
 	cachePath := filepath.Join(root, ".build-cache-"+name+".json")
 	buildCache := cache.New()
-	buildCache.Load(cachePath)
+	buildCache.Load(cachePath, readBounded)
 	results := executor.ExecuteBuilds([]discovery.Package{pkg}, graph, buildCache, packageHashes, depsHashes, false, false, 1, nil, nil, false)
 	result, ok := results[pkg.Name]
 	if !ok {

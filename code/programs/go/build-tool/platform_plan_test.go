@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 func TestPlatformPlanKeepsWindowsNativeDependencyOutOfUnix(t *testing.T) {
@@ -54,7 +53,7 @@ func TestPlatformPlanKeepsWindowsNativeDependencyOutOfUnix(t *testing.T) {
 	}
 
 	linuxPackages := packagesForPlatform(packages, "linux")
-	linuxGraph, err := resolver.ResolveDependencies(linuxPackages)
+	linuxGraph, err := resolveDependencies(linuxPackages)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +62,7 @@ func TestPlatformPlanKeepsWindowsNativeDependencyOutOfUnix(t *testing.T) {
 	}
 
 	windowsPackages := packagesForPlatform(packages, "windows")
-	windowsGraph, err := resolver.ResolveDependencies(windowsPackages)
+	windowsGraph, err := resolveDependencies(windowsPackages)
 	if err != nil {
 		t.Fatal(err)
 	}

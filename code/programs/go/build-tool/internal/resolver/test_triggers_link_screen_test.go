@@ -141,10 +141,10 @@ func TestLinkScreenOnlyScreensRustAndWasmRoots(t *testing.T) {
 	}
 
 	manifest := filepath.Join(subject.Path, "Cargo.toml")
-	if _, _, err := readCargoTriggerEntries(manifest, triggerTableNames("rust"), false); err != nil {
+	if _, _, err := diskManifests().readCargoTriggerEntries(manifest, triggerTableNames("rust"), false); err != nil {
 		t.Fatalf("unscreened read = %v, want no error", err)
 	}
-	if _, _, err := readCargoTriggerEntries(manifest, triggerTableNames("rust"), true); !errors.As(err, &manifestErr) {
+	if _, _, err := diskManifests().readCargoTriggerEntries(manifest, triggerTableNames("rust"), true); !errors.As(err, &manifestErr) {
 		t.Fatalf("screened read = %v, want a *CargoManifestError", err)
 	}
 }

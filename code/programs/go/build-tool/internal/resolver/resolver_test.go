@@ -230,7 +230,7 @@ dependencies = []
 	}
 
 	known := BuildKnownNames(packages)
-	deps := parsePythonDeps(packages[0], known)
+	deps := diskManifests().parsePythonDeps(packages[0], known)
 
 	if len(deps) != 2 {
 		t.Fatalf("expected 2 deps, got %d: %v", len(deps), deps)
@@ -262,7 +262,7 @@ name = "coding-adventures-pkg-c"
 	}
 
 	known := BuildKnownNames(packages)
-	deps := parsePythonDeps(packages[0], known)
+	deps := diskManifests().parsePythonDeps(packages[0], known)
 
 	if len(deps) != 2 {
 		t.Fatalf("expected 2 deps, got %d: %v", len(deps), deps)
@@ -272,7 +272,7 @@ name = "coding-adventures-pkg-c"
 func TestParsePythonDepsNoPyproject(t *testing.T) {
 	root := t.TempDir()
 	pkg := discovery.Package{Name: "python/pkg-x", Path: root, Language: "python"}
-	deps := parsePythonDeps(pkg, map[string]string{})
+	deps := diskManifests().parsePythonDeps(pkg, map[string]string{})
 	if len(deps) != 0 {
 		t.Fatalf("expected 0 deps, got %d", len(deps))
 	}
@@ -287,7 +287,7 @@ dependencies = ["requests", "flask"]
 	})
 
 	pkg := discovery.Package{Name: "python/pkg-a", Path: filepath.Join(root, "pkg-a"), Language: "python"}
-	deps := parsePythonDeps(pkg, map[string]string{})
+	deps := diskManifests().parsePythonDeps(pkg, map[string]string{})
 	if len(deps) != 0 {
 		t.Fatalf("expected external deps to be skipped, got %d", len(deps))
 	}
@@ -316,7 +316,7 @@ end
 	}
 
 	known := BuildKnownNames(packages)
-	deps := parseRubyDeps(packages[0], known)
+	deps := diskManifests().parseRubyDeps(packages[0], known)
 
 	if len(deps) != 2 {
 		t.Fatalf("expected 2 deps, got %d: %v", len(deps), deps)
@@ -342,7 +342,7 @@ func TestRubyResolutionConformanceFixture(t *testing.T) {
 func TestParseRubyDepsNoGemspec(t *testing.T) {
 	root := t.TempDir()
 	pkg := discovery.Package{Name: "ruby/lib-x", Path: root, Language: "ruby"}
-	deps := parseRubyDeps(pkg, map[string]string{})
+	deps := diskManifests().parseRubyDeps(pkg, map[string]string{})
 	if len(deps) != 0 {
 		t.Fatalf("expected 0 deps, got %d", len(deps))
 	}
@@ -380,7 +380,7 @@ go 1.26
 	}
 
 	known := BuildKnownNames(packages)
-	deps := parseGoDeps(packages[0], known)
+	deps := diskManifests().parseGoDeps(packages[0], known)
 
 	if len(deps) != 2 {
 		t.Fatalf("expected 2 deps, got %d: %v", len(deps), deps)
@@ -390,7 +390,7 @@ go 1.26
 func TestParseGoDepsNoGoMod(t *testing.T) {
 	root := t.TempDir()
 	pkg := discovery.Package{Name: "go/lib-x", Path: root, Language: "go"}
-	deps := parseGoDeps(pkg, map[string]string{})
+	deps := diskManifests().parseGoDeps(pkg, map[string]string{})
 	if len(deps) != 0 {
 		t.Fatalf("expected 0 deps, got %d", len(deps))
 	}
@@ -544,7 +544,7 @@ let package = Package(name: "md5")
 	}
 
 	known := BuildKnownNames(packages)
-	deps := parseSwiftDeps(packages[0], known)
+	deps := diskManifests().parseSwiftDeps(packages[0], known)
 
 	if len(deps) != 1 || deps[0] != "swift/md5" {
 		t.Fatalf("expected swift/md5 dependency, got %v", deps)
@@ -595,13 +595,13 @@ func TestResolveDependenciesUsesBuildToolDepsComments(t *testing.T) {
 	packages := []discovery.Package{
 		{
 			Name:         "swift/PaintVmDirect2DNative",
-			Path:         filepath.Join("repo", "code", "packages", "swift", "PaintVmDirect2DNative"),
+			Path:         filepath.Join(testRoot, "repo", "code", "packages", "swift", "PaintVmDirect2DNative"),
 			Language:     "swift",
 			BuildContent: "# build-tool: deps=rust/paint-vm-direct2d-c\nswift test\n",
 		},
 		{
 			Name:     "rust/paint-vm-direct2d-c",
-			Path:     filepath.Join("repo", "code", "packages", "rust", "paint-vm-direct2d-c"),
+			Path:     filepath.Join(testRoot, "repo", "code", "packages", "rust", "paint-vm-direct2d-c"),
 			Language: "rust",
 		},
 	}
@@ -650,7 +650,7 @@ name = "avl-tree-wasm"
 		{Name: "wasm/avl-tree", Path: filepath.Join(root, "wasm-avl-tree"), Language: "wasm"},
 	}
 
-	known := buildKnownNamesForLanguage(packages, "wasm")
+	known := diskManifests().buildKnownNamesForLanguage(packages, "wasm")
 	if _, ok := known["avl-tree"]; ok {
 		t.Fatalf("did not expect wasm scope to claim bare rust crate name avl-tree: %v", known)
 	}
@@ -814,7 +814,7 @@ test-suite spec
 	}
 
 	known := BuildKnownNames(packages)
-	deps := parseHaskellDeps(packages[0], known)
+	deps := diskManifests().parseHaskellDeps(packages[0], known)
 
 	if len(deps) != 2 ||
 		deps[0] != "haskell/logic-gates" ||
@@ -1079,7 +1079,7 @@ func TestParseTypescriptDeps(t *testing.T) {
 	}
 
 	known := BuildKnownNames(packages)
-	deps := parseTypescriptDeps(packages[0], known)
+	deps := diskManifests().parseTypescriptDeps(packages[0], known)
 
 	if len(deps) != 2 {
 		t.Fatalf("expected 2 deps, got %d: %v", len(deps), deps)
@@ -1112,7 +1112,7 @@ func TestParseTypescriptDepsIncludesDevDependenciesAndUnscopedNames(t *testing.T
 	}
 
 	known := BuildKnownNames(packages)
-	deps := parseTypescriptDeps(packages[0], known)
+	deps := diskManifests().parseTypescriptDeps(packages[0], known)
 
 	if len(deps) != 2 {
 		t.Fatalf("expected 2 deps, got %d: %v", len(deps), deps)
@@ -1122,7 +1122,7 @@ func TestParseTypescriptDepsIncludesDevDependenciesAndUnscopedNames(t *testing.T
 func TestParseTypescriptDepsNoPackageJSON(t *testing.T) {
 	root := t.TempDir()
 	pkg := discovery.Package{Name: "typescript/pkg-x", Path: root, Language: "typescript"}
-	deps := parseTypescriptDeps(pkg, map[string]string{})
+	deps := diskManifests().parseTypescriptDeps(pkg, map[string]string{})
 	if len(deps) != 0 {
 		t.Fatalf("expected 0 deps, got %d", len(deps))
 	}
@@ -1140,7 +1140,7 @@ func TestParseTypescriptDepsExternalSkipped(t *testing.T) {
 	})
 
 	pkg := discovery.Package{Name: "typescript/pkg-a", Path: filepath.Join(root, "pkg-a"), Language: "typescript"}
-	deps := parseTypescriptDeps(pkg, map[string]string{})
+	deps := diskManifests().parseTypescriptDeps(pkg, map[string]string{})
 	if len(deps) != 0 {
 		t.Fatalf("expected external deps to be skipped, got %d", len(deps))
 	}
@@ -1197,7 +1197,7 @@ dev_dependencies:
 	}
 
 	known := BuildKnownNames(packages)
-	deps := parseDartDeps(packages[0], known)
+	deps := diskManifests().parseDartDeps(packages[0], known)
 
 	if len(deps) != 2 {
 		t.Fatalf("expected 2 deps, got %d: %v", len(deps), deps)
@@ -1214,7 +1214,7 @@ dependencies:
 	})
 
 	pkg := discovery.Package{Name: "dart/pkg-a", Path: filepath.Join(root, "pkg-a"), Language: "dart"}
-	deps := parseDartDeps(pkg, map[string]string{})
+	deps := diskManifests().parseDartDeps(pkg, map[string]string{})
 	if len(deps) != 0 {
 		t.Fatalf("expected external deps to be skipped, got %d", len(deps))
 	}
@@ -1268,7 +1268,7 @@ edition = "2021"
 	}
 
 	known := BuildKnownNames(packages)
-	deps, err := parseRustDeps(packages[0], known)
+	deps, err := diskManifests().parseRustDeps(packages[0], known)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1284,7 +1284,7 @@ edition = "2021"
 func TestParseRustDepsNoCargoToml(t *testing.T) {
 	root := t.TempDir()
 	pkg := discovery.Package{Name: "rust/pkg-x", Path: root, Language: "rust"}
-	deps, err := parseRustDeps(pkg, map[string]string{})
+	deps, err := diskManifests().parseRustDeps(pkg, map[string]string{})
 	if err != nil || len(deps) != 0 {
 		t.Fatalf("expected 0 deps and no error, got %d, %v", len(deps), err)
 	}
@@ -1467,7 +1467,7 @@ func TestParseRustDepsRefusesOversizedManifests(t *testing.T) {
 				{Name: "rust/a", Path: filepath.Join(root, "a"), Language: "rust"},
 			}
 			var manifestError *CargoManifestError
-			if _, err := parseRustDeps(packages[0], BuildKnownNames(packages)); !errors.As(err, &manifestError) {
+			if _, err := diskManifests().parseRustDeps(packages[0], BuildKnownNames(packages)); !errors.As(err, &manifestError) {
 				t.Fatalf("parseRustDeps error = %v, want a *CargoManifestError", err)
 			}
 			if _, err := ResolveDependencies(packages); !errors.As(err, &manifestError) {
@@ -1482,7 +1482,7 @@ func TestParseRustDepsRefusesOversizedManifests(t *testing.T) {
 		}
 		pkg := discovery.Package{Name: "rust/app", Path: filepath.Join(root, "app"), Language: "rust"}
 		var manifestError *CargoManifestError
-		if _, err := parseRustDeps(pkg, map[string]string{}); !errors.As(err, &manifestError) ||
+		if _, err := diskManifests().parseRustDeps(pkg, map[string]string{}); !errors.As(err, &manifestError) ||
 			!strings.Contains(err.Error(), "is not a regular file") {
 			t.Fatalf("parseRustDeps error = %v, want the regular-file refusal", err)
 		}
@@ -1538,7 +1538,7 @@ func TestParseRustDepsCollapsesDuplicateLinks(t *testing.T) {
 		{Name: "rust/app", Path: filepath.Join(root, "app"), Language: "rust"},
 		{Name: "rust/lib", Path: filepath.Join(root, "lib"), Language: "rust"},
 	}
-	if got, err := parseRustDeps(packages[0], BuildKnownNames(packages)); err != nil || !reflect.DeepEqual(got, []string{"rust/lib"}) {
+	if got, err := diskManifests().parseRustDeps(packages[0], BuildKnownNames(packages)); err != nil || !reflect.DeepEqual(got, []string{"rust/lib"}) {
 		t.Fatalf("parseRustDeps = %v, %v, want [rust/lib]", got, err)
 	}
 }
@@ -1567,7 +1567,7 @@ on 'test' => sub {
 	}
 
 	known := BuildKnownNames(packages)
-	deps := parsePerlDeps(packages[0], known)
+	deps := diskManifests().parsePerlDeps(packages[0], known)
 
 	if len(deps) != 1 {
 		t.Fatalf("expected 1 dep, got %d: %v", len(deps), deps)
@@ -1597,7 +1597,7 @@ on 'test' => sub {
 	}
 
 	known := BuildKnownNames(packages)
-	deps := parsePerlDeps(packages[0], known)
+	deps := diskManifests().parsePerlDeps(packages[0], known)
 
 	if len(deps) != 2 {
 		t.Fatalf("expected 2 deps, got %d: %v", len(deps), deps)
@@ -1620,7 +1620,7 @@ on 'test' => sub {
 	}
 
 	known := BuildKnownNames(packages)
-	deps := parsePerlDeps(packages[0], known)
+	deps := diskManifests().parsePerlDeps(packages[0], known)
 
 	if len(deps) != 0 {
 		t.Fatalf("expected 0 deps (all external), got %d: %v", len(deps), deps)
@@ -1643,7 +1643,7 @@ requires 'coding-adventures-bitset';
 	}
 
 	known := BuildKnownNames(packages)
-	deps := parsePerlDeps(packages[0], known)
+	deps := diskManifests().parsePerlDeps(packages[0], known)
 
 	if len(deps) != 1 {
 		t.Fatalf("expected 1 dep (comment skipped), got %d: %v", len(deps), deps)
@@ -1663,7 +1663,7 @@ func TestParsePerlDepsMissingCpanfile(t *testing.T) {
 	}
 
 	known := BuildKnownNames(packages)
-	deps := parsePerlDeps(packages[0], known)
+	deps := diskManifests().parsePerlDeps(packages[0], known)
 
 	if len(deps) != 0 {
 		t.Fatalf("expected 0 deps (no cpanfile), got %d: %v", len(deps), deps)
@@ -1682,7 +1682,7 @@ func TestParsePerlDepsDoubleQuotes(t *testing.T) {
 	}
 
 	known := BuildKnownNames(packages)
-	deps := parsePerlDeps(packages[0], known)
+	deps := diskManifests().parsePerlDeps(packages[0], known)
 
 	if len(deps) != 1 {
 		t.Fatalf("expected 1 dep (double quotes), got %d: %v", len(deps), deps)

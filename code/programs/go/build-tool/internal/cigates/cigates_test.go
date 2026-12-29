@@ -311,7 +311,7 @@ func selectiveDiffSize(reg *Registry) int {
 }
 
 func TestPathShardedLanguageDiffsStaySelective(t *testing.T) {
-	reg, err := Load(realRegistryPath)
+	reg, err := Load(realRegistryPath, readBounded)
 	if err != nil {
 		t.Fatalf("load real registry: %v", err)
 	}
@@ -376,7 +376,7 @@ func TestPathShardedLanguageDiffsStaySelective(t *testing.T) {
 // zero matcher calls. Any other error, or a limit error after matcher calls,
 // is a regression.
 func TestHugePathShardedDiffIsSelectiveOrBoundedFailure(t *testing.T) {
-	reg, err := Load(realRegistryPath)
+	reg, err := Load(realRegistryPath, readBounded)
 	if err != nil {
 		t.Fatalf("load real registry: %v", err)
 	}
@@ -719,14 +719,14 @@ func TestOutputNamesNeverCollideWithToolchainFlags(t *testing.T) {
 
 func TestLoadRejectsFutureSchemaVersion(t *testing.T) {
 	path := writeRegistry(t, `{"schema_version": 99, "gates": {"a": {"description": "d", "paths": ["x"]}}}`)
-	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "newer than this build tool") {
+	if _, err := Load(path, readBounded); err == nil || !strings.Contains(err.Error(), "newer than this build tool") {
 		t.Fatalf("want future-version rejection, got %v", err)
 	}
 }
 
 func TestLoadRejectsEmptyRegistry(t *testing.T) {
 	path := writeRegistry(t, `{"schema_version": 1, "gates": {}}`)
-	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "no gates") {
+	if _, err := Load(path, readBounded); err == nil || !strings.Contains(err.Error(), "no gates") {
 		t.Fatalf("want empty-registry rejection, got %v", err)
 	}
 }
@@ -735,42 +735,42 @@ func TestLoadRejectsGateThatCanNeverFire(t *testing.T) {
 	// A gate with neither packages nor paths is dead code that reports "skipped"
 	// forever. Silence is the failure mode we are guarding against.
 	path := writeRegistry(t, `{"schema_version": 1, "gates": {"a": {"description": "d"}}}`)
-	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "could never fire") {
+	if _, err := Load(path, readBounded); err == nil || !strings.Contains(err.Error(), "could never fire") {
 		t.Fatalf("want never-fires rejection, got %v", err)
 	}
 }
 
 func TestLoadRejectsUndescribedGate(t *testing.T) {
 	path := writeRegistry(t, `{"schema_version": 1, "gates": {"a": {"paths": ["x"]}}}`)
-	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "no description") {
+	if _, err := Load(path, readBounded); err == nil || !strings.Contains(err.Error(), "no description") {
 		t.Fatalf("want missing-description rejection, got %v", err)
 	}
 }
 
 func TestLoadRejectsUnknownScope(t *testing.T) {
 	path := writeRegistry(t, `{"schema_version": 1, "gates": {"a": {"scope": "workflow", "description": "d", "paths": ["x"]}}}`)
-	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "unknown scope") {
+	if _, err := Load(path, readBounded); err == nil || !strings.Contains(err.Error(), "unknown scope") {
 		t.Fatalf("want unknown-scope rejection, got %v", err)
 	}
 }
 
 func TestLoadRejectsUppercaseGateID(t *testing.T) {
 	path := writeRegistry(t, `{"schema_version": 1, "gates": {"Alpha": {"description": "d", "paths": ["x"]}}}`)
-	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "lowercase") {
+	if _, err := Load(path, readBounded); err == nil || !strings.Contains(err.Error(), "lowercase") {
 		t.Fatalf("want gate-id rejection, got %v", err)
 	}
 }
 
 func TestLoadRejectsCollidingOutputNames(t *testing.T) {
 	path := writeRegistry(t, `{"schema_version": 1, "gates": {"alpha-job": {"description": "d", "paths": ["x"]}, "alpha_job": {"description": "d", "paths": ["y"]}}}`)
-	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "same output name") {
+	if _, err := Load(path, readBounded); err == nil || !strings.Contains(err.Error(), "same output name") {
 		t.Fatalf("want output-name collision rejection, got %v", err)
 	}
 }
 
 func TestLoadRejectsInvalidPortableGlob(t *testing.T) {
 	path := writeRegistry(t, `{"schema_version": 1, "gates": {"a": {"description": "d", "paths": ["[z-a]"]}}}`)
-	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "invalid path glob") {
+	if _, err := Load(path, readBounded); err == nil || !strings.Contains(err.Error(), "invalid path glob") {
 		t.Fatalf("want invalid-glob rejection, got %v", err)
 	}
 }
@@ -884,7 +884,7 @@ func TestInvalidGlobPrecedesRunAllBypassesAndMatchCeiling(t *testing.T) {
 
 func TestLoadDefaultsScopeToJob(t *testing.T) {
 	path := writeRegistry(t, `{"schema_version": 1, "gates": {"a": {"description": "d", "paths": ["x"]}}}`)
-	reg, err := Load(path)
+	reg, err := Load(path, readBounded)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -906,7 +906,7 @@ func TestSortedGateIDsIsStable(t *testing.T) {
 
 func loadRealRegistry(t *testing.T) *Registry {
 	t.Helper()
-	reg, err := Load(realRegistryPath)
+	reg, err := Load(realRegistryPath, readBounded)
 	if err != nil {
 		t.Fatalf("load checked-in registry: %v", err)
 	}

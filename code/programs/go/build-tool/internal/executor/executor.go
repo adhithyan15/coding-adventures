@@ -59,6 +59,7 @@ import (
 
 	directedgraph "github.com/adhithyan15/coding-adventures/code/packages/go/directed-graph"
 	progress "github.com/adhithyan15/coding-adventures/code/packages/go/progress-bar"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/buildfile"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/cache"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/logtext"
@@ -1332,7 +1333,8 @@ func fileDependencyDirs(dir string) []string {
 		return nil
 	}
 
-	raw, err := os.ReadFile(path)
+	// Bounded again on the open file, in case the name was swapped since.
+	raw, err := buildfile.Read(dir, "package.json", maxManifestBytes)
 	if err != nil {
 		return nil
 	}

@@ -14,7 +14,6 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 const graphDiffFixturePrefix = "code/specs/fixtures/build-tool-v1/cases/"
@@ -169,7 +168,7 @@ func TestGraphDiffFixturePlanIsUnforcedCompleteAndAtomic(t *testing.T) {
 	root := t.TempDir()
 	packages := graphDiffPackages(root)
 	missing := packages[1:]
-	missingGraph, err := resolver.ResolveDependencies(missing)
+	missingGraph, err := resolveDependencies(missing)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +182,7 @@ func TestGraphDiffFixturePlanIsUnforcedCompleteAndAtomic(t *testing.T) {
 	if _, err := os.Stat(planPath); !os.IsNotExist(err) {
 		t.Fatalf("partial plan written: %v", err)
 	}
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}

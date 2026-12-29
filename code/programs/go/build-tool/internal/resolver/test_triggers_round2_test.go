@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/validator"
 )
 
 // gitMarker makes the fixture root a repository root, so the reader finds
@@ -399,7 +400,7 @@ func TestSecurityRound2FilteredRunsResolveAgainstEveryPackage(t *testing.T) {
 	if _, _, err := ResolveWithTestTriggers(mosaicOnly); err == nil {
 		t.Fatal("without the full package list the compiler path should be refused")
 	}
-	_, triggers, err := ResolveWithTestTriggersAgainst(mosaicOnly, all)
+	_, triggers, err := ResolveWithTestTriggersAgainst(testRoot, validator.DiskFiles(testRoot), mosaicOnly, all)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 // The action-key implementation lives outside the Kiln program after KILN10.
@@ -81,7 +80,7 @@ func TestKilnActionKeyUsesExistingGoDependencyClosure(t *testing.T) {
 		}
 		packages = append(packages, found...)
 	}
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}

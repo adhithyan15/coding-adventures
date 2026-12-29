@@ -9,7 +9,6 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 const closureProvenanceAcceptanceSpec = "code/specs/CV02-checked-bounded-provenance-graphs.md"
@@ -79,7 +78,7 @@ func TestClosureProvenanceSpecBuildPlanSelectsCompilerToolchainAndGate(t *testin
 	}
 	packages = append(discovered, packages[1])
 	registry := filepath.Join(toolchainFixtureRepoRoot(t), "code", "specs", "data", "ci-gates.json")
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +126,7 @@ func TestClosureProvenanceSpecBuildPlanSelectsCompilerToolchainAndGate(t *testin
 func TestClosureProvenanceSpecMissingConsumerWritesNoPlan(t *testing.T) {
 	root := t.TempDir()
 	packages := closureProvenanceSelectionPackages(root)[1:]
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}

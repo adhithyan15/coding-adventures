@@ -49,6 +49,7 @@ import (
 	directedgraph "github.com/adhithyan15/coding-adventures/code/packages/go/directed-graph"
 	progress "github.com/adhithyan15/coding-adventures/code/packages/go/progress-bar"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/adjpkg"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/buildfile"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/cache"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/cigates"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
@@ -1599,7 +1600,24 @@ func hashPackageWithRepositoryInputs(
 // on disk: it reads one repository-relative file below repoRoot.
 func checkoutReader(repoRoot string) repositoryReader {
 	return func(path string) ([]byte, error) {
-		return os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(path)))
+		return buildfile.Read(repoRoot, path, buildfile.MaxBytes)
+	}
+}
+
+// boundedFiles reads the files the tool's own flags name: the build cache, the
+// CI gate registry and the shard weights. Their usual homes are in the
+// checkout, where a pull request chooses what is there, so a path inside the
+// repository is read with the repository as its boundary. A path the operator
+// puts elsewhere is bounded by its own directory. Either way only a regular
+// file of at most maxBytes is read.
+func boundedFiles(repoRoot string) func(path string, maxBytes int) ([]byte, error) {
+	return func(path string, maxBytes int) ([]byte, error) {
+		root := repoRoot
+		name, err := filepath.Rel(root, path)
+		if err != nil || !filepath.IsLocal(name) {
+			root, name = filepath.Dir(path), filepath.Base(path)
+		}
+		return buildfile.Read(root, name, maxBytes)
 	}
 }
 
@@ -1799,7 +1817,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		if !filepath.IsAbs(weightsPath) {
 			weightsPath = filepath.Join(repoRoot, filepath.FromSlash(weightsPath))
 		}
-		shardWeights, err = plan.LoadShardWeights(weightsPath)
+		shardWeights, err = plan.LoadShardWeights(weightsPath, boundedFiles(repoRoot))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error loading shard weights %s: %v\n", *shardWeightsPath, logtext.Inert(err.Error()))
 			return 1
@@ -2091,7 +2109,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		cachePackages = append([]discovery.Package(nil), packages...)
 
 		// Step 4: Resolve dependencies.
-		graph, testTriggers, err = resolver.ResolveWithTestTriggersAgainst(packages, triggerKnown)
+		graph, testTriggers, err = resolver.ResolveWithTestTriggersAgainst(repoRoot, validator.DiskFiles(repoRoot), packages, triggerKnown)
 		if err != nil {
 			message, exitCode := formatResolverError(err)
 			fmt.Fprintln(os.Stderr, logtext.Inert(message))
@@ -2339,7 +2357,10 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 	}
 
 	buildCache := cache.New()
-	buildCache.Load(cachePath)
+	if err := buildCache.Load(cachePath, boundedFiles(repoRoot)); err != nil {
+		// Starting empty rebuilds everything, which is safe; say why.
+		os.Stderr.WriteString("Warning: build cache " + logtext.Inert(cachePath+" not read: "+err.Error()) + "\n")
+	}
 
 	// Steps 8-9: Execute builds with progress tracking.
 	//
@@ -2663,7 +2684,7 @@ func emitBuildPlanAgainst(
 	}
 	if closed := planClosedLanguage; closed != "" {
 		selection, err := selectPrerequisiteClosedLanguage(
-			packages, closed, planPlatforms, platformGraphResolver(known))
+			packages, closed, planPlatforms, platformGraphResolver(repoRoot, known))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error resolving %s closed-language plan: %v\n", closed, logtext.Inert(err.Error()))
 			_, exitCode := formatResolverError(err)
@@ -2728,7 +2749,7 @@ func emitBuildPlanAgainst(
 		if platformKnown == nil {
 			platformKnown = platformPackages
 		}
-		platformGraph, platformTriggers, err := resolver.ResolveWithTestTriggersAgainst(platformPackages, platformKnown)
+		platformGraph, platformTriggers, err := resolver.ResolveWithTestTriggersAgainst(repoRoot, validator.DiskFiles(repoRoot), platformPackages, platformKnown)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error resolving %s build plan: %v\n", goos, logtext.Inert(err.Error()))
 			_, exitCode := formatResolverError(err)
@@ -2851,7 +2872,7 @@ func emitBuildPlanAgainst(
 		if !filepath.IsAbs(registryPath) {
 			registryPath = filepath.Join(repoRoot, filepath.FromSlash(ciGatesPath))
 		}
-		registry, err := cigates.Load(registryPath)
+		registry, err := cigates.Load(registryPath, boundedFiles(repoRoot))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error loading CI gate registry: %v\n", logtext.Inert(err.Error()))
 			return 1

@@ -16,7 +16,6 @@ import (
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 func TestIsMosaicRepositorySource(t *testing.T) {
@@ -524,7 +523,7 @@ func TestBoundedJSONDevDependencySelectsRustDSPFilters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	graph, triggers, err := resolver.ResolveWithTestTriggers(packages)
+	graph, triggers, err := resolveWithTestTriggers(packages)
 	if err != nil {
 		t.Fatalf("the repository Cargo dependency graph must resolve: %v", err)
 	}
@@ -1737,7 +1736,7 @@ func TestNativePerlRecipesRequestRustForHelperOnlyChanges(t *testing.T) {
 		if !needed["perl"] || !needed["rust"] {
 			t.Fatalf("%s helper-only edit needs Perl and Rust: %v", platform, needed)
 		}
-		registry, err := cigates.Load(filepath.Join(root, filepath.FromSlash(cigates.DefaultRegistryPath)))
+		registry, err := cigates.Load(filepath.Join(root, filepath.FromSlash(cigates.DefaultRegistryPath)), readBounded)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -3747,7 +3746,7 @@ func mosaicGuardWorld(t *testing.T) (string, []discovery.Package) {
 // changed, never merely because a Mosaic source did.
 func TestRepositoryInputConsumersPlan(t *testing.T) {
 	root, packages := mosaicGuardWorld(t)
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3837,7 +3836,7 @@ func TestRepositoryInputConsumersPlan(t *testing.T) {
 
 	// A plan for a Mosaic change without the guard package fails closed.
 	withoutGuard := []discovery.Package{packages[0], packages[2], packages[3], packages[4]}
-	g, err := resolver.ResolveDependencies(withoutGuard)
+	g, err := resolveDependencies(withoutGuard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4450,7 +4449,7 @@ func TestRiscVD05FixtureRouteUsesDiscoveredProgramIdentity(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(consumers, want) {
 		t.Fatalf("fixture-only changed path selected consumers %v, err %v; want discovered consumers %v", consumers, err, want)
 	}
-	graph, err := resolver.ResolveDependencies(discovered)
+	graph, err := resolveDependencies(discovered)
 	if err != nil {
 		t.Fatalf("resolve discovered TypeScript package/program dependencies: %v", err)
 	}
@@ -4721,7 +4720,7 @@ func TestPythonVirtualIOFixtureRoutesExactInputsAndBuildOnlyMachineEdge(t *testi
 		}
 		platformConsumer := consumer
 		platformConsumer.BuildContent = string(content)
-		graph, err := resolver.ResolveDependencies([]discovery.Package{machine, platformConsumer})
+		graph, err := resolveDependencies([]discovery.Package{machine, platformConsumer})
 		if err != nil {
 			t.Fatalf("resolve %s dependency: %v", platform, err)
 		}

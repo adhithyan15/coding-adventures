@@ -8,7 +8,6 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 func TestOCamlHistoricalWebVectorsSelectionAndKilnInputsAreExact(t *testing.T) {
@@ -73,7 +72,7 @@ func TestOCamlHistoricalWebVectorsSelectionAndKilnInputsAreExact(t *testing.T) {
 			t.Fatalf("%s OCaml test-bootstrap inputs = %v, globs = %v, unknown = %v; want %v", goos, bootstrap.RepoInputs, bootstrap.RepoInputGlobs, bootstrap.RepoInputsUnknown, wantBootstrapInputs)
 		}
 
-		resolved, err := resolver.ResolveDependencies(projected)
+		resolved, err := resolveDependencies(projected)
 		if err != nil {
 			t.Fatalf("resolve %s OCaml prerequisites: %v", goos, err)
 		}

@@ -31,6 +31,8 @@ package cache
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"sort"
 	"sync"
@@ -60,27 +62,39 @@ func New() *BuildCache {
 	}
 }
 
+// maxCacheBytes bounds the cache file: one short entry per package, so about
+// 1 MiB for this repository.
+const maxCacheBytes = 16 << 20
+
 // Load reads cache entries from a JSON file. If the file doesn't exist
 // or is malformed, we start with an empty cache — no error is raised.
 // A missing cache simply means everything gets rebuilt, which is the
 // safe default.
-func (c *BuildCache) Load(path string) {
+//
+// read is the only access to the file, and must refuse rather than truncate.
+// A file that is there but refused also leaves the cache empty, and is
+// returned so that the caller can say so.
+func (c *BuildCache) Load(path string, read func(path string, maxBytes int) ([]byte, error)) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	data, err := os.ReadFile(path)
+	data, err := read(path, maxCacheBytes)
 	if err != nil {
 		c.entries = make(map[string]Entry)
-		return
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
 	}
 
 	var raw map[string]Entry
 	if err := json.Unmarshal(data, &raw); err != nil {
 		c.entries = make(map[string]Entry)
-		return
+		return nil
 	}
 
 	c.entries = raw
+	return nil
 }
 
 // Save writes cache entries to a JSON file with atomic write.

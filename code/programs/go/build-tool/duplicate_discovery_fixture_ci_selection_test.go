@@ -14,7 +14,6 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 var duplicateDiscoveryConsumerRoots = []struct {
@@ -189,7 +188,7 @@ func TestDuplicateDiscoveryFixtureRenameKeepsDeletedSourcePath(t *testing.T) {
 func TestDuplicateDiscoveryFixtureBuildPlanFailsAtomicallyWhenConsumerMissing(t *testing.T) {
 	root := t.TempDir()
 	packages := duplicateDiscoveryPackages(root)[1:]
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +208,7 @@ func TestDuplicateDiscoveryFixtureBuildPlanFailsAtomicallyWhenConsumerMissing(t 
 func TestDuplicateDiscoveryFixtureBuildPlanKeepsPrerequisitesPlatformsAndToolchains(t *testing.T) {
 	root := t.TempDir()
 	packages := duplicateDiscoveryPackages(root)
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,6 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 const sourceFixturePrefix = "code/specs/fixtures/build-tool-v1/cases/source-collection-"
@@ -194,7 +193,7 @@ func TestSourceCollectionFixturePlanIsUnforcedCompleteAndAtomic(t *testing.T) {
 	root := t.TempDir()
 	packages := sourceFixturePackages(root)
 	missing := packages[1:]
-	missingGraph, err := resolver.ResolveDependencies(missing)
+	missingGraph, err := resolveDependencies(missing)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +207,7 @@ func TestSourceCollectionFixturePlanIsUnforcedCompleteAndAtomic(t *testing.T) {
 	if _, err := os.Stat(planPath); !os.IsNotExist(err) {
 		t.Fatalf("partial plan written: %v", err)
 	}
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}

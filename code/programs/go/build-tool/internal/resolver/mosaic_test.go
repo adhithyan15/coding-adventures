@@ -144,8 +144,8 @@ mosaic-pkg-calendar = "never a dependency"
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, packages := mosaicWorld(t, tc.manifest)
-			known := buildKnownNamesForLanguage(packages, "mosaic")
-			got, err := parseMosaicDeps(packages[3], known)
+			known := diskManifests().buildKnownNamesForLanguage(packages, "mosaic")
+			got, err := diskManifests().parseMosaicDeps(packages[3], known)
 			if err != nil {
 				t.Fatalf("parseMosaicDeps: %v", err)
 			}
@@ -158,10 +158,10 @@ mosaic-pkg-calendar = "never a dependency"
 
 func TestParseMosaicDepsWithoutAManifest(t *testing.T) {
 	pkg := discovery.Package{Name: "mosaic/empty", Path: t.TempDir(), Language: "mosaic"}
-	if got, err := parseMosaicDeps(pkg, map[string]string{"x": "mosaic/x"}); err != nil || len(got) != 0 {
+	if got, err := diskManifests().parseMosaicDeps(pkg, map[string]string{"x": "mosaic/x"}); err != nil || len(got) != 0 {
 		t.Fatalf("expected no dependencies and no error without a manifest, got %v, %v", got, err)
 	}
-	if got := readMosaicPackageName(pkg.Path); got != "" {
+	if got := diskManifests().readMosaicPackageName(pkg.Path); got != "" {
 		t.Fatalf("expected no manifest name, got %q", got)
 	}
 }
@@ -197,8 +197,8 @@ func TestParseMosaicDepsFailsClosedOnShapesItDoesNotModel(t *testing.T) {
 	for index, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, packages := mosaicWorld(t, tc.manifest)
-			known := buildKnownNamesForLanguage(packages, "mosaic")
-			_, err := parseMosaicDeps(packages[3], known)
+			known := diskManifests().buildKnownNamesForLanguage(packages, "mosaic")
+			_, err := diskManifests().parseMosaicDeps(packages[3], known)
 			if index == 0 {
 				// Control: the plain form still parses.
 				if err != nil {
@@ -221,8 +221,8 @@ func TestParseMosaicDepsFailsClosedOnShapesItDoesNotModel(t *testing.T) {
 // (toml_edit strips it), so it must not hide the first table header.
 func TestParseMosaicDepsStripsALeadingByteOrderMark(t *testing.T) {
 	_, packages := mosaicWorld(t, "\xEF\xBB\xBF[dependencies]\nmosaic-pkg-sheet = \"0.1.0\"\n[package]\nname = \"task-app\"\n")
-	known := buildKnownNamesForLanguage(packages, "mosaic")
-	got, err := parseMosaicDeps(packages[3], known)
+	known := diskManifests().buildKnownNamesForLanguage(packages, "mosaic")
+	got, err := diskManifests().parseMosaicDeps(packages[3], known)
 	if err != nil {
 		t.Fatalf("parseMosaicDeps: %v", err)
 	}
@@ -243,7 +243,7 @@ func TestParseMosaicDepsRefusesASymlinkedOrHugeManifest(t *testing.T) {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 	pkg := discovery.Package{Name: "mosaic/linked", Path: dir, Language: "mosaic"}
-	if _, err := parseMosaicDeps(pkg, nil); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+	if _, err := diskManifests().parseMosaicDeps(pkg, nil); err == nil || !strings.Contains(err.Error(), "not a regular file") {
 		t.Fatalf("expected a symlinked manifest to be refused, got %v", err)
 	}
 
@@ -253,7 +253,7 @@ func TestParseMosaicDepsRefusesASymlinkedOrHugeManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkg = discovery.Package{Name: "mosaic/big", Path: big, Language: "mosaic"}
-	if _, err := parseMosaicDeps(pkg, nil); err == nil || !strings.Contains(err.Error(), "larger than") {
+	if _, err := diskManifests().parseMosaicDeps(pkg, nil); err == nil || !strings.Contains(err.Error(), "larger than") {
 		t.Fatalf("expected an oversized manifest to be refused, got %v", err)
 	}
 }
@@ -320,7 +320,7 @@ func TestBuildKnownNamesMosaicPrefersPackagesOverPrograms(t *testing.T) {
 		{Name: "mosaic/programs/notes", Path: filepath.Join(root, "code/programs/mosaic/notes"), Language: "mosaic"},
 		{Name: "mosaic/notes", Path: filepath.Join(root, "code/packages/mosaic/notes"), Language: "mosaic"},
 	}
-	known := buildKnownNamesForLanguage(packages, "mosaic")
+	known := diskManifests().buildKnownNamesForLanguage(packages, "mosaic")
 	if known["notes"] != "mosaic/notes" {
 		t.Fatalf("expected the library to own the name, got %q", known["notes"])
 	}

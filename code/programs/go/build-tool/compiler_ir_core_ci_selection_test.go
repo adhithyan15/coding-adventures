@@ -10,7 +10,6 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 const bf03TestPath = "code/specs/fixtures/compiler-ir-v1/cases.json"
@@ -82,7 +81,7 @@ func TestBF03FixturePlanAndAtomicity(t *testing.T) {
 			}
 		}
 	}
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +111,7 @@ func TestBF03FixturePlanAndAtomicity(t *testing.T) {
 		}
 	}
 	missing := packages[1:]
-	g, err := resolver.ResolveDependencies(missing)
+	g, err := resolveDependencies(missing)
 	if err != nil {
 		t.Fatal(err)
 	}

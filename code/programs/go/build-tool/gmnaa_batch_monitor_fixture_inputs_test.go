@@ -9,7 +9,6 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 func TestGMNAAGoFixtureSelectsOnlyItsNativeProfile(t *testing.T) {
@@ -167,7 +166,7 @@ func TestGMNAAGoModuleAndBuildFrontsAreDiscovered(t *testing.T) {
 			t.Errorf("%s BUILD front = %q, want %q", platform.goos, filepath.Base(got), platform.want)
 		}
 	}
-	graph, err := resolver.ResolveDependencies([]discovery.Package{osProfile, profile})
+	graph, err := resolveDependencies([]discovery.Package{osProfile, profile})
 	if err != nil {
 		t.Fatal(err)
 	}

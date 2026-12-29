@@ -12,7 +12,6 @@ import (
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitdiff"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 func expectedBoardVMProtocolRepositoryInputs() []string {
@@ -470,7 +469,7 @@ func TestCSharpBoardVMProtocolGraphAndSavedPlanKeepBootstrapInputsExact(t *testi
 	if len(packages) != 2 || packages[0].Name != "csharp/board-vm-protocol" || packages[1].Name != "csharp/test-bootstrap" {
 		t.Fatalf("discovered C# packages = %#v; want protocol and test-bootstrap", packages)
 	}
-	graph, triggers, err := resolver.ResolveWithTestTriggersAgainst(packages, packages)
+	graph, triggers, err := resolveAgainst(packages, packages)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,6 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 // This independent table records actual native validator fixture reads, not
@@ -229,7 +228,7 @@ func TestValidationFixtureNativeSourceReferenceDrift(t *testing.T) {
 func TestValidationFixturePlanUnforcedToolchainsAndAtomicity(t *testing.T) {
 	root := t.TempDir()
 	packages := validationTestPackages(root)
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +279,7 @@ func TestValidationFixturePlanUnforcedToolchainsAndAtomicity(t *testing.T) {
 			missing = append(missing, pkg)
 		}
 	}
-	missingGraph, err := resolver.ResolveDependencies(missing)
+	missingGraph, err := resolveDependencies(missing)
 	if err != nil {
 		t.Fatal(err)
 	}

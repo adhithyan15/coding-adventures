@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 func TestScalarAffineSelectedBuildPreservesDeclaredDependencies(t *testing.T) {
@@ -56,7 +55,7 @@ func TestScalarAffineSelectedBuildPreservesDeclaredDependencies(t *testing.T) {
 					Language: "unknown",
 				})
 			}
-			graph, err := resolver.ResolveDependencies(graphPackages)
+			graph, err := resolveDependencies(graphPackages)
 			if err != nil {
 				t.Fatal(err)
 			}

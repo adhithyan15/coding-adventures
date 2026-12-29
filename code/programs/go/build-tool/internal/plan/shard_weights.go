@@ -68,7 +68,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"os"
 	"sort"
 )
 
@@ -96,13 +95,17 @@ type ShardWeights struct {
 	Durations map[string]float64 `json:"durations"`
 }
 
+// maxShardWeightsBytes bounds the weights file, which has one line per package
+// and is about 190 KiB.
+const maxShardWeightsBytes = 4 << 20
+
 // LoadShardWeights reads and validates a durations file.
 //
 // Every failure is an error, never a silent fallback to v1: a CI that asked
 // for measured balancing and quietly got the old heuristic would look
 // healthy right up to the next 150-minute timeout.
-func LoadShardWeights(path string) (*ShardWeights, error) {
-	data, err := os.ReadFile(path)
+func LoadShardWeights(path string, read func(path string, maxBytes int) ([]byte, error)) (*ShardWeights, error) {
+	data, err := read(path, maxShardWeightsBytes)
 	if err != nil {
 		return nil, fmt.Errorf("SHARD_WEIGHTS_UNREADABLE: %w", err)
 	}

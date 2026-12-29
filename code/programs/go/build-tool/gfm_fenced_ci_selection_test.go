@@ -11,7 +11,6 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 const gfmFencedTestPath = "code/specs/gfm-fenced-block-v1/cases.json"
@@ -105,7 +104,7 @@ func TestGFMFencedFixturePlanAndAtomicity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +138,7 @@ func TestGFMFencedFixturePlanAndAtomicity(t *testing.T) {
 		}
 	}
 	missing := packages[1:2]
-	g, err := resolver.ResolveDependencies(missing)
+	g, err := resolveDependencies(missing)
 	if err != nil {
 		t.Fatal(err)
 	}

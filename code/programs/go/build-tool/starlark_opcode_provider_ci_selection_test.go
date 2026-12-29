@@ -10,7 +10,6 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 const stp01TestPath = "code/specs/fixtures/starlark-opcode-provider-v1/cases.json"
@@ -86,7 +85,7 @@ func TestSTP01FixturePlanAndAtomicity(t *testing.T) {
 			}
 		}
 	}
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +121,7 @@ func TestSTP01FixturePlanAndAtomicity(t *testing.T) {
 		}
 	}
 	missing := packages[2:]
-	g, err := resolver.ResolveDependencies(missing)
+	g, err := resolveDependencies(missing)
 	if err != nil {
 		t.Fatal(err)
 	}

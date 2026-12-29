@@ -186,7 +186,6 @@ package resolver
 import (
 	"bytes"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -261,7 +260,7 @@ func dependencyTableNames() map[string]bool {
 
 // readCargoManifestBytes returns the manifest, found=false when there is
 // none, or an error when it is not a regular file or is too large.
-func readCargoManifestBytes(path string) ([]byte, bool, error) {
+func (m *manifests) readCargoManifestBytes(path string) ([]byte, bool, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -272,29 +271,12 @@ func readCargoManifestBytes(path string) ([]byte, bool, error) {
 	if !info.Mode().IsRegular() {
 		return nil, false, &CargoManifestError{Path: path, Reason: "is not a regular file"}
 	}
-	file, err := os.Open(path)
+	// The Lstat above refuses a link at the manifest itself; the bounded
+	// reader keeps the parents inside the repository and caps the size, also
+	// if the name is swapped in between.
+	data, err := m.bytes(path, maxCargoManifestBytes)
 	if err != nil {
 		return nil, false, &CargoManifestError{Path: path, Reason: err.Error()}
-	}
-	defer file.Close()
-	// Lstat and Open are two lookups, so the name could be swapped for a
-	// symlink in between and Open would follow it. Stat the open handle and
-	// require the very file Lstat saw. (O_NOFOLLOW would say the same in one
-	// call, but Go has no portable spelling of it for Windows, where this
-	// tool also runs.)
-	opened, err := file.Stat()
-	if err != nil {
-		return nil, false, &CargoManifestError{Path: path, Reason: err.Error()}
-	}
-	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
-		return nil, false, &CargoManifestError{Path: path, Reason: "changed while it was being opened"}
-	}
-	data, err := io.ReadAll(io.LimitReader(file, maxCargoManifestBytes+1))
-	if err != nil {
-		return nil, false, &CargoManifestError{Path: path, Reason: err.Error()}
-	}
-	if len(data) > maxCargoManifestBytes {
-		return nil, false, &CargoManifestError{Path: path, Reason: fmt.Sprintf("is larger than %d bytes", maxCargoManifestBytes)}
 	}
 	return data, true, nil
 }
@@ -344,6 +326,9 @@ type cargoManifestRequest struct {
 }
 
 type cargoManifestSnapshots struct {
+	// manifests is for the reads that are not package manifests: the Cargo
+	// configuration files and the exemption ledger.
+	manifests             *manifests
 	read                  cargoManifestReadFunc
 	packageNameProjection func(string) string
 	linkNameProjection    func(string) ([]string, error)
@@ -351,11 +336,12 @@ type cargoManifestSnapshots struct {
 	closureByRealDir      map[string]*cargoManifestFacts
 }
 
-func newCargoManifestSnapshots(read cargoManifestReadFunc) *cargoManifestSnapshots {
+func (m *manifests) newCargoManifestSnapshots(read cargoManifestReadFunc) *cargoManifestSnapshots {
 	if read == nil {
-		read = readCargoManifestBytes
+		read = m.readCargoManifestBytes
 	}
 	return &cargoManifestSnapshots{
+		manifests:        m,
 		read:             read,
 		byManifest:       make(map[string]*cargoManifestFacts),
 		closureByRealDir: make(map[string]*cargoManifestFacts),
@@ -878,8 +864,8 @@ const cargoWorkspaceInheritance = "inherits from the workspace's [workspace.depe
 // WASM package root) it also refuses a write into a graph link table in any
 // shape the lenient edge reader does not model (see "Screening the graph's
 // link tables"); those tables must not be among names.
-func readCargoTriggerEntries(manifest string, names map[string]bool, screenLinks bool) (entries []cargoEntry, found bool, err error) {
-	data, found, err := readCargoManifestBytes(manifest)
+func (m *manifests) readCargoTriggerEntries(manifest string, names map[string]bool, screenLinks bool) (entries []cargoEntry, found bool, err error) {
+	data, found, err := m.readCargoManifestBytes(manifest)
 	if err != nil || !found {
 		return nil, found, err
 	}
@@ -1299,10 +1285,6 @@ func hasExactPathSpelling(fromDir, path string) bool {
 	return true
 }
 
-func newTriggerWalk(known []discovery.Package) *triggerWalk {
-	return newTriggerWalkWithSnapshots(known, newCargoManifestSnapshots(nil))
-}
-
 func newTriggerWalkWithSnapshots(known []discovery.Package, cargo *cargoManifestSnapshots) *triggerWalk {
 	walk := &triggerWalk{
 		index:     make(map[string]string, len(known)),
@@ -1351,7 +1333,7 @@ func (walk *triggerWalk) exempt(root, real string) bool {
 	ledger, ok := walk.ledgers[root]
 	if !ok {
 		ledger = make(map[string]bool)
-		if data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(buildExemptionsLedger))); err == nil {
+		if data, found := walk.cargo.manifests.read(filepath.Join(root, filepath.FromSlash(buildExemptionsLedger))); found {
 			for _, line := range strings.Split(string(data), "\n") {
 				fields := strings.Fields(line)
 				if len(fields) < 2 || (fields[0] != "EXCLUDED" && fields[0] != "PENDING") {
@@ -1501,7 +1483,7 @@ func (walk *triggerWalk) checkCargoConfigs(directory, root string) error {
 	var result error
 	for _, name := range cargoConfigNames {
 		path := filepath.Join(directory, ".cargo", name)
-		data, found, err := readCargoManifestBytes(path)
+		data, found, err := walk.cargo.manifests.readCargoManifestBytes(path)
 		if err != nil {
 			result = err
 			break
@@ -1627,20 +1609,6 @@ func (walk *triggerWalk) parseRustDevDeps(pkg discovery.Package) ([]string, erro
 	}
 	sort.Strings(deps)
 	return deps, nil
-}
-
-// resolveTestTriggers reads the trigger tables of every Cargo-backed package
-// in packages and inverts them into TestTriggers. Path entries resolve
-// against known (every discovered package, before any -language filter), so
-// a filtered-out package still resolves to its own name rather than looking
-// like an unlisted orphan. Self-references are dropped. A malformed manifest
-// anywhere is an error for the whole resolution.
-func resolveTestTriggers(packages, known []discovery.Package) (TestTriggers, error) {
-	snapshots := newCargoManifestSnapshots(nil)
-	if err := snapshots.prepareSelected(packages); err != nil {
-		return nil, err
-	}
-	return resolveTestTriggersWithSnapshots(packages, known, snapshots)
 }
 
 func resolveTestTriggersWithSnapshots(packages, known []discovery.Package, snapshots *cargoManifestSnapshots) (TestTriggers, error) {

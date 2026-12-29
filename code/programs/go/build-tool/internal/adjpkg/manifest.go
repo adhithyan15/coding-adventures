@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/buildfile"
 )
 
 // ManifestName is the file that makes a directory an ADJ package.
@@ -47,13 +49,9 @@ func ReadManifest(dir string) (manifest Manifest, present bool, err error) {
 	if !info.Mode().IsRegular() {
 		return Manifest{}, true, errors.New(ManifestName + " is not a regular file")
 	}
-	file, err := os.Open(path)
+	// Bounded again on the open file, in case the name was swapped since.
+	data, err := buildfile.Read(dir, ManifestName, maxManifestBytes)
 	if err != nil {
-		return Manifest{}, true, errors.New(ManifestName + " cannot be read")
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxManifestBytes+1))
-	if err != nil || len(data) > maxManifestBytes {
 		return Manifest{}, true, errors.New(ManifestName + " cannot be read within " + strconv.Itoa(maxManifestBytes) + " bytes")
 	}
 	manifest, err = parseManifest(data)

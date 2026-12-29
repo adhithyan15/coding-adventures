@@ -14,7 +14,6 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 // This test relation is independent of the production selector. In
@@ -288,7 +287,7 @@ func TestHashingCacheFixtureNativeSourceReferenceDrift(t *testing.T) {
 func TestHashingCacheFixturePlanUnforcedToolchainsAndAtomicity(t *testing.T) {
 	root := t.TempDir()
 	packages := hashingCacheTestPackages(root)
-	graph, err := resolver.ResolveDependencies(packages)
+	graph, err := resolveDependencies(packages)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +337,7 @@ func TestHashingCacheFixturePlanUnforcedToolchainsAndAtomicity(t *testing.T) {
 			missing = append(missing, pkg)
 		}
 	}
-	missingGraph, err := resolver.ResolveDependencies(missing)
+	missingGraph, err := resolveDependencies(missing)
 	if err != nil {
 		t.Fatal(err)
 	}

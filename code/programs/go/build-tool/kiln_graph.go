@@ -93,6 +93,7 @@ import (
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/logtext"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/validator"
 )
 
 // kilnGraphSchema is the schema tag stamped on every export.
@@ -150,7 +151,7 @@ func buildKilnLegacyGraph(packages []discovery.Package, repoRoot string) (*kilnL
 
 	for _, goos := range kilnGraphPlatforms {
 		platformPackages := kilnPackagesForPlatform(packages, goos)
-		graph, triggers, err := resolver.ResolveWithTestTriggersAgainst(platformPackages, platformPackages)
+		graph, triggers, err := resolver.ResolveWithTestTriggersAgainst(repoRoot, validator.DiskFiles(repoRoot), platformPackages, platformPackages)
 		if err != nil {
 			return nil, fmt.Errorf("resolving %s graph: %w", goos, err)
 		}
