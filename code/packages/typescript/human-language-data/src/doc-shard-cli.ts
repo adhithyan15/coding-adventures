@@ -675,6 +675,13 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
   {
+    // Sharded before an entry about launch diagnostics was added, as the
+    // package policy requires; not a contention-ranking claim.
+    path: "code/packages/rust/venture-browser-windows/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // 196 top-level bullets; the last 8 commits each insert one at line 8,
     // under `## Unreleased` and above the frozen `### Added` / `### Fixed`
     // groups. 15 touches.
