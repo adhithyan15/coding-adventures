@@ -522,6 +522,8 @@ struct PtyBoard {
     mute: Arc<AtomicBool>,
     /// Stop taking bytes off the line altogether.
     deaf: Arc<AtomicBool>,
+    /// Print console text without pause, as a board running a trace does.
+    noisy: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -535,14 +537,20 @@ impl PtyBoard {
         // The link takes its own lock on the port.
         drop(host_side);
         board_side.set_timeout(Duration::from_millis(20)).unwrap();
-        let [stop, mute, deaf] = std::array::from_fn(|_| Arc::new(AtomicBool::new(false)));
-        let flags = (stop.clone(), mute.clone(), deaf.clone());
+        let [stop, mute, deaf, noisy] = std::array::from_fn(|_| Arc::new(AtomicBool::new(false)));
+        let flags = (stop.clone(), mute.clone(), deaf.clone(), noisy.clone());
         let thread = std::thread::spawn(move || {
-            let (stop, mute, deaf) = flags;
+            let (stop, mute, deaf, noisy) = flags;
             let mut board = SimBoard::default();
             let mut chunk = Vec::new();
             let mut byte = [0_u8; 1];
             while !stop.load(SeqCst) {
+                if noisy.load(SeqCst) {
+                    // Fails once the host has stopped reading; that is fine.
+                    let _ = board_side.write(b"#BVMTRACE x\0");
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
                 if deaf.load(SeqCst) {
                     std::thread::sleep(Duration::from_millis(5));
                     continue;
@@ -574,6 +582,7 @@ impl PtyBoard {
             stop,
             mute,
             deaf,
+            noisy,
             thread: Some(thread),
         }
     }
@@ -610,8 +619,61 @@ fn the_operating_systems_port_opens_exchanges_and_times_out() {
         link.exchange(&hello(2), Some(Duration::from_millis(100))),
         Err(LinkError::TimedOut)
     );
+    // The failure closed the port already; closing again is harmless.
     link.close_now();
     assert!(!link.is_open());
+}
+
+/// How long `close` takes on an open link to a board that will not be quiet.
+#[cfg(unix)]
+fn close_of_a_noisy_link(
+    close: fn(&mut WireLink<board_vm_session::link::OsSerialLink>),
+) -> Duration {
+    let board = PtyBoard::new();
+    let mut link = WireLink::serial(board.options(Duration::from_millis(500))).unwrap();
+    link.open().unwrap();
+    board.noisy.store(true, SeqCst);
+    std::thread::sleep(Duration::from_millis(100));
+    let started = std::time::Instant::now();
+    close(&mut link);
+    let took = started.elapsed();
+    assert!(!link.is_open());
+    took
+}
+
+#[cfg(unix)]
+#[test]
+fn close_now_does_not_wait_for_a_noisy_line() {
+    let took = close_of_a_noisy_link(WireLink::close_now);
+    assert!(took < Duration::from_millis(500), "{took:?}");
+    // Control: the quiet close waits out its whole limit on the same line.
+    let took = close_of_a_noisy_link(WireLink::close);
+    assert!(took >= Duration::from_millis(1_000), "{took:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_open_that_fails_says_where_and_leaves_the_link_closed() {
+    // No such port.
+    let mut options = SerialOptions::new("/nonexistent/tty");
+    options.timeout = Duration::from_millis(200);
+    let mut link = WireLink::serial(options).unwrap();
+    let error = link.open().unwrap_err().to_string();
+    assert!(error.contains("serial /nonexistent/tty"), "{error}");
+    assert!(!link.is_open());
+
+    // A port with a board that never answers: start-up gives up.
+    let board = PtyBoard::new();
+    board.mute.store(true, SeqCst);
+    let mut link = WireLink::serial(board.options(Duration::from_millis(300))).unwrap();
+    let error = link.open().unwrap_err().to_string();
+    assert!(error.contains("the board sent nothing"), "{error}");
+    assert!(error.contains(&board.path), "{error}");
+    assert!(!link.is_open());
+
+    // Control: the same board, answering, opens.
+    board.mute.store(false, SeqCst);
+    link.open().unwrap();
 }
 
 /// A request of about a thousand bytes, close to all a pseudo-terminal holds.
@@ -668,4 +730,19 @@ fn a_far_end_that_never_reads_cannot_hold_a_request_past_its_deadline() {
     // Control: the same request to a board that reads it is answered.
     let (result, _) = send_large(false);
     assert!(result.is_ok(), "{result:?}");
+}
+
+#[test]
+fn close_now_closes_a_link_with_nothing_to_abandon_and_may_be_repeated() {
+    let (mut link, shared) = link(&[]);
+    link.close_now();
+    assert_eq!(shared.closes.get(), 0);
+    link.exchange(&hello(1), None).unwrap();
+    link.close_now();
+    link.close_now();
+    assert!(!link.is_open());
+    assert_eq!(shared.closes.get(), 1);
+    // The next exchange opens again.
+    link.exchange(&hello(2), None).unwrap();
+    assert_eq!(shared.opens.get(), 2);
 }

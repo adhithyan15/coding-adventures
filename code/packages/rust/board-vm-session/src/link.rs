@@ -534,3 +534,6 @@ impl<T: LinkTransport> WireLink<T> {
         Ok(response)
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests;
