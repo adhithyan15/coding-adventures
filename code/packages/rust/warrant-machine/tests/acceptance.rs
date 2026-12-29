@@ -6,14 +6,9 @@ mod common;
 use coding_adventures_warrant_grammar::codegen::EvalValue;
 use common::*;
 use hw_proof::labels::{label_warrant, LABEL_WARRANT_NO_OUT, LABEL_WARRANT_OBSERVED};
-use hw_proof::{ClockRun, Failure, Replay, RowKind, Rung};
-use warrant_machine::discharge::{
-    discharge_document, discharge_document_with, WitnessHook, ASSUMPTIONS,
-};
-use warrant_machine::load::with_document;
-use warrant_machine::prepare::with_prepared;
-use warrant_machine::witness::Judge;
-use warrant_machine::{Diagnostic, DischargeLimits};
+use hw_proof::{RowKind, Rung};
+use warrant_machine::discharge::{discharge_document, ASSUMPTIONS};
+use warrant_machine::DischargeLimits;
 
 // ------------------------------------------------------------------ the good claim --
 
@@ -374,60 +369,6 @@ fn a_document_model_with_the_reserved_conjunct_name_is_refused() {
 }
 
 // ----------------------------------------------------------- the second witness --
-
-/// A second engine that answers for another document: the evaluator of `source`. Offered as
-/// the witness of a claim it disagrees with, it is what a wrong lowering looks like.
-struct Other {
-    source: String,
-}
-
-impl Other {
-    fn ask<R>(
-        &self,
-        f: impl FnOnce(&Judge<'_, '_, '_>) -> Result<R, Failure>,
-    ) -> Result<R, Failure> {
-        let limits = DischargeLimits::default();
-        with_document(self.source.as_bytes(), |file, checked| {
-            let mut answer = None;
-            let prepared = with_prepared(file, checked, "acc_two_clock", &limits, |p| {
-                answer = Some(f(&Judge::new(p)));
-                Ok(())
-            });
-            prepared.ok().and(answer)
-        })
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| Err(Failure::Internal("no witness".to_string())))
-    }
-}
-
-impl Replay for Other {
-    fn run(&self, s: &[bool], is: &[Vec<bool>]) -> Result<ClockRun, Failure> {
-        self.ask(|j| j.run(s, is))
-    }
-    fn init(&self, s: &[bool]) -> Result<bool, Failure> {
-        self.ask(|j| j.init(s))
-    }
-    fn name(&self) -> &str {
-        "another document's evaluator"
-    }
-}
-
-fn with_witness(claim_source: &str, witness_source: &str) -> Diagnostic {
-    let witness = witness_source.to_string();
-    let hook: Box<WitnessHook> = Box::new(move |_| {
-        Box::new(Other {
-            source: witness.clone(),
-        })
-    });
-    discharge_document_with(
-        claim_source.as_bytes(),
-        "acc_two_clock",
-        &DischargeLimits::default(),
-        Some(&*hook),
-    )
-    .unwrap_err()
-}
 
 #[test]
 fn a_model_the_evaluator_disagrees_with_is_w0821_and_never_a_verdict() {

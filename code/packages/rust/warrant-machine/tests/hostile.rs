@@ -1,0 +1,266 @@
+//! VER04y section 14: the hostile inputs whose diagnostic the discharge owns, one row each.
+//!
+//! The front end's rows are in `warrant-grammar/tests/machine_hostile.rs`. These are the ones
+//! that reach the solver, the certificate checker or a discharge budget. Each row is a whole
+//! document (and, for a few, different budgets or a second evaluator) and **one** expected
+//! diagnostic code. The run also requires that no detail string uses a forbidden word
+//! (VER04y 7.5) and that nothing panics.
+//!
+//! ```text
+//!   document + limits (+ a lying evaluator) --discharge_document--> exactly `want`
+//! ```
+//!
+//! Where the code that exists differs from the one section 14 names, the row says `as built`
+//! and VER04y 14.1 records it.
+//!
+//! One row of section 14 has no row here: a certificate with one flipped literal. The
+//! certificate is made and checked inside `hw-proof`, with no seam to alter it from outside;
+//! the mapping of the checker's refusal (HW04) to W0821 is pinned by the unit test
+//! `each_driver_failure_has_its_warrant_code` in `src/discharge.rs`.
+
+mod common;
+
+use common::*;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use warrant_machine::DischargeLimits;
+
+struct Row {
+    name: &'static str,
+    source: String,
+    claim: &'static str,
+    limits: DischargeLimits,
+    /// A second document whose evaluator is asked in place of the right one.
+    witness: Option<String>,
+    want: &'static str,
+    /// Substrings the detail must have.
+    needles: &'static [&'static str],
+}
+
+fn row(name: &'static str, source: impl Into<String>, want: &'static str) -> Row {
+    Row {
+        name,
+        source: source.into(),
+        claim: "acc_two_clock",
+        limits: DischargeLimits::default(),
+        witness: None,
+        want,
+        needles: &[],
+    }
+}
+
+impl Row {
+    fn saying(mut self, needles: &'static [&'static str]) -> Row {
+        self.needles = needles;
+        self
+    }
+    fn claim(mut self, claim: &'static str) -> Row {
+        self.claim = claim;
+        self
+    }
+    fn limits(mut self, f: impl FnOnce(&mut DischargeLimits)) -> Row {
+        f(&mut self.limits);
+        self
+    }
+    fn witness(mut self, source: String) -> Row {
+        self.witness = Some(source);
+        self
+    }
+
+    fn failure(&self) -> Option<String> {
+        let got = catch_unwind(AssertUnwindSafe(|| match &self.witness {
+            Some(w) => Err(with_witness(&self.source, w)),
+            None => run_with(&self.source, self.claim, &self.limits),
+        }));
+        let d = match got {
+            Err(_) => return Some(format!("{}: PANIC", self.name)),
+            Ok(Ok(_)) => return Some(format!("{}: want {}, got ok", self.name, self.want)),
+            Ok(Err(d)) => d,
+        };
+        let text = d.to_string();
+        let said = self.needles.iter().all(|n| d.detail.contains(n));
+        let clean = hw_proof::labels::forbidden_word_in(&text).is_none();
+        (d.code != self.want || !said || !clean).then(|| {
+            format!(
+                "{}: want {} {:?}, got {text}",
+                self.name, self.want, self.needles
+            )
+        })
+    }
+}
+
+fn run_rows(rows: Vec<Row>) {
+    let failures: Vec<String> = rows.iter().filter_map(Row::failure).collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The two-clock claim with invariant `body` on the implementation machine.
+fn with_inv(body: &str) -> String {
+    let src = edit(
+        TWO_CLOCK,
+        "  machine AccCarry2:",
+        &format!("  model keeps(s: Acc2State) -> Bool = {body}\n\n  machine AccCarry2:"),
+    );
+    edit(
+        &src,
+        "    out acc2_out\n",
+        "    out acc2_out\n    inv keeps\n",
+    )
+}
+
+const HIGH_T_CARRY: &str = "zext<3>(s.hib) + (if s.c2 then bits<3>(1) else bits<3>(0)))";
+
+/// A claim of `steps` clocks between a machine and itself, whose `step` model is `step`;
+/// `extra` declares the models `step` calls.
+fn self_refines(step: &str, extra: &str, steps: u32) -> String {
+    let mut models = String::new();
+    let mut rows = String::new();
+    for k in 1..=steps {
+        let ins: Vec<String> = (1..=k).map(|j| format!("i{j}: E")).collect();
+        let ins = ins.join(", ");
+        let last = k == steps;
+        models.push_str(&format!("  model ext{k}({ins}) -> E = i{k}\n"));
+        models.push_str(&format!("  model done{k}(a: C, {ins}) -> Bool = {last}\n"));
+        rows.push_str(&format!("    ext {k} ext{k}\n    done {k} done{k}\n"));
+    }
+    format!(
+        "warrant p v1 profile machine\n  record C(n: Bits<16>)\n  record E(m: Bits<16>)\n{extra}  model step(s: C, e: E) -> C = {step}\n  model init(s: C) -> Bool = s.n == bits<16>(0)\n  machine A:\n    state C\n    inputs E\n    init init\n    step step\n  machine B:\n    state C\n    inputs E\n    init init\n    step step\n  model wire(s: C) -> C = C(s.n)\n{models}  refines c:\n    impl A\n    spec B\n    abs wire\n    steps {steps}\n{rows}"
+    )
+}
+
+/// `m0 <- m1 <- ... <- m<n-1>`, each calling the one below.
+fn chain(n: usize) -> String {
+    let mut extra = String::from("  model m0(x: C) -> C = x\n");
+    for k in 1..n {
+        extra.push_str(&format!("  model m{k}(x: C) -> C = m{}(x)\n", k - 1));
+    }
+    self_refines(&format!("m{}(s)", n - 1), &extra, 1)
+}
+
+/// A ladder of `n` arms over `e.m`, ending in `last`.
+fn ladder(n: usize, from: usize, arm: &str, last: &str) -> String {
+    (from..from + n).fold(last.to_string(), |rest, k| {
+        format!("if e.m == bits<16>({k}) then {arm} else {rest}")
+    })
+}
+
+#[test]
+fn the_refused_edits_of_6_4_that_reach_the_solver() {
+    let dropped = edit(TWO_CLOCK, HIGH_T_CARRY, "zext<3>(s.hib))");
+    let all_boundary = edit(
+        TWO_CLOCK,
+        "model not_phase(s: Acc2State) -> Bool = not s.phase",
+        "model not_phase(s: Acc2State) -> Bool = not ((s.c2 and s.cy) and ((not s.c2) and s.phase))",
+    );
+    let mut one_clock = edit(TWO_CLOCK, "    steps    2\n", "    steps    1\n");
+    for r in ["    ext 2 ext2\n", "    done 2 always2\n", "    obs 2 obs2"] {
+        one_clock = edit(&one_clock, r, "");
+    }
+    run_rows(vec![
+        row("high_t ignores c2", dropped, "W0818").saying(&["refine (c)"]),
+        row("boundary is true", all_boundary, "W0818").saying(&["refine (b')"]),
+        row("steps 1, rows of clock 2 removed", one_clock, "W0818").saying(&["refine (a)"]),
+    ]);
+}
+
+#[test]
+fn discharge() {
+    let dropped = edit(TWO_CLOCK, HIGH_T_CARRY, "zext<3>(s.hib))");
+    let never_two = edit(
+        TWO_CLOCK,
+        "model always2(a: AccState, i1: AccIn, i2: AccIn) -> Bool = true",
+        "model always2(a: AccState, i1: AccIn, i2: AccIn) -> Bool = false",
+    );
+    let not_inductive = edit(
+        &with_inv("s.phase or s.lo == bits<2>(0)"),
+        "s.acc == bits<4>(0)\n",
+        "s.acc == bits<4>(0) and s.lo == bits<2>(0)\n",
+    );
+    run_rows(vec![
+        row(
+            "inv true at the start, not inductive",
+            not_inductive,
+            "W0818",
+        )
+        .saying(&["row `inv/step`", "strengthen `inv`"]),
+        row("inv = false", with_inv("false"), "W0820").saying(&["vacuous claim"]),
+        row("done 2 = false", never_two, "W0820").saying(&["unreachable clock count"]),
+        row(
+            "an unreachable conjunct",
+            with_inv("not ((s.c2 and s.cy) and ((not s.c2) and s.phase))"),
+            "W0820",
+        )
+        .saying(&["unreachable conjunct"]),
+        // The circuit of the wrong document is satisfiable; the right evaluator disagrees.
+        row(
+            "a SAT model the evaluator does not confirm",
+            dropped,
+            "W0821",
+        )
+        .witness(TWO_CLOCK.to_string())
+        .saying(&["lowering disagrees with evaluator"]),
+        row(
+            "the solver answers Unknown at one conflict",
+            TWO_CLOCK,
+            "W0819",
+        )
+        .limits(|l| l.hw.max_conflicts = 1)
+        .saying(&["conflict budget"]),
+    ]);
+}
+
+/// A claim with no `inv` has no `inv/base` or `inv/step` row, and its `iface` says so.
+#[test]
+fn a_claim_with_no_inv_has_no_inv_rows() {
+    let r = run(TWO_CLOCK).expect("the claim holds");
+    let ids: Vec<&str> = r.rows.iter().map(|x| x.id.as_str()).collect();
+    assert_eq!(ids, ["acc_two_clock/init", "acc_two_clock/refine"]);
+    let iface = r.rows[1].iface.as_deref().unwrap_or_default();
+    assert!(iface.split(',').any(|p| p == "inv=none"), "{iface}");
+}
+
+#[test]
+fn budgets_and_depth() {
+    let big = format!("C(s.n + {})", vec!["e.m"; 60].join(" + "));
+    let ok = chain(60);
+    assert!(run_with(&ok, "c", &DischargeLimits::default()).is_ok());
+    // The discouraged way: one ladder in `step` whose last arm calls a second ladder.  The
+    // depth of the two together is what the lowering counts.
+    let inner = format!(
+        "  model inner(s: C, e: E) -> C = {}\n",
+        ladder(40, 0, "s", "s")
+    );
+    let one_ladder = self_refines(&ladder(40, 100, "s", "inner(s, e)"), &inner, 1);
+    run_rows(vec![
+        row("a chain of 64 models", chain(64), "W0813")
+            .claim("c")
+            .saying(&["lowering depth"]),
+        // As built: the checker's own depth budget refuses first.
+        row("a chain of 1,100 models (as built)", chain(1100), "W0602").claim("c"),
+        // As built: the discharge checks with the default machine limits, `steps` <= 4.
+        row(
+            "steps 8 over a large step (as built)",
+            self_refines(&big, "", 8),
+            "W0816",
+        )
+        .claim("c"),
+        row(
+            "steps 4 over a large step: AND gates",
+            self_refines(&big, "", 4),
+            "W0813",
+        )
+        .claim("c")
+        .limits(|l| l.blast.max_ands = 3000)
+        .saying(&["AND gates"]),
+        // As built: the unroll's own AND budget is the driver's, so W0819.
+        row(
+            "steps 4 over a large step: the unroll (as built)",
+            self_refines(&big, "", 4),
+            "W0819",
+        )
+        .claim("c")
+        .saying(&["unrolling 4 clocks"]),
+        row("a one-ladder step", one_ladder, "W0813")
+            .claim("c")
+            .saying(&["lowering depth"]),
+    ]);
+}
