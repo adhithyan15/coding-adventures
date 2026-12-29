@@ -184,42 +184,48 @@ def decode(
         view = memoryview(data)
     except TypeError as error:
         raise ValueError("data must be a bytes-like object") from error
-    if not view.c_contiguous or view.nbytes < _HEADER.size:
-        raise ValueError("wire image is truncated or noncontiguous")
-    raw = view.cast("B")
-    fields = _HEADER.unpack_from(raw)
-    (
-        magic,
-        version,
-        flags,
-        reserved,
-        budget,
-        probes,
-        capacity,
-        head,
-        count,
-        run,
-        probe_set,
-    ) = fields
-    if magic != _MAGIC or version != _VERSION or flags != 0 or reserved != 0:
-        raise ValueError("invalid magic, version, or reserved header field")
-    if max_budget is not None and budget > max_budget:
-        raise ValueError("declared budget_bytes exceeds max_budget_bytes")
-    if not 1 <= probes <= _MAX_PROBES or not 1 <= capacity <= _MAX_CAPACITY:
-        raise ValueError("probe_count or capacity is out of range")
-    expected_capacity = _capacity(budget, probes)
-    if capacity != expected_capacity:
-        raise ValueError("capacity does not match byte budget")
-    width = 8 + (probes + 7) // 8
-    wire_size = _HEADER.size + capacity * width
-    if raw.nbytes != wire_size:
-        raise ValueError("wire image length does not match its header")
-    if head >= capacity or count > capacity or (count < capacity and head != count):
-        raise ValueError("head or count is invalid")
-    ring = ProbeRing(budget, probes, run, probe_set)
-    # A bytearray slice assignment can copy a memoryview before assigning it.
-    with memoryview(ring._buffer) as target:
-        target[:] = raw
+    with view:
+        if not view.c_contiguous or view.nbytes < _HEADER.size:
+            raise ValueError("wire image is truncated or noncontiguous")
+        with view.cast("B") as raw:
+            fields = _HEADER.unpack_from(raw)
+            (
+                magic,
+                version,
+                flags,
+                reserved,
+                budget,
+                probes,
+                capacity,
+                head,
+                count,
+                run,
+                probe_set,
+            ) = fields
+            if magic != _MAGIC or version != _VERSION or flags != 0 or reserved != 0:
+                raise ValueError("invalid magic, version, or reserved header field")
+            if max_budget is not None and budget > max_budget:
+                raise ValueError("declared budget_bytes exceeds max_budget_bytes")
+            if not 1 <= probes <= _MAX_PROBES or not 1 <= capacity <= _MAX_CAPACITY:
+                raise ValueError("probe_count or capacity is out of range")
+            expected_capacity = _capacity(budget, probes)
+            if capacity != expected_capacity:
+                raise ValueError("capacity does not match byte budget")
+            width = 8 + (probes + 7) // 8
+            wire_size = _HEADER.size + capacity * width
+            if raw.nbytes != wire_size:
+                raise ValueError("wire image length does not match its header")
+            if (
+                head >= capacity
+                or count > capacity
+                or (count < capacity and head != count)
+            ):
+                raise ValueError("head or count is invalid")
+            ring = ProbeRing(budget, probes, run, probe_set)
+            # A bytearray slice assignment can copy a memoryview before
+            # assigning it.
+            with memoryview(ring._buffer) as target:
+                target[:] = raw
     ring._head = head
     ring._count = count
     start = (head - count) % capacity
