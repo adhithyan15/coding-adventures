@@ -113,345 +113,132 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
     pin(
         0,
         "GPIO0/BOOT",
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        true,
         "strapping pin: no mode, so no program can disturb how the module boots",
-    ),
+    )
+    .strap(),
     pin(
         1,
         "GPIO1/TX0",
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
         "UART0 transmit; the Board VM host link and flashing console; reserved",
     ),
     pin(
         2,
         "GPIO2/LED",
-        false,
-        true,
-        false,
-        false,
-        false,
-        false,
-        true,
         "on-board LED; output only: a strapping pin, which must be low or floating at boot",
-    ),
+    )
+    .output()
+    .strap(),
     pin(
         3,
         "GPIO3/RX0",
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
         "UART0 receive; the Board VM host link and flashing console; reserved",
     ),
-    pin(
-        4,
-        "GPIO4",
-        true,
-        true,
-        true,
-        true,
-        false,
-        true,
-        false,
-        "GPIO / touch-capable",
-    ),
+    pin(4, "GPIO4", "GPIO / touch-capable")
+        .input()
+        .pulls()
+        .output()
+        .touch(),
     pin(
         5,
         "GPIO5",
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        true,
         "strapping pin: no mode, so no program can disturb how the module boots",
-    ),
+    )
+    .strap(),
     pin(
         12,
         "GPIO12",
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        true,
         "strapping pin: no mode; an external pull-up here at reset stops the module booting",
-    ),
-    pin(
-        13,
-        "GPIO13",
-        true,
-        true,
-        true,
-        true,
-        false,
-        true,
-        false,
-        "touch; ADC2 is not offered",
-    ),
+    )
+    .strap(),
+    pin(13, "GPIO13", "touch; ADC2 is not offered")
+        .input()
+        .pulls()
+        .output()
+        .touch(),
     pin(
         14,
         "GPIO14",
-        true,
-        true,
-        true,
-        true,
-        false,
-        true,
-        false,
         "touch; ADC2 is not offered; toggles briefly during boot; unfit for a power load",
-    ),
+    )
+    .input()
+    .pulls()
+    .output()
+    .touch(),
     pin(
         15,
         "GPIO15",
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        true,
         "strapping pin: no mode, so no program can disturb how the module boots",
-    ),
-    pin(
-        16, "GPIO16", true, true, true, true, false, false, false, "GPIO",
-    ),
-    pin(
-        17, "GPIO17", true, true, true, true, false, false, false, "GPIO",
-    ),
-    pin(
-        18,
-        "GPIO18/SCK",
-        true,
-        true,
-        true,
-        true,
-        false,
-        false,
-        false,
-        "common SPI clock",
-    ),
-    pin(
-        19,
-        "GPIO19/MISO",
-        true,
-        true,
-        true,
-        true,
-        false,
-        false,
-        false,
-        "common SPI input",
-    ),
-    pin(
-        21,
-        "GPIO21/SDA",
-        true,
-        true,
-        true,
-        true,
-        false,
-        false,
-        false,
-        "common I2C SDA",
-    ),
-    pin(
-        22,
-        "GPIO22/SCL",
-        true,
-        true,
-        true,
-        true,
-        false,
-        false,
-        false,
-        "common I2C SCL",
-    ),
-    pin(
-        23,
-        "GPIO23/MOSI",
-        true,
-        true,
-        true,
-        true,
-        false,
-        false,
-        false,
-        "common SPI output",
-    ),
-    pin(
-        25,
-        "GPIO25/DAC1",
-        true,
-        true,
-        true,
-        true,
-        false,
-        false,
-        false,
-        "DAC1; ADC2 is not offered",
-    ),
-    pin(
-        26,
-        "GPIO26/DAC2",
-        true,
-        true,
-        true,
-        true,
-        false,
-        false,
-        false,
-        "DAC2; ADC2 is not offered",
-    ),
-    pin(
-        27,
-        "GPIO27",
-        true,
-        true,
-        true,
-        true,
-        false,
-        true,
-        false,
-        "touch; ADC2 is not offered",
-    ),
-    pin(
-        32,
-        "GPIO32",
-        true,
-        true,
-        true,
-        true,
-        true,
-        true,
-        false,
-        "ADC1 / touch",
-    ),
-    pin(
-        33,
-        "GPIO33",
-        true,
-        true,
-        true,
-        true,
-        true,
-        true,
-        false,
-        "ADC1 / touch",
-    ),
-    pin(
-        34,
-        "GPIO34/ADC1",
-        true,
-        false,
-        false,
-        false,
-        true,
-        false,
-        false,
-        "input-only; no internal pulls; ADC1",
-    ),
-    pin(
-        35,
-        "GPIO35/ADC1",
-        true,
-        false,
-        false,
-        false,
-        true,
-        false,
-        false,
-        "input-only; no internal pulls; ADC1",
-    ),
+    )
+    .strap(),
+    pin(16, "GPIO16", "GPIO").input().pulls().output(),
+    pin(17, "GPIO17", "GPIO").input().pulls().output(),
+    pin(18, "GPIO18/SCK", "common SPI clock")
+        .input()
+        .pulls()
+        .output(),
+    pin(19, "GPIO19/MISO", "common SPI input")
+        .input()
+        .pulls()
+        .output(),
+    pin(21, "GPIO21/SDA", "common I2C SDA")
+        .input()
+        .pulls()
+        .output(),
+    pin(22, "GPIO22/SCL", "common I2C SCL")
+        .input()
+        .pulls()
+        .output(),
+    pin(23, "GPIO23/MOSI", "common SPI output")
+        .input()
+        .pulls()
+        .output(),
+    pin(25, "GPIO25/DAC1", "DAC1; ADC2 is not offered")
+        .input()
+        .pulls()
+        .output(),
+    pin(26, "GPIO26/DAC2", "DAC2; ADC2 is not offered")
+        .input()
+        .pulls()
+        .output(),
+    pin(27, "GPIO27", "touch; ADC2 is not offered")
+        .input()
+        .pulls()
+        .output()
+        .touch(),
+    pin(32, "GPIO32", "ADC1 / touch")
+        .input()
+        .pulls()
+        .output()
+        .adc()
+        .touch(),
+    pin(33, "GPIO33", "ADC1 / touch")
+        .input()
+        .pulls()
+        .output()
+        .adc()
+        .touch(),
+    pin(34, "GPIO34/ADC1", "input-only; no internal pulls; ADC1")
+        .input()
+        .adc(),
+    pin(35, "GPIO35/ADC1", "input-only; no internal pulls; ADC1")
+        .input()
+        .adc(),
     pin(
         36,
         "GPIO36/VP",
-        false,
-        false,
-        false,
-        false,
-        true,
-        false,
-        false,
         "ADC only: the SAR ADC glitches its digital input (chip erratum)",
-    ),
+    )
+    .adc(),
     pin(
         39,
         "GPIO39/VN",
-        false,
-        false,
-        false,
-        false,
-        true,
-        false,
-        false,
         "ADC only: the SAR ADC glitches its digital input (chip erratum)",
-    ),
-    pin(
-        6,
-        "GPIO6/FLASH",
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        "reserved for module flash",
-    ),
-    pin(
-        7,
-        "GPIO7/FLASH",
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        "reserved for module flash",
-    ),
-    pin(
-        8,
-        "GPIO8/FLASH",
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        "reserved for module flash",
-    ),
-    pin(
-        11,
-        "GPIO11/FLASH",
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        "reserved for module flash",
-    ),
+    )
+    .adc(),
+    pin(6, "GPIO6/FLASH", "reserved for module flash"),
+    pin(7, "GPIO7/FLASH", "reserved for module flash"),
+    pin(8, "GPIO8/FLASH", "reserved for module flash"),
+    pin(11, "GPIO11/FLASH", "reserved for module flash"),
 ];
 
 /// How many pin numbers the DevKit V1's pin table spans: its highest GPIO
@@ -945,34 +732,58 @@ where
     Esp32Board::devkit_v1(backend).into_device(board_nonce)
 }
 
-// This is a `const fn` that builds one `PinCapabilities` row; every argument is
-// a distinct capability flag or label. Grouping them into a struct would just
-// move the same fields around and lose the flat, table-like call sites below.
-#[allow(clippy::too_many_arguments)]
-const fn pin(
-    gpio: u8,
-    label: &'static str,
-    supports_input: bool,
-    supports_output: bool,
-    supports_pullup: bool,
-    supports_pulldown: bool,
-    supports_adc: bool,
-    supports_touch: bool,
-    boot_strap: bool,
-    notes: &'static str,
-) -> DigitalPinDescriptor {
+// One row of the pin table: a pin with no use, then each use it has, named.
+// Eight positional booleans once stood here, and a wrong one was invisible.
+const fn pin(gpio: u8, label: &'static str, notes: &'static str) -> DigitalPinDescriptor {
     DigitalPinDescriptor {
         gpio,
         label,
-        supports_input,
-        supports_output,
-        supports_pullup,
-        supports_pulldown,
-        supports_adc,
-        supports_pwm: supports_output,
-        supports_touch,
-        boot_strap,
+        supports_input: false,
+        supports_output: false,
+        supports_pullup: false,
+        supports_pulldown: false,
+        supports_adc: false,
+        supports_pwm: false,
+        supports_touch: false,
+        boot_strap: false,
         notes,
+    }
+}
+
+impl DigitalPinDescriptor {
+    const fn input(mut self) -> Self {
+        self.supports_input = true;
+        self
+    }
+
+    /// Both internal pulls.
+    const fn pulls(mut self) -> Self {
+        self.supports_pullup = true;
+        self.supports_pulldown = true;
+        self
+    }
+
+    /// Every pin that can drive can carry an LEDC PWM signal.
+    const fn output(mut self) -> Self {
+        self.supports_output = true;
+        self.supports_pwm = true;
+        self
+    }
+
+    const fn adc(mut self) -> Self {
+        self.supports_adc = true;
+        self
+    }
+
+    const fn touch(mut self) -> Self {
+        self.supports_touch = true;
+        self
+    }
+
+    /// Sampled at reset.
+    const fn strap(mut self) -> Self {
+        self.boot_strap = true;
+        self
     }
 }
 
