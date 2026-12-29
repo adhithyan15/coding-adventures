@@ -48,8 +48,22 @@ call only: a board that keeps sending keeps them going.
 
 A `write_all` that times out may have sent the front of a frame, leaving it
 truncated on the wire. A timed-out `flush` may leave the whole frame queued, to
-arrive later. Do not blindly retry: resynchronise first (for a Board VM
-session, send `HELLO` with a fresh nonce).
+arrive later. Do not blindly retry: resynchronise first. For a Board VM
+board, clear the output buffer (`clear(ClearBuffer::Output)`), write a lone
+`00` to end any half frame in the board's decoder, then send `HELLO` with a
+fresh nonce and discard everything until it is answered.
+(`board-vm-session` does this each time it opens a port.)
+
+This does not cancel what the board already received. It still carries out
+those requests, and a program running in the background keeps running until
+`STOP` or `RESET_VM`; `HELLO` stops nothing.
+
+## `set_break` and clones
+
+`set_break` waits for the output queue to empty and then starts the break.
+Do not write through another handle (`try_clone`) while it runs: the two
+steps are not locked together, and bytes written in between make Linux wait,
+with no limit, for them to leave.
 
 ## Dropping and cloning
 

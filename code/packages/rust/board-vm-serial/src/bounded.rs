@@ -55,7 +55,17 @@
 //! `TimedOut` on a send is not "nothing was delivered". A `write_all` that ran
 //! out of time may have sent the front of a frame, and after a timed-out
 //! `flush` the whole frame may still be queued and arrive later. Callers must
-//! resynchronise before retrying.
+//! resynchronise before retrying:
+//!
+//! ```text
+//!  1. clear(ClearBuffer::Output)   drop what has not left the host
+//!  2. write a lone 00              ends the half frame in the board's decoder
+//!  3. HELLO with a fresh nonce     discard everything until it is answered
+//! ```
+//!
+//! None of this cancels what the board already received: it still carries
+//! out those requests, and a program running in the background keeps running
+//! (HELLO does not stop it; send STOP).
 //!
 //! # Linux caveat
 //!
@@ -548,6 +558,14 @@ impl SerialPort for BoundedPort {
         Ok(Box::new(self.sibling(self.inner.try_clone()?)))
     }
 
+    /// Start a break once queued output has left, within the timeout.
+    ///
+    /// **Contract:** no other handle on this device (see `try_clone`) may
+    /// write while this call is in progress. The check that the queue is
+    /// empty and the start of the break are two separate steps, and nothing
+    /// locks the other handles out between them. Bytes written in that gap
+    /// make Linux wait, with no limit, for them to leave. One handle cannot
+    /// race itself; only clones used from other threads can.
     fn set_break(&self) -> serialport::Result<()> {
         Ok(self.break_within()?)
     }
