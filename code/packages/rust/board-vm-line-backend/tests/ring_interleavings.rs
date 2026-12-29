@@ -72,7 +72,7 @@ fn check(delivered: &[u8], frames: &[&[u8]], context: &str) {
 
 /// `before` is waiting when the reader starts; `script` happens during it.
 fn every_interleaving<const N: usize>(before: &[Step], script: &[Step], frames: &[&[u8]]) {
-    const CALLS: usize = 24;
+    const CALLS: usize = 32;
     schedules(script.len(), CALLS, |at| {
         let ring = RxRing::<N, _>::with_hook(Scheduled {
             script,
@@ -101,7 +101,15 @@ fn every_interleaving<const N: usize>(before: &[Step], script: &[Step], frames: 
     });
 }
 
-const FRAMES: [&[u8]; 4] = [&[1, 2], &[11, 12, 13], &[21], &[90, 91]];
+const FRAMES: [&[u8]; 7] = [
+    &[1, 2],
+    &[11, 12, 13],
+    &[21],
+    &[90, 91],
+    &[3, 4],
+    &[0xc1, 0xc2, 0xc3],
+    &[0xd8, 0xd9],
+];
 
 /// The interrupt ends one frame, starts the next and then finds an overrun,
 /// all while the reader is between its loads.
@@ -132,4 +140,36 @@ fn repeated_losses_and_a_full_ring_never_glue_frames() {
         &[Push(11), Push(12), Push(13), Push(0), Push(21)],
         &FRAMES,
     );
+}
+
+/// The reviewer's probe: the interrupt stores the end of one frame and the
+/// start of the next, finds an overrun, and stores the next frame, all at one
+/// point of one read. At every such point.
+#[test]
+fn a_whole_interrupt_at_any_one_point_never_glues_frames() {
+    let script = [
+        Push(3),
+        Push(4),
+        Push(0),
+        Push(0xc1),
+        Push(0xc2),
+        Overrun,
+        Push(0xd8),
+        Push(0xd9),
+        Push(0),
+    ];
+    for call in 0..32 {
+        let at = [call; 9];
+        let ring = RxRing::<16, _>::with_hook(Scheduled {
+            script: &script,
+            at: &at,
+            calls: Cell::new(0),
+            next: Cell::new(0),
+        });
+        let mut delivered = Vec::new();
+        for _ in 0..32 {
+            delivered.extend(ring.pop());
+        }
+        check(&delivered, &FRAMES, &format!("at call {call}"));
+    }
 }

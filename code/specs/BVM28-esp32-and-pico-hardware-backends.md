@@ -187,8 +187,9 @@ sleep or a background slice. So:
 * it uses **atomic loads and stores only, no compare-and-swap**, so it works
   on the Pico's `thumbv6m` as well;
 * the interrupt **pushes the bytes it already holds before it reports a
-  loss**, so that the mark falls at the hole; the reader, on seeing a loss,
-  reads the ring's head again before discarding;
+  loss**, so that the mark falls at the hole; the reader reads the loss
+  count, the ring's head and the loss count again, and uses the head only when
+  the two counts agree;
 * a full ring or a hardware overrun sets a sticky flag; the reader drops the
   frame in progress, resynchronises and reports it;
 * fakes test wrap-around, overflow, overrun and a push between every pair of

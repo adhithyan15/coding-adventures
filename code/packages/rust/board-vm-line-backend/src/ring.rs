@@ -34,12 +34,14 @@ use core::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 /// Where inside [`RxRing::pop`] a [`PopHook`] is called.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PopPoint {
-    /// Before `head` is read.
+    /// Before the first read of `losses`.
+    BeforeLosses,
+    /// After it, before `head` is read.
     BeforeHead,
-    /// After `head`, before `losses`: the gap an interrupt can fall into.
-    BetweenHeadAndLosses,
-    /// After `losses`, before anything is done about them.
-    AfterLosses,
+    /// After `head`, before `losses` is read again.
+    BeforeSecondLosses,
+    /// After both reads, before anything is done about them.
+    AfterSecondLosses,
 }
 
 /// A seam for tests: code that runs where an interrupt could. A test hook
@@ -125,23 +127,25 @@ impl<const N: usize, H: PopHook> RxRing<N, H> {
     pub fn pop(&self) -> Option<u8> {
         // Bounded: at most every byte the ring can hold is skipped per call.
         for _ in 0..=N {
-            // `head` before `losses`: a loss that happened before a byte below
-            // `head` was stored is then certainly visible.
+            // `losses`, `head`, `losses` again, and use `head` only if no
+            // loss was reported in between. Neither single order works:
+            // `head` first can discard up to a mark older than the hole, and
+            // `losses` first can read a `head` that already covers bytes from
+            // beyond a hole it has not heard of.
+            self.hook.at(PopPoint::BeforeLosses, self);
+            let losses = self.losses.load(Ordering::Acquire);
             self.hook.at(PopPoint::BeforeHead, self);
             let head = self.head.load(Ordering::Acquire);
-            self.hook.at(PopPoint::BetweenHeadAndLosses, self);
-            let losses = self.losses.load(Ordering::Acquire);
-            self.hook.at(PopPoint::AfterLosses, self);
+            self.hook.at(PopPoint::BeforeSecondLosses, self);
+            let again = self.losses.load(Ordering::Acquire);
+            self.hook.at(PopPoint::AfterSecondLosses, self);
+            if losses != again {
+                continue;
+            }
             if losses != self.seen.load(Ordering::Relaxed) {
                 self.seen.store(losses, Ordering::Relaxed);
                 self.skipping.store(true, Ordering::Relaxed);
-                // `head` again: the one read above may be older than the hole
-                // (the interrupt can run between the two loads), and keeping
-                // bytes from before the hole would glue them to those after.
-                // Read after `losses`, it covers everything pushed before the
-                // loss was reported.
-                self.tail
-                    .store(self.head.load(Ordering::Acquire), Ordering::Release);
+                self.tail.store(head, Ordering::Release);
                 continue;
             }
             let tail = self.tail.load(Ordering::Relaxed);
