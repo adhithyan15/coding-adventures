@@ -90,10 +90,9 @@ The rule is about the **first drive of a pin**, whatever drives it:
 | `pwm.write` | the pin is undriven until the first write; the first write loads the duty, then connects the timer to the pin. An active-low PWM LED is off at duty 65535, so a pin that started at duty 0 would flash at full brightness |
 | `board-vm-eject` | native code ejected from a module makes the same calls in the same order: the generated C sets the latch or the duty before the direction ([BVM20](BVM20-interactive-to-native-benchmark.md)) |
 
-BVM26 writes the PWM row as "`pwm.open` leaves the pin undriven". The
-bytecode has no `pwm.open`: `pwm.write` takes a pin number and no handle
-(BVM22, "Run-time faults and release"), so the row is stated here for the
-call that exists.
+The bytecode has no `pwm.open`: `pwm.write` takes a pin number and no handle
+(BVM22, "Run-time faults and release"), so the PWM row is stated for the
+call that exists, here and in BVM26.
 
 What this adds to the host contract tests above:
 

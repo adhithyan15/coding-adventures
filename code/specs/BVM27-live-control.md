@@ -734,8 +734,8 @@ Discarded | AlreadyLoaded`.
 
 **Several loaded programs: the program cache** (BVM26 review B1 (b),
 pending owner approval). BVM26 proposes it as "(b) A RAM program cache.
-Several program slots keyed by program id and CRC: upload once, then `RUN`
-by id, one exchange per operation", and says that because it overlaps this
+Several program slots keyed by program id: upload once, then `RUN` by id,
+one exchange per operation", and says that because it overlaps this
 document's atomic replace it is specified here. This is that
 specification. The design above is that cache with `program_slots = 1`.
 Raising the constant is W14:
@@ -768,8 +768,8 @@ What BVM26 needs from the cache, and where each part is:
 | --- | --- |
 | Upload once, then `RUN` by id, one exchange per operation | With one slot, today: `already_loaded` at `PROGRAM_BEGIN` makes a repeated upload one exchange, and a `RUN` of the loaded id needs no upload at all. With several slots (W14): the same for every id that is loaded |
 | A changed value without the pin passing through undriven | Not the cache's to give. A module with a different constant is a different program; its commit releases everything (1.9). Only session-held resources, BVM26's (a), keep an output across it |
-| To know a slot is gone after a silent reset | `NoSession` to the `RUN`, and the boot nonce in `RUN_STATUS` (2.3); `ProgramNotLoaded` for an id that is not loaded. BVM26's "a `RUN` of a cached module answered invalid program" becomes these typed answers |
-| Slots "keyed by program id and CRC" | **The key is the id** (next paragraph). The CRC, with the length, is compared at `PROGRAM_BEGIN` to answer `already_loaded` and at `STORE_PROGRAM`; a `RUN` carries no CRC. Two modules with one id are never loaded together |
+| To know a slot is gone after a silent reset | `NoSession` to the `RUN`, and the boot nonce in `RUN_STATUS` (2.3); `ProgramNotLoaded` for an id that is not loaded. BVM26 maps both to `board_reset` |
+| What a slot is keyed by | **The key is the id** (next paragraph), as BVM26 now says too. The CRC, with the length, is compared at `PROGRAM_BEGIN` to answer `already_loaded` and at `STORE_PROGRAM`; a `RUN` carries no CRC. Two modules with one id are never loaded together |
 
 Session-held resources (B1 (a), feature bit 22) are not designed here.
 
@@ -2601,9 +2601,10 @@ Three things came out differently from the tables:
   Making that backoff an owed sleep is an open item for W5; until it is
   done, a port that offers those calls cannot be qualified for a
   `stop_latency_ms` below that time.
-- **Not amended: BVM04h and BVM09.** BVM04h is not on this base (it lives
-  on the session branches), so its `stop` and `status` lines are amended
-  where that file is. BVM09's frame rows and fault scripts are generated
+- **Not on this base: BVM04h. Not amended: BVM09.** BVM04h lives on the
+  session branches, so its amendment (sections 10 and 11 there: `status`,
+  the foreground deadline, raw authority for every caller-supplied module)
+  is on `claude/bvm-spec-amend-bvm04h`. BVM09's frame rows and fault scripts are generated
   from the codecs and land with W2 and W9b.
 
 ### BVM01

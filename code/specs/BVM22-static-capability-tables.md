@@ -167,10 +167,9 @@ for either until its feature is specified, so no board can set them.
   `RESET_VM`, a new session (`HELLO`) or a fault releases it, so a failed
   sensor read still turns outputs off. The encoding belongs to a BVM22 and
   BVM03 change that has not been written.
-- BVM26 states (a) as surviving `PROGRAM_BEGIN`. BVM27 has since moved the
-  release an upload makes from `PROGRAM_BEGIN` to the commit at
-  `PROGRAM_END` (the release table below), so on a BVM27 board the rule
-  reads: a held resource survives a **commit**. When (a) is approved it
+- BVM27 moved the release an upload makes from `PROGRAM_BEGIN` to the
+  commit at `PROGRAM_END` (the release table below), so the rule reads, in
+  BVM26 as here: a held resource survives a **commit**. When (a) is approved it
   changes that one row of the release table and nothing else of BVM27.
 - Two points of (a) are not settled by either document and are decided with
   it: whether `HELLO` releases held resources when no run is in flight
