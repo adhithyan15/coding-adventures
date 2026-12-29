@@ -592,11 +592,14 @@ changes until CI is ready."
 remote branch heads, open PRs and Actions capacity. It reports the next release
 and other independent candidates. The output names the issue comment and
 reviewed SHA that the coordinator must recheck before opening a PR.
+`--preview` calculates eligibility during a closed gate and leaves the
+next release unset.
 
 Before a request can use a slot, its reviewed SHA must still be the remote
 branch tip, the branch must have no open PR, and the declared dependencies must
-have merged into `main`. Check its Git history for tips of other queued or open
-branches, including older reviewed tips. If it carries a squashed parent, the
+have merged into `main`. Check the recorded `Warehouse-Parent` and its Git
+history for tips of other queued or open branches, including older reviewed
+tips. If it carries a squashed parent, the
 parent's squash must be in the child's history. Check the merge against current
 `main`. Requests with shared unpublished history or Git conflicts with a
 coordinator PR already in CI, or another candidate in the plan, wait for that

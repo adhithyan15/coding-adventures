@@ -1,0 +1,444 @@
+"""Exercise the warehouse planner against real Git graphs and a fake GitHub API."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import UTC, datetime
+from io import StringIO
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import warehouse_release_queue as queue
+
+NOW = datetime(2026, 12, 29, 20, 15, tzinfo=UTC)
+STAMP = "2026-12-29T19:01:00Z"
+SHA = "1" * 40
+
+
+def comment(number, body, *, when=STAMP, owner="OWNER"):
+    return {"id": number, "created_at": when, "body": body, "author_association": owner}
+
+
+def request(number, branch, head, *, who="Alice", after="none", when=STAMP, review=None):
+    line = review if review is not None else f"SECURITY REVIEW PASSED at {head}"
+    return comment(
+        number,
+        f"queue-request v1\nrequester: {who}\nbranch: {branch}\nhead: {head}\n"
+        f"after: {after}\nreview: {line}\ntitle: Update {branch}\nbody:\nReviewed.",
+        when=when,
+    )
+
+
+class Parsing(unittest.TestCase):
+    def test_owner_replacement_and_withdrawal(self):
+        revised = "2" * 40
+        later = "2026-12-29T19:09:05Z"
+        stale = request(1, "work/alpha", SHA)
+        early = queue.read_queue([
+            stale,
+            request(2, "work/alpha", revised, when=later),
+            comment(3, "queue-withdraw v1\nbranch: work/alpha\nrequester: Alice", owner="NONE"),
+            comment(4, "queue-withdraw v1\nbranch: work/alpha\nrequester: Bob"),
+        ], NOW)
+        entry = early.requests["work/alpha"]
+        self.assertEqual((entry.head, entry.first, entry.comment), (revised, STAMP, 2))
+        self.assertEqual(early.previous_heads["work/alpha"], {SHA, revised})
+        withdrawn = queue.read_queue([
+            stale, comment(5, "queue-withdraw v1\nbranch: work/alpha\nrequester: Alice"),
+            request(6, "work/alpha", revised, when=later),
+        ], NOW)
+        self.assertEqual(withdrawn.requests["work/alpha"].first, later)
+
+    def test_non_owner_requests_and_note_text_cannot_spend_a_slot(self):
+        outside = request(1, "work/alpha", SHA)
+        outside["author_association"] = "CONTRIBUTOR"
+        state = queue.read_queue([
+            outside, request(2, "work/../bad", SHA),
+            comment(0, "A plain discussion comment"),
+            comment(3, "coordinator-note v1\n\nReleased: work/today is now #38", owner="NONE"),
+            comment(4, "coordinator-note v1\n\nReleased: work/old is now #37"),
+            comment(5, "coordinator-note v1\n\nMerged: #37", when="2026-12-29T20:01:00Z"),
+        ], NOW)
+        self.assertFalse(state.requests)
+        self.assertFalse(state.slot_used)
+        self.assertEqual(state.releases, {"work/old": 37})
+
+    def test_active_slot_and_previous_releases(self):
+        data = queue.read_queue([
+            comment(1, "coordinator-note v1\n\nReleased: `work/alpha` is now #38"),
+            comment(2, "coordinator-note v1\n\nUpdate-push slot granted for #39.",
+                    when="2026-12-29T20:01:00Z"),
+        ], NOW)
+        self.assertEqual(data.releases, {"work/alpha": 38})
+        self.assertEqual(data.update_slots, {39})
+        self.assertTrue(data.slot_used)
+
+    def test_gate_has_all_four_capacity_limits_and_slot(self):
+        self.assertEqual(queue.gate_reasons(49, 1, 49, [], False), [])
+        reasons = queue.gate_reasons(50, 0, 50, [4], True)
+        self.assertEqual(len(reasons), 5)
+        self.assertIn("#4", " ".join(reasons))
+        for checks, waiting in (([], True), ([{"status": "QUEUED"}], True),
+                                ([{"state": "PENDING"}], True), ([{"status": "IN_PROGRESS"}], False)):
+            self.assertEqual(queue.check_waiting({"statusCheckRollup": checks}), waiting)
+
+    def test_cli_validates_arguments(self):
+        self.assertEqual(queue.arguments(["--owner", "38=Alice"]).owner, {38: "Alice"})
+        self.assertEqual(queue.arguments(["--main-fix", f"work/alpha@{SHA}"]).main_fix, f"work/alpha@{SHA}")
+        for argv in (["--limit", "0"], ["--main-fix", "work/alpha"], ["--owner", "alice"]):
+            with self.assertRaises(SystemExit), redirect_stderr(StringIO()):
+                queue.arguments(argv)
+
+
+class LivePlan(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="warehouse-queue-test-")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.name", "Queue Test")
+        self.git("config", "user.email", "queue@example.invalid")
+        self.git("config", "commit.gpgsign", "false")
+        self.git("remote", "add", "origin", str(self.root))
+        (self.root / "shared").write_text("base\n")
+        self.git("add", "shared")
+        self.git("commit", "-qm", "base")
+        self.base = self.git("rev-parse", "main").strip()
+        self.comments = []
+        self.pulls = []
+        self.histories = {}
+        self.queued, self.running = 0, 4
+        self.main_ci = []
+        self.jobs = []
+        self.reader = queue.Reader(self.run_command)
+
+    def git(self, *args):
+        return subprocess.run(
+            ["git", *args], cwd=self.root, check=True, capture_output=True, encoding="utf-8"
+        ).stdout
+
+    def branch(self, name, files, parent="main"):
+        self.git("switch", "-q", "-c", name, parent)
+        for filename, text in files.items():
+            (self.root / filename).write_text(text + "\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", name)
+        sha = self.git("rev-parse", "HEAD").strip()
+        self.git("switch", "-q", "main")
+        return sha
+
+    def run_command(self, command):
+        if command[0] == "git":
+            return self.git(*command[1:])
+        if command[1:3] == ["pr", "list"]:
+            return json.dumps(self.pulls)
+        path = urlsplit("/" + command[2])
+        endpoint = path.path.split("/", 4)[-1]
+        data = parse_qs(path.query)
+        if endpoint.endswith("/comments"):
+            page = int(data["page"][0])
+            return json.dumps(self.comments[(page - 1) * 100:page * 100])
+        if endpoint == "pulls":
+            branch = data["head"][0].split(":", 1)[1]
+            return json.dumps(self.histories.get(branch, []))
+        if endpoint == "git/ref/heads/main":
+            return json.dumps({"object": {"sha": self.git("rev-parse", "main").strip()}})
+        if endpoint == "actions/runs":
+            if "head_sha" in data:
+                return json.dumps({"workflow_runs": self.main_ci})
+            if data["status"] == ["queued"]:
+                self.assertEqual(data["created"], [">=2026-12-28T20:15:00Z"])
+                return json.dumps({"total_count": self.queued})
+            return json.dumps({"total_count": self.running})
+        if endpoint.endswith("/jobs"):
+            return json.dumps({"jobs": self.jobs})
+        self.fail(f"unexpected API call: {command}")
+
+    def ready(self, **options):
+        return queue.plan(self.reader, NOW, **options)
+
+    def open_pr(self, number, branch, head, status="IN_PROGRESS"):
+        self.pulls.append({
+            "number": number, "headRefName": branch, "headRefOid": head,
+            "isCrossRepository": False, "statusCheckRollup": [{"status": status}],
+        })
+
+    def merge_record(self, branch, squash):
+        self.histories[branch] = [{
+            "state": "closed", "merged_at": STAMP, "merge_commit_sha": squash,
+            "head": {"sha": SHA}, "base": {"ref": "main"},
+        }]
+
+    def test_open_count_then_age_preserves_fairness(self):
+        alpha = self.branch("work/alpha", {"alpha": "A"})
+        beta = self.branch("work/beta", {"beta": "B"})
+        active = self.branch("work/active", {"active": "active"})
+        self.comments.extend([
+            request(1, "work/alpha", alpha),
+            request(2, "work/beta", beta, who="Bob", when="2026-12-29T19:02:00Z"),
+            request(3, "work/active", active),
+            comment(4, "coordinator-note v1\n\nReleased: work/active is now #39"),
+        ])
+        self.open_pr(39, "work/active", active)
+        result = self.ready()
+        self.assertEqual(["work/beta", "work/alpha"], [row["branch"] for row in result["eligible"]])
+        self.assertEqual(result["next"]["head"], beta)
+        self.pulls[0]["statusCheckRollup"] = [{"status": "QUEUED"}]
+        self.assertIsNone(self.ready()["next"])
+
+    def test_ranks_emergency_fix_only_on_current_red_main(self):
+        normal = self.branch("work/normal", {"normal": "A"})
+        repair = self.branch("work/repair", {"repair": "B"})
+        self.comments.extend([request(1, "work/normal", normal), request(2, "work/repair", repair)])
+        priority = f"work/repair@{repair}"
+        with self.assertRaisesRegex(queue.QueueError, "no confirmed failed"):
+            self.ready(priority=priority)
+        with self.assertRaisesRegex(queue.QueueError, "not a current waiting request"):
+            self.ready(priority=f"work/not-requested@{repair}")
+        self.main_ci = [{
+            "name": "CI", "head_sha": self.base, "status": "pending", "conclusion": None,
+        }]
+        with self.assertRaisesRegex(queue.QueueError, "no confirmed failed"):
+            self.ready(priority=priority)
+        self.main_ci = [{"name": "CI", "head_sha": self.base, "conclusion": "failure"}]
+        self.assertTrue(self.ready(priority=priority)["next"]["priority"])
+        self.main_ci = [{"name": "CI", "head_sha": self.base, "status": "in_progress",
+                         "conclusion": None, "id": 12}]
+        self.jobs = [{"name": "Repo-wide metadata contracts", "conclusion": "failure"}]
+        self.assertEqual(self.ready(priority=priority)["next"]["head"], repair)
+
+    def test_blocks_declared_and_inferred_dependencies(self):
+        parent = self.branch("work/parent", {"parent": "P"})
+        child = self.branch("work/child", {"child": "C"}, parent="work/parent")
+        declared = self.branch("work/declared", {"declared": "D"})
+        self.comments.extend([
+            request(1, "work/child", child), request(2, "work/parent", parent),
+            request(3, "work/declared", declared, after="work/prerequisite"),
+        ])
+        result = self.ready()
+        self.assertEqual(result["next"]["branch"], "work/parent")
+        self.assertEqual([item["reason"] for item in result["blocked"]], [
+            "contains unmerged history from work/parent", "waiting for work/prerequisite to merge",
+        ])
+
+    def test_warehouse_trailer_requires_parent_even_without_a_queue_request(self):
+        parent = self.branch("work/parent", {"parent": "P"})
+        self.branch("work/child", {"child": "C"}, parent="work/parent")
+        self.git("switch", "-q", "work/child")
+        self.git("commit", "--amend", "--no-edit", "--trailer", "Warehouse-Branch: work/child",
+                 "--trailer", f"Warehouse-Parent: work/parent@{parent}")
+        child = self.git("rev-parse", "HEAD").strip()
+        self.git("switch", "-q", "main")
+        self.comments.append(request(1, "work/child", child))
+        self.assertEqual(self.ready()["blocked"][0]["reason"], "waiting for warehouse parent work/parent to merge")
+
+        self.git("merge", "--squash", "work/parent")
+        self.git("commit", "-qm", "squashed predecessor")
+        self.merge_record("work/parent", self.git("rev-parse", "main").strip())
+        self.assertEqual(self.ready()["blocked"][0]["reason"], "restack onto the squash of work/parent")
+
+        self.git("switch", "-q", "work/child")
+        self.git("merge", "--no-edit", "main")
+        restacked = self.git("rev-parse", "HEAD").strip()
+        self.git("switch", "-q", "main")
+        self.comments.append(request(2, "work/child", restacked))
+        self.assertEqual(self.ready()["next"]["head"], restacked)
+
+    def test_invalid_and_unknown_trailer_records_only_block_their_request(self):
+        for name, parent, why in (
+            ("bad", "oops", "invalid Warehouse-Parent"),
+            ("missing", f"work/missing@{SHA}", "outside the reviewed history"),
+        ):
+            branch = f"work/{name}"
+            self.branch(branch, {name: "change"})
+            self.git("switch", "-q", branch)
+            self.git("commit", "--amend", "--no-edit", "--trailer", f"Warehouse-Branch: {branch}",
+                     "--trailer", f"Warehouse-Parent: {parent}")
+            exact = self.git("rev-parse", "HEAD").strip()
+            self.git("switch", "-q", "main")
+            self.comments.append(request(len(self.comments) + 1, branch, exact))
+            reasons = {r["branch"]: r["reason"] for r in self.ready()["blocked"]}
+            self.assertIn(why, reasons[branch])
+
+    def test_removed_parent_history_still_needs_the_squash(self):
+        parent = self.branch("work/parent", {"parent": "P"})
+        child = self.branch("work/child", {"child": "C"}, parent="work/parent")
+        self.git("merge", "--squash", "work/parent")
+        self.git("commit", "-qm", "squashed")
+        squash = self.git("rev-parse", "main").strip()
+        self.assertNotEqual(squash, parent)
+        self.merge_record("work/parent", squash)
+        self.comments.extend([
+            request(1, "work/child", child, after="work/parent"), request(2, "work/parent", parent),
+        ])
+        why = {row["branch"]: row["reason"] for row in self.ready()["blocked"]}
+        self.assertEqual(why["work/child"], "restack onto the squash of work/parent")
+        self.assertEqual(why["work/parent"], "branch or head already has a PR")
+
+    def test_independent_alternatives_avoid_conflicts_and_shared_unmerged_history(self):
+        root = self.branch("work/root", {"root": "common"})
+        left = self.branch("work/left", {"shared": "L"}, parent=root)
+        right = self.branch("work/right", {"right": "R"}, parent=root)
+        conflict = self.branch("work/conflict", {"shared": "other"})
+        clean = self.branch("work/clean", {"clean": "independent"})
+        self.comments.extend([
+            request(1, "work/left", left), request(2, "work/right", right),
+            request(3, "work/conflict", conflict), request(4, "work/clean", clean),
+        ])
+        result = self.ready()
+        self.assertEqual([r["branch"] for r in result["eligible"]], ["work/left", "work/clean"])
+        self.assertEqual([r["reason"] for r in result["blocked"]], [
+            "shares unreleased history with work/left", "would conflict with parallel work on work/left",
+        ])
+
+    def test_moved_unreviewed_conflicting_and_malformed_entries(self):
+        stale = self.branch("work/stale", {"stale": "main-side"})
+        conflict = self.branch("work/conflict", {"shared": "other"})
+        self.git("switch", "-q", "main")
+        (self.root / "shared").write_text("main\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "main edit")
+        self.comments.extend([
+            request(1, "work/stale", SHA), request(2, "work/odd", SHA, review="pending"),
+            request(3, "work/conflict", conflict), request(4, "work/invalid", SHA, after="work/x,"),
+        ])
+        self.assertNotEqual(stale, SHA)
+        result = self.ready()
+        self.assertIsNone(result["next"])
+        self.assertIn("merge conflict with main", [item["reason"] for item in result["blocked"]])
+        self.assertIn("missing title or exact-head review", [item["reason"] for item in result["blocked"]])
+
+    def test_real_invalid_dependency_and_private_history_are_held(self):
+        good_sha = self.branch("work/private", {"private": "P"})
+        invalid = self.branch("work/invalid", {"invalid": "I"})
+        self.git("notes", "--ref=warehouse-private", "add", "-m", "private", good_sha)
+        self.comments.extend([
+            request(1, "work/private", good_sha), request(2, "work/invalid", invalid, after="work/x,"),
+            request(3, "work/bad-head", "old"), request(4, "main", self.base),
+        ])
+        reasons = {row["reason"] for row in self.ready()["blocked"]}
+        self.assertIn("warehouse history is marked private", reasons)
+        self.assertIn("invalid dependency list", reasons)
+        self.assertIn("no commits outside main", reasons)
+
+    def test_merged_baseline_is_required_only_for_carried_parent_history(self):
+        parent = self.branch("work/parent", {"parent": "P"})
+        self.branch("work/child", {"child": "C"}, parent="work/parent")
+        self.git("merge", "--squash", "work/parent")
+        self.git("commit", "-qm", "squashed from main")
+        squash = self.git("rev-parse", "main").strip()
+        self.git("switch", "-q", "work/child")
+        self.git("merge", "--no-edit", "main")
+        child = self.git("rev-parse", "HEAD").strip()
+        self.git("switch", "-q", "main")
+        self.merge_record("work/parent", squash)
+        self.comments.extend([request(1, "work/child", child, after="work/parent"), request(2, "work/parent", parent)])
+        result = self.ready(limit=1)
+        self.assertEqual(result["next"]["head"], child)
+        self.assertEqual(result["unexamined"], 1)
+
+    def test_preview_and_cli_fail_closed(self):
+        head = self.branch("work/candidate", {"candidate": "ready"})
+        self.comments.append(request(1, "work/candidate", head))
+        self.running = 0
+        stream = StringIO()
+        with redirect_stdout(stream):
+            self.assertEqual(queue.main(["--preview"], run=self.run_command, now=NOW), 0)
+        plan = json.loads(stream.getvalue())
+        self.assertIsNone(plan["next"])
+        self.assertEqual(plan["eligible"][0]["head"], head)
+        self.git("config", "merge.example.driver", "exit 0")
+        stream = StringIO()
+        with redirect_stdout(stream):
+            self.assertEqual(queue.main([], run=self.run_command, now=NOW), 2)
+        self.assertIn("external Git merge drivers", stream.getvalue())
+
+    def test_cli_command_boundary_and_missing_capacity(self):
+        self.assertEqual(queue.command_output([sys.executable, "-c", "print('ok')"]).strip(), "ok")
+
+        def broken(command):
+            if "status=queued" in command[-1]:
+                return '{"total_count":true}'
+            return self.run_command(command)
+
+        stream = StringIO()
+        with redirect_stdout(stream):
+            self.assertEqual(queue.main([], run=broken, now=NOW), 2)
+        self.assertIn("valid Actions count", stream.getvalue())
+
+    def test_pagination_and_malformed_reads(self):
+        self.comments.extend(comment(i, "unstructured") for i in range(130))
+        self.assertEqual(len(self.reader.comments()), 130)
+        self.histories["work/large"] = [{} for _ in range(100)]
+        with self.assertRaisesRegex(queue.QueueError, "complete PR history"):
+            self.reader.history("work/large")
+        malformed = queue.Reader(lambda command: "{}" if "api" in command else "invalid\trefs/heads/main\n")
+        with self.assertRaisesRegex(queue.QueueError, "comments response"):
+            malformed.comments()
+        with self.assertRaisesRegex(queue.QueueError, "invalid branch listing"):
+            malformed.refs()
+        full_page = json.dumps([{}] * 100)
+        with self.assertRaisesRegex(queue.QueueError, "every page"):
+            queue.Reader(lambda _: full_page).comments()
+        with self.assertRaisesRegex(queue.QueueError, "invalid main SHA"):
+            queue.Reader(lambda _: '{"object":{"sha":"bad"}}').github_main()
+        with self.assertRaisesRegex(queue.QueueError, "no verified squash SHA"):
+            queue.merged_sha([{"merged_at": STAMP, "base": {"ref": "main"}, "merge_commit_sha": None}])
+        self.assertIsNone(queue.merged_sha([{"merged_at": STAMP, "base": {"ref": "work/parent"}}]))
+
+    def test_unexpected_git_result_cannot_look_like_a_conflict(self):
+        def run(command):
+            raise subprocess.CalledProcessError(128, command)
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            queue.Reader(run).mergeable(SHA, self.base)
+
+    def test_mismatched_origin_and_tracked_heads_hold_the_gate(self):
+        def different_origin(command):
+            if command[-1].endswith("git/ref/heads/main"):
+                return json.dumps({"object": {"sha": SHA}})
+            return self.run_command(command)
+
+        with self.assertRaisesRegex(queue.QueueError, "verify main"):
+            queue.plan(queue.Reader(different_origin), NOW)
+        self.comments.append(
+            comment(1, "coordinator-note v1\n\nUpdate-push slot granted for #39.", when=STAMP)
+        )
+        self.open_pr(39, "work/active", SHA)
+        with self.assertRaisesRegex(queue.QueueError, "tracked PR head changed"):
+            self.ready()
+
+    def test_races_in_main_and_next_branch_abort_the_plan(self):
+        head = self.branch("work/candidate", {"candidate": "ready"})
+        self.comments.append(request(1, "work/candidate", head))
+
+        def moved_witness(ref, relevant_head):
+            def run(command):
+                if command[0] == "git" and command[-1] == f"refs/heads/{ref}" and "ls-remote" in command:
+                    return f"{SHA}\trefs/heads/{ref}\n"
+                return self.run_command(command)
+
+            with self.assertRaisesRegex(queue.QueueError, relevant_head):
+                queue.plan(queue.Reader(run), NOW)
+
+        moved_witness("main", "main moved")
+        moved_witness("work/candidate", "selected head moved")
+
+    def test_legacy_owner_can_be_recorded_without_guessing(self):
+        released = self.branch("work/released", {"released": "L"})
+        self.comments.append(comment(1, "coordinator-note v1\n\nReleased: work/released is now #46"))
+        self.open_pr(46, "work/released", released)
+        with self.assertRaisesRegex(queue.QueueError, "provide the requester"):
+            self.ready()
+        self.assertIsNone(self.ready(owners={46: "Alice"})["next"])
+
+
+if __name__ == "__main__":
+    unittest.main()
