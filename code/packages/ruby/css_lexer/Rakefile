@@ -8,4 +8,9 @@ Rake::TestTask.new(:test) do |t|
   t.test_files = FileList["test/**/test_*.rb"]
 end
 
+desc "Line and branch coverage of lib/ (see scripts/coverage.rb)"
+task :coverage do
+  ruby "-Ilib", "scripts/coverage.rb"
+end
+
 task default: :test

@@ -21,7 +21,8 @@ while still letting us package the same renderer as a desktop app later.
 Creates a browser-first Vite + React app with:
 
 - `src/App.tsx`, `src/main.tsx`, and baseline Lattice styles
-- `src/styles/installLatticeStyles.ts` to transpile `.lattice` in the browser
+- a `vite.config.ts` that compiles `.lattice` to CSS at build time with
+  `vite-plugin-lattice`, so no Lattice compiler reaches the browser
 - `vite.config.ts` with the correct GitHub Pages base path
 - `src/content.ts` (pure page data) with `tests/content.test.ts`, run by Node's
   built-in test runner through `@coding-adventures/test-bootstrap`
@@ -29,6 +30,13 @@ Creates a browser-first Vite + React app with:
 - `BUILD`, `BUILD_windows`, `README.md`, `CHANGELOG.md`, and
   `required_capabilities.json`
 - `.github/workflows/deploy-<slug>.yml`
+
+The Pages workflow builds in a `contents: read` job and hands the site over as
+an artifact. A second job, the only one with `contents: write`, checks nothing
+out and runs no npm: it pushes the site into `<slug>/` on `gh-pages` with plain
+`git`, keeping the files already there. It creates the branch on a first
+deploy, retries if another writer moved the branch, and fails rather than
+overwrite a newer publish of the same directory. No third-party action.
 
 ### `electron-wrapper`
 
@@ -41,6 +49,19 @@ Creates a thin Electron shell around an existing renderer app with:
 
 The wrapper expects a separate renderer app and packages that app’s built
 `dist/` output into `renderer/` during release.
+
+The release workflow runs when a `<tag-prefix>-v*` tag is pushed
+(`--tag-prefix` must be kebab-case). Three `contents: read` jobs install
+dependencies and build; a last job, the only one with `contents: write`,
+downloads the files and publishes them with the runner's preinstalled `gh`.
+It uses no third-party action. Re-running it replaces same-named files and
+fails if the release is already published and immutable. It also fails, without
+touching any release, if there are no files. In file names, each run of
+characters other than ASCII letters, digits, `_` and `-` becomes one dot.
+The tag must have a digit after `-v`.
+
+`--product-name` and `--app-id` are written as quoted YAML strings and must not
+contain line breaks or other control characters.
 
 ## Usage
 

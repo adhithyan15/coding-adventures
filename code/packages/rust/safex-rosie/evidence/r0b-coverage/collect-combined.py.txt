@@ -1,0 +1,98 @@
+"""Development-only artifact collector; does not execute test binaries."""
+import gzip
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+
+root = Path('/workspace/coding-adventures/.codex/worktrees/safex-rosie-cpu')
+scratch = Path('/workspace/safex-work/rosie-cpu-coverage')
+out = root / 'code/packages/rust/safex-rosie/evidence/r0b-coverage'
+out.mkdir(exist_ok=True)
+llvm = Path('/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin')
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+def binding(path):
+    return {'path': str(path), 'sha256': sha(path)}
+
+def dump(path, data):
+    path.write_text(json.dumps(data, indent=2) + '\n')
+
+artifacts = []
+for line in (scratch / 'cargo-tests.jsonl').read_text().splitlines():
+    if not line.startswith('{'):
+        continue
+    item = json.loads(line)
+    if (item.get('reason') == 'compiler-artifact' and item.get('executable')
+            and item.get('profile', {}).get('test') and 'safex-rosie#' in item.get('package_id', '')):
+        artifacts.append(Path(item['executable']))
+artifacts = sorted(set(artifacts))
+assert len(artifacts) == 4, artifacts
+profiles = sorted((scratch / 'profiles').glob('*.profraw'))
+assert len(profiles) >= 4, profiles
+profile = scratch / 'final.profdata'
+merge = [str(llvm / 'llvm-profdata'), 'merge', '-sparse', *map(str, profiles), '-o', str(profile)]
+subprocess.run(merge, check=True)
+objects = [str(artifacts[0])]
+for artifact in artifacts[1:]:
+    objects.extend(['-object', str(artifact)])
+source_paths = [root / 'code/packages/rust/safex-rosie/src/lib.rs', root / 'code/packages/rust/safex-rosie/src/cpu.rs']
+common = [*objects, '-instr-profile=' + str(profile), *map(str, source_paths)]
+commands = {'merge': merge}
+for name, operation in [('final-export-full.json', ['export']), ('final-export-summary.json', ['export', '--summary-only']), ('final-report.txt', ['report'])]:
+    command = [str(llvm / 'llvm-cov'), *operation, *common]
+    commands[name] = command
+    with (scratch / name).open('wb') as stream:
+        result = subprocess.run(command, check=True, stdout=stream, stderr=subprocess.PIPE)
+    (out / (name + '.stderr.txt')).write_bytes(result.stderr)
+full = json.loads((scratch / 'final-export-full.json').read_text())
+summary = json.loads((scratch / 'final-export-summary.json').read_text())
+selected_files = [f for f in full['data'][0]['files'] if f['filename'] in list(map(str, source_paths))]
+assert len(selected_files) == 2
+reconciler_path = root / 'code/packages/rust/safex-rosie/evidence/r0a-coverage/reconcile.py'
+spec = importlib.util.spec_from_file_location('reconcile', reconciler_path)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+results = {}
+for source in source_paths:
+    stem = source.stem
+    file = next(f for f in selected_files if f['filename'] == str(source))
+    selection = {'files': [file], 'functions': [f for f in full['data'][0]['functions'] if f['filenames'] == [str(source)]]}
+    annotated_path = scratch / (stem + '-lines.txt')
+    command = [str(llvm / 'llvm-cov'), 'show', *objects, '-instr-profile=' + str(profile), str(source)]
+    commands[stem + '-lines.txt'] = command
+    with annotated_path.open('wb') as stream:
+        result = subprocess.run(command, check=True, stdout=stream, stderr=subprocess.PIPE)
+    (out / (stem + '-lines.stderr.txt')).write_bytes(result.stderr)
+    results[stem] = module.reconcile(selection, annotated_path.read_text())
+    (out / (stem + '-lines.txt.gz')).write_bytes(gzip.compress(annotated_path.read_bytes(), mtime=0))
+    (out / (stem + '-source-regions.json.gz')).write_bytes(gzip.compress((json.dumps(selection, indent=2) + '\n').encode(), mtime=0))
+    results[stem]['llvm_summary'] = file['summary']
+dump(out / 'reconciliation.json', results)
+dump(out / 'final-export-summary.json', summary)
+(out / 'final-report.txt').write_bytes((scratch / 'final-report.txt').read_bytes())
+sources = sorted((root / 'code/packages/rust/safex-rosie').glob('src/**/*.rs'))
+sources += sorted((root / 'code/packages/rust/safex-rosie').glob('tests/*.rs'))
+sources += [root / 'code/packages/rust/Cargo.lock', root / 'code/packages/rust/safex-rosie/Cargo.toml']
+manifest = {
+    'scope': 'Finite native source coverage diagnostic, including owned private fault hooks; not a performance experiment or full dialect proof.',
+    'source_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip(),
+    'source_tree': subprocess.check_output(['git', 'rev-parse', 'HEAD^{tree}'], cwd=root, text=True).strip(),
+    'environment': {'RUSTFLAGS': '-C instrument-coverage', 'CARGO_INCREMENTAL': '0', 'CARGO_BUILD_JOBS': '1', 'CARGO_PROFILE_DEV_DEBUG': '0', 'CARGO_PROFILE_TEST_DEBUG': '0'},
+    'build_command': ['cargo', 'test', '--locked', '-p', 'safex-rosie', '--tests', '--message-format=json', '--config', 'profile.test.package.safex-rosie.opt-level=2', '--config', 'profile.test.package.safex-rosie.debug-assertions=true', '--config', 'profile.test.package.safex-rosie.overflow-checks=true'],
+    'method': 'Fresh profile directory, four native test executables. All fresh profiles retained, including build-script profiles; merge sparse, export/report only lib.rs and cpu.rs from the four native test objects. Per-file ordinary regions reconcile source-extent line sums against unique annotated row unions. No branch instrumentation. Generated tables, dependencies and test-file coverage excluded.',
+    'commands': commands,
+    'binaries': list(map(binding, artifacts)), 'raw_profiles': list(map(binding, profiles)),
+    'profile': binding(profile), 'full_export_local': binding(scratch / 'final-export-full.json'),
+    'sources': [{'path': str(s.relative_to(root)), 'sha256': sha(s)} for s in sources],
+    'tools': [dict(binding(llvm / name), version=subprocess.check_output([str(llvm / name), '--version'], text=True)) for name in ['llvm-cov', 'llvm-profdata']],
+    'rustc': subprocess.check_output(['/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/bin/rustc', '-vV'], text=True),
+    'reconciler': binding(reconciler_path),
+    'files': [binding(p) for p in sorted(out.iterdir()) if p.name != 'manifest.json'],
+}
+dump(out / 'manifest.json', manifest)
+for name, result in results.items():
+    print(name, result['llvm_summary'], 'unique', result['annotated_covered_lines'], result['annotated_unique_lines'])

@@ -94,6 +94,33 @@ admit this installed command shape. Installed artifact identity checks and the
 source-built runtime's optional-module gaps remain separate obligations; no
 resolver/native/platform or public producer qualification is implied.
 
+The local producer-output controller supplies context through the owned public
+CLI test case for its four primary run IDs. The test case validates canonical
+context bytes, exact run ID and source revision, and the existing 4096-byte
+limit before invoking the CLI. Ordinary and installed test cases retain their
+existing context defaults, and non-owned negative-sidecar IDs do not use the
+local provider. This is test-controller behavior; it does not change the
+application CLI or qualify producer output.
+
+The local producer test controller retains one bounded data-only snapshot
+after its public Fraction and output-admission oracles finish. It verifies and
+acknowledges the owned fixture's plan, invocation ledger, returned records and
+physical files before explicitly removing that root. A failed capture or
+retainer leaves the root held without automatic cleanup or retry, and an
+already acknowledged copy remains available if later cleanup fails. The
+controller leaves an interrupted unfinished capture held without
+acknowledging partial data. The
+64 MiB, 1024-entry and 10-second budgets are measured acceptance limits, not
+hard real-time or operating-system confinement guarantees. This is test-only
+diagnostic retention; it adds no producer qualification, publication or
+source-attestation status.
+
+Its private deterministic checkpoint hook is absent by default and, when
+supplied by these tests, receives only fixed phase names during `finish()`.
+Tests use those checkpoints to exercise selected interleavings and error
+precedence inside the owned fixture. They do not establish an operating-system
+race proof or native preemption guarantee.
+
 Context identities are supplied labels and digests, not independent source
 attestation. The complete run creates ten bounded files in a new directory
 and publishes `run_receipt.json` last. Existing IDs are refused before VM
@@ -165,6 +192,14 @@ controller. If `NN59_LOCAL_SOURCE_REVISION` is already set, the runner requires
 it to match that Git value. The ID names the checked-out commit; it does not
 attest a dirty tree. Consumed source files are separately included by exact
 working-byte hash, and the result remains local development evidence:
+
+The local source-binding preflight additionally compares its fixed set of
+source roles and paths with the current Git commit and tree before exposing a
+plan. A selected file whose working bytes differ from its committed bytes is
+refused. The observer uses bounded Git queries and attempts to stop and reap
+its child and close both owned output pipes even when a query or selector
+cleanup fails. These checks provide local consistency evidence; they do not
+attest source provenance or guarantee hard process preemption.
 
 ```sh
 PYTHONPATH=src:../../../../code/packages/python/neural-graph-vm/src:../../../../code/packages/python/neural-network/src:../../../../code/packages/python/multi-directed-graph/src python3 tests/run_tests.py
@@ -336,6 +371,23 @@ observations are checked together. There is no spare payload-map argument. The
 existing descriptor crosslinks, checkpoint restoration and frozen inference are
 reused; observed400-step arithmetic, online/frozen metrics and137/263 continuity
 are checked. This is a fixed NN59 observer, not a trainer or an export command.
+
+### Invocation-owned VM operations
+
+`TrainingRun`, `infer`, and the public CLI accept one frozen `VmOperations`
+value for their compiler, training-step, and forward calls. The default value
+keeps the existing VM functions. Tests can pass fresh recorder closures through
+the same public call path; each invocation owns its event lists and mutation
+options. The CLI does not replace imported VM functions, and its default
+artifact bytes and process output are checked against the instrumented path.
+This is local test instrumentation, not a new runtime service or producer
+qualification.
+
+Each captured command must now carry its exact expected step, compilation and
+forward counts: full `(400, 4, 10)`, checkpoint `(0, 0, 0)`, prefix `(137, 0,
+0)`, resume `(263, 4, 10)`, and infer `(0, 1, 2)`. Source and installed output
+observations use the same completeness rule. Missing or extra trace rows are
+refused before they can be mistaken for a complete run.
 
 The new plan inventory permits17 selected sources:14 existing context sources
 and the public test, instrumenter and newly executing test controller. The

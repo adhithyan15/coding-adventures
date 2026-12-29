@@ -1,0 +1,97 @@
+-- CSS lexing of untrusted stylesheet bytes: the contract of
+-- rust/css-lexer `try_tokenize_css` (code/specs/16-css-parser.md, "Lexing
+-- Untrusted Input"; CSS Syntax Level 3 for numbers and escapes).
+--
+-- `tokenize_css` returns the number of tokens, not counting end of input.
+-- The Rust function takes text; bytes are what the text holds, and a caller
+-- that decodes the network bytes lossily does so before this contract.
+--
+-- Recorded, not faked:
+--   * the token limit (262144) is stated on results, because "lexes to more
+--     than N tokens" is not expressible as a predicate on the input;
+--   * token kinds and text are not modelled; the examples fix counts only;
+--   * there is no evidence.bindings yet: this document is admitted, parsed and
+--     type-checked, and the same facts are tested by hand in
+--     rust/css-lexer (tests/limits.rs, tests/numbers.rs, tests/properties.rs).
+-- Weakness classes: code/specs/css-lexer.hardening.json.
+warrant css_lexer v1
+  error CssLexError = SOURCE_TOO_LARGE | TOO_MANY_TOKENS | UNEXPECTED_TEXT
+
+  model max_source_bytes() -> Nat = 2097152
+  model max_tokens() -> Nat = 262144
+
+  op tokenize_css(source: Bytes) -> Result<Nat, CssLexError>
+
+  -- The byte and token limits are caller options. `tokenize_css` is the same
+  -- operation with the defaults: 2097152 bytes and 262144 tokens. The depth
+  -- limit is not an option.
+  op tokenize_css_with_options(source: Bytes, max_source_bytes: Nat, max_tokens: Nat) -> Result<Nat, CssLexError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels tokenize_css:
+    source public
+
+  input tokenize_css.source:
+    hostile
+    rejects len(source) > 2097152 with CssLexError.SOURCE_TOO_LARGE
+    ensures no_panic, terminates
+
+  labels tokenize_css_with_options:
+    source public
+    max_source_bytes public
+    max_tokens public
+
+  input tokenize_css_with_options.source:
+    hostile
+    rejects len(source) > max_source_bytes with CssLexError.SOURCE_TOO_LARGE
+    ensures no_panic, terminates
+
+  bound tokenize_css:
+    steps <= 256 * len(source) + 1048576
+    depth <= 16
+
+  example empty_source:
+    tokenize_css(b"") == Ok(0)
+  example declaration_is_three_tokens:
+    tokenize_css(b"613a62") == Ok(3)
+  example whitespace_is_skipped:
+    tokenize_css(b"20090d0a0c") == Ok(0)
+  example comment_is_skipped:
+    tokenize_css(b"2f2a2063202a2f") == Ok(0)
+  example one_byte_order_mark_is_removed:
+    tokenize_css(b"efbbbf") == Ok(0)
+  example exponent_stays_with_number:
+    tokenize_css(b"3165333038") == Ok(1)
+  example exponent_percentage:
+    tokenize_css(b"31653325") == Ok(1)
+  example e_without_digits_is_a_unit:
+    tokenize_css(b"31652b") == Ok(2)
+  example escaped_identifier:
+    tokenize_css(b"6d645c3a666c6578") == Ok(1)
+  example unterminated_comment_is_dropped:
+    tokenize_css(b"612f2a62") == Ok(1)
+  example stray_dollar_is_refused:
+    tokenize_css(b"24") == Err(CssLexError.UNEXPECTED_TEXT)
+  example unterminated_string_is_refused:
+    tokenize_css(b"2261") == Err(CssLexError.UNEXPECTED_TEXT)
+  example backslash_at_end_is_refused:
+    tokenize_css(b"5c") == Err(CssLexError.UNEXPECTED_TEXT)
+
+  claim oversized_source_is_refused:
+    forall source: Bytes | len(source) > 2097152. tokenize_css(source) == Err(CssLexError.SOURCE_TOO_LARGE)
+  claim accepted_sources_are_within_the_token_limit:
+    forall source: Bytes. match tokenize_css(source) with Ok(n) -> n <= max_tokens() and n <= len(source) | Err(e) -> true
+  claim too_many_tokens_needs_more_bytes_than_the_token_limit:
+    forall source: Bytes | len(source) <= 262144. tokenize_css(source) != Err(CssLexError.TOO_MANY_TOKENS)
+  claim a_dollar_after_a_semicolon_is_refused:
+    forall c: U8 | c == 36u8. tokenize_css(concat(b"3b", be_bytes(c))) == Err(CssLexError.UNEXPECTED_TEXT)
+  claim the_defaults_are_two_mebibytes_and_262144_tokens:
+    forall source: Bytes. tokenize_css(source) == tokenize_css_with_options(source, 2097152, 262144)
+  claim a_lower_byte_limit_refuses:
+    forall source: Bytes, max_source_bytes: Nat, max_tokens: Nat | len(source) > max_source_bytes. tokenize_css_with_options(source, max_source_bytes, max_tokens) == Err(CssLexError.SOURCE_TOO_LARGE)
+  claim an_accepted_source_is_within_the_callers_token_limit:
+    forall source: Bytes, max_source_bytes: Nat, max_tokens: Nat. match tokenize_css_with_options(source, max_source_bytes, max_tokens) with Ok(n) -> n <= max_tokens | Err(e) -> true

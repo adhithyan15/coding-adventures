@@ -1,15 +1,17 @@
 use super::{
-    fresh_credential, validate_credential, CredentialFileError, ENCODED_CREDENTIAL_BYTES,
-    MAX_PATH_BYTES,
+    fresh_credential, validate_credential, CredentialFileError, UnsafeDirectoryReason,
+    ENCODED_CREDENTIAL_BYTES,
+};
+use chief_of_staff_daemon_secret_file::{
+    open_protected_parent, DirectoryFault, DirectoryPlace, ProtectedParentError, SecretFileError,
 };
 use coding_adventures_zeroize::Zeroizing;
-use std::ffi::{CString, OsStr};
+use std::ffi::CString;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::mem::MaybeUninit;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::ffi::OsStrExt;
-use std::path::{Component, Path};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 // # How a new credential reaches its final name
@@ -237,44 +239,48 @@ fn temporary_name(name: &CString, pid: u32, sequence: u64) -> Result<CString, Cr
     CString::new(bytes).map_err(|_| CredentialFileError::InvalidPath)
 }
 
+// # Who may change the directory
+//
+// The file checks below are worth little if someone else controls the
+// directory: they could delete or replace the credential, take its name before
+// the first start, or move the directory aside. So the walk to the parent is
+// not our own. It is `open_protected_parent` from the secret-file crate, which
+// follows no link and requires every directory from `/` down to be owned by us
+// or root and closed to group and other writes (a sticky directory above the
+// parent, such as `/tmp`, excepted). One policy, in one place. The descriptor
+// it returns is the one it checked, and everything after works relative to it.
 fn open_parent(path: &Path) -> Result<(OwnedFd, CString), CredentialFileError> {
-    if !path.is_absolute() || path.as_os_str().as_bytes().len() > MAX_PATH_BYTES {
-        return Err(CredentialFileError::InvalidPath);
-    }
-    let components: Vec<_> = path.components().collect();
-    if components.len() < 2 || components[0] != Component::RootDir {
-        return Err(CredentialFileError::InvalidPath);
-    }
-    let name = match components.last() {
-        Some(Component::Normal(name)) => c_string(name)?,
-        _ => return Err(CredentialFileError::InvalidPath),
-    };
-    let root = unsafe {
-        libc::open(
-            c"/".as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        )
-    };
-    let mut directory = owned_fd(root).map_err(|_| CredentialFileError::ParentUnavailable)?;
-    for component in &components[1..components.len() - 1] {
-        let Component::Normal(part) = component else {
-            return Err(CredentialFileError::InvalidPath);
-        };
-        let part = c_string(part)?;
-        let next = unsafe {
-            libc::openat(
-                directory.as_raw_fd(),
-                part.as_ptr(),
-                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            )
-        };
-        directory = owned_fd(next).map_err(|_| CredentialFileError::ParentUnavailable)?;
-    }
-    Ok((directory, name))
+    open_protected_parent(path).map_err(refusal)
 }
 
-fn c_string(value: &OsStr) -> Result<CString, CredentialFileError> {
-    CString::new(value.as_bytes()).map_err(|_| CredentialFileError::InvalidPath)
+/// Translate the walk's refusal into this crate's stable error.
+fn refusal(error: ProtectedParentError) -> CredentialFileError {
+    match error {
+        ProtectedParentError::UnsafeDirectory { place, fault } => {
+            CredentialFileError::UnsafeParentDirectory(match (place, fault) {
+                (DirectoryPlace::Parent, DirectoryFault::ForeignOwner) => {
+                    UnsafeDirectoryReason::ParentOwner
+                }
+                (DirectoryPlace::Parent, DirectoryFault::WritableByOthers) => {
+                    UnsafeDirectoryReason::ParentWritable
+                }
+                (DirectoryPlace::Ancestor, DirectoryFault::ForeignOwner) => {
+                    UnsafeDirectoryReason::AncestorOwner
+                }
+                (DirectoryPlace::Ancestor, DirectoryFault::WritableByOthers) => {
+                    UnsafeDirectoryReason::AncestorWritable
+                }
+            })
+        }
+        ProtectedParentError::Walk(SecretFileError::InvalidPath) => {
+            CredentialFileError::InvalidPath
+        }
+        ProtectedParentError::Walk(SecretFileError::ParentUnavailable) => {
+            CredentialFileError::ParentUnavailable
+        }
+        // The walk reads nothing but the directories' metadata.
+        ProtectedParentError::Walk(_) => CredentialFileError::AccessFailed,
+    }
 }
 
 fn owned_fd(raw: libc::c_int) -> Result<OwnedFd, ()> {
@@ -391,8 +397,10 @@ fn verify_identity(stat: &libc::stat) -> Result<(), CredentialFileError> {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    use std::ffi::OsStr;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     use std::path::PathBuf;
     use std::time::Instant;
 
@@ -406,7 +414,9 @@ mod tests {
                 "chief-credential-unix-{label}-{}-{sequence}",
                 std::process::id()
             ));
-            fs::create_dir(&path).unwrap();
+            // Owner-only whatever the umask: the loader refuses a directory
+            // that group or others can write.
+            fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
             Self(path)
         }
 
@@ -428,6 +438,113 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    /// Create `parent/child` with exactly `mode`; `chmod` ignores the umask.
+    fn directory_with_mode(parent: &Path, child: &str, mode: u32) -> PathBuf {
+        let path = parent.join(child);
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        path
+    }
+
+    fn refused(reason: UnsafeDirectoryReason) -> Option<CredentialFileError> {
+        Some(CredentialFileError::UnsafeParentDirectory(reason))
+    }
+
+    #[test]
+    fn a_parent_that_others_can_write_is_refused_and_nothing_is_created() {
+        let directory = TestDirectory::new("writable-parent");
+        // Group-writable, world-writable, and world-writable with the sticky
+        // bit, which excuses an ancestor but never the parent itself.
+        for (label, mode) in [("group", 0o770), ("world", 0o702), ("sticky", 0o1777)] {
+            let parent = directory_with_mode(&directory.0, label, mode);
+            assert_eq!(
+                load_or_create(&parent.join("operator.credential")).err(),
+                refused(UnsafeDirectoryReason::ParentWritable),
+                "{label}"
+            );
+            assert_eq!(fs::read_dir(&parent).unwrap().count(), 0, "{label}");
+        }
+    }
+
+    #[test]
+    fn an_existing_credential_is_not_read_once_its_directory_is_writable() {
+        let directory = TestDirectory::new("loosened");
+        let path = directory.credential();
+        load_or_create(&path).unwrap();
+        fs::set_permissions(&directory.0, fs::Permissions::from_mode(0o720)).unwrap();
+        assert_eq!(
+            load_or_create(&path).err(),
+            refused(UnsafeDirectoryReason::ParentWritable)
+        );
+        // The operator's fix, `chmod go-w`, is enough.
+        fs::set_permissions(&directory.0, fs::Permissions::from_mode(0o700)).unwrap();
+        load_or_create(&path).unwrap();
+    }
+
+    #[test]
+    fn a_parent_others_can_only_read_is_accepted() {
+        let directory = TestDirectory::new("readable-parent");
+        for (label, mode) in [("private", 0o700), ("readable", 0o755)] {
+            let parent = directory_with_mode(&directory.0, label, mode);
+            load_or_create(&parent.join("operator.credential")).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_sticky_world_writable_ancestor_is_accepted() {
+        let directory = TestDirectory::new("sticky-ancestor");
+        let shared = directory_with_mode(&directory.0, "shared", 0o1777);
+        let parent = directory_with_mode(&shared, "private", 0o700);
+        load_or_create(&parent.join("operator.credential")).unwrap();
+    }
+
+    #[test]
+    fn an_ancestor_that_others_can_write_without_sticky_is_refused() {
+        let directory = TestDirectory::new("writable-ancestor");
+        for (label, mode) in [("group", 0o770), ("world", 0o707)] {
+            let shared = directory_with_mode(&directory.0, label, mode);
+            let parent = directory_with_mode(&shared, "private", 0o700);
+            // Not only the immediate grandparent: any level counts.
+            let deeper = directory_with_mode(&parent, "deeper", 0o700);
+            for holder in [&parent, &deeper] {
+                assert_eq!(
+                    load_or_create(&holder.join("operator.credential")).err(),
+                    refused(UnsafeDirectoryReason::AncestorWritable),
+                    "{label}"
+                );
+                assert!(!holder.join("operator.credential").exists());
+            }
+        }
+    }
+
+    /// Only root can give a directory away, so this test does nothing unless
+    /// the effective user is root. The owner rule itself is also tested
+    /// without root, on the decision, in the secret-file crate.
+    #[test]
+    fn a_directory_owned_by_another_user_is_refused_when_run_as_root() {
+        // SAFETY: `geteuid` takes no arguments and cannot fail.
+        if unsafe { libc::geteuid() } != 0 {
+            eprintln!("skipped: staging a foreign owner needs root");
+            return;
+        }
+        const NOBODY: u32 = 65534;
+        let directory = TestDirectory::new("foreign-owner");
+
+        let theirs = directory_with_mode(&directory.0, "parent", 0o700);
+        std::os::unix::fs::chown(&theirs, Some(NOBODY), None).unwrap();
+        assert_eq!(
+            load_or_create(&theirs.join("operator.credential")).err(),
+            refused(UnsafeDirectoryReason::ParentOwner)
+        );
+        assert_eq!(fs::read_dir(&theirs).unwrap().count(), 0);
+
+        let ours = directory_with_mode(&theirs, "ours", 0o700);
+        assert_eq!(
+            load_or_create(&ours.join("operator.credential")).err(),
+            refused(UnsafeDirectoryReason::AncestorOwner)
+        );
     }
 
     /// Writes part of the credential and then reports a full disk.
@@ -553,7 +670,7 @@ mod tests {
     #[test]
     fn an_occupied_temporary_name_is_skipped_and_preserved() {
         let directory = TestDirectory::new("stale");
-        let name = c_string(OsStr::new("operator.credential")).unwrap();
+        let name = CString::new("operator.credential").unwrap();
         // Occupy a run of upcoming names; other tests share the counter.
         let next = TEMPORARY_SEQUENCE.load(Ordering::Relaxed);
         for sequence in next..next + 32 {
