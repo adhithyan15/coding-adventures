@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Opt-in local CPython 3.13t concurrency profile; excluded from ordinary BUILD.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-/dev/shm/pygraph-uv-installs}"
+export UV_CACHE_DIR="${UV_CACHE_DIR:-/dev/shm/pygraph-uv-cache}"
+export TMPDIR="${TMPDIR:-/dev/shm/pygraph-tmp}"
+FREE_THREADED_VENV="${PYGRAPH_FREE_THREADED_VENV:-/dev/shm/pygraph-venv-free-threaded}"
+FREE_THREADED_PYTHON="${PYGRAPH_FREE_THREADED_PYTHON:-3.13.17t}"
+mkdir -p "$UV_PYTHON_INSTALL_DIR" "$UV_CACHE_DIR" "$TMPDIR"
+
+uv python install --no-bin "$FREE_THREADED_PYTHON"
+uv venv "$FREE_THREADED_VENV" --python "$FREE_THREADED_PYTHON" --clear
+# The monorepo uv workspace is broad; keep this standalone profile isolated and
+# mirror BUILD's explicit local bootstrap install before installing test tools.
+uv pip install --no-config --python "$FREE_THREADED_VENV/bin/python" \
+  --no-deps -e ../test-bootstrap
+uv pip install --no-config --python "$FREE_THREADED_VENV/bin/python" \
+  pytest
+uv pip install --no-config --python "$FREE_THREADED_VENV/bin/python" \
+  --no-deps -e .
+
+# The runtime can re-enable the GIL when an extension requests it. Check the
+# live runtime state as well as the interpreter's build metadata every run.
+"$FREE_THREADED_VENV/bin/python" - <<'PY'
+import platform
+import sys
+import sysconfig
+
+gil_enabled = sys._is_gil_enabled()
+free_threaded_build = sysconfig.get_config_var("Py_GIL_DISABLED")
+print(f"implementation={platform.python_implementation()}")
+print(f"version={platform.python_version()} ({sys.version.splitlines()[0]})")
+print(f"Py_GIL_DISABLED={free_threaded_build!r}")
+print(f"sys._is_gil_enabled()={gil_enabled!r}")
+assert free_threaded_build == 1, "interpreter is not a free-threaded CPython build"
+assert gil_enabled is False, "the GIL is enabled; refusing this profile"
+PY
+
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+  "$FREE_THREADED_VENV/bin/python" -m pytest -o addopts= -v \
+  tests/test_concurrent.py tests/test_concurrent_histories.py \
+  -k 'reader_waits_for_owner_lock or snapshot_is_detached_and_preserves_representation_state or matrix_snapshot_copies_zero_weight_presence_sidecar or atomic_edge_and_metadata_snapshot_schedule or repeated_snapshots_during_one_writer or bounded_concurrent_history_matches_sequential_permutation or seeded_concurrent_histories_are_linearizable or tiny_history_enumerates_schedules_and_rejects_negative_control or staggered_history_enforces_response_before_invocation'
+
+PYGRAPH_FREE_THREADED_PYTHON="$FREE_THREADED_PYTHON" \
+  ./verification/run-free-threaded-wheel-consumer.sh

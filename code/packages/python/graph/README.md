@@ -65,6 +65,31 @@ g_matrix = Graph(repr=GraphRepr.ADJACENCY_MATRIX)  # O(V²) space; O(1) edge loo
 
 Both expose exactly the same public API — every algorithm works on either.
 
+## Optional synchronized owner
+
+`graph.concurrent.ConcurrentGraph` provides a small thread-safe owner for
+exact built-in string node IDs. It serializes individual operations with one
+lock and returns a detached, mutable `Graph` from `snapshot()` for algorithms
+or longer reads:
+
+```python
+from graph import ConcurrentGraph, GraphRepr, shortest_path
+
+owner = ConcurrentGraph(GraphRepr.ADJACENCY_LIST)
+owner.add_edge("London", "Paris", 300, {"route": "train"})
+view = owner.snapshot()
+print(shortest_path(view, "London", "Paris"))
+```
+
+Property bags must be exact dictionaries with exact string keys and immutable
+built-in scalar values (`str`, `int`, `float`, `bool`, or `None`). Input maps
+are copied. Snapshots are independent from the owner, but callers must
+synchronize if sharing a snapshot between threads. `copy.copy(owner)` aliases
+the same owner; `copy.deepcopy(owner)` is unsupported. The sequential `Graph`
+API remains unchanged. See
+[`DT00B-python-concurrent-undirected-graph.md`](../../../specs/DT00B-python-concurrent-undirected-graph.md)
+for the profile contract and verification scope.
+
 ## Properties
 
 Graphs, nodes, and edges can carry portable property bags:

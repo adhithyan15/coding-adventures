@@ -989,7 +989,7 @@ class TestMinimumSpanningForest:
             expected_components: set[frozenset[int]] = set()
             for node in nodes:
                 g.add_node(node)
-            adjacency = {node: set() for node in nodes}
+            adjacency: dict[int, set[int]] = {node: set() for node in nodes}
             for (left, right), weight in zip(pairs, weights, strict=True):
                 if weight is not None:
                     g.add_edge(left, right, weight=weight)

@@ -1138,6 +1138,7 @@ internal static class SourceInputRegistryProjection
         "exact_roots": [
           "code/packages/python/assembler",
           "code/packages/python/ca-capability-analyzer",
+          "code/packages/python/graph",
           "code/packages/python/indian-music-theory",
           "code/packages/python/indian-percussion",
           "code/packages/python/indian-plucked-drone",
