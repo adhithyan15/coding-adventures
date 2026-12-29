@@ -9,6 +9,13 @@
 #
 #   hosted_git_source <dir> <commit>
 #       <dir> is a clean checkout at exactly <commit> (40 hex digits).
+#   hosted_git_in_place <dir> <commit>
+#       <dir> is at that commit with nothing edited and nothing untracked,
+#       submodules included: for an engine whose build runs inside its own
+#       checkout, where any such file can reach the image.
+#   hosted_dir_digest <dir>
+#       prints one SHA-256 over the names and contents of <dir>'s files, for
+#       sources no commit pins. A symlink or other non-file is refused.
 #   hosted_git_export <dir> <commit> <dest> [<path>...]
 #       <dest>, a new or empty directory, holds the commit's tracked files
 #       (git archive): no edit, untracked or ignored file of the checkout.
@@ -47,6 +54,30 @@ hosted_git_source() {
     # A tag's commit is not the whole story: an edited checkout must not pass.
     dirty=$(git -C "$dir" status --porcelain --untracked-files=no) || return 1
     [[ -z $dirty ]] || hosted_fail "$dir has local changes"
+}
+
+# Untracked files matter only where the build runs inside the checkout; an
+# export (below) cannot carry them. Ignored files are not listed: they are
+# the build's own output, and whatever else a build takes from them it must
+# pin itself (hosted_dir_digest).
+hosted_git_in_place() {
+    local dir=$1 untracked
+    hosted_git_source "$dir" "$2" || return 1
+    untracked=$(git -C "$dir" -c status.showUntrackedFiles=all status --porcelain \
+        --untracked-files=all --ignore-submodules=none) || return 1
+    [[ -z $untracked ]] || hosted_fail "$dir has local changes or untracked files: $untracked"
+}
+
+hosted_dir_digest() {
+    local dir=$1 odd
+    [[ -d $dir && ! -L $dir ]] || { hosted_fail "no such directory: $dir"; return 1; }
+    odd=$(find "$dir" ! -type f ! -type d) || return 1
+    [[ -z $odd ]] || { hosted_fail "$dir holds something that is not a file: $odd"; return 1; }
+    (
+        set -o pipefail
+        cd "$dir" && find . -type f -print0 | LC_ALL=C sort -z \
+            | xargs -0 shasum -a 256 | shasum -a 256 | cut -c1-64
+    ) || hosted_fail "could not hash $dir"
 }
 
 hosted_git_export() {

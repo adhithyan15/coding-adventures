@@ -621,6 +621,7 @@ TEXT_KEYS = (
     "dispatch_address",
     "dispatch_section",
     "dispatch_region",
+    "managed_components",
     "idf_version",
     "flash_hz",
     "flash_mode",

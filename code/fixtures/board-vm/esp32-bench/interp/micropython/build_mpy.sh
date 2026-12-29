@@ -34,6 +34,10 @@ out=$3
 here=$(cd "$(dirname "$0")" && pwd)
 bench=$(cd "$here/../.." && pwd)
 mpy=${BVM_MPY_DIR:?set BVM_MPY_DIR to the MicroPython checkout}
+# MicroPython builds in place, inside its checkout, so the checkout must be
+# exactly the release with nothing added (BVM21a, hosted_build.sh).
+source "$here/../hosted_build.sh"
+hosted_git_in_place "$mpy" 0fd6c573ea815774668bbb16b8e197c8822368b2 # v1.29.0
 
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
@@ -119,6 +123,14 @@ case "$board" in
         flags=$(python3 -I "$bench/interp/opt_flags.py" "$build/compile_commands.json" \
             interpreter=py/vm.c bench=bench_core.c)
         flash_hz=80000000 flash_mode=qio
+        # The components the manager added are in no commit (the directory is
+        # ignored), so the build record says which bytes were compiled in.
+        components=""
+        for dir in "$mpy"/ports/esp32/managed_components/*; do
+            digest=$(hosted_dir_digest "$dir")
+            components+="${components:+,}$(basename "$dir"):$digest"
+        done
+        component_lines="managed_components=$components"
         elf="$build/micropython.elf" objdump=xtensa-esp32-elf-objdump
         ;;
     pico)
@@ -207,5 +219,6 @@ placed=$(python3 -I "$bench/placement.py" "$objdump" "$elf" "$board" '^mp_execut
     echo "flash_mode=$flash_mode"
     echo "$placed"
     if [[ -n "${boot2_lines:-}" ]]; then echo "$boot2_lines"; fi
+    if [[ -n "${component_lines:-}" ]]; then echo "$component_lines"; fi
 } > "$out/footprint.txt"
 echo "built $image"

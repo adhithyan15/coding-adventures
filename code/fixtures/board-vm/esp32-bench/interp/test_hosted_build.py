@@ -84,6 +84,42 @@ class Hosted(unittest.TestCase):
             self.root / "out",
         )
 
+    def test_a_build_in_place_refuses_an_untracked_file(self):
+        words = ("hosted_git_in_place", self.repo, self.commit)
+        (self.repo / "src" / "vm.o").write_text("ignored: the build's own")
+        clean = call(*words)
+        self.assertEqual(clean.returncode, 0, clean.stderr)
+        stray = self.repo / "src" / "stray.c"
+        stray.write_text("int stray;\n")
+        # The export's check allows it, since an export cannot carry it.
+        self.assertEqual(
+            call("hosted_git_source", self.repo, self.commit).returncode, 0
+        )
+        self.refused("untracked files", *words)
+        stray.unlink()
+        (self.repo / "src" / "vm.c").write_text("int other;\n")
+        self.refused("local changes", *words)
+
+    def test_a_directory_digest_follows_names_and_contents(self):
+        lib = self.root / "lib"
+        (lib / "src").mkdir(parents=True)
+        (lib / "src" / "a.c").write_text("a")
+
+        def digest() -> str:
+            r = call("hosted_dir_digest", lib)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return r.stdout.strip()
+
+        first = digest()
+        self.assertEqual((len(first), digest()), (64, first))
+        (lib / "src" / "a.c").write_text("b")
+        changed = digest()
+        (lib / "src" / "a.c").rename(lib / "src" / "b.c")
+        self.assertEqual(len({first, changed, digest()}), 3)
+        (lib / "link").symlink_to(lib / "src")
+        self.refused("not a file", "hosted_dir_digest", lib)
+        self.refused("no such directory", "hosted_dir_digest", self.root / "none")
+
     def test_an_export_into_a_used_directory_or_of_no_path_is_refused(self):
         dest = self.root / "used"
         dest.mkdir()

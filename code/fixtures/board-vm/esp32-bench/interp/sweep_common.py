@@ -119,6 +119,7 @@ OPTIONAL_BUILD_KEYS = (
     "dispatch_symbol",
     "dispatch_address",
     "dispatch_section",
+    "managed_components",
 )
 
 
