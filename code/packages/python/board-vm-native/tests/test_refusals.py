@@ -72,6 +72,7 @@ FAULTS = {
     "wrong_kind": ProtocolError,
     "wrong_request": ProtocolError,
     "nothing": ProtocolError,
+    "echo": ProtocolError,
 }
 
 
@@ -182,6 +183,27 @@ def test_a_serial_connection_with_no_transport_is_refused():
     connection = connect("esp32", port="/dev/never-opened")
     with raises(TransportError, match="has no transport"):
         connection.session().blink()
+
+
+class EchoingLine:
+    """A shorted TX and RX: every byte sent comes straight back."""
+
+    def __init__(self):
+        self.frames = []
+
+    def transact(self, wire, *, timeout_ms=None):
+        self.frames.append(wire)
+        return wire
+
+
+def test_a_line_that_only_echoes_is_never_a_board():
+    # The program steps and STORE_PROGRAM share the request's message type, so
+    # only the response flag stands between an echo and success.
+    for name, call in CALLS:
+        line = EchoingLine()
+        caught = _fails(call, line, ProtocolError)
+        check(len(line.frames) == 1, name)
+        check("is not marked as a response" in str(caught), name)
 
 
 def test_connect_smoke_fails_when_any_step_does():

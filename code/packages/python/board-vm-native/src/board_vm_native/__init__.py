@@ -92,6 +92,7 @@ def _require_done(result: ProtocolResult, request_id: int) -> None:
 
     ```text
       no reply                      ProtocolError
+      not marked as a response      ProtocolError
       another request's reply       ProtocolError
       an error reply                BoardError
       another kind of message       ProtocolError
@@ -102,6 +103,14 @@ def _require_done(result: ProtocolResult, request_id: int) -> None:
     reply = result.decoded_response
     if reply is None:
         raise ProtocolError(f"Board VM board sent no reply to {result.command}")
+    # Before anything else: a looped-back line hands us our own request, whose
+    # id matches, and whose message type is the reply's too for the program
+    # steps and STORE_PROGRAM.  Only the flag tells them apart.
+    if not reply.get("response"):
+        raise ProtocolError(
+            f"what came back for {result.command} is not marked as a response; "
+            "is the line echoing?"
+        )
     refused = bool(reply.get("error")) or result.kind == "error"
     answered = reply.get("request_id")
     if answered != request_id and not (refused and answered == _UNDECODABLE_REQUEST_ID):

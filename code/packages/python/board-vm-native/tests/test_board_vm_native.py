@@ -155,7 +155,7 @@ def _cobs_frame(data):
 def _run_report_with_impossible_return_count():
     # RunReport fields followed by count=8 and only seven one-byte Unit values.
     payload = struct.pack("<HB I I B B", 7, 0, 1, 2, 0, 0) + b"\x08" + b"\x00" * 7
-    header = bytes((1, 1, 9)) + struct.pack("<H", 11) + bytes((len(payload),))
+    header = bytes((1, 2, 9)) + struct.pack("<H", 11) + bytes((len(payload),))
     raw = header + payload
     raw += struct.pack("<H", _crc16_ccitt_false(raw))
     return _cobs_frame(raw)
@@ -171,9 +171,9 @@ def _uleb128(value):
             return bytes(encoded)
 
 
-def _wire_frame(message_type, payload, *, request_id=1, corrupt_crc=False):
+def _wire_frame(message_type, payload, *, request_id=1, corrupt_crc=False, flags=0x02):
     raw = (
-        bytes((1, 1, message_type))
+        bytes((1, flags, message_type))
         + struct.pack("<H", request_id)
         + _uleb128(len(payload))
         + payload

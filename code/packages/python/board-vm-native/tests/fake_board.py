@@ -13,6 +13,7 @@ spoil::
     wrong_kind     a PONG, whatever was asked
     wrong_request  the right reply, to another request
     nothing        no reply at all
+    echo           the request itself, as a shorted TX and RX would
     faulted        a run report saying the program faulted
 
 or a function of the request id that returns whatever bytes a test wants.
@@ -157,6 +158,8 @@ class AnsweringBoard:
             return fault(request_id)
         if fault is None:
             return reply(kind, request_id, payload)
+        if fault == "echo":
+            return wire
         if fault == "error":
             return error(request_id)
         if fault == "wrong_kind":
