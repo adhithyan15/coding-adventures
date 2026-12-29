@@ -9,6 +9,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Once;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -38,6 +39,7 @@ struct OwnedSandbox {
 
 impl OwnedSandbox {
     fn new() -> Self {
+        assess_cli_once();
         let root = create_atomic_temp_dir();
         let bin = root.join("bin");
         fs::create_dir(&bin).expect("create owned PATH directory");
@@ -50,7 +52,8 @@ impl OwnedSandbox {
         let arduino_cli = tools.join("arduino-cli");
         let path_objcopy = bin.join("llvm-objcopy");
 
-        write_executable(
+        install_stub(
+            "rustup",
             &bin.join("rustup"),
             r#"#!/bin/sh
 record() {
@@ -80,7 +83,8 @@ fi
 exit 93
 "#,
         );
-        write_executable(
+        install_stub(
+            "rustc",
             &rustc,
             r#"#!/bin/sh
 record() {
@@ -100,7 +104,8 @@ fi
 exit 93
 "#,
         );
-        write_executable(
+        install_stub(
+            "cargo",
             &bin.join("cargo"),
             r#"#!/bin/sh
 record() {
@@ -126,7 +131,8 @@ fi
 exit 93
 "#,
         );
-        write_executable(
+        install_stub(
+            "path-objcopy",
             &path_objcopy,
             r#"#!/bin/sh
 record() {
@@ -143,7 +149,8 @@ printf 'STAGE:fallback-objcopy\n'
 exit 94
 "#,
         );
-        write_executable(
+        install_stub(
+            "objcopy",
             &objcopy,
             r#"#!/bin/sh
 record() {
@@ -171,7 +178,8 @@ fi
 exit 93
 "#,
         );
-        write_executable(
+        install_stub(
+            "arduino-cli",
             &arduino_cli,
             r#"#!/bin/sh
 printf 'arduino-cli\t%s' "$#" >> "$BVMS00C_TOOL_LOG"
@@ -438,6 +446,56 @@ fn invocation_record(tool: &str, args: &[&str]) -> String {
     let mut fields = vec![tool.to_string(), args.len().to_string()];
     fields.extend(args.iter().map(|arg| (*arg).to_string()));
     fields.join("\t")
+}
+
+/// # What the time limit on a CLI run measures
+///
+/// [`CHILD_TIMEOUT`] is there to catch a CLI that hangs. macOS assesses each
+/// new executable file the first time it runs, one at a time for the whole
+/// machine, at about 0.2 s each; a file already run takes milliseconds. A
+/// test that writes fresh scripts and then runs them under a deadline is
+/// timing that queue, which any other build on the machine fills: 48 new
+/// scripts at once make every one of these runs exceed 5 s.
+///
+/// So no file is first run under the limit. Each stub is one file per content,
+/// kept in the target directory, run once without a limit when it is
+/// installed, and linked into each sandbox; the CLI binary is run once too.
+/// The stubs differ between sandboxes only by their environment.
+fn install_stub(name: &str, at: &Path, contents: &str) {
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("bvms00c-stubs");
+    fs::create_dir_all(&directory).expect("create the shared stub directory");
+    let shared = directory.join(name);
+    if fs::read_to_string(&shared).ok().as_deref() != Some(contents) {
+        // Written aside and renamed: tests run side by side.
+        let aside = directory.join(format!(
+            "{name}.{}-{}",
+            std::process::id(),
+            NEXT_SANDBOX_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        write_executable(&aside, contents);
+        fs::rename(&aside, &shared).expect("install the shared stub");
+    }
+    // The stubs refuse this argument; only their first run is wanted.
+    Command::new(&shared)
+        .arg("assessment-run")
+        .env_clear()
+        .env("BVMS00C_TOOL_LOG", "/dev/null")
+        .output()
+        .expect("run the shared stub once");
+    std::os::unix::fs::symlink(&shared, at).expect("link the stub into the sandbox");
+}
+
+/// The newly built CLI is a new executable too.
+fn assess_cli_once() {
+    static CLI_ASSESSED: Once = Once::new();
+    CLI_ASSESSED.call_once(|| {
+        Command::new(CLI)
+            .arg("--help")
+            .env_clear()
+            .env("PATH", "")
+            .output()
+            .expect("run the built CLI once");
+    });
 }
 
 fn write_executable(path: &Path, contents: &str) {
