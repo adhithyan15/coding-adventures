@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import struct
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,7 @@ _ORACLE_SPECS = (
     ("cap-8192-fit", (4095, 4096), 1, 8192, 8192),
     ("cap-8192-over", (4095, 4096), 2, 8192, 8192),
 )
+_TRACE_SENTINEL = "SYNTHETIC-READ-PAYLOAD-REDACTION-TEST"
 
 
 def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -79,8 +81,23 @@ def _oracle_case(
         184 + ((item["length"] + 3) // 4 * 4) for item in selected_ranges
     )
     requested = first + second
+    object_bytes = bytes(index % 251 for index in range(8193))
+
+    def result_hashes(read_ranges: list[dict[str, int]]) -> tuple[list[str], str]:
+        payloads = [
+            object_bytes[item["offset"] : item["offset"] + item["length"]]
+            for item in read_ranges
+        ]
+        return (
+            [hashlib.sha256(payload).hexdigest() for payload in payloads],
+            hashlib.sha256(b"".join(payloads)).hexdigest(),
+        )
+
+    exact_hashes, exact_digest = result_hashes(exact_ranges)
+    selected_hashes, selected_digest = result_hashes(selected_ranges)
     return {
         "case_id": case_id,
+        "trace_redaction_sentinel": _TRACE_SENTINEL,
         "range_lengths": [first, second],
         "gap_bytes": gap,
         "requested_bytes": requested,
@@ -92,6 +109,8 @@ def _oracle_case(
             "returned_bytes": requested,
             "extra_bytes_read": 0,
             "exchange_bytes": exact_cost,
+            "payload_sha256": exact_hashes,
+            "concatenated_sha256": exact_digest,
         },
         "span_candidate": {
             "read_range": {"offset": 0, "length": span},
@@ -110,12 +129,44 @@ def _oracle_case(
             "returned_bytes": selected_bytes,
             "extra_bytes_read": selected_bytes - requested,
             "exchange_bytes": selected_cost,
+            "payload_sha256": selected_hashes,
+            "concatenated_sha256": selected_digest,
         },
     }
 
 
 def _expected_report() -> dict[str, Any]:
     cases = [_oracle_case(*spec) for spec in _ORACLE_SPECS]
+    rpc_call = bytes.fromhex(
+        "010203040000000000000002000186a3000000020000000600000000000000000000000000000000"
+    )
+    read_args = bytes(range(32)) + struct.pack(">3I", 0, 3, 3)
+    request = rpc_call + read_args
+    rpc_reply = bytes.fromhex("010203040000000100000000000000000000000000000000")
+    attributes = struct.pack(
+        ">17I",
+        1,
+        0o644,
+        1,
+        1000,
+        1000,
+        8193,
+        4096,
+        0,
+        1,
+        0x534E4653,
+        0x4E465332,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    )
+    status = struct.pack(">I", 0)
+    counted = bytes.fromhex("0000000300010200")
+    reply = rpc_reply + status + attributes + counted
+    wire_payload = bytes.fromhex("000102")
     return {
         "format": "sun-nfsv2-range-read-experiment/v1",
         "evidence_kind": "synthetic model output",
@@ -125,6 +176,21 @@ def _expected_report() -> dict[str, Any]:
         "fixed_reply_bytes": 100,
         "fixed_exchange_bytes": 184,
         "accounting_rule": "fixed reply includes zero-length opaque marker; add four-byte-rounded payload data",
+        "synthetic_object": {
+            "length_bytes": 8193,
+            "byte_rule": "byte_at_i = i % 251",
+        },
+        "trace_redaction_note": "the per-case marker is artificial test text used only to confirm sensitive trace redaction",
+        "wire_example": {
+            "payload_hex": wire_payload.hex(),
+            "opaque_hex": counted.hex(),
+            "request_hex": request.hex(),
+            "reply_hex": reply.hex(),
+            "request_bytes": 84,
+            "reply_fixed_bytes": 100,
+            "reply_bytes": 104,
+            "exchange_bytes": 188,
+        },
         "strict_selection_rule": "span fits both caps and costs strictly fewer modeled exchange bytes",
         "case_count": 7,
         "semantic_assessment": {

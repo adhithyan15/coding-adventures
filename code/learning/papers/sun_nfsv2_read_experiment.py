@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import struct
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,8 @@ FIXED_REQUEST_BYTES = 84
 FIXED_REPLY_BYTES = 100
 FIXED_EXCHANGE_BYTES = FIXED_REQUEST_BYTES + FIXED_REPLY_BYTES
 TRANSFER_CAP = 8192
+OBJECT_BYTES = bytes(index % 251 for index in range(8193))
+TRACE_REDACTION_SENTINEL = "SYNTHETIC-READ-PAYLOAD-REDACTION-TEST"
 
 # Each tuple is a fixed fixture: id, two exact range lengths, gap, client cap,
 # and server cap. Expected costs are kept separately in the tests and Adj
@@ -38,8 +41,88 @@ def round_up_4(length: int) -> int:
     return (length + 3) // 4 * 4
 
 
+def _u32(value: int) -> bytes:
+    if type(value) is not int or not 0 <= value <= 0xFFFFFFFF:
+        raise ValueError("synthetic XDR u32 must be an unsigned 32-bit integer")
+    return struct.pack(">I", value)
+
+
+def encode_counted_opaque(data: bytes) -> bytes:
+    """Encode one XDR counted opaque body, including zero-filled pad bytes."""
+    return _u32(len(data)) + data + bytes(round_up_4(len(data)) - len(data))
+
+
+def encode_read_request(offset: int, count: int) -> bytes:
+    """Construct the fixed 84-byte synthetic AUTH_NULL NFSv2 READ request."""
+    if type(offset) is not int or offset < 0 or type(count) is not int or count < 0:
+        raise ValueError(
+            "synthetic READ offset and count must be non-negative integers"
+        )
+    rpc_call = struct.pack(">10I", 0x01020304, 0, 2, 100003, 2, 6, 0, 0, 0, 0)
+    file_handle = bytes(range(32))
+    request = rpc_call + file_handle + _u32(offset) + _u32(count) + _u32(count)
+    if len(request) != FIXED_REQUEST_BYTES:
+        raise AssertionError("synthetic READ request layout is not 84 bytes")
+    return request
+
+
+def encode_read_reply(data: bytes, object_length: int) -> bytes:
+    """Construct an accepted READ reply with fattr and counted opaque data."""
+    if type(object_length) is not int or object_length < len(data):
+        raise ValueError("synthetic file attributes must cover the returned data")
+    rpc_reply = struct.pack(">6I", 0x01020304, 1, 0, 0, 0, 0)
+    status = _u32(0)
+    attributes = (
+        1,
+        0o644,
+        1,
+        1000,
+        1000,
+        object_length,
+        4096,
+        0,
+        1,
+        0x534E4653,
+        0x4E465332,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    )
+    fixed = rpc_reply + status + b"".join(_u32(value) for value in attributes)
+    if len(fixed) + 4 != FIXED_REPLY_BYTES:
+        raise AssertionError("synthetic READ reply prefix is not 100 bytes")
+    return fixed + encode_counted_opaque(data)
+
+
+def read_range(data: bytes, offset: int, count: int) -> bytes:
+    """Return one complete in-bounds slice from the immutable synthetic object."""
+    if not isinstance(data, bytes):
+        raise TypeError("synthetic READ input must be immutable bytes")
+    if type(offset) is not int or type(count) is not int:
+        raise TypeError("synthetic READ offset and count must be integers")
+    if offset < 0 or count < 0 or offset + count > len(data):
+        raise ValueError("synthetic READ range is outside the immutable object")
+    return data[offset : offset + count]
+
+
 def _read_exchange_bytes(length: int) -> int:
-    return FIXED_EXCHANGE_BYTES + round_up_4(length)
+    payload = bytes(length)
+    return len(encode_read_request(0, length)) + len(
+        encode_read_reply(payload, max(length, len(OBJECT_BYTES)))
+    )
+
+
+def _range_results(ranges: list[dict[str, int]]) -> tuple[list[str], str]:
+    payloads = [
+        read_range(OBJECT_BYTES, item["offset"], item["length"]) for item in ranges
+    ]
+    return (
+        [hashlib.sha256(payload).hexdigest() for payload in payloads],
+        hashlib.sha256(b"".join(payloads)).hexdigest(),
+    )
 
 
 def _case_row(
@@ -69,8 +152,11 @@ def _case_row(
     selected_cost = sum(
         _read_exchange_bytes(item["length"]) for item in selected_ranges
     )
+    exact_payload_hashes, exact_result_hash = _range_results(ranges)
+    selected_payload_hashes, selected_result_hash = _range_results(selected_ranges)
     return {
         "case_id": case_id,
+        "trace_redaction_sentinel": TRACE_REDACTION_SENTINEL,
         "range_lengths": list(lengths),
         "gap_bytes": gap,
         "requested_bytes": requested_bytes,
@@ -82,6 +168,8 @@ def _case_row(
             "returned_bytes": requested_bytes,
             "extra_bytes_read": 0,
             "exchange_bytes": exact_cost,
+            "payload_sha256": exact_payload_hashes,
+            "concatenated_sha256": exact_result_hash,
         },
         "span_candidate": {
             "read_range": {"offset": 0, "length": span_bytes},
@@ -100,12 +188,17 @@ def _case_row(
             "returned_bytes": returned_bytes,
             "extra_bytes_read": returned_bytes - requested_bytes,
             "exchange_bytes": selected_cost,
+            "payload_sha256": selected_payload_hashes,
+            "concatenated_sha256": selected_result_hash,
         },
     }
 
 
 def build_report() -> dict[str, Any]:
     cases = [_case_row(*spec) for spec in CASE_SPECS]
+    wire_payload = OBJECT_BYTES[:3]
+    wire_request = encode_read_request(0, len(wire_payload))
+    wire_reply = encode_read_reply(wire_payload, len(OBJECT_BYTES))
     return {
         "format": "sun-nfsv2-range-read-experiment/v1",
         "evidence_kind": "synthetic model output",
@@ -115,6 +208,21 @@ def build_report() -> dict[str, Any]:
         "fixed_reply_bytes": FIXED_REPLY_BYTES,
         "fixed_exchange_bytes": FIXED_EXCHANGE_BYTES,
         "accounting_rule": "fixed reply includes zero-length opaque marker; add four-byte-rounded payload data",
+        "synthetic_object": {
+            "length_bytes": len(OBJECT_BYTES),
+            "byte_rule": "byte_at_i = i % 251",
+        },
+        "trace_redaction_note": "the per-case marker is artificial test text used only to confirm sensitive trace redaction",
+        "wire_example": {
+            "payload_hex": wire_payload.hex(),
+            "opaque_hex": encode_counted_opaque(wire_payload).hex(),
+            "request_hex": wire_request.hex(),
+            "reply_hex": wire_reply.hex(),
+            "request_bytes": len(wire_request),
+            "reply_fixed_bytes": FIXED_REPLY_BYTES,
+            "reply_bytes": len(wire_reply),
+            "exchange_bytes": len(wire_request) + len(wire_reply),
+        },
         "strict_selection_rule": "span fits both caps and costs strictly fewer modeled exchange bytes",
         "case_count": len(cases),
         "semantic_assessment": {

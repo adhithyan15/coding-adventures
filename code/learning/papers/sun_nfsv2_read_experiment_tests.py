@@ -5,11 +5,21 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import struct
 import tempfile
 from pathlib import Path
 
 from coding_adventures_test_bootstrap import PASS, Suite, raises, run_main
-from sun_nfsv2_read_experiment import REPORT_DIR, render_report, write_report
+from sun_nfsv2_read_experiment import (
+    REPORT_DIR,
+    encode_counted_opaque,
+    encode_read_reply,
+    encode_read_request,
+    read_range,
+    render_report,
+    round_up_4,
+    write_report,
+)
 from sun_nfsv2_read_experiment_adj import (
     OUTPUT_NAMES,
     read_experiment_report,
@@ -47,6 +57,9 @@ def _matrix_matches_independent_literal_costs(_ctx):
     assert set(rows) == {item[0] for item in EXPECTED_ROWS}
     for case_id, gap, exact_cost, span_cost, use_span, returned, extra in EXPECTED_ROWS:
         row = rows[case_id]
+        assert (
+            row["trace_redaction_sentinel"] == "SYNTHETIC-READ-PAYLOAD-REDACTION-TEST"
+        )
         assert row["gap_bytes"] == gap
         assert row["two_exact"]["calls"] == 2
         assert row["two_exact"]["exchange_bytes"] == exact_cost
@@ -58,6 +71,25 @@ def _matrix_matches_independent_literal_costs(_ctx):
         assert chosen["returned_bytes"] == returned
         assert chosen["extra_bytes_read"] == extra
         assert chosen["exchange_bytes"] == (span_cost if use_span else exact_cost)
+        object_bytes = bytes(index % 251 for index in range(8193))
+        for plan in (row["two_exact"], chosen):
+            actual_payloads = [
+                read_range(object_bytes, item["offset"], item["length"])
+                for item in plan["read_ranges"]
+            ]
+            expected_payloads = [
+                object_bytes[item["offset"] : item["offset"] + item["length"]]
+                for item in plan["read_ranges"]
+            ]
+            assert actual_payloads == expected_payloads
+            assert sum(map(len, actual_payloads)) == plan["returned_bytes"]
+            assert plan["payload_sha256"] == [
+                hashlib.sha256(payload).hexdigest() for payload in expected_payloads
+            ]
+            assert (
+                plan["concatenated_sha256"]
+                == hashlib.sha256(b"".join(expected_payloads)).hexdigest()
+            )
     assert rows["gap-185"]["span_candidate"]["strictly_cheaper"] is False
     assert rows["gap-186"]["span_candidate"]["strictly_cheaper"] is False
     assert rows["cap-8192-fit"]["span_candidate"]["span_bytes"] == 8192
@@ -97,6 +129,48 @@ def _xdr_padding_and_wire_partition_controls_are_independent(_ctx):
     assert rows["gap-0"]["span_candidate"]["exchange_bytes"] == 184 + 8
     assert rows["gap-2"]["span_candidate"]["exchange_bytes"] == 184 + 12
     assert rows["gap-186"]["span_candidate"]["exchange_bytes"] == 184 + 196
+    assert [round_up_4(length) for length in (0, 1, 3, 4, 5)] == [0, 4, 4, 4, 8]
+    payload = bytes.fromhex("000102")
+    expected_request = (
+        bytes.fromhex(
+            "010203040000000000000002000186a3000000020000000600000000000000000000000000000000"
+        )
+        + bytes(range(32))
+        + struct.pack(">3I", 0, 3, 3)
+    )
+    expected_reply = (
+        bytes.fromhex("010203040000000100000000000000000000000000000000")
+        + struct.pack(
+            ">I17I",
+            0,
+            1,
+            0o644,
+            1,
+            1000,
+            1000,
+            8193,
+            4096,
+            0,
+            1,
+            0x534E4653,
+            0x4E465332,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        )
+        + bytes.fromhex("0000000300010200")
+    )
+    assert encode_counted_opaque(payload) == bytes.fromhex("0000000300010200")
+    assert encode_read_request(0, 3) == expected_request
+    assert encode_read_reply(payload, 8193) == expected_reply
+    assert len(expected_request) == 84
+    assert len(expected_reply) == 104
+    assert len(expected_request) + len(expected_reply) == 188
+    with raises(ValueError):
+        read_range(b"abc", 2, 2)
     mutated_padding = copy.deepcopy(report)
     mutated_padding_rows = _report_rows(mutated_padding)
     mutated_padding_rows["gap-0"]["span_candidate"]["exchange_bytes"] += 4
