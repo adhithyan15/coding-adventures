@@ -53,11 +53,16 @@ The statements, keys and fault kinds are tabled at the top of
 `src/scenario.rs`. Anything else is refused with its line number, and the
 text is bounded (16 KiB, 256 lines, 512 bytes a line).
 
-`fault clock lost at_ms=<t>` rehearses a cycle counter that stops, on any
-profile. From `t` a program's `time.sleep_ms` (the wait still ends) and
-`time.now_ms` are board faults, and the runtime's clock stands at `t`, so a
-report's `elapsed_ms` stops growing. A restart after `t` recovers. From code,
-`VirtualBoard::schedule_clock_loss` does the same.
+`fault clock lost at_ms=<t>` rehearses a cycle counter that stops. From `t` a
+program's `time.sleep_ms` (the wait still ends) and `time.now_ms` are board
+faults, and the runtime's clock stands at `t`, so a report's `elapsed_ms`
+stops growing. A reset clears that latch; a board with no running counter
+loses its clock again at once, which `fault clock lost at_ms=<t> permanent`
+rehearses. From code, `VirtualBoard::schedule_clock_loss` does the same, and
+refuses a time before the board last started.
+
+On `esp32`, `pico` and `pico-w` the fault rehearses the HAL contract only:
+their real ports cannot detect a lost clock.
 
 A scenario must also be one a program could use. An I²C bus or a pin that the
 profile's HAL will not open is refused when the text is loaded (`i2c` on

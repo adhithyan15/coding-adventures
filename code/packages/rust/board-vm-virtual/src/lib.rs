@@ -57,10 +57,10 @@ mod clock;
 mod reach;
 mod scenario;
 
-pub use backend::{Backend, Event};
+pub use backend::{Backend, ClockLoss, Event};
 pub use board::{
-    ExchangeError, Options, Outcome, PollOutcome, Profile, VirtualBoard, MAX_BUDGET_CEILING,
-    MAX_EVENTS_CEILING, MAX_FRAMES_PER_CALL, MAX_QUEUED_BYTES,
+    ClockLossBeforeBoot, ExchangeError, Options, Outcome, PollOutcome, Profile, VirtualBoard,
+    MAX_BUDGET_CEILING, MAX_EVENTS_CEILING, MAX_FRAMES_PER_CALL, MAX_QUEUED_BYTES,
 };
 pub use board_vm_fake_peripherals::{BusConfig, FakeBus};
 pub use clock::SharedClock;

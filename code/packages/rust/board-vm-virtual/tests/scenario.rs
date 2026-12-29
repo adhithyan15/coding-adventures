@@ -9,8 +9,8 @@ use board_vm_drivers::session::{LinkFailure, Value};
 use board_vm_drivers::transaction::{BusTransaction, Bytes};
 use board_vm_fake_peripherals::{noise, PeripheralBus, PinDrive, Pull as BusPull, Timebase};
 use board_vm_virtual::{
-    Options, Profile, ScenarioError, SharedClock, VirtualBoard, MAX_LINE_BYTES, MAX_SCENARIO_BYTES,
-    MAX_SCENARIO_LINES,
+    ClockLoss, ClockLossBeforeBoot, Options, Profile, ScenarioError, SharedClock, VirtualBoard,
+    MAX_LINE_BYTES, MAX_SCENARIO_BYTES, MAX_SCENARIO_LINES,
 };
 use support::*;
 
@@ -740,7 +740,62 @@ fn one_clock_loss_is_scheduled_with_its_time() {
         "fault clock lost at_ms=86400001",
         "fault clock lost at_ms=1 count=2",
         "fault clock stopped at_ms=1",
+        "fault clock lost permanent",
+        "fault clock lost permanent at_ms=1",
+        "fault clock lost at_ms=1 permanent=yes",
+        "fault clock lost at_ms=1 forever",
     ] {
         assert_eq!(refuse(&format!("board esp32\n{bad}")).line, 2, "{bad}");
     }
+}
+
+/// Over frames: a client that restarts the board and tries again succeeds
+/// against a clock lost once, and goes on failing against a permanent one.
+#[test]
+fn a_restart_and_retry_meets_the_same_fault_only_when_permanent() {
+    for (word, retry_faults) in [("", false), (" permanent", true)] {
+        let mut client = client(Profile::UnoR4Wifi);
+        client.board = VirtualBoard::from_scenario(
+            &format!("board uno-r4-wifi\nfault clock lost at_ms=10{word}"),
+            client.clock.clone(),
+            Options::default(),
+        )
+        .unwrap();
+        // A BVM1 module: push_u16 20, call time.sleep_ms, halt.
+        let sleep = [
+            b'B', b'V', b'M', b'1', 1, 0, 4, 0, 6, 0x13, 20, 0, 0x40, 0x10, 0x00, 0,
+        ];
+        // The board fault, by its code: not a module the board refuses.
+        let faults = |client: &mut support::Client| match client.play(&sleep, false) {
+            Ok(_) => false,
+            Err(LinkFailure::Board { code: 0x0400, .. }) => true,
+            Err(other) => panic!("{other:?}"),
+        };
+        assert!(faults(&mut client), "{word:?}");
+        client.board.restart();
+        assert_eq!(faults(&mut client), retry_faults, "{word:?}");
+    }
+}
+
+/// A loss before the running board started is refused, not dropped.
+#[test]
+fn a_clock_loss_before_the_boot_is_refused() {
+    let clock = SharedClock::default();
+    let mut board = VirtualBoard::new(Profile::UnoR4Wifi, clock.clone(), Options::default());
+    clock.elapse_us(100);
+    board.restart();
+    for kind in [ClockLoss::UntilReset, ClockLoss::Permanent] {
+        assert_eq!(
+            board.schedule_clock_loss(99, kind),
+            Err(ClockLossBeforeBoot { booted_us: 100 })
+        );
+        assert_eq!(board.schedule_clock_loss(100, kind), Ok(()));
+    }
+    // A scheduled reset that has come due is the current boot too.
+    board.bus().schedule_board_reset(200);
+    clock.elapse_us(500);
+    assert_eq!(
+        board.schedule_clock_loss(150, ClockLoss::UntilReset),
+        Err(ClockLossBeforeBoot { booted_us: 200 })
+    );
 }

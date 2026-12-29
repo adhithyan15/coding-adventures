@@ -29,7 +29,7 @@ use board_vm_uno_r4::{
     uno_r4_device_descriptor_for_capabilities, wifi_firmware, UnoR4Board, UNO_R4_WIFI,
 };
 
-use crate::backend::{Backend, Event};
+use crate::backend::{Backend, ClockLoss, Event};
 use crate::{Bus, BusConfig, SharedClock};
 
 /// The most frames one [`VirtualBoard::exchange`] serves.
@@ -300,6 +300,24 @@ fn device(profile: Profile, backend: Backend, nonce: u32) -> Box<dyn Served> {
     }
 }
 
+/// A clock loss asked for at a time before the board last started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClockLossBeforeBoot {
+    pub booted_us: u64,
+}
+
+impl std::fmt::Display for ClockLossBeforeBoot {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            out,
+            "the clock cannot be lost before the board started, at {} us",
+            self.booted_us
+        )
+    }
+}
+
+impl std::error::Error for ClockLossBeforeBoot {}
+
 /// A virtual board. It is `Send`: put it behind a lock to share it between
 /// threads of **one** client. It must not be served to several clients, since
 /// raw authority rests on a `sim://` board having one (BVM04h section 11).
@@ -351,9 +369,25 @@ impl VirtualBoard {
     /// Fault: the board's clock stops being counted when the shared clock
     /// reaches `at_us`, as when a core's cycle counter does not run. From
     /// then a program's sleep and `time.now_ms` are board faults, and the
-    /// runtime's clock stands still, until the board restarts.
-    pub fn schedule_clock_loss(&mut self, at_us: u64) {
-        self.backend().world.clock_lost_us = Some(at_us);
+    /// runtime's clock stands still. A restart clears that; `kind` says
+    /// whether the restarted board's clock runs.
+    ///
+    /// An `at_us` before the running board started is refused: a loss that a
+    /// restart has already cleared would never be seen.
+    pub fn schedule_clock_loss(
+        &mut self,
+        at_us: u64,
+        kind: ClockLoss,
+    ) -> Result<(), ClockLossBeforeBoot> {
+        let world = &mut self.backend().world;
+        // A reset that has come due counts as the current boot.
+        world.bus.boots();
+        let booted_us = world.bus.boot_us();
+        if at_us < booted_us {
+            return Err(ClockLossBeforeBoot { booted_us });
+        }
+        world.clock_loss = Some((at_us, kind));
+        Ok(())
     }
 
     /// Stuck for good: nothing is answered until [`VirtualBoard::restart`].

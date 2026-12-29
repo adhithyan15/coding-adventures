@@ -1619,7 +1619,11 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
 - **Rehearsed on `sim://`** (#24257): the scenario line
   `fault clock lost at_ms=<t>` makes the virtual board behave as above from
   `t`: a program's sleep (after the wait) and `time.now_ms` are `BoardFault`,
-  `now_ms` stands at `t`, and a restart after `t` recovers. It does not model
+  `now_ms` stands at `t`. A reset after `t` clears that latch, but a board
+  with no running counter loses its clock again at once: add `permanent` to
+  rehearse a client's restart-and-retry against that. On `esp32`, `pico` and
+  `pico-w` the fault rehearses the HAL contract only, since their real ports
+  cannot detect a lost clock. It does not model
   the firmware's `micros()`, which goes on moving, having no fake `Wire`
   timeout to serve. D13's status blinks are not modelled.
 - **No image sets the CPU clock.** All of them, the linked SerialUSB one too,

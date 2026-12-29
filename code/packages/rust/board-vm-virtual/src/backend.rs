@@ -26,6 +26,16 @@ use board_vm_uno_r4::{wifi_firmware, UnoR4Backend};
 
 use crate::{Bus, SharedClock};
 
+/// Whether a restart gets a lost clock back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClockLoss {
+    /// A counter that stopped: a restart after the instant starts it again.
+    UntilReset,
+    /// A board with no running counter: every restart after the instant
+    /// loses the clock again at once.
+    Permanent,
+}
+
 /// One thing a program did to a GPIO pin, or a sleep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
@@ -41,9 +51,10 @@ pub(crate) struct World {
     pub(crate) clock: SharedClock,
     /// `bus.boots()` when the running device was built.
     pub(crate) epoch: u32,
-    /// The instant the board's clock stops being counted, if a fault says
-    /// so ([`VirtualBoard::schedule_clock_loss`](crate::VirtualBoard)).
-    pub(crate) clock_lost_us: Option<u64>,
+    /// The instant the board's clock stops being counted and how long that
+    /// lasts, if a fault says so
+    /// ([`VirtualBoard::schedule_clock_loss`](crate::VirtualBoard)).
+    pub(crate) clock_loss: Option<(u64, ClockLoss)>,
     pub(crate) hung: bool,
     /// The mode of each pin open as GPIO.
     pub(crate) modes: [Option<GpioMode>; PINS],
@@ -67,7 +78,7 @@ impl Backend {
                 bus,
                 clock,
                 epoch,
-                clock_lost_us: None,
+                clock_loss: None,
                 hung: false,
                 modes: [None; PINS],
                 events: Vec::new(),
@@ -218,14 +229,16 @@ impl Backend {
         }
     }
 
-    /// When the running board lost its clock, if it has. A board that started
-    /// after that instant has a good clock again.
+    /// The last instant the running board's clock counted, if it has lost
+    /// it. A board that started after the loss has a good clock again, unless
+    /// the loss is permanent, and then it has counted nothing since it
+    /// started.
     fn clock_lost(&self) -> Option<u64> {
         let now = self.world.clock.now_us();
         let booted = self.world.bus.boot_us();
-        self.world
-            .clock_lost_us
-            .filter(|&lost| booted <= lost && lost <= now)
+        let (lost, kind) = self.world.clock_loss?;
+        let applies = booted <= lost || kind == ClockLoss::Permanent;
+        (applies && lost <= now).then_some(lost.max(booted))
     }
 
     /// Milliseconds since the board started, wrapping as a firmware's do. A
@@ -598,7 +611,7 @@ mod tests {
     #[test]
     fn a_lost_clock_stands_still_and_faults_until_a_restart() {
         let mut uno = backend();
-        uno.world.clock_lost_us = Some(10_000);
+        uno.world.clock_loss = Some((10_000, ClockLoss::UntilReset));
 
         // Short of the instant, nothing is different.
         assert_eq!(UnoR4Backend::sleep_ms(&mut uno, 9), Ok(()));
@@ -630,5 +643,28 @@ mod tests {
         assert_eq!(UnoR4Backend::read_clock_ms(&uno), Ok(0));
         assert_eq!(UnoR4Backend::sleep_ms(&mut uno, 5), Ok(()));
         assert_eq!(UnoR4Backend::read_clock_ms(&uno), Ok(5));
+    }
+
+    /// Inject a permanent loss: a restart clears the latch and the board
+    /// loses its clock again at once, having counted nothing.
+    #[test]
+    fn a_permanently_lost_clock_is_lost_again_after_every_restart() {
+        let mut uno = backend();
+        uno.world.clock_loss = Some((10_000, ClockLoss::Permanent));
+        // Before the instant the clock is good.
+        assert_eq!(UnoR4Backend::sleep_ms(&mut uno, 9), Ok(()));
+
+        for _ in 0..3 {
+            uno.world.clock.elapse_us(5_000);
+            uno.bus().reset_board();
+            uno.world.epoch = uno.world.bus.boots();
+            assert_eq!(UnoR4Backend::now_ms(&uno), 0);
+            assert_eq!(UnoR4Backend::read_clock_ms(&uno), Err(HalError::BoardFault));
+            assert_eq!(
+                UnoR4Backend::sleep_ms(&mut uno, 5),
+                Err(HalError::BoardFault)
+            );
+            assert_eq!(UnoR4Backend::now_ms(&uno), 0);
+        }
     }
 }
