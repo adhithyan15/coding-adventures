@@ -1,3 +1,4 @@
+# build-tool: deps=rust/board-vm-drivers rust/board-vm-host
 cargo test --locked -p board-vm-virtual -- --nocapture
 cargo clippy --locked -p board-vm-virtual --all-targets -- -D warnings
 set "RUSTDOCFLAGS=-D warnings" && cargo doc --locked -p board-vm-virtual --no-deps
