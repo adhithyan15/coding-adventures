@@ -55,7 +55,7 @@ extern "C" {
 
 /// Why a call gives no value. Holding one of these is safe; acting on it (in
 /// [`finish`]) leaves the function.
-enum Stop {
+pub(crate) enum Stop {
     /// An exception built but not yet raised. The VALUE stays on the stack
     /// until it is, which is what keeps Ruby's collector off it.
     Raise(VALUE),
@@ -76,13 +76,13 @@ fn exception(class: VALUE, message: &str) -> VALUE {
     }
 }
 
-fn runtime_error(message: &str) -> Stop {
+pub(crate) fn runtime_error(message: &str) -> Stop {
     Stop::Raise(exception(ruby_bridge::runtime_error_class(), message))
 }
 
 /// Return the value, or raise. Call it only when nothing that needs dropping
 /// is alive.
-fn finish(outcome: Result<VALUE, Stop>) -> VALUE {
+pub(crate) fn finish(outcome: Result<VALUE, Stop>) -> VALUE {
     match outcome {
         Ok(value) => value,
         // SAFETY: both leave through Ruby's own unwinding; `outcome` holds
@@ -104,7 +104,7 @@ fn finish(outcome: Result<VALUE, Stop>) -> VALUE {
 ///
 /// Ruby raises pending interrupts on the way out of the wait; `rb_protect`
 /// catches that jump so the caller can drop its values first.
-fn without_gvl<T>(work: impl FnOnce() -> T) -> Result<T, Stop> {
+pub(crate) fn without_gvl<T>(work: impl FnOnce() -> T) -> Result<T, Stop> {
     struct Job<F, T> {
         work: Option<F>,
         result: Option<T>,
@@ -204,7 +204,7 @@ fn handle<'a>(value: VALUE) -> &'a Handle {
 
 /// `value` as a Ruby String (calling `to_str`), or TypeError. With `no_nul`,
 /// also ArgumentError for a NUL byte, so that it can be a path.
-fn string(value: VALUE, no_nul: bool) -> VALUE {
+pub(crate) fn string(value: VALUE, no_nul: bool) -> VALUE {
     let mut value = value;
     // SAFETY: Ruby either returns, leaving a String in `value`, or raises.
     unsafe {
@@ -222,7 +222,7 @@ fn timeout(value: VALUE) -> Duration {
 }
 
 /// The text of a String that [`string`] has passed. Does not raise.
-fn text(value: VALUE, name: &str) -> Result<String, Stop> {
+pub(crate) fn text(value: VALUE, name: &str) -> Result<String, Stop> {
     ruby_bridge::str_from_rb(value).ok_or_else(|| {
         Stop::Raise(exception(
             ruby_bridge::arg_error_class(),

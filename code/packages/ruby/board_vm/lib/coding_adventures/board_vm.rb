@@ -8,6 +8,7 @@ require_relative "board_vm/command_runner"
 require_relative "board_vm/native"
 require_relative "board_vm/transport"
 require_relative "board_vm/serial_transport"
+require_relative "board_vm/sim_transport"
 require_relative "board_vm/program"
 require_relative "board_vm/workloads"
 require_relative "board_vm/session"
@@ -413,6 +414,32 @@ module CodingAdventures
       pick_bluetooth_endpoint: false,
       **options
     )
+      if sim_endpoint?(endpoint)
+        # Decided before anything looks at the host's devices: a simulated
+        # board has no port to discover, pick or open.
+        given = {
+          port: port, device: device, devices: devices, via: via,
+          connection_option: connection_option, transport: transport,
+          bluetooth_devices: bluetooth_devices, flash: flash || nil,
+          pick: pick || nil, pick_connection: pick_connection || nil,
+          pick_bluetooth_endpoint: pick_bluetooth_endpoint || nil
+        }.compact.keys + (options.keys - [:timeout_ms])
+        unless given.empty?
+          raise ArgumentError, "a sim:// endpoint cannot be combined with #{given.join(", ")}"
+        end
+
+        connection = connect_sim(
+          board: board,
+          endpoint: endpoint,
+          timeout_ms: options.fetch(:timeout_ms, DEFAULT_TIMEOUT_MS),
+          cargo_workspace: cargo_workspace,
+          runner: runner,
+          smoke: smoke
+        )
+        yield connection if block_given?
+        return connection
+      end
+
       selection = connection_selection(
         board: board,
         port: port,
@@ -454,6 +481,34 @@ module CodingAdventures
       return connection unless block_given?
 
       yield connection
+      connection
+    end
+
+    # A connection to a new virtual board, of the kind the endpoint names.
+    def connect_sim(board:, endpoint:, timeout_ms:, cargo_workspace:, runner:, smoke:)
+      wanted = board == :auto ? nil : normalize_board(board)
+      simulated = SimTransport.new(endpoint)
+      if wanted && wanted != simulated.board
+        simulated.close
+        raise ArgumentError,
+          "#{simulated.label} does not stand for #{board.inspect}; " \
+          "name the profile in the endpoint, for example sim://uno-r4-wifi"
+      end
+
+      connection = Connection.new(
+        board: simulated.board,
+        port: nil,
+        cargo_workspace: cargo_workspace,
+        runner: runner,
+        transport: simulated,
+        connection_option: {"transport" => "sim", "display_name" => simulated.label},
+        endpoint: endpoint,
+        baud_rate: DEFAULT_BAUD_RATE,
+        timeout_ms: timeout_ms
+      )
+      # The Uno R4 WiFi firmware's capability reply does not fit its frame
+      # (issue #24245), and its virtual twin refuses the same way.
+      connection.smoke!(query_caps: simulated.profile != "uno-r4-wifi") if smoke
       connection
     end
 

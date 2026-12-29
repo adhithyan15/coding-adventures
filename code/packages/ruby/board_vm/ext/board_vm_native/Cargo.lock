@@ -75,6 +75,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-drivers"
+version = "0.1.0"
+dependencies = [
+ "board-vm-ir",
+]
+
+[[package]]
 name = "board-vm-eject"
 version = "0.1.0"
 dependencies = [
@@ -176,11 +183,13 @@ dependencies = [
  "board-vm-asm",
  "board-vm-cli",
  "board-vm-client",
+ "board-vm-drivers",
  "board-vm-ir",
  "board-vm-protocol",
  "board-vm-runtime",
  "board-vm-serial",
  "board-vm-stream",
+ "board-vm-targets",
  "board-vm-virtual",
 ]
 

@@ -1,4 +1,5 @@
 mod serial_link;
+mod sim_link;
 
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr;
@@ -2401,6 +2402,7 @@ pub extern "C" fn Init_board_vm_native() {
     );
 
     serial_link::define(native);
+    sim_link::define(native);
 
     ruby_bridge::define_alloc_func(session_class, session_alloc);
     ruby_bridge::define_method_raw(

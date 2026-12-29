@@ -52,6 +52,51 @@ Each element in `frames` is a COBS/CRC-framed Board VM request ready for a
 transport to write to the board. Ruby owns the friendly shape; Rust owns the
 wire bytes.
 
+## The virtual board (`sim://`)
+
+No hardware is needed to try the DSL. A `sim://` endpoint opens the Rust
+virtual board, the one `board-vm --endpoint sim://` uses, inside this process.
+Ruby holds no simulator and no sensor driver.
+
+```ruby
+require "coding_adventures_board_vm"
+BoardVM = CodingAdventures::BoardVM
+
+# Blink in the background, watch it, stop it.
+connection = BoardVM.connect(endpoint: "sim://uno-r4-wifi")
+session = connection.session
+session.blink(pin: 13, high_ms: 250, low_ms: 250)
+session.hello                          # the board goes on between requests
+p connection.transport.events.listed   # ["gpio_write:13:high", ...]
+session.stop
+
+# A BME280 the scenario wires to bus 0, read by the Rust driver.
+sensor = BoardVM.connect(endpoint:
+  "sim://board uno-r4-wifi\ni2c 0 0x76 bme280 temperature_centi_c=2400..2500")
+reading = sensor.transport.read_bme280(bus: 0, address: 0x76)
+p reading["temperature"].value.fdiv(reading["temperature"].scale)
+```
+
+| Endpoint | Board | Standing |
+|---|---|---|
+| `sim://` | `esp32` | unqualified profile |
+| `sim://uno-r4-wifi` | Arduino Uno R4 WiFi | mirrors a firmware |
+| `sim://esp32`, `sim://pico`, `sim://pico-w` | that board | unqualified profile |
+| `sim://<scenario>` | starts `board <profile>`; wires parts and faults (BVM26 section 6) | the profile's |
+
+- The label (`connection.transport.label`) says which standing applies. An
+  unqualified profile shows nothing about a real board.
+- The endpoint is text, never a path: no file is read, and there is a length
+  limit. A `sim://` connection never discovers, lists or opens a serial port,
+  and `port:`, `via:`, `transport:`, `flash:` and the like are refused with it.
+- The Uno R4 WiFi profile refuses what its firmware refuses: its capability
+  reply does not fit a frame (use `smoke!(query_caps: false)`; `smoke: true`
+  on `connect` does this), and it has no GPIO input.
+- `read_bme280` returns integers with a unit and a scale, or raises
+  `SimDeviceError` with the driver's error name in `kind`. It resets the VM,
+  so a background run ends. It is a simulator call only; the device layer for
+  real boards (BVM26 section 9, R1) is not built yet.
+
 ## A board on a serial port
 
 ```ruby

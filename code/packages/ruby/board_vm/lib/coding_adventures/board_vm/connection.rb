@@ -197,6 +197,10 @@ module CodingAdventures
       end
 
       def flash!
+        if sim_connection?
+          raise UnsupportedBoardError, "a simulated board cannot be flashed"
+        end
+
         if !serial_connection? && !pico_board?
           raise UnsupportedBoardError,
             "#{connection_display_name} flashing is known in target metadata, but Ruby host flashing over #{connection_transport} is not wired yet; choose via: :serial"
@@ -223,7 +227,11 @@ module CodingAdventures
       end
 
       def wireless_connection?
-        !serial_connection?
+        !serial_connection? && !sim_connection?
+      end
+
+      def sim_connection?
+        connection_transport == "sim" || BoardVM.sim_endpoint?(endpoint)
       end
 
       def ota_connection?
@@ -1162,6 +1170,7 @@ module CodingAdventures
 
       def active_transport
         return @transport if @transport
+        return @transport = SimTransport.new(endpoint) if BoardVM.sim_endpoint?(endpoint)
 
         if tcp_endpoint_connection?
           unless endpoint && !endpoint.to_s.empty?

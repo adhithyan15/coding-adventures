@@ -1,0 +1,161 @@
+# frozen_string_literal: true
+
+require_relative "test_helper"
+
+# `sim://`: the Rust virtual board, driven by this SDK (issue #24254).
+#
+# Every test names its board with an explicit sim:// endpoint.  Nothing here
+# may look for, list or open a serial port: the connect tests hand in device
+# candidates that fail if anything reads them.
+class SimEndpointTest < Minitest::Test
+  BoardVM = CodingAdventures::BoardVM
+
+  BME280 = "sim://board uno-r4-wifi\n" \
+    "i2c 0 0x76 bme280 seed=7 temperature_centi_c=2400..2500"
+
+  def connect(endpoint, **options, &block)
+    BoardVM.connect(endpoint: endpoint, runner: FakeRunner.new, **options, &block)
+  end
+
+  def test_the_default_board_is_esp32_and_says_it_is_unqualified
+    connection = connect("sim://")
+
+    assert_equal :esp32_devkit_v1, connection.board
+    assert_nil connection.port
+    assert_equal "sim", connection.connection_transport
+    refute connection.serial_connection?
+    refute connection.wireless_connection?
+    assert_includes connection.transport.label, "unqualified profile"
+    assert_equal [:hello, :capabilities], connection.smoke!.results.map(&:command)
+  end
+
+  def test_the_uno_profile_mirrors_a_firmware_and_refuses_as_it_does
+    connection = connect("sim://uno-r4-wifi", smoke: true)
+
+    assert_equal :uno_r4_wifi, connection.board
+    assert_includes connection.transport.label, "mirrors a firmware"
+    assert_equal "hello_ack", connection.smoke!(query_caps: false).results.first.decoded_response["kind"]
+    # Issue #24245: the reply does not fit this firmware's frame.
+    assert_raises(BoardVM::BoardError) { connection.session.capabilities }
+  end
+
+  def test_the_other_profiles_are_unqualified_too
+    {"pico" => :raspberry_pi_pico, "pico-w" => :raspberry_pi_pico_w}.each do |profile, board|
+      connection = connect("sim://#{profile}")
+
+      assert_equal board, connection.board
+      assert_includes connection.transport.label, "unqualified profile"
+    end
+  end
+
+  def test_a_block_gets_the_connection
+    seen = nil
+    connect("sim://") { |connection| seen = connection.board }
+
+    assert_equal :esp32_devkit_v1, seen
+  end
+
+  def test_a_named_board_must_match_the_endpoint
+    assert_equal :uno_r4_wifi, connect("sim://uno-r4-wifi", board: :uno_r4_wifi).board
+    assert_raises(ArgumentError) { connect("sim://", board: :uno_r4_wifi) }
+    assert_raises(BoardVM::UnsupportedBoardError) { connect("sim://", board: :no_such_board) }
+  end
+
+  def test_options_that_name_hardware_are_refused
+    [
+      {port: "/dev/never-opened"}, {via: :serial}, {pick: true}, {flash: true},
+      {devices: []}, {transport: Object.new}, {firmware_image: "firmware.bin"}
+    ].each do |options|
+      assert_raises(ArgumentError, options.keys.join) { connect("sim://", **options) }
+    end
+  end
+
+  def test_a_simulated_board_cannot_be_flashed
+    runner = FakeRunner.new
+    connection = BoardVM.connect(endpoint: "sim://", runner: runner)
+
+    assert_raises(BoardVM::UnsupportedBoardError) { connection.flash! }
+    assert_empty runner.calls
+  end
+
+  def test_a_connection_built_directly_opens_the_sim
+    connection = BoardVM::Connection.new(
+      board: :esp32_devkit_v1, port: nil, cargo_workspace: ".", runner: FakeRunner.new,
+      transport: nil, connection_option: nil, endpoint: "sim://",
+      baud_rate: 115_200, timeout_ms: 600
+    )
+
+    assert_equal "hello_ack", connection.smoke!(query_caps: false).results.first.decoded_response["kind"]
+    assert_instance_of BoardVM::SimTransport, connection.transport
+  end
+
+  def test_a_blink_runs_between_requests_until_it_is_stopped
+    connection = connect("sim://uno-r4-wifi")
+    board = connection.transport
+    session = connection.session
+    report = session.blink(pin: 13, high_ms: 250, low_ms: 250).results.last
+    assert_equal "running", report.decoded_response.dig("payload", "status")
+    board.events
+
+    # The board goes on a few slices before each later request.
+    seen = []
+    6.times do
+      session.hello
+      seen.concat(board.events.listed)
+    end
+    assert_includes seen, "gpio_write:13:high"
+    assert_includes seen, "gpio_write:13:low"
+
+    session.stop
+    board.events
+    2.times { session.hello }
+    assert_empty board.events.listed
+  end
+
+  def test_a_scenario_bme280_is_read_by_the_rust_driver
+    connection = connect(BME280)
+    reading = connection.transport.read_bme280(bus: 0, address: 0x76)
+
+    assert_equal %w[humidity pressure temperature], reading.keys.sort
+    temperature = reading.fetch("temperature")
+    assert_equal ["degC", 100], [temperature.unit, temperature.scale]
+    assert_includes 2400..2500, temperature.value
+    refute_empty connection.transport.events.listed
+  end
+
+  def test_sensor_failures_keep_the_drivers_names
+    kind = lambda do |endpoint, bus: 0|
+      BoardVM::SimTransport.new(endpoint).read_bme280(bus: bus)
+      flunk "the read succeeded"
+    rescue BoardVM::SimDeviceError => e
+      e.kind
+    end
+
+    assert_equal :board_refused, kind.call("sim://uno-r4-wifi")
+    assert_equal :unsupported_board, kind.call("sim://esp32")
+    assert_equal :config, kind.call(BME280, bus: 5)
+    assert_raises(ArgumentError) { BoardVM::SimTransport.new(BME280).read_bme280(bus: 256) }
+    assert_raises(ArgumentError) { BoardVM::SimTransport.new(BME280).read_bme280(address: -1) }
+  end
+
+  def test_an_endpoint_is_bounded_text_and_never_a_path
+    [
+      "sim:///etc/hosts", "sim://./BUILD", "sim://board nowhere",
+      "sim://#{"x" * 20_000}", "uno-r4-wifi", 7
+    ].each do |endpoint|
+      assert_raises(ArgumentError) { BoardVM::SimTransport.new(endpoint) }
+    end
+  end
+
+  def test_a_closed_board_and_a_bad_frame_are_transport_errors
+    board = BoardVM::SimTransport.new
+    assert board.open?
+    assert_raises(BoardVM::TransportError) { board.transact("\x05\x01\x00") }
+    assert_raises(BoardVM::TransportError) { board.transact("\x01" * 2000) }
+    board.close
+    board.close
+    refute board.open?
+    assert_raises(BoardVM::TransportError) { board.events }
+    assert_raises(BoardVM::TransportError) { board.read_bme280 }
+  end
+end
