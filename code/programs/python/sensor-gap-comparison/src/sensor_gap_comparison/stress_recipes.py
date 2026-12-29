@@ -132,6 +132,17 @@ def _check_metrics(
     ):
         raise ValueError("development nearest-rank p95 is inconsistent with MAE")
 
+    # If at least two errors are at or above p95, the MAE lower bound already
+    # covers this inequality. Only the three-step shared rule has one such
+    # required error. Its magnitude can be canceled by at most the rest of
+    # the total absolute error.
+    if (
+        simple_rank == simple_count
+        and abs(metrics.simple_bias_c) + metrics.simple_mae_c + _ROUNDING_TOLERANCE_C
+        < 2 * metrics.simple_p95_c / simple_count
+    ):
+        raise ValueError("signed bias is inconsistent with nearest-rank p95")
+
 
 def _covered_metrics(
     row: HorizonDiagnostic,
