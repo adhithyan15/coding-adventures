@@ -1,6 +1,6 @@
 # BVM21a — Four more engines: Lua 5.4, Berry, JerryScript, AtomVM
 
-**Status:** design only (2026-12-28), revised after review round 1 (see
+**Status:** design only (2026-12-28), revised after review rounds 1 and 2 (see
 the [review record](#review-record)). Nothing here has been built,
 flashed or measured. Amends
 [BVM21](BVM21-board-vm-against-on-board-interpreters.md); the workloads, the
@@ -102,7 +102,7 @@ BVM21 already measures as well as the four added here.
 | --- | --- | --- | --- |
 | Board VM | its release build | none | none |
 | MicroPython | the port's own board configuration and flags (`ESP32_GENERIC`, `RPI_PICO`), bytecode | `native` and `viper` are forms, not flag variants | the Uno R4 board definition is ours |
-| Espruino | the `ESP32_IDF4` release build, whose interpreter is compiled `-Og` | `-O2` (#24200) | radios switched off; variable store capped |
+| Espruino | the `ESP32_IDF4` release build, whose interpreter is compiled `-Og` | `-O2` (#24200) | radios switched off; variable store capped; runs on core 0, where every other ESP32 row runs on core 1 |
 | wasm3 | its embedded configuration at `-O3`, as its ESP32 and Arduino examples build it | none | none |
 | WAMR | its ESP-IDF interpreter build at `-O3` | none | runs on a thread of its own |
 | Lua | the makefile's `-O2`, stock `luaconf.h` | `lua32`; `_iram` | library set without `io`, `os`, `package`, `debug` |
@@ -116,9 +116,37 @@ and the flash read mode. BVM21 already requires the first; the study of
 MicroPython and Espruino showed why the other two are needed. Each is
 read back from the running image and printed with the table.
 
-For the rows BVM21 has already published, this changes one thing:
-Espruino's headline stays the stock build, and its `-O2` image is a
-variant beside it, not a replacement.
+**The core is gated only where it is a configuration line.** The ESP32's
+cycle counter is per core, and the two cores do not carry the same
+background work, so each image reports the core its bench runs on. The
+hosted engines share Board VM's build (Arduino's loop, core 1), and
+AtomVM's main task is put there by one `sdkconfig` line, so for those
+the comparison requires core 1. Espruino pins its own task to core 0 in
+its source (`targets/esp32/main.c:168`). Moving it would be an engine
+edit, and decision 11 allows only one. So Espruino's core is recorded
+and printed on its row as a stated departure, and is not gated.
+MicroPython's core is recorded and printed the same way; whether it is a
+configuration line of its port is [N].
+
+**What this amendment changes for rows BVM21 has already published.**
+Four things, and no more:
+
+1. *Espruino's `-O2` image is a labelled variant.* Its headline stays
+   the stock `-Og` build.
+2. *The flash clock is made equal, so the ESP32 rows of MicroPython and
+   Espruino must be run again.* Both ran with flash at 40 MHz against
+   Board VM's 80 MHz. The study's single runs at 80 MHz put Espruino
+   about 1.7x faster (41 to 43% fewer cycles) and MicroPython's `mix`
+   about 9% faster in bytecode and 10% in `native`; MicroPython's
+   `toggle` and its `viper` rows did not move. The published figures
+   stand as measured at 40 MHz until the new runs replace them, and are
+   labelled so.
+3. *Espruino's row carries "core 0".* No figure changes; a departure
+   that was unstated is now stated.
+4. *Trial 1 is left out of wasm3's and WAMR's call regions.* This
+   changes no published figure: BVM21 publishes effect regions and
+   gaps, which the load never touched. Call-region statistics for
+   hosted rows have n = 29, and say so.
 
 ## Engines, versions and boards
 
@@ -248,7 +276,9 @@ run(N) ->
   is on core 0 by default, where Arduino's loop, and so Board VM, is on
   core 1. The image sets `CONFIG_ESP_MAIN_TASK_AFFINITY_CPU1` so both
   measure on core 1. The boot chunk reports the core the bench runs on
-  for every ESP32 image, and the comparison requires them equal.
+  for every ESP32 image; the comparison requires core 1 of AtomVM and
+  the hosted engines, and prints it for the rest (see
+  [The headline rule](#the-headline-rule)).
 
 The effect region and every gap are defined by the hooks and do not
 change. AtomVM's **call region** additionally holds one NIF return and one
@@ -266,8 +296,10 @@ Common to the three hosted engines:
 * The engine is created and the script loaded when the first trial
   starts, before its first effect. So the load is outside the effect
   region and every gap, but inside trial 1's call region. Call-region
-  figures for hosted rows therefore use trials 2 to 30, and say so; the
-  wasm3 and WAMR rows, which load the same way, get the same treatment.
+  figures for hosted rows therefore use trials 2 to 30 (n = 29), and
+  say so; the wasm3 and WAMR rows, which load the same way, get the same
+  treatment. No published figure moves, since BVM21 publishes effect
+  regions and gaps only.
   The glue reads the counter around the load and reports `load_cycles`
   with the board facts after the trials.
 * One engine instance serves all 30 trials, so a trial can pay for
@@ -313,7 +345,7 @@ read from the running image, never on configuration or the image header.
 | Board | Read back and gated | Notes |
 | --- | --- | --- |
 | ESP32 | SPI0's clock register, and the read-mode bits of SPI0's control register (fast read, dual or quad, output or I/O) | both come from #24200, whose worker has been asked to add the read mode. A hosted image shares Board VM's build, so a difference there is a harness fault. AtomVM's `sdkconfig` is set to whatever Board VM's image reads back, then gated the same way. |
-| Pico | the XIP controller's baud divider and its read-format registers (`SSI_BAUDR`, `SSI_CTRLR0`, `SSI_SPI_CTRLR0`), and the SHA-256 of the image's 256-byte second-stage boot block | Board VM's Rust port and pico-sdk each bring their own second stage. Hosted engines share Board VM's. AtomVM's comes from pico-sdk: if its registers differ, pico-sdk's own options for the second stage and its divider are set to match and the row says so; if they cannot be made equal, the row is not printed. |
+| Pico | the XIP controller's baud divider and its two read-format registers (`SSI_BAUDR`, `SSI_CTRLR0`, `SSI_SPI_CTRLR0`). The SHA-256 of the image's 256-byte second-stage boot block is recorded, not gated. | Board VM's Rust port and pico-sdk each bring their own second stage, so the two blocks' hashes will differ even when they program the flash identically; what matters is the three registers they leave behind. Hosted engines share Board VM's block. AtomVM's comes from pico-sdk: if its registers differ, pico-sdk's own options for the second stage and its divider are set to match and the row says so; if they cannot be made equal, the row is not printed. |
 | Uno R4 | not applicable | code runs from the RA4M1's internal flash with no cache and no external clock; the field is recorded as `n/a` so that its absence elsewhere is an error |
 
 A sweep fails a cell whose readback differs from the Board VM run it will
@@ -388,6 +420,17 @@ the platform's allocator on both of its boards.
   in C. This build is compiled with `-fwrapv`, which defines it, and the row
   says so. Its glue contains `_Static_assert(sizeof(bint) == 4, ...)`,
   and the stock glue asserts 8.
+* How `-fwrapv` is applied, and how its presence is checked. A
+  `#pragma GCC optimize` in the wrappers would leave nothing on any
+  recorded command line, so it is not used for this. The flag is a real
+  compiler argument for the whole `berry32` image: `compiler.c.extra_flags`
+  in the Arduino builds, the equivalent argument in the Pico's
+  `build.rs`. That also covers the bench core and the glue. So the
+  build script makes two checks and refuses the image if either fails:
+  every Berry object's entry in the build's recorded compile commands
+  contains `-fwrapv`; and `bench_core.c`'s compiled text is
+  byte-identical to the stock `berry` image's, so the flag cannot have
+  changed the code that does the timing.
 * Precompiled form: a `.bec` file written by the host `berry -c` from
   the same source and configuration. Its header records whether
   integers and reals are 8 bytes [S], so it must come from a matching
@@ -474,7 +517,7 @@ must cut to 32 bits before the shift on every iteration.
 | --- | --- | --- | --- |
 | Lua, stock | 64-bit, wrapping, `>>` logical [S] | `& 0xFFFFFFFF` after the add | no: unmasked gives `0x34246F98` in its low 32 bits [C] |
 | Lua, `lua32` | 32-bit, wrapping, `>>` logical | no mask | this is it |
-| Berry, stock | 64-bit signed, `>>` arithmetic [S] | `& 0xFFFFFFFF` after the add; the state is then never negative | no: unmasked gives `0x0D0FFABF` in its low 32 bits [C] |
+| Berry, stock | 64-bit signed, `>>` arithmetic [S] | `& 0xFFFFFFFF` after the add; the state is then never negative | no: unmasked, the product overflows a signed 64-bit integer, which is undefined in C |
 | Berry, `berry32` | 32-bit signed, `>>` arithmetic | no mask on the add (`-fwrapv`); `(state >> 13) & 0x7FFFF` and `(state >> 31) & 1` | no: unmasked shifts give `0x20BEE4C5` [C] |
 | JerryScript | doubles; bitwise operators give int32 | Espruino's text: `(state * 1664525 + 1013904223 + level) \| 0`, `>>>` | natural and faithful are the same; `>>` in place of `>>>` gives `0x20BEE4C5` [C] |
 | AtomVM v0.6.6 | 64-bit at most; overflow raises an error [S] | `band 16#FFFFFFFF`, `bsr`, `bxor` | no: unmasked raises `overflow` within a few iterations |
@@ -627,23 +670,39 @@ flashed. Each must be refused:
 | Control | Refused because |
 | --- | --- |
 | stock Lua, `mix` without the mask | out of range (`0x34246F98` if it were cut) |
-| stock Berry, `mix` without the mask | out of range (`0x0D0FFABF` if it were cut) |
+| stock Berry, `mix` without the mask | refused, for whatever reason: the 64-bit product overflows, which is undefined in C without `-fwrapv`, so no particular value is required of it |
 | `berry32`, `mix` without the two shift masks | value `0x20BEE4C5` |
 | JavaScript, `mix` with `>>` in place of `>>>` | value `0x20BEE4C5` |
-| Erlang, `mix` without `band` | the trial faults with `overflow` |
+| Erlang, `mix` without `band`, run on AtomVM v0.6.6's own `generic_unix` build | the trial faults with `overflow` |
+| the same module run on the host's Erlang/OTP | the state becomes a big integer and the range rule refuses it; this shows `overflow` is AtomVM's behaviour, not Erlang's |
+| any 64-bit or JavaScript row: a correct `mix` returning `state + 2^32` | out of range, with no overflow anywhere on the way |
 | the `lua32` glue compiled against the unpatched header; the `berry32` glue against the default configuration | the static assert stops the build |
 | a boot chunk reporting a width other than its mode's | the sweep and the comparison refuse the cell (tested with a doctored file) |
 | a loop one iteration short | effect count and value differ |
 | a workload returning a float; one returning nothing | wrong type; wrong result kind |
 
-**One flashed control per engine per board.** Host controls show the
+**Flashed controls, per engine per board.** Host controls show the
 checker can refuse; they do not show that it can refuse *this engine on
 this board*, where the binding, the link and the collection are
-different code. So each sweep first flashes one control image, the
-engine's `mix` with 255 iterations, collects it as an ordinary cell, and
-requires every trial to be reported as a mismatch. The refusal is
-written to `meta.json`. A run without that record is not complete, and
-`compare_interp.py` refuses it.
+different code. So each sweep first flashes control images, collects
+each as an ordinary cell, and requires the stated refusal of every
+trial:
+
+| Control image | Engines | Must show |
+| --- | --- | --- |
+| `mix` with 255 iterations | all | every trial a mismatch with the oracle |
+| `mix` without the mask | stock Lua | every trial faulted by the board's range rule (Lua's 64-bit wrap is defined, so this is safe to run) |
+| a correct `mix` returning `state + 2^32` | stock Berry, JerryScript, AtomVM | every trial faulted by the board's range rule |
+
+Stock Berry gets the second form and not the unmasked one because its
+unmasked overflow is undefined behaviour, and a control must not depend
+on that. On `lua32` and `berry32` no value is out of range, so the range
+rule cannot be exercised on the board at all; for those two builds it is
+tested on the host only (the wrong-type cases), and the board is covered
+by the 255-iteration control and the width assert.
+
+The refusals are written to `meta.json`. A run without those records is
+not complete, and `compare_interp.py` refuses it.
 
 A finding for the existing rows: MicroPython's binding uses
 `mp_obj_get_int_truncated` and Espruino's uses `jsvGetInteger`, both of
@@ -778,16 +837,33 @@ Everything fetched is somebody else's code. These rules follow
 * A git source reaches a build only as `git archive <pinned commit>`
   into a new, empty directory, so no untracked or ignored file, hook or
   local configuration in the clone can come along.
+* A plain Pico has no radio. If AtomVM's Pico build compiles with only
+  `lib/tinyusb` present, the other four submodules (`cyw43-driver`,
+  `btstack`, `lwip`, `mbedtls`) are not fetched at all. Whether it does
+  is [N] until tried; its `gpiodriver.c` includes a `cyw43` header [S],
+  which may or may not be compiled for the non-wireless board. If any
+  of the four is needed, the build's error naming it is recorded as the
+  reason before it is fetched.
 * The one edited file (`luaconf.h` for `lua32`) and the two derived ones
   (`berry32`'s configuration, the Uno R4 pattern BVM21 already uses) are
   made by exact replacements that must each match once, and the result's
   hash is recorded.
 
-**No build reaches the network.** Every CMake build runs with
-`FETCHCONTENT_FULLY_DISCONNECTED=ON`; ESP-IDF's component manager is
-off; and every build runs with git restricted to local files and the
-proxy variables pointed at a closed local port, so an attempt to fetch
-fails the build instead of quietly succeeding. This holds for all four
+**No build reaches the network, and the operating system enforces it.**
+Every build, for every engine and host tool, runs inside one wrapper:
+
+```sh
+sandbox-exec -p '(version 1)(allow default)(deny network*)' <build>
+```
+
+Loopback is allowed only if a build proves it needs it, and then by
+name. If the sandbox cannot be set up, the wrapper exits non-zero and
+nothing is built. Settings a build tool can ignore are a second layer,
+not the control: `FETCHCONTENT_FULLY_DISCONNECTED=ON` for CMake, ESP-IDF's
+component manager off, git restricted to local files, the proxy
+variables pointed at a closed local port, and `NO_PROXY` unset so no
+host is exempted from them. An attempt to fetch then fails the build
+instead of quietly succeeding. This holds for all four
 engines and their host tools.
 
 **AtomVM's two fetches are replaced by verified local copies.**
@@ -843,8 +919,10 @@ engines and their host tools.
 * Only the output of `publish_copy.py` is published or committed. Raw
   runs, images and build trees stay out of git.
 * `test_publish_copy.py` is extended with each new engine's real chunk
-  and boot-line shapes, taken from a run, before that engine's first
-  publish.
+  and boot-line shapes before that engine's first publish. A test takes
+  a line's shape, never its values: every MAC address, unique ID,
+  serial number, path and host name is replaced with a made-up one
+  before the line enters a test file.
 * `build.sh`'s path remapping and its refusal of an image that still
   contains the home path apply to hosted images already. The AtomVM
   build scripts apply the same two steps to AtomVM's images.
@@ -861,7 +939,7 @@ this; pages and release metadata were read.
 | 3 | JerryScript `v3.0.0` | `github.com/jerryscript-project/jerryscript` | about 21 MB shallow (62 MB full) | commit above |
 | 4 | AtomVM `v0.6.6` | `github.com/atomvm/AtomVM` | about 10 MB shallow (15 MB full) | commit above |
 | 5 | Erlang/OTP 27.3.4.21 source, `otp_src_27.3.4.21.tar.gz` | the `OTP-27.3.4.21` release of `github.com/erlang/otp` | 101,866,573 bytes | SHA-256 `4bb23047fde3ee05acf6c3285e71aca8a601d01f970a51cc09d92b216423e989`, from the release's `SHA256.txt` |
-| 6 | pico-sdk as AtomVM v0.6.6 pins it: tag `v1.5.1+conditional-variables+cyw43-assoc-callback` of `github.com/pguyot/pico-sdk`, with the submodules the build uses | that repository; submodules from the five repositories listed above | about 4 MB, plus up to about 0.35 GB if all five submodules are fetched in full (GitHub's reported sizes); the fetch is stopped and reported if it passes 0.5 GB | commit `1d68df97567bcadb89eaf18d4caead0d45151cb8` and the five submodule commits above |
+| 6 | pico-sdk as AtomVM v0.6.6 pins it: tag `v1.5.1+conditional-variables+cyw43-assoc-callback` of `github.com/pguyot/pico-sdk`, with the submodules the build uses | that repository; submodules from the five repositories listed above | about 4 MB, plus about 65 MB for `tinyusb` alone if the build needs no other, or up to about 0.35 GB if it needs all five (GitHub's reported sizes); the fetch is stopped and reported if it passes 0.5 GB | commit `1d68df97567bcadb89eaf18d4caead0d45151cb8` and the five submodule commits above |
 | 7 | Unity `v2.5.2`, which AtomVM's Pico project fetches for its tests | `github.com/ThrowTheSwitch/Unity` | about 7 MB | commit `0b899aec14d3a9abb2bf260ac355f0f28630a6a3` |
 
 About 0.15 GB for certain, about 0.5 GB at most. **Nothing planned
@@ -891,30 +969,30 @@ common gate:
 * the images are built with the network denied, from sources verified as
   [Sources and builds](#sources-and-builds) requires, with their hashes
   recorded;
-* the sweep's flashed control was refused, and the sweep is then
+* the sweep's flashed controls were refused, and the sweep is then
   complete: 30 trials per cell, every trial matching, clean tree;
 * each image's CPU clock, flash clock, flash read mode (or the Pico's
-  equivalents), core, integer width and dispatch placement are recorded,
-  and all but the last equal what the mode must report and what Board
-  VM's run reports;
+  three registers), core, integer width and dispatch placement are
+  recorded; the clocks, the read mode, the core and the width equal
+  what the mode must report and what Board VM's run reports;
 * `compare_interp.py` exits 0, with the three per-workload digests equal
   and the Board VM run it used recorded;
 * the harness README and BVM21's status table carry the rows.
 
 | Item | What | Done when (beyond the common gate) |
 | --- | --- | --- |
-| N0 | Shared. **Prerequisite: #24200 has landed, with the read-mode readback.** Hosted-script scaffolding generalised from `interp/wasm`; the binding range rule; `int_bits` and core in the boot chunk; per-workload digests and the compared-run record in `compare_interp.py`; the flashed-control step in `sweep_common.py`; `load_cycles`; trial 1 left out of hosted call regions; placement record on every board; the Pico's flash readback; `bench_core_poll` and `bench_trial_begin`/`_end`; the network-denied build wrapper | the existing wasm3, WAMR, MicroPython and Espruino tests still pass; the digest refuses a doctored run, a wrong trial count and a wrong workload name in tests; a run with no flashed-control record is refused in a test; the range rule is applied to the MicroPython and Espruino bindings; the headline table is in BVM21 with Espruino's `-O2` as a variant row |
+| N0 | Shared. **Prerequisite: #24200 has landed, with the read-mode readback.** Hosted-script scaffolding generalised from `interp/wasm`; the binding range rule; `int_bits` and core in the boot chunk; per-workload digests and the compared-run record in `compare_interp.py`; the flashed-control step in `sweep_common.py`; `load_cycles`; trial 1 left out of hosted call regions; placement record on every board; the Pico's flash readback; `bench_core_poll` and `bench_trial_begin`/`_end`; the network-denied build wrapper | the existing wasm3, WAMR, MicroPython and Espruino tests still pass; the digest refuses a doctored run, a wrong trial count and a wrong workload name in tests; a run with no flashed-control record is refused in a test; the range rule is applied to the MicroPython and Espruino bindings; the headline table is in BVM21 with Espruino's `-O2` as a variant row and its core printed; three tests run inside the build wrapper and each must fail to connect: a direct `curl --noproxy '*'` (or a plain socket), a CMake `file(DOWNLOAD)`, and a git fetch over https; the wrapper exits non-zero when the sandbox cannot be set up |
 | L-E | Lua on the ESP32 | six modes run; source and `luac` rows' agreement, or lack of it, is stated; the patched header's two hashes are recorded |
 | L-P | Lua on the Pico | four modes run on the 48 KiB arena; its high-water mark is recorded |
 | L-U | Lua on the Uno R4 | four modes run with the stack check passing, or "does not fit" is recorded with the shortfall |
-| B-E | Berry on the ESP32 | six modes run; the `berry32` images are refused without `-fwrapv` |
+| B-E | Berry on the ESP32 | six modes run; a `berry32` image is refused when any Berry object's recorded compile command lacks `-fwrapv`, or when the bench core's text differs from the stock image's |
 | B-P | Berry on the Pico | four modes run on the 48 KiB arena; its high-water mark is recorded |
 | B-U | Berry on the Uno R4 | four modes run on the core's heap, or "does not fit" is recorded |
 | J-E | JerryScript on the ESP32 | the eight modes run; where the snapshot was made is recorded |
 | J-P | JerryScript on the Pico | the seven non-IRAM modes run, labelled unofficial port |
 | J-U | JerryScript on the Uno R4 | the modes run at an 8 KiB heap, or "does not fit" is recorded |
 | A-E | AtomVM on the ESP32 | `atomvm_beam` and its IRAM variant run with SMP off, on core 1, in the release configuration; each trial's largest gap is reported as a column, so scheduler passes can be seen |
-| A-P | AtomVM on the Pico | `atomvm_beam` runs with SMP off; the configured pico-sdk path is the verified copy; the second-stage readback equals Board VM's, or the row is withheld |
+| A-P | AtomVM on the Pico | `atomvm_beam` runs with SMP off; the configured pico-sdk path is the verified copy; which submodules were needed, and why, is recorded; the three SSI registers equal Board VM's, or the row is withheld |
 | A-U | AtomVM on the Uno R4 | no work: the tables print "not supported: no Renesas RA platform" |
 
 Order: N0, then L-E (the simplest, and it proves the scaffolding), B-E,
@@ -958,6 +1036,8 @@ D16 (the `mix16` diagnostic on every engine, Board VM included).
 | 0 | the author, against source | every [S] claim was read at the file named; the constants marked [C] were recomputed twice, once as unsigned 32-bit arithmetic and once as signed with `\| 0`; nothing was built |
 | 1 | design review (Fable) | 3 major, 9 minor, 3 nits. Confirmed: the arithmetic, both negative-control constants, every source pin. All findings addressed in this revision, listed below |
 | 1 | security review | 3 medium, 2 low. All addressed in [Sources and builds](#sources-and-builds) |
+| 2 | design review (Fable) | round 1 closed; the two new constants recomputed as correct; 1 major, 6 minor, all addressed below |
+| 2 | security review | 2 low, 1 informational, all addressed below |
 
 Round 1's findings and where each is answered:
 
@@ -982,10 +1062,32 @@ Round 1's findings and where each is answered:
 | S4. untrusted trees | own directories, out-of-tree builds, `-I`, the `coc` runner, `erlc` by absolute path |
 | S5. publishing | `publish_copy.py` output only, its test extended first, path remapping applied to AtomVM |
 
+Round 2 closed every round 1 finding, recomputed the two new constants
+as correct, and found one major and six minor points; security found two
+low and one informational.
+
+| Finding | Answer |
+| --- | --- |
+| M. the core gate would refuse Espruino's existing row, which pins core 0 in its own source | the core is gated only where it is a configuration line (hosted engines, AtomVM); Espruino's is recorded and printed as a departure; no engine edit |
+| m1. "this changes one thing" for published rows was wrong | the four changes are listed under [The headline rule](#the-headline-rule) |
+| m2. trial-1 exclusion | changes no published figure; n = 29 stated |
+| m3. the Pico's second-stage hash | recorded, not gated; the three SSI registers are the gate |
+| m4. how `-fwrapv` is applied and checked | a real compiler argument for the whole image; checked in the recorded compile commands; the bench core's text must be unchanged |
+| m5. the flashed control and the range rule | a second flashed control exercises the board's range rule on every engine that has an out-of-range value; `lua32` and `berry32` are host-only for that rule, and say so |
+| m6. two host controls | unmasked stock Berry must only be refused, with no constant; unmasked Erlang names AtomVM's `generic_unix` build, with the host OTP case beside it |
+| S-low 1. network denial must be enforced by the OS | `sandbox-exec` wrapper that fails closed; settings kept as a second layer; `NO_PROXY` unset; three tests in N0 |
+| S-low 2. publish tests | shapes only; every identifying value replaced |
+| S-info. radio submodules on a plain Pico | not fetched unless the build proves it needs them; [N] until tried |
+
+One constant left the document in round 2: the value an unmasked stock
+Berry `mix` would give if cut, because it rests on undefined behaviour.
+
 Still open for the next reviewer: the [N] items (chunk and snapshot
 portability from a 64-bit host; AtomVM v0.6.6 on ESP-IDF v5.5.2; the
 build type of AtomVM's Pico release; the ESP32 image's real flash read
-mode), and the claim that a NIF cannot call an Erlang function.
+mode; which pico-sdk submodules AtomVM's plain-Pico build needs; whether
+MicroPython's core is a configuration line), and the claim that a NIF
+cannot call an Erlang function.
 
 ## Owner questions
 
@@ -1043,7 +1145,10 @@ confirmation or reversal.
     rows. It moves JerryScript's headline to `-Os` and keeps Espruino's
     at its stock `-Og`, with `-O2` beside each. The alternative, `-O2`
     everywhere as the headline, compares compilers' settings and not
-    what a user downloads.
+    what a user downloads. Decided with it: the core is gated only
+    where it is a configuration line, so Espruino's row is printed with
+    "core 0" and not re-pinned; and the ESP32 rows of MicroPython and
+    Espruino are run again at Board VM's flash clock.
 11. **One table or two.** On the ESP32 and the Pico some engines run
     their loop from RAM (Board VM, MicroPython, wasm3) and the four new
     ones from flash. Propose: one headline table with a placement
