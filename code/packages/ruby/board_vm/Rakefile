@@ -46,6 +46,21 @@ end
 
 task test: :compile_for_test
 
+# Run after the tests: rebuild as a release does, so that the library left in
+# lib/ is that one, and show that it has no panic probe.
+desc "Rebuild without test features and check the result"
+task release_check: :compile do
+  library = File.join(LIB_DIR, TARGET)
+  ruby "-I", LIB_DIR, "-e", <<~CHECK, library
+    require "coding_adventures_board_vm"
+    link = CodingAdventures::BoardVM::Native::SimLink
+    abort "the control: SimLink has no transact" unless link.method_defined?(:transact)
+    abort "a release build has panic_probe" if link.method_defined?(:panic_probe)
+    abort "a release build names panic_probe" if File.binread(ARGV[0]).include?("panic_probe")
+    puts "release build: no panic probe"
+  CHECK
+end
+
 desc "Remove native extension build artifacts"
 task :clean do
   cd EXT_DIR do
