@@ -564,6 +564,20 @@ uses the fixed `ROOT` observer with a fresh bounded deadline so probe and plan
 assembly time do not consume its Git allowance. This later metadata gate reads
 no selected tree entries or source bytes and does not change input roles.
 
+After that final input identity check and matching handoff `(HEAD, tree)` pair,
+rebind the same 17 fixed source-only roles to the selected tree immediately
+before returning the installed plan/capture pair. Reuse the source roles,
+repository root, validated tree, bounded reader and selected-tree validation
+from the opening source-only gate; use the already-created fresh handoff Git
+observer for selected tree entries. This catches byte or mode drift that
+occurs after opening admission, without enumerating input roles or changing the
+plan. A mismatch or read failure returns no plan or capture and invokes the
+owned cleanup exactly once. A stable match preserves the existing handoff and
+leaves cleanup ownership with the returned capture callback. Inert controls
+make the source reader drift only on its second 17-role pass and verify the
+opening pass succeeds, late drift refuses and cleans the owned fake case, and
+matching source identities hand off normally without calling capture.
+
 For inert controls, the existing injected case factory is accompanied by
 minimal explicit context and source-identity provider seams. Production defaults
 retain the existing context construction and source reads. Controls use only
