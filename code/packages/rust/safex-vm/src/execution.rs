@@ -1,6 +1,6 @@
 //! # A backend proposal cannot authorize an executor
 //!
-//! This is SAFEX26's reference-only selection boundary, not its future native
+//! This is SAFEX26's checked selection boundary, separate from its future native
 //! compiler. A host can inject a policy (including a deliberately faulty one),
 //! but the engine checks its proposal before changing a checked pattern:
 //!
@@ -14,6 +14,8 @@
 //! this interface. Selection information says what is configured. It is not a
 //! kernel-entry receipt, disassembly, or evidence of a speedup.
 
+use crate::error::MatchError;
+use crate::vm::Usage;
 use std::fmt;
 
 /// What execution implementation the caller permits or requires.
@@ -41,14 +43,15 @@ impl ExecutionMode {
     }
 }
 
-/// A proposed execution implementation. Only `Reference` is implemented today.
+/// A proposed execution implementation. Reference always exists; bulk requires
+/// an eligible prepared plan. Native execution is not implemented.
 ///
 /// Naming a backend does not supply its code or make it available.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExecutionBackend {
     /// Existing checked-program interpreter and its qualified helpers.
     Reference,
-    /// Precompiled bulk routines (not yet implemented).
+    /// Precompiled portable routines for an eligible prepared computation.
     Bulk,
     /// Pattern-specific emitted native code (not yet implemented).
     Native,
@@ -57,19 +60,21 @@ pub enum ExecutionBackend {
 /// Read-only implemented support supplied by the engine to a selector.
 ///
 /// A host cannot construct a different support set to enable missing code. This
-/// first slice offers only the reference backend, independently of the CPU.
+/// support set is derived from the owning checked plan, without CPU discovery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BackendSupport {
-    _private: (),
+    bulk: bool,
 }
 
 impl BackendSupport {
-    const REFERENCE_ONLY: Self = Self { _private: () };
-
     /// Whether this implementation actually offers `backend`.
     #[must_use]
     pub const fn supports(self, backend: ExecutionBackend) -> bool {
-        matches!(backend, ExecutionBackend::Reference)
+        match backend {
+            ExecutionBackend::Reference => true,
+            ExecutionBackend::Bulk => self.bulk,
+            ExecutionBackend::Native => false,
+        }
     }
 }
 
@@ -113,13 +118,57 @@ impl BackendSelector for DefaultBackendSelector {
     }
 }
 
-/// Why the currently selected reference backend was chosen.
+/// Why the currently selected implementation was chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExecutionReason {
     /// The caller explicitly required reference execution.
     ExplicitReference,
     /// `Auto` has no implemented accelerated backend to choose.
     NoAcceleratedBackend,
+    /// The caller explicitly required an eligible prepared bulk plan.
+    ExplicitBulk,
+    /// Auto selected the prepared bulk computation.
+    PreparedBulk,
+    /// An injected policy preferred reference despite available bulk execution.
+    SelectorReference,
+}
+
+/// Immutable observations of one call's actual executor entry.
+///
+/// This is diagnostic data, not a native artifact certificate or CPU trace.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExecutionReport {
+    backend: Option<ExecutionBackend>,
+    bulk_scalar_tests: u64,
+}
+impl ExecutionReport {
+    /// Entered executor; None if admission failed before execution.
+    pub const fn backend(self) -> Option<ExecutionBackend> {
+        self.backend
+    }
+    /// Character comparisons completed by the bulk literal routine. Reference
+    /// interpreter work is accounted by Usage instead; counters saturate.
+    pub const fn bulk_scalar_tests(self) -> u64 {
+        self.bulk_scalar_tests
+    }
+    pub(crate) fn enter(&mut self, backend: ExecutionBackend) {
+        self.backend = Some(backend);
+    }
+    pub(crate) fn scalar_test(&mut self) {
+        self.bulk_scalar_tests = self.bulk_scalar_tests.saturating_add(1);
+    }
+}
+
+/// An ordinary typed outcome plus logical usage even after failure and actual
+/// executor observations. It grants no execution or host authority.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExecutionOutcome<T> {
+    /// Requested result, or the same typed failure as the ordinary API.
+    pub result: Result<T, MatchError>,
+    /// Logical resource counters at return, including after refusal.
+    pub usage: Usage,
+    /// Actual executor entry and bulk work observations for this call.
+    pub execution: ExecutionReport,
 }
 
 /// An immutable snapshot of configuration, not an executable plan or trace.
@@ -223,8 +272,11 @@ impl std::error::Error for ExecutionError {}
 pub(crate) fn select(
     requested: ExecutionMode,
     selector: &dyn BackendSelector,
+    has_bulk_plan: bool,
 ) -> Result<ExecutionInfo, ExecutionError> {
-    let supported = BackendSupport::REFERENCE_ONLY;
+    let supported = BackendSupport {
+        bulk: has_bulk_plan,
+    };
     let proposed = selector.select(requested, supported);
     let refused = |failure| ExecutionError {
         requested,
@@ -241,12 +293,17 @@ pub(crate) fn select(
     Ok(ExecutionInfo {
         requested,
         backend,
-        // Only Auto/Reference can pass the reference-only support check and
-        // requirement check. No untrusted explanatory text is accepted.
-        reason: if requested == ExecutionMode::Reference {
-            ExecutionReason::ExplicitReference
-        } else {
-            ExecutionReason::NoAcceleratedBackend
+        reason: match backend {
+            ExecutionBackend::Reference if requested == ExecutionMode::Reference => {
+                ExecutionReason::ExplicitReference
+            }
+            ExecutionBackend::Reference if supported.bulk => ExecutionReason::SelectorReference,
+            ExecutionBackend::Reference => ExecutionReason::NoAcceleratedBackend,
+            ExecutionBackend::Bulk if requested == ExecutionMode::BulkRequired => {
+                ExecutionReason::ExplicitBulk
+            }
+            ExecutionBackend::Bulk => ExecutionReason::PreparedBulk,
+            ExecutionBackend::Native => return Err(refused(ExecutionFailure::BackendUnavailable)),
         },
     })
 }
