@@ -46,9 +46,11 @@ fn device() -> Connector<Device> {
     })
 }
 
-/// Sixteen instructions: more than one background slice.
-const LONG: &str = "upload 1 asm push_u8:1 drop push_u8:1 drop push_u8:1 drop \
-push_u8:1 drop push_u8:1 drop push_u8:1 drop push_u8:1 drop push_u8:1 halt";
+/// Three laps of a countdown, 18 instructions. A background slice is one
+/// lap (BVM22), so the backward jump is where the first slice ends; a
+/// straight-line program of any length would finish inside it.
+const LONG: &str = "upload 1 asm push_u32:3 label:top push_u32:1 sub_u32 dup nez_u32 \
+jump_if_true:top drop halt";
 
 #[test]
 fn a_real_device_only_finishes_a_long_program_in_the_foreground() {
@@ -56,17 +58,17 @@ fn a_real_device_only_finishes_a_long_program_in_the_foreground() {
     let (status, lines) = converse(device(), input.as_bytes());
     assert_eq!(status, 0);
     assert!(
-        lines[2].contains(" status=running instructions=13 "),
+        lines[2].contains(" status=running instructions=6 "),
         "{}",
         lines[2]
     );
     assert!(
-        lines[3].contains(" status=halted instructions=16 "),
+        lines[3].contains(" status=halted instructions=18 "),
         "{}",
         lines[3]
     );
     assert!(
-        lines[4].contains(" status=budget_exceeded instructions=5 "),
+        lines[4].contains(" status=budget_exceeded instructions=6 "),
         "{}",
         lines[4]
     );
