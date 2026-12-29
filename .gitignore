@@ -203,6 +203,7 @@ build_output.txt
 /code/packages/rust/diagram-to-paint/CHANGELOG.md
 /code/packages/rust/spice-netlist-parser/CHANGELOG.md
 /code/packages/rust/venture-browser-core/CHANGELOG.md
+/code/packages/rust/venture-browser-windows/CHANGELOG.md
 /code/packages/rust/oauth-broker/CHANGELOG.md
 /code/packages/rust/mosaic-package-artifact-builder/CHANGELOG.md
 /code/packages/rust/mosaic-emit-compose/CHANGELOG.md
@@ -215,6 +216,8 @@ build_output.txt
 /code/packages/rust/mosaic-package-manifest/CHANGELOG.md
 /code/packages/rust/mosaic-compile/CHANGELOG.md
 /code/packages/rust/moslayout-compiler/CHANGELOG.md
+/code/packages/rust/html-to-paint/CHANGELOG.md
+/code/packages/rust/browser-form-submission/CHANGELOG.md
 /code/packages/rust/html-parser/CHANGELOG.md
 /code/packages/rust/image-codec-gif/CHANGELOG.md
 /code/packages/rust/wasm-execution/CHANGELOG.md
