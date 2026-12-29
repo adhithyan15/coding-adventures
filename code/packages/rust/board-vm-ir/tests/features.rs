@@ -22,6 +22,7 @@ const SPEC: &str = include_str!("../../../../specs/BVM22-static-capability-table
 const IR_SOURCE: &str = include_str!("../src/lib.rs");
 const SNAPSHOT: &str = include_str!("feature_registry.snapshot");
 const README: &str = include_str!("../README.md");
+const RULES: &str = include_str!("feature_rules.snapshot");
 
 /// Every bit a registered feature occupies.
 fn known_mask() -> u64 {
@@ -407,25 +408,73 @@ fn features_order_by_bit_and_hash_apart() {
 
 // --- the rules among bits ---------------------------------------------------
 
-#[test]
-fn the_specification_lists_exactly_these_rules() {
-    let bullets: Vec<&str> = SPEC
+/// Everything the registry section says between its table and the call table,
+/// one string per paragraph or bullet, with line wrapping removed. That is
+/// where the rules among bits live. Missing either end is a failure.
+fn rules_section(spec: &str) -> Vec<String> {
+    let end = "### Which bit each call needs";
+    let mut lines = spec
         .lines()
-        .skip_while(|line| !line.starts_with("Three rules among bits"))
-        // The list starts after the introducing paragraph, which wraps.
-        .skip_while(|line| !line.starts_with("- "))
-        .take_while(|line| !line.is_empty())
-        // A bullet's continuation lines are indented.
-        .filter(|line| line.starts_with("- "))
-        .collect();
-    let starts = [
-        "- `stored_programs` requires `live_vm`",
-        "- `dns` requires `udp`",
-        "- `watchdog` together with `stored_programs` requires the port's",
-    ];
-    assert_eq!(bullets.len(), starts.len(), "{bullets:?}");
-    for (bullet, start) in bullets.iter().zip(starts) {
-        assert!(bullet.starts_with(start), "{bullet}");
+        .skip_while(|line| *line != "### One table")
+        .skip_while(|line| !line.starts_with('|'))
+        .skip_while(|line| line.starts_with('|'));
+    let mut blocks: Vec<String> = Vec::new();
+    let mut open = false;
+    loop {
+        let line = lines.next().expect("the spec lost the end of the section");
+        if line == end {
+            break;
+        }
+        if line.trim().is_empty() {
+            open = false;
+        } else if open && !line.starts_with("- ") {
+            let block = blocks.last_mut().expect("a block is open");
+            block.push(' ');
+            block.push_str(line.trim());
+        } else {
+            blocks.push(line.trim().to_string());
+            open = true;
+        }
+    }
+    assert!(!blocks.is_empty(), "the rules section is empty");
+    blocks
+}
+
+fn recognised_rules_section() -> Vec<&'static str> {
+    RULES
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .collect()
+}
+
+/// A rule can be added as a bullet, a paragraph or one more sentence, so the
+/// whole section is held to a snapshot. If this fails, read what changed: a
+/// new or changed rule belongs in `FeatureSet::first_broken_rule` first, then
+/// in `tests/feature_rules.snapshot`.
+#[test]
+fn the_specification_has_no_rule_this_crate_does_not_know() {
+    assert_eq!(rules_section(SPEC), recognised_rules_section());
+}
+
+/// The negative control for the reader above: it must not stop early.
+#[test]
+fn a_rule_added_anywhere_in_the_section_is_seen() {
+    let end = "### Which bit each call needs";
+    for addition in [
+        // After a blank line, at the very end of the section.
+        "\n- `tcp` requires `wifi`.\n\n",
+        // A new paragraph that is not a bullet.
+        "A `can` bit requires `time`.\n\n",
+        // One more sentence on the last block.
+        "It also requires `time`.\n\n",
+    ] {
+        let changed = SPEC.replacen(end, &format!("{addition}{end}"), 1);
+        assert_ne!(changed, SPEC);
+        assert_ne!(
+            rules_section(&changed),
+            recognised_rules_section(),
+            "{addition:?}"
+        );
     }
 }
 
