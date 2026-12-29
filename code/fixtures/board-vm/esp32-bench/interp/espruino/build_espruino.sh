@@ -30,6 +30,12 @@
 #     the clock BVM20's firmware and the MicroPython build run at;
 #   * the bench's own C files are compiled -O2, as MicroPython's build
 #     compiles them (the interpreter keeps Espruino's own flags).
+# One more flag only renames: Espruino's asserts keep __FILE__, and its
+# sources sit outside the ESP-IDF project directory, so ESP-IDF's own
+# path hiding misses them. They are rewritten to /espruino, as build.sh
+# does for the Board VM images (see "Images that do not depend on the
+# machine" in the bench README), and an image that still holds a local path
+# is refused.
 set -euo pipefail
 if [[ $# -ne 3 ]]; then
     echo "usage: build_espruino.sh <esp32|linux> <emit-dir> <out-dir>" >&2
@@ -175,6 +181,10 @@ set_source_files_properties(
     "$lib/bench_core.c" "$lib/bench_port_console.c"
     "$lib/bench_port_esp32.c" "$lib/jswrap_bvmbench.c"
     PROPERTIES COMPILE_OPTIONS "-O2")
+
+# BVM21: no machine path in the image (asserts print __FILE__).
+target_compile_options(\${COMPONENT_LIB} PRIVATE
+    "-ffile-prefix-map=$tree=/espruino" "-ffile-prefix-map=$HOME=/home")
 CMAKE
 make -C "$tree" "${args[@]}" bin/espruino_2v29_esp32.bin
 
@@ -190,6 +200,16 @@ commands = [e["command"].split() for e in json.load(open(sys.argv[1]))
 levels = [[a for a in c if a.startswith("-O")] for c in commands]
 sys.exit(0 if len(levels) == 1 and levels[0] and levels[0][-1] == "-O2" else 1)
 PY
+done
+
+# Refuse an image that still holds a machine-specific path: where code and
+# read-only data sit in the ESP32's flash-cached address space changes what
+# the interpreter costs, so a path's length must not depend on the machine.
+for prefix in "$HOME" "$out"; do
+    if LC_ALL=C grep -qF -- "$prefix" "$build/espruino.bin"; then
+        echo "build_espruino.sh: the image contains the path $prefix; refusing it" >&2
+        exit 1
+    fi
 done
 
 # One image holding the bootloader, the partition table and the application,
