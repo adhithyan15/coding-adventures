@@ -1703,6 +1703,7 @@ def installed_controller(
         handoff_git_pair = _validate_current_revision_tree(revision, handoff_git_metadata_observer)
         if handoff_git_pair != initial_git_pair:
             raise SourceBindingError("source binding commit/tree changed before installed plan handoff")
+        _bind_selected_source_rows(ROOT, handoff_git_pair[1], source_roles, handoff_git_metadata_observer, source_reader)
         captured = []
         def capture(raw):
             assert raw == compact_bytes(plan), "independently selected installed plan changed"

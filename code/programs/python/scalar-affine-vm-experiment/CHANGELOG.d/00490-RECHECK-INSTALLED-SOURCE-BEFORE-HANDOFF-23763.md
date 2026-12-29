@@ -1,0 +1,1 @@
+Recheck the selected 17 installed source files after final input and repository metadata checks, immediately before handoff. Late byte or mode drift now refuses the plan and capture under the existing owned-case cleanup.
