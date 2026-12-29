@@ -129,9 +129,9 @@ func TestIsWildcardTarget_NotWildcard(t *testing.T) {
 }
 
 // TestGenerateSource_WildcardFSPermissive verifies that a wildcard fs:read
-// capability generates a ReadFile method that contains NO path restriction check
-// inside the method body — the _capabilityViolationError type is still defined
-// but is not referenced inside ReadFile.
+// capability generates a ReadFile method with NO restriction on file paths. The
+// one refusal left is browser storage ("web-storage:"), which is not a file and
+// which "*" therefore does not cover (Spec 13, "Browser persistence").
 func TestGenerateSource_WildcardFSPermissive(t *testing.T) {
 	tmp := t.TempDir()
 	manifestPath := filepath.Join(tmp, "required_capabilities.json")
@@ -152,12 +152,14 @@ func TestGenerateSource_WildcardFSPermissive(t *testing.T) {
 	if !strings.Contains(src, "func (c *_FileCapabilities) ReadFile") {
 		t.Error("expected ReadFile method in generated source")
 	}
-	// ReadFile body must NOT contain a capability violation check (no path restriction).
+	// ReadFile body must NOT restrict file paths: exactly one violation, and it
+	// is the web-storage guard.
 	readFileIdx := strings.Index(src, "func (c *_FileCapabilities) ReadFile(")
 	endIdx := strings.Index(src[readFileIdx:], "\n}\n")
 	readFileBody := src[readFileIdx : readFileIdx+endIdx]
-	if strings.Contains(readFileBody, "_capabilityViolationError") {
-		t.Error("wildcard fs:read ReadFile body should not contain _capabilityViolationError")
+	if strings.Count(readFileBody, "_capabilityViolationError") != 1 ||
+		!strings.Contains(readFileBody, `path[:12] == "web-storage:"`) {
+		t.Errorf("wildcard fs:read ReadFile must refuse only web-storage, got:\n%s", readFileBody)
 	}
 	// Must NOT have sync/runtime (no pre-resolved path vars needed).
 	if strings.Contains(src, "sync.OnceValue") {

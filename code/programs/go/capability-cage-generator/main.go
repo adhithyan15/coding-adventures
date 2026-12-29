@@ -111,7 +111,7 @@ func hasWildcard(targets []string) bool {
 }
 
 // validCapabilityPair implements the closed category/action taxonomy from
-// Spec 13. Category and action are not independent enums: only these 25 pairs
+// Spec 13. Category and action are not independent enums: only these 36 pairs
 // are valid capability identities.
 func validCapabilityPair(category, action string) bool {
 	switch category {
@@ -138,6 +138,14 @@ func validCapabilityPair(category, action string) bool {
 		return action == "spawn" || action == "message"
 	case "ui":
 		return action == "read" || action == "write" || action == "event"
+	case "audio", "notification":
+		return action == "write"
+	case "clipboard", "serial":
+		return action == "read" || action == "write"
+	case "gpu":
+		return action == "exec"
+	case "bluetooth", "hid":
+		return action == "list" || action == "connect"
 	default:
 		return false
 	}
@@ -152,6 +160,10 @@ func validCapabilityPair(category, action string) bool {
 // a send on a typed Go channel and a view is not a Go value, so no generic
 // method can perform them. They stay unsupported, and a manifest that declares
 // them fails generation instead of getting an unchecked method.
+//
+// No device category has a method either. A device handle comes from the host
+// application, so until the generator can emit that injected interface it
+// fails closed, and the package hand-writes a narrow bridge.
 func generatorSupportsCapability(category, action string) bool {
 	switch category + ":" + action {
 	case "fs:read", "fs:write", "fs:create", "fs:delete", "fs:list",
@@ -570,6 +582,7 @@ func emitCapabilityMethod(b *strings.Builder, g capabilityGroup, typeName string
 		}
 		fmt.Fprintf(b, "func (c *%s) ReadFile(path string) ([]byte, error) {\n", typeName)
 		fmt.Fprintf(b, "\tpath = filepath.Clean(path)\n")
+		emitWebStorageRefusal(b, g.Targets, "nil", "read")
 		emitScopedCheck(b, g.Targets, "path", "nil", "fs", "read", targetToVar)
 		fmt.Fprintf(b, "\treturn os.ReadFile(path) //nolint:cap\n")
 		fmt.Fprintf(b, "}\n\n")
@@ -587,6 +600,7 @@ func emitCapabilityMethod(b *strings.Builder, g capabilityGroup, typeName string
 		}
 		fmt.Fprintf(b, "func (c *%s) WriteFile(path string, data []byte, perm os.FileMode) error {\n", typeName)
 		fmt.Fprintf(b, "\tpath = filepath.Clean(path)\n")
+		emitWebStorageRefusal(b, g.Targets, "", "write")
 		emitScopedCheck(b, g.Targets, "path", "", "fs", "write", targetToVar)
 		fmt.Fprintf(b, "\treturn os.WriteFile(path, data, perm) //nolint:cap\n")
 		fmt.Fprintf(b, "}\n\n")
@@ -604,6 +618,7 @@ func emitCapabilityMethod(b *strings.Builder, g capabilityGroup, typeName string
 		}
 		fmt.Fprintf(b, "func (c *%s) CreateFile(path string) (*os.File, error) {\n", typeName)
 		fmt.Fprintf(b, "\tpath = filepath.Clean(path)\n")
+		emitWebStorageRefusal(b, g.Targets, "nil", "create")
 		emitScopedCheck(b, g.Targets, "path", "nil", "fs", "create", targetToVar)
 		fmt.Fprintf(b, "\treturn os.Create(path) //nolint:cap\n")
 		fmt.Fprintf(b, "}\n\n")
@@ -621,6 +636,7 @@ func emitCapabilityMethod(b *strings.Builder, g capabilityGroup, typeName string
 		}
 		fmt.Fprintf(b, "func (c *%s) DeleteFile(path string) error {\n", typeName)
 		fmt.Fprintf(b, "\tpath = filepath.Clean(path)\n")
+		emitWebStorageRefusal(b, g.Targets, "", "delete")
 		emitScopedCheck(b, g.Targets, "path", "", "fs", "delete", targetToVar)
 		fmt.Fprintf(b, "\treturn os.Remove(path) //nolint:cap\n")
 		fmt.Fprintf(b, "}\n\n")
@@ -638,6 +654,7 @@ func emitCapabilityMethod(b *strings.Builder, g capabilityGroup, typeName string
 		}
 		fmt.Fprintf(b, "func (c *%s) ReadDir(path string) ([]os.DirEntry, error) {\n", typeName)
 		fmt.Fprintf(b, "\tpath = filepath.Clean(path)\n")
+		emitWebStorageRefusal(b, g.Targets, "nil", "list")
 		emitScopedCheck(b, g.Targets, "path", "nil", "fs", "list", targetToVar)
 		fmt.Fprintf(b, "\treturn os.ReadDir(path) //nolint:cap\n")
 		fmt.Fprintf(b, "}\n\n")
@@ -971,6 +988,24 @@ func emitCapabilityViolationError(b *strings.Builder) {
 // Code generation — top-level entry point
 // ─────────────────────────────────────────────────────────────────────────────
 
+// emitWebStorageRefusal writes the guard a wildcard fs method needs. "*" means
+// any file, and browser storage is not a file (Spec 13, "Browser persistence").
+// Methods with exact targets need no guard: a "web-storage:" path cannot equal
+// any of them, because generation rejects such targets.
+func emitWebStorageRefusal(b *strings.Builder, targets []string, zero, action string) {
+	if !hasWildcard(targets) {
+		return
+	}
+	result := "&_capabilityViolationError{category: \"fs\", action: \"" + action + "\", requested: path}"
+	if zero != "" {
+		result = zero + ", " + result
+	}
+	// Spelled without the strings package so the import list is unchanged.
+	fmt.Fprintf(b, "\tif len(path) >= 12 && path[:12] == \"web-storage:\" {\n")
+	fmt.Fprintf(b, "\t\treturn %s\n", result)
+	fmt.Fprintf(b, "\t}\n")
+}
+
 // generateSource produces the content of gen_capabilities.go for a given manifest.
 func generateSource(manifestPath string, mf *manifestJSON) (string, error) {
 	for i, capability := range mf.Capabilities {
@@ -978,6 +1013,25 @@ func generateSource(manifestPath string, mf *manifestJSON) (string, error) {
 			return "", fmt.Errorf(
 				"capability %d has invalid category/action pair %q:%q",
 				i, capability.Category, capability.Action,
+			)
+		}
+		if !validTarget(capability.Category, capability.Action, capability.Target) {
+			return "", fmt.Errorf(
+				"capability %d has an invalid %s:%s target %q",
+				i, capability.Category, capability.Action, capability.Target,
+			)
+		}
+		if isDeviceCategory(capability.Category) {
+			return "", fmt.Errorf(
+				"capability %d uses recognized but unsupported category/action pair %q:%q: "+
+					"no interface is generated for device categories yet, so pass in a hand-written one",
+				i, capability.Category, capability.Action,
+			)
+		}
+		if capability.Category == "fs" && strings.HasPrefix(capability.Target, webStoragePrefix) {
+			return "", fmt.Errorf(
+				"capability %d targets browser storage %q, which no generated Go method can reach",
+				i, capability.Target,
 			)
 		}
 		if !generatorSupportsCapability(capability.Category, capability.Action) {

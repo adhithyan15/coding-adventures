@@ -21,6 +21,15 @@ const (
 	CategoryThread = "thread"
 	CategoryUI     = "ui"
 
+	// The seven device categories (Spec 13, "Device categories").
+	CategoryAudio        = "audio"
+	CategoryClipboard    = "clipboard"
+	CategoryGPU          = "gpu"
+	CategorySerial       = "serial"
+	CategoryBluetooth    = "bluetooth"
+	CategoryHID          = "hid"
+	CategoryNotification = "notification"
+
 	ActionRead    = "read"
 	ActionWrite   = "write"
 	ActionCreate  = "create"
@@ -54,7 +63,7 @@ type Manifest struct {
 }
 
 // validCapabilityPair implements the closed category/action taxonomy from
-// Spec 13: 11 categories, 17 actions, and only these 25 pairs.
+// Spec 13: 18 categories, 17 actions, and only these 36 pairs.
 //
 //	fs      read, write, create, delete, list
 //	net     connect, listen, dns
@@ -67,6 +76,10 @@ type Manifest struct {
 //	rand    read
 //	thread  spawn, message
 //	ui      read, write, event
+//	audio, notification   write
+//	clipboard, serial     read, write
+//	gpu                   exec
+//	bluetooth, hid        list, connect
 func validCapabilityPair(category, action string) bool {
 	switch category {
 	case CategoryFS:
@@ -92,6 +105,14 @@ func validCapabilityPair(category, action string) bool {
 		return action == ActionSpawn || action == ActionMessage
 	case CategoryUI:
 		return action == ActionRead || action == ActionWrite || action == ActionEvent
+	case CategoryAudio, CategoryNotification:
+		return action == ActionWrite
+	case CategoryClipboard, CategorySerial:
+		return action == ActionRead || action == ActionWrite
+	case CategoryGPU:
+		return action == ActionExec
+	case CategoryBluetooth, CategoryHID:
+		return action == ActionList || action == ActionConnect
 	default:
 		return false
 	}
@@ -99,7 +120,7 @@ func validCapabilityPair(category, action string) bool {
 
 // NewManifest constructs an immutable Manifest from a slice of capabilities.
 // It panics if any capability uses a category/action pair outside Spec 13's
-// closed taxonomy, so an invalid manifest can never be observed through Has,
+// closed taxonomy, or a target outside its category's closed grammar, so an invalid manifest can never be observed through Has,
 // Check, or Capabilities.
 func NewManifest(caps []Capability) *Manifest {
 	for i, capability := range caps {
@@ -107,6 +128,12 @@ func NewManifest(caps []Capability) *Manifest {
 			panic(fmt.Sprintf(
 				"capability %d has invalid category/action pair %q:%q",
 				i, capability.Category, capability.Action,
+			))
+		}
+		if !validTarget(capability.Category, capability.Action, capability.Target) {
+			panic(fmt.Sprintf(
+				"capability %d has an invalid %s:%s target %q",
+				i, capability.Category, capability.Action, capability.Target,
 			))
 		}
 	}
@@ -157,7 +184,7 @@ func (m *Manifest) Has(category, action, target string) bool {
 			op.AddProperty("target", target)
 			for _, cap := range m.capabilities {
 				if cap.Category == category && cap.Action == action {
-					if matchTarget(cap.Target, target) {
+					if matchCapabilityTarget(category, action, cap.Target, target) {
 						return rf.Generate(true, false, true)
 					}
 				}

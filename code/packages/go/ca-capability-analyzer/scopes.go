@@ -701,11 +701,15 @@ func decodeStrictScopeManifest(data []byte, present bool, identity string, optio
 		if !validCapabilityPair(cap.Category, cap.Action) {
 			return nil, fmt.Errorf("capability %d has invalid category/action pair %q:%q", i, cap.Category, cap.Action)
 		}
+		if !validTarget(cap.Category, cap.Action, cap.Target) {
+			return nil, fmt.Errorf("capability %d has an invalid %s:%s target %q", i, cap.Category, cap.Action, cap.Target)
+		}
 		canonical := canonicalCapabilityString(cap.Category, cap.Action, cap.Target)
 		manifest.Declared[canonical] = true
 		if cap.Category == "net" {
 			manifest.NetGrants = append(manifest.NetGrants, canonical)
-		} else {
+		} else if cap.Category != "fs" || !strings.HasPrefix(cap.Target, webStoragePrefix) {
+			// A web-storage declaration never covers filesystem access.
 			manifest.Declared[canonicalCapabilityString(cap.Category, cap.Action, "*")] = true
 		}
 	}

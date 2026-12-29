@@ -132,6 +132,14 @@ func validCapabilityPair(category, action string) bool {
 		return action == "spawn" || action == "message"
 	case "ui":
 		return action == "read" || action == "write" || action == "event"
+	case "audio", "notification":
+		return action == "write"
+	case "clipboard", "serial":
+		return action == "read" || action == "write"
+	case "gpu":
+		return action == "exec"
+	case "bluetooth", "hid":
+		return action == "list" || action == "connect"
 	default:
 		return false
 	}
@@ -208,11 +216,25 @@ func LoadManifestData(dir string) (*ManifestData, error) {
 			)
 		}
 
+		if !validTarget(cap.Category, cap.Action, cap.Target) {
+			return nil, fmt.Errorf(
+				"LoadManifest: capability %d has an invalid %s:%s target %q",
+				i, cap.Category, cap.Action, cap.Target,
+			)
+		}
+
 		// Add the exact capability as declared.
 		canonical := canonicalCapabilityString(cap.Category, cap.Action, cap.Target)
 		manifest.Declared[canonical] = true
 		if cap.Category == "net" {
 			manifest.NetGrants = append(manifest.NetGrants, canonical)
+			continue
+		}
+
+		// Browser storage is not the filesystem (Spec 13, "Browser
+		// persistence"): a web-storage declaration must never cover a
+		// detected file read or write.
+		if cap.Category == "fs" && strings.HasPrefix(cap.Target, webStoragePrefix) {
 			continue
 		}
 

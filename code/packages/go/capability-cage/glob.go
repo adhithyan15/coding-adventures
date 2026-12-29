@@ -26,12 +26,19 @@ import (
 // requested access target.
 //
 // Rules (applied in order):
+//  0. "web-storage:" strings match only by exact string.
 //  1. Bare "*" matches everything.
 //  2. Both strings are path-normalized (path.Clean) before further checks.
 //  3. If the pattern contains no "*", require exact equality.
 //  4. If the pattern contains "*", use glob matching where "*" matches any
 //     sequence of non-"/" characters.
 func matchTarget(pattern, target string) bool {
+	// Rule 0: browser storage is not a path. A "web-storage:" string on either
+	// side matches only itself, so no path pattern, "*" included, covers it.
+	if strings.HasPrefix(pattern, webStoragePrefix) || strings.HasPrefix(target, webStoragePrefix) {
+		return pattern == target && webStorageTarget.MatchString(pattern)
+	}
+
 	// Rule 1: bare wildcard matches anything.
 	if pattern == "*" {
 		return true
@@ -49,6 +56,37 @@ func matchTarget(pattern, target string) bool {
 
 	// Rule 4: glob matching.
 	return matchGlob(normalizedPattern, normalizedTarget)
+}
+
+// matchCapabilityTarget routes a check to the matcher its category calls for.
+//
+// Device targets are compared as whole strings and never reach the path
+// matcher: path.Clean and "*" mean nothing to a device name. The only patterns
+// are a lone "*" and the restricted serial glob.
+//
+//	held               requested          covered?
+//	audio "default"    "studio-monitors"  no
+//	audio "*"          "default"          yes
+//	serial ttyUSB*     /dev/ttyUSB1       yes
+//	serial ttyUSB*     gps-receiver       no
+func matchCapabilityTarget(category, action, held, requested string) bool {
+	if !isDeviceCategory(category) {
+		return matchTarget(held, requested)
+	}
+	// Both sides must be well-formed; a malformed request is never a subset.
+	if !validTarget(category, action, held) || !validTarget(category, action, requested) {
+		return false
+	}
+	// "*" is valid only for audio, gpu, bluetooth and hid, so validTarget
+	// above already rejects a held "*" anywhere else.
+	if held == requested || held == "*" {
+		return true
+	}
+	// A serial glob covers a literal path only: a requested pattern cannot be
+	// shown to be a subset, so it is refused.
+	return category == "serial" && strings.HasPrefix(held, "/dev/") &&
+		!strings.Contains(requested, "*") && strings.HasPrefix(requested, "/dev/") &&
+		matchGlob(held, requested)
 }
 
 // matchGlob performs recursive glob matching where "*" matches any sequence
