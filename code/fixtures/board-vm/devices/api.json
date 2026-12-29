@@ -664,6 +664,9 @@
       {"code": 3, "bvm01_name": "UnsupportedMessage", "answer_to": "any", "kind": "unsupported_board"},
       {"code": 4, "bvm01_name": "PayloadTooLarge", "answer_to": "any", "kind": "internal"},
       {"code": 5, "bvm01_name": "BadCrc", "answer_to": "any", "kind": "link"},
+      {"code": 6, "bvm01_name": "Busy", "answer_to": "any", "kind": "busy"},
+      {"code": 7, "bvm01_name": "NoSession", "answer_to": "any", "kind": "board_reset"},
+      {"code": 8, "bvm01_name": "StaleSession", "answer_to": "any", "kind": "board_reset"},
       {"code": 256, "bvm01_name": "UnsupportedCapability", "answer_to": "upload", "kind": "board_feature_disagreement"},
       {"code": 257, "bvm01_name": "ResourceBusy", "answer_to": "any", "kind": "busy"},
       {"code": 257, "bvm01_name": "ResourceBusy", "answer_to": "run", "kind": "board_refused"},
@@ -674,6 +677,18 @@
       {"code": 514, "bvm01_name": "StackOverflow", "answer_to": "any", "kind": "internal"},
       {"code": 515, "bvm01_name": "StackUnderflow", "answer_to": "any", "kind": "internal"},
       {"code": 516, "bvm01_name": "BudgetExceeded", "answer_to": "run", "kind": "board_refused"},
+      {"code": 528, "bvm01_name": "ProgramTooLarge", "answer_to": "upload", "kind": "internal"},
+      {"code": 529, "bvm01_name": "ProgramSpaceUnavailable", "answer_to": "upload", "kind": "busy"},
+      {"code": 530, "bvm01_name": "NoUploadInProgress", "answer_to": "upload", "kind": "board_reset"},
+      {"code": 531, "bvm01_name": "ChunkOutOfOrder", "answer_to": "upload", "kind": "link"},
+      {"code": 532, "bvm01_name": "ChunkOutOfRange", "answer_to": "upload", "kind": "internal"},
+      {"code": 533, "bvm01_name": "ChunkConflict", "answer_to": "upload", "kind": "link"},
+      {"code": 534, "bvm01_name": "UploadIncomplete", "answer_to": "upload", "kind": "internal"},
+      {"code": 535, "bvm01_name": "ProgramCrcMismatch", "answer_to": "upload", "kind": "link"},
+      {"code": 536, "bvm01_name": "ProgramNotLoaded", "answer_to": "run", "kind": "board_reset"},
+      {"code": 537, "bvm01_name": "UploadDiscardedByRun", "answer_to": "upload", "kind": "busy"},
+      {"code": 538, "bvm01_name": "UploadsUnavailableDuringRun", "answer_to": "upload", "kind": "busy"},
+      {"code": 545, "bvm01_name": "BudgetNotAllowed", "answer_to": "run", "kind": "internal"},
       {"code": 768, "bvm01_name": "StorageUnavailable", "answer_to": "any", "kind": "board_fault"},
       {"code": 769, "bvm01_name": "StorageFull", "answer_to": "any", "kind": "board_fault"},
       {"code": 1024, "bvm01_name": "BoardFault", "answer_to": "any", "kind": "board_fault"}
@@ -697,7 +712,10 @@
           "RUN_STORED",
           "READ_STATE",
           "SUBSCRIBE",
-          "PING"
+          "PING",
+          "BOOTLOADER_REBOOT",
+          "RUN_STATUS",
+          "PROGRAM_DROP"
         ]
       }
     ],
@@ -725,7 +743,7 @@
         "name": "config",
         "effect": "not_sent",
         "source": "session",
-        "session_kinds": ["usage", "bad_arguments", "bad_number", "out_of_range", "bad_hex"]
+        "session_kinds": ["usage", "bad_arguments", "bad_number", "out_of_range", "bad_hex", "raw_authority"]
       },
       {"name": "unsupported_board", "effect": "not_sent", "source": "session", "session_kinds": ["unknown_capability"]},
       {
@@ -734,7 +752,7 @@
         "source": "session",
         "session_kinds": ["branch_out_of_range", "too_many_words", "module_too_large"]
       },
-      {"name": "busy", "effect": "not_sent", "source": "new", "session_kinds": []},
+      {"name": "busy", "effect": "not_sent", "source": "new", "session_kinds": ["run_in_progress"]},
       {"name": "closed", "effect": "not_sent", "source": "client", "session_kinds": []},
       {"name": "schedule_exhausted", "effect": "not_sent", "source": "client", "session_kinds": []},
       {"name": "board_refused", "effect": "unknown", "source": "board", "session_kinds": []},
@@ -746,8 +764,8 @@
       {"name": "reading_out_of_range", "effect": "unknown", "source": "driver", "session_kinds": []},
       {"name": "config_lost", "effect": "unknown", "source": "driver", "session_kinds": []},
       {"name": "malformed_reading", "effect": "unknown", "source": "driver", "session_kinds": []},
-      {"name": "link", "effect": "unknown", "source": "session", "session_kinds": ["connect", "transport", "protocol"]},
-      {"name": "board_reset", "effect": "unknown", "source": "new", "session_kinds": []},
+      {"name": "link", "effect": "unknown", "source": "session", "session_kinds": ["connect", "transport", "protocol", "unresponsive"]},
+      {"name": "board_reset", "effect": "unknown", "source": "new", "session_kinds": ["reset_detected", "session_lost"]},
       {"name": "board_unsafe", "effect": "not_sent", "source": "new", "session_kinds": []},
       {
         "name": "internal",
@@ -793,7 +811,7 @@
       "errors": ["config"]
     },
     {"case": "led (device or rule output) with no load", "errors": ["config"]},
-    {"case": "i2c on an unclaimed name; raw on or asm without raw authority; raw authority on a network or shared endpoint", "errors": ["config"]},
+    {"case": "i2c on an unclaimed name; raw on, asm or a hex upload (upload .. hex, upload_hex) without raw authority; raw authority on a network or shared endpoint", "errors": ["config"]},
     {"case": "An unknown word or label in the user's own asm, under raw authority", "errors": ["config"]},
     {"case": "A module over the upload cap; background or stored", "errors": ["rule_too_large", "unsupported_board"]},
     {"case": "read before open, after close", "errors": ["closed"]},

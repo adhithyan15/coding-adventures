@@ -15,8 +15,9 @@ release rules, on branch `claude/board-vm-static-capabilities`) and
 additions D1–D9, on branch `claude/board-vm-sensor-workloads`; **D1–D9 are not
 approved**). Both links resolve once those branches merge. Also on BVM27
 (live control: chunked upload with atomic replace, `STOP` at budget check
-points, background runs on every port). BVM27 is being written; no text of it
-was on any branch when this was revised.
+points, background runs on every port). BVM27 is written (branch
+`claude/bvm-spec-amend`); this document was brought into line with it and
+with the BVM01 and BVM04h amendments it makes, which are on this branch.
 
 **Scope.** Python, Ruby, Elixir, Lua and AWK. The TypeScript, Go, Java, C# and
 C clients are out of scope. So are displays: a 128×64 OLED frame is 1,024
@@ -146,23 +147,28 @@ PWM on the ESP32 and Pico are port work (items PT1 and PT2).
 stays on **by accident**: `PROGRAM_BEGIN` resets the VM, but `gpio_close` is a
 no-op on all three ports and PWM is never released. BVM22 step 1 (issue
 #24175) fixes both: its
-release table releases everything on `STOP`, `RESET_VM`, `PROGRAM_BEGIN`, a
-reset-flagged `RUN` and a halt without keep, and a closed pin must return to
-undriven. The read then turns the LED off. The Elixir `SimHal` already removes
+release table releases everything on `STOP`, `RESET_VM`, a change of program,
+a reset-flagged `RUN` and a halt without keep, and a closed pin must return to
+undriven. (Step 1 releases at `PROGRAM_BEGIN`; BVM27 moves that release to
+the **commit** at `PROGRAM_END`, so a failed or abandoned upload disturbs
+nothing. The rest of this document says "commit".) The read then turns the LED off. The Elixir `SimHal` already removes
 a pin on close.
 
 **Proposed, pending owner approval:**
 
 - **(a) Session-held resources.** A resource class that survives
-  `PROGRAM_BEGIN` and a reset-flagged `RUN`. Only `STOP`, `RESET_VM`, a new
+  a commit (a change of program) and a reset-flagged `RUN`. Only `STOP`, `RESET_VM`, a new
   session (`HELLO`) or a fault releases it, so a failed sensor read still turns
   outputs off. A new BVM22 feature bit, `held_resources`, says a board has it.
   The encoding belongs to a BVM22/BVM03 change. **A precondition for approving
   it with any actuator that can cause harm** (a motor, heater, valve, relay or
   lock) is a board-side release on link loss (open question 8).
-- **(b) A RAM program cache.** Several program slots keyed by program id and
-  CRC: upload once, then `RUN` by id, one exchange per operation. It overlaps
-  BVM27's atomic replace, so it is specified there.
+- **(b) A RAM program cache.** Several program slots keyed by program id:
+  upload once, then `RUN` by id, one exchange per operation. The CRC is not
+  part of the key; it only detects disagreement (the board compares length
+  and CRC at `PROGRAM_BEGIN` to answer "already loaded", and a CRC-32 match
+  is not proof that two modules are the same). It overlaps BVM27's atomic
+  replace, so it is specified there (BVM27 1.7).
 
 #### One actuator, without (a)
 
@@ -176,13 +182,18 @@ Until (a) exists, V1 allows an actuator only on its own:
   device's read or write, a rule, and the library's own clock check (`scan()`
   is refused as [`config`](#bus) whenever an actuator is claimed). So a `System` with an actuator and any other device is refused.
 - The clock check (§5) is therefore **off** in a system that has an actuator. A
-  silent reset is noticed only when the next `set` re-runs the cached module
-  and is answered "invalid program". A `set` with a **changed** value uploads
-  fresh, succeeds, and notices nothing.
+  silent reset is noticed when the next request is answered `NoSession`
+  (`0x0007`: the board has seen no `HELLO` since it booted), or, for a slot
+  that is gone for another reason, when the next `set` re-runs the cached
+  module and is answered `ProgramNotLoaded` (`0x0218`). Both are
+  `board_reset` (§5). Because `NoSession` answers an upload too, a `set` with
+  a **changed** value notices the reset as well.
 - Every `set` still passes the pin through undriven, because the run is
   reset-flagged. Re-running the same value takes microseconds; a **changed**
-  value needs an upload, and `PROGRAM_BEGIN` releases the pin until the new
-  module runs, which is visible on a lamp. (b) removes this.
+  value needs an upload, and its commit releases the pin until the new
+  module runs, which is visible on a lamp. (b) does not remove this: a
+  module with another constant is another program, and only (a) keeps an
+  output across its commit (BVM27 1.7).
 
 #### What an actuator's state means
 
@@ -225,7 +236,7 @@ The rule is about the **first drive of a pin**, whatever drives it:
 | Latch before direction covers | How |
 | --- | --- |
 | `gpio.write` | the first write sets the output latch, then enables the driver |
-| `pwm.write` | `pwm.open` leaves the pin undriven; the first write loads the duty, then connects the timer to the pin. An active-low PWM LED is off at duty 65535, so a pin that started at duty 0 would flash at full brightness |
+| `pwm.write` | there is no `pwm.open`: `pwm.write` takes a pin number, and the pin is undriven until the first write. The first write loads the duty, then connects the timer to the pin. An active-low PWM LED is off at duty 65535, so a pin that started at duty 0 would flash at full brightness |
 | `board-vm-eject` | native code ejected from a rule (§4) makes the same calls in the same order: the generated C sets the latch or the duty before the direction. An ejected rule that glitches where the interpreted one does not is a defect of the ejector |
 
 AWK and Lua have no properties. In Lua, `led:state()` returns a table
@@ -1124,10 +1135,10 @@ the board's code, and the [board code table](#board-codes) maps every code.
 
 | Kind | When | Effect | Comes from (BVM04h kinds) |
 | --- | --- | --- | --- |
-| `config` | bad option, value, pin, bus, address, a double claim, `scan()` with an actuator claimed, a transaction too long for the transport, a `power` load without a link-loss release, an unclaimed address, or `asm` without raw authority | not_sent | `usage`, `bad_arguments`, `bad_number`, `out_of_range`, `bad_hex` |
+| `config` | bad option, value, pin, bus, address, a double claim, `scan()` with an actuator claimed, a transaction too long for the transport, a `power` load without a link-loss release, an unclaimed address, or `asm` or a hex upload without raw authority | not_sent | `usage`, `bad_arguments`, `bad_number`, `out_of_range`, `bad_hex`, `raw_authority` |
 | `unsupported_board` | unknown board, missing feature, outputs not held | not_sent | `unknown_capability` |
 | `rule_too_large` | jump range, module size, locals | not_sent | `branch_out_of_range`, `too_many_words`, `module_too_large` |
-| `busy` | a rule occupies the board | not_sent | new, or a board code |
+| `busy` | a rule or a foreground run occupies the board | not_sent | `run_in_progress`, or a board code |
 | `closed` | use after `close()` or after a link error | not_sent | the client's own |
 | `schedule_exhausted` | a forever schedule yielded tick 2,147,483,647, its last number, and stopped | not_sent | the client's own |
 | `board_refused` | the board answered a run with error `0x0200`, `0x0204` or `0x0101`, or with the status `budget_exceeded` or `faulted`. NACK, timeout and bad pin cannot be told apart until D6; the failing step is attached | unknown | a board code |
@@ -1138,8 +1149,8 @@ the board's code, and the [board code table](#board-codes) maps every code.
 | `reading_out_of_range` | a converted value outside the part's range, or a step of the conversion that does not fit its type (§10); raw bytes attached | unknown | driver |
 | `config_lost` | the part's configuration no longer matches | unknown | driver |
 | `malformed_reading` | wrong type or length | unknown | driver |
-| `link` | cannot connect, timeout, closed, bad frame | unknown | `connect`, `transport`, `protocol` |
-| `board_reset` | see below | unknown | new |
+| `link` | cannot connect, timeout, closed, bad frame, or a board that stopped answering | unknown | `connect`, `transport`, `protocol`, `unresponsive` |
+| `board_reset` | see below | unknown | `reset_detected`, `session_lost`, or a board code |
 | `board_unsafe` | `RESET_VM` failed after a `board_fault` or an `internal`; power cycle needed | not_sent | new |
 
 #### Board codes
@@ -1151,9 +1162,10 @@ and on the request that was being answered:
 | --- | --- |
 | `upload` | `PROGRAM_BEGIN`, `PROGRAM_CHUNK`, `PROGRAM_END` |
 | `run` | `RUN` |
-| `any` | every request BVM01 lets a host send: those four, and `HELLO`, `CAPS_QUERY`, `STOP`, `RESET_VM`, `STORE_PROGRAM`, `RUN_STORED`, `READ_STATE`, `SUBSCRIBE` and `PING` |
+| `any` | every request BVM01 lets a host send: those four, and `HELLO`, `CAPS_QUERY`, `STOP`, `RESET_VM`, `STORE_PROGRAM`, `RUN_STORED`, `READ_STATE`, `SUBSCRIBE`, `PING`, `BOOTLOADER_REBOOT`, `RUN_STATUS` and `PROGRAM_DROP` |
 
-V1 sends no `STORE_PROGRAM`, `RUN_STORED` or `SUBSCRIBE`; they are listed so
+V1 sends no `STORE_PROGRAM`, `RUN_STORED`, `SUBSCRIBE`, `BOOTLOADER_REBOOT`
+or `PROGRAM_DROP` (the last is reserved in BVM01); they are listed so
 that "any" means every request and stays so when one of them is first used.
 **A row for `upload` or `run` overrides the `any` row of the same code** for
 that request.
@@ -1165,6 +1177,9 @@ that request.
 | `0x0003` | `UnsupportedMessage` | any | `unsupported_board` |
 | `0x0004` | `PayloadTooLarge` | any | `internal` |
 | `0x0005` | `BadCrc` | any | `link` |
+| `0x0006` | `Busy` | any | `busy` |
+| `0x0007` | `NoSession` | any | `board_reset` |
+| `0x0008` | `StaleSession` | any | `board_reset` |
 | `0x0100` | `UnsupportedCapability` | upload | `board_feature_disagreement` |
 | `0x0101` | `ResourceBusy` | any | `busy` |
 | `0x0101` | `ResourceBusy` | run | `board_refused` |
@@ -1175,6 +1190,18 @@ that request.
 | `0x0202` | `StackOverflow` | any | `internal` |
 | `0x0203` | `StackUnderflow` | any | `internal` |
 | `0x0204` | `BudgetExceeded` | run | `board_refused` |
+| `0x0210` | `ProgramTooLarge` | upload | `internal` |
+| `0x0211` | `ProgramSpaceUnavailable` | upload | `busy` |
+| `0x0212` | `NoUploadInProgress` | upload | `board_reset` |
+| `0x0213` | `ChunkOutOfOrder` | upload | `link` |
+| `0x0214` | `ChunkOutOfRange` | upload | `internal` |
+| `0x0215` | `ChunkConflict` | upload | `link` |
+| `0x0216` | `UploadIncomplete` | upload | `internal` |
+| `0x0217` | `ProgramCrcMismatch` | upload | `link` |
+| `0x0218` | `ProgramNotLoaded` | run | `board_reset` |
+| `0x0219` | `UploadDiscardedByRun` | upload | `busy` |
+| `0x021A` | `UploadsUnavailableDuringRun` | upload | `busy` |
+| `0x0221` | `BudgetNotAllowed` | run | `internal` |
 | `0x0300` | `StorageUnavailable` | any | `board_fault` |
 | `0x0301` | `StorageFull` | any | `board_fault` |
 | `0x0400` | `BoardFault` | any | `board_fault` |
@@ -1186,14 +1213,33 @@ bus or timer it opened is already owned (BVM22), so it is `board_refused`,
 with the reset and the [after-a-fault](#after-a-fault) handling that kind
 brings.
 
+**The codes BVM27 adds** (BVM01, from `0x0006`), each with its reason. The
+upload rows are what is left after the client's own recovery (BVM27 1.6) has
+run and failed; a first occurrence the client recovers from is not an error
+at all.
+
+| Code | Why that kind |
+| --- | --- |
+| `Busy` | a foreground run in flight occupies the board, and the request was not served. Nothing changed |
+| `NoSession` | the board has seen no `HELLO` since it booted: it reset under this session. Everything this session held is gone, so the caller must reopen |
+| `StaleSession` | another `HELLO` has happened since this session's (another host, or a reset followed by a greeting). The board refused the `RUN` before anything started, but what this session held (its program, its claims' state, its outputs) can no longer be assumed, so it is treated as a reset and the caller must reopen. **A decision made in this revision, for the owner to review** |
+| `ProgramTooLarge`, `ChunkOutOfRange`, `UploadIncomplete`, `BudgetNotAllowed` | the builder checked the module against the board's limits, the splitter cannot build such a chunk or stop early, and the library takes its budgets from the host table. Seeing one is the library's own defect |
+| `ProgramSpaceUnavailable` | the loaded program occupies the room and the upload was not allowed to drop it. Nothing changed; the caller stops the rule or frees the program |
+| `NoUploadInProgress` | the board lost the staging upload in the middle of this upload, which only another `HELLO` or a reset does |
+| `ChunkOutOfOrder`, `ChunkConflict`, `ProgramCrcMismatch` | the bytes or their order did not survive the link, twice. A CRC-16 frame check passed and the module's CRC-32 did not, or a delayed duplicate arrived |
+| `ProgramNotLoaded` | a `RUN` named a program the board does not hold. The library ran a module it had uploaded, so the slot was lost: a reset, or another host's commit |
+| `UploadDiscardedByRun`, `UploadsUnavailableDuringRun` | a run on the board took the upload's room or its turn. V1's library starts no background run, so the run is someone else's; the board is occupied |
+
 **Anything else is `board_fault`**: a code with no row for that answer
 (`0x0100` to a run, `0x0204` to an upload) and a code BVM01 does not list.
 `board_fault` is the default because it is the kind that assumes the least:
 the library resets the VM and marks every actuator not driven. The table is
 total over BVM01's codes, and the fixture's checker reads BVM01 to hold it
-there. Two answers are refined by other rules: a re-run of a cached module
-answered `0x0200` with no offset is `board_reset` (below), and an error
+there. One answer is refined by another rule: an error
 answer to the `RESET_VM` that follows a `board_fault` is `board_unsafe`.
+(An earlier revision also read a re-run of a cached module answered `0x0200`
+with no offset as `board_reset`. BVM27 gives that case typed answers,
+`NoSession` and `ProgramNotLoaded`, which are rows of the table.)
 The codes the library should never see (`0x0004`, `0x0102`, `0x0201` to
 `0x0203`, and `0x0200` at upload) are `internal`: the builder checked those
 things before sending.
@@ -1210,6 +1256,17 @@ stopped by a host that sent no `STOP`, is a defect.
 | `stopped` | `internal` | nothing in V1 stops a foreground run |
 | `budget_exceeded` | `board_refused` | [after a fault](#after-a-fault): BVM22 released everything, held or kept |
 | `faulted` | `board_refused` | the same |
+
+**The session kinds BVM27 and this document add to BVM04h** map as the
+kind table says, for these reasons:
+
+| Session kind | Kind | Why |
+| --- | --- | --- |
+| `reset_detected` | `board_reset` | it is the same finding: the boot nonce changed, or the board answered `NoSession` |
+| `session_lost` | `board_reset` | another `HELLO` has happened, so another host or a reset invalidated what this session held and the caller must reopen. **A decision made in this revision, for the owner to review** |
+| `unresponsive` | `link` | no answer after the retries: the caller cannot tell a dead board from a dead cable, and `link` closes every handle |
+| `run_in_progress` | `busy` | a foreground run occupies the session and the line never reached the board. **A decision made in this revision, for the owner to review** |
+| `raw_authority` | `config` | the caller asked for a raw upload or `raw on` without the grant; nothing was sent |
 
 **Under raw authority the user writes the module** (§7's `asm`), so what would
 be the library's own defect is the user's mistake. For a module assembled from
@@ -1324,8 +1381,10 @@ by:
 - **Unplugged** is not a kind: the library reports what failed, not a physical
   cause (BVM18).
 - **Silent reset.** A board can reset without the host's port failing (for
-  example behind a USB bridge). Two checks work today: a `RUN` of a cached
-  module answered "invalid program" with no offset means the slot is gone; and
+  example behind a USB bridge). Two checks detect it. The board says so: after
+  a reset it answers `NoSession` to an upload or a `RUN` until it has seen a
+  `HELLO`, and a `RUN` of a cached module whose slot is gone is answered
+  `ProgramNotLoaded` (BVM27 1.7 and 2.3; both are `board_reset`). And
   at a configurable interval (`clock_check_ms`, an option of the `System`:
   1,000 to 3,600,000, default 10,000, or `off`) the scheduler reads `time.now_ms` and raises `board_reset` when board time
   advanced by less than host time since the last check, beyond a stated
@@ -1430,7 +1489,7 @@ fault i2c 1 0x76 nack register=0xF7 at=5 count=1
 | `retry` on a user driver that has not declared its read idempotent | `config`; nothing sent |
 | A user driver whose `idempotent` is `"false"`, `0` or anything but a boolean; `retry` on a subclass that overrides `read` and does not declare again | `config`; nothing sent |
 | `led` (device or rule output) with no `load` | `config`, naming `indicator` and `power`; nothing sent |
-| `i2c` on an unclaimed name; `raw on` or `asm` without raw authority; raw authority on a network or shared endpoint | `config`; nothing sent |
+| `i2c` on an unclaimed name; `raw on`, `asm` or a hex upload (`upload .. hex`, `upload_hex`) without raw authority; raw authority on a network or shared endpoint | `config`; nothing sent |
 | An unknown word or label in the user's own `asm`, under raw authority | `config`, never reported as a library defect; nothing sent |
 | A module over the upload cap; `background` or `stored` | `rule_too_large`; `unsupported_board`; nothing sent |
 | `read` before `open`, after `close` | `closed` |
@@ -1502,16 +1561,27 @@ use their own transports.
   handle for one bus and address that a device holds (rule 18). The line names
   a claim made earlier in the session, and the host refuses an address that is
   not claimed. An address a device holds cannot be claimed again.
-- `asm` words, `push_bytes` among them, have **whole-board authority**: they
-  can address any pin or bus part, whatever has been claimed. They need an
-  explicit board-level grant: the session program is opened with raw authority
-  by whoever starts it, and the session then says `raw on`. The host refuses
-  `raw on` in a session opened without it, and refuses `asm` before `raw on`.
+- **Every verb that sends module bytes the caller supplied has whole-board
+  authority**: such a module can address any pin or bus part, whatever has
+  been claimed. That is `asm` (its words, `push_bytes` among them), and
+  equally **`upload .. hex`**, the Lua client's `upload_hex`, and any verb
+  added later that takes bytes or assembly from the caller. A hex module is
+  the same authority as assembly with the assembler skipped. They all need
+  an explicit board-level grant: the session program is opened with raw
+  authority by whoever starts it, and the session then says `raw on`. The
+  host refuses `raw on` in a session opened without it, and refuses each of
+  those verbs before `raw on`.
   Raw authority is refused outright on any network or shared endpoint: TCP
   (localhost included), a virtual board served to more than one client, and the
   like. `raw on` is an explicit choice made again in each session, and it is
   recorded in the session log.
-  This changes today's BVM04h `asm`, so DOC1 covers it.
+  This changes today's BVM04h `asm` and `upload .. hex`, so DOC1 covers it.
+- **What the gate is, and is not.** The board protocol is unauthenticated
+  (BVM01's trust model; BVM27, owner question 9): whoever can write to the
+  board's link has full control of it. Claims and raw authority are checks
+  inside one session program. They prevent accidents and are a second layer
+  in front of the board. They are not an isolation boundary against anyone
+  who can reach the endpoint, who can speak BVM01 to the board directly.
 - Every module the session builds, raw or not, passes the same shared `admit`
   and upload cap before it is sent. **These check the module, not its target:**
   they say a board can run it, not that the user was granted the address or pin
@@ -1580,7 +1650,7 @@ rewrites the same clients and deletes what they would otherwise have used.
 | # | Item | Needs | Done when |
 | --- | --- | --- | --- |
 | BT | Bounded I²C bus timeout or watchdog recovery in the Uno R4 firmware (**V1 gate**, not D6) | BVM22 1 | On a board with SDA or SCL held low, the board answers or resets within a stated bound, releases its outputs, and serves again |
-| H0 | Chip-id read on the Uno R4 by `upload .. hex` | BT; board; a sensor for the positive case | The id, or the missing-device error, recorded as evidence |
+| H0 | Chip-id read on the Uno R4 by `upload .. hex` (a raw upload: once F3 lands it needs raw authority) | BT; board; a sensor for the positive case | The id, or the missing-device error, recorded as evidence |
 | K1 | API contract fixture, including `schedule`, the tick, the actuator state shape and `load` (required on every actuator, `led` included; no default) | — | Fixture and its schema checked in |
 | F1 | Fake peripherals: `FakeBus`, parts, scripted part, `FaultPlan`, three-state outputs and release record | — | Register-level tests; seeds repeat; each fault fires and clears; each release is recorded; an output opened and not yet written is undriven, so an active-low load shows no on level before its first write, on a GPIO and on a PWM pin alike |
 | D1 | Drivers: transaction builder, grants, BVM18 resource plan, upload cap, `bme280`, `lsm6dsox` (parallel with F1) | K1, BVM22 2 | Known answers pass; sensor failures typed; every module's size asserted within the cap |
@@ -1589,8 +1659,8 @@ rewrites the same clients and deletes what they would otherwise have used.
 | D2c | Rule compiler and foreground `deploy` | D2a, D2b, BVM22 3 | Each V1 rule builds, validates and is within the cap; oversize, unsupported, background and stored refused; ejectable rules proven under `Shipping` |
 | F2 | Virtual board: backend adapters, scenario parser, `sim://`, Elixir NIF | F1, BVM22 1 merged, including its security round (both change the Uno firmware crates) | Elixir tests keep their meaning; values return; old `SimHal` gone; error mapping shared with firmware; stuck bus is silent; a 249-byte module fails as on a board |
 | I1 | Integration: drivers and rules against the virtual board; `admit` wired in | F2, D1, D2c | D1's transcripts and each V1 rule run end to end; an actuator stays on after its module halts |
-| DOC1 | Update BVM04h (also the `output_state` verb), BVM04, BVM14 (latch before direction in the port contract, for `gpio.write` and `pwm.write`), BVM18, BVM20 (ejected native code latches before direction), BVM22 (the `held_resources` bit), BVM24 (it still says `FakeBus` implements BVM22's HAL traits), BVM27 (the program cache; no text yet, being written as BVM27-live-control on branch `claude/board-vm-live-control`) | — | Specs agree before code |
-| F3 | Session: `push_bytes`, offset, CRC trace, `i2c` verb | DOC1, F2, BVM22 3 | A transfer runs from AWK and Lua against `sim://`; every session-built module passes `admit` and the cap, with a refused case for each path; an unclaimed `i2c` name, `asm` without raw authority, and raw authority on a TCP or shared endpoint are refused; `raw on` is logged |
+| DOC1 | Update BVM04h (also the `output_state` verb), BVM04, BVM14 (latch before direction in the port contract, for `gpio.write` and `pwm.write`), BVM18, BVM20 (ejected native code latches before direction), BVM22 (the `held_resources` bit), BVM24 (it still says `FakeBus` implements BVM22's HAL traits), BVM27 (the program cache: BVM27 1.7, on branch `claude/bvm-spec-amend`) | — | Specs agree before code |
+| F3 | Session: `push_bytes`, offset, CRC trace, `i2c` verb | DOC1, F2, BVM22 3 | A transfer runs from AWK and Lua against `sim://`; every session-built module passes `admit` and the cap, with a refused case for each path; an unclaimed `i2c` name, `asm` without raw authority, **`upload .. hex` and `upload_hex` without raw authority**, and raw authority on a TCP or shared endpoint are refused; `raw on` is logged |
 | PT1 | Pico I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification, including BT's stuck-bus check |
 | PT2 | ESP32 I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification, including BT's stuck-bus check |
 | S1 | Session device, system and deploy verbs | F3, I1 | Each verb and error kind over the line protocol; end of input drives safe states and closes |
@@ -1775,6 +1845,9 @@ rest are open.
    period_us)` as its own BVM02/BVM22 change, which depends on question 6.
 4. **Reset detection.** Recommendation: yes; the board refuses `PROGRAM_BEGIN`
    and `RUN` until it has seen a `HELLO` since boot, with a distinct error.
+   BVM27 specifies exactly this (`NoSession`, `0x0007`, and a boot nonce in
+   `RUN_STATUS`), and §5 maps it; the question is answered if BVM27 is
+   approved.
 5. **ESP32 and Pico bus ports?** Recommendation: yes, in parallel after F2.
 6. **Held outputs.** Approve session-held resources (a)? Recommendation: yes;
    without it an actuator cannot share a board with a sensor once BVM22 lands.

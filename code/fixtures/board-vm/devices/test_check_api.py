@@ -760,6 +760,74 @@ class FailsClosed(unittest.TestCase):
         found = check_api.check(API, SCHEMA, SPEC, BVM04H, more)
         self.assertEqual(found, ["protocol: board code 0x0500 (Melted) is not mapped"])
 
+    def test_every_live_control_code_and_kind_is_held_by_both_documents(self) -> None:
+        """BVM27's codes and BVM04h's new kinds: each mapping is pinned twice.
+
+        Drop a row from the fixture and BVM01 or BVM04h objects (the protocol
+        has a code or kind with no meaning here).  Give it another kind and
+        BVM26's own table objects.  Neither document alone would notice both.
+        """
+        codes = {
+            0x0006: "busy", 0x0007: "board_reset", 0x0008: "board_reset",
+            0x0210: "internal", 0x0211: "busy", 0x0212: "board_reset",
+            0x0213: "link", 0x0214: "internal", 0x0215: "link",
+            0x0216: "internal", 0x0217: "link", 0x0218: "board_reset",
+            0x0219: "busy", 0x021A: "busy", 0x0221: "internal",
+        }  # fmt: skip
+        for code, kind in codes.items():
+            with self.subTest(code=hex(code)):
+                row = pick(json.loads(API)["errors"]["board_codes"], code, "code")
+                self.assertEqual(row["kind"], kind)
+
+                def remove_row(d: dict, code: int = code) -> None:
+                    rows = d["errors"]["board_codes"]
+                    rows.remove(pick(rows, code, "code"))
+
+                found = problems_after(remove_row)
+                self.assertTrue(
+                    any(
+                        p.startswith(f"protocol: board code {code:#06x}") for p in found
+                    ),
+                    found,
+                )
+                other = "board_fault" if kind != "board_fault" else "link"
+                found = problems_after(
+                    lambda d, code=code, other=other: pick(
+                        d["errors"]["board_codes"], code, "code"
+                    ).update(kind=other)
+                )
+                self.assertTrue(
+                    any(p.startswith("spec: board code") for p in found), found
+                )
+        kinds = {
+            "reset_detected": "board_reset", "session_lost": "board_reset",
+            "unresponsive": "link", "run_in_progress": "busy",
+            "raw_authority": "config",
+        }  # fmt: skip
+        for session, kind in kinds.items():
+            with self.subTest(session=session):
+                owner = pick(json.loads(API)["errors"]["kinds"], kind)
+                self.assertIn(session, owner["session_kinds"])
+                found = problems_after(
+                    lambda d, session=session, kind=kind: pick(
+                        d["errors"]["kinds"], kind
+                    )["session_kinds"].remove(session)
+                )
+                self.assertIn(
+                    f"protocol: session kind {session!r} maps to no kind", found
+                )
+                self.assertIn(session, BVM04H)
+        for request in ("BOOTLOADER_REBOOT", "RUN_STATUS", "PROGRAM_DROP"):
+            with self.subTest(request=request):
+                found = problems_after(
+                    lambda d, request=request: pick(d["errors"]["answers"], "any")[
+                        "requests"
+                    ].remove(request)
+                )
+                self.assertIn(
+                    f"protocol: request {request} and the any class disagree", found
+                )
+
     def test_a_reworded_spec_is_noticed(self) -> None:
         # The comparisons with prose must fail when the prose changes, in
         # either direction: these edit the spec, not the fixture.
