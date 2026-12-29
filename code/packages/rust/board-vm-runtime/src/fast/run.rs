@@ -1179,8 +1179,11 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
         if depth > S.min(entries.len()) {
             return None;
         }
-        let mut values = [Value::Unit; 32];
-        for (i, value) in values.iter_mut().enumerate().take(depth) {
+        // A value is worked out each time it is asked for rather than kept
+        // in an array: 32 tagged values hold a byte buffer each, which made
+        // this the largest frame of a fast slice (1.4 KB of 1.5 KB on the
+        // Uno R4).
+        let value_at = |i: usize| -> Option<Value> {
             let slot = match entries[i] {
                 Entry::Home => form.frame[(usize::from(Port::STACK_BASE) + i) % FRAME_SLOTS],
                 Entry::Local(n) => form.frame[usize::from(n) % MAX_LOCALS],
@@ -1188,13 +1191,29 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
                 Entry::Literal { value, .. } => value,
                 Entry::Bytes { .. } => return None,
             };
-            *value = value_of(workspace.position_type(i), slot)?;
-        }
-        for &value in &values[..depth] {
-            self.push(value, PLACEHOLDER_IP).ok()?;
-        }
-        Some(())
+            value_of(workspace.position_type(i), slot)
+        };
+        push_all_or_none(depth, value_at, |value| {
+            self.push(value, PLACEHOLDER_IP).ok()
+        })
     }
+}
+
+/// Push `value_at(0..depth)`, or nothing: every value is asked for once before
+/// the first is pushed. `value_at` must answer the same both times, which it
+/// does when what it reads is borrowed for the whole call.
+fn push_all_or_none(
+    depth: usize,
+    value_at: impl Fn(usize) -> Option<Value>,
+    mut push: impl FnMut(Value) -> Option<()>,
+) -> Option<()> {
+    for i in 0..depth {
+        value_at(i)?;
+    }
+    for i in 0..depth {
+        push(value_at(i)?)?;
+    }
+    Some(())
 }
 
 /// What a run that cannot say where it was ends with: a board fault at
@@ -1321,5 +1340,46 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
         let slot = *self.stack[..self.stack_len].get(index)?;
         let bytes = self.stack_bytes.get(index)?;
         Some(slot.join(bytes))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{push_all_or_none, Value};
+
+    /// A kept stack is written whole or not at all, wherever the value that
+    /// cannot be kept is: here the last of the deepest stack, after 31 that
+    /// could have been pushed.
+    #[test]
+    fn a_bad_entry_at_the_last_index_pushes_nothing() {
+        const DEPTH: usize = 32;
+        let mut pushed = 0;
+        let outcome = push_all_or_none(
+            DEPTH,
+            |i| (i + 1 < DEPTH).then_some(Value::U8(i as u8)),
+            |_| {
+                pushed += 1;
+                Some(())
+            },
+        );
+        assert_eq!((outcome, pushed), (None, 0));
+    }
+
+    #[test]
+    fn good_entries_are_pushed_in_order() {
+        let mut pushed = [0u8; 4];
+        let mut next = 0;
+        let outcome = push_all_or_none(
+            4,
+            |i| Some(Value::U8(10 + i as u8)),
+            |value| {
+                if let Value::U8(v) = value {
+                    pushed[next] = v;
+                    next += 1;
+                }
+                Some(())
+            },
+        );
+        assert_eq!((outcome, pushed, next), (Some(()), [10, 11, 12, 13], 4));
     }
 }
