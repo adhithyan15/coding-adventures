@@ -14,7 +14,8 @@ Usage::
 Files are listed and read from git (``ls-files``, ``ls-tree``, ``cat-file``),
 so a sparse checkout is checked in full. ``check`` reads the index: ``git add``
 new shards and baseline edits before running it. Exit status: 0 no new
-violation (stale entries only warn), 1 findings, 2 the check could not tell.
+violation (stale entries and repeated ranks only warn), 1 findings, 2 the check
+could not tell.
 """
 
 from __future__ import annotations
@@ -178,7 +179,7 @@ def main(
         return 1
     say(
         f"CI-S20: no new violations. {result.shard_dirs} CHANGELOG.d directories, "
-        f"{result.repeated} with baselined repeated ranks, "
+        f"{result.repeated} with repeated ranks, "
         f"{result.monoliths} baselined monolithic changelogs."
     )
     return 0

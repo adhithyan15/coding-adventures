@@ -96,10 +96,40 @@ class RuleTests(unittest.TestCase):
         del tree[f"{PKG}/CHANGELOG.d/_meta.md"]
         self.assert_one(findings(tree), "R1", PKG, "no _meta.md")
 
-    def test_new_repeated_rank_fails_and_names_both_files(self) -> None:
+    def test_new_repeated_rank_only_warns_and_names_both_files(self) -> None:
         tree = clean_tree()
         tree[f"{PKG}/CHANGELOG.d/00020-c.md"] = "- c\n"
-        self.assert_one(findings(tree), "R2", "00020-b.md, 00020-c.md")
+        result = core.check(FakeRepo(tree))
+        self.assertEqual(result.findings, [])
+        self.assert_one(
+            result.warnings, "R2", "00020-b.md, 00020-c.md", "ordered by filename"
+        )
+
+    def test_listed_directory_is_not_warned_about(self) -> None:
+        result = core.check(FakeRepo(clean_tree()))
+        self.assertEqual((result.findings, result.warnings), ([], []))
+
+    def test_tied_names_are_reported_in_one_order(self) -> None:
+        names = ["00010-b.md", "00010-B.md", "00010-a.md"]
+        for listing in (names, names[::-1]):
+            self.assertEqual(
+                core.repeated_ranks(listing),
+                {"00010": ["00010-B.md", "00010-a.md", "00010-b.md"]},
+            )
+
+    def test_repeated_rank_does_not_hide_the_other_rules(self) -> None:
+        tree = clean_tree()
+        tree[f"{PKG}/CHANGELOG.d/00020-c.md"] = ""
+        del tree[f"{PKG}/CHANGELOG.d/_meta.md"]
+        tree["code/packages/go/new/CHANGELOG.md"] = "# Changelog\n"
+        found = findings(tree)
+        self.assertEqual([x.split()[0] for x in found], ["R1", "R3", "R4"])
+
+    def test_silencing_a_warning_still_counts_as_growth(self) -> None:
+        tree = clean_tree()
+        tree[f"{PKG}/CHANGELOG.d/00020-c.md"] = "- c\n"
+        tree[core.RANKS_BASELINE] = baseline(f"{DUP}/CHANGELOG.d", f"{PKG}/CHANGELOG.d")
+        self.assert_one(findings(tree, clean_tree()), "R5", f"{PKG}/CHANGELOG.d")
 
     def test_unranked_and_non_markdown_files_never_collide(self) -> None:
         tree = clean_tree()
@@ -293,6 +323,15 @@ class MainTests(unittest.TestCase):
         )
         self.assertEqual(code, 0)
         self.assertIn("growth not checked", out[0])
+
+    def test_repeated_rank_prints_a_warning_and_exits_0(self) -> None:
+        tree = clean_tree()
+        tree[f"{PKG}/CHANGELOG.d/00020-c.md"] = "- c\n"
+        code, out, err, _ = self.run_main(["check"], tree)
+        self.assertEqual((code, err), (0, []))
+        self.assertIn("WARNING: R2", out[0])
+        self.assertIn("ties are ordered by filename", out[0])
+        self.assertIn("2 with repeated ranks", out[-1])
 
     def test_write_writes_exactly_the_three_baselines(self) -> None:
         code, _, _, written = self.run_main(["write", "--root", "/r"], clean_tree())

@@ -204,7 +204,8 @@ def changelog_entries(changelog_dir: Path) -> list[str]:
         entries.append((path.name, text.rstrip("\n")))
     if not entries:
         raise ValueError(f"sharded changelog has no entries: {changelog_dir}")
-    # Five-digit ranks sort as strings exactly as they sort as numbers.
+    # Five-digit ranks sort as strings exactly as they sort as numbers. Shards
+    # may share a rank (CI-S20 R2); the rest of the name then orders them.
     entries.sort(key=lambda entry: entry[0], reverse=True)
     return [text for _, text in entries]
 

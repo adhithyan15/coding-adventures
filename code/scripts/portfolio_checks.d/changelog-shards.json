@@ -1,5 +1,5 @@
 {
-  "description": "CI-S20: every CHANGELOG.d under code/ has _meta.md and parses; repeated ranks and monolithic package changelogs are held in baselines that only shrink",
+  "description": "CI-S20: every CHANGELOG.d under code/ has _meta.md and parses; repeated ranks only warn, monolithic package changelogs and empty shards are held in baselines that only shrink",
   "commands": [
     ["code/scripts/changelog_shard_policy.py", "check", "--base-ref", "origin/main"],
     ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_changelog_shard_policy.py"]

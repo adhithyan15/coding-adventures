@@ -237,6 +237,22 @@ class ChangelogTests(TempDirTestCase):
         with self.assertRaisesRegex(ValueError, "does not exist"):
             journal_release.changelog_entries(self.root / "absent")
 
+    def test_shards_sharing_a_rank_have_one_order(self) -> None:
+        shards = [
+            ("00010-ALPHA-0123abcd.md", "- alpha\n"),
+            ("00010-BETA-0123abcd.md", "- beta\n"),
+        ]
+        for created in (shards, shards[::-1]):
+            with self.subTest(first=created[0][0]):
+                self._temp.cleanup()
+                self._temp = tempfile.TemporaryDirectory()
+                self.root = Path(self._temp.name)
+                changelog, _ = self.make(shards=dict(created))
+                # Newest first: the full filename, read backwards.
+                self.assertEqual(
+                    journal_release.changelog_entries(changelog), ["- beta", "- alpha"]
+                )
+
     def test_entries_read_newest_first(self) -> None:
         changelog, _ = self.make()
         entries = journal_release.changelog_entries(changelog)

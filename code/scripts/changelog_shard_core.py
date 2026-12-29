@@ -12,15 +12,28 @@ requests never edit the same file::
             00010-0-1-0-459d14ca.md       <- one entry; 00010 is its rank
             00020-ADD-BAR-1a2b3c4d.md
 
-Rendering sorts by file name, so two shards with the same rank have no stated
-order. ``check:doc-shards`` only ever looked at the documents in its own table;
-this module looks at all of them.
+``check:doc-shards`` only ever looked at the documents in its own table; this
+module looks at all of them.
+
+Two shards may share a rank (owner decision, issue #24243)
+==========================================================
+
+Two pull requests open at once can each pick the next rank without seeing the
+other, so a repeated rank is allowed. Renderers order shards by rank and then by
+the full file name, byte-wise. That is simply the order of the names, because
+the rank is their fixed-width start::
+
+    00020-ADD-BAR-1a2b3c4d.md     <- same rank: "ADD" sorts before "FIX",
+    00020-FIX-BAZ-5e6f7a8b.md     <- on every machine
+
+A newest-first document reads that order backwards. R2 therefore only warns.
 
 How the baselines work
 ======================
 
 Some directories already break the rules. They are listed, and the list may
-only get shorter (a "ratchet"). Only a *new* violation fails::
+only get shorter (a "ratchet"). Only a *new* violation fails (under R2 it only
+warns, and a listed directory is not mentioned at all)::
 
                         tree breaks rule?
                         yes              no
@@ -75,7 +88,7 @@ CONFLICT_RE = re.compile(r"^(<{7}|>{7}) ", re.MULTILINE)
 
 HEADERS = {
     RANKS_BASELINE: (
-        "# CI-S20 R2: shard directories that already repeated a rank.\n"
+        "# CI-S20 R2: directories whose repeated ranks are not warned about.\n"
         "# This list may only shrink. Remove a line when its ranks are unique.\n"
     ),
     MONOLITHS_BASELINE: (
@@ -348,13 +361,6 @@ def check(repo: Repo, rev: str | None = None, base_ref: str | None = None) -> Re
     listed = listed_in(repo, tree)
     findings = list(seen.findings)
 
-    # Name the colliding files for new offenders: that is what gets renamed.
-    for directory in sorted(set(seen.repeats) - listed[RANKS_BASELINE]):
-        for rank, names in seen.repeats[directory].items():
-            findings.append(
-                f"R2 {directory}: rank {rank} is used by {', '.join(names)}; "
-                "give the newer shard the next free rank"
-            )
     findings += [
         f"R3 {d}: has {MONOLITH} and no {SHARD_DIR}; start sharded "
         f"({SHARD_DIR}/{META} plus one file per entry)"
@@ -366,7 +372,14 @@ def check(repo: Repo, rev: str | None = None, base_ref: str | None = None) -> Re
     ]
 
     actual = seen.violations()
-    warnings: list[str] = []
+    # R2 is advice, not a finding: name the files that share a rank, unless the
+    # baseline silences the directory, so authors see it.
+    warnings: list[str] = [
+        f"R2 {directory}: rank {rank} is used by {', '.join(names)}; "
+        "allowed, ties are ordered by filename"
+        for directory in sorted(set(seen.repeats) - listed[RANKS_BASELINE])
+        for rank, names in seen.repeats[directory].items()
+    ]
     for rule, path, why in (
         ("R2", RANKS_BASELINE, "no rank is repeated there now"),
         ("R3", MONOLITHS_BASELINE, f"not a directory with only {MONOLITH}"),
