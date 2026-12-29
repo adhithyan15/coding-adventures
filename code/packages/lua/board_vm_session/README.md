@@ -67,7 +67,7 @@ path can never become shell code.
 | `board:program(fn)` | build a program; `fn` gets the builder |
 | `board:run(program, {budget=, id=, foreground=})` | upload and run (defaults 1000, 1 and false) |
 | `board:upload(program, id)`, `board:upload_hex(hex, id)`, `board:run_id(id, budget, foreground)` | the two halves |
-| `board:hello()`, `caps()`, `ping()`, `reset()`, `stop()`, `close()` | the other requests |
+| `board:hello()`, `caps()`, `ping()`, `reset()`, `stop()`, `close()` | the other requests; `reset()` returns `true` and the events of the reset |
 
 Builder: `gpio_open(pin, mode)`, `sleep(ms)`, `time_now()`, `repeat_(n, fn)`,
 `halt()`, `return_top()`, `emit(word)`. Pins: `high()`, `low()`,

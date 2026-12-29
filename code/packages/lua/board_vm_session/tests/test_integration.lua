@@ -104,6 +104,57 @@ describe("a real session", function()
         board:close()
     end)
 
+    -- RESET_VM end to end (#24250), with the rows every SDK runs.
+    it("releases what a running program holds when the board is reset", function()
+        local rows = 0
+        for line in io.lines("../../../../fixtures/board-vm/reset-vm/sim.tsv") do
+            local id, scenario, closed, reply =
+                line:match("^([A-Z_]+)\t([^\t]+)\t(%a+)\t(.+)$")
+            if id then
+                rows = rows + 1
+                local board = open{ endpoint = "sim://" .. scenario:gsub("|", "\n") }
+                -- Long enough to be holding D13 when the reset arrives.
+                local hold = board:program(function(p)
+                    local led = p:gpio_open(13, "output")
+                    p:repeat_(1000, function()
+                        led:high()
+                        p:sleep(250)
+                        led:low()
+                        p:sleep(250)
+                    end)
+                end)
+                local function opens_and_holds()
+                    local report = board:run(hold, { budget = 10 })
+                    assert.are.equal("running", report.status, id)
+                    assert.are.equal("gpio_open:13:output", report.events[1], id)
+                end
+                opens_and_holds()
+
+                local events
+                if reply == "ok" then
+                    local done, seen = board:reset()
+                    assert.is_true(done, id)
+                    events = seen
+                else
+                    local err = fake.failure(board.reset, board)
+                    assert.are.equal("board", err.kind, id)
+                    assert.is_truthy(err.message:find(reply, 1, true), id)
+                    events = err.events
+                end
+                local released = "no"
+                for _, event in ipairs(events) do
+                    if event == "gpio_close:13" then released = "yes" end
+                end
+                assert.are.equal(closed, released, id)
+
+                -- A new program can open it, whatever the reset had to report.
+                opens_and_holds()
+                board:close()
+            end
+        end
+        assert.are.equal(3, rows)
+    end)
+
     it("gets Rust's verdict on a bad program and keeps going", function()
         local board = open{ endpoint = "sim://" }
         local bad = board:program(function(p) p:emit("fly") end)

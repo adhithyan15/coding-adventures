@@ -277,9 +277,13 @@ function Board:ping()
     return true
 end
 
+--- Release everything on the board.  Returns `true`, then what the board did
+--- to its pins meanwhile (a `sim://` board) and how many events it dropped.
+--- A board that could not release something raises a `board` error, whose
+--- `events` say what was done; its VM is reset all the same.
 function Board:reset()
-    request(self, "reset", "reset")
-    return true
+    local events, dropped = event_info(request(self, "reset", "reset"))
+    return true, events, dropped
 end
 
 --- End the session. Safe to call twice, and never raises for a dead process.
