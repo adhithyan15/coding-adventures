@@ -118,6 +118,32 @@ pub const PICO_DIGITAL_PINS: [DigitalPinDescriptor; 29] = [
     pin(28, "GP28/ADC2", true, "ADC2 capable"),
 ];
 
+/// How many pin numbers the Pico's pin table spans: its highest GPIO number
+/// plus one (GP28, so 29). BVM22 calls this `PIN_COUNT`. The Pico and the
+/// Pico W share the table, so they share the count.
+///
+/// It is computed from the table at compile time, so the two cannot
+/// disagree. The runtime sizes its record of driven pins by it and refuses a
+/// `pwm.write` or `dac.write_u12` on a pin at or beyond it before the HAL is
+/// asked.
+pub const PICO_PIN_COUNT: u16 = pin_count(&PICO_DIGITAL_PINS);
+
+/// Highest pin number in `pins` plus one, refused at compile time above 256
+/// (the runtime's driven-pin record has room for 256 pins).
+const fn pin_count(pins: &[DigitalPinDescriptor]) -> u16 {
+    let mut count = 0u16;
+    let mut index = 0;
+    while index < pins.len() {
+        let next = pins[index].gpio as u16 + 1;
+        if next > count {
+            count = next;
+        }
+        index += 1;
+    }
+    assert!(count <= 256, "PIN_COUNT is at most 256");
+    count
+}
+
 pub const PICO: TargetDescriptor = TargetDescriptor {
     board_id: "raspberry-pi-pico",
     display_name: "Raspberry Pi Pico",
@@ -164,11 +190,19 @@ pub trait PicoBackend {
     fn now_ms(&self) -> u32;
 }
 
+/// The Board VM HAL for a Pico or Pico W, over a backend that owns the
+/// RP2040's registers.
+///
+/// It records which of the two boards it is, and nothing else about the
+/// target. Every pin check reads [`PICO_DIGITAL_PINS`], this crate's
+/// compile-time table, the same table the host's tables are built from
+/// (BVM22, "The HAL checks every pin and bus"). There is no constructor that
+/// takes a descriptor: a table passed in at run time could say anything.
 pub struct PicoBoard<B>
 where
     B: PicoBackend,
 {
-    target: &'static TargetDescriptor,
+    variant: PicoVariant,
     backend: B,
 }
 
@@ -176,20 +210,25 @@ impl<B> PicoBoard<B>
 where
     B: PicoBackend,
 {
-    pub const fn new(target: &'static TargetDescriptor, backend: B) -> Self {
-        Self { target, backend }
+    pub const fn pico(backend: B) -> Self {
+        Self {
+            variant: PicoVariant::Pico,
+            backend,
+        }
     }
 
-    pub fn pico(backend: B) -> Self {
-        Self::new(&PICO, backend)
-    }
-
-    pub fn pico_w(backend: B) -> Self {
-        Self::new(&PICO_W, backend)
+    pub const fn pico_w(backend: B) -> Self {
+        Self {
+            variant: PicoVariant::PicoW,
+            backend,
+        }
     }
 
     pub fn target(&self) -> &'static TargetDescriptor {
-        self.target
+        match self.variant {
+            PicoVariant::Pico => &PICO,
+            PicoVariant::PicoW => &PICO_W,
+        }
     }
 
     pub fn backend(&self) -> &B {
@@ -201,7 +240,7 @@ where
     }
 
     pub fn into_device(self, board_nonce: u32) -> PicoDevice<B> {
-        let descriptor = pico_device_descriptor(self.target, board_nonce);
+        let descriptor = pico_device_descriptor(self.target(), board_nonce);
         BoardVmDevice::new(descriptor, self)
     }
 }
@@ -211,17 +250,31 @@ where
     B: PicoBackend,
 {
     fn capabilities(&self) -> CapabilitySet {
-        self.target.capabilities
+        self.target().capabilities
     }
 
+    // Every method below that takes a pin, or a token that stands for one,
+    // checks it against the pin table before the backend hears of it:
+    //
+    // | call         | refused with      | when                                  |
+    // |--------------|-------------------|---------------------------------------|
+    // | `gpio_open`  | `InvalidPin`      | no such pin in the table              |
+    // |              | `UnsupportedMode` | the pin does not offer the mode       |
+    // | `gpio_write` | `InvalidPin`      | the token is not a pin number (above  |
+    // | `gpio_read`  |                   | `u16`, or not in the table)           |
+    // |              | `UnsupportedMode` | the pin cannot drive / cannot read    |
+    //
+    // PWM, ADC, DAC and the buses are not implemented on this board: the
+    // trait's defaults refuse them with `UnsupportedMode` without touching
+    // anything.
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
-        let pin = normalize_digital_pin(self.target, pin, mode)?;
+        let pin = normalize_digital_pin(pin, mode)?;
         self.backend.configure_gpio(pin, mode)?;
         Ok(pin as u32)
     }
 
     fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError> {
-        let descriptor = digital_pin(self.target, token as u16).ok_or(HalError::InvalidPin)?;
+        let descriptor = token_pin(token)?;
         if !descriptor.supports_output {
             return Err(HalError::UnsupportedMode);
         }
@@ -229,7 +282,7 @@ where
     }
 
     fn gpio_read(&mut self, token: u32) -> Result<Level, HalError> {
-        let descriptor = digital_pin(self.target, token as u16).ok_or(HalError::InvalidPin)?;
+        let descriptor = token_pin(token)?;
         if !descriptor.supports_input {
             return Err(HalError::UnsupportedMode);
         }
@@ -249,18 +302,23 @@ where
     }
 }
 
-pub fn digital_pin(
-    target: &'static TargetDescriptor,
-    pin: u16,
-) -> Option<&'static DigitalPinDescriptor> {
-    target
-        .digital_pins
+/// The pin a GPIO token stands for. The token is the pin number
+/// `gpio_open` returned; it is narrowed with a checked conversion (a token
+/// above `u16::MAX` is no pin, not pin `token % 65536`) and looked up again.
+fn token_pin(token: u32) -> Result<&'static DigitalPinDescriptor, HalError> {
+    let pin = u16::try_from(token).map_err(|_| HalError::InvalidPin)?;
+    digital_pin(pin).ok_or(HalError::InvalidPin)
+}
+
+/// The Pico pin numbered `pin`, from the compile-time table.
+pub fn digital_pin(pin: u16) -> Option<&'static DigitalPinDescriptor> {
+    PICO_DIGITAL_PINS
         .iter()
         .find(|descriptor| descriptor.gpio as u16 == pin)
 }
 
-pub fn is_valid_digital_pin(target: &'static TargetDescriptor, pin: u16, mode: GpioMode) -> bool {
-    digital_pin(target, pin)
+pub fn is_valid_digital_pin(pin: u16, mode: GpioMode) -> bool {
+    digital_pin(pin)
         .map(|descriptor| descriptor.supports_mode(mode))
         .unwrap_or(false)
 }
@@ -312,12 +370,8 @@ const fn pin(
     }
 }
 
-fn normalize_digital_pin(
-    target: &'static TargetDescriptor,
-    pin: u16,
-    mode: GpioMode,
-) -> Result<u8, HalError> {
-    let descriptor = digital_pin(target, pin).ok_or(HalError::InvalidPin)?;
+fn normalize_digital_pin(pin: u16, mode: GpioMode) -> Result<u8, HalError> {
+    let descriptor = digital_pin(pin).ok_or(HalError::InvalidPin)?;
     if descriptor.supports_mode(mode) {
         Ok(descriptor.gpio)
     } else {
@@ -407,7 +461,7 @@ mod tests {
 
     #[test]
     fn knows_gp25_standard_pico_led_pin() {
-        let gp25 = digital_pin(&PICO, 25).unwrap();
+        let gp25 = digital_pin(25).unwrap();
         assert_eq!(gp25.label, "GP25/LED");
         assert!(gp25.supports_output);
     }
@@ -415,7 +469,7 @@ mod tests {
     #[test]
     fn rejects_non_pico_gpio() {
         assert_eq!(
-            normalize_digital_pin(&PICO, 29, GpioMode::Input),
+            normalize_digital_pin(29, GpioMode::Input),
             Err(HalError::InvalidPin)
         );
     }

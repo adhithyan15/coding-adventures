@@ -150,18 +150,36 @@ pub trait ArduinoBackend {
     }
 }
 
+/// The Board VM HAL for one Arduino-family board, over a backend that maps
+/// header pins to the MCU's ports.
+///
+/// It holds the *position* of its board in [`ARDUINO_TARGETS`], not a
+/// descriptor. Every pin check reads that compile-time table, the same table
+/// the host's tables are built from (BVM22, "The HAL checks every pin and
+/// bus"). A descriptor value cannot be trusted: its fields are public, so a
+/// caller can copy a constant and change its pin list. [`ArduinoBoard::new`]
+/// accepts a descriptor only if it equals one of the constants, field for
+/// field, and otherwise builds nothing.
 pub struct ArduinoBoard<B> {
-    target: &'static ArduinoTargetDescriptor,
+    target_index: usize,
     backend: B,
 }
 
 impl<B> ArduinoBoard<B> {
-    pub const fn new(target: &'static ArduinoTargetDescriptor, backend: B) -> Self {
-        Self { target, backend }
+    /// The board for `target`, or `None` if `target` is not, field for
+    /// field, one of [`ARDUINO_TARGETS`].
+    pub fn new(target: &ArduinoTargetDescriptor, backend: B) -> Option<Self> {
+        let target_index = ARDUINO_TARGETS
+            .iter()
+            .position(|candidate| candidate == target)?;
+        Some(Self {
+            target_index,
+            backend,
+        })
     }
 
-    pub const fn target(&self) -> &'static ArduinoTargetDescriptor {
-        self.target
+    pub fn target(&self) -> &'static ArduinoTargetDescriptor {
+        &ARDUINO_TARGETS[self.target_index]
     }
 
     pub const fn backend(&self) -> &B {
@@ -178,26 +196,33 @@ where
     B: ArduinoBackend,
 {
     fn capabilities(&self) -> CapabilitySet {
-        self.target.capabilities
+        self.target().capabilities
     }
 
+    // Every method below that takes a pin, or a token standing for one,
+    // checks it against the board's pin table before the backend hears of
+    // it: `InvalidPin` for no such pin (a token is narrowed with a checked
+    // conversion, never truncated), `UnsupportedMode` for a pin that does
+    // not offer the mode, cannot drive (write) or cannot read (read).
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
-        let pin = normalize_digital_pin(self.target, pin, mode)?;
+        let pin = normalize_digital_pin(self.target(), pin, mode)?;
         self.backend.gpio_open(pin, mode)
     }
 
     fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError> {
-        validate_token(self.target, token)?;
+        validate_token(self.target(), token, GpioMode::Output)?;
         self.backend.gpio_write(token, level)
     }
 
     fn gpio_read(&mut self, token: u32) -> Result<Level, HalError> {
-        validate_token(self.target, token)?;
+        validate_token(self.target(), token, GpioMode::Input)?;
         self.backend.gpio_read(token)
     }
 
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
-        validate_token(self.target, token)?;
+        // Closing needs only that the token is a pin, whatever its modes.
+        let pin = u16::try_from(token).map_err(|_| HalError::InvalidPin)?;
+        digital_pin(self.target(), pin).ok_or(HalError::InvalidPin)?;
         self.backend.gpio_close(token)
     }
 
@@ -253,13 +278,15 @@ pub fn normalize_digital_pin(
     }
 }
 
-fn validate_token(target: &'static ArduinoTargetDescriptor, token: u32) -> Result<u8, HalError> {
-    if token > u16::MAX as u32 {
-        return Err(HalError::InvalidPin);
-    }
-    digital_pin(target, token as u16)
-        .map(|descriptor| descriptor.pin)
-        .ok_or(HalError::InvalidPin)
+/// The pin a GPIO token names, if it can be used as `use_as`. The token
+/// must be exactly a pin number: above `u16::MAX` it is no pin.
+fn validate_token(
+    target: &'static ArduinoTargetDescriptor,
+    token: u32,
+    use_as: GpioMode,
+) -> Result<u8, HalError> {
+    let pin = u16::try_from(token).map_err(|_| HalError::InvalidPin)?;
+    normalize_digital_pin(target, pin, use_as)
 }
 
 const fn pin(
@@ -1160,6 +1187,32 @@ pub const ARDUINO_TARGETS: [ArduinoTargetDescriptor; 26] = [
     ARDUINO_OPTA_WIFI,
 ];
 
+/// How many pin numbers the largest Arduino pin table spans: its highest pin
+/// number plus one. BVM22 calls this `PIN_COUNT`. One [`ArduinoBoard`] type
+/// serves every Arduino target, and the runtime's record of driven pins is
+/// sized per type, so the count is the maximum over [`ARDUINO_TARGETS`].
+/// Computed at compile time; refused above 256.
+pub const ARDUINO_PIN_COUNT: u16 = max_pin_count(&ARDUINO_TARGETS);
+
+const fn max_pin_count(targets: &[ArduinoTargetDescriptor]) -> u16 {
+    let mut count = 0u16;
+    let mut target = 0;
+    while target < targets.len() {
+        let pins = targets[target].digital_pins;
+        let mut index = 0;
+        while index < pins.len() {
+            let next = pins[index].pin as u16 + 1;
+            if next > count {
+                count = next;
+            }
+            index += 1;
+        }
+        target += 1;
+    }
+    assert!(count <= 256, "PIN_COUNT is at most 256");
+    count
+}
+
 pub fn arduino_device_descriptor(
     target: &'static ArduinoTargetDescriptor,
     board_nonce: u32,
@@ -1292,7 +1345,7 @@ mod tests {
                     .unwrap()
                     .pin
             });
-            let board = ArduinoBoard::new(target, FakeBackend::new());
+            let board = ArduinoBoard::new(target, FakeBackend::new()).unwrap();
             let mut runtime: Runtime<_, 8, 4> = Runtime::new(board);
             let mut module = [0u8; BLINK_MODULE_LEN];
             let len = write_blink_module(
@@ -1331,7 +1384,7 @@ mod tests {
 
     #[test]
     fn backend_rejects_unknown_pins_before_backend_io() {
-        let mut board = ArduinoBoard::new(&ARDUINO_UNO_R3, FakeBackend::new());
+        let mut board = ArduinoBoard::new(&ARDUINO_UNO_R3, FakeBackend::new()).unwrap();
         assert_eq!(
             board.gpio_open(255, GpioMode::Output),
             Err(HalError::InvalidPin)

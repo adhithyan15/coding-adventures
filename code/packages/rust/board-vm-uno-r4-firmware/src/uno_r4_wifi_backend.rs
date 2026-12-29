@@ -232,17 +232,17 @@ impl UnoR4Backend for UnoR4WifiPwmBackend {
         }
     }
 
-    fn open_i2c(&mut self, bus: u8) -> Result<u32, HalError> {
-        Ok(0x12_0000 | bus as u32)
+    fn open_i2c(&mut self, _bus: u8) -> Result<(), HalError> {
+        Ok(())
     }
 
-    fn open_spi(&mut self, bus: u8) -> Result<u32, HalError> {
-        Ok(0x13_0000 | bus as u32)
+    fn open_spi(&mut self, _bus: u8) -> Result<(), HalError> {
+        Ok(())
     }
 
-    fn open_uart(&mut self, bus: u8) -> Result<u32, HalError> {
+    fn open_uart(&mut self, bus: u8) -> Result<(), HalError> {
         self.uart(bus)?;
-        Ok(0x14_0000 | bus as u32)
+        Ok(())
     }
 
     fn write_uart(&mut self, bus: u8, byte: u8) -> Result<(), HalError> {

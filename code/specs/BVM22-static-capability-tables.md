@@ -320,6 +320,28 @@ with a checked conversion before the check; one that does not fit is
 `InvalidPin` (BVM14 records that three adapters narrow with `as u16` today).
 The HAL must not substitute another pin or mode for one it refuses.
 
+**As built in step 1.** The ESP32, Pico, Uno R4 and Arduino adapters read
+only their crate's constants: none keeps a run-time descriptor for its
+checks (the Arduino board keeps the index of a constant it was built from,
+and refuses a descriptor that is not one), and every token is narrowed
+exactly. The Uno R4 board issues bus tokens itself (the bus number); its
+backend's opens return no token, so no `token & 0xff` decoding is left.
+Two exceptions, recorded here:
+
+- The BVM20 bench HAL (`fixtures/board-vm/esp32-bench/firmware`) checks the
+  descriptor crate's table at `gpio_open` only. `gpio_write`, `gpio_read`
+  and `gpio_close` take the token `gpio_open` returned and are not
+  re-checked against the table, because that would add work to the toggle
+  path whose cycle counts BVM20 publishes. Its hooks still refuse any pin but
+  2 and 4.
+- The Pico W shares the Pico's pin table, which offers GP23, GP24 and GP25
+  in every mode. On the Pico W those GPIOs are wired to the wireless chip
+  (power enable, data, chip select), so by "The safe state" below they
+  should be reserved. That is a host-table change as well as a port one
+  (`board-vm-targets` maps the same table for both boards) and is left to
+  the host-table step; the Pico W port has no firmware that drives the
+  wireless chip today.
+
 ### Structural validation stays
 
 The validator stays in every live image and runs once per upload. It is not a

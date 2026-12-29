@@ -38,6 +38,16 @@ mod board {
     /// Evaluated at build time; the per-boot nonce is set at init.
     pub const DESCRIPTOR: board_vm_device::DeviceDescriptor<'static> =
         board_vm_esp32::esp32_device_descriptor(&board_vm_esp32::ESP32_DEVKIT_V1, 0);
+
+    /// The DevKit V1 pin table's answer for opening `pin` in `mode`.
+    pub fn check_gpio_open(pin: u16, mode: GpioMode) -> Result<(), HalError> {
+        match board_vm_esp32::digital_pin(pin) {
+            None => Err(HalError::InvalidPin),
+            Some(descriptor) if descriptor.supports_mode(mode) => Ok(()),
+            Some(_) => Err(HalError::UnsupportedMode),
+        }
+    }
+    use board_vm_runtime::{GpioMode, HalError};
 }
 
 #[cfg(feature = "board-uno-r4")]
@@ -58,6 +68,19 @@ mod board {
             0,
             board_vm_ir::CapabilitySet::blink_mvp(),
         );
+
+    /// The Uno R4 pin table's answer for opening `pin` in `mode`.
+    pub fn check_gpio_open(pin: u16, mode: GpioMode) -> Result<(), HalError> {
+        match u8::try_from(pin)
+            .ok()
+            .and_then(board_vm_uno_r4::digital_pin)
+        {
+            None => Err(HalError::InvalidPin),
+            Some(descriptor) if descriptor.supports_mode(mode) => Ok(()),
+            Some(_) => Err(HalError::UnsupportedMode),
+        }
+    }
+    use board_vm_runtime::{GpioMode, HalError};
 }
 
 #[cfg(feature = "board-pico")]
@@ -70,6 +93,16 @@ mod board {
     /// Evaluated at build time; the per-boot nonce is set at init.
     pub const DESCRIPTOR: board_vm_device::DeviceDescriptor<'static> =
         board_vm_pico::pico_device_descriptor(&board_vm_pico::PICO, 0);
+
+    /// The Pico pin table's answer for opening `pin` in `mode`.
+    pub fn check_gpio_open(pin: u16, mode: GpioMode) -> Result<(), HalError> {
+        match board_vm_pico::digital_pin(pin) {
+            None => Err(HalError::InvalidPin),
+            Some(descriptor) if descriptor.supports_mode(mode) => Ok(()),
+            Some(_) => Err(HalError::UnsupportedMode),
+        }
+    }
+    use board_vm_runtime::{GpioMode, HalError};
 }
 
 #[cfg(not(any(
@@ -95,9 +128,19 @@ extern "C" {
 }
 
 /// The VM's view of the board: every operation is one hook call. The GPIO
-/// token is the pin number, as in native code. Pin policy (which pins the
-/// bench lets a program touch) lives in the hooks, so it is identical for
-/// every deployment mode.
+/// token is the pin number, as in native code.
+///
+/// Two checks guard a pin, in order. `gpio_open` first asks the board's
+/// descriptor crate (its compile-time pin table, BVM22 "The HAL checks every
+/// pin and bus"), so a pin or mode the board forbids never reaches a hook.
+/// Then the hooks enforce the bench's own policy (pins 2 and 4 only), which
+/// is identical for every deployment mode, native code included.
+///
+/// `gpio_write`, `gpio_read` and `gpio_close` take a token, not a pin, and
+/// are not re-checked against the table here: the runtime passes only a
+/// token this HAL returned from a successful open, and the hooks re-check
+/// the pin. Re-checking would add work to the measured toggle path, which
+/// BVM20's numbers would then have to be re-measured for.
 struct BenchHal;
 
 fn hook_result(code: i32) -> Result<(), HalError> {
@@ -114,6 +157,7 @@ impl BoardHal for BenchHal {
     }
 
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
+        board::check_gpio_open(pin, mode)?;
         let mode = match mode {
             GpioMode::Input => 0,
             GpioMode::Output => 1,
