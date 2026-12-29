@@ -99,6 +99,13 @@ fn wrap(manifest: BindingManifest) -> EvidenceBindingFile {
     }
 }
 
+/// Every line of `text` except the panic-hook line the shared prelude emits.
+fn without_panic_hook(text: &str) -> Vec<&str> {
+    text.split('\n')
+        .filter(|line| line.trim_start() != "std::panic::set_hook(Box::new(|_| ()));")
+        .collect()
+}
+
 #[test]
 fn checked_in_harness_matches_the_spec_and_generator() {
     let generated = with_parsed(SPEC, |file| {
@@ -106,8 +113,13 @@ fn checked_in_harness_matches_the_spec_and_generator() {
         compile_rust_evidence_harness(file, &checked, &wrap(ct_bindings()), &options(SPEC))
             .expect("generation must succeed")
     });
+    // CI-S16 transition (issue #21974): ct-compare's harness has dropped the
+    // panic-hook line before the shared prelude does. Ignore exactly that line,
+    // as gen_evidence --check and v0_compat do; every other byte must match.
+    // Restore the plain comparison when the prelude drops the line.
     assert_eq!(
-        generated, CHECKED_IN,
+        without_panic_hook(&generated),
+        without_panic_hook(CHECKED_IN),
         "tests/generated/warrant_evidence.rs is stale; run the gen_evidence example"
     );
     assert!(CHECKED_IN.contains(&sha256_hex(SPEC.as_bytes())));

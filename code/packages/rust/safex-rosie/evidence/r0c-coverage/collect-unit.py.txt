@@ -1,0 +1,75 @@
+"""Development-only source-bound reporting for a separately run unit object."""
+import gzip
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+
+root = Path('/workspace/coding-adventures/.codex/worktrees/safex-rosie-classes')
+scratch = Path('/workspace/safex-work/rosie-classes-coverage')
+out = root / 'code/packages/rust/safex-rosie/evidence/r0c-coverage'
+out.mkdir(exist_ok=True)
+llvm = Path('/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin')
+binary = Path(json.loads((scratch / 'unit-binary.json').read_text())[0])
+profiles = sorted((scratch / 'unit-profiles').glob('*.profraw'))
+assert len(profiles) == 1
+profile = scratch / 'unit.profdata'
+commands = {'merge': [str(llvm / 'llvm-profdata'), 'merge', '-sparse', str(profiles[0]), '-o', str(profile)]}
+subprocess.run(commands['merge'], check=True)
+sources = [root / 'code/packages/rust/safex-rosie/src/lib.rs', root / 'code/packages/rust/safex-rosie/src/cpu.rs']
+common = [str(binary), '-instr-profile=' + str(profile), *map(str, sources)]
+for name, operation in [('unit-export-full.json', ['export']), ('unit-export-summary.json', ['export', '--summary-only']), ('unit-report.txt', ['report', '-dump'])]:
+    command = [str(llvm / 'llvm-cov'), *operation, *common]
+    commands[name] = command
+    with (scratch / name).open('wb') as stream:
+        result = subprocess.run(command, check=True, stdout=stream, stderr=subprocess.PIPE)
+    (out / (name + '.stderr.txt')).write_bytes(result.stderr)
+    assert not result.stderr, result.stderr
+full = json.loads((scratch / 'unit-export-full.json').read_text())
+reconciler = root / 'code/packages/rust/safex-rosie/evidence/r0a-coverage/reconcile.py'
+spec = importlib.util.spec_from_file_location('reconcile', reconciler)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+results = {}
+for source in sources:
+    stem = source.stem
+    selection = {'files': [f for f in full['data'][0]['files'] if f['filename'] == str(source)], 'functions': [f for f in full['data'][0]['functions'] if str(source) in f['filenames']]}
+    command = [str(llvm / 'llvm-cov'), 'show', str(binary), '-instr-profile=' + str(profile), str(source)]
+    commands[stem + '-lines.txt'] = command
+    result = subprocess.run(command, check=True, capture_output=True)
+    (out / ('unit-' + stem + '-lines.stderr.txt')).write_bytes(result.stderr)
+    assert not result.stderr, result.stderr
+    (out / ('unit-' + stem + '-lines.txt.gz')).write_bytes(gzip.compress(result.stdout, mtime=0))
+    (out / ('unit-' + stem + '-source-regions.json.gz')).write_bytes(gzip.compress((json.dumps(selection, indent=2) + '\n').encode(), mtime=0))
+    results[stem] = module.reconcile(selection, result.stdout.decode())
+    results[stem]['llvm_summary'] = selection['files'][0]['summary']
+for name in ['unit-export-summary.json', 'unit-report.txt']:
+    (out / name).write_bytes((scratch / name).read_bytes())
+(out / 'unit-reconciliation.json').write_text(json.dumps(results, indent=2) + '\n')
+
+def binding(path):
+    return {'path': str(path), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+
+source_files = sorted((root / 'code/packages/rust/safex-rosie/src').glob('**/*.rs'))
+source_files += [root / 'code/packages/rust/Cargo.lock', root / 'code/packages/rust/safex-rosie/Cargo.toml']
+manifest = {
+    'scope': 'Finite unit-only native coverage diagnostic including owned fault hooks; integration conformance, generated tables and dependencies are separate. No branches/performance measured.',
+    'source_commit': 'cb357b64147c58bf8e311fa4962a71a07701216a',
+    'source_tree': 'fa901a3ba25e566bec556180b10dacbc1e14ab8f',
+    'environment': {'CARGO_TARGET_DIR': '/workspace/safex-work/target-rosie-classes', 'RUSTFLAGS': '-C instrument-coverage', 'CARGO_INCREMENTAL': '0', 'CARGO_BUILD_JOBS': '1', 'CARGO_PROFILE_DEV_DEBUG': '0', 'CARGO_PROFILE_TEST_DEBUG': '0'},
+    'build_command': ['cargo', 'test', '--locked', '--manifest-path', 'code/packages/rust/Cargo.toml', '-p', 'safex-rosie', '--lib', '--no-run', '--message-format=json', '--config', 'profile.test.package.safex-rosie.opt-level=2', '--config', 'profile.test.package.safex-rosie.debug-assertions=true', '--config', 'profile.test.package.safex-rosie.overflow-checks=true'],
+    'build_workdir': str(root),
+    'run_command': ['env', 'LLVM_PROFILE_FILE=' + str(scratch / 'unit-profiles/%m-%p.profraw'), str(binary)],
+    'method': 'Instrumented build scripts use separate build-profiles directory; only the separately executed unit binary and its fresh single profile enter these reports. Source-selected export/report/show emit no LLVM warnings. Ordinary regions reconcile LLVM source-extent sums and unique annotated rows. No branch instrumentation.',
+    'commands': commands, 'binary': binding(binary), 'raw_profile': binding(profiles[0]), 'profile': binding(profile),
+    'full_export_local': binding(scratch / 'unit-export-full.json'),
+    'sources': [{'path': str(p.relative_to(root)), 'sha256': binding(p)['sha256']} for p in source_files],
+    'tools': [dict(binding(llvm / name), version=subprocess.check_output([str(llvm / name), '--version'], text=True)) for name in ['llvm-cov', 'llvm-profdata']],
+    'rustc': subprocess.check_output(['/workspace/task-tools/rustup/toolchains/1.100.0-x86_64-unknown-linux-gnu/bin/rustc', '-vV'], text=True),
+    'reconciler': binding(reconciler), 'run_log_local': binding(scratch / 'unit-tests.log'),
+    'files': [binding(p) for p in sorted(out.iterdir()) if p.name != 'manifest.json'],
+}
+(out / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+for name, result in results.items():
+    print(name, result['llvm_summary'], 'unique', result['annotated_covered_lines'], result['annotated_unique_lines'])
