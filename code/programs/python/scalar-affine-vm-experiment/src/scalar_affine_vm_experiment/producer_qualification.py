@@ -5,11 +5,29 @@ cannot authenticate source execution or qualify unrelated supplied payloads.
 This unit has no I/O and no public/export/evidence-E success state.
 """
 
+import json
 import hashlib
 import re
 
 from .lifecycle import ContractError, compact_bytes, parse_json_bytes
 from .release_descriptor import CAPS
+
+def _parse_installed_provider_context(raw, expected_run_id, label):
+    if type(raw) is not str:
+        raise ValueError(f"{label} context provider must return text")
+    if len(raw) > 4096:
+        raise ValueError("installed context exceeds 4096-byte context limit")
+    encoded = raw.encode("utf-8")
+    if len(encoded) > 4096:
+        raise ValueError("installed context exceeds 4096-byte context limit")
+    document = json.loads(raw)
+    if type(document) is not dict:
+        raise ValueError(f"{label} context must be a JSON object")
+    if raw != compact_bytes(document).decode("utf-8"):
+        raise ValueError(f"{label} context must use canonical compact JSON")
+    if document.get("run_id") != expected_run_id:
+        raise ValueError(f"{label} context run_id mismatch")
+    return document
 
 TEST_PATH = "code/programs/python/scalar-affine-vm-experiment/tests/test_public_cli.py"
 TEST_PREFIX = "test_public_cli.PublicLifecycleCliTests."

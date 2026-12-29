@@ -38,6 +38,7 @@ from scalar_affine_vm_experiment.producer_qualification import (
     INSTRUMENT_PATH,
     TEST_PATH,
     TESTS,
+    _parse_installed_provider_context,
     run_local_producer_output_check,
 )
 from scalar_affine_vm_experiment.release_descriptor import CAPS
@@ -1624,24 +1625,7 @@ def installed_controller(
         original_teardown = case.tearDown
         case.tearDown = lambda: None
         make_context = (lambda run_id: cli_tests._context(run_id, profile)) if context_provider is None else context_provider
-        def parse_provider_context(raw, expected_run_id, label):
-            if type(raw) is not str:
-                raise ValueError(f"{label} context provider must return text")
-            if len(raw) > 4096:
-                raise ValueError("installed context exceeds 4096-byte context limit")
-            encoded = raw.encode("utf-8")
-            if len(encoded) > 4096:
-                raise ValueError("installed context exceeds 4096-byte context limit")
-            document = json.loads(raw)
-            if type(document) is not dict:
-                raise ValueError(f"{label} context must be a JSON object")
-            if raw != compact_bytes(document).decode("utf-8"):
-                raise ValueError(f"{label} context must use canonical compact JSON")
-            if document.get("run_id") != expected_run_id:
-                raise ValueError(f"{label} context run_id mismatch")
-            return document
-
-        context = parse_provider_context(make_context("full-run"), "full-run", "installed full-run")
+        context = _parse_installed_provider_context(make_context("full-run"), "full-run", "installed full-run")
         if context.get("source_revision") != revision:
             raise ValueError("installed full-run context source_revision mismatch")
         paths = (TEST_PATH, INSTRUMENT_PATH, CONTROLLER_PATH)
@@ -1676,7 +1660,7 @@ def installed_controller(
             if index == 3:
                 args += ["--source-run-id", "checkpoint-137"]
             context_raw = make_context(run_id)
-            command_context = parse_provider_context(context_raw, run_id, "installed command")
+            command_context = _parse_installed_provider_context(context_raw, run_id, "installed command")
             expected_context = dict(context)
             expected_context["run_id"] = run_id
             if compact_bytes(command_context) != compact_bytes(expected_context):
