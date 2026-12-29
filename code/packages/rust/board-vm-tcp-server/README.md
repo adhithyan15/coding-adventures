@@ -34,7 +34,9 @@ backward jump the program takes, the first call that may wait and returns
 budget was requested or configured (BVM03, "Instruction Budget"). So a
 background program cannot keep the server from its socket for longer than
 one such call plus one program length of instructions, and `STOP` is served
-between any two sleeps.
+between any two sleeps. One call sleeps at most 65.535 seconds (the retrying
+DNS calls are refused if their total backoff is more); what else it waits
+for is the HAL's, and a virtual board's HAL does not block.
 
 The foreground limit of 100,000 (`MAX_FOREGROUND_INSTRUCTIONS`) is a fuel
 limit, and the runtime rounds a fuel limit up to a check point: a foreground

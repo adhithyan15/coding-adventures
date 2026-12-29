@@ -57,11 +57,17 @@ pub const DEFAULT_MAX_FRAME_PAYLOAD: u16 = 256;
 /// What this bounds: a background slice executes at most as many
 /// instructions as the program has bytes, and makes at most one waiting
 /// call. `poll_background` is synchronous, so that one call is also the
-/// longest the device can be away from `STOP`, `RESET_VM` and `PING`: one
-/// `time.sleep_ms` is at most 65.535 seconds, and the other calls take what
-/// the board's HAL lets them take. The device cannot shorten a single call;
-/// a deployment that needs a tighter answer time bounds it in its HAL or
-/// refuses the program at admission.
+/// longest the device can be away from `STOP`, `RESET_VM` and `PING`. The
+/// runtime lets no call sleep for more than 65.535 seconds in total (one
+/// `time.sleep_ms`, or all the backoff of one retrying DNS call, which also
+/// makes at most 8 exchanges). Beyond sleeping, a call is HAL calls whose
+/// timeouts the board owns, at most 32 of them: with `T` the longest one HAL
+/// call may block, a slice is away for at most `65.535 s + 32 * T` plus the
+/// dispatch of one program length (BVM03, "The wall-time bound"). A HAL
+/// that can block for ever makes that infinite, so a board that must answer
+/// its host needs a HAL with timeouts. The device cannot shorten a single
+/// call; a deployment that needs a tighter answer time bounds it in its HAL
+/// or refuses the program at admission.
 ///
 /// What it costs: a program whose laps are very short does little work
 /// between two looks at the transport.

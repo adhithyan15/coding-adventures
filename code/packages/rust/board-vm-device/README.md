@@ -51,9 +51,14 @@ clamps the budget it is given to that same 1: a caller cannot ask for more.
 
 `poll_background` is synchronous: while a slice runs, the device serves no
 frame. The one waiting call is therefore the longest the device is away from
-`STOP`, `RESET_VM` and `PING`. A single `time.sleep_ms` is at most 65.535
-seconds; other calls take what the board's HAL allows. A program of nothing
-but sleeps, with no loop, is stopped between any two of them.
+`STOP`, `RESET_VM` and `PING`. The runtime lets no call sleep more than
+65.535 seconds in total: one `time.sleep_ms`, or all the backoff of one
+retrying DNS call, which is refused before it starts if it asks for more or
+for more than 8 exchanges. Everything else a call waits for is a HAL call,
+at most 32 per capability call, and the board's HAL owns those timeouts: a
+HAL whose reads can block for ever can still keep the device away for ever.
+A program of nothing but sleeps, with no loop, is stopped between any two
+of them.
 
 ### Fuel limits are rounded up to a check point
 
