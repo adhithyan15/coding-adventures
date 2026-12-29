@@ -974,3 +974,16 @@ command-row identity bounds. Share the pure byte/type check with `_output_parse`
 leaving its existing early raw-input check at the same point and in the same
 order. This check adds no schema, normalization, or execution; a refusal returns
 no plan/capture through existing owned cleanup.
+
+### Installed plan run-root binding before handoff
+
+After the existing argv, command-row identity, and completed-plan byte bounds,
+check the constructed command arguments against the same pure root expression
+used by installed command consumption: `installed.log_root + "/runs"`. The first
+four command rows must carry that value at their constructed `--run-root` value
+position (accounting for the extra checkpoint module prefix); the infer row's
+`--bundle-root` and `--input-file` values must use that root with the existing
+`/full-run` and `/full-run/inference-input.json` suffixes. This compares only
+the fixed constructed positions, adds no path access or normalization, and
+preserves raw argv. A mismatch refuses plan/capture handoff through owned
+cleanup.
