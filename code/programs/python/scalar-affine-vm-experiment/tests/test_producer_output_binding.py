@@ -1582,7 +1582,7 @@ def installed_controller(
     if type(revision) is not str or not revision or profile.source_revision != revision:
         raise ValueError("installed profile source revision differs from runner revision")
     git_metadata_observer = _GitSourceObserver(ROOT, time.monotonic() + 8.0) if git_observer is None else git_observer
-    _validate_current_revision_tree(revision, git_metadata_observer)
+    initial_git_pair = _validate_current_revision_tree(revision, git_metadata_observer)
     input_snapshot = installed_input_snapshot(profile)
     probe = _probe_selected_interpreter if probe_observer is None else probe_observer
     runtime = probe(profile.executable, profile.cwd)
@@ -1684,6 +1684,10 @@ def installed_controller(
                     "test_origins": origins, "commands": commands, "installed": installed}
         if installed_input_snapshot(profile) != input_snapshot:
             raise ValueError("selected inputs changed before installed plan handoff")
+        handoff_git_metadata_observer = _GitSourceObserver(ROOT, time.monotonic() + 8.0) if git_observer is None else git_observer
+        handoff_git_pair = _validate_current_revision_tree(revision, handoff_git_metadata_observer)
+        if handoff_git_pair != initial_git_pair:
+            raise SourceBindingError("source binding commit/tree changed before installed plan handoff")
         captured = []
         def capture(raw):
             assert raw == compact_bytes(plan), "independently selected installed plan changed"
