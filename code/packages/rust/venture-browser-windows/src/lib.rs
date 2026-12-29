@@ -24,6 +24,9 @@ use venture_browser_core::{
 use venture_browser_core::browser_bridge_response_json;
 
 #[cfg(any(target_os = "windows", test))]
+use venture_browser_core::BookmarkRepositoryError;
+
+#[cfg(any(target_os = "windows", test))]
 use venture_browser_core::BrowserHostEffect;
 
 pub const VERSION: &str = "0.1.0";
@@ -78,11 +81,112 @@ where
 //                    new-succeeded
 //
 // The library only calls the callback. It opens no file and reads no setting
-// of its own to do this.
+// of its own to do this. Without a callback none of the wrappers is built.
+//
+// ── What a phase line may say ────────────────────────────────────────────
+//
+// Phase lines end up in a log that people paste into reports, so they carry
+// only what is needed to place a stall:
+//
+// | value                 | what is reported                              |
+// |-----------------------|-----------------------------------------------|
+// | start page URL        | no user name, password, query or fragment     |
+// | `data:` and the like  | the scheme alone                              |
+// | subresource URLs      | nothing; the page chose them                  |
+// | errors                | a kind, never the error's own text            |
+
+/// The most characters of a URL or panic message that a phase line carries.
+const REPORTED_TEXT_LIMIT: usize = 200;
+
+/// The start page URL with everything that may be private removed.
+///
+/// Only `http` and `https` URLs keep more than their scheme. When it is not
+/// clear where the host name ends, the scheme alone is reported.
+fn redacted_url(url: &str) -> String {
+    let url: String = url.chars().filter(|c| !c.is_control()).collect();
+    let Some((scheme, rest)) = url.trim().split_once(':') else {
+        return "url-without-scheme".to_string();
+    };
+    let scheme = scheme.to_ascii_lowercase();
+    let is_scheme = !scheme.is_empty()
+        && scheme
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b));
+    if !is_scheme {
+        return "url-without-scheme".to_string();
+    }
+    let scheme_only: String = format!("{scheme}:")
+        .chars()
+        .take(REPORTED_TEXT_LIMIT)
+        .collect();
+    if scheme != "http" && scheme != "https" {
+        return scheme_only;
+    }
+    let Some(rest) = rest.strip_prefix("//") else {
+        return scheme_only;
+    };
+    let (authority, path) = rest.split_at(rest.find(['/', '\\']).unwrap_or(rest.len()));
+    // `user:pa?ss@host`: an `@` after a `?` or `#` leaves the host unclear.
+    let mark = authority.find(['?', '#']).unwrap_or(authority.len());
+    if authority[mark..].contains('@') {
+        return scheme_only;
+    }
+    // Drop `user:password@`, then anything from the query or fragment on.
+    let host_and_after = authority.rsplit('@').next().unwrap_or_default();
+    let mark = host_and_after
+        .find(['?', '#'])
+        .unwrap_or(host_and_after.len());
+    let host = &host_and_after[..mark];
+    // A colon after the host must introduce a port number. If it does not,
+    // this is more likely a password than a host.
+    let after_address = host.rsplit(']').next().unwrap_or_default();
+    let has_plain_port = after_address
+        .split_once(':')
+        .is_none_or(|(_, port)| port.bytes().all(|b| b.is_ascii_digit()));
+    if !has_plain_port {
+        return scheme_only;
+    }
+    let path = if mark < host_and_after.len() {
+        ""
+    } else {
+        path.split(['?', '#']).next().unwrap_or_default()
+    };
+    format!("{scheme}://{host}{path}")
+        .chars()
+        .take(REPORTED_TEXT_LIMIT)
+        .collect()
+}
+
+/// The class of a transport error. The message itself can quote a URL or a
+/// server's bytes, so it is only searched for words, never copied.
+fn fetch_error_kind(message: &str) -> &'static str {
+    let message = message.to_ascii_lowercase();
+    let says = |word: &str| message.contains(word);
+    if says("timed out") || says("timeout") {
+        "timeout"
+    } else if says("dns") {
+        "dns"
+    } else if says("refused") {
+        "connection-refused"
+    } else if says("redirect") {
+        "redirect"
+    } else if says("tcp error") {
+        "tcp"
+    } else if says("url") || says("scheme") {
+        "url"
+    } else if says("response") {
+        "http-response"
+    } else {
+        "other"
+    }
+}
 
 struct ReportingFetcher<'a> {
     inner: &'a dyn BrowserResourceFetcher,
     report: &'a dyn Fn(&str),
+    /// Set by the first fetch. That one is the document; every later fetch is
+    /// for a resource the document named, and is forwarded without a word.
+    seen: Cell<bool>,
 }
 
 impl ReportingFetcher<'_> {
@@ -91,7 +195,10 @@ impl ReportingFetcher<'_> {
         url: &str,
         fetch: impl FnOnce() -> Result<BrowserFetchResponse, String>,
     ) -> Result<BrowserFetchResponse, String> {
-        (self.report)(&format!("fetch-started {url}"));
+        if self.seen.replace(true) {
+            return fetch();
+        }
+        (self.report)(&format!("fetch-started {}", redacted_url(url)));
         let result = fetch();
         match &result {
             Ok(response) => (self.report)(&format!(
@@ -99,7 +206,7 @@ impl ReportingFetcher<'_> {
                 response.status,
                 response.body.len()
             )),
-            Err(error) => (self.report)(&format!("fetch-failed {error}")),
+            Err(error) => (self.report)(&format!("fetch-failed {}", fetch_error_kind(error))),
         }
         result
     }
@@ -146,24 +253,24 @@ impl<'a> FirstCall<'a> {
     }
 }
 
-struct ReportingMeasurer<'a> {
-    inner: NativeMeasurer,
+struct ReportingMeasurer<'a, M> {
+    inner: M,
     first: FirstCall<'a>,
 }
 
-impl TextMeasurer for ReportingMeasurer<'_> {
+impl<M: TextMeasurer> TextMeasurer for ReportingMeasurer<'_, M> {
     fn measure(&self, text: &str, font: &FontSpec, max_width: Option<f64>) -> MeasureResult {
         self.first.run(|| self.inner.measure(text, font, max_width))
     }
 }
 
-struct ReportingShaper<'a> {
-    inner: NativeShaper,
+struct ReportingShaper<'a, S> {
+    inner: S,
     first: FirstCall<'a>,
 }
 
-impl TextShaper for ReportingShaper<'_> {
-    type Handle = <NativeShaper as TextShaper>::Handle;
+impl<S: TextShaper> TextShaper for ReportingShaper<'_, S> {
+    type Handle = S::Handle;
 
     fn shape(
         &self,
@@ -217,6 +324,7 @@ fn execute_initial_navigation(
         &ReportingFetcher {
             inner: fetcher,
             report,
+            seen: Cell::new(false),
         },
     )?;
     Ok(())
@@ -326,6 +434,101 @@ fn route_control_text(session: &mut BrowserSession, text: &str, width: f64, heig
     session.control_text_input(text, &pipeline).is_some()
 }
 
+// ── The reporting C ABI, apart from its raw pointers ─────────────────────
+//
+// The exported function exists only on Windows, so everything it decides lives
+// here where the tests of any platform can run it.
+
+/// Called with a NUL-terminated UTF-8 step name that is valid only for the
+/// duration of the call.
+#[cfg(any(target_os = "windows", test))]
+pub type PhaseCallback = unsafe extern "C" fn(phase: *const std::ffi::c_char);
+
+/// Hand one step name to a C callback.
+///
+/// # Safety
+///
+/// `callback` must really have the [`PhaseCallback`] ABI and must not unwind.
+#[cfg(any(target_os = "windows", test))]
+unsafe fn call_phase_callback(callback: PhaseCallback, phase: &str) {
+    // With every NUL replaced the conversion cannot fail.
+    let phase = std::ffi::CString::new(phase.replace('\0', " ")).unwrap_or_default();
+    // SAFETY: the caller vouches for the callback's ABI and that it does not
+    // unwind. `phase` is NUL-terminated and outlives the call.
+    unsafe { callback(phase.as_ptr()) };
+}
+
+/// Why construction returned an error, without the URL, path or message the
+/// error carries. The URL was already reported, redacted, by `fetch-started`.
+#[cfg(any(target_os = "windows", test))]
+fn failure_summary(error: &BrowserCommandError) -> String {
+    match error {
+        BrowserCommandError::Bookmark(error) => {
+            let kind = match error {
+                BookmarkRepositoryError::Unavailable(_) => "unavailable",
+                BookmarkRepositoryError::Corrupt(_) => "corrupt",
+                BookmarkRepositoryError::UnsupportedSchema(_) => "unsupported-schema",
+            };
+            format!("bookmarks-failed {kind}")
+        }
+        BrowserCommandError::Load(error) => match error {
+            BrowserLoadError::Fetch { message, .. } => {
+                format!("fetch {}", fetch_error_kind(message))
+            }
+            BrowserLoadError::HttpStatus { status, .. } => format!("http-status {status}"),
+            BrowserLoadError::UnsupportedMediaType { .. } => "unsupported-media-type".to_string(),
+            BrowserLoadError::Parse { .. } => "parse".to_string(),
+            BrowserLoadError::Form { .. } => "form".to_string(),
+        },
+    }
+}
+
+/// A panic's message, unless it names a path or URL.
+#[cfg(any(target_os = "windows", test))]
+fn panic_summary(panic: &(dyn std::any::Any + Send)) -> String {
+    let message = panic
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("no panic message");
+    if message.contains(['/', '\\']) || message.contains("data:") {
+        return "message withheld (it names a path or URL)".to_string();
+    }
+    message
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(REPORTED_TEXT_LIMIT)
+        .collect()
+}
+
+/// Run `build` on the caller's start URL, report how it ended, and keep any
+/// panic from reaching the C caller.
+#[cfg(any(target_os = "windows", test))]
+fn construct_reporting(
+    start_url: Option<String>,
+    report: &dyn Fn(&str),
+    build: impl FnOnce(&str) -> Result<WindowsBrowserHost, BrowserCommandError>,
+) -> Option<WindowsBrowserHost> {
+    let Some(start_url) = start_url else {
+        report("new-failed: start URL is null or not UTF-8");
+        return None;
+    };
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(&start_url))) {
+        Ok(Ok(host)) => {
+            report("new-succeeded");
+            Some(host)
+        }
+        Ok(Err(error)) => {
+            report(&format!("new-failed: {}", failure_summary(&error)));
+            None
+        }
+        Err(panic) => {
+            report(&format!("new-panicked: {}", panic_summary(panic.as_ref())));
+            None
+        }
+    }
+}
+
 struct OwnedFetcher(Box<dyn BrowserResourceFetcher>);
 
 impl BrowserResourceFetcher for OwnedFetcher {
@@ -349,7 +552,7 @@ pub struct WindowsBrowserHost {
 
 impl WindowsBrowserHost {
     pub fn new(start_url: &str, width: f64, height: f64) -> Result<Self, BrowserCommandError> {
-        Self::new_reporting(start_url, width, height, &|_| {})
+        Self::open(start_url, width, height, None)
     }
 
     /// [`Self::new`], naming each construction step to `report` as it happens.
@@ -359,9 +562,21 @@ impl WindowsBrowserHost {
         height: f64,
         report: &dyn Fn(&str),
     ) -> Result<Self, BrowserCommandError> {
-        report("bookmarks-path-resolving");
+        Self::open(start_url, width, height, Some(report))
+    }
+
+    /// The host of a real run: the user's bookmark file and the HTTP fetcher.
+    fn open(
+        start_url: &str,
+        width: f64,
+        height: f64,
+        report: Option<&dyn Fn(&str)>,
+    ) -> Result<Self, BrowserCommandError> {
+        if let Some(report) = report {
+            report("bookmarks-path-resolving");
+        }
         let path = default_bookmark_path()?;
-        Self::new_with_fetcher_and_bookmarks_reporting(
+        Self::build(
             start_url,
             width,
             height,
@@ -402,14 +617,7 @@ impl WindowsBrowserHost {
         fetcher: Box<dyn BrowserResourceFetcher>,
         bookmarks: Box<dyn BookmarkRepository>,
     ) -> Result<Self, BrowserCommandError> {
-        Self::new_with_fetcher_and_bookmarks_reporting(
-            start_url,
-            width,
-            height,
-            fetcher,
-            bookmarks,
-            &|_| {},
-        )
+        Self::build(start_url, width, height, fetcher, bookmarks, None)
     }
 
     /// [`Self::new_with_fetcher_and_bookmarks`] with the construction steps
@@ -420,15 +628,50 @@ impl WindowsBrowserHost {
         width: f64,
         height: f64,
         fetcher: Box<dyn BrowserResourceFetcher>,
-        mut bookmarks: Box<dyn BookmarkRepository>,
+        bookmarks: Box<dyn BookmarkRepository>,
         report: &dyn Fn(&str),
     ) -> Result<Self, BrowserCommandError> {
+        Self::build(start_url, width, height, fetcher, bookmarks, Some(report))
+    }
+
+    /// Load the bookmarks, then the start page. With no `report` the
+    /// collaborators are used as they are: nothing is wrapped or formatted.
+    fn build(
+        start_url: &str,
+        width: f64,
+        height: f64,
+        fetcher: Box<dyn BrowserResourceFetcher>,
+        mut bookmarks: Box<dyn BookmarkRepository>,
+        report: Option<&dyn Fn(&str)>,
+    ) -> Result<Self, BrowserCommandError> {
         let fetcher = OwnedFetcher(fetcher);
-        report("bookmarks-loading");
+        if let Some(report) = report {
+            report("bookmarks-loading");
+        }
         let catalog = bookmarks.load()?;
-        report("bookmarks-loaded");
         let mut session = BrowserSession::new(start_url, height);
-        execute_initial_navigation(&mut session, start_url, width, height, &fetcher, report)?;
+        match report {
+            None => {
+                execute_navigation(
+                    &mut session,
+                    BrowserNavigation::Navigate(start_url.to_string()),
+                    width,
+                    height,
+                    &fetcher,
+                )?;
+            }
+            Some(report) => {
+                report("bookmarks-loaded");
+                execute_initial_navigation(
+                    &mut session,
+                    start_url,
+                    width,
+                    height,
+                    &fetcher,
+                    report,
+                )?;
+            }
+        }
         session.replace_bookmarks(catalog);
         Ok(Self {
             controller: BrowserHostController::new(session),
@@ -873,17 +1116,15 @@ mod ffi {
             .unwrap_or(std::ptr::null_mut())
     }
 
-    /// Called with a NUL-terminated UTF-8 step name that is valid only for
-    /// the duration of the call.
-    pub type PhaseCallback = unsafe extern "C" fn(phase: *const c_char);
-
     /// `venture_browser_windows_new`, naming each construction step to
     /// `callback`, including why construction failed. A failure still returns
     /// null. A null callback makes this the plain constructor.
     ///
     /// # Safety
     ///
-    /// `callback` must be null or a function that does not unwind.
+    /// `start_url` must be null or point to a NUL-terminated string that stays
+    /// valid for this call. `callback` must be null or a function with the
+    /// declared `extern "C"` ABI ([`PhaseCallback`]) that does not unwind.
     #[no_mangle]
     pub unsafe extern "C" fn venture_browser_windows_new_reporting(
         start_url: *const c_char,
@@ -894,36 +1135,15 @@ mod ffi {
         let Some(callback) = callback else {
             return venture_browser_windows_new(start_url, width, height);
         };
-        let report = move |phase: &str| {
-            if let Ok(phase) = CString::new(phase.replace('\0', " ")) {
-                unsafe { callback(phase.as_ptr()) };
-            }
-        };
-        let Some(start_url) = string_arg(start_url) else {
-            report("new-failed: start URL is null or not UTF-8");
-            return std::ptr::null_mut();
-        };
-        match catch_unwind(AssertUnwindSafe(|| {
-            WindowsBrowserHost::new_reporting(&start_url, width, height, &report)
-        })) {
-            Ok(Ok(host)) => {
-                report("new-succeeded");
-                Box::into_raw(Box::new(host))
-            }
-            Ok(Err(error)) => {
-                report(&format!("new-failed: {error}"));
-                std::ptr::null_mut()
-            }
-            Err(panic) => {
-                let message = panic
-                    .downcast_ref::<&str>()
-                    .map(|message| message.to_string())
-                    .or_else(|| panic.downcast_ref::<String>().cloned())
-                    .unwrap_or_else(|| "no panic message".to_string());
-                report(&format!("new-panicked: {message}"));
-                std::ptr::null_mut()
-            }
-        }
+        // SAFETY: this function's contract passes the ABI and no-unwind
+        // requirements on to its caller.
+        let report = move |phase: &str| unsafe { call_phase_callback(callback, phase) };
+        construct_reporting(string_arg(start_url), &report, |start_url| {
+            WindowsBrowserHost::new_reporting(start_url, width, height, &report)
+        })
+        .map(Box::new)
+        .map(Box::into_raw)
+        .unwrap_or(std::ptr::null_mut())
     }
 
     #[no_mangle]
@@ -1391,6 +1611,477 @@ mod tests {
     }
 
     #[test]
+    fn construction_reports_exactly_this_sequence() {
+        let log = Log::default();
+        WindowsBrowserHost::new_with_fetcher_and_bookmarks_reporting(
+            "http://example.test/",
+            320.0,
+            180.0,
+            Box::new(|url: &str| Ok(page(url, "Phases", "<p>several words of text</p>"))),
+            Box::new(MemoryBookmarkRepository::default()),
+            &|phase| log.push(phase),
+        )
+        .expect("initial page loads");
+
+        let body = page(
+            "http://example.test/",
+            "Phases",
+            "<p>several words of text</p>",
+        )
+        .body
+        .len();
+        assert_eq!(
+            log.take(),
+            [
+                "bookmarks-loading".to_string(),
+                "bookmarks-loaded".to_string(),
+                "text-backend-creating".to_string(),
+                "text-backend-created".to_string(),
+                "fetch-started http://example.test/".to_string(),
+                format!("fetch-finished status=200 bytes={body}"),
+                "first-text-measure-started".to_string(),
+                "first-text-measure-returned".to_string(),
+                "first-text-shape-started".to_string(),
+                "first-text-shape-returned".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_constructor_without_a_callback_loads_the_same_page() {
+        let host = WindowsBrowserHost::new_with_fetcher_and_bookmarks(
+            "http://example.test/",
+            320.0,
+            180.0,
+            Box::new(|url: &str| Ok(page(url, "Quiet", "text"))),
+            Box::new(MemoryBookmarkRepository::default()),
+        )
+        .expect("initial page loads");
+        assert_eq!(host.props().page_title, "Quiet");
+
+        let failed = WindowsBrowserHost::new_with_fetcher_and_bookmarks(
+            "http://example.test/",
+            320.0,
+            180.0,
+            Box::new(|_: &str| Err("refused".to_string())),
+            Box::new(MemoryBookmarkRepository::default()),
+        );
+        assert!(failed.is_err());
+    }
+
+    /// A start URL that the real fetcher rejects before touching the network.
+    const UNFETCHABLE: &str = "ftp://example.test/";
+
+    #[test]
+    fn new_fails_on_a_url_it_cannot_fetch() {
+        assert!(WindowsBrowserHost::new(UNFETCHABLE, 320.0, 180.0).is_err());
+    }
+
+    // Reads (never writes) the platform's bookmark file, as `new` does.
+    #[test]
+    fn new_reporting_names_the_steps_of_the_real_constructor() {
+        let log = Log::default();
+        let result =
+            WindowsBrowserHost::new_reporting(UNFETCHABLE, 320.0, 180.0, &|phase| log.push(phase));
+
+        assert!(result.is_err());
+        assert_eq!(
+            log.take(),
+            [
+                "bookmarks-path-resolving",
+                "bookmarks-loading",
+                "bookmarks-loaded",
+                "text-backend-creating",
+                "text-backend-created",
+                "fetch-started ftp:",
+                "fetch-failed url",
+            ]
+        );
+    }
+
+    /// What a recording callback was told.
+    #[derive(Default)]
+    struct Log(std::cell::RefCell<Vec<String>>);
+
+    impl Log {
+        fn push(&self, phase: &str) {
+            self.0.borrow_mut().push(phase.to_string());
+        }
+
+        fn take(&self) -> Vec<String> {
+            self.0.take()
+        }
+    }
+
+    #[test]
+    fn only_the_first_call_of_a_text_operation_is_reported() {
+        let log = Log::default();
+        let report = |phase: &str| log.push(phase);
+        let first = FirstCall::new("first-thing", &report);
+
+        assert_eq!(first.run(|| 1), 1);
+        assert_eq!(first.run(|| 2), 2);
+        assert_eq!(log.take(), ["first-thing-started", "first-thing-returned"]);
+    }
+
+    struct FakeMeasurer;
+
+    impl TextMeasurer for FakeMeasurer {
+        fn measure(&self, text: &str, _: &FontSpec, max_width: Option<f64>) -> MeasureResult {
+            MeasureResult {
+                width: text.len() as f64,
+                height: max_width.unwrap_or(7.0),
+                baseline: 3.0,
+                line_count: 2,
+            }
+        }
+    }
+
+    struct FakeShaper;
+
+    impl TextShaper for FakeShaper {
+        type Handle = &'static str;
+
+        fn shape(
+            &self,
+            text: &str,
+            font: &Self::Handle,
+            size: f32,
+            _: &ShapeOptions,
+        ) -> Result<ShapedText, ShapingError> {
+            Err(ShapingError::ShapingFailed(format!("{text} {font} {size}")))
+        }
+
+        fn font_ref(&self, font: &Self::Handle) -> String {
+            format!("fake:{font}")
+        }
+    }
+
+    #[test]
+    fn text_wrappers_forward_arguments_and_results_unchanged() {
+        let log = Log::default();
+        let report = |phase: &str| log.push(phase);
+        let measurer = ReportingMeasurer {
+            inner: FakeMeasurer,
+            first: FirstCall::new("measure", &report),
+        };
+        let font = FontSpec {
+            family: String::new(),
+            size: 12.0,
+            weight: 400,
+            italic: false,
+            stretch: layout_ir::FontStretch::Normal,
+            line_height: 1.0,
+        };
+        for max_width in [None, Some(40.0)] {
+            assert_eq!(
+                measurer.measure("abcd", &font, max_width),
+                FakeMeasurer.measure("abcd", &font, max_width)
+            );
+        }
+        let shaper = ReportingShaper {
+            inner: FakeShaper,
+            first: FirstCall::new("shape", &report),
+        };
+        let options = ShapeOptions::default();
+        for _ in 0..2 {
+            assert_eq!(
+                shaper.shape("ab", &"serif", 9.0, &options),
+                Err(ShapingError::ShapingFailed("ab serif 9".to_string()))
+            );
+        }
+        assert_eq!(shaper.font_ref(&"serif"), "fake:serif");
+        assert_eq!(
+            log.take(),
+            [
+                "measure-started",
+                "measure-returned",
+                "shape-started",
+                "shape-returned"
+            ]
+        );
+    }
+
+    #[test]
+    fn only_the_document_fetch_is_reported_and_all_are_forwarded() {
+        let log = Log::default();
+        let report = |phase: &str| log.push(phase);
+        let inner = |url: &str| Ok(page(url, "Forwarded", "body"));
+        for by_request in [false, true] {
+            let fetcher = ReportingFetcher {
+                inner: &inner,
+                report: &report,
+                seen: Cell::new(false),
+            };
+            let document = "http://example.test/";
+            let image = "http://tracker.test/pixel?id=secret";
+            for url in [document, image] {
+                let result = if by_request {
+                    fetcher.fetch_request(&BrowserFetchRequest::get(url))
+                } else {
+                    fetcher.fetch(url)
+                };
+                assert_eq!(result, inner(url));
+            }
+            let bytes = inner(document).map(|page| page.body.len()).unwrap_or(0);
+            assert_eq!(
+                log.take(),
+                [
+                    "fetch-started http://example.test/".to_string(),
+                    format!("fetch-finished status=200 bytes={bytes}"),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn a_pages_subresources_are_never_reported() {
+        let log = Log::default();
+        WindowsBrowserHost::new_with_fetcher_and_bookmarks_reporting(
+            "http://example.test/",
+            320.0,
+            180.0,
+            Box::new(|url: &str| match url {
+                "http://example.test/" => Ok(page(
+                    url,
+                    "Images",
+                    "<img src='http://images.test/a.png?who=me' alt='a'>",
+                )),
+                _ => Err("no such image".to_string()),
+            }),
+            Box::new(MemoryBookmarkRepository::default()),
+            &|phase| log.push(phase),
+        )
+        .expect("a failed image does not fail the page");
+
+        let log = log.take().join("\n");
+        assert_eq!(log.matches("fetch-").count(), 2, "{log}");
+        assert!(!log.contains("images.test"), "{log}");
+    }
+
+    #[test]
+    fn the_reported_url_has_no_credentials_query_or_fragment() {
+        for (url, reported) in [
+            ("http://user:pass@host.test/a", "http://host.test/a"),
+            ("https://user@host.test", "https://host.test"),
+            ("http://host.test/a?token=1", "http://host.test/a"),
+            ("http://host.test/a#part", "http://host.test/a"),
+            ("http://host.test?token=1", "http://host.test"),
+            ("http://host.test#x/y", "http://host.test"),
+            ("HTTP://host.test:8080/a", "http://host.test:8080/a"),
+            ("http://[::1]:80/a", "http://[::1]:80/a"),
+            ("http://[::1]/a", "http://[::1]/a"),
+            // Unclear where the host starts or ends: keep the scheme alone.
+            ("http://user:pa?ss@host.test/", "http:"),
+            ("http://user:pa/ss@host.test/", "http:"),
+            ("http:user:pass@host.test", "http:"),
+            ("data:text/html,<p>secret</p>", "data:"),
+            ("file:///home/someone/page.html", "file:"),
+            ("about:blank", "about:"),
+            ("no scheme here", "url-without-scheme"),
+            (":nothing", "url-without-scheme"),
+            ("not a/scheme:x", "url-without-scheme"),
+            ("http://host.test/a\r\nb", "http://host.test/ab"),
+        ] {
+            assert_eq!(redacted_url(url), reported, "{url}");
+        }
+
+        let long = format!("http://host.test/{}", "a".repeat(500));
+        assert_eq!(redacted_url(&long), long[..REPORTED_TEXT_LIMIT]);
+        let long_scheme = format!("{}:x", "s".repeat(500));
+        assert_eq!(redacted_url(&long_scheme).len(), REPORTED_TEXT_LIMIT);
+    }
+
+    #[test]
+    fn a_fetch_error_is_reported_as_a_kind_only() {
+        for (message, kind) in [
+            ("TCP error: connect timed out after 30s", "timeout"),
+            ("Timeout", "timeout"),
+            ("TCP error: DNS resolution failed for 'h': x", "dns"),
+            (
+                "TCP error: connection refused by 127.0.0.1:1",
+                "connection-refused",
+            ),
+            ("too many redirects", "redirect"),
+            ("TCP error: connection reset by peer", "tcp"),
+            ("URL error: missing host", "url"),
+            ("bad scheme", "url"),
+            ("unsupported URL scheme: ftp", "url"),
+            ("incomplete HTTP response head", "http-response"),
+            ("secret /home/someone", "other"),
+        ] {
+            assert_eq!(fetch_error_kind(message), kind, "{message}");
+        }
+    }
+
+    #[test]
+    fn a_failure_is_summarised_without_urls_paths_or_messages() {
+        let url = "http://user:pass@host.test/?q=1".to_string();
+        let message = "C:\\Users\\someone\\bookmarks.json".to_string();
+        for (error, summary) in [
+            (
+                BrowserCommandError::Bookmark(BookmarkRepositoryError::Unavailable(
+                    message.clone(),
+                )),
+                "bookmarks-failed unavailable",
+            ),
+            (
+                BookmarkRepositoryError::Corrupt(message.clone()).into(),
+                "bookmarks-failed corrupt",
+            ),
+            (
+                BookmarkRepositoryError::UnsupportedSchema(9).into(),
+                "bookmarks-failed unsupported-schema",
+            ),
+            (
+                BrowserLoadError::Fetch {
+                    url: url.clone(),
+                    message: message.clone(),
+                }
+                .into(),
+                "fetch other",
+            ),
+            (
+                BrowserLoadError::HttpStatus {
+                    url: url.clone(),
+                    status: 503,
+                }
+                .into(),
+                "http-status 503",
+            ),
+            (
+                BrowserLoadError::UnsupportedMediaType {
+                    url: url.clone(),
+                    media_type: message.clone(),
+                }
+                .into(),
+                "unsupported-media-type",
+            ),
+            (
+                BrowserLoadError::Parse {
+                    url,
+                    message: message.clone(),
+                }
+                .into(),
+                "parse",
+            ),
+            (BrowserLoadError::Form { message }.into(), "form"),
+        ] {
+            assert_eq!(failure_summary(&error), summary);
+        }
+    }
+
+    /// A store whose failure message names a file.
+    struct UnreadableBookmarks;
+
+    impl BookmarkRepository for UnreadableBookmarks {
+        fn load(
+            &mut self,
+        ) -> Result<venture_browser_core::BookmarkCatalog, BookmarkRepositoryError> {
+            Err(BookmarkRepositoryError::Unavailable(
+                "/home/someone/bookmarks.json: denied".to_string(),
+            ))
+        }
+
+        fn save(
+            &mut self,
+            _: &venture_browser_core::BookmarkCatalog,
+        ) -> Result<(), BookmarkRepositoryError> {
+            self.load().map(drop)
+        }
+    }
+
+    #[test]
+    fn construction_reports_how_it_ended() {
+        let run =
+            |start_url: Option<&str>,
+             build: &dyn Fn(&str) -> Result<WindowsBrowserHost, BrowserCommandError>| {
+                let log = Log::default();
+                let host = construct_reporting(
+                    start_url.map(str::to_string),
+                    &|phase| log.push(phase),
+                    build,
+                );
+                (host.is_some(), log.take())
+            };
+        let loads = |url: &str| {
+            WindowsBrowserHost::new_with_fetcher_and_bookmarks(
+                url,
+                320.0,
+                180.0,
+                Box::new(|url: &str| Ok(page(url, "Built", "text"))),
+                Box::new(MemoryBookmarkRepository::default()),
+            )
+        };
+        assert_eq!(
+            run(Some("http://example.test/"), &loads),
+            (true, vec!["new-succeeded".to_string()])
+        );
+        assert_eq!(
+            run(None, &loads),
+            (
+                false,
+                vec!["new-failed: start URL is null or not UTF-8".to_string()]
+            )
+        );
+
+        let unreadable = |url: &str| {
+            WindowsBrowserHost::new_with_fetcher_and_bookmarks(
+                url,
+                320.0,
+                180.0,
+                Box::new(|url: &str| Ok(page(url, "Unbuilt", "text"))),
+                Box::new(UnreadableBookmarks),
+            )
+        };
+        assert_eq!(
+            run(Some("http://example.test/"), &unreadable),
+            (
+                false,
+                vec!["new-failed: bookmarks-failed unavailable".to_string()]
+            )
+        );
+        assert!(UnreadableBookmarks
+            .save(&venture_browser_core::BookmarkCatalog::default())
+            .is_err());
+
+        assert_eq!(
+            run(Some("x"), &|_| panic!("boom")),
+            (false, vec!["new-panicked: boom".to_string()])
+        );
+    }
+
+    #[test]
+    fn a_panic_message_is_bounded_and_withheld_if_it_names_a_location() {
+        assert_eq!(panic_summary(&"one\ntwo"), "onetwo");
+        assert_eq!(panic_summary(&"x".repeat(500)).len(), REPORTED_TEXT_LIMIT);
+        assert_eq!(panic_summary(&7_u8), "no panic message");
+        for message in ["at /home/someone", "C:\\Users", "data:,x"] {
+            assert_eq!(
+                panic_summary(&message),
+                "message withheld (it names a path or URL)"
+            );
+        }
+    }
+
+    thread_local! {
+        static HEARD: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    unsafe extern "C" fn hear(phase: *const std::ffi::c_char) {
+        // SAFETY: `call_phase_callback` passes a live NUL-terminated string.
+        let phase = unsafe { std::ffi::CStr::from_ptr(phase) };
+        HEARD.with_borrow_mut(|heard| heard.push(phase.to_string_lossy().into_owned()));
+    }
+
+    #[test]
+    fn a_c_callback_receives_each_step_as_a_c_string() {
+        // SAFETY: `hear` has the declared ABI and does not unwind.
+        unsafe { call_phase_callback(hear, "a\0b") };
+        assert_eq!(HEARD.take(), ["a b"]);
+    }
+
+    #[test]
     fn construction_names_a_failed_fetch() {
         let phases = std::cell::RefCell::new(Vec::new());
         let result = WindowsBrowserHost::new_with_fetcher_and_bookmarks_reporting(
@@ -1405,7 +2096,7 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(
             phases.into_inner().last().map(String::as_str),
-            Some("fetch-failed refused")
+            Some("fetch-failed connection-refused")
         );
     }
 
