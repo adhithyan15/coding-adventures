@@ -231,3 +231,15 @@ rows, targets, activations, error vectors, or per-step logs are embedded.
 The recipe tests a possible failure mode on synthetic controls. Real
 installed development replay and production publication remain separate
 gates.
+
+For each complete horizon, validate the reported nearest-rank p95 against
+both sides of the mean absolute error. With `N = 3 * expected_per_seed` and
+`k = ceil(0.95 * N)`, the lower bound follows because at least `N - k + 1`
+absolute errors are at least p95. The existing check enforces that lower
+bound. Since each absolute error is capped at 1000 °C, at least `k` errors
+are no greater than p95 and the rest are no greater than 1000 °C; therefore
+MAE cannot exceed `(k * p95 + (N - k) * 1000) / N`. Reject candidate or
+simple metrics above that upper bound, allowing the existing absolute
+rounding tolerance. Keep the current finite-value, bias/excess, and lower
+bound checks in their existing order. This validates summary consistency; it
+does not reconstruct or authenticate the per-sample errors.
