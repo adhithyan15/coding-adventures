@@ -26,6 +26,10 @@ mod _choice_grammar;
 #[rustfmt::skip]
 mod _choice_tokens;
 mod choices;
+#[rustfmt::skip]
+mod _exact_grammar;
+#[rustfmt::skip]
+mod _exact_tokens;
 mod exact;
 pub use choices::{
     compile_choices, parse_choices, translate_choices, ChoiceCompileError, ChoiceExpression,

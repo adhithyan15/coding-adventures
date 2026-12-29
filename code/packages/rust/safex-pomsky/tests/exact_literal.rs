@@ -4,7 +4,7 @@ use safex_pomsky::{
     translate_exact_literal, Category, ChoiceOptions, ExactLiteralCompileError,
     ExactLiteralOptions, Options, Scope, SourceLimits, EXACT_LITERAL_PROFILE,
 };
-use safex_vm::{CheckedPattern, NodeKind};
+use safex_vm::{ir::CaseMode, CheckedPattern, NodeKind};
 use std::ops::Range;
 
 // Independent byte repetition model: no frontend tree, lowered IR or regex.
@@ -71,7 +71,7 @@ fn literal_child_and_exact_repeat_survive_translation_even_at_one() {
             ref other => panic!("repeat erased or rewritten: {other:?}"),
         };
         assert!(matches!(&candidate.pattern.nodes[child.0].kind,
-                        NodeKind::Literal { text } if text == "ab"));
+                        NodeKind::Literal { text, case: CaseMode::Exact } if text == "ab"));
         CheckedPattern::compile(&candidate.pattern, safex_vm::Limits::default()).unwrap();
     }
 }
@@ -473,4 +473,26 @@ fn malformed_written_input_keeps_typed_source_diagnostics() {
             source.is_char_boundary(error.span.start) && source.is_char_boundary(error.span.end)
         );
     }
+}
+
+#[test]
+fn exact_grammar_projections_regenerate_byte_identically() {
+    use grammar_tools::compiler::{compile_parser_grammar, compile_token_grammar};
+    let tokens = grammar_tools::token_grammar::parse_token_grammar(include_str!(
+        "../../../../grammars/pomsky/pomsky-exact.tokens"
+    ))
+    .unwrap();
+    let grammar = grammar_tools::parser_grammar::parse_parser_grammar(include_str!(
+        "../../../../grammars/pomsky/pomsky-exact.grammar"
+    ))
+    .unwrap();
+    // No trimming: the checked-in files are the compiler's bytes.
+    assert_eq!(
+        compile_token_grammar(&tokens, "pomsky-exact.tokens"),
+        include_str!("../src/_exact_tokens.rs")
+    );
+    assert_eq!(
+        compile_parser_grammar(&grammar, "pomsky-exact.grammar"),
+        include_str!("../src/_exact_grammar.rs")
+    );
 }

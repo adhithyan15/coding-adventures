@@ -8,13 +8,13 @@ use lexer::grammar_lexer::GrammarLexer;
 use lexer::lexical::{LexicalLimits, LexicalPieceKind};
 use lexer::token::{Token, TokenType};
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode, GrammarParser};
-use safex_vm::ir::{AmbiguityPolicy, MatchPolicy, Node, Policies, ScopePolicy, Span, IR_VERSION};
+use safex_vm::ir::{
+    AmbiguityPolicy, CaseMode, MatchPolicy, Node, Policies, ScopePolicy, Span, IR_VERSION,
+};
 use safex_vm::{CheckedPattern, Extent, Limits, MatchError, NodeId, NodeKind, Pattern};
 use std::ops::Range;
 
 pub const EXACT_LITERAL_PROFILE: &str = "pomsky-v0.12.0-exact-ascii";
-const TOKENS: &str = include_str!("../../../../grammars/pomsky/pomsky-exact.tokens");
-const GRAMMAR: &str = include_str!("../../../../grammars/pomsky/pomsky-exact.grammar");
 const STORAGE: usize = 128 << 10;
 
 #[derive(Clone, Copy, Debug)]
@@ -186,10 +186,9 @@ pub fn parse_exact_literal(
     if source.len() > options.source.max_source_bytes.min(crate::MAX_SOURCE_BYTES) {
         return Err(limit(span));
     }
-    // Fixed grammar input is trusted constant source, never user source or host IO.
-    // No generated projection is hand-authored; compile projections are tested later.
-    let grammar =
-        grammar_tools::token_grammar::parse_token_grammar(TOKENS).map_err(|_| broken())?;
+    // Checked-in projections of the canonical `pomsky-exact` grammar pair; a
+    // test regenerates both and compares them byte for byte.
+    let grammar = crate::_exact_tokens::token_grammar();
     let snapshot = GrammarLexer::tokenize_source_with_ranges(
         source,
         &grammar,
@@ -289,22 +288,23 @@ pub fn parse_exact_literal(
     {
         return Err(broken());
     }
-    let grammar =
-        grammar_tools::parser_grammar::parse_parser_grammar(GRAMMAR).map_err(|_| broken())?;
-    let tree = GrammarParser::new(snapshot.into_tokens(), grammar)
-        .with_max_depth(options.source.max_parser_depth.min(8))
-        .parse()
-        .map_err(|e| {
-            diag(
-                if e.is_depth_exceeded() {
-                    Category::AnalysisLimit
-                } else {
-                    Category::NotImplemented
-                },
-                Phase::Parsing,
-                span.clone(),
-            )
-        })?;
+    let tree = GrammarParser::new(
+        snapshot.into_tokens(),
+        crate::_exact_grammar::parser_grammar(),
+    )
+    .with_max_depth(options.source.max_parser_depth.min(8))
+    .parse()
+    .map_err(|e| {
+        diag(
+            if e.is_depth_exceeded() {
+                Category::AnalysisLimit
+            } else {
+                Category::NotImplemented
+            },
+            Phase::Parsing,
+            span.clone(),
+        )
+    })?;
     let mut visits = l.max_cst_visits.min(1024);
     charge(&mut visits, 1, span.clone())?;
     if tree.rule_name != "source" || tree.children.len() != 2 {
@@ -485,7 +485,10 @@ fn translate_with_storage(
                 start: syntax.literal.start,
                 end: syntax.literal.end,
             },
-            kind: NodeKind::Literal { text },
+            kind: NodeKind::Literal {
+                text,
+                case: CaseMode::Exact,
+            },
         });
         nodes.push(Node {
             span: Span {
