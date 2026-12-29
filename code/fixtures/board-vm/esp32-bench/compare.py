@@ -59,7 +59,11 @@ def load(run: Path) -> dict:
         "by": {(c["mode"], c["workload"]): c for c in cells},
         "footprint": summary.get("footprint", {}),
         "iteration": summary.get("iteration", {}),
-        "extra_features": [analyze.extra_features(b) for c in cells for b in c.get("boots", [c.get("boot", {})])]
+        "extra_features": [
+            analyze.extra_features(b)
+            for c in cells
+            for b in c.get("boots", [c.get("boot", {})])
+        ]
         + [analyze.extra_features(f) for f in summary.get("footprint", {}).values()],
     }
 

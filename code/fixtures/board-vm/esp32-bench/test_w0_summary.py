@@ -26,6 +26,8 @@ def sealed(text: str) -> str:
 def boot(mode: str, features: str | None = "none", board: str = "esp32") -> str:
     field = "" if features is None else f" extra_features={features}"
     return sealed(f"#BVMBOOT board={board} mode={mode} cpu_hz=240000000{field}\n")
+
+
 CLOCK = sealed("#BVMW0 clock\nt n=1000 empty=11000 millis=235000 hook=307000\n")
 IPS = "#HOSTW0 ips program=spin trial=0 budget=5 insns=2000 elapsed_ms=1000 host_us=1 status=x\n"
 
@@ -37,8 +39,12 @@ def log(body: str, mode: str = "w0", **kwargs) -> str:
 FEET = {"w0": "none", "live": "none", "live-small": "small-endpoint"}
 
 
-def write_run(root: Path, logs: dict[str, str] | None = None, feet: dict | None = None,
-              recorded: bool = True):
+def write_run(
+    root: Path,
+    logs: dict[str, str] | None = None,
+    feet: dict | None = None,
+    recorded: bool = True,
+):
     raw = root / "raw" / "esp32"
     raw.mkdir(parents=True)
     kwargs = {} if recorded else {"features": None}
@@ -56,7 +62,9 @@ def write_run(root: Path, logs: dict[str, str] | None = None, feet: dict | None 
         build = root / "build" / f"esp32-{variant}"
         build.mkdir(parents=True)
         line = f"extra_features={features}\n" if features else ""
-        (build / "footprint.txt").write_text(f"{line}program_bytes=10\nstatic_ram_bytes=20\n")
+        (build / "footprint.txt").write_text(
+            f"{line}program_bytes=10\nstatic_ram_bytes=20\n"
+        )
 
 
 class W0Summary(unittest.TestCase):
@@ -82,7 +90,9 @@ class W0Summary(unittest.TestCase):
         self.assertIn("Rejected chunks: 1", out)
         self.assertNotIn("port_millis", out)
         self.assertIn("esp32/w0-clock.log: #BVMW0", err)
-        code, out, _ = self.summarise("--allow-rejected-chunks", logs={"w0-clock": damaged})
+        code, out, _ = self.summarise(
+            "--allow-rejected-chunks", logs={"w0-clock": damaged}
+        )
         self.assertEqual(code, 0)
         self.assertIn("| chunks rejected for a bad #SUM | 1 |", out)
 
@@ -110,7 +120,11 @@ class W0Summary(unittest.TestCase):
         self.assertIn("ZeroDivisionError", err)
 
     def test_every_footprint_must_be_the_intended_image(self):
-        for feet in ({"w0": "small-endpoint"}, {"live": "small-endpoint"}, {"live-small": "none"}):
+        for feet in (
+            {"w0": "small-endpoint"},
+            {"live": "small-endpoint"},
+            {"live-small": "none"},
+        ):
             code, out, err = self.summarise(feet=feet)
             self.assertEqual((code, out), (1, ""), feet)
             self.assertIn("expected", err, feet)
@@ -142,8 +156,12 @@ class W0Summary(unittest.TestCase):
         self.assertIn("records no extra_features", err)
         code, out, _ = self.summarise("--allow-unrecorded-features", recorded=False)
         self.assertEqual(code, 0)
-        rows = [line for line in out.split("\n") if line.startswith("| ")
-                and not line.startswith(("| quantity", "| ---", "| chunks"))]
+        rows = [
+            line
+            for line in out.split("\n")
+            if line.startswith("| ")
+            and not line.startswith(("| quantity", "| ---", "| chunks"))
+        ]
         self.assertTrue(rows)
         for row in rows:
             if "not measured" not in row and "not reported" not in row:
@@ -151,11 +169,16 @@ class W0Summary(unittest.TestCase):
 
     def test_only_the_rows_resting_on_an_unrecorded_log_are_labelled(self):
         old = log(CLOCK, features=None)
-        code, out, _ = self.summarise("--allow-unrecorded-features", logs={"w0-clock": old})
+        code, out, _ = self.summarise(
+            "--allow-unrecorded-features", logs={"w0-clock": old}
+        )
         self.assertEqual(code, 0)
-        self.assertIn("port_millis, cycles (pair cost removed) (extra_features not recorded)", out)
+        self.assertIn(
+            "port_millis, cycles (pair cost removed) (extra_features not recorded)", out
+        )
         self.assertIn("| instructions/s, spin |", out)
         self.assertIn("| cpu_hz |", out)
+
 
 if __name__ == "__main__":
     unittest.main()

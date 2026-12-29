@@ -28,7 +28,7 @@ from test_compare_interp import sealed, write_runs
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "interp" / "micropython"))
-import sweep  # noqa: E402
+import sweep
 
 
 def script(path: Path, body: str) -> Path:
@@ -100,15 +100,26 @@ class Build(unittest.TestCase):
         self.assertIn("feature names", r.stderr)
 
     def test_the_footprint_and_boot_config_record_the_features(self):
-        for features, recorded in ((None, "none"), ("", "none"), ("small-endpoint", "small-endpoint")):
+        for features, recorded in (
+            (None, "none"),
+            ("", "none"),
+            ("small-endpoint", "small-endpoint"),
+        ):
             with tempfile.TemporaryDirectory() as d:
                 out = Path(d) / "out"
                 r = build(fake_toolchain(Path(d)), "live", out, features)
                 self.assertEqual(r.returncode, 0, r.stderr)
-                self.assertIn(f"\nextra_features={recorded}\n", (out / "footprint.txt").read_text())
-                self.assertEqual(analyze.footprint(out / "footprint.txt")["extra_features"], recorded)
+                self.assertIn(
+                    f"\nextra_features={recorded}\n",
+                    (out / "footprint.txt").read_text(),
+                )
+                self.assertEqual(
+                    analyze.footprint(out / "footprint.txt")["extra_features"], recorded
+                )
                 config = (out / "src/bvm_bench/bench_config.h").read_text()
-                self.assertIn(f'#define BVM_BENCH_EXTRA_FEATURES_NAME "{recorded}"', config)
+                self.assertIn(
+                    f'#define BVM_BENCH_EXTRA_FEATURES_NAME "{recorded}"', config
+                )
                 cargo = (Path(d) / "cargo.log").read_text()
                 self.assertEqual("small-endpoint" in cargo, recorded != "none")
 
@@ -118,8 +129,13 @@ class Comparisons(unittest.TestCase):
         def cell(mode, features):
             boot = {"extra_features": features} if features else {}
             return {
-                "mode": mode, "workload": "mix", "boots": [boot], "missing": 0,
-                "corrupt": [], "mismatch": [], "requested": 1,
+                "mode": mode,
+                "workload": "mix",
+                "boots": [boot],
+                "missing": 0,
+                "corrupt": [],
+                "mismatch": [],
+                "requested": 1,
             }
 
         cells = [cell("live", "small-endpoint"), cell("native", None)]
@@ -139,13 +155,21 @@ class Comparisons(unittest.TestCase):
             for name, features in (("a", "none"), ("b", "small-endpoint")):
                 run = Path(d) / name
                 run.mkdir()
-                summary = {"cells": [], "footprint": {"live": {"extra_features": features}}}
+                summary = {
+                    "cells": [],
+                    "footprint": {"live": {"extra_features": features}},
+                }
                 (run / "summary.json").write_text(json.dumps(summary))
                 runs.append(str(run))
             err = io.StringIO()
-            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            with (
+                contextlib.redirect_stderr(err),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
                 self.assertEqual(compare.main(runs), 1)
-                self.assertEqual(compare.main([*runs, "--variable", "extra_features"]), 0)
+                self.assertEqual(
+                    compare.main([*runs, "--variable", "extra_features"]), 0
+                )
         self.assertIn("extra_features", err.getvalue())
 
     def test_compare_interp_refuses_images_that_differ(self):
@@ -165,7 +189,8 @@ class Comparisons(unittest.TestCase):
     def assert_on_every_table(self, text: str, *named: str):
         lines = text.split("\n")
         tables = [
-            i for i, line in enumerate(lines)
+            i
+            for i, line in enumerate(lines)
             if line.startswith("|") and not lines[i - 1].startswith("|")
         ]
         self.assertTrue(tables, text)
@@ -181,13 +206,18 @@ class Comparisons(unittest.TestCase):
             for name, features in (("plain", "none"), ("small", "small-endpoint")):
                 run = Path(d) / name
                 run.mkdir()
-                summary = {"cells": [], "footprint": {"live": {"extra_features": features}}}
+                summary = {
+                    "cells": [],
+                    "footprint": {"live": {"extra_features": features}},
+                }
                 (run / "summary.json").write_text(json.dumps(summary))
                 runs.append(str(run))
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 compare.main([*runs, "--variable", "extra_features"])
-        self.assert_on_every_table(out.getvalue(), "plain: none", "small: small-endpoint")
+        self.assert_on_every_table(
+            out.getvalue(), "plain: none", "small: small-endpoint"
+        )
 
     def test_analyze_summary_carries_the_declaration_beside_its_status(self):
         with tempfile.TemporaryDirectory() as d:
@@ -196,14 +226,24 @@ class Comparisons(unittest.TestCase):
                 "extra_features=small-endpoint\nstatic_ram_bytes=1\n"
             )
             subprocess.run(
-                [sys.executable, str(HERE / "analyze.py"), str(run), "--variable", "extra_features"],
-                capture_output=True, check=False, timeout=60,
+                [
+                    sys.executable,
+                    str(HERE / "analyze.py"),
+                    str(run),
+                    "--variable",
+                    "extra_features",
+                ],
+                capture_output=True,
+                check=False,
+                timeout=60,
             )
             text = (run / "summary.md").read_text()
             data = json.loads((run / "summary.json").read_text())
         status = text.split("## Run status")[1].split("##")[0]
         self.assertIn("footprint live: small-endpoint", status)
-        self.assert_on_every_table(text, "footprint live: small-endpoint", "native mix: none")
+        self.assert_on_every_table(
+            text, "footprint live: small-endpoint", "native mix: none"
+        )
         self.assertIn("small-endpoint", data["extra_features_variable"])
 
     def test_compare_interp_table_carries_the_declaration(self):
@@ -212,7 +252,15 @@ class Comparisons(unittest.TestCase):
             out = Path(d) / "t.md"
             with contextlib.redirect_stdout(io.StringIO()):
                 compare_interp.main(
-                    ["x", str(a), str(b), "--variable", "extra_features", "--out", str(out)]
+                    [
+                        "x",
+                        str(a),
+                        str(b),
+                        "--variable",
+                        "extra_features",
+                        "--out",
+                        str(out),
+                    ]
                 )
             text = out.read_text()
             data = json.loads(out.with_suffix(".json").read_text())

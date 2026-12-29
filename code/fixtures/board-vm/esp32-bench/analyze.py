@@ -161,7 +161,8 @@ def feature_mismatch(labelled: list[tuple[str, str]]) -> str | None:
     if len(by) < 2:
         return None
     detail = "; ".join(
-        f"{features}: {', '.join(sorted(set(what)))}" for features, what in sorted(by.items())
+        f"{features}: {', '.join(sorted(set(what)))}"
+        for features, what in sorted(by.items())
     )
     return f"images differ in extra_features ({detail}); not comparable"
 

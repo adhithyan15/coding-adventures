@@ -70,7 +70,10 @@ def boot_feature_problem(path: Path) -> str | None:
     for line in path.read_bytes().split(b"\n"):
         if line.startswith(b"#BVMBOOT "):
             for field in line.split():
-                if field.startswith(b"extra_features=") and field != b"extra_features=none":
+                if (
+                    field.startswith(b"extra_features=")
+                    and field != b"extra_features=none"
+                ):
                     return "boot line names extra_features, so not comparable"
     return None
 
