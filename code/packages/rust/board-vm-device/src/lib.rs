@@ -73,6 +73,9 @@ pub const DEFAULT_MAX_FRAME_PAYLOAD: u16 = 256;
 /// between two looks at the transport.
 pub const DEFAULT_BACKGROUND_INSTRUCTION_SLICE: u32 = 1;
 
+/// What a run ended by a stopped clock is told (BVM27 2.2).
+const CLOCK_STUCK_MESSAGE: &str = "board clock is not advancing";
+
 pub const ERROR_INVALID_FRAME: u16 = 0x0001;
 pub const ERROR_UNSUPPORTED_MESSAGE: u16 = 0x0003;
 pub const ERROR_PAYLOAD_TOO_LARGE: u16 = 0x0004;
@@ -3054,7 +3057,8 @@ impl BoardFault {
             Self::Runtime(error) => match error.kind {
                 board_vm_runtime::RuntimeErrorKind::InvalidBytecode
                 | board_vm_runtime::RuntimeErrorKind::ValidationFailed => ERROR_INVALID_BYTECODE,
-                board_vm_runtime::RuntimeErrorKind::BoardFault => ERROR_BOARD_FAULT,
+                board_vm_runtime::RuntimeErrorKind::BoardFault
+                | board_vm_runtime::RuntimeErrorKind::ClockStuck => ERROR_BOARD_FAULT,
                 _ => ERROR_INVALID_PROGRAM,
             },
         }
@@ -3095,6 +3099,7 @@ impl BoardFault {
                 board_vm_runtime::RuntimeErrorKind::InvalidBytecode
                 | board_vm_runtime::RuntimeErrorKind::ValidationFailed => "invalid bytecode",
                 board_vm_runtime::RuntimeErrorKind::BoardFault => "board fault",
+                board_vm_runtime::RuntimeErrorKind::ClockStuck => CLOCK_STUCK_MESSAGE,
                 // A pin, bus or handle slot this run already holds.
                 board_vm_runtime::RuntimeErrorKind::ResourceBusy => "resource busy",
                 _ => "runtime rejected program",
@@ -3527,6 +3532,17 @@ mod tests {
         NETWORK_DNS_EXCHANGE_UDP_FALLBACK_DESCRIPTOR,
         PROGRAM_RAM_EXEC_DESCRIPTOR,
     ];
+
+    #[test]
+    fn a_stopped_clock_is_reported_as_a_board_fault() {
+        let fault = BoardFault::from_runtime(RuntimeError {
+            ip: 7,
+            kind: board_vm_runtime::RuntimeErrorKind::ClockStuck,
+        });
+        assert_eq!(fault.code(), ERROR_BOARD_FAULT);
+        assert_eq!(fault.message(), "board clock is not advancing");
+        assert_eq!(fault.bytecode_offset(), 7);
+    }
 
     #[test]
     fn board_request_admission_matches_bounded_exhaustive_oracle() {

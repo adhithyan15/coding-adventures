@@ -736,7 +736,8 @@ impl BoardError {
                 // the board still holds something, as on the device.
                 RuntimeErrorKind::BoardFault
                 | RuntimeErrorKind::CleanupFailed
-                | RuntimeErrorKind::CleanupPending => ERROR_BOARD_FAULT,
+                | RuntimeErrorKind::CleanupPending
+                | RuntimeErrorKind::ClockStuck => ERROR_BOARD_FAULT,
             },
         }
     }
@@ -765,6 +766,7 @@ impl BoardError {
                     "invalid bytecode"
                 }
                 RuntimeErrorKind::BoardFault => "board fault",
+                RuntimeErrorKind::ClockStuck => "board clock is not advancing",
                 RuntimeErrorKind::CleanupFailed | RuntimeErrorKind::CleanupPending => {
                     "resource cleanup failed"
                 }
