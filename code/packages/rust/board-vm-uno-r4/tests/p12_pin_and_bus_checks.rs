@@ -427,8 +427,18 @@ fn p12_every_pin_taking_call_answers_from_the_table() {
                     let expected = if offered { vec![touch] } else { vec![] };
                     assert_eq!(touched, expected, "{what}({value:#x})");
                 }
-                // A chip-select pin must be able to drive.
-                let expected = pin_answer(value, |d| d.supports_output).map(|_| ());
+                // A chip-select pin must be able to drive, and must not be
+                // one of the bus's own lines (BVM22, "The SPI chip select").
+                let bus_line = UNO_R4_SPI_BUSES
+                    .iter()
+                    .filter(|d| d.bus == 0)
+                    .any(|d| [d.copi_pin, d.cipo_pin, d.sck_pin].contains(&(pin as u8)));
+                let busy = if bus_line {
+                    Err(HalError::ResourceBusy)
+                } else {
+                    Ok(())
+                };
+                let expected = pin_answer(value, |d| d.supports_output).and(busy);
                 check(
                     &mut board,
                     "spi_transfer(cs)",
