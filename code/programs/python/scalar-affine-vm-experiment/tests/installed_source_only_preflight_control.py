@@ -531,14 +531,14 @@ def make_controls(
 
         def test_default_plan_eight_packages_hands_off(self):
             packages = [
-                {"name": "zeta", "version": ""},
-                {"name": "alpha", "version": "x" * 32},
-                {"name": "mu", "version": "v2"},
-                {"name": "beta", "version": ""},
-                {"name": "omega", "version": "x" * 32},
-                {"name": "gamma", "version": "0"},
+                {"name": "alpha", "version": ""},
+                {"name": "beta", "version": "x" * 32},
+                {"name": "delta", "version": "v2"},
                 {"name": "eta", "version": ""},
-                {"name": "delta", "version": "value"},
+                {"name": "gamma", "version": "x" * 32},
+                {"name": "mu", "version": "0"},
+                {"name": "omega", "version": ""},
+                {"name": "zeta", "version": "value"},
             ]
             observed = self._default_plan_invoke(packages_value=packages)
             self.assertTrue(observed["handed_off"])
@@ -632,6 +632,60 @@ def make_controls(
                 {"name": "first", "version": "1.0"},
                 {"name": "x" * 49, "version": "1.0"},
             ])
+
+        def _assert_package_order_refusal(self, packages_value):
+            observed = self._default_plan_invoke(packages_value=packages_value)
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertEqual(str(observed["error"]), "packages must be sorted by unique name")
+            self.assertEqual(observed["source_reads"], 17)
+            self.assertEqual(observed["root_reads"], [])
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_descending_package_names_refuse_and_clean(self):
+            self._assert_package_order_refusal([
+                {"name": "zeta", "version": "1.0"},
+                {"name": "alpha", "version": "1.0"},
+            ])
+
+        def test_default_plan_equal_adjacent_package_names_refuse_and_clean(self):
+            self._assert_package_order_refusal([
+                {"name": "duplicate", "version": "1.0"},
+                {"name": "duplicate", "version": "2.0"},
+            ])
+
+        def test_default_plan_nonadjacent_duplicate_package_name_refuses_and_cleans(self):
+            self._assert_package_order_refusal([
+                {"name": "alpha", "version": "1.0"},
+                {"name": "beta", "version": "1.0"},
+                {"name": "alpha", "version": "2.0"},
+            ])
+
+        def test_default_plan_case_and_prefix_distinct_package_names_handoff(self):
+            packages = [
+                {"name": "Pkg", "version": "1"},
+                {"name": "pkg", "version": "2"},
+                {"name": "pkg-a", "version": "3"},
+            ]
+            observed = self._default_plan_invoke(packages_value=packages)
+            self.assertTrue(observed["handed_off"])
+            self.assertEqual(observed["context_packages"], packages)
+            self.assertEqual(observed["cleanup_calls"], [])
+            self.assertTrue(observed["child_exists"])
+
+        def test_default_plan_individual_name_error_precedes_package_order(self):
+            observed = self._default_plan_invoke(packages_value=[
+                {"name": "zeta", "version": "1.0"},
+                {"name": "x" * 49, "version": "1.0"},
+            ])
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertEqual(str(observed["error"]), "invalid package name")
+            self.assertEqual(observed["source_reads"], 17)
+            self.assertEqual(observed["root_reads"], [])
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
 
         def test_default_plan_48byte_package_name_hands_off(self):
             package = {"name": "x" * 48, "version": "1.0"}
