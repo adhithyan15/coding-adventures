@@ -17,8 +17,10 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+
+from .shell import logical_lines
 
 SECRET_TOKEN = "${{secrets.GITHUB_TOKEN}}"
 _JOB_TOKEN = "${{github.token}}"
@@ -32,7 +34,9 @@ _SCRIPT_COMMAND = re.compile(
     rf" --publish-dir (?P<publish>{_WORD}) --destination-dir (?P<destination>{_WORD})"
 )
 # Words that mean "this script writes the site", however it is spelled.
-_PUBLISH_HINT = re.compile(r"deploy_gh_pages|\bgit\b[^\n]*\bpush\b")
+# Two patterns rather than `git.*push`, which backtracks quadratically.
+_GIT = re.compile(r"\bgit\b")
+_PUSH = re.compile(r"\bpush\b")
 
 _LS_REMOTE_ORIGIN = ('tip="$(git ls-remote origin refs/heads/main | cut -f1)"',)
 _LS_REMOTE_URL = (
@@ -40,7 +44,7 @@ _LS_REMOTE_URL = (
     ' | base64 -w0)"',
     'tip="$(GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 '
     'GIT_CONFIG_KEY_0="http.$SERVER_URL/.extraheader" '
-    'GIT_CONFIG_VALUE_0="$auth" \\',
+    'GIT_CONFIG_VALUE_0="$auth" '
     'git ls-remote "$REMOTE_URL" refs/heads/main | cut -f1)"',
 )
 _COMPARE = 'if [ "$tip" != "$RUN_SHA" ]; then'
@@ -62,13 +66,12 @@ class PublishSpec:
     destination: str
 
 
-def commands(script: str) -> list[str]:
-    lines = [line.strip() for line in script.splitlines()]
-    return [line for line in lines if line and not line.startswith("#")]
-
-
 def command_hash(script: str) -> str:
-    return hashlib.sha256("\n".join(commands(script)).encode()).hexdigest()
+    """The pin of a script's commands, or ``""`` if they cannot be read."""
+    lines = logical_lines(script)
+    if lines is None:
+        return ""
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
 
 def _tight(env: Mapping[str, str]) -> dict[str, str]:
@@ -91,11 +94,16 @@ def _word(word: str, env: Mapping[str, str]) -> str:
 
 
 def script_publisher(script: str, env: Mapping[str, str]) -> PublishSpec | None:
-    lines = commands(script.replace("\\\n", " "))
-    if len(lines) != 1 or _tight(env).get("GH_TOKEN") != SECRET_TOKEN:
+    lines = logical_lines(script)
+    if lines is None or len(lines) != 1 or _tight(env).get("GH_TOKEN") != SECRET_TOKEN:
         return None
     match = _SCRIPT_COMMAND.fullmatch(" ".join(lines[0].split()))
     if not match:
+        return None
+    # `BASH_ENV`, `PYTHONPATH` and the like run other code with the token, so
+    # the step may set the token and what the command names, and nothing else.
+    words = (match["publish"], match["destination"])
+    if set(env) != {"GH_TOKEN", *(w[2:-1] for w in words if w.startswith('"'))}:
         return None
     publish_dir = _word(match["publish"], env)
     destination = _word(match["destination"], env)
@@ -123,23 +131,42 @@ def inline_publisher(
     return PublishSpec("inline", "site", destination)
 
 
-def looks_like_publisher(script: str) -> bool:
-    return _PUBLISH_HINT.search("\n".join(commands(script))) is not None
+def _search(pattern: re.Pattern, line: str, position: int = 0):
+    return pattern.search(line, position)
+
+
+def looks_like_publisher(script: str, search: Callable = _search) -> bool:
+    """A mention of the script, or ``git`` and later ``push`` on one line.
+
+    Each line is scanned at most once for each word.  ``search`` is a
+    parameter so that a test can count the scanning.
+    """
+    lines = logical_lines(script)
+    for line in script.split("\n") if lines is None else lines:
+        if not line.lstrip(" \t").startswith("#"):
+            if "deploy_gh_pages" in line:
+                return True
+            git = search(_GIT, line)
+            if git and search(_PUSH, line, git.end()):
+                return True
+    return False
 
 
 def is_rerun_check(script: str, env: Mapping[str, str]) -> bool:
-    lines = commands(script)
+    lines = logical_lines(script)
+    if lines is None:
+        return False
     for lookup, wanted in (
         (_LS_REMOTE_ORIGIN, _ORIGIN_ENV),
         (_LS_REMOTE_URL, _URL_ENV),
     ):
-        head = ["set -euo pipefail", *lookup, _COMPARE]
+        head = ("set -euo pipefail", *lookup, _COMPARE)
         if (
             _tight(env) == wanted
             and len(lines) == len(head) + 3
             and lines[: len(head)] == head
             and _MESSAGE.fullmatch(lines[-3])
-            and lines[-2:] == ["exit 1", "fi"]
+            and lines[-2:] == ("exit 1", "fi")
         ):
             return True
     return False

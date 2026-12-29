@@ -78,7 +78,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      # Only the publisher's checkout: a full one would be unreadable, since any
+      # other checkout in a publishing job could overwrite the publisher.
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: code/scripts
       - name: Build
         continue-on-error: true
         run: (cd code/programs/typescript/app && npm run build)

@@ -31,6 +31,7 @@ from .recognise import (
     looks_like_publisher,
     script_publisher,
 )
+from .shell import logical_lines
 
 MAX_TEXT = 200_000
 MAX_JOBS = 64
@@ -72,6 +73,12 @@ _STEP_KEYS = {
     "working-directory",
     "env",
 }
+_PUBLISHER_CHECKOUT_INPUTS = {"sparse-checkout", "persist-credentials"}
+# Workflow-level `env` names that may reach a publishing job.  The repository's
+# deploy workflows and the generator's template set none, so none is allowed.
+PUBLISH_ENV_ALLOWLIST: frozenset[str] = frozenset()
+# What each publisher runs from, relative to the workspace.
+_PROTECTED = {"script": "code/scripts", "inline": "pages"}
 _ACTIONS = {
     "actions/checkout": "checkout",
     "actions/upload-artifact": "upload",
@@ -106,7 +113,7 @@ _INSTALL_LINE = re.compile(
 
 def built_app(script: str) -> str:
     """The app this script builds, or ``""`` if it is not exactly that."""
-    match = _BUILD.fullmatch("\n".join(script.splitlines()))
+    match = _BUILD.fullmatch(script.removesuffix("\n"))
     if not match:
         return ""
     path = match["bare"] or match["lines"]
@@ -115,7 +122,7 @@ def built_app(script: str) -> str:
 
 def checked_app(script: str) -> str:
     """The app whose output this script checks, or ``""``."""
-    lines = script.splitlines()
+    lines = script.removesuffix("\n").split("\n")
     if len(lines) != 2 or lines[1] != _CHECK_LINE:
         return ""
     match = _CHECK_APP.fullmatch(lines[0])
@@ -128,7 +135,8 @@ def unrecognised_build_or_check(script: str) -> bool:
         return False
     if built_app(script) or checked_app(script):
         return False
-    return not all(_INSTALL_LINE.fullmatch(line) for line in script.splitlines())
+    lines = script.removesuffix("\n").split("\n")
+    return not all(_INSTALL_LINE.fullmatch(line) for line in lines)
 
 
 # Guard scripts are recognised by shape, not interpreted.  An `echo` may hold
@@ -142,8 +150,7 @@ _RERUN_GUARD = (
 
 
 def _script_lines(script: str) -> list[str]:
-    lines = [line.strip() for line in script.splitlines()]
-    return [line for line in lines if line and not line.startswith("#")]
+    return list(logical_lines(script) or ())
 
 
 def only_exits_non_zero(script: str) -> bool:
@@ -230,8 +237,10 @@ class Step:
     def checks_out_publisher(self) -> bool:
         """A checkout that puts ``code/scripts`` in the workspace."""
         sparse = self.input("sparse-checkout")
-        return self.kind == "checkout" and (
-            not sparse or "code/scripts" in sparse.split()
+        return (
+            self.kind == "checkout"
+            and (not sparse or "code/scripts" in sparse.split())
+            and not {"path", "ref", "repository"} & {k for k, _ in self.inputs}
         )
 
     @property
@@ -239,6 +248,8 @@ class Step:
         """Nothing but the publisher, and no stored token."""
         return (
             self.kind == "checkout"
+            # `repository`, `ref` or `path` would fetch or put other code.
+            and {k for k, _ in self.inputs} <= _PUBLISHER_CHECKOUT_INPUTS
             and self.input("sparse-checkout").split() == ["code/scripts"]
             and self.input("persist-credentials") == "false"
         )
@@ -449,6 +460,8 @@ def _step(
             run, dict(env_pairs)
         )
         rerun_check = is_rerun_check(run, dict(env_pairs))
+    if run and logical_lines(run) is None:
+        notes.append(f"{what}: characters or continuations the model does not read")
     if publisher:
         kind = "publish"
     elif looks_like_publisher(run):
@@ -544,6 +557,28 @@ def _unchecked_output(steps: tuple[Step, ...]) -> list[str]:
     return problems
 
 
+def _publisher_hazards(steps: tuple[Step, ...]) -> list[str]:
+    """Ways other steps could change what the publishing step runs.
+
+    A download or a second checkout can overwrite the publisher, and a
+    variable such as ``BASH_ENV`` or ``NODE_OPTIONS`` can make another step,
+    action or script, run code while the job holds a write token.
+    """
+    protected = {_PROTECTED[s.publisher.variant] for s in steps if s.publisher}
+    if not protected:
+        return []
+    problems = []
+    for step in steps:
+        if step.env and not (step.publisher or step.rerun_check):
+            problems.append(f"`env` on step {step.index} of a publishing job")
+        other = step.kind == "checkout" and not step.is_publisher_checkout
+        if other or step.kind == "download":
+            target = step.input("path", ".")
+            if any(_may_touch(target, directory) for directory in protected):
+                problems.append(f"step {step.index} may overwrite the publisher")
+    return problems
+
+
 def _job(job_id: str, raw: object, notes: list[str], inherited: bool) -> Job:
     mapping = _mapping(raw, f"job {job_id}")
     for key in sorted(set(map(str, mapping)) - _JOB_KEYS):
@@ -556,7 +591,8 @@ def _job(job_id: str, raw: object, notes: list[str], inherited: bool) -> Job:
         raise WorkflowError(f"{job_id}: too many `needs`")
     inherited = inherited or _changes_scripts(mapping.get("defaults"))
     parsed = tuple(_step(s, i, job_id, notes, inherited) for i, s in enumerate(steps))
-    notes += [f"{job_id}: {problem}" for problem in _unchecked_output(parsed)]
+    problems = _unchecked_output(parsed) + _publisher_hazards(parsed)
+    notes += [f"{job_id}: {problem}" for problem in problems]
     return Job(
         id=job_id,
         needs=needs,
@@ -676,6 +712,10 @@ def _build(document: object) -> Workflow:
     inherited = _changes_scripts(mapping.get("defaults"))
     jobs = _ordered([_job(str(k), v, notes, inherited) for k, v in raw_jobs.items()])
     permissions = _permissions(mapping.get("permissions"), "permissions")
+    environment = mapping.get("env") or {}
+    extra = set(map(str, environment)) - PUBLISH_ENV_ALLOWLIST
+    if extra and any(step.publisher for job in jobs for step in job.steps):
+        notes.append(f"workflow `env` reaches a publishing job: {sorted(extra)}")
     for job in jobs:
         if job.permissions is None and permissions is None:
             notes.append(f"{job.id}: the repository's default permissions are unknown")
