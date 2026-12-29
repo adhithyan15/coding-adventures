@@ -667,7 +667,22 @@ impl<'p> FakeBus<'p> {
         self.clock.now_us()
     }
 
+    /// One transaction. However it fails, the read buffer is left as 0xFF.
     fn transact(
+        &mut self,
+        bus: u8,
+        address: u8,
+        write: &[u8],
+        read: &mut [u8],
+    ) -> Result<(), BusError> {
+        let result = self.exchange(bus, address, write, read);
+        if result.is_err() {
+            read.fill(0xFF);
+        }
+        result
+    }
+
+    fn exchange(
         &mut self,
         bus: u8,
         address: u8,
@@ -689,9 +704,6 @@ impl<'p> FakeBus<'p> {
         };
         let result = self.converse(&mut slot, write, read);
         self.slots[at] = Some(slot);
-        if result.is_err() {
-            read.fill(0xFF);
-        }
         result
     }
 

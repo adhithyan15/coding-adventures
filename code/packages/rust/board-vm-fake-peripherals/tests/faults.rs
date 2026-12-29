@@ -1009,3 +1009,24 @@ fn pin_rules_count_only_when_they_bite() {
     assert_eq!(bus.gpio_write(4, Level::High), Err(BusError::PinFault));
     assert_eq!(bus.pin_took_effect(4, 0), 1);
 }
+
+/// Failures that never reach a part fill the buffer too.
+#[test]
+fn every_failed_read_is_ones() {
+    let clock = VirtualClock::new();
+    let stuck = FaultKind::StuckBus {
+        release_after_pulses: None,
+    };
+    let mut bus = setup(&clock, once(0, stuck));
+    for (number, address, error) in [
+        (1, 0x10, BusError::AddressNack),
+        (BUSES as u8, BME, BusError::NoSuchBus),
+        // The first of these sticks the bus, the second finds it stuck.
+        (1, BME, BusError::NoResponse),
+        (1, BME, BusError::NoResponse),
+    ] {
+        let mut into = [0x11; 3];
+        let result = bus.i2c_read(number, address, &mut into);
+        assert_eq!((result, into), (Err(error), [0xFF; 3]));
+    }
+}
