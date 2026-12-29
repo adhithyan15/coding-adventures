@@ -50,8 +50,7 @@
 //! stays the port's; the image is the linker's. `tests/images.rs` does this
 //! from a separate crate.
 
-use crate::{BoardHal, GpioHal, HalError, PwmHal, TimeHal};
-use board_vm_ir::features::PortFacts;
+use crate::{BoardHal, GpioHal, HalError, PortFacts, PwmHal, TimeHal};
 use core::marker::PhantomData;
 
 /// What differs between the boards of the family, as constants of a type.
@@ -129,11 +128,11 @@ impl<V: UnoVariant, B: UnoBackend> UnoBoard<V, B> {
 }
 
 impl<V: UnoVariant, B: UnoBackend> BoardHal for UnoBoard<V, B> {
+    // That the Uno R4's image feeds the IWDT, the timer a program's
+    // watchdog would need, is a fact of each image (`ImageFacts`), not of
+    // the port. An Uno image simply never lists `own_watchdog_timer`.
     const PORT_FACTS: PortFacts = PortFacts {
         watchdog_latch: false,
-        boot_autorun: false,
-        // The Uno R4's image owns the IWDT (BVM22, section 1).
-        image_watchdog_shares_program_timer: true,
     };
 
     fn now_ms(&self) -> u32 {

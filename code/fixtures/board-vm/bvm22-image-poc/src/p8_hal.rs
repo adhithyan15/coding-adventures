@@ -16,8 +16,9 @@
 
 #![allow(dead_code)]
 
-use board_vm_bvm22_image_poc::{BoardHal, GpioHal, HalError, PwmHal, StoredProgramsHal, TimeHal};
-use board_vm_ir::features::PortFacts;
+use board_vm_bvm22_image_poc::{
+    BoardHal, GpioHal, HalError, PortFacts, PwmHal, StoredProgramsHal, TimeHal,
+};
 use core::hint::black_box;
 
 #[inline(never)]
@@ -78,8 +79,6 @@ pub struct BenchHal;
 impl BoardHal for BenchHal {
     const PORT_FACTS: PortFacts = PortFacts {
         watchdog_latch: false,
-        boot_autorun: false,
-        image_watchdog_shares_program_timer: false,
     };
 
     fn now_ms(&self) -> u32 {

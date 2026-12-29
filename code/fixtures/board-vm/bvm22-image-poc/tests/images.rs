@@ -18,10 +18,10 @@ use board_vm_bvm22_image_poc::uno_shape::{
     Minima, UnoBackend, UnoBoard, UnoPwmBackend, UnoVariant, Wifi,
 };
 use board_vm_bvm22_image_poc::{
-    features, image_features, BoardHal, Device, DeviceError, GpioHal, HalError, Image, PwmHal,
-    Runtime, RuntimeErrorKind, StoredProgramsHal, TimeHal,
+    features, image_features, BoardHal, Device, DeviceError, GpioHal, HalError, Image, ImageFacts,
+    PortFacts, PwmHal, Runtime, RuntimeErrorKind, StoredProgramsHal, TimeHal, Witnesses,
 };
-use board_vm_ir::features::{Feature, FeatureSet, PortFacts};
+use board_vm_ir::features::{Feature, FeatureSet};
 use board_vm_ir::{
     CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_PWM_WRITE, CAP_TIME_NOW_MS,
     CAP_TIME_SLEEP_MS,
@@ -112,8 +112,6 @@ impl FakeHal {
 impl BoardHal for FakeHal {
     const PORT_FACTS: PortFacts = PortFacts {
         watchdog_latch: false,
-        boot_autorun: false,
-        image_watchdog_shares_program_timer: false,
     };
 
     fn now_ms(&self) -> u32 {
@@ -554,4 +552,136 @@ fn the_device_is_built_in_a_constant() {
     let mut device = DEVICE;
     assert_eq!(device.program_begin(), Ok(()));
     assert_eq!(device.runtime_mut().hal().backend().gpio_writes, 0);
+}
+
+// ---------------------------------------------------------------------------
+// 7. Image facts, and the arms' only road to the HAL
+// ---------------------------------------------------------------------------
+
+features!(image SeparateWatchdog for FakeHal: live_vm, gpio, own_watchdog_timer);
+
+#[test]
+fn saying_nothing_about_an_image_fact_gives_the_careful_answer() {
+    // Not listed: no autorun (and no code that could), and the watchdog
+    // timer is taken to be shared, which forbids `watchdog`.
+    assert_eq!(
+        <Blink as Image>::FACTS,
+        ImageFacts {
+            boot_autorun: false,
+            image_watchdog_shares_program_timer: true,
+        }
+    );
+    // Listed: the image states that the program's watchdog has its own timer.
+    assert_eq!(
+        <SeparateWatchdog as Image>::FACTS,
+        ImageFacts {
+            boot_autorun: false,
+            image_watchdog_shares_program_timer: false,
+        }
+    );
+    // A fact is not a feature: it sets no bit.
+    assert_eq!(
+        image_features::<SeparateWatchdog>(),
+        set(&[Feature::LiveVm, Feature::Gpio])
+    );
+}
+
+#[test]
+fn a_witness_is_not_a_secret_and_gives_its_holder_nothing() {
+    // Anyone may copy a `Present` out of an image that has the feature...
+    let witness = Witnesses::<Full>::PWM.expect("Full lists pwm");
+    // ...and all it can do is call a HAL that implements `PwmHal`, which
+    // the holder of that HAL could call directly.
+    let mut hal = FakeHal::default();
+    use board_vm_bvm22_image_poc::PwmSlot;
+    assert_eq!(witness.pwm_write(&mut hal, 3, 9), Ok(()));
+    assert_eq!(hal.count(Method::PwmWrite), 1);
+    // An image without the feature has none to copy.
+    assert!(Witnesses::<Blink>::PWM.is_none());
+}
+
+/// The text of `fn name` in `source`, from its signature to the closing
+/// brace at the signature's own indentation.
+fn function_text<'a>(source: &'a str, signature: &str) -> &'a str {
+    let start = source
+        .find(signature)
+        .unwrap_or_else(|| panic!("{signature} not found"));
+    let line_start = source[..start].rfind('\n').map_or(0, |at| at + 1);
+    let indent = &source[line_start..start];
+    assert!(
+        indent.chars().all(|c| c == ' '),
+        "{signature}: not at a line start"
+    );
+    let close = format!("\n{indent}}}\n");
+    let end = source[start..]
+        .find(&close)
+        .unwrap_or_else(|| panic!("{signature}: no closing brace"));
+    &source[start..start + end]
+}
+
+/// Every place `text` uses the HAL field other than lending it to a witness
+/// (`&mut self.hal` or `&self.hal` followed by `,` or `)`).
+fn direct_hal_uses(text: &str) -> Vec<&str> {
+    text.match_indices("self.hal")
+        .filter(|&(at, _)| {
+            let before = &text[..at];
+            let after = &text[at + "self.hal".len()..];
+            let lent = before.ends_with("&mut ") || before.ends_with('&');
+            let whole = after.starts_with(',') || after.starts_with(')');
+            !(lent && whole)
+        })
+        .map(|(at, _)| {
+            let line_start = text[..at].rfind('\n').map_or(0, |n| n + 1);
+            let line_end = text[at..].find('\n').map_or(text.len(), |n| at + n);
+            text[line_start..line_end].trim()
+        })
+        .collect()
+}
+
+/// The types force a witness for every feature method. They cannot force it
+/// for the base trait's own methods (`now_ms`), which every HAL has; this
+/// test does. In the real runtime it also covers the fast loop.
+#[test]
+fn no_arm_reaches_the_hal_except_through_a_witness() {
+    let source = include_str!("../src/lib.rs");
+    let runtime = &source[source
+        .find("impl<I: Image, const MAX_STACK: usize> Runtime<I, MAX_STACK>")
+        .expect("the runtime's impl block")..];
+    for signature in [
+        "pub fn call(&mut self",
+        "fn call_extended(&mut self",
+        "pub fn release_all(&mut self",
+    ] {
+        let text = function_text(runtime, signature);
+        assert!(
+            text.contains("Witnesses::<I>::"),
+            "{signature}: found the wrong text"
+        );
+        assert_eq!(direct_hal_uses(text), Vec::<&str>::new(), "{signature}");
+    }
+}
+
+#[test]
+fn the_source_check_catches_a_direct_hal_call() {
+    // Negative control: the hand-written dispatch calls the HAL directly in
+    // every arm, and the check must say so.
+    let source = include_str!("../src/handwritten.rs");
+    let text = function_text(source, "pub fn call(&mut self");
+    let found = direct_hal_uses(text);
+    assert!(
+        found.iter().any(|line| line.contains("self.hal.now_ms()")),
+        "{found:?}"
+    );
+    // And it tells the allowed form from the others.
+    assert_eq!(
+        direct_hal_uses("gpio.gpio_close(&mut self.hal, token)"),
+        Vec::<&str>::new()
+    );
+    assert_eq!(
+        direct_hal_uses("time.now_ms(&self.hal)"),
+        Vec::<&str>::new()
+    );
+    assert_eq!(direct_hal_uses("let hal = &mut self.hal;").len(), 1);
+    assert_eq!(direct_hal_uses("self.hal.fault_stop()").len(), 1);
+    assert_eq!(direct_hal_uses("f(&mut self.hal.inner)").len(), 1);
 }
