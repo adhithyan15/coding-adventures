@@ -40,6 +40,17 @@ as one (BVM27, "Trust model").
   protocol assumes one host uses it. `RUN` names its session so that hosts
   which each greet the board cannot run in, or be answered from, each
   other's sessions. That is protection against accidents, not isolation.
+- **The separation holds only between hosts that each send `HELLO`.** The
+  session number is in every `RUN_STATUS` answer. A host that never sends
+  `HELLO` can read `session` there and act inside another host's session;
+  the board cannot tell the two apart.
+- **`already_loaded` is not a defence.** A CRC-32 collision is easy to make
+  on purpose. Someone with the link can preload a different module with the
+  same id, length and CRC, and an upload made without `force` then runs
+  theirs.
+- **The TCP server binds the loopback address by default.** Binding
+  anything else is an explicit option, and its documentation says that it
+  gives the network full control of the board.
 
 ## Layer Position
 
@@ -272,6 +283,14 @@ empty `BOOTLOADER_REBOOT` response and then the board enters its bootloader.
 It is a control request: served while a program runs, never refused as
 `Busy`, because a board must be recoverable while a program runs.
 
+`RUN_STORED` starts a run, and no port serves it yet (every device answers
+`UnsupportedMessage`). **Before any port implements it, it must get the
+session checks `RUN` has**: `NoSession` until the first `HELLO` since boot,
+and a `session` field checked for `StaleSession` before anything starts.
+Without them a stored program could be started in a session its sender
+never joined. Its payload gains `session: u32` in the change that
+implements it.
+
 `RESET_VM` has an empty request payload and a nonzero request id. A board must
 reject a response-flagged frame as a request so an echoed acknowledgement
 cannot reset the VM. A successful reset replies with an empty `RESET_VM`
@@ -442,6 +461,8 @@ stays intact and runnable until `PROGRAM_END` commits the new one. The
 rules, in order, are BVM27 1.3:
 
 - A foreground run in flight: `Busy`. A pending release: `BoardFault`.
+- A run exists, on a port that serves no uploads while one does (its
+  `run_time_max_chunk_bytes` is 0): `UploadsUnavailableDuringRun`.
 - Unknown format or reserved flag bits: `InvalidFrame`. `total_len` shorter
   than a module header: `InvalidProgram`; above the board's
   `max_program_bytes`: `ProgramTooLarge`.
@@ -486,6 +507,13 @@ bytes is `ChunkConflict`, and the staging upload is discarded. An empty
 chunk or one above `max_chunk_bytes` is `InvalidFrame`; one that runs past
 `total_len` is `ChunkOutOfRange`; with no staging upload for that id,
 `NoUploadInProgress`.
+
+`UploadDiscardedByRun` is the answer, once, to the next `PROGRAM_CHUNK` or
+`PROGRAM_END` after a background `RUN` discarded the staging upload. That
+happens only on a port whose chunk size is smaller while a run exists, when
+the upload was begun at the idle size. It has a code of its own so that it
+is not taken for a lost session; the host starts the upload again from
+`PROGRAM_BEGIN`, which states the smaller size.
 
 ### `ProgramEnd`
 
@@ -632,7 +660,7 @@ state: u8                 # 0 = no run since boot, 1 = in flight, 2 = ended
 request_id: u16           # of that run's RUN
 session: u32              # the board's current session; 0 = no HELLO since boot
 run_session: u32          # the session the recorded run started in
-mode: u8                  # foreground, background
+mode: u8                  # 0 = foreground, 1 = background
 end_reason: u8
 dropped_responses: u16    # responses the board could not write; saturating
 report: RunReport         # the running counts if in flight, else the final report
@@ -797,7 +825,12 @@ background run it serves every request.
 A response the board cannot write within its port's write deadline is
 dropped and counted (`dropped_responses` in `RunStatus`); the board does not
 block on a host that has stopped reading, and it never retries a response.
-Every request is safe for the host to repeat.
+The host repeats instead, and these requests are safe to repeat: the upload
+requests (`PROGRAM_BEGIN`, `PROGRAM_CHUNK`, `PROGRAM_END`), a `RUN` with the
+same request id in the same session, `STOP`, `RUN_STATUS` and `PING`. The
+others are not promised to be: a `RUN` with a new id runs again, `RESET_VM`
+and `HELLO` change state each time, `STORE_PROGRAM` writes flash each time,
+and `BOOTLOADER_REBOOT` reboots.
 
 ## Test Strategy
 
