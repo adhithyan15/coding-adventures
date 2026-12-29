@@ -508,8 +508,11 @@ console.log(prose, nested);
         # +1: capability-ts-generator owns a standalone, isolated compiler config.
         # +1: dom-port (BR04) is a compiled package extending the shared config
         # with its own rootDir/outDir, so the inherited counts hold.
-        self.assertEqual(summary.total_projects, 549)
-        self.assertEqual(summary.shared_projects, 312)
+        # +1: disjoint-set is a compiled shared-config package used by graph.
+        # +1: monotonic-time-source-contracts is a standalone compiled emitter
+        # with its own compiler lock; its production source adds no Node API.
+        self.assertEqual(summary.total_projects, 551)
+        self.assertEqual(summary.shared_projects, 313)
         self.assertEqual(summary.inherited_root_dir, 139)
         self.assertEqual(summary.inherited_out_dir, 142)
         adapter_config_path = (
@@ -561,8 +564,8 @@ console.log(prose, nested);
         # +1: aes-modes is an isolated standalone emitter (`outDir: ./dist`).
         # +1: daw-studio-web is an isolated standalone emitter (`outDir: dist`).
         # +1: capability-ts-generator keeps all emitted source under dist/.
-        self.assertEqual(summary.standalone_emit_projects, 204)
-        self.assertEqual(summary.isolated_standalone_projects, 204)
+        self.assertEqual(summary.standalone_emit_projects, 205)
+        self.assertEqual(summary.isolated_standalone_projects, 205)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
@@ -766,7 +769,9 @@ console.log(prose, nested);
         # +1: directed-graph-test-cli locks its standalone compiler and test-bootstrap graph (P24).
         # +1: cli-builder-test-cli locks its standalone compiler and test-bootstrap graph (P24).
         # +1: dom-port (BR04) locks its shared TypeScript compiler.
-        self.assertEqual(summary.locked_compilers, 564)
+        # +1: disjoint-set locks its shared TypeScript compiler.
+        # +1: monotonic-time-source-contracts locks its standalone compiler.
+        self.assertEqual(summary.locked_compilers, 566)
 
 
 if __name__ == "__main__":

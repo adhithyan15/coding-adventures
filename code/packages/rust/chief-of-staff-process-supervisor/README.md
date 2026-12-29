@@ -1,8 +1,7 @@
 # chief-of-staff-process-supervisor
 
 `chief-of-staff-process-supervisor` is the concrete OS-process authority for
-D18 Chief hosts. It re-verifies a registered signed package immediately before
-each spawn, owns and reaps the child, bootstraps a fresh UUID-v7 secure channel,
+D18 Chief hosts. It re-verifies a registered signed package for each spawn, owns and reaps the child, bootstraps a fresh UUID-v7 secure channel,
 delivers the exact relevant public package trust over that authenticated channel,
 obtains launch bindings from an injected manifest-blind pipeline authority, and
 reports readiness and heartbeat only after the child receives both inputs and
@@ -44,7 +43,26 @@ frames, not bytes.
 
 Neither `start` nor `stop` waits for a host, because the daemon calls them
 while holding its control-plane lock (issue 22138). `start` returns with the
-host `Starting`; its pump does the secure bootstrap, and a launch that fails
+host `Starting`.
+
+Nor does the first `start` read the package (issue 22681). It hands the
+verification to a preparation thread and returns; no process exists yet, and
+`is_preparing` says so. A later `start` commits the launch: it reads the
+bindings, checks for a live broker and spawns, under the caller's lock.
+`inspect` never commits, and `stop` withdraws the request before anything is
+spawned. The service reconciler makes that later call for every host it still
+wants; a caller without it must do the same. A verification failure is
+returned by the committing `start`. `with_launch_gate` injects a gate that can
+only delay or refuse (tests stall a verification, or fail a launch late, with
+it).
+
+At most four packages are verified at once
+(`with_max_concurrent_verifications`); other hosts wait, still preparing,
+oldest first. A verification that never returns (a FIFO, a dead mount) keeps
+its slot, and its host name cannot be started again until the daemon restarts.
+Remove the cause, then restart.
+
+Once spawned, its pump does the secure bootstrap, and a launch that fails
 is returned by `inspect` (`launch_failed` then says so). `stop` returns with it
 `Stopping`; a later `inspect` reaps it, or kills it once the graceful-stop
 timeout has passed. So keep calling `inspect` (the reconcile tick does) until
@@ -99,18 +117,22 @@ channel operation itself.
 A broker that misses its ready deadline (its ready timeout, capped by the
 host's bootstrap timeout), sends a wrong `Ready` or exits is a launch failure:
 a later `inspect` returns `BrokerLaunch`, `launch_failed` says so, and both
-processes are killed and reaped. Only a broker that cannot be started at all
-fails `start` itself.
+processes are killed and reaped. That includes a broker that cannot be started
+and reservations that cannot be abandoned. Only a bound channel with no key
+declared fails `start` itself.
 
 ```text
-start(host)
-  ├─ BrokerBusy?      an old relay for this agent has not finished: retry later
-  ├─ abandon_pending  the agent's pending reservations (no old broker can commit now)
-  ├─ spawn broker     verified binary, the agent's keys on 3..3+n
+start(host)           verify the package on a thread, return
+start(host) again     once the verdict is in, under the caller's lock:
+  ├─ bindings         read now, not when the launch was asked for
+  ├─ BrokerBusy?      an old relay for this agent, or for a channel it writes,
+  │                   has not finished: retry later
   ├─ spawn host       its Receive/Publish/Acknowledge go to the broker's relay
   └─ start relay      and return: nothing above waits for either process
 later, off the caller's thread
-  relay thread        Bootstrap ─▶ Ready, checked
+  relay thread        abandon_pending (no old broker can commit now)
+                      spawn broker: verified binary, keys on 3..3+n
+                      Bootstrap ─▶ Ready, checked
   host pump           waits for that verdict, then offers the host its channel
 
 host ends   ─▶ broker killed, reaped, relay stopped
@@ -125,6 +147,9 @@ The broker's relay thread answers the host itself, through the shared
 `HostLink`. That way a channel operation does not wait for the next refresh.
 Encrypting and queueing a response happen under one lock, so frames reach
 the host in the order the secure channel numbered them.
+
+`is_active(name)` refreshes the instance, if any, and says whether it has yet to
+be reaped. A corrupt-record repair waits for `false` (D18R R2d).
 
 ## Validation
 

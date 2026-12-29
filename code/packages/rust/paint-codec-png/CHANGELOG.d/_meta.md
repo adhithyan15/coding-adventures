@@ -1,0 +1,2 @@
+# Changelog — paint-codec-png
+

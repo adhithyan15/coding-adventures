@@ -1,0 +1,8 @@
+# Explicit P0d entry only; legacy P0a/P0c grammars remain unchanged.
+source = sequence ;
+sequence = term { term } ;
+term = literal | ascii_set | group ;
+group = LPAREN sequence [ PIPE sequence { PIPE sequence } ] RPAREN ;
+literal = RAW_TEXT | COOKED_TEXT ;
+ascii_set = LBRACKET set_item { set_item } RBRACKET ;
+set_item = literal [ MINUS literal ] ;

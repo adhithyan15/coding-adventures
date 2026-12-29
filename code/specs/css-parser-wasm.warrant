@@ -1,0 +1,38 @@
+-- The JavaScript surface of the CSS parser: wasm/css-parser `parse`.
+--
+-- Which stylesheets are accepted is code/specs/css-parser.warrant; this
+-- document states only what the binding adds: the result is the tree as JSON
+-- text (a JSON object, so it opens with "{"), and a refusal is one of two
+-- thrown messages, naming the stage that refused.
+--
+-- Recorded, not faked: the JSON itself is not modelled, and there is no
+-- evidence.bindings. rust tests in wasm/css-parser check these facts natively;
+-- the stack depth limit was measured by hand on wasm32, not by a kept test.
+-- Weakness classes: code/specs/css-parser-wasm.hardening.json.
+warrant css_parser_wasm v1
+  error JsParseError = TOKENIZATION_FAILED | PARSE_FAILED
+
+  op parse(source: Bytes) -> Result<Bytes, JsParseError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels parse:
+    source public
+
+  input parse.source:
+    hostile
+    rejects len(source) > 2097152 with JsParseError.TOKENIZATION_FAILED
+    ensures no_panic, terminates
+
+  example unlexable_text_names_the_lexer:
+    parse(b"707b7d24") == Err(JsParseError.TOKENIZATION_FAILED)
+  example bad_grammar_names_the_parser:
+    parse(b"707b") == Err(JsParseError.PARSE_FAILED)
+
+  claim oversized_source_is_refused:
+    forall source: Bytes | len(source) > 2097152. parse(source) == Err(JsParseError.TOKENIZATION_FAILED)
+  claim an_accepted_sheet_is_a_json_object:
+    forall source: Bytes. match parse(source) with Ok(json) -> take(json, 1) == b"7b" | Err(e) -> true

@@ -1,9 +1,11 @@
 # BVM14 — Board-port contract and qualification
 
-**Status:** proposed host-test and qualification contract; implementation and qualification remain open.
+**Status:** proposed cross-adapter host-test contract, with a physical reference procedure exercised on one Uno R4 WiFi.
 **Scope:** a cross-adapter adjunct to [BVM03](BVM03-board-vm-rust-runtime.md) and [BVM06](BVM06-board-target-matrix.md). This document does not add a HAL, package API, capability, or hardware-support claim.
 
 ## Purpose and boundary
+
+Publish a connection map with each exact board and hardware revision. The [board profile and peripheral driver contract](BVM18-board-profiles-and-peripheral-drivers.md) defines the map and the checks consumed by typed language frontends.
 
 BVM03 defines the Rust runtime and its [HAL traits](BVM03-board-vm-rust-runtime.md#hal-traits). BVM06 defines the target matrix and [conformance requirements](BVM06-board-target-matrix.md#conformance-requirements). BVM14 narrows BVM-VER-06 into a reusable host contract-test shape and keeps software, target-build, and physical-board evidence separate. It is not a second package API specification.
 
@@ -95,6 +97,28 @@ Keep results in three separate records:
 
 No result at one gate is inherited by another. The 18 adoption lanes in BVM10/BVM11 are not 18 shipped SDKs; host SDK adoption and firmware backend support are separate. A new board port still needs its own concrete descriptor/backend, startup and transport integration, and the exact SDK/linker target build; the existing family adapter seam alone does not provide those. A FakeHal, generic adapter test, descriptor, capability bit, or firmware compile is not a physical-board result.
 
+## Uno R4 WiFi physical reference procedure
+
+The reference run used one RA4M1 Uno R4 WiFi on macOS 26.7.3 (25G342) arm64, Arduino CLI 1.3.1, Renesas UNO core 1.5.3, host revision `b2c49d1d4c4f26e0315c7b6c45038ed444f0a4f2` with Rust 1.100.0, and the bench firmware tree at `a0c12289d94aa40ae7d309707ff684bd91034ff0`. The witness for Blink was the small L/D13 LED (P102). The 12×8 matrix has its own capability and demo.
+
+1. **Verify and identify.** Run `shasum -a 256 -c SHA256SUMS` from the image directory and record the image hashes, checked layout and target identity. Run `arduino-cli board list` and match `arduino:renesas_uno:unor4wifi` to the physical board. Record the actual runtime and programming ports as they appear. Resolve permission to replace the sketch before programming.
+2. **Enter and verify the uploader path.** The Uno presents native RA4M1 USB `2341:006D` in SerialUSB and the ESP32-S3 bridge `2341:1002` during the recovery route. On this bench, the 1200-baud touch detached native USB without a usable programming port. The working route held RESET during reconnect, armed CMSIS-DAP reset-vector catch on the identified target, and released RESET on cue. Require a read-only Arduino SAM-BA version response before upload. The bench used `arduino-cli upload -v -p "$bootloader_port" -b arduino:renesas_uno:unor4wifi --upload-property upload.use_1200bps_touch=false -i "$image"`. Record the gate, selected image and upload exit result.
+3. **Exercise interactive Blink.** After flashing SerialUSB, rediscover the native port and run `board-vm smoke --port "$runtime_port" --baud 115200 --timeout-ms 5000`. Expect protocol v1 HELLO, 22 capability descriptors for this image, a 36-byte Blink upload with CRC32 `0xBAD6949E`, `Running`, PING success, and STOP with zero open handles. The 1,000 ms setting timed out during Blink on this board. Use `blink`, `ping`, and `stop` in one serial session and observe L/D13 start and cease toggling. Keep DTR asserted through observation because this firmware pulses L/D13 on CDC disconnect. Record steady LED state separately from STOP status and the electrical level returned by any instrument.
+4. **Cold-boot the ejected image.** Repeat the uploader gate with the verified ejected Blink image. Disconnect the Mac and remove all board power before applying USB wall power with no data host and RESET released. Observe recurring L/D13 Blink and record the power source and witness. The tested artifact embeds the same 36-byte module with CRC32 `0xBAD6949E`. A Mac USB inventory sample during the handoff corroborates absence from the host. Record any onset or pulse timing only if measured.
+5. **Restore and retest.** Repeat the supported upload route with the verified SerialUSB image, rediscover native USB, and rerun the same smoke. Record the restored firmware identity and result. Save a separate transcript for any failure and subsequent recovery.
+
+| Reference gate | Result and bench evidence |
+| --- | --- |
+| Interactive | `hardware-smoke-caps-fix-5s.log` and `uno-qualification-visual-repl.log` captured the protocol results. In `uno-qualification-interactive-witness-replay.log`, using the same client and Blink generator, the operator saw L/D13 start blinking and stop after STOP. They reported a steady light after the LOW command acknowledgment. Final pin voltage remains unmeasured. |
+| Standalone | `uno-qualification-standalone-upload.log` records the 26,488-byte upload. `uno-qualification-standalone-observation.md` records the operator-observed Blink on USB wall power with the Mac disconnected. |
+| Restoration | `uno-qualification-restore-upload.log` records the 103,748-byte image and native port handoff. `uno-qualification-restore-smoke.log` records HELLO, CAPS, Blink upload, PING, and STOP with zero open handles. |
+
+### Evidence required from the next board port
+
+- Supply the actual variant descriptor and GPIO/time capability mapping, the `BoardHal` backend, target startup and linker integration, a transport that carries the existing frames, and a documented uploader and recovery route. Use the [existing host bytecode builders](../packages/rust/board-vm-host/src/lib.rs), [client transport and uploader](../packages/rust/board-vm-client/src/lib.rs), and CLI workflows for common operations.
+- Record the logical indicator pin, supported GPIO mode, adapter ownership and close policy, and the board-specific behavior after STOP or disconnect. Run the public-adapter host checks above for supported cases and typed refusals. Keep compile results, protocol reports, and physical observations individually identifiable.
+- Record the exact reproducible build and verified firmware identities, HELLO/CAPS, bytecode length and CRC, RUN/PING/STOP, witnessed indicator behavior, and any timing or timeout assumptions. Record the ejected firmware, observed startup from fully removed power with no data host, and restored interactive smoke when the port supports both paths. Declare the supported scope if a path is missing. Retain earlier failure transcripts alongside any successful retry.
+
 ## Test strategy and next bounded slice
 
 The first implementation slice under BVM-VER-06 is a host-only witness for one adapter and one operation sequence. A close-failure case belongs on an adapter that forwards close to a failing backend (such as the Arduino adapter) or on the public runtime with an injected HAL; adapters whose GPIO close is a stateless no-op must not be given an artificial downstream-close-failure oracle. It should add:
@@ -116,3 +140,21 @@ Choose the first adapter and exact case set in a reviewed implementation plan. K
 ## Review record
 
 - 2026-12-16: proposed from the pinned main source inventory above. Source inspection only; no tests, target builds, firmware upload, or hardware observation were run.
+- 2026-12-27: added the Uno reference procedure from the physical USB and wall-charger tests and the successful SerialUSB restore. Scope is one board, firmware pair and host configuration.
+
+## ESP32 DevKit V1 boardless dual-link qualification
+
+Use the real ESP32 DevKit V1 board adapter and firmware stream endpoint with
+an injected `Esp32Backend` for pin effects and virtual time. Test the actual
+ESP32 board ID and GPIO2 mapping. The USB-to-UART bridge is represented by
+a short-read/short-write byte stream under the production serial transport.
+The fake BLE peer provides the production GATT characteristic interface with
+bounded notifications. Each link has its own stream endpoint and both may
+use one board runtime, as on the dual-link firmware.
+
+The test oracle compares the same module's GPIO and clock effects across
+the links. It also exercises an incomplete request, a lost response to an
+executed RUN, and a provider reporting a notification count outside its
+buffer. A fresh link must be able to recover without replaying RUN. STOP
+must confirm zero open handles. Reserve electrical timing, USB enumeration,
+radio behavior, and Flash/OTA evidence for separate hardware tests.

@@ -1,0 +1,7 @@
+{
+  "$schema": "../../../../specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "python/neural-probe-trace",
+  "capabilities": [],
+  "justification": "The probe ring is pure in-memory computation and performs no host filesystem, network, process, clock, randomness, or environment access."
+}

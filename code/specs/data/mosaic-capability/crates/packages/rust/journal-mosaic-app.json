@@ -1,0 +1,10 @@
+{
+  "findings": {
+    "CAP001:ffi:call:*": 1,
+    "CAP001:time:read:*": 2,
+    "CAP002:foreign_linkage": 1,
+    "CAP002:unsafe_code": 1
+  },
+  "capabilities": [],
+  "exceptions": []
+}
