@@ -78,6 +78,9 @@ jobs:
       # nothing. It is a pytest suite (the shared gate's is unittest); pytest is
       # pinned to an exact release, and uv verifies the sha256 hashes that
       # python-constraints.txt lists for pytest and its dependencies.
+      # --require-hashes refuses any package that file has no hash for.
+      # --only-binary refuses source archives: without it, a wheel that fails its
+      # hash makes uv fall back to the sdist, which it builds with unpinned tools.
       - name: Install uv
         uses: ./.github/actions/setup-uv
         with:
@@ -89,7 +92,7 @@ jobs:
           UV_CONSTRAINT: ${{ github.workspace }}/code/specs/data/third-party-dependencies/python-constraints.txt
         run: |
           set -euo pipefail
-          uv pip install --system pytest==9.2.0
+          uv pip install --system --require-hashes --only-binary=:all: pytest==9.2.0
           python -m pytest code/scripts/tests/test_taskapp_release.py
           python -m unittest discover -s code/scripts/tests \
             -p 'test_mosaic_release_state_gate.py'
