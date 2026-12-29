@@ -2316,6 +2316,22 @@ fn backend_build_scripts_cover_the_complete_matrix_and_direct_builds() {
     }
 }
 
+/// The XAML host loads its Rust bridge by name, so the DLL has to sit beside
+/// the built executable. The generated project does not copy it, and only a
+/// Windows launch would notice, so the places that do are pinned here.
+#[test]
+fn the_xaml_bridge_is_installed_beside_the_built_executable() {
+    let powershell = read_package_file("scripts/build-all.ps1");
+    assert!(powershell.contains("Join-Path $xamlExecutable.DirectoryName"));
+    let launch = include_str!(
+        "../../../../packages/rust/venture-browser-windows/tests/xaml_project_build.rs"
+    );
+    assert!(launch.contains(r#"executable.with_file_name("venture_browser_windows.dll")"#));
+    let host = read_package_file("host/xaml/MosaicHost.cs");
+    assert!(host.contains("error is DllNotFoundException"));
+    assert!(host.contains("native-load-failed file={file} beside-exe={beside}"));
+}
+
 #[test]
 fn shared_disclosure_fixture_is_available_to_every_generated_host() {
     let page = venture_browser_visual_fixtures::load_disclosure_page("http://venture.test")

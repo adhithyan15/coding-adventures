@@ -99,9 +99,25 @@ public static class MosaicHost
             if (AcceptancePhaseReporting)
             {
                 ReportAcceptancePhase($"apply-props-failed: {error.GetType().Name}");
+                if (error is DllNotFoundException)
+                {
+                    ReportMissingBridge();
+                }
             }
             throw;
         }
+    }
+
+    // A DllNotFoundException does not say which half is missing. "False" means
+    // the bridge was never put beside the executable; "True" means it is there
+    // and something it depends on could not be loaded. Only the file name is
+    // recorded, never a folder.
+    private static void ReportMissingBridge()
+    {
+        var file = Native.Library + ".dll";
+        var beside = System.IO.File.Exists(
+            System.IO.Path.Combine(AppContext.BaseDirectory, file));
+        ReportAcceptancePhase($"native-load-failed file={file} beside-exe={beside}");
     }
 
     private static string MountBrowser(VentureChrome component)
@@ -1849,7 +1865,7 @@ public static class MosaicHost
 
     private static class Native
     {
-        private const string Library = "venture_browser_windows";
+        internal const string Library = "venture_browser_windows";
 
         [DllImport(Library, EntryPoint = "venture_browser_windows_new",
             CallingConvention = CallingConvention.Cdecl)]

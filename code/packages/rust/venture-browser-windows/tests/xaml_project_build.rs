@@ -280,9 +280,6 @@ fn package_owned_xaml_project_builds_launches_and_interacts() {
         "build venture-browser-windows before this launch gate: {}",
         library.display()
     );
-    fs::copy(&library, project.join("venture_browser_windows.dll"))
-        .expect("install Venture Windows bridge");
-
     let build = Command::new("dotnet")
         .arg("build")
         .arg("VentureChrome.csproj")
@@ -300,6 +297,16 @@ fn package_owned_xaml_project_builds_launches_and_interacts() {
 
     let executable = find_executable(&project.join("bin"))
         .expect("generated WinUI build must produce VentureChrome.exe");
+    // The host loads the bridge by name, so Windows looks beside the
+    // executable, which `dotnet build` puts deep under `bin`. The generated
+    // project copies only the runtime library it knows about (`mosaic_app.dll`,
+    // never every DLL in the project folder, which would let a planted file
+    // ride along), so this app's own bridge has to be put there after the build.
+    fs::copy(
+        &library,
+        executable.with_file_name("venture_browser_windows.dll"),
+    )
+    .expect("install Venture Windows bridge beside the executable");
     if std::env::var("MOSAIC_SKIP_INTERACTIVE_WINDOWS_ACCEPTANCE").as_deref() == Ok("1") {
         eprintln!(
             "skipping WinUI launch/interaction: this runner has no reliable interactive desktop"

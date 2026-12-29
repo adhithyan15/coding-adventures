@@ -287,15 +287,24 @@ if ($isWindows -and (Test-Command "dotnet")) {
     } finally {
         Pop-Location
     }
-    Copy-Item -Force `
-        (Join-Path $rustWorkspace "target/$bridgeProfile/venture_browser_windows.dll") `
-        (Join-Path $outputRoot "xaml/venture_browser_windows.dll")
+    $xamlBridge = Join-Path $rustWorkspace "target/$bridgeProfile/venture_browser_windows.dll"
     Write-Host "==> Building xaml"
     Push-Location (Join-Path $outputRoot "xaml")
     try {
         Invoke-Checked -Command "dotnet" -Arguments @("build", "VentureChrome.csproj", "-p:Platform=x64")
     } finally {
         Pop-Location
+    }
+    # The host loads the bridge by name from beside the executable. The project
+    # does not copy it there, so do it once the output folder exists.
+    $xamlExecutables = @(Get-ChildItem -Path (Join-Path $outputRoot "xaml/bin") `
+        -Filter "VentureChrome.exe" -Recurse -File)
+    if ($xamlExecutables.Count -eq 0) {
+        throw "dotnet build produced no VentureChrome.exe"
+    }
+    foreach ($xamlExecutable in $xamlExecutables) {
+        Copy-Item -Force $xamlBridge `
+            (Join-Path $xamlExecutable.DirectoryName "venture_browser_windows.dll")
     }
     Write-Host "==> Testing xaml direct launch and interactions"
     $acceptanceArgs = @("test", "-p", "venture-browser-windows", "--test", "xaml_project_build")
