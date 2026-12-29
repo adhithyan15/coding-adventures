@@ -2,12 +2,15 @@
 //! planted text; then on the real tree.
 
 mod common;
-use brick_models::models::{ripple_adder, vga_timing};
+use brick_models::models::{gpio, input_sync, port_latch, ripple_adder, vga_timing};
 
 /// Every model file of every registered brick.
 fn model_files() -> Vec<(&'static str, &'static str)> {
-    ripple_adder::FILES
+    gpio::FILES
         .iter()
+        .chain(input_sync::FILES.iter())
+        .chain(port_latch::FILES.iter())
+        .chain(ripple_adder::FILES.iter())
         .chain(vga_timing::FILES.iter())
         .copied()
         .collect()

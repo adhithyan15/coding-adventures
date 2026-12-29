@@ -192,17 +192,16 @@ fn the_canonical_grammar_accepts_every_form_from_both_artifacts() {
 
 #[test]
 fn the_canonical_token_and_grammar_files_match_the_reviewed_revision() {
-    // VER04k left the canonical grammar unchanged. ADL-001a moved the pins
-    // for the profile header. VER37 W1 adds v2 interface productions and
-    // keeps the tokenizer pin from ADL-001a.
+    // VER37 W1 adds v2 interface productions and a quoted text token.
+    // The legacy expression productions still refuse quoted text.
     let tokens = include_str!("../../../../grammars/warrant/warrant.tokens");
     let grammar = include_str!("../../../../grammars/warrant/warrant.grammar");
     assert_eq!(
         sha256_hex(tokens.as_bytes()),
-        "40fe20f1281c999f27f1545b420af98a1250b3ed5334fdb50d8af1623593ddeb"
+        "a80a9e344476113bcf8249ec777047335b4eb2b5ca36f7e08d56c60da95e36c9"
     );
     assert_eq!(
         sha256_hex(grammar.as_bytes()),
-        "4751b3134aef64c765a8880d93d0324d079b825976f7ae23e28dc54a01de2381"
+        "0ec03d3aec83e259a74321a8aa3b8f3fda63ea29a0ea1829be95ce8659210a6a"
     );
 }

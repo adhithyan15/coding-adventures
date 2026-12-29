@@ -21,6 +21,16 @@ mod _cpu_grammar;
 mod _cpu_tokens;
 mod classes;
 mod cpu;
+#[rustfmt::skip]
+mod _choice_grammar;
+#[rustfmt::skip]
+mod _choice_tokens;
+mod choices;
+pub use choices::{
+    compile_choices, parse_choices, translate_choices, ChoiceCompileError, ChoiceExpression,
+    ChoiceExpressionKind, ChoiceLimits, ChoiceOptions, ChoicePattern, ChoiceSyntax,
+    CHOICE_MATCH_PROFILE,
+};
 pub use cpu::{
     compile, translate, CompileError, CompiledPattern, Options, Scope, Translation, MATCH_PROFILE,
 };
