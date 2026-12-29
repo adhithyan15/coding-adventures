@@ -188,8 +188,8 @@ def make_controls(
                         {"path": "synthetic-source.py", "sha256": "e" * 64}
                     ]
                     selected_origins = origin_rows if origin_rows is not None else [
-                        {"test_id": test, "path": path, "sha256": "e" * 64}
-                        for test, path in origins
+                        {"test_id": test, "path": "synthetic-source.py", "sha256": "e" * 64}
+                        for test, _path in origins
                     ]
                     return rows, selected_origins
 
@@ -298,6 +298,32 @@ def make_controls(
             self.assertFalse(observed["handed_off"])
             self.assertIsInstance(observed["error"], ValueError)
             self.assertIn("test origin cardinality", str(observed["error"]))
+            self.assertEqual(observed["source_reads"], 34)
+            self.assertEqual(observed["probe_calls"], 1)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_unlisted_origin_path_refuses_before_handoff(self):
+            source_rows = [{"path": "synthetic-source.py", "sha256": "e" * 64}]
+            origin_rows = [{"test_id": "synthetic-test", "path": "unlisted.py", "sha256": "e" * 64}]
+            observed = self._late_invoke("match", source_rows=source_rows, origin_rows=origin_rows)
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertIn("planned test origin sources", str(observed["error"]))
+            self.assertEqual(observed["source_reads"], 34)
+            self.assertEqual(observed["probe_calls"], 1)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_stale_origin_digest_refuses_before_handoff(self):
+            source_rows = [{"path": "synthetic-source.py", "sha256": "e" * 64}]
+            origin_rows = [
+                {"test_id": "synthetic-test", "path": "synthetic-source.py", "sha256": "f" * 64}
+            ]
+            observed = self._late_invoke("match", source_rows=source_rows, origin_rows=origin_rows)
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertIn("planned test origin sources", str(observed["error"]))
             self.assertEqual(observed["source_reads"], 34)
             self.assertEqual(observed["probe_calls"], 1)
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
