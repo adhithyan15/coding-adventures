@@ -8,6 +8,7 @@ mod common;
 use common::*;
 use hnl_builder::NetlistBuilder;
 use hnl_flat::FlatNetlist;
+use hw_proof::enumerate::enum_work;
 use hw_proof::sweep::{
     check_claims, equivalence_certificate, equivalent_under, sweep, sweep_with, Class, Detected,
     Equivalence, Scope, SweepConfig, MAX_MUTANTS,
@@ -871,6 +872,54 @@ fn the_enumeration_cross_check_is_counted_and_printed() {
     // A sweep that ran nothing through the engine's check has nothing to say about enumeration.
     let none = sweep_with(&net, &[&claim], &cfg(), |_, _| Ok(Detected::Passed)).unwrap();
     assert!(!none.work.fully_enumerated());
+}
+
+#[test]
+fn a_mutant_is_enumerated_against_the_spec_without_redoing_the_native_cross_check() {
+    let net = adder(2);
+    let cut = hnl_aig::import(&net).unwrap();
+    let spec = AdderSpec { w: 2, bug: false };
+    // A spy around the native form: how often it is asked says whether it was cross-checked.
+    let calls = std::cell::Cell::new(0u64);
+    let native = adder_native(2);
+    let claim = Claim::comb("gate/t/adder", "s", &spec).with_native(|io| {
+        calls.set(calls.get() + 1);
+        native(io)
+    });
+    // The receipt path (`enumerate`, which `prove` uses) still asks it, once per live pattern.
+    let receipt = hw_proof::enumerate::enumerate(&claim, &cut, 24, None, None).unwrap();
+    assert_eq!(calls.get(), receipt.cases);
+    calls.set(0);
+    // A cap that admits the netlist comparison and not the native one: before, this claim was
+    // not enumerated at all.
+    let cap = 4 * enum_work(&cut, false);
+    assert!(enum_work(&cut, true) > cap);
+    let config = SweepConfig {
+        enum_work_cap: cap,
+        ..cfg()
+    };
+    let report = sweep(&net, &[&claim], &config).unwrap();
+    assert!(report.passes(), "{:?}", report.survivors());
+    assert!(report.work.fully_enumerated(), "{:?}", report.lines());
+    assert_eq!(calls.get(), 0, "no mutant redoes the native cross-check");
+}
+
+#[test]
+fn the_netlist_is_still_compared_with_the_spec_when_the_native_check_is_skipped() {
+    // A wrong specification stands in for a wrong netlist: the walk must find the patterns.
+    let cut = hnl_aig::import(&adder(2)).unwrap();
+    let good = AdderSpec { w: 2, bug: false };
+    let bad = AdderSpec { w: 2, bug: true };
+    let claim = Claim::comb("gate/t/adder", "s", &good);
+    let r = hw_proof::enumerate::enumerate_netlist(&claim, &cut, 24).unwrap();
+    assert_eq!((r.failing, r.cases), (0, 32));
+    let claim = Claim::comb("gate/t/adder", "s", &bad).with_native(adder_native(2));
+    assert!(hw_proof::enumerate::enumerate_netlist(&claim, &cut, 24)
+        .map(|r| r.failing > 0)
+        .unwrap());
+    // the limit on input bits is still enforced
+    let e = hw_proof::enumerate::enumerate_netlist(&claim, &cut, 4).unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw01), "{e}");
 }
 
 #[test]

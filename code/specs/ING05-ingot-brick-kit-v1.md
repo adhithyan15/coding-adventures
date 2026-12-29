@@ -641,6 +641,15 @@ Every brick ships **two instances**: the **real** one and an **enumerable
 twin** (same generator, tiny parameters), which is evidence that the generator and
 not one lucky instance is right.
 
+**Sizing a twin.** "Enumerable" for the `exhaustive` row (24 bits) is not enough:
+conform row 5c (2.14) also wants every mutant of the twin enumerated within the
+sweep's work cap of 2^20. That work counts netlist against concrete
+specification, `ceil(2^n / 64)` words times about (AND nodes + port bits + 1), so
+a sequential brick's twin fits at roughly **17 to 19 free bits** (state plus
+inputs, clock left out). `gpio` is the example: width 3 (23 bits) has an
+`exhaustive` row but is past the sweep cap, so it is registered as a real
+instance and width 2 (17 bits) is the twin.
+
 ### 2.10 Time-dependent bricks: the GPU00 section 7.5 pattern
 
 UART, `vga-timing`, timers and watchdogs are about *sequences of clocks*, which
@@ -811,8 +820,12 @@ from 2.8:
 * **Every registered parameter set is swept, real and twin alike**, with the SAT
   miter, so the real instance is swept in full by SAT (2.8 item 3). Where a claim is
   small enough to enumerate (a deterministic work count of at most 2^20,
-  `SweepConfig::enum_work_cap`; no clock), the enumeration is also run on every mutant
-  and must agree with the SAT verdict (`HW08` otherwise). On the real 640 x 480
+  `SweepConfig::enum_work_cap`; no clock), the enumeration is also run on every mutant,
+  **netlist against the concrete specification**, and must agree with the SAT verdict
+  (`HW08` otherwise). The native cross-check of VER18 7.5 is not part of the per-mutant
+  work and not of the count: it compares two forms of the specification and never reads
+  the netlist, so it is done once, over the whole domain, in the receipt's `exhaustive`
+  row for the unmutated design. On the real 640 x 480
   `vga-timing` instance (21 AIG input bits, 524 mutants) the enumeration at a 2^24 cap
   cost 69 s in a release build against half a second for all the SAT solves, so the
   real instance is SAT alone and the twins carry the enumerated sweep, as 2.8 says. A
@@ -859,7 +872,9 @@ from 2.8:
   miter is the explicit, checkable form of the transitivity step, not an extra
   assumption.
 * **The enumeration cross-check is counted and printed** (`enumeration cross-check: k of
-  n comb/step (claim, mutant) pairs enumerated ..., over r of m mutants run`; the
+  n comb/step (claim, mutant) pairs enumerated ..., over r of m mutants run`; each such
+  enumeration is netlist against concrete specification, the VER18 7.5 native check being
+  done once, in the receipt row; the
   reset, invariant and bmc pairs are never enumerated and are not in the count). A twin
   whose sweep was not enumerated in full, or was cut off by the aggregate budget before
   every mutant ran, is `sweep-not-enumerated`; the real instance is SAT-only by design.
@@ -1150,10 +1165,12 @@ to it.
   `reg_addr` only; `sel` qualifies writes. `pin_oe = DIR` (0 is input, the reset
   value); with `dir = 0` `pin_oe` is all ones and address 1 reads 0. IN is always
   the synchronised pin, whatever the direction.
-* **Registered sets.** Real `width=4` (`port-latch` with `readback=1`, `gpio`
-  with `dir=1`) and twin `width=3`. `readback=0` and `dir=0` are simulated but
-  not registered, so they cannot be cited. The real `gpio` has 29 free bits, past
-  the 24-bit enumeration bound: it is `checked` only, its twin also `exhaustive`.
+* **Registered sets.** `port-latch` (with `readback=1`) and `input-sync`: real
+  `width=4`, twin `width=3`. `gpio` (with `dir=1`): real `width=4` and `width=3`,
+  twin `width=2` (17 free bits, so the sweep enumerates it, 2.9). `readback=0` and
+  `dir=0` are simulated but not registered, so they cannot be cited. `gpio`
+  `width=4` has 29 free bits, past the 24-bit enumeration bound: it is `checked`
+  only, the other two sets also `exhaustive`.
 * **No invariant and no 2.10 pattern.** Every state is legal, so the `miter` row
   is from every state and the bricks do not declare `time_dependent`.
 * **Structural check.** `brick-proofs` `kit::check_synchronised_input` runs

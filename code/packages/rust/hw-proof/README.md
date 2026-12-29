@@ -410,7 +410,9 @@ that); `equivalent_under` and `equivalence_certificate` answer the single questi
 netlists, and the certificate text can be re-run through `drat-check` by anyone. Where a claim is small
 enough to enumerate (`SweepConfig::enum_work_cap`, a deterministic work count of 2^20 by default), the
 enumeration is cross-checked against the SAT verdict on every mutant (`Work::enumerated` of
-`Work::miter_pairs`, printed in `lines()`); the real instance of a big brick is swept by SAT alone.
+`Work::miter_pairs`, printed in `lines()`). That per-mutant walk (`enumerate::enumerate_netlist`) compares
+the netlist with the concrete specification only: the native cross-check never reads the netlist and is
+done once, by `prove`, for the design the receipt is about. The real instance of a big brick is swept by SAT alone.
 `SweepConfig::max_total_conflicts` (2^24) is an aggregate budget over every solve of the sweep: when it is
 spent the remaining mutants are `undecided` survivors. `refine` and the second form of `reset` cannot be
 run on a mutant: they are named, and then no mutant is called equivalent. No wall-clock figure is read

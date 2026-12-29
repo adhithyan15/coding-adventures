@@ -104,8 +104,13 @@
 //! ## The enumeration cross-check
 //!
 //! Where a miter claim is small enough to enumerate (within the claim's work cap, see
-//! [`SweepConfig::enum_work_cap`]), the same claim is also enumerated on each mutant and must
-//! agree with the SAT verdict, exactly as [`crate::prove`] requires of the original (VER18 7.4).
+//! [`SweepConfig::enum_work_cap`]), the same claim is also enumerated on each mutant, **netlist
+//! against the concrete specification**, and must agree with the SAT verdict, as
+//! [`crate::prove`] requires of the original (VER18 7.4). The native cross-check of VER18 7.5 is
+//! *not* repeated per mutant: it compares two forms of the specification and never reads the
+//! netlist, so every mutant would redo the identical computation. It is done once, over the whole
+//! domain, when [`crate::prove`] makes the claim's `exhaustive` row for the unmutated design
+//! ([`enumerate_netlist`], and the cap is therefore `enum_work(cut, false)`).
 //! A disagreement is an engine fault (`HW08`), reported as a survivor, never absorbed. How many
 //! `(claim, mutant)` pairs were enumerated, out of how many, is recorded in the report
 //! ([`Work`]) and printed: a sweep that was SAT-only says so.
@@ -122,7 +127,7 @@
 
 use crate::claim::{Claim, Kind, SpecIo};
 use crate::domain::{BvDomain, DomainFault, Symbolic};
-use crate::enumerate::{enum_work, enumerate};
+use crate::enumerate::{enum_work, enumerate_netlist};
 use crate::error::{echo, Code, Failure};
 use crate::eval::broadcast;
 use crate::induct::{check_transition, instantiate_both};
@@ -150,7 +155,8 @@ pub const MAX_MUTANTS: usize = 1 << 16;
 /// It is small on purpose. A sweep runs every claim on every mutant, so an enumeration costs its
 /// work *times the number of mutants times the number of claims*, and the SAT miter, which is the
 /// evidence on a real instance, takes a fraction of a millisecond. Measured on the real 640 x 480
-/// `vga-timing` instance (21 AIG input bits, 524 mutants): enumerating at a 2^24 cap took 69 s in
+/// `vga-timing` instance (21 AIG input bits, 524 mutants): enumerating at a 2^24 cap (when each
+/// mutant's enumeration still repeated the native cross-check) took 69 s in
 /// a release build; the SAT solves of the whole sweep took half a second. So the small twin
 /// instances (ING05 2.8: the twin carries the enumerated sweep) are enumerated and the real
 /// instance is swept by SAT alone.
@@ -592,10 +598,10 @@ fn run_claim(
     };
     meter.miter_pairs.set(meter.miter_pairs.get() + 1);
     let bits = cut.i.len() + cut.s.len();
-    let enumerable = bits <= cfg.limits.enum_bits as usize
-        && enum_work(cut, claim.native.is_some()) <= cfg.enum_work_cap;
+    let enumerable =
+        bits <= cfg.limits.enum_bits as usize && enum_work(cut, false) <= cfg.enum_work_cap;
     if enumerable {
-        let r = enumerate(claim, cut, cfg.limits.enum_bits, None, None)?;
+        let r = enumerate_netlist(claim, cut, cfg.limits.enum_bits)?;
         let sat_fails = matches!(outcome, Outcome::Fails(_));
         if sat_fails != (r.failing != 0) {
             return Err(hw(

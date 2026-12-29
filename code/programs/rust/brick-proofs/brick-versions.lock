@@ -1,4 +1,5 @@
 brick-versions 1
+brick-version gpio v1 params dir=1;width=2 module-sha hnlf-sha256:26cf32bc5163372ff4280b19289981968c62cd551420b4cfe293119beb8a7bc5
 brick-version gpio v1 params dir=1;width=3 module-sha hnlf-sha256:37e3c65b2360709f440e28e97eec78adc5606330dfecd7fd405ffc61172d719b
 brick-version gpio v1 params dir=1;width=4 module-sha hnlf-sha256:1a03af6be759d9c25cd30c02136c247e22634ae7d024bf65f37f17ff16d21c69
 brick-version input-sync v1 params width=3 module-sha hnlf-sha256:6ff04822aae12ec18267b9fd31639d03cd6c22f647a2a373db83aa7ace473ea3
