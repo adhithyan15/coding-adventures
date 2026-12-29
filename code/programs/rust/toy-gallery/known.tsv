@@ -1,0 +1,9 @@
+# Accepted mismatches of the decoders (IC19 section 7). None today: pull
+# requests 23315 (JPEG) and 23304 (GIF) fixed all 142 that P0 listed.
+#
+# case <TAB> check <TAB> verdict <TAB> detail <TAB> fixing pull request
+#
+# `detail` is a ceiling: a row stops matching if the failure gets worse.
+#
+# THIS LIST MUST ONLY SHRINK. A row that no longer reproduces fails the run, so
+# the pull request that fixes a decoder deletes its rows in the same change.

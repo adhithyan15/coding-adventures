@@ -56,8 +56,10 @@ order this directory is built against.
 - `python code/scripts/adj_stdlib_manifest.py --validate-json-schema ...` — the curriculum
   manifest is internally consistent (every listed library path exists, no cyclic
   prerequisites, `fully_verified` objectives actually resolve in the CAS).
-- `cargo test -p adj-lang-cli` — end-to-end: each library's `.query.adj` companion actually
-  parses and computes the expected value through the real CLI (see
-  `code/packages/rust/adj-lang-cli/tests/formula_*_e2e.rs` for the per-library test pattern).
+- `cargo test -p adj-lang-cli` — end-to-end: the per-library `formula_*_e2e.rs` tests, and
+  `stdlib_query_examples_e2e.rs`, which runs every `.query.adj` companion through the real CLI
+  and compares its answers with [`query-expectations.tsv`](query-expectations.tsv). After an
+  intended change, run it once with `ADJ_UPDATE_QUERY_EXPECTATIONS=1` and review the diff. A PR
+  that changes only this directory does not trigger that test in CI, so run it locally.
 - Full byte-pin verification (`adj-verify --snapshots`) is a separate, Linux-only track — see
   `code/specs/data/adj-stdlib-provenance/README.md`.

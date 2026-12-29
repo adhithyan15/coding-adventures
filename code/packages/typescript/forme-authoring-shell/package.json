@@ -8,7 +8,7 @@
   "files": [
     "src",
     "README.md",
-    "CHANGELOG.md",
+    "CHANGELOG.d",
     "required_capabilities.json"
   ],
   "scripts": {
@@ -36,7 +36,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitest/coverage-v8": "^4.1.11",
-    "jsdom": "^25.0.0",
+    "jsdom": "^31.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "typescript": "^5.0.0",

@@ -15,10 +15,11 @@
 %
 % Like every FACTS library this is a native `table` (ADJ-TABLES RS-5): each
 % `row` lowers to a ground relation `element_group_family(element, family)`
-% carrying the table's citation, so the lookup above is the ordinary SLD binding
-% query — the engine returns the family WITH its source, on the CPU, with zero
-% model calls, and abstains on an element that is not in the table. It also runs
-% BACKWARD (bind a family, recall an element in it):
+% carrying the provenance that row states in its own `{ … }` block, and the
+% envelope's for whatever the row does not state, so the lookup above is the
+% ordinary SLD binding query — the engine returns the family WITH its source,
+% on the CPU, with zero model calls, and abstains on an element that is not in
+% the table. It also runs BACKWARD (bind a family, recall an element in it):
 %
 %     ? element_group_family($E, noble_gas)     % helium — first gas in the family
 %

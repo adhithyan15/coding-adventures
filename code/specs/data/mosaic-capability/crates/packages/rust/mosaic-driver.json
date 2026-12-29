@@ -1,0 +1,10 @@
+{
+  "findings": {},
+  "capabilities": [
+    "env:read:args",
+    "fs:read:*",
+    "proc:signal:own-exit-status",
+    "stdout:write:*"
+  ],
+  "exceptions": []
+}

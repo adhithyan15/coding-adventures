@@ -1,0 +1,5 @@
+{"records": {"train": 128, "dev": 16, "test": 16}, "distinct_compositions": 160, "distinct_clauses": 386, "states": {"query:unknown": 86, "uncertainty:affirmed": 116, "fact:denied": 105, "fact:affirmed": 82}, "families": {"train": ["bracket_time", "phrase_bracket", "phrase_parenthetical", "pipe_fields", "postfix_time", "slash_fields", "subject_colon", "subject_paren_time", "subject_time", "time_colon", "time_subject", "unicode_dash"], "dev": ["dev_postfix_slash", "dev_time_dash"], "test": ["test_arrow", "test_phrase_dash"]}, "evaluation_scope": "synthetic realization-family holdout; shared slot vocabulary and phrase components"}
+----------------------------------------------------------------------
+Ran 13 tests in 0.969s
+
+OK

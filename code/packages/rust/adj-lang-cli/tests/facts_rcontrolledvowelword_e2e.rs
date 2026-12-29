@@ -6,6 +6,7 @@
 //! foundations toolbox. The THIRD literacy slice in this loop's sweep to
 //! move beyond CCSS RF.K.2 (following `compound-word-spelling-example.adj`
 //! and `silent-e-word.adj`'s precedent). 0 answer-time model calls.
+//! (Both of those libraries have since been deleted, #15199.)
 
 #[path = "common/scratch.rs"]
 mod scratch;

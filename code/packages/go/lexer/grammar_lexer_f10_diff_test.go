@@ -10,9 +10,28 @@ import (
 
 func transitionPair(rules []grammartools.ModeTransition, stack []string, skip bool) (*GrammarLexer, *oracleLexer) {
 	compiled := &Compiled{transitions: rules}
-	actual := &GrammarLexer{c: compiled, groupStack: append([]string(nil), stack...), skipEnabled: skip}
+	actual := &GrammarLexer{c: compiled, modes: modeStackOf(compiled, stack), skipEnabled: skip}
 	want := &oracleLexer{transitions: rules, groupStack: append([]string(nil), stack...), skipEnabled: skip}
 	return actual, want
+}
+
+// modeStackOf builds the persistent group stack holding names, bottom first.
+func modeStackOf(c *Compiled, names []string) *modeNode {
+	var top *modeNode
+	for i, name := range names {
+		top = &modeNode{mode: name, table: c.table(name), below: top, depth: i + 1}
+	}
+	return top
+}
+
+// modeNames lists a persistent group stack bottom first, as the slice it
+// replaced held it, so tests can compare it with the oracle's slice.
+func modeNames(top *modeNode) []string {
+	var out []string
+	for n := top; n != nil; n = n.below {
+		out = append([]string{n.mode}, out...)
+	}
+	return out
 }
 
 func assertTransitionPair(t *testing.T, rules []grammartools.ModeTransition, stack []string, skip bool, tok Token) {
@@ -20,8 +39,8 @@ func assertTransitionPair(t *testing.T, rules []grammartools.ModeTransition, sta
 	actual, want := transitionPair(rules, stack, skip)
 	actual.applyTransitions(tok)
 	want.applyTransitions(tok)
-	if !reflect.DeepEqual(actual.groupStack, want.groupStack) || actual.skipEnabled != want.skipEnabled {
-		t.Fatalf("transition mismatch for token %#v: got stack=%v skip=%v; oracle stack=%v skip=%v", tok, actual.groupStack, actual.skipEnabled, want.groupStack, want.skipEnabled)
+	if !reflect.DeepEqual(modeNames(actual.modes), want.groupStack) || actual.skipEnabled != want.skipEnabled {
+		t.Fatalf("transition mismatch for token %#v: got stack=%v skip=%v; oracle stack=%v skip=%v", tok, modeNames(actual.modes), actual.skipEnabled, want.groupStack, want.skipEnabled)
 	}
 }
 
@@ -38,8 +57,8 @@ func TestApplyTransitionsGuardPriorityAndActionOrder(t *testing.T) {
 	assertTransitionPair(t, rules, []string{"default"}, true, Token{TypeName: "MARK", Value: "hit"})
 	actual, _ := transitionPair(rules, []string{"default"}, true)
 	actual.applyTransitions(Token{TypeName: "MARK", Value: "hit"})
-	if !reflect.DeepEqual(actual.groupStack, []string{"default"}) {
-		t.Fatalf("empty-action first match did not stop later rules: stack=%v", actual.groupStack)
+	if !reflect.DeepEqual(modeNames(actual.modes), []string{"default"}) {
+		t.Fatalf("empty-action first match did not stop later rules: stack=%v", modeNames(actual.modes))
 	}
 
 	// Duplicate token types and overlapping rules preserve source priority;
@@ -54,8 +73,8 @@ func TestApplyTransitionsGuardPriorityAndActionOrder(t *testing.T) {
 	assertTransitionPair(t, ordered, []string{"default"}, false, Token{TypeName: "MARK", Value: "hit"})
 	actual, _ = transitionPair(ordered, []string{"default"}, false)
 	actual.applyTransitions(Token{TypeName: "MARK", Value: "hit"})
-	if !reflect.DeepEqual(actual.groupStack, []string{"default"}) || !actual.skipEnabled {
-		t.Fatalf("ordered actions produced stack=%v skip=%v", actual.groupStack, actual.skipEnabled)
+	if !reflect.DeepEqual(modeNames(actual.modes), []string{"default"}) || !actual.skipEnabled {
+		t.Fatalf("ordered actions produced stack=%v skip=%v", modeNames(actual.modes), actual.skipEnabled)
 	}
 }
 

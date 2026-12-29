@@ -1,0 +1,1 @@
+- Reject approval evidence weaker than biometric or hardware-key requirements.

@@ -1,0 +1,1 @@
+- Add first-launch, restart-policy, quarantine, and crash-recovery state transitions.

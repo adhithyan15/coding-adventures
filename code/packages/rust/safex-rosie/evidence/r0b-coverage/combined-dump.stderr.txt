@@ -1,0 +1,3 @@
+warning: 2 functions have mismatched data
+hash-mismatch: No profile record found for '_RNvMs3_NtCsiK5hyPkcVc_11safex_rosie3cpuNtB5_15CompiledPattern11translation' with hash = 0x0
+hash-mismatch: No profile record found for '_RNvMs3_NtCsiK5hyPkcVc_11safex_rosie3cpuNtB5_15CompiledPattern11translation' with hash = 0x0

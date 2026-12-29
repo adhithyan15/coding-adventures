@@ -119,6 +119,6 @@ both `procedure p; p` and `procedure p(); p()` parse to zero-argument shapes.
 
 ```bash
 pip install -e ".[dev]"
-pytest
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../grammar-tools/src:../state-machine/src:../lexer/src:../algol-lexer/src:../parser/src" python3 tests/test_algol_parser.py
 ruff check src/
 ```

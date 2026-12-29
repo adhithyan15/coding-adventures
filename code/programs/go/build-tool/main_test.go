@@ -148,6 +148,129 @@ func TestAdaptivePRPlanEmitterWritesValidatedSelectedPlan(t *testing.T) {
 	if !strings.Contains(string(output), "pr_sharded=true\n") {
 		t.Fatalf("emitter did not publish selected PR shard output: %q", output)
 	}
+
+	// Every package here has a BUILD file on every OS, so the Windows leg
+	// sees the same 64 packages (64 x 50 s x 1.3 Windows seconds) and splits
+	// on its own partition, persisted beside the Linux one.
+	if err := plan.ValidateWindowsPRShardPlan(persisted); err != nil {
+		t.Fatalf("emitted selected Windows PR plan did not validate: %v", err)
+	}
+	if len(persisted.WindowsPRShards) < 2 || len(persisted.WindowsPRShards) > 3 {
+		t.Fatalf("emitted Windows PR shard count = %d, want 2 or 3", len(persisted.WindowsPRShards))
+	}
+	if !strings.Contains(string(output), "windows_pr_sharded=true\n") {
+		t.Fatalf("emitter did not publish selected Windows PR shard output: %q", output)
+	}
+}
+
+// TestAdaptivePRPlanEmitterReportsUnsplitWindowsLeg covers a small change:
+// both selection outputs are still published, as false, and the plan carries
+// neither partition, so the matrix keeps today's single rows.
+func TestAdaptivePRPlanEmitterReportsUnsplitWindowsLeg(t *testing.T) {
+	root := t.TempDir()
+	name := "go/small"
+	pkgPath := filepath.Join(root, "code", "packages", "go", "small")
+	if err := os.MkdirAll(pkgPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	packages := []discovery.Package{{Name: name, Path: pkgPath, Language: "go", BuildCommands: []string{"true"}}}
+	graph := directedgraph.New()
+	graph.AddNode(name)
+	previousWeights := shardWeights
+	shardWeights = &plan.ShardWeights{Schema: plan.ShardWeightsSchema, Unit: "seconds", Durations: map[string]float64{name: 5000}}
+	t.Cleanup(func() { shardWeights = previousWeights })
+	outputPath := filepath.Join(root, "build-plan.json")
+	selectionOutput := filepath.Join(root, "github-output.txt")
+	t.Setenv("GITHUB_OUTPUT", selectionOutput)
+	if code := emitBuildPlanAgainst(
+		packages, packages, graph, map[string]bool{name: true}, nil, nil, nil, false, nil,
+		"origin/main", root, outputPath, false, 0, false, true, "", "all",
+	); code != 0 {
+		t.Fatalf("adaptive plan emitter exit code = %d", code)
+	}
+	persisted, err := plan.Read(outputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted.PRShardingSelected || persisted.WindowsPRShardingSelected || persisted.PRShards != nil || persisted.WindowsPRShards != nil {
+		t.Fatalf("one-package plan was split: %#v", persisted)
+	}
+	output, err := os.ReadFile(selectionOutput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(output), "pr_sharded=false\n") || !strings.Contains(string(output), "windows_pr_sharded=false\n") {
+		t.Fatalf("unsplit selections were not published: %q", output)
+	}
+}
+
+// TestPRShardForPlatformReadsEachPlatformsOwnPartition pins which partition
+// a -pr-shard-worker reads on each OS, and that macOS is still rejected.
+func TestPRShardForPlatformReadsEachPlatformsOwnPartition(t *testing.T) {
+	packages := []plan.PackageEntry{{Name: "go/a", Language: "go"}, {Name: "go/b", Language: "go"}, {Name: "go/w", Language: "go"}}
+	linuxShards := []plan.ShardEntry{
+		{Index: 0, Name: "shard-1-of-2", AssignedPackages: []string{"go/a"}, PackageNames: []string{"go/a"}},
+		{Index: 1, Name: "shard-2-of-2", AssignedPackages: []string{"go/b"}, PackageNames: []string{"go/b"}},
+	}
+	windowsShards := []plan.ShardEntry{
+		{Index: 0, Name: "shard-1-of-2", AssignedPackages: []string{"go/a", "go/w"}, PackageNames: []string{"go/a", "go/w"}},
+		{Index: 1, Name: "shard-2-of-2", AssignedPackages: []string{"go/b"}, PackageNames: []string{"go/b"}},
+	}
+	both := func() *plan.BuildPlan {
+		return &plan.BuildPlan{
+			SchemaVersion: plan.CurrentSchemaVersion,
+			Packages:      packages,
+			PlatformOverrides: map[string]plan.PlatformState{
+				"linux":   {AffectedPackages: []string{"go/a", "go/b"}},
+				"windows": {AffectedPackages: []string{"go/a", "go/b", "go/w"}},
+			},
+			PRShardingSelected:        true,
+			PRShards:                  linuxShards,
+			WindowsPRShardingSelected: true,
+			WindowsPRShards:           windowsShards,
+		}
+	}
+
+	if shard, err := prShardForPlatform(both(), "linux", 0); err != nil || !reflect.DeepEqual(shard.PackageNames, []string{"go/a"}) {
+		t.Fatalf("Linux worker shard 0 = %#v, %v", shard, err)
+	}
+	if shard, err := prShardForPlatform(both(), "windows", 0); err != nil || !reflect.DeepEqual(shard.PackageNames, []string{"go/a", "go/w"}) {
+		t.Fatalf("Windows worker shard 0 = %#v, %v", shard, err)
+	}
+
+	rejected := []struct {
+		name  string
+		goos  string
+		index int
+		plan  func() *plan.BuildPlan
+		want  string
+	}{
+		{name: "macOS stays unsharded", goos: "darwin", plan: both, want: "run only on Linux and Windows (got darwin)"},
+		{name: "Windows worker without a Windows partition", goos: "windows", want: "does not select Windows PR sharding", plan: func() *plan.BuildPlan {
+			bp := both()
+			bp.WindowsPRShardingSelected, bp.WindowsPRShards = false, nil
+			return bp
+		}},
+		{name: "Linux worker without a Linux partition", goos: "linux", want: "does not select PR sharding", plan: func() *plan.BuildPlan {
+			bp := both()
+			bp.PRShardingSelected, bp.PRShards = false, nil
+			return bp
+		}},
+		{name: "Windows index out of range", goos: "windows", index: 2, plan: both, want: "PR shard 2 not found"},
+		{name: "malformed Windows partition", goos: "windows", want: "invalid Windows PR shard partition", plan: func() *plan.BuildPlan {
+			bp := both()
+			bp.WindowsPRShards = linuxShards // leaves go/w unassigned
+			return bp
+		}},
+	}
+	for _, tt := range rejected {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := prShardForPlatform(tt.plan(), tt.goos, tt.index)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want it to mention %q", err, tt.want)
+			}
+		})
+	}
 }
 
 func TestPRShardWorkerRequiresPlanAndIndex(t *testing.T) {
@@ -250,8 +373,14 @@ func TestPRShardWorkerExecutesOnlyItsClosedShard(t *testing.T) {
 		t.Fatal(err)
 	}
 	if runtime.GOOS != "linux" {
-		if code != 1 || !strings.Contains(string(stderr), "PR shard workers are Linux-only (got "+runtime.GOOS+")") {
-			t.Fatalf("non-Linux PR shard worker: exit %d, stderr %q", code, stderr)
+		// This plan split only the Linux leg. A Windows worker must refuse it
+		// rather than build the Linux partition; macOS never runs PR shards.
+		want := "PR shard workers run only on Linux and Windows (got " + runtime.GOOS + ")"
+		if runtime.GOOS == "windows" {
+			want = "build plan does not select Windows PR sharding"
+		}
+		if code != 1 || !strings.Contains(string(stderr), want) {
+			t.Fatalf("non-Linux PR shard worker: exit %d, stderr %q, want %q", code, stderr, want)
 		}
 		for _, marker := range []string{"go-shared.built", "go-owned.built", "go-other.built"} {
 			if _, err := os.Stat(filepath.Join(root, marker)); !os.IsNotExist(err) {

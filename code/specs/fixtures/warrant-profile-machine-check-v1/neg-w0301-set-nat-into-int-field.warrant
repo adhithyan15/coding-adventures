@@ -1,0 +1,7 @@
+-- expect: W0301
+-- row: VER04y 3.5 set takes exactly the field's type, never a Nat for an Int
+-- phase: check
+-- message: TypeMismatch { expected: "Int", actual: "Nat" }
+warrant t v1 profile hardware
+  record R(n: Int, b: Bool)
+  model f(s: R, k: Nat) -> R = set<n>(s, k)

@@ -12,8 +12,11 @@ use core::fmt::{self, Display, Formatter};
 
 use chief_of_staff_channel_crypto::ChannelId;
 use coding_adventures_json_value::JsonValue;
+/// The compare-and-swap token callers name when they repair a corrupt record,
+/// re-exported so they need no direct storage dependency.
+pub use storage_core::Revision;
 use storage_core::{
-    Revision, StorageBackend, StorageError, StorageListOptions, StoragePutInput, StorageRecord,
+    StorageBackend, StorageError, StorageListOptions, StoragePutInput, StorageRecord,
 };
 
 const REGISTRY_NAMESPACE: &str = "chief-service-registry";
@@ -611,6 +614,8 @@ pub enum RegistryError {
     ConflictingRegistration(HostName),
     ConcurrentUpdate(HostName),
     CorruptRecord(String),
+    /// A corrupt-record repair named a record that decodes.
+    NotCorrupt(HostName),
     TooManyHosts,
 }
 
@@ -638,6 +643,7 @@ impl Display for RegistryError {
                 write!(formatter, "host changed concurrently: {name}")
             }
             Self::CorruptRecord(message) => write!(formatter, "corrupt host record: {message}"),
+            Self::NotCorrupt(name) => write!(formatter, "host record is not corrupt: {name}"),
             Self::TooManyHosts => formatter.write_str("registry exceeds the 4096-host bound"),
         }
     }
@@ -648,6 +654,49 @@ impl std::error::Error for RegistryError {}
 impl From<StorageError> for RegistryError {
     fn from(error: StorageError) -> Self {
         Self::Storage(error)
+    }
+}
+
+/// Upper bound on a corrupt-record diagnostic, so a report stays small
+/// whatever the record contained.
+pub const MAX_DIAGNOSTIC_BYTES: usize = 120;
+
+/// One record from [`ServiceRegistry::list_entries`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RegistryListEntry {
+    /// The record decoded.
+    Loaded(Box<LoadedHost>),
+    /// The record could not be decoded.
+    Corrupt(CorruptHostRecord),
+}
+
+/// A stored record that could not be decoded.
+///
+/// Carries only the host name (when the key is a valid one), a bounded,
+/// fixed-vocabulary diagnostic and the storage revision. Never the record body,
+/// never the raw key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CorruptHostRecord {
+    host_name: Option<HostName>,
+    diagnostic: String,
+    revision: Revision,
+}
+
+impl CorruptHostRecord {
+    /// The host the record belongs to, when its key names a valid host.
+    pub fn host_name(&self) -> Option<&HostName> {
+        self.host_name.as_ref()
+    }
+
+    /// Why the record is unusable, at most [`MAX_DIAGNOSTIC_BYTES`] long.
+    pub fn diagnostic(&self) -> &str {
+        &self.diagnostic
+    }
+
+    /// The storage revision of these bytes. A repair must name it, so that it
+    /// can only ever act on the record the operator was shown.
+    pub fn revision(&self) -> &Revision {
+        &self.revision
     }
 }
 
@@ -692,7 +741,69 @@ impl<'a> ServiceRegistry<'a> {
     }
 
     /// List every entry in stable host-name order.
+    ///
+    /// Strict: one undecodable record fails the whole call. That is the right
+    /// contract for callers that need a complete, trustworthy picture. The
+    /// reconciler is not one of them -- it uses [`Self::list_entries`].
     pub fn list(&self) -> Result<Vec<LoadedHost>, RegistryError> {
+        self.fetch_listing()?
+            .into_iter()
+            .map(|record| {
+                let suffix = record.key.strip_prefix(HOST_PREFIX).ok_or_else(|| {
+                    RegistryError::CorruptRecord("host key has the wrong prefix".to_string())
+                })?;
+                let name = HostName::new(suffix.to_string()).map_err(as_corrupt)?;
+                decode_storage_record(record, &name)
+            })
+            .collect()
+    }
+
+    /// List every record in stable key order, one outcome per record.
+    ///
+    /// The daemon reconciles once before it serves, so if a single rotten
+    /// record failed the listing the daemon would never start and nothing would
+    /// be left to repair the record with (D18R R2a). Here a record that does not
+    /// decode is data, not an error: it becomes [`RegistryListEntry::Corrupt`]
+    /// and the other records still load.
+    ///
+    /// Store-wide failures (backend error, more than the host bound) have no
+    /// per-record attribution and still fail the call.
+    pub fn list_entries(&self) -> Result<Vec<RegistryListEntry>, RegistryError> {
+        Ok(self
+            .fetch_listing()?
+            .into_iter()
+            .map(|record| {
+                let name = record
+                    .key
+                    .strip_prefix(HOST_PREFIX)
+                    .and_then(|suffix| HostName::new(suffix.to_string()).ok());
+                match name {
+                    // The key is unusable, so the record cannot be attributed
+                    // to a host. The key itself is deliberately not echoed.
+                    None => RegistryListEntry::Corrupt(CorruptHostRecord {
+                        host_name: None,
+                        diagnostic: "host key is not a valid host record key".to_string(),
+                        revision: record.revision,
+                    }),
+                    Some(name) => {
+                        let revision = record.revision.clone();
+                        match decode_storage_record(record, &name) {
+                            Ok(loaded) => RegistryListEntry::Loaded(Box::new(loaded)),
+                            Err(error) => RegistryListEntry::Corrupt(CorruptHostRecord {
+                                diagnostic: bounded_diagnostic(&error),
+                                host_name: Some(name),
+                                revision,
+                            }),
+                        }
+                    }
+                }
+            })
+            .collect())
+    }
+
+    /// Fetch the bounded host listing shared by [`Self::list`] and
+    /// [`Self::list_entries`].
+    fn fetch_listing(&self) -> Result<Vec<StorageRecord>, RegistryError> {
         self.backend.initialize()?;
         let page = self.backend.list(
             REGISTRY_NAMESPACE,
@@ -706,16 +817,7 @@ impl<'a> ServiceRegistry<'a> {
         if page.next_cursor.is_some() || page.records.len() > MAX_HOSTS {
             return Err(RegistryError::TooManyHosts);
         }
-        page.records
-            .into_iter()
-            .map(|record| {
-                let suffix = record.key.strip_prefix(HOST_PREFIX).ok_or_else(|| {
-                    RegistryError::CorruptRecord("host key has the wrong prefix".to_string())
-                })?;
-                let name = HostName::new(suffix.to_string()).map_err(as_corrupt)?;
-                decode_storage_record(record, &name)
-            })
-            .collect()
+        Ok(page.records)
     }
 
     /// Replace one entry if it still has the caller's loaded revision.
@@ -786,6 +888,91 @@ impl<'a> ServiceRegistry<'a> {
             Ok(record) => decode_storage_record(record, old_name),
             Err(StorageError::Conflict { .. }) => {
                 Err(RegistryError::ConcurrentUpdate(old_name.clone()))
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    // ----- Repairing a corrupt record (D18R R2d) -----------------------------
+    //
+    // `load`, `register`, `update` and `deregister` all need a record that
+    // decodes, so none of them can touch one that does not. The three methods
+    // below are the only way to, and each one demands the revision the operator
+    // was shown:
+    //
+    //   stored record              named revision     result
+    //   -------------------------  -----------------  ----------------
+    //   none                       any                HostNotFound
+    //   any                        not the stored one ConcurrentUpdate
+    //   decodes                    the stored one     NotCorrupt
+    //   does not decode            the stored one     repaired (by CAS)
+    //
+    // So a valid record can never be removed or overwritten through them, not
+    // even by an operator who names its revision exactly.
+
+    /// The corrupt record stored under `name`, provided it is still the one at
+    /// `expected`.
+    pub fn load_corrupt(
+        &self,
+        name: &HostName,
+        expected: &Revision,
+    ) -> Result<CorruptHostRecord, RegistryError> {
+        self.backend.initialize()?;
+        let record = self
+            .backend
+            .get(REGISTRY_NAMESPACE, &host_record_key(name))?
+            .ok_or_else(|| RegistryError::HostNotFound(name.clone()))?;
+        if record.revision != *expected {
+            return Err(RegistryError::ConcurrentUpdate(name.clone()));
+        }
+        match decode_storage_record(record, name) {
+            Ok(_) => Err(RegistryError::NotCorrupt(name.clone())),
+            Err(error) => Ok(CorruptHostRecord {
+                diagnostic: bounded_diagnostic(&error),
+                host_name: Some(name.clone()),
+                revision: expected.clone(),
+            }),
+        }
+    }
+
+    /// Delete the corrupt record at `expected`. The delete carries the
+    /// revision, so a write between the check and the delete wins.
+    pub fn deregister_corrupt(
+        &self,
+        name: &HostName,
+        expected: &Revision,
+    ) -> Result<(), RegistryError> {
+        self.load_corrupt(name, expected)?;
+        match self
+            .backend
+            .delete(REGISTRY_NAMESPACE, &host_record_key(name), Some(expected))
+        {
+            Ok(()) => Ok(()),
+            Err(StorageError::Conflict { .. }) => {
+                Err(RegistryError::ConcurrentUpdate(name.clone()))
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Overwrite the corrupt record at `expected` with a fresh registration.
+    ///
+    /// Nothing of the old record survives, because nothing in it could be read:
+    /// the observation, restart ledger and any quarantine start over.
+    pub fn replace_corrupt(
+        &self,
+        entry: &HostEntry,
+        expected: &Revision,
+    ) -> Result<LoadedHost, RegistryError> {
+        let name = &entry.registration.host_name;
+        self.load_corrupt(name, expected)?;
+        let key = host_record_key(name);
+        let input =
+            host_put(&key, encode_host_entry(entry))?.with_if_revision(Some(expected.clone()));
+        match self.backend.put(input) {
+            Ok(record) => decode_storage_record(record, name),
+            Err(StorageError::Conflict { .. }) => {
+                Err(RegistryError::ConcurrentUpdate(name.clone()))
             }
             Err(error) => Err(error.into()),
         }
@@ -1025,6 +1212,19 @@ fn validate_reason(reason: &str) -> Result<(), RegistryError> {
         ));
     }
     Ok(())
+}
+
+/// Render a decode failure for a report: truncated on a character boundary.
+fn bounded_diagnostic(error: &RegistryError) -> String {
+    let mut text = error.to_string();
+    if text.len() > MAX_DIAGNOSTIC_BYTES {
+        let mut end = MAX_DIAGNOSTIC_BYTES;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+    }
+    text
 }
 
 fn as_corrupt(error: RegistryError) -> RegistryError {
@@ -1461,6 +1661,102 @@ mod tests {
             .collect();
         assert_eq!(names, vec!["alpha-host", "zeta-host"]);
         assert!(registry.load(&name("missing-host")).unwrap().is_none());
+    }
+
+    /// Write raw bytes under a host key, bypassing the codec, the way bit rot
+    /// or a restored backup would leave them.
+    fn put_raw(backend: &InMemoryStorageBackend, key: &str, body: &[u8]) {
+        backend.initialize().unwrap();
+        backend
+            .put(host_put(key, body.to_vec()).unwrap())
+            .expect("raw record is storable");
+    }
+
+    #[test]
+    fn list_entries_reports_a_corrupt_record_beside_good_ones() {
+        let backend = InMemoryStorageBackend::new();
+        let registry = ServiceRegistry::new(&backend);
+        for host in ["alpha-host", "zeta-host"] {
+            registry
+                .register(&HostEntry::registered(
+                    registration(host, 1),
+                    DesiredState::Running,
+                ))
+                .unwrap();
+        }
+        put_raw(&backend, "hosts/middle-host", b"SECRET-not-a-record");
+
+        // The strict listing keeps its all-or-nothing meaning.
+        assert!(matches!(
+            registry.list(),
+            Err(RegistryError::CorruptRecord(_))
+        ));
+
+        let entries = registry.list_entries().unwrap();
+        assert_eq!(entries.len(), 3);
+        assert!(matches!(&entries[0], RegistryListEntry::Loaded(host)
+            if host.entry().registration().host_name().as_str() == "alpha-host"));
+        let RegistryListEntry::Corrupt(corrupt) = &entries[1] else {
+            panic!("middle record must be corrupt");
+        };
+        assert_eq!(corrupt.host_name().unwrap().as_str(), "middle-host");
+        assert!(!corrupt.diagnostic().is_empty());
+        assert!(corrupt.diagnostic().len() <= MAX_DIAGNOSTIC_BYTES);
+        assert!(!corrupt.diagnostic().contains("SECRET"));
+        assert!(matches!(&entries[2], RegistryListEntry::Loaded(host)
+            if host.entry().registration().host_name().as_str() == "zeta-host"));
+    }
+
+    #[test]
+    fn list_entries_reports_an_unusable_key_without_echoing_it() {
+        let backend = InMemoryStorageBackend::new();
+        let registry = ServiceRegistry::new(&backend);
+        registry
+            .register(&HostEntry::registered(
+                registration("alpha-host", 1),
+                DesiredState::Running,
+            ))
+            .unwrap();
+        put_raw(&backend, "hosts/Bad_KEY-leak", b"x");
+        let entries = registry.list_entries().unwrap();
+        assert_eq!(entries.len(), 2);
+        let corrupt = entries
+            .iter()
+            .find_map(|entry| match entry {
+                RegistryListEntry::Corrupt(corrupt) => Some(corrupt),
+                RegistryListEntry::Loaded(_) => None,
+            })
+            .expect("the unusable key is reported");
+        assert!(corrupt.host_name().is_none());
+        assert!(!corrupt.diagnostic().contains("leak"));
+        assert!(!corrupt.diagnostic().is_empty());
+    }
+
+    #[test]
+    fn list_entries_matches_list_when_every_record_decodes() {
+        let backend = InMemoryStorageBackend::new();
+        let registry = ServiceRegistry::new(&backend);
+        for host in ["zeta-host", "alpha-host"] {
+            registry
+                .register(&HostEntry::registered(
+                    registration(host, 2),
+                    DesiredState::Stopped,
+                ))
+                .unwrap();
+        }
+        let strict = registry.list().unwrap();
+        let entries = registry.list_entries().unwrap();
+        assert_eq!(strict.len(), entries.len());
+        for (strict, entry) in strict.iter().zip(&entries) {
+            match entry {
+                RegistryListEntry::Loaded(loaded) => assert_eq!(&**loaded, strict),
+                RegistryListEntry::Corrupt(_) => panic!("nothing is corrupt"),
+            }
+        }
+        assert!(ServiceRegistry::new(&InMemoryStorageBackend::new())
+            .list_entries()
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -2046,5 +2342,191 @@ mod tests {
     fn a_lapsed_deadline_has_always_elapsed() {
         assert!(QuarantineDeadline::Lapsed.has_elapsed(BOOT_ID, 0));
         assert!(QuarantineDeadline::Lapsed.has_elapsed(0, u64::MAX));
+    }
+
+    // ----- Repairing a corrupt record (D18R R2d) ------------------------------
+
+    /// A backend that lets another writer in just before a guarded write or
+    /// delete: the window that only the backend's own CAS can close.
+    struct RacingBackend {
+        inner: InMemoryStorageBackend,
+        rival: std::sync::Mutex<Option<Vec<u8>>>,
+    }
+
+    impl RacingBackend {
+        fn let_the_rival_write(&self, key: &str) {
+            if let Some(body) = self.rival.lock().unwrap().take() {
+                put_raw(&self.inner, key, &body);
+            }
+        }
+    }
+
+    impl StorageBackend for RacingBackend {
+        fn initialize(&self) -> Result<(), StorageError> {
+            self.inner.initialize()
+        }
+        fn get(&self, namespace: &str, key: &str) -> Result<Option<StorageRecord>, StorageError> {
+            self.inner.get(namespace, key)
+        }
+        fn put(&self, input: StoragePutInput) -> Result<StorageRecord, StorageError> {
+            self.let_the_rival_write(&input.key);
+            self.inner.put(input)
+        }
+        fn delete(
+            &self,
+            namespace: &str,
+            key: &str,
+            if_revision: Option<&Revision>,
+        ) -> Result<(), StorageError> {
+            self.let_the_rival_write(key);
+            self.inner.delete(namespace, key, if_revision)
+        }
+        fn list(
+            &self,
+            namespace: &str,
+            options: StorageListOptions,
+        ) -> Result<storage_core::StoragePage, StorageError> {
+            self.inner.list(namespace, options)
+        }
+        fn stat(
+            &self,
+            namespace: &str,
+            key: &str,
+        ) -> Result<Option<storage_core::StorageStat>, StorageError> {
+            self.inner.stat(namespace, key)
+        }
+        fn acquire_lease(
+            &self,
+            name: &str,
+            ttl_ms: u64,
+        ) -> Result<Option<storage_core::StorageLease>, StorageError> {
+            self.inner.acquire_lease(name, ttl_ms)
+        }
+    }
+
+    const ROTTEN_KEY: &str = "hosts/rotten-host";
+
+    fn rotten_name() -> HostName {
+        HostName::new("rotten-host".to_string()).unwrap()
+    }
+
+    /// The revision an operator would be shown for the one corrupt record.
+    fn listed_revision(registry: &ServiceRegistry<'_>) -> Revision {
+        match registry.list_entries().unwrap().as_slice() {
+            [RegistryListEntry::Corrupt(corrupt)] => corrupt.revision().clone(),
+            other => panic!("expected one corrupt record, got {other:?}"),
+        }
+    }
+
+    fn fresh_entry() -> HostEntry {
+        HostEntry::registered(registration("rotten-host", 7), DesiredState::Stopped)
+    }
+
+    #[test]
+    fn a_corrupt_record_can_be_deregistered_or_replaced_at_its_revision() {
+        let backend = InMemoryStorageBackend::new();
+        let registry = ServiceRegistry::new(&backend);
+        put_raw(&backend, ROTTEN_KEY, b"SECRET-not-a-record");
+        let revision = listed_revision(&registry);
+        registry
+            .deregister_corrupt(&rotten_name(), &revision)
+            .unwrap();
+        assert!(registry.list_entries().unwrap().is_empty());
+
+        put_raw(&backend, ROTTEN_KEY, b"SECRET-not-a-record");
+        let revision = listed_revision(&registry);
+        let replaced = registry.replace_corrupt(&fresh_entry(), &revision).unwrap();
+        assert_eq!(replaced.entry(), &fresh_entry());
+        assert_eq!(registry.load(&rotten_name()).unwrap(), Some(replaced));
+    }
+
+    #[test]
+    fn a_corrupt_repair_refuses_a_record_that_changed_since_it_was_listed() {
+        let backend = InMemoryStorageBackend::new();
+        let registry = ServiceRegistry::new(&backend);
+        put_raw(&backend, ROTTEN_KEY, b"first damage");
+        let stale = listed_revision(&registry);
+        put_raw(&backend, ROTTEN_KEY, b"second damage");
+
+        let changed = Err(RegistryError::ConcurrentUpdate(rotten_name()));
+        assert_eq!(
+            registry.deregister_corrupt(&rotten_name(), &stale),
+            changed.clone()
+        );
+        assert_eq!(
+            registry.replace_corrupt(&fresh_entry(), &stale).map(|_| ()),
+            changed
+        );
+        assert_eq!(registry.list_entries().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_write_between_the_check_and_the_repair_wins() {
+        for replace in [false, true] {
+            let backend = RacingBackend {
+                inner: InMemoryStorageBackend::new(),
+                rival: std::sync::Mutex::new(None),
+            };
+            let registry = ServiceRegistry::new(&backend);
+            put_raw(&backend.inner, ROTTEN_KEY, b"damage");
+            let revision = listed_revision(&registry);
+            let rewritten = encode_host_entry(&HostEntry::registered(
+                registration("rotten-host", 9),
+                DesiredState::Running,
+            ));
+            *backend.rival.lock().unwrap() = Some(rewritten.clone());
+
+            let result = if replace {
+                registry
+                    .replace_corrupt(&fresh_entry(), &revision)
+                    .map(|_| ())
+            } else {
+                registry.deregister_corrupt(&rotten_name(), &revision)
+            };
+            assert_eq!(result, Err(RegistryError::ConcurrentUpdate(rotten_name())));
+            let survivor = registry.load(&rotten_name()).unwrap().unwrap();
+            assert_eq!(encode_host_entry(survivor.entry()), rewritten);
+        }
+    }
+
+    #[test]
+    fn a_valid_record_is_never_removed_or_overwritten_by_a_corrupt_repair() {
+        let backend = InMemoryStorageBackend::new();
+        let registry = ServiceRegistry::new(&backend);
+        let valid = registry
+            .register(&HostEntry::registered(
+                registration("rotten-host", 1),
+                DesiredState::Running,
+            ))
+            .unwrap();
+        let refused = Err(RegistryError::NotCorrupt(rotten_name()));
+        assert_eq!(
+            registry.deregister_corrupt(&rotten_name(), valid.revision()),
+            refused.clone()
+        );
+        assert_eq!(
+            registry
+                .replace_corrupt(&fresh_entry(), valid.revision())
+                .map(|_| ()),
+            refused
+        );
+        assert_eq!(registry.load(&rotten_name()).unwrap(), Some(valid));
+    }
+
+    #[test]
+    fn a_corrupt_repair_of_a_missing_record_is_not_found() {
+        let backend = InMemoryStorageBackend::new();
+        let registry = ServiceRegistry::new(&backend);
+        let revision = Revision::new("rev-1").unwrap();
+        assert_eq!(
+            registry.deregister_corrupt(&rotten_name(), &revision),
+            Err(RegistryError::HostNotFound(rotten_name()))
+        );
+        assert_eq!(
+            registry
+                .replace_corrupt(&fresh_entry(), &revision)
+                .map(|_| ()),
+            Err(RegistryError::HostNotFound(rotten_name()))
+        );
     }
 }

@@ -1,0 +1,1 @@
+- Add signed, receiver-bound X25519/HKDF/XChaCha20-Poly1305 channel-key grants.

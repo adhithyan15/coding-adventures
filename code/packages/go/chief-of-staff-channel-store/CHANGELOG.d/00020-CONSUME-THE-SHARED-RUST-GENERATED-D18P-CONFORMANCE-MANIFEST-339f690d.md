@@ -1,0 +1,1 @@
+- Consume the shared Rust-generated D18P conformance manifest.

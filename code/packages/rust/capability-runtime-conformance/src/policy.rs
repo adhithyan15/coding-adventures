@@ -20,7 +20,7 @@
 
 use crate::failure::FailureId;
 use capability_cage::{Action, Category};
-use capability_os_sandbox::{plan_from_json, OsFamily, PlanRejection, SandboxPlan};
+use capability_os_sandbox::{plan_from_json, OsFamily, SandboxPlan};
 use coding_adventures_sha256::sha256_hex;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -262,7 +262,8 @@ impl fmt::Display for Refusal {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PolicyOptions {
     /// Accept `thread:*` capabilities with the coarse mapping of section 3.1.
-    /// The plan marks them `Unsupported`, so the default is to refuse.
+    /// The default is to refuse: this gate's filter is stricter than the
+    /// agent sandbox's base, and it cannot scope a thread role.
     pub allow_coarse_thread: bool,
 }
 
@@ -315,21 +316,33 @@ impl RuntimePolicy {
         manifest_sha256: &str,
         options: PolicyOptions,
     ) -> Result<RuntimePolicy, Refusal> {
-        if let Err(rejections) = plan.launch_preconditions() {
-            let blocking: Vec<String> = rejections
-                .iter()
-                .filter(|r| {
-                    !(options.allow_coarse_thread
-                        && matches!(r, PlanRejection::UnsupportedRule(k) if k.starts_with("thread:")))
-                })
-                .map(ToString::to_string)
-                .collect();
-            if !blocking.is_empty() {
-                return Err(Refusal {
-                    id: FailureId::Rcg006,
-                    reasons: blocking,
-                });
-            }
+        let mut blocking: Vec<String> = match plan.launch_preconditions() {
+            Ok(()) => Vec::new(),
+            Err(rejections) => rejections.iter().map(ToString::to_string).collect(),
+        };
+        // The plan calls `thread:*` ambient, because the D18S agent sandbox
+        // gives every agent threads (S-P1a). This gate does not: its armed
+        // baseline denies `clone`, and a declaration would open it for every
+        // role at once. So the refusal is the gate's own, and only the caller
+        // can waive it.
+        if !options.allow_coarse_thread {
+            blocking.extend(
+                plan.rules
+                    .iter()
+                    .filter(|rule| rule.capability.category == Category::Thread)
+                    .map(|rule| {
+                        format!(
+                            "a thread role cannot be scoped at runtime: {}",
+                            rule.capability_key()
+                        )
+                    }),
+            );
+        }
+        if !blocking.is_empty() {
+            return Err(Refusal {
+                id: FailureId::Rcg006,
+                reasons: blocking,
+            });
         }
 
         let mut allow: BTreeMap<&'static str, Pred> = BTreeMap::new();

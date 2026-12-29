@@ -1,5 +1,130 @@
 # Changelog
 
+## Unreleased (#22657: `check-flatten` parser hardening, follow-up to A4 #22635 and A5 #22658)
+
+- `check-flatten` now binds or refuses every `hnlf-sha256:` on a `claim` or `mutation` line. An identity under a key other than
+  `netlist` or `module-sha` (claim) or `netlist` (mutation) is refused, naming the line kind and the key; a misspelled key such as
+  `module-sha:` used to be skipped, so its identity was never held against a checked netlist. The identities written on a line
+  must also be as many as the identities read, which refuses a second one glued onto a good value.
+- A claim line may omit `module-sha` only in the receipt the caller expects to be the boundary receipt (and that has the
+  `hw-boundary 1` header). Writing that header no longer earns another receipt the relaxation.
+- API: `flatcheck::RECEIPTS` pairs each path with a `flatcheck::ReceiptKind`; `flatcheck::citations` and `cli::run_flatten` take
+  the kind.
+- `tests/flatten.rs`: negative tests per line kind, and the derived citation count is pinned to 8 (was `<= 12`).
+- `required_capabilities.json`: each capability's justification lists every verb that uses it. No capability is added or removed.
+- No byte of `receipts/` or `evidence/` changes.
+
+## Unreleased (A5 part 1, #22228)
+
+- `gen-boundary` and `check-boundary` verbs, `src/boundary.rs` and `receipts/boundary.txt`: `hw_proof::check_boundary` (one clock, asynchronous
+  controls from `rst` alone) on all fifteen netlists the proof receipts cite, 30 rows (`method structural`, `rung checked` in the structural sense, `label assumes-the-boundary-checker`,
+  vacuity per claim: the clock row iff no flop, the reset row iff no R/S pin). `check-boundary` regenerates the receipt byte for byte and requires the checked netlist set to equal the cited set.
+  BUILD and BUILD_windows run it after `check-flatten`; `required_capabilities.json` mentions the new verbs.
+- `check-flatten` now also reads `receipts/boundary.txt` (six receipts in `flatcheck::RECEIPTS`), so its netlist citations are bound to checked
+  flattenings like the others. Its claim lines carry `netlist` and no `module-sha`, which is accepted only under the `hw-boundary 1` header.
+- `tests/boundary.rs`: the committed receipt is current and covers every cited netlist; the six sabotages (gated clock, second clock, flop-clocked flop,
+  flop-driven reset, data-driven reset, `AND(rst, NOT rst)`) refused on each of the ten sequential real netlists, each for its own asserted reason;
+  `cited_netlists` collects every `hnlf-sha256:` token (module-sha and brick lines included); a plain DFF is vacuous on the reset row only; coverage in both directions; the verbs and their exit codes.
+- `receipts/boundary.txt` regenerated: the only change is the new `label assumes-the-boundary-checker` field on each row. The module name is written through `escape_token`; the stale-receipt message comes from the new `evidence::compare_named(noun, verb, ..)` instead of string replacement.
+- README: the physical-boundary section, what the structural rung word means, the corrected max-slew account, the documented ROM latency condition and the account of the max-slew warnings (from the Tiny Tapeout GDS run, not from
+  `hnl-verilog-votes`). `receipts/blocks.txt`, `receipts/cpu.txt` and `evidence/hw-claims.json` are byte-identical.
+
+## Unreleased (A4, #22227)
+
+- New verb `check-flatten` (BUILD and BUILD_windows run it after `check-cpu`). It rebuilds the hierarchical
+  HNL source of each flattened netlist the receipts cite, runs `hnl-flat-check` (an elaboration that never
+  calls `flatten()`) against the netlist `from_netlist` produced, and binds every `netlist hnlf-sha256:`
+  citation in `receipts/blocks.txt`, `cpu.txt`, `cpu-frame.txt`, `mutation.txt` and `mutation-sample.txt`
+  (`claim` and `mutation` lines; an identity on any other line is refused) to a checked identity. 13
+  netlists are checked, 134 citations bound. The `*_dbg_cut` netlists are derived by `dbg_cut`, not flattened: reported, not covered.
+  Exit 0 ok, 1 refusal, 2 build or file trouble. No byte of `receipts/` or `evidence/` changes.
+- `src/blocks.rs`, `src/cpu.rs`: the hierarchical source of each netlist is exposed (`Blocks::named`,
+  `cpu::top_source`); the flat netlists are byte-identical to before.
+- `src/flatcheck.rs`, `tests/flatten.rs`: the verb and 19 tests. New path dependencies:
+  `hnl-flat-check`, `gate-netlist-format`.
+- Evidence rung: tested. It narrows `tcb.hnl.from-netlist-correct` and does not discharge it.
+
+A4 round 3: no change of behaviour; `hnl-flat-check` now ends `check` with `validate` and bounds elaboration work.
+
+A4 round 2 (review fixes):
+
+- The two `*_dbg_cut` netlists are no longer excused by their name. They are items of their own
+  (`cpu/w8/dbg`, `cpu/w12/dbg`) recomputed as `dbg_cut` of the flat top that was just checked, and a
+  receipt is bound to them only by their exact `(identity, module)`; any other identity under a
+  `*_dbg_cut` name is refused. `dbg_cut` itself is still not covered by this check.
+- The report prints, per netlist, how many primitives sit below a module instance and the depth
+  (eleven netlists have none; only the two CPU tops nest, one level), and the summary says so.
+- A claim line with a repeated `netlist`, `module` or `module-sha` key, or a key with no value, is refused.
+- `tests/flatten.rs` reads `../hnl-flat-votes/results/*.json` and ties the records' identities to the
+  checked netlists (its twin in `hnl-flat-votes` reads this program's receipts).
+
+## Unreleased (assurance epic #22223, slice A3: #22226)
+
+- Review round 2: `cnf_composition` now asserts the obligation count (28), that every committed `cnf` digest is tied to
+  exactly one obligation, and that some obligation has constraint roots; a vacuous `contains` assertion was removed.
+
+- **The CNF composition test (VER18 6.7)**: `tests/cnf_composition.rs` re-derives, for each of the 28 SAT
+  obligations of `receipts/blocks.txt` (comb, step, reset and invariant rows; the three `refine` receipts are out
+  of scope), the CNF gate by gate from the AIG (`hw_proof::obligation_aigs`) and requires it to equal the
+  encoder's CNF as a multiset of clauses modulo the encoder's own node-to-variable map, which it first requires
+  to be a bijection of the cone onto the variables; every clause is owned by exactly one gate and mentions only
+  that gate's output and operand variables; the units are exactly the constant pin and the roots. The SHA-256 of
+  the replayed DIMACS equals the `cnf` field of the committed row, so the CNF analysed is the one solved. The
+  check is shown to refuse a missing, a duplicate, a cross-gate and a flipped clause (a manual one-clause mutation of
+  the real encoder also failed it; no committed test does that). Rung: `tested`. New dev-dependencies `bit-blaster` and `cdcl-sat` (in-repository).
+  No receipt, manifest or digest changed.
+
+## Unreleased (assurance epic #22223, slice A1: #22224)
+
+- **Mutation adequacy and vacuity (VER18 7.6)**: `gen-mutation` / `check-mutation` run every single-gate
+  mutant of the 11 block netlists and the two CPU tops against the claim set of each netlist (cheapest claim
+  first, a timeout is `unknown`, never a kill), justify every survivor (`dead`, `exhaustive`, `sat-equal`,
+  `inv-equal`, `abs-equal`) or fail on a gap, and write `receipts/mutation.txt` (full) and
+  `receipts/mutation-sample.txt` (every 16th mutant, the part BUILD checks) with the vacuity rows of the
+  invariants, reset predicates, refinement start sets and output dependence. `gen-adequacy-evidence` /
+  `check-adequacy-evidence` translate the full receipt into `evidence/hw-adequacy.json` (`hw-adequacy-v1`),
+  separate from `hw-claims.json`: `ca-assurance-report` does not read it yet (follow-up).
+- **A gap the audit found, and its closing claim**: `c96/in0-const1` (a register write enabled in phase 0)
+  survived every claim of `cpu.txt`, because the boundary refinement compares instruction boundaries only.
+  New `src/cpu_frame.rs`, verbs `gen-cpu-frame` / `check-cpu-frame` and `receipts/cpu-frame.txt`: a one-clock
+  `refine` claim over any fetch phase whose frame (first byte of a two-byte instruction changes only `pc`,
+  `phase` and `ir`) is derived from the ISA model, with the invariant "stack pointer is not 3 and phase 1 means
+  a live two-byte first byte in IR". Both widths, 8 rows, UNSAT with DRAT certificates and controls.
+  `receipts/cpu.txt`, `receipts/blocks.txt` and `evidence/hw-claims.json` are byte for byte unchanged.
+- **Round three**: each `mutation` line names its claims as `id@<spec digest>` (the `spec` column of the claim's
+  rows), and the sample cross-check compares them; the `inv-equal` detail is `under=<id>,inv=<hex>,rst=<hex>`,
+  the `iface` digests of the cited invariant's rows; the invariant walk resets a machine that sits idle (`resets`
+  column), which lifted the CPU walk from 247 to 4038 distinct states of 4096, and the floor is now 512
+  (`WALK_FLOOR`, under half of the lowest observed value, 1248); the frame invariant no longer carries a weakened
+  mode (the test builds its own predicate over `refinement_under`).
+- Result of the full run: 0 gaps, 0 unknown. CPU W = 8: 6707 mutants, 6243 killed, 464 equivalent; W = 12:
+  7191, 6727, 464. The 464 are 20 `dead`, 436 `sat-equal` and 8 `inv-equal` (no `abs-equal`: see round two).
+- The audit runs on one thread (a threaded version needs a `thread:spawn` capability declaration; the
+  receipts were byte-identical in both): sample about 90 s, full about 16 min. `required_capabilities.json`
+  is unchanged.
+- `tests/cpu_frame.rs`, `tests/mutation.rs`; README sections with the tables; `BUILD` and `BUILD_windows` run
+  `check-cpu-frame`, `check-mutation --sample` and `check-adequacy-evidence`.
+- **Round two (independent soundness review of A1)**:
+  * The full receipt is now re-derived by BUILD as far as it can be: `check-mutation --sample` cross-checks the
+    fresh sample against `receipts/mutation.txt` (identity, claims, whole mutant count, every sampled
+    equivalent, byte-equal vacuity section). The manifest is written only from a complete full receipt (`mode
+    full stride 1 offset 0`, valid `end` digest, `gaps 0 unknown 0`, no `FAIL`, full-run labels); a sample
+    receipt is refused. A sample row carries its own label ("every sampled mutant (1 in N)").
+  * `inv-equal` asserts `Inv OR Rst` and records the digest of the predicate; the CPU offers the stack-pointer
+    invariant and then the frame invariant. The six mutants per CPU that were `abs-equal` are DRAT-checked
+    `inv-equal` under the frame invariant, the CPU has no don't-care flop (the frame claim compares `IR`), no
+    lockstep is offered to any netlist, and **every** row of the full receipt is `checked`. Every `equivalent`
+    line prints its rung.
+  * Frame claim: the invariant id is `.../frame/inv`; the rows carry `LABEL_REFINE_WRAPPED` (the machine is
+    built here on the ISA model); the instruction length is the ISA's `done_1`; three specification classes
+    (the `phase = 1` start among them); new tests (a phase-1 fault, the weak invariant, class and clock
+    witnesses, 256-byte length agreement).
+  * Vacuity: per-conjunct falsifiability, a walk must move, skipped clocks are counted, claims are looked up by
+    id, dependence rows for every reset and reset-all claim (flops' `drop-reset`/`drop-set`), a group with no
+    bits fails, `clock-<k>` and `case-*` witnesses are reported.
+  * The per-mutant table digest is over the sorted lines. README and VER18 7.6 say what BUILD re-derives and
+    what is by hand; the check names of 7.6.4 are the receipt's.
+
 ## 0.6.0 (review fixes, round 3)
 
 Second security review of the evidence path (#20808). No verb and no byte of `receipts/` or `evidence/` changes.
