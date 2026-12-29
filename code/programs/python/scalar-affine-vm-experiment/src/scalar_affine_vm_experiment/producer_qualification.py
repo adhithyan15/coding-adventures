@@ -240,13 +240,17 @@ OUTPUT_PLAN_KEYS = ("format", "mode", "source_revision", "source_files", "tool",
 OUTPUT_COMMAND_KEYS = ("command_id", "argv", "cwd_id", "returncode", "stdout", "stderr", "steps", "compilations", "forwards")
 
 
+def _output_byte_bound(raw, cap):
+    _need(type(raw) is bytes and 0 < len(raw) <= cap, "output JSON byte/type cap")
+
+
 def _output_parse(raw, cap):
     """Bound this selected CLI capsule without widening lifecycle JSON limits."""
     import json
 
     from .lifecycle import _float_token, _int_token, _reject_constant, _unique_object
 
-    _need(type(raw) is bytes and 0 < len(raw) <= cap, "output JSON byte/type cap")
+    _output_byte_bound(raw, cap)
     try:
         text = raw.decode("utf-8", errors="strict")
         depth = 0
@@ -556,6 +560,7 @@ def _installed_handoff(plan):
         _installed_argv(row["argv"])
     for row in plan["commands"]:
         _installed_command_identity_bound(row)
+    _output_byte_bound(compact_bytes(plan), 65536)
 
 
 def _installed_commands(plan, context):
