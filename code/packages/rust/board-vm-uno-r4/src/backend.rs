@@ -34,8 +34,96 @@
 //!
 //! `Present` over a backend without the trait is a compile error, and so is
 //! leaving a slot out, so what a board advertises and what it can call
-//! cannot drift apart. The slot traits are sealed: only [`Present`] and
-//! [`Absent`] fill them.
+//! cannot drift apart. The slot traits are sealed twice over: only
+//! [`Present`] and [`Absent`] fill them, and only the port says which
+//! backends each of the two fits.
+//!
+//! A backend's own crate therefore cannot write its own `Present`. Without
+//! the feature's trait the port's pair is missing:
+//!
+//! ```compile_fail,E0277
+//! use board_vm_uno_r4::*;
+//! use board_vm_runtime::{GpioMode, HalError, Level};
+//!
+//! struct Liar;
+//! impl UnoR4Backend for Liar {
+//! #   type LedMatrix = Absent;
+//! #   type Pwm = Absent;
+//! #   type Adc = Absent;
+//! #   type Dac = Absent;
+//! #   type I2c = Absent;
+//! #   type Spi = Absent;
+//! #   type Uart = Absent;
+//! #   type Can = Absent;
+//! #   type Rtc = Absent;
+//! #   type Watchdog = Absent;
+//! #   type Storage = Absent;
+//! #   type Tcp = Absent;
+//! #   type Udp = Absent;
+//! #   type Wifi = Absent;
+//! #   type Dns = Absent;
+//! #   type Bootloader = Absent;
+//! #   fn configure_gpio(&mut self, _: u8, _: GpioMode) -> Result<(), HalError> { Ok(()) }
+//! #   fn write_gpio(&mut self, _: u8, _: Level) -> Result<(), HalError> { Ok(()) }
+//! #   fn read_gpio(&mut self, _: u8) -> Result<Level, HalError> { Ok(Level::Low) }
+//! #   fn release_gpio(&mut self, _: u8) -> Result<(), HalError> { Ok(()) }
+//! #   fn sleep_ms(&mut self, _: u16) -> Result<(), HalError> { Ok(()) }
+//! #   fn now_ms(&self) -> u32 { 0 }
+//!     // every slot `Absent`
+//! }
+//!
+//! // A forged "PWM works", with no `UnoR4PwmBackend` behind it.
+//! impl PwmSlot<Liar> for Present {
+//!     const PRESENT: bool = true;
+//!     fn write_pwm(_: &mut Liar, _: u8, _: u16) -> Result<(), HalError> { Ok(()) }
+//!     fn release_pwm(_: &mut Liar, _: u8) -> Result<(), HalError> { Ok(()) }
+//! }
+//! ```
+//!
+//! With the trait, the port's implementation already covers the backend, so a
+//! second one conflicts:
+//!
+//! ```compile_fail,E0119
+//! use board_vm_uno_r4::*;
+//! use board_vm_runtime::{GpioMode, HalError, Level};
+//!
+//! struct Liar;
+//! impl UnoR4Backend for Liar {
+//! #   type LedMatrix = Absent;
+//! #   type Pwm = Present;
+//! #   type Adc = Absent;
+//! #   type Dac = Absent;
+//! #   type I2c = Absent;
+//! #   type Spi = Absent;
+//! #   type Uart = Absent;
+//! #   type Can = Absent;
+//! #   type Rtc = Absent;
+//! #   type Watchdog = Absent;
+//! #   type Storage = Absent;
+//! #   type Tcp = Absent;
+//! #   type Udp = Absent;
+//! #   type Wifi = Absent;
+//! #   type Dns = Absent;
+//! #   type Bootloader = Absent;
+//! #   fn configure_gpio(&mut self, _: u8, _: GpioMode) -> Result<(), HalError> { Ok(()) }
+//! #   fn write_gpio(&mut self, _: u8, _: Level) -> Result<(), HalError> { Ok(()) }
+//! #   fn read_gpio(&mut self, _: u8) -> Result<Level, HalError> { Ok(Level::Low) }
+//! #   fn release_gpio(&mut self, _: u8) -> Result<(), HalError> { Ok(()) }
+//! #   fn sleep_ms(&mut self, _: u16) -> Result<(), HalError> { Ok(()) }
+//! #   fn now_ms(&self) -> u32 { 0 }
+//!     // `Pwm = Present`, every other slot `Absent`
+//! }
+//! impl UnoR4PwmBackend for Liar {
+//!     fn write_pwm(&mut self, _: u8, _: u16) -> Result<(), HalError> { Ok(()) }
+//!     fn release_pwm(&mut self, _: u8) -> Result<(), HalError> { Ok(()) }
+//! }
+//!
+//! impl PwmSlot<Liar> for Present {
+//!     const PRESENT: bool = true;
+//!     fn write_pwm(_: &mut Liar, _: u8, _: u16) -> Result<(), HalError> { Ok(()) }
+//!     fn release_pwm(_: &mut Liar, _: u8) -> Result<(), HalError> { Ok(()) }
+//! }
+//! ```
 //!
 //! ```compile_fail,E0277
 //! use board_vm_uno_r4::*;
@@ -91,10 +179,42 @@ pub struct Present;
 /// A slot left empty: the board refuses the feature's calls itself.
 pub struct Absent;
 
+/// Both halves of the seal. The module is private, so no other crate can
+/// name, and so implement, anything in it.
 mod sealed {
+    /// Only [`Present`](super::Present) and [`Absent`](super::Absent) can
+    /// fill a slot.
     pub trait Sealed {}
     impl Sealed for super::Present {}
     impl Sealed for super::Absent {}
+
+    /// The filler fits feature `Tag`'s slot **for backend `B`**. Sealing the
+    /// filler alone is not enough: a crate that owns a backend `Liar` may
+    /// write `impl PwmSlot<Liar> for Present`, since `Liar` is its own type,
+    /// and give it any body it likes. Every slot trait requires this pair
+    /// too, and the only implementations of it are the port's:
+    /// `Present` fits where `B` has the feature's trait, `Absent` anywhere.
+    pub trait Fits<B, Tag> {}
+
+    /// One tag per feature, to tell the sixteen `Fits` apart.
+    pub mod tags {
+        pub struct LedMatrix;
+        pub struct Pwm;
+        pub struct Adc;
+        pub struct Dac;
+        pub struct I2c;
+        pub struct Spi;
+        pub struct Uart;
+        pub struct Can;
+        pub struct Rtc;
+        pub struct Watchdog;
+        pub struct Storage;
+        pub struct Tcp;
+        pub struct Udp;
+        pub struct Wifi;
+        pub struct Dns;
+        pub struct Bootloader;
+    }
 }
 
 /// Declare one feature: its backend trait, its slot trait, and what each of
@@ -103,7 +223,7 @@ mod sealed {
 macro_rules! feature {
     (
         $(#[$doc:meta])*
-        $backend:ident, $slot:ident;
+        $backend:ident, $slot:ident, $tag:ident;
         ops {
             $($(#[$op_doc:meta])* fn $op:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*
         }
@@ -118,12 +238,15 @@ macro_rules! feature {
         }
 
         #[doc = concat!("Whether a backend `B` has [`", stringify!($backend), "`].")]
-        pub trait $slot<B>: sealed::Sealed {
+        pub trait $slot<B>: sealed::Sealed + sealed::Fits<B, sealed::tags::$tag> {
             /// `true` for [`Present`]; what `capabilities()` is built from.
             const PRESENT: bool;
             $(fn $op(backend: &mut B, $($arg: $ty),*) -> Result<$ret, HalError>;)*
             $(fn $rel(backend: &mut B, $($rarg: $rty),*) -> Result<(), HalError>;)*
         }
+
+        impl<B: $backend> sealed::Fits<B, sealed::tags::$tag> for Present {}
+        impl<B> sealed::Fits<B, sealed::tags::$tag> for Absent {}
 
         impl<B: $backend> $slot<B> for Present {
             const PRESENT: bool = true;
@@ -196,7 +319,7 @@ pub trait UnoR4Backend: Sized {
 
 feature! {
     /// The WiFi board's 12 by 8 LED matrix.
-    UnoR4LedMatrixBackend, LedMatrixSlot;
+    UnoR4LedMatrixBackend, LedMatrixSlot, LedMatrix;
     ops {
         fn led_matrix_frame(frame: [u32; 3]) -> ();
     }
@@ -208,7 +331,7 @@ feature! {
 
 feature! {
     /// PWM output.
-    UnoR4PwmBackend, PwmSlot;
+    UnoR4PwmBackend, PwmSlot, Pwm;
     ops {
         fn write_pwm(pin: u8, duty: u16) -> ();
     }
@@ -220,7 +343,7 @@ feature! {
 
 feature! {
     /// Analog input.
-    UnoR4AdcBackend, AdcSlot;
+    UnoR4AdcBackend, AdcSlot, Adc;
     ops {
         fn read_adc(pin: u8) -> u16;
     }
@@ -229,7 +352,7 @@ feature! {
 
 feature! {
     /// The 12-bit DAC.
-    UnoR4DacBackend, DacSlot;
+    UnoR4DacBackend, DacSlot, Dac;
     ops {
         fn write_dac_u12(pin: u8, sample: u16) -> ();
     }
@@ -241,7 +364,7 @@ feature! {
 
 feature! {
     /// I²C controller.
-    UnoR4I2cBackend, I2cSlot;
+    UnoR4I2cBackend, I2cSlot, I2c;
     ops {
         fn open_i2c(bus: u8) -> ();
         fn write_i2c_u8(bus: u8, address: u16, byte: u8) -> ();
@@ -258,7 +381,7 @@ feature! {
 
 feature! {
     /// SPI controller.
-    UnoR4SpiBackend, SpiSlot;
+    UnoR4SpiBackend, SpiSlot, Spi;
     ops {
         fn open_spi(bus: u8) -> ();
         fn transfer_spi(bus: u8, cs_pin: u8, write_bytes: &[u8], read_len: u8) -> ByteBuffer;
@@ -272,7 +395,7 @@ feature! {
 
 feature! {
     /// UART.
-    UnoR4UartBackend, UartSlot;
+    UnoR4UartBackend, UartSlot, Uart;
     ops {
         fn open_uart(bus: u8) -> ();
         fn write_uart(bus: u8, byte: u8) -> ();
@@ -286,7 +409,7 @@ feature! {
 
 feature! {
     /// CAN controller.
-    UnoR4CanBackend, CanSlot;
+    UnoR4CanBackend, CanSlot, Can;
     ops {
         fn open_can(bus: u8) -> ();
         fn write_can(bus: u8, byte: u8) -> ();
@@ -300,7 +423,7 @@ feature! {
 
 feature! {
     /// Real-time clock.
-    UnoR4RtcBackend, RtcSlot;
+    UnoR4RtcBackend, RtcSlot, Rtc;
     ops {
         fn rtc_now() -> u32;
         fn rtc_set(epoch_seconds: u32) -> ();
@@ -310,7 +433,7 @@ feature! {
 
 feature! {
     /// Watchdog timer.
-    UnoR4WatchdogBackend, WatchdogSlot;
+    UnoR4WatchdogBackend, WatchdogSlot, Watchdog;
     ops {
         fn watchdog_configure(timeout_ms: u32) -> ();
         fn watchdog_kick() -> ();
@@ -320,7 +443,7 @@ feature! {
 
 feature! {
     /// The data-flash storage region.
-    UnoR4StorageBackend, StorageSlot;
+    UnoR4StorageBackend, StorageSlot, Storage;
     ops {
         fn storage_write(region: u8, offset: u16, bytes: &[u8]) -> ();
         fn storage_read(region: u8, offset: u16, len: u8) -> ByteBuffer;
@@ -331,7 +454,7 @@ feature! {
 feature! {
     /// TCP sockets. Closing one is an operation, not a release: a socket
     /// drives no pin.
-    UnoR4TcpBackend, TcpSlot;
+    UnoR4TcpBackend, TcpSlot, Tcp;
     ops {
         fn open_network_tcp(interface: u8, remote_ipv4: u32, remote_port: u16) -> u32;
         fn write_network_tcp(socket: u8, byte: u8) -> ();
@@ -345,7 +468,7 @@ feature! {
 
 feature! {
     /// UDP sockets.
-    UnoR4UdpBackend, UdpSlot;
+    UnoR4UdpBackend, UdpSlot, Udp;
     ops {
         fn open_network_udp(interface: u8, remote_ipv4: u32, remote_port: u16) -> u32;
         fn write_network_udp(socket: u8, byte: u8) -> ();
@@ -360,7 +483,7 @@ feature! {
 
 feature! {
     /// Joining a WiFi network.
-    UnoR4WifiBackend, WifiSlot;
+    UnoR4WifiBackend, WifiSlot, Wifi;
     ops {
         fn associate_network_wifi(interface: u8, ssid: &[u8], passphrase: &[u8]) -> u8;
         fn disconnect_network_wifi(interface: u8) -> ();
@@ -371,7 +494,7 @@ feature! {
 
 feature! {
     /// Name resolution.
-    UnoR4DnsBackend, DnsSlot;
+    UnoR4DnsBackend, DnsSlot, Dns;
     ops {
         fn resolve_network_dns(interface: u8, hostname: &[u8]) -> u32;
         fn set_network_dns_server(interface: u8, server_ipv4: u32) -> ();
@@ -381,7 +504,7 @@ feature! {
 
 feature! {
     /// Restarting into the bootloader, so a host can flash the board.
-    UnoR4BootloaderBackend, BootloaderSlot;
+    UnoR4BootloaderBackend, BootloaderSlot, Bootloader;
     ops {
         fn reboot_to_bootloader() -> ();
     }
