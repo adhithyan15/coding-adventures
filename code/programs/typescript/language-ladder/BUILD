@@ -37,4 +37,4 @@ npm ci
 npm run typecheck
 npm run build
 npm run check:bundle
-npx vitest run
+node node_modules/vitest/vitest.mjs run

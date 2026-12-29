@@ -45,7 +45,7 @@ function fixture(): { root: string; packageDir: string; bin: string; marker: str
 
   const bin = join(root, "bin");
   mkdirSync(bin);
-  const marker = join(root, "npx-ran");
+  const marker = join(root, "vitest-ran");
   executable(bin + "/npm", "#!/usr/bin/env bash\nexit \"${FAKE_NPM_STATUS:-0}\"\n");
   executable(
     bin + "/python3",
@@ -61,9 +61,11 @@ function fixture(): { root: string; packageDir: string; bin: string; marker: str
       "exit \"${FAKE_PY_RUN_STATUS:-0}\"\n",
   );
   executable(bin + "/python", "#!/usr/bin/env bash\nexit 127\n");
+  // The BUILD's test step is `node <locked vitest>`, so a fake `node` records
+  // what it was asked to run instead of starting a test suite.
   executable(
-    bin + "/npx",
-    "#!/usr/bin/env bash\nprintf 'npx\\n' >> \"$NPX_MARKER\"\nexit 0\n",
+    bin + "/node",
+    "#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> \"$VITEST_MARKER\"\nexit 0\n",
   );
   return { root, packageDir, bin, marker };
 }
@@ -79,7 +81,7 @@ function runBuild(
       ...process.env,
       ...overrides,
       PATH: `${test.bin}${delimiter}${process.env.PATH ?? ""}`,
-      NPX_MARKER: test.marker,
+      VITEST_MARKER: test.marker,
       PYTHON_MARKER: join(test.root, "python-ran"),
     },
   });
@@ -113,7 +115,9 @@ describe("human-language-data BUILD guards", () => {
     const test = fixture();
     const result = runBuild(test, { FAKE_PYTHON3_PROBE_STATUS: "1" });
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-    expect(existsSync(test.marker)).toBe(true);
+    expect(readFileSync(test.marker, "utf8")).toBe(
+      "node_modules/vitest/vitest.mjs run --coverage\n",
+    );
     expect(existsSync(join(test.root, "python-ran"))).toBe(true);
   });
 });

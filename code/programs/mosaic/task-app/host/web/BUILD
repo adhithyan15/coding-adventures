@@ -12,5 +12,5 @@ cd ../../../../../packages/typescript/indexeddb && npm ci --quiet
 npm ci --quiet
 rustup target add wasm32-unknown-unknown
 cargo build --manifest-path ../../../../../packages/rust/Cargo.toml -p task-wasm --target wasm32-unknown-unknown --release
-npx vitest run
+node node_modules/vitest/vitest.mjs run
 npm run build

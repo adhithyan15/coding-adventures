@@ -5,4 +5,4 @@ cd ../forme-types && npm ci --silent && npm run build
 cd ../forme-errors && npm ci --silent && npm run build
 cd ../forme-capability && npm ci --silent
 cd ../forme-stage && npm ci --silent && npm run build
-cd ../forme-plugin-runner-ts && npm ci --silent && npm run build && npx vitest run --coverage
+cd ../forme-plugin-runner-ts && npm ci --silent && npm run build && node node_modules/vitest/vitest.mjs run --coverage

@@ -6,7 +6,7 @@ npm run build --prefix ../test-bootstrap
 cd ../pbt && npm ci --silent && npx tsc
 cd ../fuzz && npm ci --silent && npx tsc
 cd ../warrant-corpus && npm ci --silent
-npm ci && npm run build && npx vitest run --coverage
+npm ci && npm run build && node node_modules/vitest/vitest.mjs run --coverage
 # VER31 F6: regenerate the bench manifest from a real run (timings go to stdout only,
 # so the committed file reproduces byte for byte).
 WARRANT_BENCH_OUT=evidence/bench-manifest.json node --experimental-strip-types tests/microbenchmarks.ts > /dev/null

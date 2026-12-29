@@ -9,4 +9,4 @@ cd ../../../packages/typescript/ui-components && npm ci --quiet
 cd ../../../packages/typescript/power-supply && npm ci --quiet
 cd ../../../packages/typescript/electronics && npm ci --quiet
 npm ci --quiet
-npx vitest run
+node node_modules/vitest/vitest.mjs run

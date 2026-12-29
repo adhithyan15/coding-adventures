@@ -31,4 +31,4 @@ npm run build --prefix ../../../packages/typescript/test-bootstrap
 cd ../../../packages/typescript/forme-aot-page-bundle-emitter && npm ci --quiet
 cd ../../../packages/typescript/forme-aot-html-doc-emitter && npm ci --quiet
 cd ../../../packages/typescript/forme-doc-site-emitter && npm ci --quiet
-npm ci --silent && npx vitest run --coverage
+npm ci --silent && node node_modules/vitest/vitest.mjs run --coverage

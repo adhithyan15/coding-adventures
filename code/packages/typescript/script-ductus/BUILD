@@ -8,4 +8,4 @@ npm run build --prefix ../test-bootstrap
 (cd ../human-language-data && npm run build --silent)
 npm ci --silent
 npm run check:doc-shards
-npx vitest run --coverage
+node node_modules/vitest/vitest.mjs run --coverage

@@ -22,4 +22,4 @@ cd ../../../packages/typescript/cas-trig && npm ci --quiet
 cd ../../../packages/typescript/macsyma-runtime && npm ci --quiet
 npm ci --quiet
 npm run build
-npx vitest run --coverage
+node node_modules/vitest/vitest.mjs run --coverage

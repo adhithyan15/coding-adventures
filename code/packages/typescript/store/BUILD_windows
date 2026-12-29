@@ -1,2 +1,2 @@
 npm ci --quiet
-npx vitest run
+node node_modules/vitest/vitest.mjs run

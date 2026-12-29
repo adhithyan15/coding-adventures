@@ -21,4 +21,4 @@ cd ../ed25519 && npm ci --silent
 cd ../forme-manifest && npm ci --silent
 cd ../forme-plugin-runner-ts && npm ci --silent && npm run build
 cd ../forme-plugin-host
-npm ci --silent && npm run build && npx vitest run --coverage
+npm ci --silent && npm run build && node node_modules/vitest/vitest.mjs run --coverage

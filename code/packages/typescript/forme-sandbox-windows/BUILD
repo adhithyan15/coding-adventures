@@ -21,4 +21,4 @@ cd ../forme-plugin-runner-ts && npm ci --silent && npm run build
 cd ../forme-plugin-host && npm ci --silent && npm run build
 cd ../forme-sandbox-core && npm ci --silent && npm run build
 cd ../forme-sandbox-windows
-npm ci --silent && npm run build && npx vitest run --coverage
+npm ci --silent && npm run build && node node_modules/vitest/vitest.mjs run --coverage

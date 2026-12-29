@@ -10,4 +10,4 @@ cd ../../../packages/typescript/ui-components && npm ci --quiet
 cd ../../../packages/typescript/arithmetic && npm ci --quiet
 cd ../../../packages/typescript/eniac && npm ci --quiet
 npm ci --quiet
-npx vitest run
+node node_modules/vitest/vitest.mjs run

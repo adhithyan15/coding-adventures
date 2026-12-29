@@ -1,5 +1,5 @@
 bash ../../scripts/build-web.sh
 npm ci --quiet
-npx vitest run
+node node_modules/vitest/vitest.mjs run
 npx tsc -b
 npx vite build

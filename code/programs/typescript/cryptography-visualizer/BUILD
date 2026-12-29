@@ -18,4 +18,4 @@ cd ../../../packages/typescript/caesar-cipher && npm ci
 cd ../../../programs/typescript/cryptography-visualizer && npm ci
 npm run build
 node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
-npx vitest run
+node node_modules/vitest/vitest.mjs run

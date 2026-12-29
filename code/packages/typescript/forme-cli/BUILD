@@ -32,4 +32,4 @@ cd ../forme-sandbox-windows && npm ci --silent && npm run build:native --silent
 cd ../forme-identity && npm ci --silent
 cd ../forme-cache && npm ci --silent
 cd ../forme-orchestrator && npm ci --silent
-npm ci --silent && npx vitest run --coverage && npx tsc --noEmit
+npm ci --silent && node node_modules/vitest/vitest.mjs run --coverage && npx tsc --noEmit
