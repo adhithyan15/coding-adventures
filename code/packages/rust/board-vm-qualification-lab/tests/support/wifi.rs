@@ -18,7 +18,7 @@ use board_vm_protocol::{
     encode_caps_report, CapabilityDescriptor, CapsReportHeader, RunStatus,
     CAP_FLAG_BYTECODE_CALLABLE,
 };
-use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
+use board_vm_runtime::{BoardHal, BusKind, BusLines, GpioMode, HalError, Level};
 
 use super::{FakeBoard, PROGRAM_ID};
 
@@ -156,6 +156,45 @@ impl FakeStation {
 }
 
 impl BoardHal for FakeStation {
+    // BVM22's release methods go to the recording fake, which drives nothing.
+    const PIN_COUNT: u16 = <FakeHal as BoardHal>::PIN_COUNT;
+
+    fn pwm_release(&mut self, pin: u16) -> Result<(), HalError> {
+        self.gpio.pwm_release(pin)
+    }
+
+    fn dac_release(&mut self, pin: u16) -> Result<(), HalError> {
+        self.gpio.dac_release(pin)
+    }
+
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        self.gpio.led_matrix_release()
+    }
+
+    fn i2c_close(&mut self, token: u32) -> Result<(), HalError> {
+        self.gpio.i2c_close(token)
+    }
+
+    fn spi_close(&mut self, token: u32) -> Result<(), HalError> {
+        self.gpio.spi_close(token)
+    }
+
+    fn uart_close(&mut self, token: u32) -> Result<(), HalError> {
+        self.gpio.uart_close(token)
+    }
+
+    fn can_close(&mut self, token: u32) -> Result<(), HalError> {
+        self.gpio.can_close(token)
+    }
+
+    fn bus_lines(&self, kind: BusKind, bus: u16) -> BusLines {
+        self.gpio.bus_lines(kind, bus)
+    }
+
+    fn fault_stop(&mut self) -> bool {
+        self.gpio.fault_stop()
+    }
+
     fn capabilities(&self) -> CapabilitySet {
         let caps = self.gpio.capabilities();
         if self.present {

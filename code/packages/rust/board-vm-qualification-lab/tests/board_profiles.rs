@@ -10,7 +10,7 @@ use board_vm_ir::CapabilitySet;
 use board_vm_loopback::{FakeEvent, FakeHal};
 use board_vm_protocol::{encode_wire_frame, MessageType, ProtocolError, RunStatus};
 use board_vm_qualification_lab::{FakeBoard, LinkFault};
-use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
+use board_vm_runtime::{BoardHal, BusKind, BusLines, GpioMode, HalError, Level};
 
 #[path = "support/wifi.rs"]
 mod wifi;
@@ -31,6 +31,45 @@ struct ProfileHal {
 }
 
 impl BoardHal for ProfileHal {
+    // BVM22's release methods go to the recording fake, which drives nothing.
+    const PIN_COUNT: u16 = <FakeHal as BoardHal>::PIN_COUNT;
+
+    fn pwm_release(&mut self, pin: u16) -> Result<(), HalError> {
+        self.recorder.pwm_release(pin)
+    }
+
+    fn dac_release(&mut self, pin: u16) -> Result<(), HalError> {
+        self.recorder.dac_release(pin)
+    }
+
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        self.recorder.led_matrix_release()
+    }
+
+    fn i2c_close(&mut self, token: u32) -> Result<(), HalError> {
+        self.recorder.i2c_close(token)
+    }
+
+    fn spi_close(&mut self, token: u32) -> Result<(), HalError> {
+        self.recorder.spi_close(token)
+    }
+
+    fn uart_close(&mut self, token: u32) -> Result<(), HalError> {
+        self.recorder.uart_close(token)
+    }
+
+    fn can_close(&mut self, token: u32) -> Result<(), HalError> {
+        self.recorder.can_close(token)
+    }
+
+    fn bus_lines(&self, kind: BusKind, bus: u16) -> BusLines {
+        self.recorder.bus_lines(kind, bus)
+    }
+
+    fn fault_stop(&mut self) -> bool {
+        self.recorder.fault_stop()
+    }
+
     fn capabilities(&self) -> CapabilitySet {
         self.recorder.capabilities()
     }

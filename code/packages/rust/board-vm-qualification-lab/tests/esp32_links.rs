@@ -88,6 +88,7 @@ fn exercise<T: RawFrameTransport>(mut client: Client<T>, board: &Board) {
     assert_eq!(stop.status, RunStatus::Stopped);
     assert_eq!(stop.open_handles, 0);
     assert_eq!(board.borrow().hal().backend().effects, BLINK_EFFECTS);
+    assert_eq!(board.borrow().hal().backend().released, [2]);
 }
 
 #[test]

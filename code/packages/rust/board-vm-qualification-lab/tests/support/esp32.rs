@@ -29,6 +29,9 @@ pub enum Effect {
 #[derive(Default)]
 pub struct VirtualGpio {
     pub effects: Vec<Effect>,
+    /// Pins returned to the safe state, kept apart from the effects a program
+    /// asked for.
+    pub released: Vec<u8>,
     elapsed: u32,
 }
 
@@ -55,6 +58,11 @@ impl Esp32Backend for VirtualGpio {
 
     fn now_ms(&self) -> u32 {
         self.elapsed
+    }
+
+    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+        self.released.push(pin);
+        Ok(())
     }
 }
 
