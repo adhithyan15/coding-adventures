@@ -283,6 +283,8 @@ pub struct Bme280 {
     data: [u8; 8],
     ready_at_us: u64,
     converting_until: Option<u64>,
+    /// A finished conversion was being kept back when this transaction began.
+    held: bool,
     conversions: u64,
     fault: Override,
     effects: Effects,
@@ -304,6 +306,7 @@ impl Bme280 {
             data: DATA_RESET,
             ready_at_us: 0,
             converting_until: None,
+            held: false,
             conversions: 0,
             fault: Override::default(),
             effects: Effects::default(),
@@ -409,6 +412,7 @@ impl Bme280 {
 
     /// Bring the part up to time `now`.
     fn advance(&mut self, now: u64) {
+        self.held = false;
         let Some(done) = self.converting_until else {
             return;
         };
@@ -416,7 +420,7 @@ impl Bme280 {
             return;
         }
         if self.fault.never_ready {
-            self.effects.never_ready = true;
+            self.held = true;
             return;
         }
         if self.normal_mode() {
@@ -436,9 +440,6 @@ impl Bme280 {
     }
 
     fn measuring(&self, now: u64) -> bool {
-        if self.fault.never_ready {
-            return true;
-        }
         // In normal mode the part is only busy during the active part of the
         // cycle, the last `measurement_us` before it completes.
         self.converting_until
@@ -481,13 +482,14 @@ impl Bme280 {
             }
             0xF2 => self.ctrl_hum,
             0xF3 => {
-                self.effects.never_ready |= self.fault.never_ready;
+                self.effects.never_ready |= self.held;
                 (u8::from(self.measuring(now)) << 3) | u8::from(starting)
             }
             0xF4 => self.ctrl_meas,
             0xF5 => self.config,
             0xF7..=0xFE => {
                 let at = usize::from(reg - 0xF7);
+                self.effects.never_ready |= self.held;
                 self.effects.data |= self.fault.data.is_some();
                 match self.fault.data {
                     None => self.data[at],
@@ -537,6 +539,7 @@ impl I2cTarget for Bme280 {
         self.pointer = 0;
         self.pending = None;
         self.converting_until = None;
+        self.held = false;
         self.ready_at_us = now_us.saturating_add(STARTUP_US);
     }
 

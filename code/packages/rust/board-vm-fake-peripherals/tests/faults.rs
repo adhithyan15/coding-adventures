@@ -237,11 +237,13 @@ fn never_ready_then_ready() {
         kind: FaultKind::NeverReady,
     });
     let mut bus = setup(&clock, plan);
+    write(&mut bus, BME, 0xF4, 0x25);
     for _ in 0..5 {
-        assert_eq!(reg(&mut bus, BME, 0xF3) & 0x08, 0x08);
         clock.elapse_us(20_000);
+        assert_eq!(reg(&mut bus, BME, 0xF3) & 0x08, 0x08);
     }
     assert_eq!(reg(&mut bus, BME, 0xF3), 0);
+    assert_eq!(bus.took_effect(1, BME, 0), 5);
 
     // A conversion does not finish while the fault holds.
     let plan = once(2, FaultKind::NeverReady);
@@ -935,11 +937,11 @@ fn a_stuck_bus_and_a_reset_happen_even_behind_a_nack() {
 #[test]
 fn took_effect_counts_only_what_changed() {
     let clock = VirtualClock::new();
-    let cases: [(FaultKind, u8); 7] = [
+    // NeverReady needs a conversion; it has a test of its own.
+    let cases: [(FaultKind, u8); 6] = [
         (FaultKind::WrongChipId(0x58), 0xD0),
         (FaultKind::BlankCalibration(0xFF), 0x88),
         (FaultKind::OutOfRange(Extreme::High), 0xF7),
-        (FaultKind::NeverReady, 0xF3),
         (FaultKind::PowerCycle, 0xF5),
         (FaultKind::ClockStretch { us_per_byte: 5 }, 0xF5),
         (FaultKind::ArbitrationLost, 0xF5),
@@ -960,12 +962,12 @@ fn took_effect_counts_only_what_changed() {
         assert_eq!(bus.took_effect(1, BME, 7), 0);
         assert_eq!(bus.took_effect(1, BME, MAX_RULES), 0);
     }
-    // A held conversion counts even if status is never read.
+    // A held conversion nobody looks at has not changed anything seen.
     let mut bus = setup(&clock, once(1, FaultKind::NeverReady));
     write(&mut bus, BME, 0xF4, 0x25);
     clock.elapse_us(10_000);
     write(&mut bus, BME, 0xF5, 0);
-    assert_eq!(bus.took_effect(1, BME, 0), 1);
+    assert_eq!(bus.took_effect(1, BME, 0), 0);
 
     // The accelerometer's three data faults.
     let mut bus = FakeBus::new(&clock, BusConfig::default());
@@ -981,9 +983,10 @@ fn took_effect_counts_only_what_changed() {
     reg(&mut bus, IMU, 0x22); // powered down: no sample to spoil
     reg(&mut bus, IMU, 0x1E);
     let counts = |bus: &FakeBus<'_>| [0, 1, 2].map(|rule| bus.took_effect(1, IMU, rule));
-    assert_eq!(counts(&bus), [1, 0, 1]);
+    assert_eq!(counts(&bus), [1, 0, 0]);
     write(&mut bus, IMU, 0x10, 0x40);
     clock.elapse_us(100_000);
+    reg(&mut bus, IMU, 0x1E); // a sample is there, and hidden
     reg(&mut bus, IMU, 0x29);
     assert_eq!(counts(&bus), [1, 1, 1]);
     assert_eq!(bus.took_effect(0, IMU, 0), 0, "no such part");
@@ -1073,4 +1076,40 @@ fn connecting_never_overwrites_a_pin_plan() {
     // Clearing is explicit.
     bus.set_pin_faults(2, FaultPlan::new()).unwrap();
     bus.connect(2, button, nack()).unwrap();
+}
+
+/// The fault counts only where it hid a finished conversion.
+#[test]
+fn never_ready_counts_only_what_it_held_back() {
+    let clock = VirtualClock::new();
+    let forever = |register| {
+        FaultPlan::new().with(FaultRule::forever(
+            Selector::Register(register),
+            0,
+            FaultKind::NeverReady,
+        ))
+    };
+    let mut bus = setup(&clock, forever(0xF3));
+    attach(&mut bus, IMU, imu(Motion::default()), forever(0x1E));
+    // Nothing has been asked for yet, so there is nothing to hold back.
+    assert_eq!(reg(&mut bus, BME, 0xF3), 0);
+    assert_eq!(reg(&mut bus, IMU, 0x1E), 0);
+    write(&mut bus, BME, 0xF4, 0x25);
+    // Still converting: busy with or without the fault.
+    assert_eq!(reg(&mut bus, BME, 0xF3), 0x08);
+    assert_eq!(bus.took_effect(1, BME, 0), 0);
+    assert_eq!(bus.took_effect(1, IMU, 0), 0);
+    write(&mut bus, IMU, 0x10, 0x40);
+    clock.elapse_us(100_000);
+    assert_eq!(reg(&mut bus, BME, 0xF3), 0x08);
+    assert_eq!(reg(&mut bus, IMU, 0x1E), 0);
+    assert_eq!(bus.took_effect(1, BME, 0), 1);
+    assert_eq!(bus.took_effect(1, IMU, 0), 1);
+
+    // A data register read while the result is held back counts too.
+    let mut bus = setup(&clock, forever(0xF7));
+    write(&mut bus, BME, 0xF4, 0x25);
+    clock.elapse_us(100_000);
+    assert_eq!(reg(&mut bus, BME, 0xF7), 0x80);
+    assert_eq!(bus.took_effect(1, BME, 0), 1);
 }

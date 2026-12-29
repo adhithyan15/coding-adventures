@@ -218,12 +218,15 @@ impl Lsm6dsox {
         raw.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16
     }
 
-    fn status(&self, now: u64) -> u8 {
+    fn status(&mut self, now: u64) -> u8 {
+        let fresh = |group: usize| self.latest(group, now).0 > self.seen[group];
+        let ready = u8::from(fresh(2)) | (u8::from(fresh(1)) << 1) | (u8::from(fresh(0)) << 2);
         if self.fault.never_ready {
+            // Only hiding data that was there changes anything.
+            self.effects.never_ready |= ready != 0;
             return 0;
         }
-        let fresh = |group: usize| self.latest(group, now).0 > self.seen[group];
-        u8::from(fresh(2)) | (u8::from(fresh(1)) << 1) | (u8::from(fresh(0)) << 2)
+        ready
     }
 
     fn output(&mut self, now: u64, reg: u8) -> u8 {
@@ -251,10 +254,7 @@ impl Lsm6dsox {
             0x10 => self.ctrl1,
             0x11 => self.ctrl2,
             0x12 => self.ctrl3 | u8::from(now < self.resetting_until),
-            0x1E => {
-                self.effects.never_ready |= self.fault.never_ready;
-                self.status(now)
-            }
+            0x1E => self.status(now),
             0x20..=0x2D => self.output(now, reg),
             _ => self.other.get(usize::from(reg)).copied().unwrap_or(0),
         }

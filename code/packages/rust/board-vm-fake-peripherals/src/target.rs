@@ -17,7 +17,7 @@ pub struct Override {
     /// Make every calibration byte read as this (0x00 or 0xFF: never
     /// programmed).
     pub calibration_fill: Option<u8>,
-    /// Keep the "busy measuring" / "no new data" state.
+    /// Never finish a conversion: keep "busy measuring" / "no new data".
     pub never_ready: bool,
 }
 
