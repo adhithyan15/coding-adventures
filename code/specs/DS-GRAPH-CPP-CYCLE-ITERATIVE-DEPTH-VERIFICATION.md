@@ -79,7 +79,22 @@ complete feature/main merge-tree was clean at `0beb2ffc`, but no release
 merge occurred. Plan counts are selections, not executed BUILD or CI jobs.
 Independent final correctness/security review passed at exact staged tree
 `964baa6eef8995d392617ecf7cbc6a63505410f6` for warehouse-only delivery.
-CI-S19 and remote verification remain pending.
+CI-S19 passed for implementation `49667300f67c48df989108696c59842ca17a70da`,
+and independent fresh remote verification matched its reviewed tree
+`eacb520204a09e45cc725c27cfd1197858d334bb` with no blob difference.
+The separate P0 corpus gate follow-up is recorded in `VER-BACKLOG.md`;
+the failed gate and release hold remain unchanged.
+
+A disposable metadata simulation `3ae8f7ecbcedbe5363d009de370bb1a2916f73dd`
+has the exact staged three-doc tree `bcfd09728381a1ceea3b4fdb21e19f42e5f6c521`
+on implementation parent `49667300f67c48df989108696c59842ca17a70da`.
+Its normal validated docs-only plan discovered 6,538 packages, zero changed
+and 62 affected through repository-wide unknown/products inputs, with orphan
+checks OK. All 33 special jobs were false (log/JSON SHA-256
+`0354fb53`/`9344e164`). These are planner selections, not executed BUILDs.
+Independent final review passed the metadata-only staged tree
+`db075dc2238a74d9eda321b6362e76f20eefcefe`; CI-S19 and final remote
+verification of the metadata commit remain pending.
 
 A finite SAT encoding of bounded edge presence and union-find cycle result
 is feasible, but no solver or general proof was run. The corpus gate failure,
