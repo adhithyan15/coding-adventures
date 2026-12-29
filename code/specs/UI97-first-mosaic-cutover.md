@@ -1,9 +1,10 @@
 # UI97 — The first Mosaic cutover: one small screen, and the bricks under it
 
 **Status:** Accepted, 2026-12-28. The owner approved all six decisions in §8
-("Approve all six"). Specification only: nothing here is implemented. §10
-records the revision made after an independent plan check; §11 lists the
-bricks as issue titles.
+("Approve all six"), and a seventh, Q7, on 2026-12-29. Specification only:
+nothing here is implemented; the note under §4.1 describes the unmerged
+branches of bricks 24 and 26. §10 records the revisions; §11 lists the bricks
+as issue titles.
 **Number:** UI97, the next free number after
 [UI96](UI96-fake-platforms-and-host-ports.md).
 **Builds on:**
@@ -255,21 +256,23 @@ committed as an observation; every other row is automated.
 | P1 | A committed corpus of input values, including every allowed character, an empty value, an invalid value and the longest accepted value. For each, the Rust scene (bar positions and widths, in modules) equals the scene the TypeScript `@coding-adventures/code39` package produces. The expected values are generated from the TypeScript package once and committed, so the check outlives D1. **P1 must pass before D1.** |
 | P2 | For each corpus value, the status text, the normalized value and the statistics equal the old page's. |
 
-**The one accepted divergence from P1.** A value whose normalized form
-(uppercased, counted in characters) is longer than 4096 characters is
-refused by the Rust layout (`barcode-layout-1d`) with its typed
-`LabelTooLong` error, which `code39` passes on as a string. The old page
-drew it. **Where the limit comes from.** It reuses the Rust layout's existing
-label constant (`MAX_LABEL_SCALARS` in `barcode-layout-1d`, 4096). Brick 24
-applies it to the human-readable text for the first time, at the start of
-`layout_barcode_1d`, ahead of any layout or text work, so it holds whether or
-not text is drawn. It bounds the scene size and the layout and text work for
-untrusted input. `layout_code39` still normalizes and expands runs before it
-calls the layout. Real Code 39 scanners read a few dozen characters. **What is
-tested.** The parity corpus (brick 26) asserts both sides at 4097
-characters, and asserts exact equality at 4096. **Who decided.** The owner
-approved keeping the limit on 2026-12-29. For P2, only the status text of
-such a value differs; its normalized value and statistics still match.
+**The one documented divergence from P1.** On the page's path, where the
+caller leaves `human_readable_text` unset and it defaults to the normalized
+value, a value whose normalized form (uppercased, counted in characters) is
+longer than 4096 characters is refused by the Rust layout
+(`barcode-layout-1d`) with its typed `LabelTooLong` error, which `code39`
+passes on as a string. The old page drew it. **Where the limit comes from.**
+It reuses the Rust layout's existing label constant (`MAX_LABEL_SCALARS` in
+`barcode-layout-1d`, 4096). Brick 24 applies it to the human-readable text for
+the first time, in `layout_barcode_1d` right after the render settings are
+checked, ahead of any layout or text work, so it holds whether or not text is
+drawn. It bounds the scene size and the layout and text work for untrusted
+input. `layout_code39` still normalizes and expands runs before it calls the
+layout (#24237). Real Code 39 scanners read a few dozen characters. **What is tested.**
+The parity corpus (brick 26) asserts both sides at 4097 characters, and
+asserts exact equality at 4096. **Who decided.** The owner approved keeping
+the limit on 2026-12-29. For P2, only the status text of such a value differs;
+its normalized value and statistics still match.
 
 #### Where it runs
 
@@ -434,7 +437,7 @@ publishing needs:
 | 21 | `RecordList` | Label and value rows, under contract (UI95 C7) | `mosaic-pkg-toolkit` | S | 10, X5 | switch |
 | 22 | `Picture` component | A framed picture with its caption and text alternative | `mosaic-std-foundation` | S | 11, 13, X5 | switch |
 | 23 | `Surface` | A panel that takes child nodes, under contract (UI95 C2; #14685) | `mosaic-std-foundation`, `mosaicbook-server` | M | 5, X5 | switch |
-| 24 | Inject the text measurer | `barcode-layout-1d` takes its font resolver as a parameter everywhere and no longer depends on `text-native`. The entry point `project_scene_v1_with_resolver_probe` already exists. It also applies the existing 4096-character label constant to the human-readable text, up front, so the limit holds even when no label is drawn (section 4.1). **The brick confirms a `wasm32-unknown-unknown` build of `code39`** | `code/packages/rust/barcode-layout-1d`, `code39`, their callers | M | none | switch |
+| 24 | Inject the text measurer | `barcode-layout-1d` takes its font resolver as a parameter everywhere and no longer depends on `text-native`. The entry point `project_scene_v1_with_resolver_probe` already exists. It also applies the existing 4096-character label constant to the human-readable text, up front, so the limit holds even when no label is drawn (section 4.1). **The brick confirms a `wasm32-unknown-unknown` build of `code39`** | `code/packages/rust/barcode-layout-1d`, `code39`, their callers | M | — | switch |
 | 25 | `code39` to the bar | The encoder and its layout get a Warrant file, properties, fuzzing and an exhaustive table proof | `code39`, `barcode-layout-1d` | M | 24 | publish |
 | 26 | Parity corpus | P1 and P2: expected scenes and texts generated once from the TypeScript package and committed; the Rust side must equal them, except the values over 4096 characters named in section 4.1 | `code39` tests; a one-off generator kept under `code/specs/data/ui97-parity/` | S | 24 | switch |
 | 27 | A Serde-free core seam | An app core can be written with no Serde: events in and slots out as `bounded-json` values, with a thin adapter to today's runtime kept outside the core | `mosaic-app-runtime` or a small new crate beside it; `bounded-json` | M | — | switch |
@@ -668,10 +671,10 @@ No issue was created for this spec.
 
 ---
 
-## 8. Decisions (owner, 2026-12-28)
+## 8. Decisions (owner, 2026-12-28 and 2026-12-29)
 
-The owner approved all six recommendations on 2026-12-28 ("Approve all six").
-Each row is now a decision.
+The owner approved all six recommendations Q1 to Q6 on 2026-12-28 ("Approve
+all six"), and decided Q7 on 2026-12-29. Each row is now a decision.
 
 | # | Decided | Consequence for the bricks |
 |---|---|---|
@@ -681,7 +684,7 @@ Each row is now a decision.
 | Q4 | **`code39-mosaic-app` is the first Serde-free app core**, over `bounded-json`. | Brick 27 builds the seam and brick 28 uses it. Brick 28's dependency scan must show no Serde. |
 | Q5 | **A main-only reconciliation step is not a global CI check.** | Brick 1's repository-wide pass runs in the reconciliation step that PR #23955 adds, so brick 1 needs X5. No `ci.yml` step is added, which amends UI93 slice 1. |
 | Q6 | **The page keeps its GitHub Pages URL. Rollback is reverting the deploy commit.** The React app is deleted only after one green deploy from the new build. | Brick 42 is two commits: the deploy change, then the deletion (D1). P1 and P2 must be green before the second. |
-| Q7 | **Owner decision, 2026-12-29: keep the 4096-character limit as the one documented divergence from P1.** | See section 4.1. Brick 26 asserts both sides at 4097 and exact equality at 4096. |
+| Q7 | **Keep the 4096-character limit as the one documented divergence from P1.** | See section 4.1. Brick 26 asserts both sides at 4097 and exact equality at 4096. |
 
 Decided in the text and not asked: the screen drops the renderer toggle and
 keeps one "Reset to example" button (§3.5); the two tables use `RecordList`
