@@ -335,6 +335,13 @@ done
     pico)
         echo "flash_hz=31250000"
         echo "flash_mode=spi"
+        # The XIP divider and the second stage that sets it: the one named in
+        # the firmware's source. The boot line reads the divider back.
+        echo "flash_clkdiv=4"
+        boot2=$(sed -nE 's/.*rp2040_boot2::BOOT_LOADER_([A-Z0-9_]+);.*/\1/p' \
+            "$here/boards/pico/src/main.rs" | tr '[:upper:]' '[:lower:]')
+        [[ "$boot2" == generic_03h ]] || { echo "unexpected boot2: $boot2" >&2; exit 1; }
+        echo "flash_boot2=$boot2"
         echo "idf_version=none"
         ;;
     uno_r4)

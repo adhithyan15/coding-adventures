@@ -127,7 +127,10 @@ case "$board" in
         image="$out/firmware.uf2"
         flags=$(python3 -I "$bench/interp/opt_flags.py" "$build/compile_commands.json" \
             interpreter=py/vm.c bench=bench_core.c)
+        grep -q 'boot2_generic_03h\.S' "$build/compile_commands.json" \
+            || { echo "the build did not use boot2_generic_03h" >&2; exit 1; }
         idf_version=none flash_hz=31250000 flash_mode=spi
+        boot2_lines=$'flash_clkdiv=4\nflash_boot2=generic_03h'
         ;;
     uno_r4)
         # An unofficial board, derived from EK_RA4M1 by uno_r4_board.py.
@@ -173,5 +176,6 @@ esac
     echo "idf_version=$idf_version"
     echo "flash_hz=$flash_hz"
     echo "flash_mode=$flash_mode"
+    if [[ -n "${boot2_lines:-}" ]]; then echo "$boot2_lines"; fi
 } > "$out/footprint.txt"
 echo "built $image"

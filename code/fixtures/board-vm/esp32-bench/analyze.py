@@ -464,6 +464,8 @@ TEXT_KEYS = (
     "extra_features",
     "engine",
     "opt_flags",
+    "flash_clkdiv",
+    "flash_boot2",
     "idf_version",
     "flash_hz",
     "flash_mode",

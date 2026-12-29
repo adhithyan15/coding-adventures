@@ -136,6 +136,38 @@ class FlashRules(unittest.TestCase):
         problems = self.problems(FAST, {**FAST, "flash_mode": "dio"})
         self.assertTrue(any("differ in flash_mode" in p for p in problems), problems)
 
+    def test_a_mismatched_read_mode_is_refused_until_declared(self):
+        for mode in ("qout", "dio", "dout", "fastrd", "slowrd"):
+            with self.subTest(mode):
+                other = {**FAST, "flash_mode": mode}
+                problems = self.problems(FAST, other)
+                self.assertTrue(
+                    any("differ in flash_mode" in p for p in problems), problems
+                )
+                # Declaring the clock does not excuse the mode.
+                self.assertTrue(self.problems(FAST, other, ("flash_hz",)))
+                self.assertEqual(self.problems(FAST, other, ("flash_mode",)), [])
+        note = analyze.variable_note(
+            [("a", FAST), ("b", SLOW)], frozenset({"flash_mode"}), False
+        )
+        self.assertIn("flash_mode", note)
+        self.assertIn("dio", note)
+
+    def test_a_missing_read_mode_is_refused(self):
+        hz_only = {"flash_hz": "80000000"}
+        for vary in ((), ("flash_mode",)):
+            problems = self.problems(FAST, hz_only, vary, True)
+            self.assertIn(
+                "no flash_mode recorded (b)", " ".join(problems), (vary, problems)
+            )
+        with tempfile.TemporaryDirectory() as d:
+            a, b = write_runs(Path(d))
+            set_flash(b, " flash_mode=qio", "", "mpy_viper-mix.txt")
+            _, problems = compare_interp.compare(a, b)
+        self.assertIn(
+            "no flash_mode recorded (mpy_viper mix); not comparable", problems
+        )
+
     def test_a_declared_difference_is_allowed_and_only_that_one(self):
         self.assertEqual(self.problems(FAST, SLOW, ("flash_hz", "flash_mode")), [])
         left = self.problems(FAST, SLOW, ("flash_hz",))
