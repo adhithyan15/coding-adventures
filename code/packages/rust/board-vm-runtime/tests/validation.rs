@@ -66,7 +66,9 @@ impl BoardHal for RefusingHal {
     fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
         Ok(())
     }
-    fn fault_stop(&mut self) {}
+    fn fault_stop(&mut self) -> bool {
+        true
+    }
 
     fn capabilities(&self) -> CapabilitySet {
         all_capabilities()
@@ -140,7 +142,9 @@ impl BoardHal for OpeningHal {
     fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
         Ok(())
     }
-    fn fault_stop(&mut self) {}
+    fn fault_stop(&mut self) -> bool {
+        true
+    }
 
     fn capabilities(&self) -> CapabilitySet {
         all_capabilities()
@@ -280,7 +284,9 @@ impl BoardHal for GpioLedgerHal {
     fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
         Ok(())
     }
-    fn fault_stop(&mut self) {}
+    fn fault_stop(&mut self) -> bool {
+        true
+    }
 
     fn capabilities(&self) -> CapabilitySet {
         CapabilitySet::blink_mvp()
@@ -1423,7 +1429,9 @@ impl BoardHal for AbilityHal {
     fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
         Ok(())
     }
-    fn fault_stop(&mut self) {}
+    fn fault_stop(&mut self) -> bool {
+        true
+    }
 
     fn capabilities(&self) -> CapabilitySet {
         self.0

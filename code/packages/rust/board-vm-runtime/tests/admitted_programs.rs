@@ -62,7 +62,9 @@ impl BoardHal for AgreeableHal {
     fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
         Ok(())
     }
-    fn fault_stop(&mut self) {}
+    fn fault_stop(&mut self) -> bool {
+        true
+    }
 
     fn capabilities(&self) -> CapabilitySet {
         CapabilitySet::blink_mvp()

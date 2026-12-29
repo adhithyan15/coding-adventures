@@ -310,16 +310,18 @@ where
     }
 
     /// Undrive every pin of this board with a mode. D0 and D1, where they
-    /// carry the host link, have none, so they are left alone. It cannot
-    /// fail: a pin whose release fails is skipped and the rest are still
-    /// released.
-    fn fault_stop(&mut self) {
+    /// carry the host link, have none, so they are left alone. A pin whose
+    /// release fails is skipped, the rest are still released, and the
+    /// answer is `false`.
+    fn fault_stop(&mut self) -> bool {
+        let mut all_released = true;
         for descriptor in self.target().digital_pins.iter() {
             let has_mode = descriptor.supports_input || descriptor.supports_output;
             if has_mode {
-                let _ = self.backend.gpio_close(u32::from(descriptor.pin));
+                all_released &= self.backend.gpio_close(u32::from(descriptor.pin)).is_ok();
             }
         }
+        all_released
     }
 }
 

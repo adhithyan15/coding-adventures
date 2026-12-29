@@ -122,6 +122,11 @@ struct PinHal {
     /// A release of something not driven answers `BoardFault`: a HAL that
     /// breaks BVM22's release contract, for the control test only.
     strict_release: bool,
+    /// How many times the runtime called the fault-stop hook.
+    fault_stops: u32,
+    /// The fault-stop hook's own releases fail: it changes nothing and
+    /// answers `false`.
+    stop_fails: bool,
     /// Release and close calls made (program closes included).
     releases: u32,
     /// Calls the HAL could not attribute to anything it handed out.
@@ -430,10 +435,17 @@ impl BoardHal for PinHal {
     fn network_udp_close(&mut self, token: u32) -> Result<(), HalError> {
         self.close_socket(token)
     }
-    /// The runtime never calls the hook itself: only an image with no host
-    /// does, after a failed release (tested with each port).
-    fn fault_stop(&mut self) {
-        panic!("the runtime called the fault-stop hook");
+    /// The runtime calls the hook only from `fault_stop_and_abandon`; the
+    /// release paths never do (an image with no host does, after a failed
+    /// release, tested with each port). With `stop_fails` set its releases
+    /// fail and everything stays as it was.
+    fn fault_stop(&mut self) -> bool {
+        self.fault_stops += 1;
+        if self.stop_fails {
+            return false;
+        }
+        self.stop_everything();
+        true
     }
 }
 
@@ -944,6 +956,70 @@ fn a_hal_that_refuses_to_release_what_it_never_drove_locks_the_board() {
     )
     .unwrap_err();
     assert_eq!(refused.kind, RuntimeErrorKind::CleanupPending);
+    // The host's RESET_VM is the way out: the hook undrives everything (here
+    // nothing was ever on), the runtime forgets the record, and the report
+    // is empty because nothing is left driven.
+    let abandoned = vm.fault_stop_and_abandon();
+    assert!(abandoned.is_empty(), "{abandoned:?}");
+    assert_eq!(vm.hal().fault_stops, 1);
+    vm.hal_mut().fail_at = None;
+    vm.hal_mut().strict_release = false;
+    let report = run(
+        &mut vm,
+        &code,
+        &mut RunCursor::new(),
+        10,
+        RunEnd::FOREGROUND,
+    )
+    .unwrap();
+    assert_eq!(report.status, RunStatus::Halted);
+}
+
+/// Security round 2, item 1: `RESET_VM` must not report a clean reset when
+/// the fault-stop hook could not undrive a pin. A halt with keep leaves PWM
+/// on pin 3 driven; its release fails, and so do the hook's own releases.
+/// The runtime still forgets everything (the board must not lock), and its
+/// report says a pin may still be driven, which the model confirms.
+#[test]
+fn a_fault_stop_that_fails_is_reported_as_pins_still_driven() {
+    let keep = RunEnd {
+        background: false,
+        keep: true,
+    };
+    let code = assemble(&[
+        Op::PushU16(3),
+        Op::PushU16(1),
+        call(CAP_PWM_WRITE),
+        Op::Halt,
+    ]);
+    for stop_fails in [false, true] {
+        let mut vm = Vm::new(PinHal {
+            strict_release: true,
+            // Call 0 is the write; call 1, the release, fails.
+            fail_at: Some((1, Failure::Error(HalError::BoardFault))),
+            stop_fails,
+            ..PinHal::default()
+        });
+        run(&mut vm, &code, &mut RunCursor::new(), 10, keep).unwrap();
+        assert!(vm.release_all().is_err());
+        assert!(vm.cleanup_pending());
+        let abandoned = vm.fault_stop_and_abandon();
+        assert_eq!(abandoned.pins_still_driven, stop_fails, "{abandoned:?}");
+        assert_eq!(abandoned.is_empty(), !stop_fails, "{abandoned:?}");
+        assert_eq!(vm.hal().is_safe(), !stop_fails, "stop fails {stop_fails}");
+        // Either way the VM was reset and runs again.
+        assert!(!vm.cleanup_pending() && !vm.holds_resources());
+        let halt = assemble(&[Op::Halt]);
+        let report = run(
+            &mut vm,
+            &halt,
+            &mut RunCursor::new(),
+            10,
+            RunEnd::FOREGROUND,
+        )
+        .unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+    }
 }
 
 #[test]

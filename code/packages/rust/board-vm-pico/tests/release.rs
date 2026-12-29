@@ -92,7 +92,7 @@ fn fault_stop_undrives_every_pin_but_the_pico_w_wireless_lines() {
         .map(|d| Touch::Release(d.gpio))
         .collect();
     let mut pico = PicoBoard::pico(Recorder::default());
-    pico.fault_stop();
+    assert!(pico.fault_stop(), "every release succeeded");
     assert_eq!(pico.backend().touches, every);
 
     let mut pico_w = PicoBoard::pico_w(Recorder::default());
@@ -180,6 +180,13 @@ fn releasing_what_was_never_opened_succeeds() {
 fn a_failing_open_whose_release_fails_stops_every_pin() {
     let mut stopped = PicoBoard::pico(Recorder::default());
     stopped.fault_stop();
+    // A hook whose releases fail still tries them all, and says so.
+    let mut failing = PicoBoard::pico(Recorder {
+        fail_release: true,
+        ..Recorder::default()
+    });
+    assert!(!failing.fault_stop());
+    assert_eq!(failing.backend().touches, stopped.backend().touches);
     let mut board = PicoBoard::pico(Recorder {
         fail_configure: true,
         fail_release: true,

@@ -586,8 +586,9 @@ undrive every pin a program could drive: every pin in the board's pin table
 that has a mode, and every other pin a call can drive without being in the
 table, which today means the LED matrix's pins (the Uno R4's table lists
 0–19 and not them). It leaves reserved pins, the transport's pins among
-them, alone. It cannot fail and returns nothing; BVM14 port qualification
-checks what it leaves, matrix pins included.
+them, alone. It attempts every release even after one fails, and returns
+whether every one succeeded: `false` means a pin may still be driven. BVM14
+port qualification checks what it leaves, matrix pins included.
 
 **When release fails.** Whenever any release fails, on any image, the image
 calls the fault-stop hook at once: a run's own release, `STOP`'s, the
@@ -601,12 +602,13 @@ release failed. What follows depends on the image and the request:
 | Image or request | After the hook |
 | --- | --- |
 | Live, any request | Keeps serving in the release-pending state: answers `HELLO`, refuses `RUN` and `RUN_STORED` with `BoardFault`, "resource cleanup failed". `STOP`, a reset-flagged `RUN` and `PROGRAM_BEGIN` retry the release, and a retry that completes it ends the pending state |
-| Live, `RESET_VM` | Retries the release. If it fails again, the hook runs again and the runtime forgets everything it recorded: the pin-driving resources (GPIO and bus handles, PWM and DAC pins, the matrix), which the hook has undriven, and the sockets (TCP, UDP and the pending DNS socket), which the hook cannot reach and which are abandoned. The VM is reset either way and the pending state ends. If no socket was abandoned the answer is the usual empty `RESET_VM`; if one was, it is `BoardFault` naming the kinds abandoned ("reset; abandoned tcp sockets"), because the empty answer BVM01 requires cannot carry the report |
+| Live, `RESET_VM` | Retries the release. If it fails again, the hook runs again and the runtime forgets everything it recorded: the pin-driving resources (GPIO and bus handles, PWM and DAC pins, the matrix), which the hook has undriven, and the sockets (TCP, UDP and the pending DNS socket), which the hook cannot reach and which are abandoned. The VM is reset either way and the pending state ends, so the board does not lock. If the hook reported a release it could not make, a pin may still be driven, and the runtime no longer records it. If no socket was abandoned and the hook undrove everything, the answer is the usual empty `RESET_VM`; otherwise it is `BoardFault` naming what is left, the still-driven pins first ("reset; pins may still be driven; abandoned tcp sockets"), because the empty answer BVM01 requires cannot carry the report |
 | Live, `BOOTLOADER_REBOOT` | Reboots anyway: a board that cannot release can always be reflashed, and the reboot clears what the runtime still recorded |
 | Embedded | Halts: starts no further run and does not restart |
 
 A pin-driving resource is never forgotten on the strength of a failed close
-alone: only after the hook has run. A socket is not a pin, so after the hook
+alone: only after the hook has run, and if the hook itself fails the answer
+says a pin may still be driven rather than claim a clean reset. A socket is not a pin, so after the hook
 the worst an abandoned one does is stay open toward its peer until the
 peer's timeout; the error answer says so.
 

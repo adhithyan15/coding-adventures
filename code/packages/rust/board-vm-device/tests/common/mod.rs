@@ -81,9 +81,10 @@ impl BoardHal for FakeBoard {
     fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
         Ok(())
     }
-    fn fault_stop(&mut self) {
+    fn fault_stop(&mut self) -> bool {
         self.fault_stops += 1;
         self.stopped.append(&mut self.open);
+        true
     }
 
     fn capabilities(&self) -> CapabilitySet {

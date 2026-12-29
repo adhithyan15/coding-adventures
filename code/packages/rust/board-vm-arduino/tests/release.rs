@@ -74,7 +74,7 @@ fn fault_stop_undrives_every_pin_but_a_serial_link() {
     let mut spared = 0;
     for target in ARDUINO_TARGETS.iter() {
         let mut board = ArduinoBoard::new(target, Recorder::default()).unwrap();
-        board.fault_stop();
+        assert!(board.fault_stop(), "every close succeeded");
         let spare = serial_transport_on_d0_d1(target);
         spared += usize::from(spare);
         let expected: Vec<u32> = target
@@ -153,6 +153,17 @@ fn a_failing_open_whose_close_fails_stops_every_pin() {
     for target in ARDUINO_TARGETS.iter() {
         let mut stopped = ArduinoBoard::new(target, Recorder::default()).unwrap();
         stopped.fault_stop();
+        // A hook whose closes fail still tries them all, and says so.
+        let mut failing = ArduinoBoard::new(
+            target,
+            Recorder {
+                fail_close: true,
+                ..Recorder::default()
+            },
+        )
+        .unwrap();
+        assert!(!failing.fault_stop());
+        assert_eq!(failing.backend().closed, stopped.backend().closed);
         let mut board = ArduinoBoard::new(
             target,
             Recorder {

@@ -2351,9 +2351,11 @@ where
         // "When release fails"). If the release fails again, the fault-stop
         // hook undrives every pin, and the runtime forgets everything: the
         // pins are safe, and what a fault-stop cannot reach (sockets) is
-        // abandoned and reported. Either way the VM is reset and runs are no
-        // longer refused; a report of abandoned sockets is an error answer,
-        // since the empty RESET_VM answer cannot carry it.
+        // abandoned and reported. If the hook itself reports a release it
+        // could not make, a pin may still be driven, and that is reported
+        // too. Either way the VM is reset and runs are no longer refused; a
+        // report is an error answer, since the empty RESET_VM answer cannot
+        // carry it.
         self.background = None;
         if self.runtime.release_all().is_err() {
             let abandoned = self.runtime.fault_stop_and_abandon();
@@ -3061,22 +3063,37 @@ impl BoardFault {
 
 /// The error message for a `RESET_VM` that reset the VM by abandoning
 /// resources the fault-stop hook cannot reach: which kinds, in words.
+/// The words of a `RESET_VM` that reset the VM but could not leave the
+/// board in the safe state, indexed by four bits: a pin still driven (the
+/// fault-stop hook reported a failed release; 8), then abandoned TCP (4),
+/// UDP (2) and DNS (1) sockets. A still-driven pin comes first: it is what
+/// needs action.
+const ABANDONED_MESSAGES: [&str; 16] = [
+    // Never built: `handle_reset_vm` answers success for nothing.
+    "reset",
+    "reset; abandoned dns socket",
+    "reset; abandoned udp sockets",
+    "reset; abandoned udp and dns sockets",
+    "reset; abandoned tcp sockets",
+    "reset; abandoned tcp sockets and dns socket",
+    "reset; abandoned tcp and udp sockets",
+    "reset; abandoned tcp, udp and dns sockets",
+    "reset; pins may still be driven",
+    "reset; pins may still be driven; abandoned dns socket",
+    "reset; pins may still be driven; abandoned udp sockets",
+    "reset; pins may still be driven; abandoned udp and dns sockets",
+    "reset; pins may still be driven; abandoned tcp sockets",
+    "reset; pins may still be driven; abandoned tcp sockets and dns socket",
+    "reset; pins may still be driven; abandoned tcp and udp sockets",
+    "reset; pins may still be driven; abandoned tcp, udp and dns sockets",
+];
+
 fn abandoned_message(abandoned: Abandoned) -> &'static str {
-    match (
-        abandoned.tcp_sockets != 0,
-        abandoned.udp_sockets != 0,
-        abandoned.dns_socket,
-    ) {
-        (true, false, false) => "reset; abandoned tcp sockets",
-        (false, true, false) => "reset; abandoned udp sockets",
-        (false, false, true) => "reset; abandoned dns socket",
-        (true, true, false) => "reset; abandoned tcp and udp sockets",
-        (true, false, true) => "reset; abandoned tcp sockets and dns socket",
-        (false, true, true) => "reset; abandoned udp and dns sockets",
-        (true, true, true) => "reset; abandoned tcp, udp and dns sockets",
-        // Never built: `handle_reset_vm` answers success for nothing.
-        (false, false, false) => "reset",
-    }
+    let index = usize::from(abandoned.pins_still_driven) << 3
+        | usize::from(abandoned.tcp_sockets != 0) << 2
+        | usize::from(abandoned.udp_sockets != 0) << 1
+        | usize::from(abandoned.dns_socket);
+    ABANDONED_MESSAGES[index]
 }
 
 fn write_response(
@@ -3324,8 +3341,9 @@ mod tests {
         fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
             Ok(())
         }
-        fn fault_stop(&mut self) {
+        fn fault_stop(&mut self) -> bool {
             self.fault_stops += 1;
+            true
         }
 
         fn capabilities(&self) -> CapabilitySet {
@@ -5048,31 +5066,36 @@ mod tests {
         }
     }
 
-    /// Every combination of abandoned kinds has its own words, and they name
-    /// exactly the kinds abandoned.
+    /// Every combination of abandoned kinds, and a still-driven pin, has its
+    /// own words, and they name exactly what was abandoned or left driven.
     #[test]
     fn an_abandoned_report_names_exactly_the_kinds_abandoned() {
         let mut seen = std::vec::Vec::new();
-        for tcp in [0u8, 2] {
-            for udp in [0u8, 1] {
-                for dns in [false, true] {
-                    let abandoned = Abandoned {
-                        tcp_sockets: tcp,
-                        udp_sockets: udp,
-                        dns_socket: dns,
-                    };
-                    let fault = BoardFault::Abandoned(abandoned);
-                    assert_eq!(fault.code(), ERROR_BOARD_FAULT);
-                    let message = fault.message();
-                    assert!(message.starts_with("reset"), "{message}");
-                    assert_eq!(message.contains("tcp"), tcp != 0, "{message}");
-                    assert_eq!(message.contains("udp"), udp != 0, "{message}");
-                    assert_eq!(message.contains("dns"), dns, "{message}");
-                    assert!(!seen.contains(&message), "{message} twice");
-                    seen.push(message);
+        for pins in [false, true] {
+            for tcp in [0u8, 2] {
+                for udp in [0u8, 1] {
+                    for dns in [false, true] {
+                        let abandoned = Abandoned {
+                            tcp_sockets: tcp,
+                            udp_sockets: udp,
+                            dns_socket: dns,
+                            pins_still_driven: pins,
+                        };
+                        let fault = BoardFault::Abandoned(abandoned);
+                        assert_eq!(fault.code(), ERROR_BOARD_FAULT);
+                        let message = fault.message();
+                        assert!(message.starts_with("reset"), "{message}");
+                        assert_eq!(message.contains("driven"), pins, "{message}");
+                        assert_eq!(message.contains("tcp"), tcp != 0, "{message}");
+                        assert_eq!(message.contains("udp"), udp != 0, "{message}");
+                        assert_eq!(message.contains("dns"), dns, "{message}");
+                        assert!(!seen.contains(&message), "{message} twice");
+                        seen.push(message);
+                    }
                 }
             }
         }
+        assert_eq!(seen.len(), 16);
     }
 
     #[test]

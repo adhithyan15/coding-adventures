@@ -423,14 +423,17 @@ where
 
     /// Undrive every pin a program could drive: each pin in the board's
     /// table with a mode (on a Pico W, the wireless lines have none). The
-    /// transport is the RP2040's own USB, which has no GPIO. It cannot fail:
-    /// a pin whose release fails is left, and the rest are released.
-    fn fault_stop(&mut self) {
+    /// transport is the RP2040's own USB, which has no GPIO. A pin whose
+    /// release fails is left, the rest are released, and the answer is
+    /// `false`.
+    fn fault_stop(&mut self) -> bool {
+        let mut all_released = true;
         for descriptor in self.pins().iter() {
             if descriptor.has_mode() {
-                let _ = self.backend.release_gpio(descriptor.gpio);
+                all_released &= self.backend.release_gpio(descriptor.gpio).is_ok();
             }
         }
+        all_released
     }
 }
 

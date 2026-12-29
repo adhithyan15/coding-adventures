@@ -284,11 +284,11 @@ fn fault_stop_undrives_every_pin_output_bus_and_the_wifi_matrix() {
     assert_eq!(count(|t| matches!(t, Touch::ReleaseDac(14))), 1);
 
     let mut minima = UnoR4Board::minima(Recorder::default());
-    minima.fault_stop();
+    assert!(minima.fault_stop(), "every release succeeded");
     assert_eq!(minima.backend().touches, minima_expected);
 
     let mut wifi = UnoR4Board::wifi(Recorder::default());
-    wifi.fault_stop();
+    assert!(wifi.fault_stop(), "every release succeeded");
     let wifi_expected = fault_stop_expectation(true);
     assert!(wifi_expected.contains(&Touch::Close("i2c", 1)));
     assert!(wifi_expected.contains(&Touch::Close("uart", 2)));
@@ -313,7 +313,7 @@ fn fault_stop_tries_every_release_when_every_release_fails() {
         } else {
             UnoR4Board::minima(recorder)
         };
-        board.fault_stop();
+        assert!(!board.fault_stop(), "a failed release is reported");
         assert_eq!(board.backend().touches, fault_stop_expectation(wifi));
     }
 }

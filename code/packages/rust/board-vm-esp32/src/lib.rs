@@ -680,15 +680,17 @@ where
 
     /// Undrive every pin a program could drive: each pin in the table that
     /// has a mode. Reserved pins (the flash pins and the transport's, which
-    /// have no mode) are never touched. It cannot fail: a pin whose release
-    /// fails is left, and the rest are still released.
-    fn fault_stop(&mut self) {
+    /// have no mode) are never touched. A pin whose release fails is left,
+    /// the rest are still released, and the answer is `false`.
+    fn fault_stop(&mut self) -> bool {
+        let mut all_released = true;
         for descriptor in ESP32_DEVKIT_V1_DIGITAL_PINS.iter() {
             let has_mode = descriptor.supports_input || descriptor.supports_output;
             if has_mode {
-                let _ = self.backend.release_gpio(descriptor.gpio);
+                all_released &= self.backend.release_gpio(descriptor.gpio).is_ok();
             }
         }
+        all_released
     }
 }
 

@@ -31,6 +31,11 @@ use common::{assemble, crc32, module};
 #[derive(Default)]
 struct DeadSocketBoard {
     dead_socket: bool,
+    /// `gpio_close` fails and the pin stays driven.
+    dead_pin: bool,
+    /// The fault-stop hook's releases fail: pins stay driven and it answers
+    /// `false`.
+    stop_fails: bool,
     reboot: bool,
     driven_pins: Vec<u16>,
     open_sockets: u32,
@@ -62,9 +67,13 @@ impl BoardHal for DeadSocketBoard {
         Ok(())
     }
     /// Undrives every pin; cannot reach the socket.
-    fn fault_stop(&mut self) {
+    fn fault_stop(&mut self) -> bool {
         self.fault_stops += 1;
+        if self.stop_fails {
+            return false;
+        }
         self.driven_pins.clear();
+        true
     }
     fn capabilities(&self) -> CapabilitySet {
         CapabilitySet::blink_mvp().with_network_tcp()
@@ -80,6 +89,9 @@ impl BoardHal for DeadSocketBoard {
         Ok(Level::Low)
     }
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
+        if self.dead_pin {
+            return Err(HalError::BoardFault);
+        }
         self.driven_pins.retain(|&pin| u32::from(pin) != token);
         Ok(())
     }
@@ -313,4 +325,45 @@ fn bootloader_reboot_proceeds_after_a_failed_release() {
     assert!(device.take_bootloader_reboot_requested());
     assert_eq!(device.hal().fault_stops, 2);
     assert!(device.hal().driven_pins.is_empty());
+}
+
+/// Security round 2, item 1. A pin whose close fails, and a fault-stop hook
+/// whose own releases fail: `RESET_VM` still resets the VM (the board must
+/// not lock) but answers `BoardFault`, "reset; pins may still be driven",
+/// never the empty success. Once the hook works again, `RESET_VM` is clean.
+#[test]
+fn reset_vm_reports_a_pin_the_fault_stop_could_not_undrive() {
+    let descriptor = DeviceDescriptor {
+        capabilities: &CAPABILITIES,
+        ..DeviceDescriptor::blink_mvp("dead-pin", 1)
+    };
+    let mut device: Device = BoardVmDevice::new(
+        descriptor,
+        DeadSocketBoard {
+            dead_pin: true,
+            stop_fails: true,
+            ..DeadSocketBoard::default()
+        },
+    );
+    upload(&mut device, &pin_and_socket_module());
+    assert_eq!(
+        error(send(&mut device, &run_frame())),
+        (ERROR_BOARD_FAULT, "resource cleanup failed".to_string())
+    );
+    assert_eq!(device.hal().driven_pins, [3]);
+    let (code, message) = error(send(&mut device, &request(MessageType::RESET_VM, 8, &[])));
+    assert_eq!(code, ERROR_BOARD_FAULT);
+    assert_eq!(message, "reset; pins may still be driven");
+    assert_eq!(device.hal().fault_stops, 2);
+    // The VM was reset all the same, and the pin is reported, not hidden.
+    assert!(!device.runtime().cleanup_pending());
+    assert!(!device.runtime().holds_resources());
+    assert_eq!(device.hal().driven_pins, [3]);
+    // With a working hook and pin, the program runs and RESET_VM is clean.
+    device.hal_mut().stop_fails = false;
+    device.hal_mut().dead_pin = false;
+    assert_eq!(send(&mut device, &run_frame()).0, MessageType::RUN_REPORT);
+    let (kind, payload) = send(&mut device, &request(MessageType::RESET_VM, 9, &[]));
+    assert_eq!(kind, MessageType::RESET_VM);
+    assert!(payload.is_empty());
 }

@@ -203,14 +203,19 @@ pub trait BoardHal {
     fn can_close(&mut self, token: u32) -> Result<(), HalError>;
 
     /// Put every pin this HAL can drive into the safe state, by whatever
-    /// means remain, and do not fail. Called whenever a release fails: by a
-    /// live device (`board-vm-device`), which then keeps refusing runs until
-    /// `STOP` or `RESET_VM` completes the release; by an image with no host
-    /// (an embedded image, a boot autorun), which then halts; and by
+    /// means remain. Called whenever a release fails: by a live device
+    /// (`board-vm-device`), which then keeps refusing runs until `STOP` or
+    /// `RESET_VM` completes the release; by an image with no host (an
+    /// embedded image, a boot autorun), which then halts; and by
     /// [`Runtime::fault_stop_and_abandon`]. The board stops driving outputs
     /// rather than leave them in an unknown state. Pins the board's own
     /// transport uses are left alone (no program can open them).
-    fn fault_stop(&mut self);
+    ///
+    /// It attempts every release even after one fails, and returns whether
+    /// every one succeeded: `false` means a pin may still be driven. A
+    /// caller that answers the host (`RESET_VM`) reports that; the others
+    /// are already failing and halt or refuse runs either way.
+    fn fault_stop(&mut self) -> bool;
 
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError>;
     fn now_ms(&self) -> u32;
@@ -727,16 +732,21 @@ where
 }
 
 /// What [`Runtime::fault_stop_and_abandon`] forgot without the HAL agreeing
-/// it was closed: the resources a fault-stop cannot reach.
+/// it was closed: the resources a fault-stop cannot reach, and whether the
+/// fault-stop hook itself failed to undrive a pin.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Abandoned {
     pub tcp_sockets: u8,
     pub udp_sockets: u8,
     pub dns_socket: bool,
+    /// The fault-stop hook reported a release it could not make: a pin may
+    /// still be driven, and the runtime no longer records it.
+    pub pins_still_driven: bool,
 }
 
 impl Abandoned {
-    /// Nothing was abandoned: every non-pin resource had been released.
+    /// Nothing was abandoned and the hook undrove every pin: the reset left
+    /// the board in the safe state.
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
@@ -912,16 +922,23 @@ where
     /// own close said. A socket is not a pin: `fault_stop` cannot reach it,
     /// so it is reported, because the network peer may still see it open.
     ///
+    /// If the hook itself reports a release it could not make, a pin may
+    /// still be driven. The runtime forgets everything all the same (a board
+    /// that kept refusing runs would be locked with the pin driven anyway,
+    /// and only a reflash or power cycle could then reach it), and says so:
+    /// [`Abandoned::pins_still_driven`].
+    ///
     /// Afterwards nothing is recorded, the stack and locals are empty, every
     /// handle that was open is stale (its generation is bumped once), and
     /// runs are no longer refused with `CleanupPending`.
     pub fn fault_stop_and_abandon(&mut self) -> Abandoned {
-        self.hal.fault_stop();
+        let stopped = self.hal.fault_stop();
         self.stack_len = 0;
         self.clear_locals();
         self.mark_cleanup_pending();
         let mut abandoned = Abandoned {
             dns_socket: self.pending_dns_udp.take().is_some(),
+            pins_still_driven: !stopped,
             ..Abandoned::default()
         };
         for slot in self.handles.iter_mut().take(u8::MAX as usize) {
@@ -3315,11 +3332,14 @@ mod tests {
         /// The next this-many sleeps fail with `BoardFault`.
         sleep_failures_remaining: u8,
         close_failures: Vec<(CloseKind, u32, HalError)>,
+        /// The fault-stop hook reports a release it could not make.
+        fault_stop_fails: bool,
     }
 
     impl FakeHal {
         fn new() -> Self {
             Self {
+                fault_stop_fails: false,
                 events: Vec::new(),
                 now_ms: 0,
                 rtc_epoch_seconds: 1_700_000_000,
@@ -3380,8 +3400,9 @@ mod tests {
             Ok(())
         }
         /// Recorded: only `fault_stop_and_abandon` may call it.
-        fn fault_stop(&mut self) {
+        fn fault_stop(&mut self) -> bool {
             self.events.push(Event::FaultStop);
+            !self.fault_stop_fails
         }
 
         fn capabilities(&self) -> CapabilitySet {
@@ -5111,6 +5132,7 @@ mod tests {
                 tcp_sockets: 2,
                 udp_sockets: 1,
                 dns_socket: true,
+                pins_still_driven: false,
             }
         );
         assert!(!abandoned.is_empty());
@@ -5128,6 +5150,34 @@ mod tests {
 
         // With nothing held, nothing is abandoned.
         assert!(runtime.fault_stop_and_abandon().is_empty());
+    }
+
+    /// A fault-stop hook that reports a release it could not make: the
+    /// runtime still forgets everything (the board must not lock), and the
+    /// report says a pin may still be driven, so it is never empty.
+    #[test]
+    fn a_failing_fault_stop_is_reported_and_still_resets() {
+        let mut runtime: Runtime<FakeHal, 4, 4> = Runtime::new(FakeHal::new());
+        runtime.alloc_handle(0, HandleKind::Gpio, 2, 2);
+        runtime.pwm_driven.insert(9);
+        runtime
+            .hal_mut()
+            .close_failures
+            .push((CloseKind::Gpio, 2, HalError::BoardFault));
+        assert!(runtime.release_all().is_err());
+        runtime.hal_mut().fault_stop_fails = true;
+        let abandoned = runtime.fault_stop_and_abandon();
+        assert_eq!(
+            abandoned,
+            Abandoned {
+                pins_still_driven: true,
+                ..Abandoned::default()
+            }
+        );
+        assert!(!abandoned.is_empty());
+        assert!(!runtime.cleanup_pending());
+        assert!(!runtime.holds_resources());
+        assert!(runtime.run_code(&[0x00], 1).is_ok());
     }
 
     /// A halt without keep closes every bus handle the run left open,
@@ -6807,7 +6857,9 @@ mod tests {
             fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
                 Ok(())
             }
-            fn fault_stop(&mut self) {}
+            fn fault_stop(&mut self) -> bool {
+                true
+            }
 
             fn capabilities(&self) -> CapabilitySet {
                 CapabilitySet::blink_mvp()

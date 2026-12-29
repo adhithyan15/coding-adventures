@@ -99,7 +99,7 @@ fn a_failing_open_releases_the_pin_it_configured() {
 #[test]
 fn fault_stop_undrives_every_pin_with_a_mode_except_the_transport() {
     let mut board = Esp32Board::devkit_v1(Recorder::default());
-    board.fault_stop();
+    assert!(board.fault_stop(), "every release succeeded");
     let expected: Vec<Touch> = ESP32_DEVKIT_V1_DIGITAL_PINS
         .iter()
         .filter(|d| d.supports_input || d.supports_output)
@@ -201,6 +201,13 @@ fn releasing_what_was_never_opened_succeeds() {
 fn a_failing_open_whose_release_fails_stops_every_pin() {
     let mut stopped = Esp32Board::devkit_v1(Recorder::default());
     stopped.fault_stop();
+    // A hook whose releases fail still tries them all, and says so.
+    let mut failing = Esp32Board::devkit_v1(Recorder {
+        fail_release: true,
+        ..Recorder::default()
+    });
+    assert!(!failing.fault_stop());
+    assert_eq!(failing.backend().touches, stopped.backend().touches);
     let mut board = Esp32Board::devkit_v1(Recorder {
         fail_configure: true,
         fail_release: true,

@@ -246,11 +246,14 @@ impl BoardHal for BenchHal {
         Ok(())
     }
 
-    /// Close every pin the bench lets a program drive. It cannot fail.
-    fn fault_stop(&mut self) {
+    /// Close every pin the bench lets a program drive, each even after one
+    /// fails, and answer whether every close succeeded.
+    fn fault_stop(&mut self) -> bool {
+        let mut all_released = true;
         for pin in BENCH_PINS {
-            unsafe { bvm_hook_gpio_close(pin) };
+            all_released &= hook_result(unsafe { bvm_hook_gpio_close(pin) }).is_ok();
         }
+        all_released
     }
 }
 

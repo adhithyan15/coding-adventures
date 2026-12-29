@@ -1601,40 +1601,43 @@ where
     /// | the LED matrix (WiFi only; not in the pin table) | `release_led_matrix` |
     ///
     /// The transport is USB, on no header pin and no listed bus, so nothing
-    /// here can cut the host off. It cannot fail: a release that fails is
-    /// skipped and every other one still runs, since a board with no host
-    /// has nobody to retry for it.
-    fn fault_stop(&mut self) {
+    /// here can cut the host off. A release that fails is skipped and every
+    /// other one still runs, since a board with no host has nobody to retry
+    /// for it; the answer is `false` if any failed.
+    fn fault_stop(&mut self) -> bool {
+        let mut all_released = true;
+        let mut note = |result: Result<(), HalError>| all_released &= result.is_ok();
         for descriptor in UNO_R4_DIGITAL_PINS.iter() {
             if descriptor.supports_input || descriptor.supports_output {
-                let _ = self.backend.release_gpio(descriptor.arduino_pin);
+                note(self.backend.release_gpio(descriptor.arduino_pin));
             }
         }
         for descriptor in UNO_R4_DIGITAL_PINS.iter() {
             if descriptor.supports_pwm {
-                let _ = self.backend.release_pwm(descriptor.arduino_pin);
+                note(self.backend.release_pwm(descriptor.arduino_pin));
             }
         }
         for descriptor in UNO_R4_DIGITAL_PINS.iter() {
             if descriptor.supports_dac {
-                let _ = self.backend.release_dac(descriptor.arduino_pin);
+                note(self.backend.release_dac(descriptor.arduino_pin));
             }
         }
         for bus in i2c_buses(self.variant) {
-            let _ = self.backend.close_i2c(bus.bus);
+            note(self.backend.close_i2c(bus.bus));
         }
         for bus in spi_buses(self.variant) {
-            let _ = self.backend.close_spi(bus.bus);
+            note(self.backend.close_spi(bus.bus));
         }
         for bus in uart_buses(self.variant) {
-            let _ = self.backend.close_uart(bus.bus);
+            note(self.backend.close_uart(bus.bus));
         }
         for bus in can_buses(self.variant) {
-            let _ = self.backend.close_can(bus.bus);
+            note(self.backend.close_can(bus.bus));
         }
         if self.target().supports_led_matrix {
-            let _ = self.backend.release_led_matrix();
+            note(self.backend.release_led_matrix());
         }
+        all_released
     }
 
     fn supports_bootloader_reboot(&self) -> bool {
