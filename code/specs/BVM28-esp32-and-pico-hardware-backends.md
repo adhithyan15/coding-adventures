@@ -61,7 +61,12 @@ The last three type parameters are the slot markers, `Present` or `Absent`,
 and **the image writes them**. `Esp32Backend`'s associated slot types are those
 parameters; `Esp32I2cBackend` is implemented only where `L: I2cLine`. So
 `Present` over lines without I²C does not compile, E3's image is
-`LineBackend<EspLines, DevKitV1>`, and a later step changes one argument.
+`LineBackend<EspLines, DevKitV1>`, and a later step changes one argument. The
+**released** image's type is an alias in `board-vm-esp32`,
+`DevKitV1Released<L>`; the image crate uses that alias and no other, and a host
+test compares its `FEATURES` with what `board-vm-targets` says of the board. A
+step that releases a feature changes the alias, and the test makes it change the
+table too.
 
 ### Backend traits
 
@@ -81,7 +86,8 @@ checked against the table. BVM22 step 3.2 (held) will rework the slots.
 | `AdcLine` | start a conversion; poll for the result |
 | `PwmLines` | set a channel's duty; attach it to a pin; detach. **No frequency** |
 | `Clock` | microseconds since boot; a short pause |
-| `Watchdog` | arm; feed |
+| `CallGuard` | arm for so many milliseconds; disarm |
+| `Watchdog` | feed (the image arms it at boot) |
 
 Each is small enough for a fake to fail one call, or to take effect and then
 fail.
@@ -113,7 +119,8 @@ Bus 0, SDA 21, SCL 22, 100 kHz.
 | Constant | Value | Meaning |
 | --- | --- | --- |
 | `I2C_MAX_TRANSFER_BYTES` | 32 each way | what a `bytes` value holds; a longer request is refused with nothing touched |
-| `I2C_BOUND_MS` | 25, **provisional** (BVM26 question 15) | deadline of one transfer |
+| `I2C_BOUND_MS` | 25, **provisional** (BVM26 question 15) | the *expected* bound of one transfer, evidenced at E7 |
+| `ESP32_IMAGE_WATCHDOG_MS` | 30,000, **provisional** | the *guaranteed* bound; its outcome is `board_reset`, not an error |
 
 At 100 kHz the longest transfer (two address bytes and 64 data bytes, nine
 clocks each) takes about 6 ms, so 25 ms has a fourfold margin.
@@ -131,7 +138,8 @@ a future, whose drop blocks until the bus is released. So in V1:
   its own cleanup after an error, is **not verified**. The image watchdog
   (below) is what bounds that;
 * the original ESP32's I²C FIFO may not take 32 bytes plus the address in one
-  command. **Not verified**; E4 reads the source and tests it.
+  command. **Not verified**; E4 reads the source and tests it. If it does not
+  fit, the board policy caps writes at 31.
 
 ### I²C: recovery
 
@@ -142,6 +150,12 @@ The loop is in the middle floor, over the `I2cPins` primitives:
 3. otherwise clock SCL up to nine times, open-drain only, until SDA reads high,
    then make a STOP;
 4. re-attach and re-initialise the peripheral.
+
+**A per-call guard (E4).** A second hardware timer, which the middle floor
+arms around each I²C transfer and disarms after it, bounds a hung line call in
+tens of milliseconds: `I2C_GUARD_MS`, 50, provisional. Its expiry is also a
+reset. The middle floor and its fakes get the `CallGuard` trait in E2; E4
+implements it over a timer.
 
 The whole of it is bounded by `I2C_RECOVERY_BOUND_MS` (5 ms proposed). It is
 tried again on the next transfer: nothing latches.
@@ -168,6 +182,8 @@ sleep or a background slice. So:
   assertion that it holds a whole wire frame;
 * the image's interrupt handler does one thing: push each byte. It runs from
   RAM and takes no lock;
+* it uses **atomic loads and stores only, no compare-and-swap**, so it works
+  on the Pico's `thumbv6m` as well;
 * a full ring or a hardware overrun sets a sticky flag; the reader drops the
   frame in progress, resynchronises and reports it;
 * fakes test wrap-around, overflow, overrun and a push between every pair of
@@ -205,6 +221,13 @@ every run a bounded `poll`, one foreground run can compute for about 20 s. It
 is fed from every wait and between serve calls, and a compile-time assertion
 holds the inequality. W7 then lowers it. Because the image owns this timer, it
 does not advertise BVM22 bit 13 (`watchdog`).
+
+The 30 s figure stands only on these conditions:
+
+* it is the BT bound of this port until the per-call guard exists;
+* **no `power` load qualifies on this port while it stands**;
+* every loop that feeds it has its own tested bound, so a stuck clock or a
+  condition that never comes cannot keep the board fed for ever.
 
 ## HAL crate, licence and toolchain
 
@@ -337,16 +360,17 @@ Each row is one pull request.
 | E3a | Image crate manifest and lock file | the full dependency list with sizes, licences and checksums is shown and approved | owner approval |
 | E3b | Image: GPIO, time, UART with the receive interrupt, watchdog; `build_image.sh` | builds; declares `gpio` and `time` only; budgets set from the measurement; no print path | E2, E3a |
 | E4 | I²C on esp-hal | builds; a **qualification** build declares `i2c`; the released image does not | E3b |
-| E5 | ADC and PWM on esp-hal | builds; declares `adc` and `pwm`; the capability report fits, or BVM22 3.4 has removed it | E3b |
+| E5 | ADC and PWM on esp-hal | builds; declares `adc` and `pwm`; the capability report fits | E3b |
 | E6 | `FakeBus` line traits; virtual-board profile with every slot | each fault injected, handled, recovered | E2, BVM26 F2 merged |
 | E7 | Hardware qualification, **this board's BT gate** | the evidence below | E4, E5, owner |
-| E8 | Release I²C | the released image declares `i2c` and `board-vm-targets` shows it | E7 |
+| E8 | Release I²C | the released image declares `i2c` and `board-vm-targets` shows it | E7; BVM22 3.4, or a capability report that fits |
 
 **E7, on the owner's bench.** A host script opens and releases **every pin in
 every mode** the table offers. Each fake's assumption about a line is checked
 once. A driven pin goes undriven after each of: panic, watchdog expiry, the EN
 button, and opening the port. SDA held low and SCL held low each give a bounded
-error and recovery once freed. A chip id is read from a BME280, and an error
+error and recovery once freed, and so does SCL pulled low in the middle of a
+transfer. A chip id is read from a BME280, and an error
 with no part. One ADC and one PWM reading. The result is a build check, not a
 publication.
 
@@ -382,9 +406,13 @@ image, P4 I²C, ADC and PWM, P5 the bench).
 
 Found while building E1: with I²C, ADC and PWM together, the ESP32's
 `CAPS_REPORT` is longer than one 256-byte frame (about 269 bytes by count), and
-the board answers with an error. Any two of the three fit by the same count.
-BVM22 step 3.4 removes `CAPS_QUERY` (issue #24245). E5 must either wait for it
-or raise the ESP32's frame size; E1 ships no image, so nothing is broken today.
+the board answers with an error. Any two of the three fit, and tests hold the
+combinations the plan relies on: GPIO and time (E3b), with I²C (E4's
+qualification build), and with ADC and PWM (E5's released image).
+
+It blocks **E8**, not E5: only a released image with all three is affected. E8
+needs BVM22 step 3.4, which removes `CAPS_QUERY` (issue #24245), or a report
+that fits. The ESP32's frame size is not raised.
 
 ## Decisions
 
