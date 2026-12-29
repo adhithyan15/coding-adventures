@@ -603,6 +603,13 @@ def _installed_handoff(plan):
     origins = plan["test_origins"]
     _need(type(origins) is list and len(origins) <= len(TESTS) + 2, "test origin cardinality")
     _origin_records(origins)
+    for origin in origins:
+        path = origin["path"]
+        digest = origin["sha256"]
+        _need(
+            type(path) is str and type(digest) is str and sources.get(path) == digest,
+            "planned test origin sources",
+        )
 
 
 def _installed_commands(plan, context):
