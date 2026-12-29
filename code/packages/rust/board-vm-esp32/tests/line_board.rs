@@ -2,7 +2,8 @@
 //! over lines, here recording fakes.
 
 use board_vm_esp32::{
-    Absent, DevKitV1, DevKitV1Released, Esp32Board, Present, ESP32_DEVKIT_V1_DIGITAL_PINS,
+    devkit_v1_device, Absent, DevKitV1, DevKitV1Released, Esp32Board, Present,
+    ESP32_DEVKIT_V1_DIGITAL_PINS,
 };
 use board_vm_line_backend::fake::{Failure, FakeLines};
 use board_vm_line_backend::LineBackend;
@@ -115,4 +116,70 @@ fn every_offered_mode_of_every_pin_opens_and_releases() {
             assert!(board.backend().lines().driven.is_empty(), "{}", pin.gpio);
         }
     }
+}
+
+/// All eight combinations: each operation works when its marker is `Present`
+/// and is refused when `Absent`, and the device describes itself to match.
+#[test]
+fn every_combination_of_markers_does_what_it_says() {
+    macro_rules! check {
+        ($i2c:ty, $adc:ty, $pwm:ty, $i2c_on:literal, $adc_on:literal, $pwm_on:literal) => {{
+            type Backend = LineBackend<FakeLines, DevKitV1, $i2c, $adc, $pwm>;
+            let refused = Err(HalError::UnsupportedMode);
+            let mut board = Esp32Board::devkit_v1(Backend::new(FakeLines::new()));
+            assert_eq!(board.target().board_id, "esp32-devkit-v1");
+
+            let pin = board.gpio_open(4, GpioMode::Output).unwrap();
+            board.gpio_write(pin, Level::High).unwrap();
+            assert_eq!(board.gpio_read(pin), Ok(Level::High));
+            board.gpio_close(pin).unwrap();
+            board.sleep_ms(3).unwrap();
+            assert_eq!(board.now_ms(), 3);
+
+            match board.i2c_open(0) {
+                Ok(bus) => {
+                    assert!($i2c_on);
+                    board.i2c_write_u8(bus, 0x76, 1).unwrap();
+                    board.i2c_write(bus, 0x76, &[1, 2]).unwrap();
+                    board.i2c_read_u8(bus, 0x76).unwrap();
+                    assert_eq!(board.i2c_read(bus, 0x76, 2).unwrap().as_slice().len(), 2);
+                    let answer = board.i2c_transfer(bus, 0x76, &[1], 1).unwrap();
+                    assert_eq!(answer.as_slice().len(), 1);
+                    board.i2c_close(bus).unwrap();
+                }
+                Err(error) => assert!(!$i2c_on && error == HalError::UnsupportedMode),
+            }
+            assert_eq!(
+                board.adc_read(32),
+                if $adc_on { Ok(0) } else { refused.map(|()| 0) }
+            );
+            assert_eq!(
+                board.pwm_write(4, 1),
+                if $pwm_on { Ok(()) } else { refused }
+            );
+            board.pwm_release(4).unwrap();
+            assert!(board.fault_stop());
+            assert!(board.backend().lines().driven.is_empty());
+
+            let device = devkit_v1_device(Backend::new(FakeLines::new()), 7);
+            device.descriptor().capabilities.len()
+        }};
+    }
+    let counts = [
+        check!(Absent, Absent, Absent, false, false, false),
+        check!(Present, Absent, Absent, true, false, false),
+        check!(Absent, Present, Absent, false, true, false),
+        check!(Absent, Absent, Present, false, false, true),
+        check!(Present, Present, Absent, true, true, false),
+        check!(Present, Absent, Present, true, false, true),
+        check!(Absent, Present, Present, false, true, true),
+        check!(Present, Present, Present, true, true, true),
+    ];
+    // Each feature adds its own capabilities, the same number wherever it is.
+    let [none, i2c, adc, pwm, i2c_adc, i2c_pwm, adc_pwm, all] = counts;
+    assert!(i2c > none && adc > none && pwm > none);
+    assert_eq!(i2c_adc - none, (i2c - none) + (adc - none));
+    assert_eq!(i2c_pwm - none, (i2c - none) + (pwm - none));
+    assert_eq!(adc_pwm - none, (adc - none) + (pwm - none));
+    assert_eq!(all - none, (i2c - none) + (adc - none) + (pwm - none));
 }

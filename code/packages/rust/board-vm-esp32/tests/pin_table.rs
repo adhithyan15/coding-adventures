@@ -51,3 +51,20 @@ fn the_table_has_one_row_for_each_of_the_specs_pins() {
     listed.sort_unstable();
     assert_eq!(pins_where(|_| true), listed);
 }
+
+#[test]
+fn the_validity_helper_agrees_with_the_table() {
+    use board_vm_esp32::is_valid_digital_pin;
+    use board_vm_runtime::GpioMode;
+    for pin in 0..=u16::from(u8::MAX) {
+        let listed = |pins: &[u8]| pins.iter().any(|&gpio| u16::from(gpio) == pin);
+        assert_eq!(
+            is_valid_digital_pin(pin, GpioMode::Output),
+            listed(&OUTPUTS)
+        );
+        assert_eq!(is_valid_digital_pin(pin, GpioMode::Input), listed(&INPUTS));
+        for pull in [GpioMode::InputPullup, GpioMode::InputPulldown] {
+            assert_eq!(is_valid_digital_pin(pin, pull), listed(&PULLED));
+        }
+    }
+}
