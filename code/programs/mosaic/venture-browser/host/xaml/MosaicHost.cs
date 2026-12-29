@@ -95,8 +95,11 @@ public static class MosaicHost
         {
             // The generated shell turns this into status text and keeps the
             // window open, so record it where an acceptance run can read it.
-            ReportAcceptancePhase(
-                $"apply-props-failed: {error.GetType().Name}: {error.Message}");
+            // Only the type: a message can name a file path or a URL.
+            if (AcceptancePhaseReporting)
+            {
+                ReportAcceptancePhase($"apply-props-failed: {error.GetType().Name}");
+            }
             throw;
         }
     }
@@ -1179,16 +1182,28 @@ public static class MosaicHost
 
         var startUrl = Environment.GetEnvironmentVariable("VENTURE_START_URL")
             ?? "http://info.cern.ch/";
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(
-            "VENTURE_BROWSER_ACCEPTANCE_DIAGNOSTIC_PATH")))
+        if (!AcceptancePhaseReporting)
         {
             browser = Native.New(startUrl, ViewportWidth, ViewportHeight);
             return;
         }
 
         // An acceptance run: have the bridge name each step of construction.
+        // The marker starts a launch section; every render appends to the log
+        // afterwards, so a reader looks for the last marker.
+        ReportAcceptancePhase("launch-started");
         Native.PhaseCallback report = phase =>
-            ReportAcceptancePhase(Marshal.PtrToStringUTF8(phase) ?? string.Empty);
+        {
+            // Rust calls this. An exception must not unwind into it, whatever
+            // its type, and a lost diagnostic line is the only cost.
+            try
+            {
+                ReportAcceptancePhase(Marshal.PtrToStringUTF8(phase) ?? string.Empty);
+            }
+            catch (Exception)
+            {
+            }
+        };
         ReportAcceptancePhase("native-new-calling");
         browser = Native.NewReporting(startUrl, ViewportWidth, ViewportHeight, report);
         GC.KeepAlive(report);
@@ -1383,7 +1398,10 @@ public static class MosaicHost
             }
 
             var required = Native.RenderBgra(browser, null, 0, out var width, out var height);
-            ReportAcceptancePhase($"render-size-read bytes={required} {width}x{height}");
+            if (AcceptancePhaseReporting)
+            {
+                ReportAcceptancePhase($"render-size-read bytes={required} {width}x{height}");
+            }
             if (required == 0 || width == 0 || height == 0 || required > int.MaxValue)
             {
                 return;
@@ -1800,26 +1818,32 @@ public static class MosaicHost
         System.IO.File.WriteAllText(path, "{\"backend\":\"xaml\",\"status\":\"ready\"}\n");
     }
 
+    // Phase lines are written only in an acceptance run. Callers that would
+    // have to build a line first ask here, so an ordinary run builds nothing.
+    private static bool AcceptancePhaseReporting =>
+        !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(
+            "VENTURE_BROWSER_ACCEPTANCE_DIAGNOSTIC_PATH"));
+
     private static void ReportAcceptancePhase(string phase)
     {
-        var path = Environment.GetEnvironmentVariable(
-            "VENTURE_BROWSER_ACCEPTANCE_DIAGNOSTIC_PATH");
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return;
-        }
-
         try
         {
+            var path = Environment.GetEnvironmentVariable(
+                "VENTURE_BROWSER_ACCEPTANCE_DIAGNOSTIC_PATH");
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return;
+            }
+
             // One line per step, so a stalled launch shows the path it took.
             System.IO.File.AppendAllText(
                 path,
                 JsonSerializer.Serialize(new { backend = "xaml", phase }) + "\n");
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        catch (Exception error)
         {
             // A diagnostic must never stop the app, or unwind into the bridge.
-            System.Diagnostics.Debug.WriteLine($"Venture phase log: {error.Message}");
+            System.Diagnostics.Debug.WriteLine($"Venture phase log: {error.GetType().Name}");
         }
     }
 
