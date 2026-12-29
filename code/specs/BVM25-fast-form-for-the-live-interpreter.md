@@ -1,7 +1,10 @@
 # BVM25 — A fast form for the live interpreter
 
-**Status:** draft design with measurements, 2026-12-28. Not yet reviewed. Nothing in this
-document is implemented in the runtime. The measurements are of the runtime at
+**Status:** draft design with measurements, 2026-12-28, revised the same day
+after an adversarial review (see "Review record"). Nothing in this document
+is implemented in the runtime, and the review's verdict stands: the type pass
+and the on-board loop are not started before the steps ahead of them in
+"Work breakdown". The measurements are of the runtime at
 commit `e4e3012717` and of a hand-translated prototype of the proposed loop
 that lives only on the bench branch `claude/board-vm-fast-proto`.
 
@@ -9,9 +12,10 @@ Related: [BVM02](BVM02-board-vm-bytecode-ir.md) (the bytecode, which this
 document does not change), [BVM03](BVM03-board-vm-rust-runtime.md) (the
 runtime and its instruction budget), [BVM20](BVM20-interactive-to-native-benchmark.md)
 and [BVM21](BVM21-board-vm-against-on-board-interpreters.md) (the bench and
-the other interpreters measured with it), and BVM22 (static capability
-tables), whose "Run entry state" section lists what must hold before a
-run-time stack check may be removed.
+the other interpreters measured with it), BVM22 (static capability tables),
+whose "Run entry state" section lists what must hold before a run-time stack
+check may be removed, and BVM27 (live control), whose run engine, slices and
+program arena this design fits into.
 
 ## The question
 
@@ -28,7 +32,7 @@ document answers two questions:
    without `unsafe`?
 
 The short answer to the first: no single part is slow. Board VM executes
-about 1.8 times as many dispatches per lap as wasm3 (14 against 8 on `toggle`)
+about 1.4 to 1.8 times as many dispatches per lap as wasm3 (14 against 8 to 10 on `toggle`)
 and each costs two to four times as many machine instructions, because every
 instruction decodes its operands from bytes, moves tagged 8-byte slots
 through a bounds-checked stack, tests the tags, and returns a `Result` that
@@ -38,7 +42,7 @@ difference.
 The short answer to the second: translate the validated program, on the
 board, at upload, into fixed-width operations over a frame of untagged slots,
 and prove at the same moment what the interpreter checks today on every
-instruction. A prototype of that loop, written in safe Rust and measured on
+instruction. A program the proof does not cover runs as it does today. A prototype of that loop, written in safe Rust and measured on
 the same three boards, runs `toggle` in 330 cycles per
 write on the ESP32 (today 1,376; wasm3 584), 471 on the
 Pico (1,365; 587) and 292 on the Uno R4
@@ -227,8 +231,11 @@ slot is written as two words and read as two.
 wasm3 compiles the WebAssembly module, on the board, into threaded code: a
 sequence of machine words, each the address of an operation function followed
 by that operation's operands (slot offsets and constants). The module here
-comes out of `clang -O2`, so the arithmetic is already folded. `toggle`'s lap
-is 8 operations against Board VM's 14, and `mix`'s is 16 against 29.
+comes out of `clang -O2`, so the arithmetic is already folded. `toggle`'s
+loop body is 8 operations against Board VM's 14 instructions, and `mix`'s is
+16 against 29. Counting every operation function entered in a lap, which
+adds the raw-call trampoline behind each call and the loop operation that is
+re-entered when the loop continues, `toggle` enters 10.
 
 ### toggle, one lap, by wasm3 operation
 
@@ -280,8 +287,8 @@ Three things in this table matter for the design.
 
 ## What the breakdown says
 
-* The gap is the product of two factors: 14 dispatches against 8, and 36 to
-  78 instructions per dispatch against 10 to 22.
+* The gap is the product of two factors: 14 dispatches against 8 to 10, and
+  36 to 78 instructions per dispatch against 4 to 22.
 * Of Board VM's 755 ESP32 instructions per lap, 131 are checks a validator
   could discharge once (bounds and types), 152 are the cost of every arm
   being fallible, 100 are decoding bytes that were already decoded once by
@@ -300,50 +307,100 @@ Three things in this table matter for the design.
 ### Outline
 
 ```text
-  host                         board, at upload                      board, at run
-  ----                         ----------------                      -------------
-  BVM1 bytecode  --frames-->   validate (as today)
-  (unchanged)                  type pass  ----- no proof ------>     stack interpreter
-                               translate  ----- does not fit -->     (as today)
-                                    |
-                                    v
-                               fast form in RAM  -------------->     fast loop
+  host                       board, inside PROGRAM_END                    board, at run
+  ----                       -------------------------                    -------------
+  BVM1 bytecode --frames-->  CRC, validate (as today)  ---- commit --->   stack interpreter
+  (unchanged)                     |                                       (always possible)
+                                  v
+                             type pass --> translate --> image check
+                                  |             |             |
+                                  +--- any "no" + ------------+--> no image (a legal state)
+                                                              |
+                                                              v
+                                                      image in the cache --->  fast loop
 ```
 
-The bytecode format, the protocol, the validator's verdicts and every report
-a host can read are unchanged. The fast form is private to the board: it is
+The bytecode format, the validator's verdicts and every result a host can
+read from a run are unchanged. The fast form is private to the board: it is
 never sent, stored in a module slot, or read back. Ejection reads the
 bytecode and is not affected. The stack interpreter stays in the runtime; it
-is what runs when the fast form cannot be used, and it is the reference the
-fast loop is tested against.
+runs whenever there is no image, and it is the reference the fast loop is
+tested against.
+
+"No image" is never an error. A module that validates always commits and
+always runs; the only thing translation decides is which loop runs it.
+
+### One signature table, built first
+
+Everything below depends on a table that does not exist yet as data: today
+each instruction's and each capability's operand types are written out in
+the interpreter's arms (`pop_u16`, `pop_gpio_mode`, ...). The first
+implementation step, before any translator, is to make that table one
+generated artefact that three consumers read: the stack interpreter's arms,
+the type pass, and the translator. It extends the shared stack-effect table
+BVM22 already requires.
+
+Per instruction and per capability call, the table gives:
+
+| Column | Example: `gpio.open` | Example: `gpio.close` |
+| --- | --- | --- |
+| operands, in pop order, each with its accepted type set | mode: `{u8}`; pin: `{u8, u16}` | handle: `{handle}` |
+| result type | `handle` (kind GPIO) | none |
+| value-dependent faults, in the order they are tested, with how many operands are popped when each is raised | mode not in 0..=3: `TypeMismatch`, 1 popped; no free handle slot: `ResourceBusy`, 2 popped; HAL error, 2 popped, no handle allocated | closed, stale or wrong-kind handle: `HandleNotFound`, 1 popped; HAL error, 1 popped, **handle stays open** |
+| handle kind required | none | GPIO |
+| returns at once (not a check point) | yes | yes |
+
+The accepted sets of the 33 instructions, as the interpreter has them at
+`e4e3012717`:
+
+| Instructions | Operands | Result |
+| --- | --- | --- |
+| `ADD SUB MUL AND OR XOR SHL SHR` | two of `{u8, u16, u32}` | `u32` |
+| `EQ LT` | two of `{u8, u16, u32}` | `bool` |
+| `NEZ` | `{u8, u16, u32}` | `bool` |
+| `BOOL_TO_U32` | `{bool}` | `u32` |
+| `JUMP_IF_FALSE JUMP_IF_TRUE` | `{bool}` | |
+| `PUSH_FALSE PUSH_TRUE`, `PUSH_U8`, `PUSH_U16`, `PUSH_U32`, `PUSH_I16` | | `bool`, `u8`, `u16`, `u32`, `i16` |
+| `DUP OVER SWAP DROP LOCAL_GET LOCAL_SET RETURN_TOP` | any | the operand's own |
+
+`gpio.open`'s mode is the case that shows why value-dependent faults belong
+in the table: mode 4 is a `u8`, passes any type rule, and is a `TypeMismatch`
+at run time with the mode popped and the pin still on the stack.
 
 ### The frame
 
-One array of untagged 32-bit slots holds everything a run computes with:
+One array of untagged 32-bit slots holds everything a fast run computes with:
 
 ```text
   slot  0 .. 7                  the eight locals
   slot  8 .. 8 + max_stack-1    operand stack position 0, 1, 2, ...
-  the rest, to a power of two   unused (always zero)
+  the rest, to a power of two   never named by a checked image
 ```
 
 `max_stack` is 32 on the ESP32 and Pico and 16 on the Uno R4, so the frame is
-64 or 32 slots: 256 or 128 bytes. Today's stack and locals are 8-byte slots:
-320 and 192 bytes.
+64 or 32 slots: 256 or 128 bytes. It is **added** to the runtime: the tagged
+stack and locals (320 and 192 bytes) stay, because the stack interpreter
+stays and because a kept stack is tagged.
 
 A stack position is a fixed slot. There is no stack pointer at run time: the
-validator already computes the depth before every instruction, so the
-translator knows which slot each operand is in and writes that slot's number
-into the operation.
+translator recomputes the depth before every instruction with the same
+function `validate` uses, and writes each operand's slot number into the
+operation. (`validate` itself keeps no per-instruction result. It proves in
+one pass, over a 256-position window, that every path reaches each
+instruction with one depth.)
 
-A slot has no tag because its type is known when the program is translated
-(see "The proof at upload"). A `bool` is 0 or 1, a `u8` or `u16` is
-zero-extended as it is in today's slots, an `i16` is sign-extended, and a
-handle is its 32-bit encoding.
+A slot has no tag because the type pass has proved what its type can be at
+every use. A `bool` is 0 or 1; a `u8` or `u16` is zero-extended, as in
+today's slots; an `i16` is sign-extended; a handle is `index | generation <<
+8`, with generation 0 meaning "closed copy" (see "Handles").
+
+The whole frame is zeroed at the start of every fresh run. A fresh run
+clears the locals today; zeroing the stack positions as well means no value
+of an earlier run, and no handle copy of an earlier run, is ever in a slot.
 
 ### The operation word
 
-Every operation is one 32-bit word, optionally followed by one literal word:
+Every operation is one 32-bit word, optionally followed by literal words:
 
 ```text
    31      24 23      16 15       8 7        0
@@ -357,12 +414,15 @@ Examples from the prototype:
 
 | Operation | Meaning |
 | --- | --- |
+| `TRAP` (operation 0) | end the run with `BoardFault`; never emitted except as fill |
 | `ADD a b c` | `slot[a] = slot[b] + slot[c]` (wrapping, as today) |
 | `ANDI a b c` | `slot[a] = slot[b] & c` |
 | `LOADK a imm16` | `slot[a] = imm16` |
 | `MULK a b` + literal | `slot[a] = slot[b] * literal` |
+| `COUNT n` | count `n` instructions |
 | `JNZ a n off` | count `n` instructions; if `slot[a] != 0`, jump `off` words, and if `off` is negative this is a budget check point |
 | `GPIO_WRITE a b n` | count `n`; check handle `slot[a]`; write level `slot[b]` |
+| `HALT n d` | count `n`; the run halts with stack depth `d` |
 
 The loop reads a word and matches on its low bits:
 
@@ -371,6 +431,7 @@ The loop reads a word and matches on its low bits:
       let word = code[pc & (CODE_WORDS - 1)];
       pc += 1;
       match word & OP_MASK {
+          TRAP => break BoardFault,
           ADD  => s[a] = s[b].wrapping_add(s[c]),
           ...
       }
@@ -380,154 +441,357 @@ The loop reads a word and matches on its low bits:
 Every slot number is masked to the frame's size and the program counter to
 the code array's size, both powers of two. In safe Rust that removes the
 bounds check without `unsafe`: the compiler can see the index is in range.
-It also means a wrong translation cannot read or write outside the frame.
 `OP_MASK` covers a power of two and every value has an arm, so the dispatch
-needs no range test either.
+needs no range test. The program-counter mask is not free: it is one
+instruction on every fetch (`extui`, `uxtb` or `ands`), and it is in every
+prototype figure below. Removing it needs `unsafe` or a bounds check that
+costs more.
+
+The masks are the last line of defence, not the argument for correctness.
+The image check below establishes, without the masks, that every field is in
+range.
+
+### Types: what the type pass proves
+
+A type is a **set**: seven bits, one for each of `unit`, `bool`, `u8`, `u16`,
+`u32`, `i16`, `handle`. (Bytes are not in the set; see "Byte buffers".) Sets
+join by union. An instruction or call may consume an operand only if the
+operand's set is a **subset** of the set the signature table accepts. So a
+loop counter that is `u16` on the first lap and `u32` on every later one has
+the set `{u16, u32}`, and `SUB`, `NEZ` and `AND` accept it, because they
+accept every integer width and compute the same result for each: the value
+is zero-extended in the slot whichever it is.
+
+**Locals are typed flow-insensitively.** Each local has one set for the
+whole program: the union of the types of everything any `LOCAL_SET` stores
+in it. A `LOCAL_GET` pushes that set. Beside the sets, an 8-bit
+**definite-assignment mask** is carried along every path and intersected at
+joins; a `LOCAL_GET` of a local whose bit is clear adds `unit` to what it
+pushes, because a fresh run leaves an unassigned local `unit`.
+
+**Stack positions are typed flow-sensitively and must agree exactly at
+joins.** At a jump target, every incoming path must give every live stack
+position the same set. Compilers leave the stack empty at almost every join,
+so this costs little.
+
+**The pass repeats until nothing changes.** One pass walks the program once,
+in offset order. It may enlarge a local's set (a `LOCAL_SET` stored a type
+not yet in it) or the recorded state of a target first reached by a backward
+jump (below). Whenever a pass changed anything, another pass runs with the
+enlarged sets. A local's set can grow at most seven times, so the worst case
+is bounded (57 passes for eight locals, before counting late targets); the
+implementation stops after **four** passes and reports `TypePassLimit`. The
+bench workloads need two. The corpus tool reports the distribution for real
+SDK output before four is fixed.
+
+**Code reached only by a later backward jump** (a bottom-tested loop: `JUMP
+cond; body: ...; cond: ...; JUMP_IF_TRUE body`). When the pass arrives at
+`body` nothing has reached it yet. `validate` handles this for depth by
+keeping the previous depth as an assumption and checking the later jump
+against it. The type pass keeps a small table of such **late targets**:
+offset, depth, the sets of its live stack positions, and its assignment
+mask, filled in when the backward jump is met and used by the next pass. In
+the first pass the code is walked with empty sets and a full assignment mask
+(nothing is proved from that pass; it only collects).
+
+**The accepting pass** is one in which nothing changed, and in which:
+
+1. every operand's set is a subset of what its consumer accepts;
+2. at every jump, the stack sets and depth equal the target's;
+3. every position or local whose set contains `handle` has exactly the set
+   `{handle}` (needed by "Handles" below);
+4. every `RETURN_TOP` operand's set is a single type, because the returned
+   value's tag is reported to the host;
+5. every instruction and call is in the fast set, and no fixed-size record
+   below overflowed.
+
+Otherwise there is no image, with the reason recorded. Whether the stack
+left at each `HALT` and `RETURN_TOP` is all single types is recorded per
+image as **keepable**: a run asked to keep its stack uses the fast form only
+if the image is keepable (decided when the run starts).
+
+The three bench workloads under this rule, checked by hand against their
+bytecode:
+
+| Workload | Local sets | Joins | Calls | Translates |
+| --- | --- | --- | --- | --- |
+| `toggle` | 0: `{handle}`; 1: `{u16, u32}` (`PUSH_U16 500`, then `SUB`) | loop head, stack empty, both locals assigned on both edges | `gpio.open` (constants 2 and 1, both `u8`, mode in range), `gpio.write` (`{handle}`, `bool` from `EQ`), `gpio.close` | yes, 2 passes |
+| `mix` | 0, 1: `{handle}`; 2: `{u32}`; 3: `{u16, u32}` | loop head, stack empty | two `gpio.open`, `gpio.read` (result `bool`, then `BOOL_TO_U32`), `gpio.write` (`bool` from `NEZ`), two `gpio.close`; `RETURN_TOP` of local 2: `{u32}`, a single type | yes, 2 passes |
+| `pulse` | 0: `{handle}`; 1: `{u8, u32}` (`PUSH_U8 5`, then `SUB`) | loop head, stack empty | `gpio.write` (`PUSH_TRUE` / `PUSH_FALSE`), `time.sleep_ms` (constants 100 and 200, `u16`, accepted `{u8, u16}`) | yes, 2 passes |
+
+And two programs that correctly get no image. A loop that passes its `u32`
+counter to `time.sleep_ms` (`{u16, u32}` is not a subset of `{u8, u16}`): the
+stack interpreter runs it and faults on the second lap with `TypeMismatch`,
+as it does today. A program that stores both a handle and an integer in one
+local.
+
+### Handles
+
+A handle in a slot is `index | generation << 8`. The handle table entry
+keeps what it keeps today: open, generation, kind, token. Every fast call
+that takes a handle makes the stack interpreter's test, all three parts:
+open, same generation, **same kind**. Allocation bumps the generation with
+`wrapping_add(1).max(1)`, so an open handle never has generation 0.
+
+**Closing rewrites the copies.** The generation is eight bits and wraps
+after 255 reopens of one table entry. So the stack interpreter, when a
+handle is closed, rewrites every equal handle on the stack and in the locals
+to generation 0; otherwise a copy kept in a local would match the 256th
+handle opened in that entry and reach a pin the program no longer owns. The
+fast form must do the same, and cannot do it by scanning the frame for an
+equal 32-bit value: an integer that happens to equal the encoding would be
+corrupted.
+
+So every close operation carries a **mask of the slots that hold handles at
+that point**: the locals whose set is `{handle}` (8 bits, in the word) and
+the live stack positions whose set is `{handle}` (one literal word, one bit
+per position). The close compares only those slots with the closed handle
+and rewrites the equal ones to `index` with generation 0. Condition 3 of the
+accepting pass is what makes the mask exact: a slot either always holds a
+handle or never does. Slots above the live depth are not in the mask and are
+never read before they are written.
+
+The prototype does not do this. Its `GPIO_CLOSE` only clears the table
+entry, its handle test omits the kind, and its generation bump omits
+`.max(1)`. None is on the measured lap except the kind test (one compare per
+call); the figures below are of the prototype as it is.
 
 ### The translator
 
-One forward pass over validated bytecode, keeping a compile-time picture of
-the operand stack. Each entry of the picture says where that operand
-currently is:
+One forward pass over the bytecode, after the accepting type pass, keeping a
+compile-time picture of the operand stack. Each entry says where that
+operand currently is:
 
 | Entry | Meaning | Emitted when pushed |
 | --- | --- | --- |
-| constant `k` | the value is known | nothing |
+| small constant `k` (fits a field) | the value is known | nothing |
+| literal constant (needs a literal word) | the value is known | `LOADK32` into its home slot, once |
 | local `n` | the value is local `n`, unread | nothing |
 | home | the value is in the stack position's own slot | already there |
 
-`PUSH_*`, `LOCAL_GET`, `DUP`, `SWAP`, `OVER` and `DROP` only edit the picture
-and emit no operation. An operator pops its entries and emits the form that
-fits them: `AND` of a local and a small constant is one `ANDI` reading the
-local's slot directly. `toggle`'s six instructions before its `CALL` become
-two operations.
+`PUSH_U8`, `PUSH_U16` of a small value, `LOCAL_GET`, `DUP`, `SWAP`, `OVER`
+and `DROP` only edit the picture. A literal constant is materialised once,
+when pushed; its copies (`DUP`, `OVER`) are picture entries that refer to
+that slot and become one `MOV` each if they must be made home. An operator
+pops its entries and emits the form that fits them: `AND` of a local and a
+small constant is one `ANDI` reading the local's slot.
 
-Three rules keep the picture honest:
+The rules that keep the picture honest:
 
 1. **Before a local is overwritten**, every entry that still refers to it is
    first copied to its home slot (`MOV`).
-2. **At every jump and every jump target** all entries are made "home", so
-   every path into a target agrees on where the operands are. The jump
-   targets are known before the pass begins: the validator marks them in a
-   bitmap of one bit per code byte (1 KB transient for an 8 KB program).
-3. **A value that is produced only to be stored** goes straight to its
-   destination: `... SUB; LOCAL_SET 1` emits one `SUBI` whose destination is
-   local 1's slot, when rule 1 permits.
+2. **At every jump and every jump target** all entries are made home, so
+   every path into a target agrees on where the operands are.
+3. **Destination retargeting.** When an operator's result is consumed by a
+   `LOCAL_SET` that is the very next instruction, and that `LOCAL_SET` is
+   not a jump target, the operator writes the local's slot directly (after
+   rule 1). It is never applied across any other instruction, so never
+   across a call: a call can fault or pause, and at that point the value
+   must be where the stack interpreter has it.
+4. **Fusion never crosses a jump target.** `NEZ; JUMP_IF_TRUE` becomes `JNZ`
+   on the operand, and `BOOL_TO_U32` emits nothing, only when the second
+   instruction is not a jump target.
+5. **Counts.** The translator counts instructions since the last counted
+   word. That pending count is emitted (in the next jump, call, `HALT` or
+   `RETURN`, or as a `COUNT` word) before every jump target reached by
+   falling through, and whenever it reaches 255. So every path arrives at a
+   target owing nothing.
+6. **The end.** After the last instruction the translator appends `HALT`
+   with a count of 0 and the depth there (running off the end of the code
+   halts without executing anything), then `TRAP` words.
 
-Two fusions are in the first version because the bytecode a compiler emits
-for a counted loop always contains them: `NEZ; JUMP_IF_TRUE` becomes `JNZ` on
-the operand itself, and `BOOL_TO_U32` emits nothing (a `bool` slot is already
-0 or 1). Others wait for a corpus (see "Ranked changes").
+**Where jump targets are known.** Not from a bitmap. A backward jump's
+target is at most 128 bytes behind the jump, so whether the current offset
+is a target is known by decoding at most 128 bytes ahead. The pass keeps a
+256-bit ring (32 bytes) of "is a target", fed by a lookahead cursor: the same
+window `validate` uses for depths.
 
-Every bytecode instruction emits at most one word (`PUSH_U32` two, for five
-bytes), so the fast form of a program of `n` bytes is at most `n` words, and
-a jump's offset in words is no larger than its offset in bytes and fits the
-same signed 8 bits. Forward jumps are patched when their target is reached.
-`toggle` (42 bytes of code) translates to 13 words and `mix` (98 bytes) to 30.
+**Sizes are checked, not assumed.** An earlier draft claimed the image of an
+`n`-byte program is at most `n` words and that a jump's word offset fits the
+eight bits its byte offset fits. Both are false: constants made home at a
+jump emit words that no bytecode byte paid for (thirty `DUP`s of a
+`PUSH_U32` before a jump are 37 bytes and, in that draft, 62 words). The
+rules are therefore:
 
-### The proof at upload
+* Every emitted jump offset is tested against its field. If it does not fit,
+  there is no image (`JumpTooFar`). A long-jump form (the target in a
+  literal word) is the alternative if the corpus shows this happens.
+* Every emitted word is tested against the cache size. If the image does not
+  fit, there is no image (`ImageTooLarge`).
+* Forward jumps are patched from a fixed list of pending jumps; if it
+  fills, there is no image.
 
-The stack interpreter checks three things on every instruction that the fast
-loop does not: that the stack is deep enough and not too deep, that a local's
-index is in range, and that each operand has a type the instruction accepts.
-The fast form may be built only when all three are proved for every path.
+### The image check
 
-* **Depth** is what `validate` proves today.
-* **Local indexes** are constants in the bytecode; the translator checks each
-  once.
-* **Types** need a new pass, run with the translation: for each stack
-  position and each local at each instruction, one of `bool`, `u8`, `u16`,
-  `u32`, `i16`, `handle`, `unit`. Straight-line code is typed as it is
-  walked. At a jump target every incoming path must give every live position
-  and every local the same type; a backward jump is checked against the types
-  recorded when its target was passed. Locals start as `unit`, as a fresh run
-  leaves them. A capability call's argument and result types come from the
-  same table the stack interpreter's call arms are generated from.
+After translation, and before the image is marked usable, a second routine
+that shares no code with the translator walks the image once. It is the
+independent check CLAUDE.md rule 19 asks for; the translator is the
+component it distrusts.
 
-If the proof fails (types that differ between paths, an operand of the wrong
-type, any instruction outside the fast set), the program is not refused. It
-runs in the stack interpreter exactly as today, which reports the type fault
-if and when the faulty instruction executes. The type pass never changes
-whether a program is accepted or what it does.
+| Check | Without relying on |
+| --- | --- |
+| every operation code is defined, and is not `TRAP` before the terminator | the dispatch default |
+| every slot field is below `8 + max_stack` | the slot mask |
+| every jump target is inside the image and is the start of an operation, not a literal word | the program-counter mask |
+| every jump has a count of at least 1 (it stands for itself) | the zero-count trap |
+| the counts of all words sum to the module's instruction count (which `validate` supplies) | the translator's bookkeeping |
+| every close mask names only slots below `8 + max_stack` | |
+| the image ends with the zero-count `HALT` and at least two `TRAP` words, and every word after them is `TRAP` | |
 
-The first version does not translate programs that use byte buffers
-(`PUSH_BYTES` and the calls that take or return bytes): their slots live in a
-side table with its own lifetime rules. Such programs run in the stack
-interpreter.
+A failed check leaves no image, with reason `ImageCheckFailed`, and the
+module runs in the stack interpreter. In a test build it is also a test
+failure: the translator produced something the checker refused.
+
+### Budget, slices and pauses
+
+This follows BVM27's run engine: the device hands the runtime one slice at a
+time, with an instruction limit and a wall-clock limit, and a slice ends
+only at a check point or inside an owed sleep.
+
+* **Count.** Every word that can end a straight run carries the count of
+  bytecode instructions it stands for (rule 5). The loop subtracts it from
+  the slice's remaining count. Arithmetic cannot fault in BVM02 (it wraps),
+  so the count is exact wherever the run stops.
+* **The counter cannot wrap.** Between two check points every word runs at
+  most once (only a taken backward jump repeats code, and it is a check
+  point), so at most `255 × image words` are subtracted. The counter starts
+  at `limit + H` with `H = 255 × CODE_WORDS`, and "spent" is `counter <= H`.
+  A run whose total instruction budget is above `u32::MAX - H` uses the
+  stack interpreter, decided when the run starts; nothing is clamped.
+* **Check points** are BVM03's three, with BVM27's tests:
+
+  | Check point | Fast-loop test |
+  | --- | --- |
+  | slice entry | an owed sleep is continued first; a limit of 0 executes nothing |
+  | after a taken backward jump | `counter <= H`; a count of 0 on a taken backward jump is a `TRAP` |
+  | after a waiting call returns | `counter <= H`, or `now_ms - slice_start >= wall_ms` |
+
+  A slice of one instruction (`slice_instructions = 1`) works: every check
+  point then ends the slice.
+* **Owed sleeps.** `time.sleep_ms(d)` longer than the poll interval is
+  BVM27's owed sleep, kept in the run cursor with the call's source offset,
+  and continued at slice entry exactly as in the stack interpreter. The call
+  is counted once.
+* **A pause rebuilds nothing.** A paused fast run is its frame, left as it
+  is, and a cursor the board owns: word index, counter, owed sleep, and the
+  image's key. Resuming loads the cursor. No tagged stack is built at a
+  pause. `HALT` and `RETURN` words carry the stack depth, so a halt's report
+  needs no rebuild either.
+* **The form never changes during a run.** A run that starts in the fast
+  form ends in it, and likewise for the stack interpreter. If the image a
+  paused run was started from is discarded, the run ends: under BVM27 a
+  commit releases everything the VM holds, so this is the existing rule,
+  and the cursor's key is the check that enforces it.
+
+### Faults, and the paths that end a run
+
+* **Only calls fault** in a translated program, and each call's faults are
+  the signature table's rows: tested in the table's order, with the same
+  kinds. A value-dependent fault whose operand is a constant (`gpio.open`
+  with mode 4) is tested by the translator, which then makes no image; one
+  whose operand is computed is tested by the operation at run time.
+* **Fault offset.** A run-time fault reports the source bytecode offset of
+  its call. It is not stored in the image: translation is a pure function of
+  the bytes and the image's key, so the board replays the translator in
+  counting mode until it has emitted the faulting word.
+* **Replay is for two cases only**: a fault's offset, and a halt whose stack
+  is kept. For the second, the replay stops at the halting word, and the
+  picture there says for each stack position its single type (the image is
+  keepable) and where its value is: its home slot, a constant, or a local.
+  The tagged stack is written from that.
+* After a fault, or a run that ends over budget, BVM22's release table
+  applies as it does to the stack interpreter.
+
+### Capability calls
+
+* **Dedicated operations** for the six calls a tight loop makes
+  (`gpio.open/write/read/close`, `time.sleep_ms`, `time.now_ms`): the id is
+  resolved at translation, the arguments are slots named in the word.
+* **One bridge operation for every other scalar call.** `BRIDGE id` plus a
+  literal word naming its argument slots: it writes the arguments, tagged
+  from the types the type pass proved, onto the tagged stack, calls the
+  stack interpreter's existing call arm for that id, and moves the result
+  back into its home slot. Every capability whose signature is scalars and
+  handles is therefore in the fast set without a new arm, at the cost of the
+  marshalling on that call. Its faults, their order and the operands popped
+  are the existing arm's own.
+* A capability the board's set does not have was refused by `validate`.
+
+### Byte buffers
+
+Bytes do not live in a frame slot. The first version covers the one shape
+that needs no slot: `PUSH_BYTES` whose value is consumed as an argument of a
+bridge call before any jump target, `LOCAL_SET`, `DUP` or `OVER`. The picture
+entry is the constant-pool reference, and the bridge pushes it as today's
+`PUSH_BYTES` would. A program that stores bytes in a local, keeps them
+across a join, or calls something that returns bytes has no image
+(`UsesByteValues`). That is the boundary; the corpus tool measures how many
+bus programs fall on each side of it before the bridge's bytes argument is
+built.
+
+### Where the image lives
+
+A **fast-image cache**: a fixed static array outside BVM27's program arena,
+holding the image of one program slot.
+
+* `arena_need(n) = n`. The arena holds sources only. A slot's source is
+  always kept: replay, read-back, `STORE_PROGRAM` and the stack interpreter
+  all need it.
+* Translation runs inside `PROGRAM_END`, after the CRC and validation, into
+  the cache. The upload commits whether or not an image results.
+* The image is keyed by the slot's upload generation, the board's capability
+  set and `max_stack`. Any commit to that slot, and any change of the
+  capability set, discards it.
+* The image holds word indexes, never addresses.
+* With several slots (BVM27 W14) the cache holds the image of the slot
+  translated last; a `RUN` of another slot translates it first, and the time
+  that takes is part of that `RUN`'s first-slice latency.
+
+### When the fast form is not used
+
+| Situation | Reason reported |
+| --- | --- |
+| The board is built without the feature | `NotBuilt` |
+| The module has no backward jump (a straight-line program gains nothing) | `NoLoop` |
+| The type pass does not accept | `TypeMismatchPossible`, `TypePassLimit`, `HandleSetNotExact`, `ReturnTypeNotSingle` |
+| An instruction or call outside the fast set, or bytes held as a value | `OutsideFastSet`, `UsesByteValues` |
+| A fixed record overflowed (targets, late targets, pending jumps, join depth) | `TranslatorLimit` |
+| The image does not fit, or a jump does not fit | `ImageTooLarge`, `JumpTooFar` |
+| The image check refused it | `ImageCheckFailed` |
+| The run asks to keep its stack and the image is not keepable; or its budget exceeds `u32::MAX - H`; or it enters through `run_code` (raw bytes); or its entry stack is not the validated one | decided per run |
+
+The form and its reason are a **required, deterministic** result of
+translation: a function of the module bytes and the port's constants, the
+same on a board and on the virtual board, which runs the same translator.
+Tests assert on it. Whether it is also sent to the host is an owner question
+below.
+
+The feature is a cargo feature of the runtime, chosen by a board crate, as
+`hot-path-in-ram` is. The Arduino Uno's port (2 KB of RAM, a 1 KB program
+buffer, an 8-slot stack) does not enable it and carries none of its code.
 
 ### How this meets BVM22's preconditions
 
 BVM22 keeps every run-time check and lists what must hold before a stack
 depth check may ever be removed. The fast form is built only under those
-conditions, and adds two of its own.
+conditions, and adds four of its own.
 
 | Precondition (BVM22, "Run entry state") | How the fast form meets it |
 | --- | --- |
-| 1. The module passed the board's own `validate`, with the `max_stack` and features the interpreter runs under | Translation is a step of the same upload on the same board, after `validate` returns success, using the same constants |
-| 2. The run starts at offset 0 with exactly the validated entry depth | The fast loop is entered only at word 0, under BVM22's entry-depth rule. The entry types are fixed: an empty stack, or one `handle` for a module with the persistent-handles flag. Any other entry state runs in the stack interpreter |
-| 3. A resumed run continues only from a cursor the board saved, for the same module, with the stack untouched | A paused fast run's cursor is the board's own (word index, budget remaining, translation generation). It is never sent and a host cannot supply one |
-| 4. The program bytes have not changed since validation | The fast form carries the upload generation of the bytes it was made from. Any write to the program buffer discards it. The fast code array is a private field no protocol command addresses |
-| 5. Validator and interpreter take each instruction's stack effect from one table | The translator and the type pass take stack effects, operand types and result types from that same table |
-| Array accesses bounds-checked or proven in bounds | Every index is masked to a power-of-two array; no `unsafe` |
-| (added) The fast loop computes what the stack interpreter computes | Differential test: every program a generator can produce and every fuzzer input that validates runs in both, and status, return value, instruction count, fault offset, stack and effect trace must be identical |
-| (added) A wrong translation is contained | Masked indexes confine it to the frame; the handle check and the HAL's pin checks still run on every call |
+| 1. The module passed the board's own `validate`, with the `max_stack` and features the interpreter runs under | Translation is a step of the same `PROGRAM_END` on the same board, after `validate` succeeds; the image's key holds the capability set and `max_stack` |
+| 2. The run starts at offset 0 with exactly the validated entry depth | The fast loop is entered only at word 0, under BVM22's entry-depth rule (step 1 of the work breakdown: it is not in the code today). The entry types are fixed: an empty stack, or one `handle` for a module with the persistent-handles flag, whose tagged entry value is copied into slot 8 |
+| 3. A resumed run continues only from a cursor the board saved, for the same module, with the stack untouched | The fast cursor is the board's own and carries the image's key. It is never sent and a host cannot supply one |
+| 4. The program bytes have not changed since validation | The key holds the slot's upload generation; a commit discards the image and ends the run. The cache is a private field no protocol command addresses |
+| 5. Validator and interpreter take each instruction's stack effect from one table | The signature table: stack effects, operand sets, results and faults, read by the interpreter's arms, the type pass and the translator |
+| Array accesses bounds-checked or proven in bounds | Every index is masked to a power-of-two array; no `unsafe`; and the image check proves the fields in range without the masks |
+| (added) The image is well formed | The independent image check |
+| (added) The fast loop computes what the stack interpreter computes | The differential test, which fails closed |
+| (added) A stale handle copy cannot match a new handle | Close masks |
+| (added) A corrupted image is contained | `TRAP` as operation 0 and as fill; a zero count on a taken backward jump traps; the handle test and the HAL's pin checks run on every call; the frame is zeroed per run |
 
-What stays at run time: the handle check on every capability call, every
-check the HAL makes, the budget at every check point, and the board's
-release rules when a run ends.
-
-### Budget, instruction count and faults
-
-A host can observe `instructions_executed`, the offset of a faulting
-instruction, and where a budget stops a run. All three stay exact.
-
-* **Count.** The translator knows how many bytecode instructions each
-  straight run stands for. Every operation that can end a run of
-  instructions (a jump, a call, a halt, a return) carries the count of
-  bytecode instructions since the previous such operation, itself included.
-  The loop subtracts it from the remaining budget. Arithmetic cannot fault in
-  BVM02 (it wraps), so between two counted operations nothing can stop the
-  run and the count is exact wherever the run ends.
-* **Check points** are the three BVM03 defines: slice entry, a taken backward
-  jump, and the return of a call that may have waited. The fast loop tests
-  the budget at exactly those, so a run that exhausts its budget stops at the
-  same instruction with the same count.
-* **Fault offset.** Only a capability call can fault in a translated program.
-  The offset is not stored: translation is a pure function of the bytes, so on
-  a fault the board replays the translator in counting mode until it has
-  emitted the faulting word, and reads the bytecode offset there. The same
-  replay rebuilds the tagged stack when a run halts, pauses or faults: the
-  type of every position at that point is in the translator's picture
-  there, and so is where its value is: its home slot, a constant, or a local
-  that rule 1 guarantees has not been overwritten. This costs time only on
-  the paths that end a run.
-
-### Capability calls
-
-A call's id is resolved when the program is translated: each capability the
-fast set supports has its own operation, so there is no id match at run time.
-Its arguments are slots named in the word. The handle check is unchanged. A
-call the fast set does not cover makes the whole program run in the stack
-interpreter; the first version covers GPIO and time, which are the calls a
-tight loop makes.
-
-### When the fast form is not used
-
-| Situation | What runs |
-| --- | --- |
-| Type proof fails, or an instruction or call is outside the fast set | stack interpreter |
-| The program uses byte buffers | stack interpreter |
-| The translated program does not fit the board's fast code array | stack interpreter |
-| A run entered through `run_code` (raw, unvalidated bytes) | stack interpreter |
-| The board is built without the feature | stack interpreter |
-
-The choice is made once per upload and is not visible to the host, except as
-speed. A board may report which form is active in a diagnostic field; nothing
-depends on it.
-
-The feature is a cargo feature of the runtime, chosen by a board crate, as
-`hot-path-in-ram` is. The Arduino Uno's port (2 KB of RAM, a 1 KB program
-buffer, an 8-slot stack) does not enable it and carries none of its code.
+What stays at run time: the handle test on every call that takes one, every
+check the HAL makes, value-dependent faults on computed operands, the budget
+and clock tests at every check point, and the board's release rules.
 
 ### Why a `match` loop
 
@@ -536,7 +800,7 @@ which each operation jumps to the next, cannot be written. The alternatives:
 
 | Shape | Per operation | Verdict |
 | --- | --- | --- |
-| `match` on a pre-decoded word, state in locals | one indirect jump; the compiler keeps the program counter, frame pointer and budget in registers | chosen |
+| `match` on a pre-decoded word, state in locals | one indirect jump; the compiler keeps the program counter, frame pointer and counter in registers | chosen |
 | table of function pointers, called from a loop | a call and a return per operation; interpreter state passes through memory or arguments | rejected: on the ESP32 this is the windowed call wasm3 pays for, and on the Pico the `blx`/`pop` pair |
 | "top of stack in a register" for the present stack loop | saves one load and store per operation | subsumed: the fast form has no run-time stack |
 | removing checks from the present loop only | measured: about 10% | not enough alone |
@@ -550,8 +814,14 @@ translated by hand in two ways. *Folded* applies only operand folding: every
 result goes to its home slot and is then moved. *Fused* also applies rule 3
 and the `JNZ` fusion: what this document specifies. The loop is placed where
 the runtime's loop is placed on each board, calls the same HAL and hooks,
-checks handles, and counts instructions as specified. Its reported
-instruction count and return value equal the stack interpreter's.
+checks handles (open and generation; see "Handles" for what it omits), and
+counts instructions with one counter and headroom, as specified. Its
+reported instruction count and return value equal the stack interpreter's.
+
+Two notes on the hand translation. In `mix`, one `SHRI` names stack position
+0 as its destination where the translator's rule gives position 1; the
+operations and their number are the same. And the prototype has no `TRAP`,
+no close masks, no kind test and no zero-count test.
 
 ### Executed instructions per lap (emulated, as in the breakdown)
 
@@ -561,7 +831,7 @@ instruction count and return value equal the stack interpreter's.
 | stack interpreter (14 dispatches) | 755 | 911 | 651 |
 | fast form, folded (7 operations and the call) | 229 | 387 | 183 |
 | fast form, fused (4 operations and the call) | 177 | 300 | 145 |
-| wasm3 (8 operations) | 240 + 5 window exceptions | 287 | 178 |
+| wasm3 (8 operations in the loop body) | 240 + 5 window exceptions | 287 | 178 |
 | **mix** | | | |
 | stack interpreter (29 dispatches) | 1,578 | 1,918 | 1,365 |
 | fast form, folded (15 operations, 2 calls) | 490 | 820 | 383 |
@@ -604,8 +874,9 @@ cycles to within about 5%.
 
 What the prototype does not include, and a full implementation must not be
 assumed to match until measured: the complete operation set (a larger
-`match`), the translator (which runs at upload, not in the loop), and the
-replay on the paths that end a run.
+`match`), the kind test and the zero-count test on the lap, the clock test
+after a waiting call, the translator (which runs at upload, not in the
+loop), and the replay on the paths that end a run.
 
 Evidence: `board-vm-bench-runs/fast-interp-proto-d424015`.
 
@@ -616,11 +887,11 @@ are measured on the boards for changes 1 and 2 (the tables above), and instructi
 
 | # | Change | Instructions saved (ESP32 / Pico / Uno R4) | Cycles saved | RAM | Flash | Removes which run-time work, and what replaces it |
 | ---: | --- | --- | --- | --- | --- | --- |
-| 1 | **The fast form**: translation at upload to pre-decoded words over untagged slots, operand folding, counted runs, calls bound at upload (the *folded* prototype) | 526 / 524 / 468 | 955 / 772 / 912 (measured) | code array (below); frame is smaller than today's stack | about 4 to 6 KB: loop about 2 KB for the full set, translator and type pass about as much as `validate` (2 KB) each | Decode (done once at upload); depth, local-index and type checks (proved at upload under BVM22's preconditions); `Result` tests (arms cannot fail); tag traffic; half the dispatches |
-| 2 | **Destination retargeting and `NEZ`/jump fusion** (the *fused* prototype) | a further 52 / 87 / 38 | a further 91 / 122 / 72 (measured) | none | under 200 bytes | Three dispatches per counted loop; no check involved |
+| 1 | **The fast form**: translation at upload to pre-decoded words over untagged slots, operand folding, counted runs, calls bound at upload (the *folded* prototype) | 526 / 524 / 468 | 955 / 772 / 912 (measured on the prototype) | see "RAM, all of it static" | estimated 7 to 9 KB in all: loop about 2 KB, type pass, translator and replay 4 to 6 KB, image check and bridge under 1 KB. Measured in step 3 | Decode (done once at upload); depth, local-index and type checks (proved at upload under BVM22's preconditions); `Result` tests (arms cannot fail); tag traffic; half the dispatches |
+| 2 | **Destination retargeting and `NEZ`/jump fusion** (the *fused* prototype) | a further 52 / 87 / 38 | a further 91 / 122 / 72 (measured on the prototype) | none | under 200 bytes | Three dispatches per counted loop; no check involved |
 | 3 | **Superinstructions from a corpus**: decrement-and-branch, mask-and-compare, and whatever real SDK output repeats | 17 / 29 / 13 per dispatch removed | about 32 / 45 / 26 each (predicted) | none | tens of bytes each | Dispatches only. Chosen from measured programs, not from the two bench loops |
 | 4 | **Pico-specific loop shape**: the Cortex-M0+ has eight easily used registers and the prototype spills the frame pointer and operand fields to the stack on every operation | not measured; the Pico's operation costs 29 against 13 to 17 elsewhere | not predicted | none | none | Nothing; code generation only |
-| – | Slimmer call path | none found: 64 to 80 instructions today, and the prototype's bound call is no shorter | 0 | | | The handle check stays |
+| – | Slimmer call path | none found: 64 to 80 instructions today, and the prototype's bound call is no shorter | 0 | | | The handle test stays |
 | – | Smaller `Value` | already done on the stack (8-byte `Slot`); the untagged 4-byte slot is part of change 1 | | | | |
 
 Changes 1 and 2 are one implementation and should land together; they are
@@ -628,70 +899,202 @@ separated here because the measurements separate them. Change 1 alone has no
 smaller useful part: pre-decoding without the type proof keeps the tags, the
 checks and the fallible arms, which are most of the cost.
 
-### RAM
+The measured figures are the prototype's. The specified loop adds, per lap of
+`toggle`: the kind compare in the handle test, and the zero-count test on
+the taken backward jump. Neither is in the figures.
 
-| Board | Program buffer | Fast code array (proposed) | Frame | Net change in static RAM |
-| --- | ---: | ---: | ---: | --- |
-| ESP32, Pico | 8,192 bytes | 2,048 words = 8,192 bytes | 256 bytes (today 320) | about +8.2 KB, plus the 1 KB target bitmap during upload |
-| Uno R4 WiFi | 4,096 bytes | 1,024 words = 4,096 bytes | 128 bytes (today 192) | about +4.0 KB, plus 512 bytes during upload |
-| Arduino Uno | 1,024 bytes | none | unchanged | none |
+### RAM, all of it static
 
-The array is sized for one word per four program bytes. The two bench
-programs need one word per 3.2 and 3.3 bytes of code; the worst case is one word per
-byte. A program whose fast form does not fit runs in the stack interpreter.
-The right size is an open question below.
+Nothing here is on the call stack or on a heap: the Uno R4's main stack is
+1 KB. Every working structure of the type pass and the translator is a
+field of one static workspace, and the main stack's high-water mark during
+`PROGRAM_END` is measured on the Uno R4 with a painted stack before the
+feature is enabled there.
+
+| Item | ESP32 | Pico | Uno R4 WiFi (proposal; owner question 1) |
+| --- | ---: | ---: | ---: |
+| Fast-image cache | 2,048 words = 8,192 | 8,192 | 512 words = 2,048 |
+| Frame (added; the tagged stack and locals stay) | 256 | 256 | 128 |
+| Workspace: picture (6 bytes per stack position), 16 live target records and 8 late-target records of 8 bytes, the 32-byte target ring, 16 pending forward jumps, local sets | about 500 | about 500 | about 400 |
+| Fast cursor, image key, form and reason | about 24 | about 24 | about 24 |
+| The fast loop itself, where `hot-path-in-ram` places loops in RAM | about 2 KB of instruction RAM, not data RAM | about 2 KB of `.data` | 0 (runs from flash) |
+| **Static data RAM added** | **about 9.0 KB** | **about 11 KB** | **about 2.6 KB** |
+| Arduino Uno | | | none: feature off |
+
+The loop figure is an estimate for the full operation set; the prototype's
+20-operation loop is 893, 916 and 852 bytes. The fixed record counts (16
+live targets, 8 late targets, 16 pending jumps, joins at most 4 deep) are
+proposals for the corpus tool to confirm; exceeding one is `TranslatorLimit`,
+never an error.
+
+BVM27 proposes no arena growth on the Uno R4, which has about 10 KB between
+its static RAM and the end of memory for every stack and the core's heap.
+The 2.6 KB here is outside the arena and is this document's cost, not
+BVM27's. Whether the Uno R4 takes it is owner question 1.
 
 ## Verification
 
-1. **Differential, generated.** A generator of valid programs (the validator's
-   own grammar, biased towards loops, locals and calls) and a fuzzer over raw
-   bytes; every input that validates runs in both interpreters against the
-   same recording HAL, at several budgets including ones that stop mid-loop,
-   and must agree on status, return value, `instructions_executed`, fault
-   offset, final stack (tags and values), open handles and the effect trace.
-2. **Proof soundness, negative controls.** For each rule of the type pass, a
-   program that breaks only that rule must be left to the stack interpreter;
-   a deliberately weakened pass must be caught by the differential test.
-3. **Containment.** A fast code array filled with random words must not
-   panic, must not touch memory outside the frame, and must not reach a pin
-   whose handle is not open (run under Miri on the host and with the
-   recording HAL).
-4. **Staleness.** After any write to the program buffer the fast form is
-   gone; a test writes one byte and checks the next run is in the stack
-   interpreter.
-5. **Bench.** BVM20 unchanged, all three boards, before and after, with the
-   fast form on and off in the same image.
+The type pass, the translator, the image check and the replay are `no_std`
+and take no host service, so all of this runs on the host first (step 3 of
+the work breakdown) before any of it is on a board.
+
+1. **Differential, generated, failing closed.** A generator of valid programs
+   (the validator's own grammar, biased towards loops, locals, handles and
+   calls) and a fuzzer over raw bytes. Every input that validates runs in
+   the stack interpreter, in the fast form when it has an image, and as
+   ejected C, against the same recording HAL, and the three effect traces
+   must be equal. The two interpreters must also agree on status, return
+   value, `instructions_executed`, fault kind and offset, stack depth, open
+   handles and (for a kept stack) every tag and value.
+
+   The harness fails, not passes, when coverage is missing:
+
+   | Asserted | Why |
+   | --- | --- |
+   | the fast form ran for at least a stated share of generated inputs | a translator that always answers "no image" would otherwise pass |
+   | every fast operation, every dedicated call, the bridge, every fusion and retargeting, `COUNT`, the trailing `HALT`, and every "no image" reason was exercised at least once | an untested arm is not a tested arm |
+   | every instruction budget from 0 to the run's length, not a sample | budget stops are where counts go wrong |
+   | every `HalError` injected at every call index of the program | fault order and operands popped |
+   | a full handle table (`ResourceBusy`), stale handles, a handle reused after 255 reopens, wrong-kind handles | "Handles" |
+   | the persistent-handles entry (one handle on the stack at entry), with and without a kept stack | entry state |
+   | L5, slicing independence (BVM27): every slice quantum including 1, wall quantum and clock schedule, sliced fast run against single-slice stack run, traces equal modulo sleep splitting | pauses |
+   | the same suite on a 32-bit target | `usize` is 64 bits on the host and 32 on every board |
+
+2. **Negative controls.** Each must be caught by the suite above:
+   a type rule weakened (subset replaced by overlap; a local's set not
+   propagated to a second pass; the assignment mask ignored); a join that
+   accepts differing stack sets; **the close mask removed, and the close
+   mask replaced by a scan of the whole frame for an equal value** (the
+   second must be caught by a program holding an integer equal to a handle's
+   encoding); the kind test removed; `.max(1)` removed; retargeting allowed
+   across a call; fusion across a jump target; a count dropped at a join; the
+   trailing `HALT` omitted; the zero-count trap removed; the frame not zeroed
+   between runs.
+3. **Containment.** A cache filled with random words, run by the fast loop
+   with the image check bypassed, must not panic, must not touch memory
+   outside the frame, must not reach a pin whose handle is not open, and
+   must end within `budget + 255 × CODE_WORDS` counted instructions (under
+   Miri on the host, with the recording HAL). Separately, the image check
+   must refuse every such image that is not well formed, and every single-
+   field mutation of a valid image that breaks one of its rules.
+4. **Staleness.** After a commit to the slot, or a change of capability set,
+   the image is gone and a paused run from it has ended.
+5. **Determinism.** The form and reason for every module in the corpus are
+   equal on the host, the virtual board and each real board.
+6. **Bench.** A full BVM20 run on all three boards, with the fast form on and
+   off in the same image.
+
+## Work breakdown
+
+In order. The review's verdict governs it: nothing from step 3's type pass
+onward starts until steps 1 and 2 are merged, and the loop (step 5) is not
+on a board until step 3's harness is green.
+
+| # | Depends on | Content | Done when |
+| --- | --- | --- | --- |
+| 1 | — | **BVM22 step 1**: the run entry-depth rule, release on every run path, validation on every slot load. Precondition 2 is false in today's code without it | BVM22's P2, P9, P10 and their negative controls |
+| 2 | 1 | **The typed signature table**: one generated table of operand sets, results, value-dependent faults with operands popped, handle kinds and "returns at once", for all 33 instructions and every capability. The stack interpreter's arms are generated from it or checked against it. No behaviour change | The interpreter's existing tests; a test per table row that the interpreter raises that fault with that many operands popped |
+| 3 | 2 | **Host only**: the `no_std` type pass, translator, image check and replay, with a host model of the fast loop; the fail-closed differential harness; and a **corpus tool** that runs them over compiled Python and TypeScript SDK programs and reports, per program, form and reason, passes used, words per byte, record high-water marks, and jumps that did not fit | Verification 1 to 5 on the host; the corpus report |
+| 4 | BVM27 W1 | **BVM27 W5**: slice limits, the clock test at check point 3, owed sleeps, in the stack interpreter. It edits the loop the fast loop must mirror, so it lands first | BVM27's L5 and L7 |
+| 5 | 3, 4 | **The fast loop and the bridge call** in the runtime, behind the cargo feature; the cache; the per-run choice of form; the cursor | Verification 1 to 5 with the real loop, on the host and on the virtual board |
+| 6 | 5, BVM27 W3 | **BVM27 W15**, as amended below: translation inside `PROGRAM_END`, `arena_need(n) = n`, the form and reason, `end_timeout_ms` with translation included | BVM27's L1 and L2 with the translator |
+| 7 | 6 | **A full BVM20 run** on the three boards, fast form on and off; BVM03's and BVM20's tables rewritten from it | The run's evidence |
+
+Measurements that belong to BVM27's W0 and are needed here: translation time
+per byte of bytecode on each board (it sets `end_timeout_ms` and, with
+several slots, the first-slice latency of a `RUN`), the main-stack
+high-water mark during `PROGRAM_END` with a painted stack, and static RAM and
+flash with the feature on and off.
+
+## Amendments this needs in BVM27
+
+BVM27 section 1.7 states the contract it expected from this document. Under
+the cache design four items and two sections change. They are listed here
+for BVM27's author; this document does not edit that file.
+
+| BVM27 | Says | Becomes |
+| --- | --- | --- |
+| 1.7 item 1 | `arena_need(total_len)` bounds source and image together | `arena_need(n) = n`. The image is not in the arena |
+| 1.7 item 2 | Translation into reserved arena bytes after the source; a translation failure is a validation failure and discards the upload | Translation into the fast-image cache. "No image" is a legal outcome: the upload commits and the module runs in the stack interpreter. Only `validate` refuses an upload |
+| 1.7 item 3 | The image is position independent within the arena because packing moves it | The image is not moved by packing. It holds word indexes, not addresses, in any case |
+| 1.7 item 4 | A slot records source length and image length; the source may be dropped without `stored_programs` | A slot records its source length and an upload generation. The source is always kept. The cache records which slot and generation its image is for |
+| 1.4 | `A`, `M` and `atomic_replace_bytes` depend on `arena_need`; "if BVM25's image is larger than its source, the Uno R4's `M` falls below 4,096" | With the identity they are BVM27's "today" figures: 16,384 / 8,192 / 8,192 on the ESP32 and Pico, 4,096 / 4,096 / 0 on the Uno R4. The RAM table gains this document's rows as a separate, non-arena cost |
+| 1.7, several slots (W14) | not addressed | The cache holds one slot's image. A `RUN` of a slot whose image is not cached translates first; that time is added to the `RUN`'s first-slice latency and to the host's computed deadline |
+
+Items 5 (source offsets in errors and reports), 6 (`end_timeout_ms` includes
+translation), 7 (the virtual board runs the same translator) and 8 (sequenced
+with W5) stand as BVM27 has them.
+
+## Owner questions
+
+Each states the proposal the design above is written to.
+
+1. **Uno R4 RAM.** The fast form costs the Uno R4 about 2.6 KB of static RAM
+   outside the arena, of the roughly 10 KB it has left for all stacks and the
+   core's heap. *Proposed:* take it, with a 512-word cache, only if the
+   painted-stack measurement shows at least 4 KB still free at the worst
+   point of `PROGRAM_END` and of a run; otherwise the Uno R4 ships without
+   the feature and stays at today's speed.
+2. **Cache or arena.** The image could instead live in BVM27's arena beside
+   its source, which lets a board with several slots hold several images but
+   makes the image size part of what an upload must reserve, and makes "no
+   image" depend on what else is loaded. *Proposed:* the cache. One image,
+   fixed size, `arena_need` stays the identity, and nothing about uploads
+   depends on the translator.
+3. **Is the form reported to the host?** It is a required, deterministic
+   field on the board either way. *Proposed:* yes: the `PROGRAM_END`
+   acknowledgement and `RUN_STATUS` carry the form and the reason, as
+   diagnostics a client may show ("running in the stack interpreter: uses
+   byte values"). No client behaviour may depend on it.
+4. **What "equivalent" means.** Tag-exact equality of every leftover stack,
+   or equality of what a host can observe? *Proposed:* host-observable,
+   where observable includes anything a later run can read. That is: status,
+   return value, instruction count, fault kind and offset, stack depth, open
+   handles and the effect trace always; and the kept stack, tag for tag,
+   whenever a run keeps it. The stack a run leaves when it faults or runs
+   out of budget is released by BVM22's rules and is not rebuilt.
 
 ## Open questions
 
-1. **Fast code array size.** One word per four bytes holds the bench programs
-   with room, but the ratio for real SDK output is unknown. Measure a corpus
-   of compiled Python and TypeScript programs before fixing it. An
-   alternative is to let the fast form replace the bytecode in RAM after
-   translation (the host holds the bytes), which costs no RAM but ends
-   read-back and replay from the board's own copy.
-2. **Types that merge.** How often does real SDK output give a position
-   `u8` on one path and `u32` on another? If often, the type pass should
-   widen integers at a merge (keeping the tag only for the value a run
-   returns) instead of giving up.
-3. **Byte buffers.** Left to the stack interpreter here. Programs that talk
-   to a bus use them, usually outside their tightest loop; whether to give
-   the fast form a typed reference to the side table should follow a
-   measurement of such programs (BVM24's workloads).
+1. **Cache size and the fixed record counts.** 2,048 and 512 words, 16 live
+   targets, 8 late targets, 16 pending jumps, joins at most 4 deep, 4 passes:
+   all proposals until the corpus tool has run over real SDK output.
+2. *(Closed.)* Types that merge: a type is a set, joined by union; see
+   "Types".
+3. *(Closed.)* Byte buffers and other capabilities: the bridge call covers
+   every scalar signature and constant bytes arguments; bytes held as values
+   stay in the stack interpreter. The corpus tool says how much that leaves.
 4. **The Pico.** Its fast operation costs 29 instructions where the others
-   cost 13 to 17. Restructuring the loop for the M0+ (fewer live values
-   across the dispatch) is unmeasured.
-5. **Replay cost.** Recovering the fault offset and the tagged stack by
-   replaying the translator is linear in program size on a path that ends a
-   run. For an 8 KB program on the Pico that is a few milliseconds; if a
-   paused background run needs its tagged stack more often than that, a
-   small table of check points is the alternative.
-6. **The ESP32's cycles per instruction.** Board VM's code runs at about 1.8
-   cycles per instruction there, from RAM. Which instructions take the extra
-   cycles (taken branches, load-use delays, the jump table's literal loads)
-   has not been separated; it bounds what any loop shape can reach.
-7. **`pulse`.** Its gap is dominated by the return from a sleep, not by the
-   interpreter. The fast form should not change it; the bench will say.
+   cost 13 to 17. Restructuring the loop for the M0+ is unmeasured.
+5. **Replay cost.** Linear in program size, on a fault and on a halt that
+   keeps its stack. Measured with translation time in W0.
+6. **A long-jump form.** Needed only if the corpus shows `JumpTooFar`.
+7. **The ESP32's cycles per instruction.** About 1.8, from RAM. Which
+   instructions take the extra cycles has not been separated; it bounds what
+   any loop shape can reach.
+8. **`pulse`.** Its gap is dominated by the return from a sleep. The fast
+   form should not change it; the bench will say.
+
+## Review record
+
+An adversarial review of the first draft (commit `d190fbf012`) found the
+measurements and the loop sound and the proof incomplete. Its five probes
+were run again for this revision against the runtime at `e4e3012717` and
+behave as the review says. What changed:
+
+| Finding | Was | Now |
+| --- | --- | --- |
+| B1. The type rule refused all three bench workloads | one exact type per local per point; a loop counter is `u16` then `u32` | types are sets; locals flow-insensitive with an assignment mask; late targets; see "Types" |
+| B2. A stale handle copy after the generation wraps | closing cleared only the table entry | close masks from the type pass; kind test; `.max(1)`; see "Handles" |
+| M1. "At most `n` words" and "the offset fits" were false | relied on | literal constants made home once; `COUNT` at joins and every 255; every offset and the size checked |
+| M2. Storage | an array sized by a ratio; source perhaps dropped | a fixed cache outside the arena; source always kept; "no image" legal |
+| M3. Slicing | pauses rebuilt a tagged stack by replay | BVM27's check points, owed sleeps, slice of 1; a pause rebuilds nothing; retargeting only onto the next instruction |
+| M4. No signature table | assumed | step 2 of the work breakdown, before any translator |
+| M5. Containment | masks only | `TRAP` as operation 0 and fill; the image check; the zero-count trap; frame zeroed per run |
+| M6. The differential test could pass vacuously | "must agree" | fails closed; see "Verification" |
+| M7. RAM | a transient bitmap; the frame counted as a replacement | all static; a 32-byte ring; the frame and the loop counted as additions |
+| M8. Coverage of real programs | GPIO and time only | the bridge call; no image for programs without a loop; translation time measured |
+| Minor | | counter headroom without clamping; the image keyed on the capability set; the form fixed per run; form and reason required and deterministic; the trailing `HALT`; fusion not across a target; the wording on `validate`, on wasm3's operation count, on the prototype's slot naming and on the program-counter mask |
 
 ## Reproducing
 
@@ -706,6 +1109,11 @@ Everything below is at `e4e3012717` unless a branch is named.
   between consecutive marks; attribute by `addr2line -i`. The emulators and
   scripts used here were written for this measurement and are not in the
   repository; packaging them with the bench is a follow-up.
+* **The review's probes.** Five tests against the runtime at `e4e3012717`:
+  a local whose type depends on the path (`TypeMismatch` on the second lap),
+  a stale handle after 255 reopens, constants made home outgrowing their
+  bytes, `gpio.open` with mode 4, and a bottom-tested loop. They belong in
+  the runtime's test suite with step 2.
 * **Prototype.** On `claude/board-vm-fast-proto`: `BVM_BENCH_FASTPROTO=fused`
   (or `plain`, the *folded* translation) in the environment of
   `build.sh <board> embedded <workload> <out>`, then `flash.sh` and
