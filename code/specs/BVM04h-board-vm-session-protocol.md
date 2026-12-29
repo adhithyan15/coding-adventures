@@ -337,7 +337,7 @@ as `?`.
 | `session_lost` | section 10: the board is in another session (another `HELLO` has happened); the outcome of the `run` is unknown and it is not sent again |
 | `reset_detected` | section 10: the board's boot nonce changed, or it answered `NoSession`; the run is gone and is not sent again |
 | `unresponsive` | section 10: no answer to `RUN_STATUS` or `STOP` after the retries of BVM27 2.8 |
-| `raw_authority` | section 11: `raw on`, `upload .. asm` or `upload .. hex` without raw authority, or raw authority asked for on a network or shared endpoint |
+| `raw_authority` | section 11: `raw on`, `upload .. asm` or `upload .. hex` without raw authority, or raw authority asked for on an endpoint section 11 does not list |
 
 After any error the session accepts the next line.
 
@@ -376,6 +376,13 @@ local report = board:run(blink, { budget = 1000 })
 board:close()
 ```
 
+**This example needs raw authority once section 11 lands.** `board:program`
+writes assembly words and `board:run(program)` uploads them, so it is a raw
+upload, as `upload`, `upload_hex` and `emit` are. Under section 11 the
+session must be opened with raw authority and say `raw on` first, which this
+`sim://` endpoint allows. F3 rewrites the example on the device verbs, which
+need no such grant.
+
 - **Capabilities.** The client core receives either `launcher`
   (`launcher(argv) -> process`) or an already-started `process` with
   `write_line(line)`, `read_line() -> line|nil` and `close()`. Only the
@@ -407,10 +414,15 @@ README documents the functions. It follows section 3 strictly, closes the
 session on any line it cannot match to its request, and bounds every exchange
 with a watchdog process, because AWK has no read timeout.
 
+The client's upload functions, and the README's examples that use them, send
+assembly or hex the caller wrote. Once section 11 lands they need raw
+authority as the Lua example of section 8 does, and F3 rewrites the examples
+on the device verbs.
+
 ## 10. Live control (BVM27)
 
 Added for BVM27. It changes sections 2.2, 4, 5, 6, 7 and 7.1 when BVM27's
-W10 lands; nothing here is implemented yet.
+W10 lands (sections 8 and 9 change with section 11, not with this one); nothing here is implemented yet.
 
 ### 10.1 Uploads
 
@@ -444,8 +456,21 @@ Every `run` carries the session number of the session program's own
 - `ok run` carries `time_budget_ms=<n>`, the value that was sent, so a
   client can see that its `--timeout-ms` was cut to the board's cap. For a
   background run it is `4294967295`.
-- `unlimited` exists for `deploy` (section 11), whose rule runs until it is
-  stopped. It is accepted for a background run only.
+- `unlimited` is for background runs, and is accepted for a background run
+  only. BVM26's `deploy` does not use it yet: BVM26 refuses a background
+  deploy in V1, and background deploy comes later.
+- **A background run outlives the session that started it.** It keeps
+  running, and keeps its outputs driven, after a `HELLO` (this session's or
+  another host's), after `quit`, after end of input, and after the link is
+  lost. Closing the session program does not make the board safe. Unless
+  the program halts or returns by itself, what ends a background run is
+  exactly this list (BVM27 2.3, the `end_reason` table): `STOP`; `RESET_VM`;
+  `BOOTLOADER_REBOOT`; a new `RUN`; a commit that replaces its program; an
+  upload with `discard_first`; `STORE_PROGRAM`; a fault; its instruction
+  budget; a reset of the board. Each of them releases everything the run
+  held.
+  A client that needs the outputs released sends `stop` and reads its
+  answer before it closes.
 - The line's own limit on `instruction_budget` (section 6: 10,000,000) is
   below the foreground instruction cap of every V1 port (45,000,000 and
   up, BVM27 1.1). The session still compares the value with the host
@@ -548,7 +573,8 @@ kind; BVM26 maps each to one of its own.
 ## 11. Devices, claims and raw authority (BVM26)
 
 Added for BVM26, in its wording where it states a rule. BVM26 is a proposed
-design; this section is what its item F3 implements.
+design; this section is what its item F3 implements. It changes sections 4,
+4.1, 5 and 7, and the examples of sections 8 and 9, which become raw uploads.
 
 **Additions.**
 
@@ -590,10 +616,20 @@ hatch.** This changes today's `upload`.
   `raw on`. The host refuses `raw on` in a session opened without it, and
   refuses each of those verbs before `raw on`, with `kind=raw_authority`
   and nothing sent.
-- Raw authority is refused outright on any network or shared endpoint: TCP
-  (localhost included), a virtual board served to more than one client, and
-  the like. `raw on` is an explicit choice made again in each session, and
-  it is recorded in the session log.
+- **Raw authority is granted only on the endpoints listed here**, and
+  refused on every other, so an endpoint this list does not name fails
+  closed:
+
+  | Endpoint | Raw authority |
+  | --- | --- |
+  | `serial://`, and `--port` | may be granted |
+  | `sim://`, the in-process board of section 2, which is private to this session program and has one client | may be granted |
+  | `tcp://` (localhost included), `ble://`, Bluetooth classic, a virtual board served to more than one client, and any endpoint added later until it is added to this table | refused |
+
+  The test is the endpoint's scheme against this table, made when the
+  session is opened; a scheme the session does not recognise is refused.
+  `raw on` is an explicit choice made again in each session, and it is
+  recorded in the session log.
 - Every module the session builds, raw or not, passes the same shared
   `admit` and upload cap before it is sent. **These check the module, not
   its target:** they say a board can run it, not that the user was granted
