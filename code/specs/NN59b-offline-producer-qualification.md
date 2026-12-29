@@ -625,6 +625,10 @@ After the existing platform and packages-list type/count checks, require every p
 
 After validating every package entry's exact ordered `name`, `version` keys, make a separate pass over package versions. Each `version` must be an exact string, ASCII, and at most 32 UTF-8 bytes, matching the existing lifecycle rule; empty text is allowed. Reject a bad later row through the same bounded pass under existing owned-case cleanup exactly once. Do not validate names, package identity/order, or any additional item fields, and preserve the existing 4096-byte provider-context boundary.
 
+### Installed full-run context package names
+
+After the existing platform, package list, ordered row-key, and version passes, make a separate bounded pass over package names. Each name must be an exact string, nonempty, ASCII, and at most 48 UTF-8 bytes, with the narrow failure diagnostic `invalid package name`. Do not impose cross-row sorting, uniqueness, or package identity. Keep version validation ahead of name validation and preserve the existing 4096-byte provider-context boundary, including its 4097-byte refusal control.
+
 ### Installed controller case ownership before handoff
 
 When the injected case factory returns a case, the controller owns its
