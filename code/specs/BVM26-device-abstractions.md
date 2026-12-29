@@ -156,11 +156,12 @@ Until (a) exists, V1 allows an actuator only on its own:
 - While an actuator is open on a board that lacks `held_resources`, **any
   transaction on that board other than that actuator's own** is refused with
   `unsupported_board` ("outputs are not held") before anything is sent: another
-  device's read or write, `scan()`, a rule, and the library's own clock check.
-  So a `System` with an actuator and any other device is refused.
+  device's read or write, a rule, and the library's own clock check (`scan()`
+  is refused as [`config`](#bus) whenever an actuator is claimed). So a `System` with an actuator and any other device is refused.
 - The clock check (§5) is therefore **off** in a system that has an actuator. A
-  silent reset is noticed only at the next `set`, when a cached module is
-  answered "invalid program".
+  silent reset is noticed only when the next `set` re-runs the cached module
+  and is answered "invalid program". A `set` with a **changed** value uploads
+  fresh, succeeds, and notices nothing.
 - Every `set` still passes the pin through undriven, because the run is
   reset-flagged. Re-running the same value takes microseconds; a **changed**
   value needs an upload, and `PROGRAM_BEGIN` releases the pin until the new
@@ -187,11 +188,15 @@ Rejected: re-writing the pin inside every other module (it glitches the pin and
 hides the problem); putting the whole system on the board (needs BVM24 D5 and
 on-board conversion).
 
-### Uploads are capped at 248 bytes
+### Uploads are capped by the frame size
 
 Until BVM27's chunked upload, the builder's limit is the **effective** upload
-cap, the smaller of 248 bytes and the board's `max_program_bytes`. A larger
-module is `rule_too_large` before anything is sent. Every module V1 can
+cap: the smaller of the board's advertised `max_program_bytes` and its
+advertised `max_frame_payload` less 8 bytes of echo overhead (program id 2,
+offset 4, length 2). Today's ports advertise a payload of 256, so the cap is
+**248**; a port with another frame size gets its own. A larger module is
+`rule_too_large` before anything is sent. A port test checks that the
+advertised payload is the reply buffer the firmware really has. Every module V1 can
 generate has its size asserted against that cap in tests. Estimates, to be
 replaced by those measurements: a BME280 read with its poll about 120 bytes, an
 LSM6DSOX read about 45, a rule about 100 to 150.
@@ -203,8 +208,9 @@ LSM6DSOX read about 45, a rule about 100 to 150.
 | One transaction (`PROGRAM_BEGIN`, chunk, `PROGRAM_END`, `RUN`) | 4 |
 | Re-`RUN` of the module already in the slot (works today) | 1 |
 | BME280 `open()` | 12–18 |
-| §2's logger, per tick with both sensors due (two reads and the clock check) | 12 |
-| The same with (b) | 3 |
+| §2's logger, per tick with both sensors due (two reads) | 8 |
+| The same on a tick with the clock check (§5) | 12 |
+| The two, with (b) | 2, or 3 |
 
 The executor re-runs by id when the slot already holds the identical module
 (it remembers the CRC, and forgets it after any error or deploy). `plan()`
@@ -216,7 +222,7 @@ protocol (the board sends each upload request back), with turnaround and board
 time excluded: at 115,200 baud (11,520 bytes a second) an IMU-driven LED
 update, one read and one write, moves about 450 to 490 wire bytes, so it is
 **at most about 23 to 25 a second**; a §2 tick with both sensors moves about
-800, so at most about 14. These are upper bounds. Item H1 measures them per
+660, so at most about 17 (about 800 and 14 on a tick with the clock check). These are upper bounds. Item H1 measures them per
 transport, and BVM27 changes the byte counts.
 
 ## 1. Layers
@@ -253,17 +259,25 @@ BusTransaction = { steps: [write(bytes) | sleep_ms(n) | poll(reg, mask, want, tr
 
 It compiles to one BVM1 module: open the bus, run the steps, `return_top`, run
 with the reset flag (there is no `i2c.close` call). `n` is at most 32; the
-module's size is at most the effective upload cap; a loop body over 127 bytes
+module's size is at most the [effective upload cap](#uploads-are-capped-by-the-frame-size); a loop body over 127 bytes
 is refused with `rule_too_large`. `poll` uses only today's instructions;
 when it gives up, the module returns a `u8` instead of the `bytes` result. The
 builder records which step each faulting offset belongs to, so an error says
 "reading register 0xD0 at 0x76 on bus 1".
 
+**No transaction outlasts the link timeout by surprise.** Before sending, the
+builder computes every transaction's worst-case duration: its `sleep_ms` steps,
+each `poll`'s `tries` times a stated per-try bound, and a stated bound for each
+other bus operation. If that exceeds the link timeout, the timeout is raised
+for that `RUN` and restored afterwards; if the transport cannot set it that
+high, the transaction is refused as `config` and nothing is sent.
+
 `board.i2c(1).scan()` probes addresses 0x08–0x77, one transaction each, because
 an absent device faults the program. It is slow (112 transactions), needs the
 whole bus, and until D6 can only report "answered" or "did not". Each failed
-probe is a fault, which releases outputs, so `scan()` is refused while any
-actuator on the board is claimed.
+probe is a fault, which releases outputs, so `scan()` is refused as `config`
+while any actuator on the board is claimed, whether or not the board holds
+resources.
 
 ### Driver
 
@@ -355,7 +369,8 @@ against the schedule.
 
 **Threshold bounds agree in all five languages.** A channel's scale is a power
 of ten. A bound is read as decimal text (`-?digits[.digits]`; a number is first
-written in its shortest form, `%.14g` in Lua) and turned into the channel's
+written in its shortest round-trip form, except in Lua, where `%.14g`, which is
+not that, is adequate for bounds) and turned into the channel's
 integer by moving the decimal point, never by multiplying a float, so `30.1`
 with scale 100 is exactly 3010. More decimal places than the scale holds, or an
 exponent, is `config`.
@@ -616,13 +631,12 @@ needs BVM24 D2.
 | `background` | **refused everywhere** until BVM27 lands or a feature bit advertises it: the Uno R4 SerialUSB and UART servers share a board id but only one advances a run | `rule.stop()` sends `STOP`, which releases outputs | allowed then |
 | `stored` | **refused**: nothing runs a stored program. When something does, it needs `Shipping` admission | a way to stop a boot autorun is part of that design | allowed then |
 
-The host computes a foreground rule's worst-case duration from the loop bound
-and the pauses, sets the link timeout above it before the `RUN`, and restores
-it afterwards: §2's rule runs about ten seconds, the client defaults are one to
-five, and the firmware ignores `time_budget_ms`. It also sets the instruction
+A foreground rule is timed the same way as any [transaction](#bus): its
+worst-case duration comes from the loop bound and the pauses. §2's rule runs about ten seconds, the client defaults are one to
+five, and the firmware ignores `time_budget_ms`. The host also sets the instruction
 budget from the loop bound and reports a run that exhausts it as an error.
 While a rule occupies the board, any device operation on it fails with `busy`.
-A rule's module is held to the same 248-byte cap as any other.
+A rule's module is held to the same upload cap as any other.
 
 V1 rules: mirror or debounce a button onto an output; wait for a press with a
 bound; compare an ADC sample with a constant raw code and drive a GPIO; pass an
@@ -663,7 +677,7 @@ pin, operation, any board code, message and offset, and
 
 | Kind | When | Effect | Comes from (BVM04h kinds) |
 | --- | --- | --- | --- |
-| `config` | bad option, value, pin, bus, address, or a double claim | not_sent | `usage`, `bad_arguments`, `bad_number`, `out_of_range`, `bad_hex` |
+| `config` | bad option, value, pin, bus, address, a double claim, `scan()` with an actuator claimed, or a transaction too long for the transport | not_sent | `usage`, `bad_arguments`, `bad_number`, `out_of_range`, `bad_hex` |
 | `unsupported_board` | unknown board, missing feature, outputs not held | not_sent | `unknown_capability` |
 | `rule_too_large` | jump range, module size, locals | not_sent | `branch_out_of_range`, `too_many_words`, `module_too_large` |
 | `busy` | a rule occupies the board | not_sent | new |
@@ -695,9 +709,13 @@ Assembly errors only the library's builder can cause (`unknown_op`,
 - **Silent reset.** A board can reset without the host's port failing (for
   example behind a USB bridge). Two checks work today: a `RUN` of a cached
   module answered "invalid program" with no offset means the slot is gone; and
-  once per tick the scheduler reads `time.now_ms` and raises `board_reset` when
-  board time advanced by less than host time, beyond a stated tolerance
-  (modulo the clock's wrap). Both are detections, not proofs. The second is off
+  at a configurable interval (`clock_check_ms`, default 10,000, or `off`) the
+  scheduler reads `time.now_ms` and raises `board_reset` when board time
+  advanced by less than host time since the last check, beyond a stated
+  tolerance (modulo the clock's wrap). Not every tick: the check doubles the
+  traffic of a one-sensor loop and evicts the single program slot. A reset can
+  therefore go unnoticed for up to one interval. Both are detections, not
+  proofs. The second is off
   in a system with an actuator on a board without `held_resources`. Open
   question 4 is the proper fix.
 
@@ -779,8 +797,8 @@ fault i2c 1 0x76 nack register=0xF7 at=5 count=1
 | Misspelled option; `period=` for `period_ms=` | `config`, lists valid names; nothing sent |
 | `above_c=3000` | `config`: outside the part's range |
 | Bus 7, address 0x80, reserved pin, A4 as analog with I²C bus 0 claimed, one handle claimed twice | `config`; nothing sent |
-| Sensor read, `scan()` or rule while an actuator is open, no `held_resources` | `unsupported_board` ("outputs are not held"); nothing sent |
-| `scan()` while an actuator is claimed | refused; nothing sent |
+| Sensor read or rule while an actuator is open, no `held_resources` | `unsupported_board` ("outputs are not held"); nothing sent |
+| `scan()` while an actuator is claimed | `config`; nothing sent |
 | A module over the upload cap; `background` or `stored` | `rule_too_large`; `unsupported_board`; nothing sent |
 | `read` before `open`, after `close` | `closed` |
 | Sensor on an ESP32 | `unsupported_board` naming `i2c`; nothing sent |
@@ -879,7 +897,7 @@ rewrites the same clients and deletes what they would otherwise have used.
 | D2c | Rule compiler and foreground `deploy` | D2a, D2b, BVM22 3 | Each V1 rule builds, validates and is within the cap; oversize, unsupported, background and stored refused; ejectable rules proven under `Shipping` |
 | F2 | Virtual board: backend adapters, scenario parser, `sim://`, Elixir NIF | F1, BVM22 1 merged, including its security round (both change the Uno firmware crates) | Elixir tests keep their meaning; values return; old `SimHal` gone; error mapping shared with firmware; stuck bus is silent; a 249-byte module fails as on a board |
 | I1 | Integration: drivers and rules against the virtual board; `admit` wired in | F2, D1, D2c | D1's transcripts and each V1 rule run end to end; an actuator stays on after its module halts |
-| DOC1 | Update BVM04h, BVM04, BVM18, BVM22 (the `held_resources` bit), BVM24 (it still says `FakeBus` implements BVM22's HAL traits), BVM27 (the program cache) | — | Specs agree before code |
+| DOC1 | Update BVM04h, BVM04, BVM18, BVM22 (the `held_resources` bit), BVM24 (it still says `FakeBus` implements BVM22's HAL traits), BVM27 (the program cache; no text yet, being written as BVM27-live-control on branch `claude/board-vm-live-control`) | — | Specs agree before code |
 | F3 | Session: `push_bytes`, offset, CRC trace, `i2c` verb | DOC1, F2, BVM22 3 | A transfer runs from AWK and Lua against `sim://` |
 | PT1 | Pico I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification |
 | PT2 | ESP32 I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification |
