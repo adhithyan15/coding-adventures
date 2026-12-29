@@ -20,6 +20,7 @@ func bezier2DFlatteningPackages(root string) []discovery.Package {
 	return []discovery.Package{
 		{Name: "csharp/bezier2d", Path: filepath.Join(root, "code/packages/csharp/bezier2d"), Language: "csharp"},
 		{Name: "fsharp/bezier2d", Path: filepath.Join(root, "code/packages/fsharp/bezier2d"), Language: "fsharp"},
+		{Name: "rust/bezier2d", Path: filepath.Join(root, "code/packages/rust/bezier2d"), Language: "rust"},
 		{Name: "rust/extra", Path: filepath.Join(root, "code/packages/rust/extra"), Language: "rust"},
 	}
 }
@@ -36,6 +37,9 @@ func TestBezier2DFlatteningFixtureExactSelection(t *testing.T) {
 			}
 			if lang == "all" || lang == "fsharp" {
 				want["fsharp/bezier2d"] = true
+			}
+			if lang == "all" || lang == "rust" {
+				want["rust/bezier2d"] = true
 			}
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("%s/%s got %v/%v, want %v", platform, lang, got, err, want)
@@ -57,7 +61,7 @@ func TestBezier2DFlatteningFixtureExactSelection(t *testing.T) {
 	}
 
 	got, err := changedPackageRootsForPlatform([]string{bezier2DFlatteningTestPath, "code/packages/rust/extra/src/lib.rs"}, packages, root, "linux")
-	if err != nil || len(got) != 3 || !got["csharp/bezier2d"] || !got["fsharp/bezier2d"] || !got["rust/extra"] {
+	if err != nil || len(got) != 4 || !got["csharp/bezier2d"] || !got["fsharp/bezier2d"] || !got["rust/bezier2d"] || !got["rust/extra"] {
 		t.Fatalf("union %v/%v", got, err)
 	}
 
@@ -68,7 +72,7 @@ func TestBezier2DFlatteningFixtureExactSelection(t *testing.T) {
 		}
 	}
 
-	for _, missing := range []string{"csharp/bezier2d", "fsharp/bezier2d"} {
+	for _, missing := range []string{"csharp/bezier2d", "fsharp/bezier2d", "rust/bezier2d"} {
 		remaining := make([]discovery.Package, 0, len(packages)-1)
 		for _, pkg := range packages {
 			if pkg.Name != missing {
@@ -122,13 +126,13 @@ func TestBezier2DFlatteningFixturePlanAndAtomicity(t *testing.T) {
 	if err := json.Unmarshal(data, &built); err != nil {
 		t.Fatal(err)
 	}
-	if built.Force || !built.LanguagesNeeded["dotnet"] || built.LanguagesNeeded["rust"] {
+	if built.Force || !built.LanguagesNeeded["dotnet"] || !built.LanguagesNeeded["rust"] {
 		t.Fatalf("plan toolchains/force %+v", built.LanguagesNeeded)
 	}
 	for _, platform := range []string{"linux", "darwin", "windows"} {
 		got := append([]string(nil), built.StateForPlatform(platform).AffectedPackages...)
 		slices.Sort(got)
-		if !reflect.DeepEqual(got, []string{"csharp/bezier2d", "fsharp/bezier2d"}) {
+		if !reflect.DeepEqual(got, []string{"csharp/bezier2d", "fsharp/bezier2d", "rust/bezier2d"}) {
 			t.Fatal(platform, got)
 		}
 	}

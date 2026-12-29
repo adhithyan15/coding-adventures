@@ -681,6 +681,8 @@ var (
 		"code/specs/VER04-warrant-language.md",
 		"code/specs/VER04a-warrant-source-admission.md",
 		"code/specs/VER04p-warrant-floats.md",
+		// tests/bits_checker.rs compares the section 3.1 example with its fixture.
+		"code/specs/VER04w-warrant-bits.md",
 		"code/scripts/ver04p_domain_witnesses.py",
 		"code/scripts/tests/test_ver04p_domain_witnesses.py",
 		"code/specs/ct-compare.warrant",
@@ -2027,11 +2029,12 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "rust/programs/vos-link",
 		language: "rust",
-		inputs:   "the vos_contract and vos_document grammar pairs vos-manifest embeds, and the Cargo.toml and vos.toml of every vos-* crate, which its BUILD sweeps outside Cargo (check-publish, VOS-D104), and the hardware-profile refusal document its lane test embeds",
+		inputs:   "the vos_contract and vos_document grammar pairs vos-manifest embeds, and the Cargo.toml and vos.toml of every vos-* crate, which its BUILD sweeps outside Cargo (check-publish, VOS-D104), the hardware-profile refusal document its lane test embeds, and the specifications and Warrant documents its tests read",
 		matches: func(changed string) bool {
-			return isVosGrammarInput(changed) || isVosPublishInput(changed) || isVosHardwareRefusalInput(changed)
+			return isVosGrammarInput(changed) || isVosPublishInput(changed) || isVosHardwareRefusalInput(changed) ||
+				slices.Contains(vosLinkSpecReadPaths, changed)
 		},
-		paths: append(append([]string(nil), vosGrammarPaths...), vosHardwareRefusalPaths...),
+		paths: slices.Concat(vosGrammarPaths, vosHardwareRefusalPaths, vosLinkSpecReadPaths),
 		globs: vosPublishGlobs,
 	},
 	// PIF-INPUT-001: pif-prelude's generator test embeds the committed output;
@@ -3261,9 +3264,9 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "rust/programs/vos-model-sat",
 		language: "rust",
-		inputs:   "the hardware-profile refusal document its lane test embeds",
-		matches:  isVosHardwareRefusalInput,
-		paths:    vosHardwareRefusalPaths,
+		inputs:   "the hardware-profile refusal document its lane test embeds and the VOS30 specification its lane test reads",
+		matches:  isVosModelSatSpecInput,
+		paths:    slices.Concat(vosHardwareRefusalPaths, vosModelSatSpecReadPaths),
 	},
 	{
 		name:     "rust/test-bootstrap",
@@ -3293,6 +3296,132 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches:  isWarrantIRHashFunctionsInput,
 		paths:    warrantIRHashFunctionsPaths,
 	},
+	// Spec files read by Rust crates through include_str!, include_bytes! or a
+	// run-time read in a test or BUILD command (#24162).
+	specInputRow("rust/adj-lang", "the shipped formula libraries its sources embed and its tests walk",
+		[]string{"code/specs/data/adj-formula-stdlib"}),
+	specInputRow("rust/adj-lang-cli", "the shipped libraries, examples and provenance objects its tests read",
+		[]string{
+			"code/specs/data/adj-argument-ir",
+			"code/specs/data/adj-constraints-decompose-run/results",
+			"code/specs/data/adj-facts-stdlib",
+			"code/specs/data/adj-formula-stdlib",
+			"code/specs/data/adj-language-expansion/examples",
+			"code/specs/data/adj-stdlib-provenance/cas",
+			"code/specs/data/context-precedence",
+			"code/specs/data/papers",
+		},
+		"code/specs/data/adj-stdlib-provenance/manifest.json",
+		"code/specs/data/mycin-2026/recall/anemia-edges.adj",
+		"code/specs/data/mycin-2026/recall/anemia-recall.query.adj",
+		"code/specs/data/mycin-2026/recall/coag-edges.adj",
+		"code/specs/data/mycin-2026/recall/coag-recall.query.adj",
+		"code/specs/data/mycin-2026/recall/endocrine-edges.adj",
+		"code/specs/data/mycin-2026/recall/endocrine-recall.query.adj",
+		"code/specs/data/mycin-2026/recall/iem-edges.adj",
+		"code/specs/data/mycin-2026/recall/iem-recall.query.adj",
+		"code/specs/data/mycin-2026/recall/vitamin-edges.adj",
+		"code/specs/data/mycin-2026/recall/vitamin-recall.query.adj"),
+	specInputRow("rust/arc2d", "the files it embeds with include_str! or include_bytes!",
+		nil,
+		"code/specs/fixtures/geometry2d-v1/cases.json"),
+	specInputRow("rust/barcode-layout-1d", "the files its tests read at run time",
+		nil,
+		"code/specs/fixtures/barcode-layout-1d-v1/cases.json"),
+	specInputRow("rust/canonical-cbor", "the files it embeds with include_str! or include_bytes!",
+		nil,
+		"code/specs/fixtures/canonical-cbor-v1/canonical_cbor_vectors.h"),
+	specInputRow("rust/capability-cage", "the files it embeds with include_str! or include_bytes!",
+		nil,
+		"code/specs/fixtures/capability-security-v1/taxonomy.json"),
+	specInputRow("rust/capability-runtime-conformance", "the files its tests read at run time",
+		nil,
+		"code/specs/VER08b-runtime-capability-conformance.md"),
+	specInputRow("rust/chacha20-poly1305", "the files its tests read at run time",
+		nil,
+		"code/specs/fixtures/se04-xchacha20-poly1305-v1/cases.json"),
+	specInputRow("rust/content_addressable_storage", "the files its tests read at run time",
+		nil,
+		"code/specs/fixtures/cas-addresses-v1/vectors.json"),
+	specInputRow("rust/der-asn1", "the files its tests read at run time",
+		nil,
+		"code/specs/fixtures/der-asn1-v1/cases.json",
+		"code/specs/fixtures/der-tlv-v1/cases.json"),
+	specInputRow("rust/der-tlv", "the files its tests read at run time",
+		nil,
+		"code/specs/fixtures/der-tlv-v1/cases.json"),
+	specInputRow("rust/hw-proof", "the files its tests read at run time",
+		nil,
+		"code/specs/VER18-hardware-proofs.md"),
+	specInputRow("rust/ingot4-netlist", "the Ingot-4 golden program corpus its tests read",
+		ingot4GoldenPaths),
+	specInputRow("rust/itf", "the files its tests read at run time",
+		nil,
+		"code/specs/fixtures/barcode-symbologies-v1/cases.json"),
+	specInputRow("rust/matrix-cpu", "the files it embeds with include_str! or include_bytes!",
+		nil,
+		"code/specs/fixtures/backend-parity-v1/matrix-ir/00-dense-batch.graph.json",
+		"code/specs/fixtures/backend-parity-v1/payloads/00-expected-output.f32le.hex",
+		"code/specs/fixtures/backend-parity-v1/payloads/00-input-x.f32le.hex"),
+	specInputRow("rust/mosaic-compile", "the files it embeds with include_str! or include_bytes!",
+		nil,
+		"code/specs/mosaic-compile.json"),
+	specInputRow("rust/mosaic-package-manifest", "the files it embeds with include_str! or include_bytes!",
+		nil,
+		"code/specs/UI29-primitive-kernel.md"),
+	specInputRow("rust/music-machine-core", "the files its tests read at run time",
+		[]string{"code/specs/fixtures/music-machine"}),
+	specInputRow("rust/music-machine-ffi", "the files its tests read at run time",
+		[]string{"code/specs/fixtures/music-machine"}),
+	specInputRow("rust/neural-framework", "the files it embeds with include_str! or include_bytes!",
+		nil,
+		"code/specs/fixtures/neural-framework-v1/checkpoints.json",
+		"code/specs/fixtures/neural-framework-v1/dense.json"),
+	specInputRow("rust/nib-compiler", "the Ingot-4 golden program corpus its tests read",
+		ingot4GoldenPaths),
+	specInputRow("rust/oauth", "the files it embeds with include_str! or include_bytes!",
+		nil,
+		"code/specs/fixtures/oauth-provider-metadata-v1/cases.json"),
+	specInputRow("rust/programs/ingot4-golden", "the Ingot-4 specification and golden corpus its tests and check command read",
+		ingot4GoldenPaths,
+		"code/specs/PF46-ingot-4-cpu.md"),
+	specInputRow("rust/programs/ingot4-tt-package", "the Ingot-4 golden corpus its tests and check command read",
+		ingot4GoldenPaths),
+	specInputRow("rust/programs/neural-fixture-consumer", "the files it embeds with include_str! or include_bytes!",
+		nil,
+		"code/specs/fixtures/neural-learning-v1/labs/00-weighted-neuron.json"),
+	specInputRow("rust/regex-engine", "the files it embeds with include_str! or include_bytes!",
+		nil,
+		"code/specs/SAFEX00-checked-pattern-language.md",
+		"code/specs/fixtures/safex-v0/source_tokens.json"),
+	specInputRow("rust/required-capabilities-compiler", "the CLI specification its BUILD command loads",
+		nil,
+		"code/specs/required-capabilities-compiler.json"),
+	specInputRow("rust/sha512", "the files its tests read at run time",
+		nil,
+		"code/specs/fixtures/sha512-v1/cases.txt"),
+	specInputRow("rust/smart-home-onvif-integration", "the files it embeds with include_str! or include_bytes!",
+		nil,
+		"code/specs/fixtures/smart-home-onvif-origin-v1/cases.json"),
+	specInputRow("rust/vault-pm-format", "the files it embeds with include_str! or include_bytes!",
+		nil,
+		"code/specs/fixtures/vault-pm-format-v1.hex"),
+	specInputRow("rust/vault-pm-storage", "the files it embeds with include_str! or include_bytes!",
+		nil,
+		"code/specs/fixtures/vault-pm-storage-v1.json"),
+	specInputRow("rust/vos-shape-check", "the files its tests read at run time",
+		nil,
+		"code/specs/VOS03-component-shape-checker.md"),
+	specInputRow("rust/websocket-core", "the files it embeds with include_str! or include_bytes!",
+		nil,
+		"code/specs/fixtures/websocket-core-v1/cases.json"),
+	specInputRow("rust/x509-extension", "the files its tests read at run time",
+		nil,
+		"code/specs/fixtures/x509-extension-v1/cases.json",
+		"code/specs/fixtures/der-asn1-v1/cases.json"),
+	specInputRow("rust/zip", "the files its tests read at run time",
+		nil,
+		"code/specs/fixtures/zip-raw-rfc1951-v1/cases.json"),
 	{
 		name:      "rust/ca-assurance-report",
 		language:  "rust",
@@ -4586,6 +4715,20 @@ func isVosHardwareRefusalInput(changed string) bool {
 	return slices.Contains(vosHardwareRefusalPaths, changed)
 }
 
+// vosLinkSpecReadPaths are the documents vos-link's tests read at run time.
+var vosLinkSpecReadPaths = []string{
+	"code/specs/VOS04-component-catalogue.md",
+	"code/specs/VOS31-host-model-sat.md",
+	"code/specs/vos-sched-fp-bitmap.warrant",
+	"code/specs/vos-sched-rr.warrant",
+}
+
+var vosModelSatSpecReadPaths = []string{"code/specs/VOS30-proof-route-and-capacity.md"}
+
+func isVosModelSatSpecInput(changed string) bool {
+	return isVosHardwareRefusalInput(changed) || slices.Contains(vosModelSatSpecReadPaths, changed)
+}
+
 var testBootstrapRustCorpusPaths = []string{
 	"code/specs/fixtures/fuzz-v1/cases.tfv",
 	"code/specs/fixtures/pbt-v1/cases.tfv",
@@ -4625,6 +4768,24 @@ var warrantIRHashFunctionsPaths = []string{"code/specs/hash-functions.warrant"}
 
 func isWarrantIRHashFunctionsInput(changed string) bool {
 	return slices.Contains(warrantIRHashFunctionsPaths, changed)
+}
+
+// specInputRow declares a Rust crate's reads of code/specs/: trees are
+// directories the crate reads as a whole, files are exact paths. Neither is a
+// Cargo edge, so without the row an edit to one selects nothing.
+func specInputRow(name, inputs string, trees []string, files ...string) repositoryInputConsumer {
+	paths := append(append([]string(nil), trees...), files...)
+	return repositoryInputConsumer{
+		name:     name,
+		language: "rust",
+		inputs:   inputs,
+		matches: func(changed string) bool {
+			return slices.Contains(files, changed) ||
+				slices.ContainsFunc(trees, func(root string) bool { return isUnderExactInputTree(changed, root) })
+		},
+		paths:     paths,
+		treePaths: trees,
+	}
 }
 
 // isWarrantDocument reports whether a changed path is a Warrant document, in
@@ -4684,6 +4845,7 @@ func isWarrantGrammarInput(changed string) bool {
 		changed == "code/specs/VER04-warrant-language.md" ||
 		changed == "code/specs/VER04a-warrant-source-admission.md" ||
 		changed == "code/specs/VER04p-warrant-floats.md" ||
+		changed == "code/specs/VER04w-warrant-bits.md" ||
 		isVosD174Input(changed)
 }
 

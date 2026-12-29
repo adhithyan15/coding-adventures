@@ -350,6 +350,7 @@ var gfmCorpusConsumers = []struct{ name, language string }{
 var bezier2dFlatteningConsumers = []struct{ name, language string }{
 	{name: "csharp/bezier2d", language: "csharp"},
 	{name: "fsharp/bezier2d", language: "fsharp"},
+	{name: "rust/bezier2d", language: "rust"},
 }
 
 var satSolverSharedCorpusConsumers = []struct{ name, language string }{
