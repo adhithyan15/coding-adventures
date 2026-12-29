@@ -124,9 +124,9 @@ BVM27 adds no security boundary, and nothing in it should be read as one.
   `session` field tested for `StaleSession` before anything starts. BVM01
   says the same, and W14, or whichever change first serves `RUN_STORED`,
   carries it.
-- **The TCP server binds the loopback address by default** and is for
-  trusted networks only. Binding anything else is an explicit option whose
-  documentation says that it gives the network full control of the board.
+- **The TCP server binds loopback only; a non-loopback bind is refused**
+  (`NonLoopbackBind`, `board-vm-tcp-server`). Every local process can still
+  reach it, and each has full control of the board.
 - **Request floods are accepted.** A host can send bytes without end. The
   board's memory is fixed, one `poll` reads a bounded number of bytes, and
   runs keep advancing. On a UART whose receive buffer drops, a flood can
