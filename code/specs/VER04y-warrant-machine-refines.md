@@ -300,7 +300,8 @@ Rules: `s` is a record (or tuple) value; the static argument is a field name (or
 a literal component index in range); `e` has exactly the field's type; the result
 has the type of `s`. A missing field, a field of another record, an index out of
 range, or a type mismatch is **W0301**. The static argument must be a name or
-literal, never an expression (W0811, as every static argument). Updates nest:
+literal, never an expression: an expression there is a parse error, **W0001** (as for
+`extract<1+1,0>`). Updates nest:
 
 ```text
    set<cy>(set<acc>(s, a), c)           two fields changed, the rest as in s
@@ -309,7 +310,7 @@ literal, never an expression (W0811, as every static argument). Updates nest:
 `set` costs **no gates**: it is wiring (section 3.6). It is a `profile hardware`
 built-in, reserved by W0810 there (and so in a machine document), like `extract`.
 `set<acc>(s, bits<5>(1))` is **W0301** (the argument has the wrong type for the
-field); W0811 is only for a static argument that is not a name or literal.
+field); a static argument that is not a name or literal is W0001.
 
 ### 3.6 Flattening: how an aggregate becomes bits
 
@@ -623,8 +624,10 @@ The checker evaluates `abs` **abstractly**: each leaf bit of the result is eithe
 a leaf bit of the impl state or a refusal. Then:
 
 1. **Coverage of the spec.** Every leaf bit of the spec state is produced by
-   exactly one impl leaf bit; widths match. A spec bit with no source, or one
-   source feeding two spec bits, is **W0816**.
+   exactly one impl leaf bit; widths match. One source feeding two spec bits is
+   **W0816**. A spec bit with no source is **W0301** from source text (the arity or
+   width of the construction is wrong, and typing refuses it first); the W0816
+   completeness guard behind it is reached only by a hand-built AST.
 2. **Completeness of the impl.** Every impl leaf bit is either read by `abs`
    (mapped) or its leaf is named in `control`. A bit that is neither is **W0816**
    ("state bit accounted for by nothing"); a `control` leaf that `abs` also reads
@@ -1071,7 +1074,8 @@ is what the code does.
 1. **Signature.** The only public entry is `discharge_document(bytes, claim, limits)`: a parsed
    file does not carry its bytes, and the rows name their digest, so the digest is computed from
    the bytes that are parsed and no caller supplies it. `DischargeLimits` is
-   `{ hw, blast, max_free_bits }`.
+   `{ hw, blast, max_free_bits, machine }`; `machine` (added in slice 9) is the checker's
+   `MachineLimits`, used to admit the document, its split copy and the evaluator's check.
 2. **Receipt.** A header (`warrant-machine-receipt 1`, `chip <stem>`, `document warrant:<sha>`, the
    budgets, `assumes <ids>`), then the rows of every claim in claim-name order. No certificate is
    stored, so `check` re-derives each one and runs `drat-check` on it. The `iface` parts are
@@ -1182,8 +1186,11 @@ measured need or to an existing constant.
 **Depth and the unrolled copies.** The `K` unrolled copies of `step` are fed their
 state as **already-lowered values** (the previous copy's output edges), not as
 nested calls, so they add **no depth**; each copy's lowering is still charged to
-the same `max_lower_nodes` and `max_ands` budgets, so `steps 8` over a large
-`step` hits W0813 before the SAT solver. What does count is the depth of one
+the same `max_lower_nodes` and `max_ands` budgets. `steps` above 4 needs
+`DischargeLimits.machine.max_steps` and `hw.max_refine_k` raised (ceiling 8);
+`steps 8` over a large `step` is then stopped before the SAT solver by the driver's
+AND budget for the unroll, **W0819** (section 7: a budget of the driver), and a
+lowering over the blaster's own node or AND budget is W0813. What does count is the depth of one
 `step`: an Ingot-4 `step` written as one nested `if` ladder (a 21-arm opcode
 ladder, a 16-arm register-read ladder, `set` nesting) is at risk of 45 to 60 of
 the 64 allowed. Decision 16 therefore prescribes **one model per next-state
@@ -1579,13 +1586,13 @@ panic, hang or allocation proportional to an attacker number.
 | Area | Cases |
 |---|---|
 | Aggregates | depth 4 accepted and depth 5 refused (W0817); 32 fields accepted and 33 refused (existing); 8-tuple accepted and 9 refused; leaf-bit limit at exactly the default, +1, and the ceiling, +1 (W0817, **before** the layout is built); a 32-field record of 32-field records of 32-field records of 32-field records (a shared DAG of `32^4` leaves: W0817 by early exit, no allocation proportional to it); a 300-byte path (W0817); a field of `List`, `Option`, `Nat`, a variant (W0817); a record containing itself (W0203) |
-| Equality, `set` | `==` across two record types and across a record and a tuple (W0301); `<` on a record (W0301); `set<nope>` (W0301); `set<acc>(s, bits<5>(1))` (W0301); `set<acc>(s, e)` with a non-literal, non-name static argument (W0811); `set<3>` on a 2-tuple (W0301); `set` as a model name (W0810) |
+| Equality, `set` | `==` across two record types and across a record and a tuple (W0301); `<` on a record (W0301); `set<nope>` (W0301); `set<acc>(s, bits<5>(1))` (W0301); `set<acc>(s, e)` with a non-literal, non-name static argument (W0001); `set<3>` on a 2-tuple (W0301); `set` as a model name (W0810) |
 | `machine` | each row missing, doubled, misspelled (W0815); `step` result a different record; `init` returning `Bits<1>`; `inputs` a `Nat`; machine named like a model (W0201); 65 machines (W0602); `machine` in a `profile hardware` document (W0814) |
 | `refines` | `steps` 0, 9, `1 + 1`, a name (W0816); `done 3` with `steps 2`; `ext 1` twice; `obs` without `out`; a missing `obs` with `out`; arity off by one on each of `ext`, `done`, `obs`; `impl` equal to `spec`; `impl netlist ...` (W0816) |
-| `abs` | each forbidden form: a literal, `+`, `if`, a model call, `set`; `bit(x, 7)` on a 4-bit leaf (W0816); a partly mapped leaf (W0816); a spec bit fed twice; a spec bit with no source; an impl bit in neither `abs` nor `control`; a `control` leaf `abs` reads; an `abs` that is correct only by `extract<3,0>` of a `concat` (accepted) |
-| Budgets | a 1,100-deep chain of models each calling the next (W0813, no stack overflow, the VER04w depth counter); `steps 8` over a large `step` (W0813 from the unroll); a 10 MB source (the existing source budget) |
+| `abs` | each forbidden form: a literal, `+`, `if`, a model call, `set`; `bit(x, 7)` on a 4-bit leaf (W0816); a partly mapped leaf (W0816); a spec bit fed twice; a spec bit with no source (W0301 from source, W0816 for a hand-built AST); an impl bit in neither `abs` nor `control`; a `control` leaf `abs` reads; an `abs` that is correct only by `extract<3,0>` of a `concat` (accepted) |
+| Budgets | a 1,100-deep chain of models each calling the next (W0602, no stack overflow, the checker's depth budget); `steps 8` over a large `step` (W0816 under the default limits; W0819 from the unroll with the limits raised); a 10 MB source (the existing source budget) |
 | Lane gate | each non-Rust entry with a `profile machine` document: W0809 with the lane id; `profile machine` on `v0` (W0801); a hardware AST relabelled `machine` and back |
-| Discharge | the refused edits of 6.4; `inv/step` SAT with an invariant that is true but not inductive (W0818, spurious-state note); a vacuous premise `inv = false` (W0820); `done 2 = false` (W0820 "unreachable clock count": vacuity is reported **before** the refutation of (a) that the same edit would also cause); a claim with no `inv` (no `inv/base` or `inv/step` rows, `iface` says `inv=none`); an unreachable conjunct (W0820); a certificate with one flipped literal (W0821, rejected); a SAT model the evaluator does not confirm (W0821); a solver `Unknown` at one conflict (W0819) |
+| Discharge | the refused edits of 6.4; `inv/step` SAT with an invariant that is true but not inductive (W0818, spurious-state note); a vacuous premise `inv = false` (W0820); `done 2 = false` (W0820 "unreachable clock count": vacuity is reported **before** the refutation of (a) that the same edit would also cause); a claim with no `inv` (no `inv/base` or `inv/step` rows, `iface` says `inv=none`); an unreachable conjunct (W0820); a certificate with one flipped literal (W0821, rejected; `a_certificate_with_one_flipped_literal_is_w0821`, `one_flipped_drat_literal_in_a_real_certificate_is_hw04`); a SAT model the evaluator does not confirm (W0821); a solver `Unknown` at one conflict (W0819) |
 | Differential | the VER04w differential, extended: for every aggregate model, the evaluator, the circuit through `Concrete`, and the circuit through `Symbolic` agree on every input (exhaustive when at most 16 input bits, sampled with a fixed seed above) |
 | Lock-step | `Evaluator::run_machine` on the Warrant `Ingot4Isa` against `ingot4_isa::Isa` for every opcode class, the halted state, `sp = 0, 1, 2` and, separately, `sp = 3` (where the two may differ and `inv` excludes it) |
 | Depth | the Ingot-4 `step` measured depth and each field model (slice 7 acceptance, at most 48 of 64); a one-ladder `step` written the discouraged way is W0813 |
@@ -1600,55 +1607,84 @@ rows, the Ingot-4 depth row and the words row are the tests of slices 5 to 7
 (`warrant-bitblast` differential and aggregate tests, `warrant-machine`
 `differential.rs` and `ingot4.rs`).
 
-**Where a row's code differs from the table.** Each is pinned by the test as built;
-no new code was invented.
+**Where a row's code differs from the table as first written.** Each is pinned by the test
+as built; no new code was invented. The soundness review of slice 9 corrected the table
+and the normative text above to these codes, so the table and the tests now agree.
 
-| case | table says | as built |
+| case | first written | as built |
 |---|---|---|
 | 33 fields | refused (existing) | W0001 (the parser's field limit); a 9-tuple too |
 | `set` with a non-literal, non-name static argument (`set<1+1>`) | W0811 | W0001, a parse error; W0811 is what a non-literal bit index in `abs` gets |
 | a 10 MB source | the existing source budget | W0001 (`SourceErrorKind::SourceBytes`); `warrant-machine` reports it as `syntax` |
 | a 1,100-deep chain | W0813 | W0602 (the checker's depth budget refuses first, from 65 models); a 64-model chain is the W0813 of lowering depth |
-| `steps 8` over a large `step` | W0813 from the unroll | W0816 (discharge accepts `steps` at most 4 under the default limits); at `steps 4` an unroll past 8,192 AND nodes is W0819, and W0813 is the blaster's node budget |
-| `abs`: a spec bit with no source | W0816 | W0301 (the arity error of the constructor comes first) |
+| `steps 8` over a large `step` | W0813 from the unroll | W0816 under the default limits (`steps` at most 4); with the limits raised, W0819 from the driver's AND budget; at `steps 4` an unroll past 8,192 AND nodes is W0819 too, and W0813 is the blaster's node budget |
+| `abs`: a spec bit with no source | W0816 | W0301 (the arity error of the constructor comes first); the W0816 guard is a unit test over a hand-built machine, `a_hand_built_specification_bit_with_no_source_is_w0816` |
 
-**Not implemented as a row.** "A certificate with one flipped literal (W0821)":
-`hw-proof` has no seam that hands a certificate back to the driver to be altered.
-What is pinned is that the driver's certificate failure maps to W0821
-(`each_driver_failure_has_its_warrant_code`, `warrant-machine/src/discharge.rs`), and
-`drat-check`'s own tests reject altered certificates. The lane-gate row is covered
-here for the Rust lanes only; the TypeScript lanes and the Python oracle are slice 8.
+**The flipped literal.** `hw-proof`'s `TransitionSystem` has a seam,
+`certificate_in_transit`, that sees each DRAT text on its way to the checkers (they
+hold it against the unchanged CNF, so it can only make a discharge fail).
+`warrant-machine` hands it through (`discharge_document_handing`):
+`a_certificate_with_one_flipped_literal_is_w0821` (`warrant-machine/tests/hostile.rs`)
+is W0821 end to end, and `one_flipped_drat_literal_in_a_real_certificate_is_hw04`
+(`hw-proof/tests/flipped_literal.rs`) is the `solve::judge` case. The lane-gate row is
+covered here for the Rust lanes only; the TypeScript lanes and the Python oracle are
+slice 8.
 
-**One gap found, not closed.** A chain of 63 models, or a 30 + 30 arm one-ladder
-`step`, lowers, and then discharge refuses with W0821 (`the evaluator cannot replay:
-W0703: RecursionDepthExceeded`): the evaluator's depth cap is below the lowering's 64.
-It fails closed.
+**One gap found, not closed: #24246.** A chain of 63 models, or a 30 + 30 arm
+one-ladder `step`, lowers, and then discharge refuses with W0821 (`the evaluator cannot
+replay: W0703: RecursionDepthExceeded`): the evaluator's depth cap is below the
+lowering's 64. It fails closed. Chains of 61, 62 and 63 models are pinned as they behave
+today (`chains_next_to_the_depth_bound_as_tracked_by_24246`: ok, ok, W0821).
 
 ### 14.2 The mutation sweep, as built (slice 9)
 
 The sweep is `ingot4-proofs/src/step_sweep.rs`, receipt
 `ingot4-proofs/receipts/step-mutation.txt`, verbs `gen-step-mutation` and
-`check-step-mutation` (in the program's BUILD, every edit, about 40 s). It edits the
-text of every model `isa_step` reaches. For each edit that still checks:
+`check-step-mutation` (in the program's BUILD, every edit of its catalogue, about 4
+minutes on one core). It edits the text of every model `isa_step` reaches: dual
+operators (parenthesised), negated and stuck conditions, each operand of `and`/`or`
+negated or stuck, a removed `not`, flipped Boolean and literal bits, moved `bit` indices
+and `extract` windows, exchanged arguments, each parameter or field replaced by every
+other in scope of its type, and each call made to every other model of the same
+signature. Exchanging the branches of an `if` is the same function as negating the
+condition and is not a second edit; a call that would recurse is not an edit; a `match`,
+list or quantifier in a reached model is an error. For each edit:
 
-1. A miter of the original and edited `isa_step`, lowered over the same variables by
+1. The front end. Only W0301 is **ill-typed**; any other refusal is a survivor.
+2. A miter of the original and edited `isa_step`, lowered over the same variables by
    `warrant-bitblast` and solved by `cdcl-sat`, every UNSAT checked by `drat-check`:
    on every input (`sat-equal`), where `isa_inv` holds (`inv-equal`), and also where
-   the second byte is 0 unless the original `two_byte` holds (`ext-equal`).
-2. Otherwise the solver's witness, confirmed by the evaluator, is replayed against the
-   edited document's own claim and then against the CPU netlist at `W = 12`, which
-   must first agree with the unedited `step` at that point.
-3. Anything else, a budget that ran out included, is a survivor and fails the sweep.
+   the second byte is 0 unless the original `two_byte` holds (`ext-equal`). UNSAT is
+   only a candidate: the edited document is then **discharged in full**, and the edit is
+   equivalent only if that accepts it. W0818 is a catch by the claim.
+3. Otherwise the solver's witness, confirmed by the evaluator, is replayed against the
+   edited document's own claim; if that does not fail there, the edited document is
+   discharged in full, and W0818 is a catch by the claim.
+4. Otherwise the witness is run on the CPU netlist at `W = 12`, which must first agree
+   with the unedited `step` at that point. A difference is a catch by the netlist.
+5. Anything else, a budget that ran out included, is a survivor and fails the sweep.
 
-"The same engine" of the slice table is therefore the same lowering, solver, checker
-and evaluator, not one full `discharge` per edit: a concrete replay of a confirmed
-witness is the refutation discharge would report. Every 64th claim-refuted edit is
-also discharged in full, and each sample is W0818. The netlist is needed because the
-two machines share helper models (11.4, item 1): those edits change both sides.
+Every catch carries rung `tested`: it is a confirmed concrete run.
 
-| edits | ill-typed | refuted by the claim | refuted by the netlist | `sat-equal` | `inv-equal` | `ext-equal` | survivors |
-|---|---|---|---|---|---|---|---|
-| 1,950 | 56 | 1,838 | 47 | 8 | 1 | 0 | 0 |
+| edits of the catalogue | well-typed | ill-typed | caught by the claim | of which only by full discharge | caught by the netlist | `sat-equal` | `inv-equal` | `ext-equal` | survivors |
+|---|---|---|---|---|---|---|---|---|---|
+| 5,730 | 5,674 | 56 | 5,599 | 57 | 60 | 13 | 2 | 0 | 0 |
+
+**Why the full discharge.** Equivalence of `isa_step` is not equivalence of the
+document: `two_byte` also feeds `done1` and `fetch_only`, and five of its edits leave
+`step` unchanged and refute the claim. The netlist is needed because the two machines
+share helper models (11.4, item 1): for edits of them the claim can accept. 59 of the 60
+netlist catches are such; the other (`two_byte/0/dual`, which makes `two_byte` constantly
+false) is refused by the discharge with W0820, an unreachable clock count, which is not a
+counterexample, and the receipt says so.
+
+**A deviation from #21625, for the owner to decide.** The issue asks that each edit be
+caught or shown equivalent "by the same engine". The 60 netlist catches are not: each is
+one point compared by `hnl-aig`'s `step64` on the CPU netlist, rung `tested`, not the
+Warrant engine and not a statement over all inputs. A claim catch at a point is likewise
+the evaluator on one witness, not a discharge of that edit (every 64th is also discharged
+in full, and each sample must be exactly W0818). Discharging all 5,599 in full, or a
+netlist refinement claim per edit, is what "the same engine" would cost.
 
 The totals count this catalogue of edits, not all possible specification faults.
 Bounds: 8,192 edits (more is an error), 10,000 conflicts per solve, 200,000 AND nodes
