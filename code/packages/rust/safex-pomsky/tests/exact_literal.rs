@@ -111,36 +111,34 @@ fn whole_literal_binding_and_selected_scope_match_independent_model() {
 
 #[test]
 fn excluded_counts_bodies_trivia_and_structure_are_never_silently_accepted() {
-    for source in [
-        "'a'{0}",
-        "'a'{257}",
-        "'a'{02}",
-        "'a'{+2}",
-        "'a'{٢}",
-        "'a'{2,2}",
-        "'a'{2}{2}",
-        "'a'{2} lazy",
-        "''{2}",
-        "'é'{2}",
-        "'a\0'{2}",
-        "'a\n'{2}",
-        "'a'{2} #comment",
-        "\u{85}'a'{2}",
-        "('a'){2}",
-        "['a']{2}",
-        "'a' | 'b'{2}",
-        "'ab'{2} 'x'",
-        "'a'{65535}",
-        "'a'{65536}",
-        "'a'{2",
-        "'a'{2}}",
-        "'a'{2}X",
+    use Category::{AnalysisLimit, NotImplemented, Syntax, UnsupportedSemantics};
+    for (source, category) in [
+        ("'a'{0}", UnsupportedSemantics),
+        ("'a'{257}", AnalysisLimit),
+        ("'a'{02}", Syntax),
+        ("'a'{+2}", NotImplemented),
+        ("'a'{٢}", NotImplemented),
+        ("'a'{2,2}", NotImplemented),
+        ("'a'{2}{2}", NotImplemented),
+        ("'a'{2} lazy", NotImplemented),
+        ("''{2}", UnsupportedSemantics),
+        ("'é'{2}", UnsupportedSemantics),
+        ("'a\0'{2}", UnsupportedSemantics),
+        ("'a\n'{2}", UnsupportedSemantics),
+        ("'a'{2} #comment", NotImplemented),
+        ("\u{85}'a'{2}", NotImplemented),
+        ("('a'){2}", NotImplemented),
+        ("['a']{2}", NotImplemented),
+        ("'a' | 'b'{2}", NotImplemented),
+        ("'ab'{2} 'x'", NotImplemented),
+        ("'a'{65535}", AnalysisLimit),
+        ("'a'{65536}", AnalysisLimit),
+        ("'a'{2", Syntax),
+        ("'a'{2}}", NotImplemented),
+        ("'a'{2}X", NotImplemented),
     ] {
-        assert!(
-            parse_exact_literal(source, &ExactLiteralOptions::default()).is_err(),
-            "{source:?}"
-        );
-        assert!(compile_exact_literal(source, &ExactLiteralOptions::default()).is_err());
+        let options = ExactLiteralOptions::default();
+        assert_eq!(refusal(source, &options).category, category, "{source:?}");
     }
 }
 
@@ -438,7 +436,7 @@ fn exact_canonical_grammar_pair_is_valid_and_unknown_tokens_stay_visible() {
     assert!(
         issues
             .iter()
-            .all(|s| s.contains("Warning") && s.contains("OTHER")),
+            .all(|s| s.contains("Warning") && (s.contains("OTHER") || s.contains("UNTERMINATED"))),
         "{issues:?}"
     );
 }
@@ -597,31 +595,128 @@ fn malformed_source_is_never_reported_as_an_internal_stage_refusal() {
         " ",
         "'a'",
         "{2}",
-        "'a{2}",
-        "\"a{2}",
-        "'a'{2",
-        "'a'}2{",
-        "'a'2}",
         "'a' 'b' 'c' 'd' 'e' 'f'",
         "'a'{2}{2}",
+        "'a'{{2}}",
+    ] {
+        assert_eq!(
+            refusal(source, &options).category,
+            Category::NotImplemented,
+            "{source:?}"
+        );
+    }
+    // Unbalanced or nested braces. No caller limit could admit these.
+    for source in [
+        "'a'{2", "'a'}2{", "'a'2}", "'a'{{2", "'a'{{{", "{{", "{{}}", "'a'{257",
+    ] {
+        assert_eq!(
+            refusal(source, &options).category,
+            Category::Syntax,
+            "{source:?}"
+        );
+    }
+}
+
+#[test]
+fn an_unterminated_quote_is_a_syntax_error_at_the_quote() {
+    let options = ExactLiteralOptions::default();
+    for (source, start) in [
+        ("'", 0),
+        ("\"", 0),
+        ("'a", 0),
+        ("'a{2}", 0),
+        ("\"abc{2}", 0),
+        ("\"abc\\\"{2}", 0),
+        ("'a'{2} 'x", 7),
+        ("'a' 'b' 'c' 'd' 'e' \"f", 20),
+    ] {
+        let error = refusal(source, &options);
+        assert_eq!(error.category, Category::Syntax, "{source:?}");
+        assert_eq!(error.phase, safex_pomsky::Phase::Lexing, "{source:?}");
+        assert_eq!(error.span, start..source.len(), "{source:?}");
+    }
+}
+
+/// `"\` repeated once made the lexer retry a failing scan at every quote. With
+/// room for only the unterminated token and the end marker, any second scan
+/// position would exhaust the piece budget, so this bounds the work without a
+/// clock.
+#[test]
+fn repeated_unclosed_quotes_are_scanned_once() {
+    // Every `"` after the first is escaped, so no cooked literal ever closes.
+    for (prefix, pieces) in [("", 2), ("a", 3)] {
+        for repeats in [1, 64, 4096, 1 << 15] {
+            let source = format!("{prefix}{}", "\"\\".repeat(repeats));
+            let mut options = ExactLiteralOptions::default();
+            options.source.max_source_bytes = source.len();
+            options.source.max_pieces = pieces;
+            let error = refusal(&source, &options);
+            assert_eq!(error.category, Category::Syntax, "{prefix:?} {repeats}");
+            assert_eq!(error.span, prefix.len()..source.len());
+        }
+    }
+}
+
+/// Lexical structure of the canonical grammar over hostile inputs: the number
+/// of pieces stays constant as the input grows, and the piece ceiling still
+/// applies to sources that really do hold many tokens.
+#[test]
+fn hostile_quotes_cannot_multiply_tokens_or_pass_the_token_ceiling() {
+    let grammar = grammar_tools::token_grammar::parse_token_grammar(include_str!(
+        "../../../../grammars/pomsky/pomsky-exact.tokens"
+    ))
+    .unwrap();
+    for repeats in [16, 1024, 16384] {
+        let source = "\"\\".repeat(repeats);
+        let tokens = lexer::grammar_lexer::GrammarLexer::new(&source, &grammar)
+            .tokenize()
+            .unwrap();
+        assert_eq!(tokens.len(), 2);
+        assert_eq!(tokens[0].value.len(), source.len());
+    }
+    let many = "'a'".repeat(64);
+    let mut options = ExactLiteralOptions::default();
+    assert_eq!(refusal(&many, &options).category, Category::NotImplemented);
+    options.source.max_pieces = 64;
+    assert_eq!(refusal(&many, &options).category, Category::AnalysisLimit);
+}
+
+#[test]
+fn a_count_is_classified_only_inside_a_well_formed_source() {
+    let options = ExactLiteralOptions::default();
+    for source in [
+        "0",
+        "257",
+        "1000",
+        "02",
+        "'a' 0",
+        "'a' 257",
+        "{0}",
+        "0{'a'}",
+        "'a'0{",
+        "'a'{257}x",
+        "'a'{0} 'b'",
+        "x{1000}",
     ] {
         let category = refusal(source, &options).category;
+        // Sources over the token ceiling never reach the count at all.
         assert!(
             matches!(category, Category::Syntax | Category::NotImplemented),
             "{source:?}: {category:?}"
         );
     }
-    // Seven significant tokens exceed the fixed five-token ceiling first; with
-    // five, a second brace is refused by the punctuation nesting ceiling. Both
-    // happen before the parser exists.
-    assert_eq!(
-        refusal("'a'{{2}}", &options).category,
-        Category::NotImplemented
-    );
-    assert_eq!(
-        refusal("'a'{{2", &options).category,
-        Category::AnalysisLimit
-    );
+    for source in ["0", "257", "1000", "'a' 0", "'a' 257", "{0}"] {
+        assert_eq!(
+            refusal(source, &options).category,
+            Category::Syntax,
+            "{source:?}"
+        );
+    }
+    // A long refused count is reported at its own span.
+    let long = format!("'a'{{{}}}", "9".repeat(4096));
+    let error = refusal(&long, &options);
+    assert_eq!(error.category, Category::AnalysisLimit);
+    assert_eq!(error.span, 4..4100);
 }
 
 /// The smallest value of one ledger that admits `source`; one less must be an

@@ -211,6 +211,17 @@ fn parse_with_storage(
         d.profile = EXACT_LITERAL_PROFILE;
         d
     })?;
+    // UNTERMINATED consumes all remaining source, so it can only be the last
+    // token before EOF: one look, whatever the token count.
+    let n = snapshot.tokens().len();
+    if n >= 2 && snapshot.tokens()[n - 2].type_name.as_deref() == Some("UNTERMINATED") {
+        let pieces = snapshot.pieces();
+        let at = pieces
+            .get(pieces.len().wrapping_sub(2))
+            .ok_or_else(broken)?;
+        let r = at.range.start.byte_offset..at.range.end.byte_offset;
+        return Err(diag(Category::Syntax, Phase::Lexing, r));
+    }
     // Four significant grammar terminals plus EOF. This fixed admission ceiling
     // bounds stack metadata; the shared parser still recognizes every accepted source.
     if snapshot.tokens().len() > 5 {
@@ -222,6 +233,10 @@ fn parse_with_storage(
     let mut boundary = 0;
     let mut pre = l.max_preparse_work.min(131072);
     let mut count = None;
+    let mut counts = 0usize;
+    // A count this profile refuses. It is reported only if the shared parser
+    // shows the count sits in an otherwise well-formed source.
+    let mut defect: Option<(usize, Diagnostic)> = None;
     let mut depth = 0usize;
     for piece in snapshot.pieces() {
         charge(&mut pre, 1, span.clone())?;
@@ -255,49 +270,61 @@ fn parse_with_storage(
             positions[i] = (t.line, t.column);
             if kind(t, "LBRACE") {
                 depth = depth.checked_add(1).ok_or_else(|| limit(r.clone()))?;
+                // Not a budget: no caller limit admits nested braces.
                 if depth > 1 {
-                    return Err(limit(r));
+                    return Err(diag(Category::Syntax, Phase::Parsing, r));
                 }
             }
             if kind(t, "RBRACE") {
                 depth = depth
                     .checked_sub(1)
-                    .ok_or_else(|| diag(Category::NotImplemented, Phase::Parsing, r.clone()))?;
+                    .ok_or_else(|| diag(Category::Syntax, Phase::Parsing, r.clone()))?;
             }
             if t.type_name.as_deref() == Some("COUNT") {
-                let raw = source.get(r.clone()).ok_or_else(broken)?;
-                if raw.is_empty() || raw.len() > l.max_count_digits.min(3) {
-                    return Err(limit(r));
-                }
-                let mut n = 0usize;
-                for index in 0..raw.len() {
-                    charge(&mut pre, 1, r.clone())?;
-                    let b = raw.as_bytes()[index];
-                    if index == 0 && b == b'0' {
-                        // Not a budget refusal. `{0}` is well formed upstream
-                        // but outside this profile; `{02}` is malformed.
-                        let category = if raw.len() == 1 {
-                            Category::UnsupportedSemantics
-                        } else {
-                            Category::Syntax
-                        };
-                        return Err(diag(category, Phase::Parsing, r));
-                    }
-                    if !b.is_ascii_digit() {
-                        return Err(broken());
-                    }
-                    n = n
-                        .checked_mul(10)
-                        .and_then(|n| n.checked_add((b - b'0') as usize))
-                        .ok_or_else(|| limit(r.clone()))?;
-                }
-                if n > l.max_count.min(256) {
-                    return Err(limit(r));
-                }
-                // Prepay later bounded source/CST digit correlation before parser work.
-                charge(&mut pre, raw.len(), r.clone())?;
-                if count.replace((i, n as u32)).is_some() {
+                counts += 1;
+                if counts > 1 {
                     return Err(diag(Category::NotImplemented, Phase::Parsing, r));
+                }
+                let raw = source.get(r.clone()).ok_or_else(broken)?;
+                if raw.is_empty() {
+                    return Err(broken());
+                }
+                if raw.len() > l.max_count_digits.min(3) {
+                    defect = Some((i, limit(r)));
+                } else {
+                    let mut n = 0usize;
+                    for index in 0..raw.len() {
+                        charge(&mut pre, 1, r.clone())?;
+                        let b = raw.as_bytes()[index];
+                        if index == 0 && b == b'0' {
+                            // Not a budget refusal. `{0}` is well formed
+                            // upstream but outside this profile; `{02}` is
+                            // malformed.
+                            let category = if raw.len() == 1 {
+                                Category::UnsupportedSemantics
+                            } else {
+                                Category::Syntax
+                            };
+                            defect = Some((i, diag(category, Phase::Parsing, r.clone())));
+                            break;
+                        }
+                        if !b.is_ascii_digit() {
+                            return Err(broken());
+                        }
+                        n = n
+                            .checked_mul(10)
+                            .and_then(|n| n.checked_add((b - b'0') as usize))
+                            .ok_or_else(|| limit(r.clone()))?;
+                    }
+                    if defect.is_none() && n > l.max_count.min(256) {
+                        defect = Some((i, limit(r.clone())));
+                    }
+                    if defect.is_none() {
+                        // Prepay later bounded source/CST digit correlation
+                        // before parser work.
+                        charge(&mut pre, raw.len(), r.clone())?;
+                        count = Some((i, n as u32));
+                    }
                 }
             }
         }
@@ -314,23 +341,31 @@ fn parse_with_storage(
     {
         return Err(broken());
     }
-    let tree = GrammarParser::new(
-        snapshot.into_tokens(),
-        crate::_exact_grammar::parser_grammar(),
-    )
-    .with_max_depth(options.source.max_parser_depth.min(8))
-    .parse()
-    .map_err(|e| {
-        diag(
-            if e.is_depth_exceeded() {
+    let mut tokens = snapshot.into_tokens();
+    // A refused count may be arbitrarily long, so the parser must not copy it.
+    // Its kind alone decides whether the source around it is well formed.
+    if let Some((i, _)) = &defect {
+        tokens.get_mut(*i).ok_or_else(broken)?.value.clear();
+    }
+    let parsed = GrammarParser::new(tokens, crate::_exact_grammar::parser_grammar())
+        .with_max_depth(options.source.max_parser_depth.min(8))
+        .parse();
+    let tree = match parsed {
+        Ok(tree) => tree,
+        Err(e) => {
+            let category = if e.is_depth_exceeded() {
                 Category::AnalysisLimit
+            } else if defect.is_some() {
+                Category::Syntax
             } else {
                 Category::NotImplemented
-            },
-            Phase::Parsing,
-            span.clone(),
-        )
-    })?;
+            };
+            return Err(diag(category, Phase::Parsing, span));
+        }
+    };
+    if let Some((_, refusal)) = defect {
+        return Err(refusal);
+    }
     #[cfg(test)]
     let tree = {
         let mut tree = tree;

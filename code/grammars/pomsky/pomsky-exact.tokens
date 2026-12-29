@@ -4,6 +4,9 @@ skip:
   SPACE = /[ \t\r\n]+/
 RAW_TEXT = /'[^']*'/
 COOKED_TEXT = /"([^"\\]|\\[\s\S])*"/
+# A quote with no closing partner takes the rest of the source. Without this,
+# each later quote restarts a failing scan to the end: quadratic work.
+UNTERMINATED = /["'][\s\S]*/
 LBRACE = "{"
 RBRACE = "}"
 COUNT = /[0-9]+/
