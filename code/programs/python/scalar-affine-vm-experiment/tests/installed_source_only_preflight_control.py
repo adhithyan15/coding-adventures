@@ -343,7 +343,7 @@ def make_controls(
                         "purelib": str(root / "site") if site_root_value == "__safe_site_root__" else site_root_value,
                     }
 
-                safe_run_root = case_root / "run-root"
+                safe_run_root = case_root / "runs"
 
                 class Case:
                     def __init__(self):
@@ -357,6 +357,8 @@ def make_controls(
                             self.root = Path("/") / case_root_name
                         if run_root_name == "__case_root_runs__":
                             self.run_root = self.root / "runs"
+                        elif run_root_name == "__different_case_root_runs__":
+                            self.run_root = self.root / "other-runs"
                         elif run_root_name is not None:
                             self.run_root = root / run_root_name
                     def doCleanups(self):
@@ -846,12 +848,21 @@ def make_controls(
                     self.assertFalse(observed["child_exists"])
 
         def test_default_plan_oversize_command_identity_refuses_and_cleans(self):
-            observed = self._default_plan_invoke(case_root_name="r" * 2000)
+            observed = self._default_plan_invoke(case_root_name="r" * 2000, run_root_name="__case_root_runs__")
             if observed["handed_off"]:
                 self.assertGreater(observed["max_command_identity_size"], 8192)
             self.assertFalse(observed["handed_off"])
             self.assertIsInstance(observed["error"], ValueError)
             self.assertIn("installed command identity cap", str(observed["error"]))
+            self.assertEqual(observed["source_reads"], 34)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_distinct_run_root_refuses_and_cleans(self):
+            observed = self._default_plan_invoke(run_root_name="__different_case_root_runs__")
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertIn("installed command run-root binding", str(observed["error"]))
             self.assertEqual(observed["source_reads"], 34)
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
