@@ -2,10 +2,20 @@
 name = "ieee802154-security"
 version = "0.1.0"
 edition = "2021"
-description = "From-scratch IEEE 802.15.4 security primitives: nonce construction, replay windows, and key lookup scaffolding."
+description = "From-scratch IEEE 802.15.4 security primitives: CCM* nonces and encryption, reset-safe frame counters, replay protection and key custody."
 license = "MIT"
+
+[features]
+# Test doubles (`testing` module). Never enable in a product: the in-memory
+# counter store repeats nonces after a restart.
+testing = []
 
 [dependencies]
 coding_adventures_aes = { path = "../aes" }
 coding_adventures_ct_compare = { path = "../ct-compare" }
+coding_adventures_zeroize = { path = "../zeroize" }
 ieee802154-core = { path = "../ieee802154-core" }
+
+[dev-dependencies]
+# This crate's own tests and doctests use the test doubles.
+ieee802154-security = { path = ".", features = ["testing"] }

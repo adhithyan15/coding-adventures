@@ -511,7 +511,9 @@ console.log(prose, nested);
         # +1: disjoint-set is a compiled shared-config package used by graph.
         # +1: dom-env (BR05 slice 2), a standalone, isolated emitter with its
         # own compiler lock.
-        self.assertEqual(summary.total_projects, 551)
+        # +1: monotonic-time-source-contracts is a standalone compiled emitter
+        # with its own compiler lock; its production source adds no Node API.
+        self.assertEqual(summary.total_projects, 552)
         self.assertEqual(summary.shared_projects, 313)
         self.assertEqual(summary.inherited_root_dir, 139)
         self.assertEqual(summary.inherited_out_dir, 142)
@@ -565,8 +567,8 @@ console.log(prose, nested);
         # +1: daw-studio-web is an isolated standalone emitter (`outDir: dist`).
         # +1: capability-ts-generator keeps all emitted source under dist/.
         # +1: dom-env is an isolated standalone emitter.
-        self.assertEqual(summary.standalone_emit_projects, 205)
-        self.assertEqual(summary.isolated_standalone_projects, 205)
+        self.assertEqual(summary.standalone_emit_projects, 206)
+        self.assertEqual(summary.isolated_standalone_projects, 206)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
@@ -772,7 +774,8 @@ console.log(prose, nested);
         # +1: dom-port (BR04) locks its shared TypeScript compiler.
         # +1: disjoint-set locks its shared TypeScript compiler.
         # +1: dom-env (BR05 slice 2) locks its standalone compiler.
-        self.assertEqual(summary.locked_compilers, 566)
+        # +1: monotonic-time-source-contracts locks its standalone compiler.
+        self.assertEqual(summary.locked_compilers, 567)
 
 
 if __name__ == "__main__":
