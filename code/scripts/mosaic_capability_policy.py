@@ -16,7 +16,8 @@ The shape of it
 ::
 
     Cargo.toml files ──► crate set (mosaic-named crates, their dependents
-                              │    and the in-repo dependency closure)
+                              │    and the in-repo dependency closure;
+                              │    listed build-time tools are not roots)
                               │  must equal the per-crate data files
                               ▼
     build the analyzer ──► run it on every crate ──► counts per finding kind
@@ -102,6 +103,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from types import MappingProxyType
 
 import tomllib
 
@@ -118,6 +120,19 @@ EXCLUSIONS = "exclusions.json"
 #: ``mosaic`` or starts with ``mos`` (moslayout, mosmodel, mosstyle).
 SEED_WORD = "mosaic"
 SEED_PREFIX = "mos"
+
+#: Build-time tools: crate directory to reason.  The gate is for crates that
+#: ship in Mosaic UI products, so a tool listed here is neither a seed nor a
+#: dependent, although its name and dependencies say otherwise (CI-S18,
+#: "Build-time tools", #24280).  It cannot hide a shipped crate:
+#: ``crate_set`` refuses an entry that any crate of the set ships with, and
+#: any other crate that ships with a listed tool.
+#: Named one by one, never by pattern, and kept in the code so that adding one
+#: is a reviewed change to the gate and runs it on every crate.
+BUILD_TOOLS: Mapping[str, str] = MappingProxyType({
+    "code/packages/rust/mosaic-warrant-gate":
+        "build-time verification tool; not linked into any shipped Mosaic crate",
+})
 
 #: Component packages whose Cargo.toml only hosts tests.  Analysed, not listed.
 HARNESS_ROOTS = ("code/packages/mosaic/", "code/programs/mosaic/")
@@ -339,7 +354,10 @@ def _is_seed(crate: str, manifest: dict) -> bool:
 
 
 def crate_set(
-    manifests: dict[str, dict], excluded: set[str], reached: set[str] = frozenset()
+    manifests: dict[str, dict],
+    excluded: set[str],
+    reached: set[str] = frozenset(),
+    build_tools: Mapping[str, str] = BUILD_TOOLS,
 ) -> tuple[list[str], list[str]]:
     """``(mosaic crates, harness crates)``, both sorted.
 
@@ -347,6 +365,12 @@ def crate_set(
     The set is the seeds, every crate that ships with a path dependency on a
     seed, and everything either of those ships with.  Exclusion only stops a
     crate being a *seed*; if something in the set depends on it, it is in.
+
+    A crate in ``build_tools`` is not a seed and not a dependent.  Its entry is
+    refused if the name rule does not pick it, or if a crate of the set ships
+    with it (a normal or build dependency, however far).  So is any crate,
+    Mosaic or not, that depends on it that way: its only route into the set may
+    be the tool, and then neither it nor the tool's code would be judged.
 
     ``reached`` is what cargo's own resolution found (``cargo_reached``).  It
     only ever adds to the set: the reading of manifests here cannot follow
@@ -356,10 +380,13 @@ def crate_set(
     seeds = {c for c, m in manifests.items() if not _is_harness(c) and _is_seed(c, m)}
     for crate in sorted(excluded - seeds):
         raise PolicyError(f"excluded entry {crate} is not a crate the name rule picks; delete it")
-    seeds -= excluded
+    tools = set(build_tools) & set(manifests)
+    for crate in sorted(tools - seeds):
+        raise PolicyError(f"build-time tool {crate} is not a crate the name rule picks; delete it")
+    seeds -= excluded | tools
     dependents = {
         c for c, m in manifests.items()
-        if "package" in m and not _is_harness(c) and path_dependencies(c, manifests) & seeds
+        if "package" in m and not _is_harness(c) and c not in tools and path_dependencies(c, manifests) & seeds
     }
     todo = list(seeds | dependents | {c for c in reached if not _is_harness(c)})
     closure: set[str] = set()
@@ -370,6 +397,12 @@ def crate_set(
             todo.extend(path_dependencies(crate, manifests))
     for crate in sorted(excluded & closure):
         raise PolicyError(f"{crate} is excluded but a Mosaic crate depends on it; delete the exclusion")
+    for crate in sorted(tools & closure):
+        raise PolicyError(f"{crate} is listed as a build-time tool but a Mosaic crate ships with it; delete the entry")
+    for crate, manifest in sorted(manifests.items()):
+        if "package" in manifest and crate not in tools and not _is_harness(crate):
+            if path_dependencies(crate, manifests) & tools:
+                raise PolicyError(f"{crate} ships with a build-time tool; delete the BUILD_TOOLS entry")
     harness = [c for c, m in manifests.items() if _is_harness(c) and "package" in m]
     return sorted(closure), sorted(harness)
 
