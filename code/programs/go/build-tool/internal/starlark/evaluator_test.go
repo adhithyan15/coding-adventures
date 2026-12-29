@@ -271,7 +271,7 @@ func TestGenerateCommands(t *testing.T) {
 			name:    "ts_library",
 			target:  Target{Rule: "ts_library"},
 			wantLen: 2,
-			wantHas: "--offline",
+			wantHas: "node_modules/vitest/vitest.mjs",
 		},
 		{
 			name:    "ts_library with node runner",

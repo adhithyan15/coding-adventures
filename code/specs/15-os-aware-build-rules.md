@@ -206,6 +206,30 @@ def py_library(name, srcs=[], deps=[], test_runner="pytest"):
     })
 ```
 
+### TypeScript test command
+
+Every build tool, and both TypeScript rule files, generate the same commands:
+
+| Rule | `test_runner` | Commands |
+|------|---------------|----------|
+| `ts_library`, `ts_binary` | `vitest` or unset | `npm ci --quiet`; `node node_modules/vitest/vitest.mjs run --coverage` |
+| `ts_library` | `node` | `npm ci --quiet`; `npm run build --silent`; `npm run test:coverage --silent` |
+
+The test step names the file that `npm ci` installed from the package's
+lockfile (`vitest.mjs` is what Vitest's `package.json` lists in `bin`). Node
+resolves that relative path against the package directory only, so a package
+whose lockfile installs no Vitest fails with `Cannot find module`.
+`npm exec --offline` and `npx` are not allowed here: they can run a copy of
+Vitest from the machine's npm cache or PATH, or download one, which no lockfile
+pins (#24135). The same string works on Windows.
+
+The limit of this guarantee: it fixes which Vitest starts. What a package's own
+configuration and tests then load or spawn is not restricted by it.
+
+[`fixtures/typescript-rule-commands-v1/commands.json`](fixtures/typescript-rule-commands-v1/commands.json)
+states these commands. Each build tool's tests read it, and the Go tool's also
+evaluate the two rule files against it.
+
 ### Backward Compatibility
 
 - Targets WITH `"commands"` → build tool uses the command renderer.

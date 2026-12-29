@@ -38,9 +38,11 @@ def ts_binary(name, srcs = [], deps = [], entry_point = "src/index.ts"):
     #
     # TypeScript binaries run via Node.js with tsx for TypeScript support.
     # The build tool will:
-    #     npm ci --quiet              — install dependencies
-    #     npx vitest run --coverage   — run tests if they exist
-    #     npx tsx <entry_point>       — verify the program starts
+    #     npm ci --quiet              — install exactly the lockfile
+    #     node node_modules/vitest/vitest.mjs run --coverage
+    #                                 — run the tests with the installed Vitest;
+    #                                   fails when the lockfile installs none,
+    #                                   never using the npm cache or PATH
     #
     # Args:
     #     name: The program name, matching the directory under
@@ -71,21 +73,19 @@ def ts_binary(name, srcs = [], deps = [], entry_point = "src/index.ts"):
     #               "src/cli.ts"       — CLI-specific entry point
     #               "src/main.ts"      — alternative main file
     #
-    #           The build tool runs this via tsx (TypeScript execute), which
-    #           transforms TypeScript to JavaScript on the fly without
-    #           needing a tsc compilation step.
+    #           The entry point is recorded on the target. The generated
+    #           commands do not run it.
     return {
         # "ts_binary" triggers TypeScript binary-specific build logic:
         #   - npm ci for reproducible dependency installation
-        #   - Tests via vitest if test files exist
-        #   - Entry point validation via tsx
+        #   - Tests via the lockfile-installed vitest
         "rule": "ts_binary",
         "name": name,
         "srcs": srcs,
         "deps": deps,
         "entry_point": entry_point,
         "commands": [
-            {"type": "cmd", "program": "npm", "args": ["install", "--silent"]},
-            {"type": "cmd", "program": "npx", "args": ["vitest", "run", "--coverage"]},
+            {"type": "cmd", "program": "npm", "args": ["ci", "--quiet"]},
+            {"type": "cmd", "program": "node", "args": ["node_modules/vitest/vitest.mjs", "run", "--coverage"]},
         ],
     }

@@ -96,14 +96,16 @@ def ts_library(name, srcs = [], deps = [], test_runner = "vitest"):
     #           "vitest"  — (default) Vite-native test framework. Fast, with
     #                       built-in TypeScript support (no tsc step needed),
     #                       Jest-compatible API, and native ESM support.
-    #                       Runs the lockfile-local Vitest binary offline.
+    #                       Runs node_modules/vitest/vitest.mjs by path, so it
+    #                       fails when the lockfile installs no Vitest. It never
+    #                       falls back to the npm cache, PATH or the network.
     #
     #           "node"    — Node's built-in test runner. The build tool first
     #                       compiles the package, then runs test:coverage.
     #
     install_cmd = {"type": "cmd", "program": "npm", "args": ["ci", "--quiet"]}
     build_cmd = {"type": "cmd", "program": "npm", "args": ["run", "build", "--silent"]}
-    vitest_cmd = {"type": "cmd", "program": "npm", "args": ["exec", "--offline", "--", "vitest", "run", "--coverage"]}
+    vitest_cmd = {"type": "cmd", "program": "node", "args": ["node_modules/vitest/vitest.mjs", "run", "--coverage"]}
     test_cmd = {"type": "cmd", "program": "npm", "args": ["run", "test:coverage", "--silent"]}
     commands = [install_cmd, vitest_cmd]
     if test_runner == "node":
@@ -112,7 +114,7 @@ def ts_library(name, srcs = [], deps = [], test_runner = "vitest"):
     return {
         # "ts_library" triggers TypeScript-specific build logic:
         #   - npm ci for reproducible dependency installation
-        #   - offline local runner or package-owned Node test scripts
+        #   - lockfile-installed runner by path, or package-owned Node test scripts
         # Note: there's no separate lint step here because TypeScript
         # type-checking (tsc --noEmit) serves as the lint step.
         "rule": "ts_library",

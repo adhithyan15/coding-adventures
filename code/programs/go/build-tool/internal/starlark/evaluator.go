@@ -301,6 +301,23 @@ func getStringList(dict map[string]interface{}, key string) []string {
 	return result
 }
 
+// lockedVitestCommand runs the Vitest that `npm ci` installed from the
+// package's own lockfile, by path. `vitest.mjs` is the file Vitest's
+// package.json names in `bin`.
+//
+// `npm exec --offline` and `npx` are not used: when the package does not
+// install Vitest they run whatever copy sits in the machine's npm cache (or
+// on PATH), which no lockfile pins (issue #24135). Node given a relative
+// script path looks nowhere else, so a package without Vitest fails:
+//
+//	node_modules/vitest/vitest.mjs present  → that file runs
+//	absent                                  → node: Cannot find module
+//
+// Forward slashes are valid for Node on Windows too, so one string serves
+// every platform. The rule files and the other build tools render the same
+// string; code/specs/fixtures/typescript-rule-commands-v1 holds them to it.
+const lockedVitestCommand = "node node_modules/vitest/vitest.mjs run --coverage"
+
 // GenerateCommands converts a Target into shell commands that the
 // build tool's executor can run. This bridges Starlark declarations
 // to actual build/test commands.
@@ -309,7 +326,7 @@ func getStringList(dict map[string]interface{}, key string) []string {
 //   - py_library  → uv pip install + pytest
 //   - go_library  → go build + go test + go vet
 //   - ruby_library → bundle install + rake test
-//   - ts_library  → npm ci + package-owned test script
+//   - ts_library  → npm ci + lockfile-installed Vitest, or package-owned scripts
 //   - rust_library → cargo build + cargo test/tarpaulin
 //   - elixir_library → mix deps.get + mix test
 func GenerateCommands(t Target) []string {
@@ -357,7 +374,7 @@ func GenerateCommands(t Target) []string {
 				"npm run test:coverage --silent",
 			)
 		}
-		return append(commands, "npm exec --offline -- vitest run --coverage")
+		return append(commands, lockedVitestCommand)
 
 	case "rust_library", "rust_binary":
 		return []string{

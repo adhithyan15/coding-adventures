@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "summary": "The shell commands every build tool generates for the TypeScript Starlark rules. The test step runs the lockfile-installed runner by path, so it fails when the package does not install one (issue #24135).",
+  "cases": [
+    {
+      "rule": "ts_library",
+      "test_runner": "",
+      "commands": ["npm ci --quiet", "node node_modules/vitest/vitest.mjs run --coverage"]
+    },
+    {
+      "rule": "ts_library",
+      "test_runner": "vitest",
+      "commands": ["npm ci --quiet", "node node_modules/vitest/vitest.mjs run --coverage"]
+    },
+    {
+      "rule": "ts_library",
+      "test_runner": "node",
+      "commands": ["npm ci --quiet", "npm run build --silent", "npm run test:coverage --silent"]
+    },
+    {
+      "rule": "ts_binary",
+      "test_runner": "",
+      "commands": ["npm ci --quiet", "node node_modules/vitest/vitest.mjs run --coverage"]
+    }
+  ]
+}
