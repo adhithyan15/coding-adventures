@@ -78,7 +78,7 @@ fn turing_answers_keep_every_claim_and_its_own_source_spans() {
     assert!(success, "{report}");
     assert_eq!(report["fully_verified"], true);
     assert_eq!(report["totals"]["proofs"], 26);
-    assert_eq!(report["totals"]["quotes_verified"], 38);
+    assert_eq!(report["totals"]["quotes_verified"], 39);
 }
 
 #[test]

@@ -77,6 +77,61 @@ func mustEvaluate(
 	return got
 }
 
+// A prerequisite must still be scheduled by BUILD without claiming that its
+// own OS suite is impacted. Default gates deliberately keep the old behavior.
+func TestPackageMatchScopeSeparatesImpactFromBuildPrerequisites(t *testing.T) {
+	reg := &Registry{SchemaVersion: 1, Gates: map[string]Gate{
+		"impact-suite":  {Description: "Impact-scoped suite.", Packages: []string{"go/prerequisite"}, Paths: []string{"code/specs/direct.md"}, PackageMatchScope: PackageMatchImpact},
+		"default-build": {Description: "Build-scoped gate.", Packages: []string{"go/prerequisite"}},
+	}}
+	affected := map[string]bool{"go/consumer": true, "go/prerequisite": true}
+	impact := map[string]bool{"go/consumer": true}
+	check := func(name string, got map[string]bool, err error, suite, defaultGate bool) {
+		t.Helper()
+		if err != nil || got["impact-suite"] != suite || got["default-build"] != defaultGate {
+			t.Fatalf("%s: verdicts=%v error=%v, want suite=%t default=%t", name, got, err, suite, defaultGate)
+		}
+	}
+	got, err := EvaluateWithImpact(reg, affected, impact, []string{"code/specs/docs.md"}, false)
+	check("docs-only prerequisite", got, err, false, true)
+	impact["go/prerequisite"] = true
+	got, err = EvaluateWithImpact(reg, affected, impact, []string{"code/packages/go/prerequisite/source.go"}, false)
+	check("real package impact", got, err, true, true)
+	delete(impact, "go/prerequisite")
+	got, err = EvaluateWithImpact(reg, affected, impact, []string{"code/specs/direct.md"}, false)
+	check("direct path", got, err, true, true)
+	got, err = EvaluateWithImpact(reg, affected, nil, []string{"code/specs/docs.md"}, false)
+	check("unknown impact fails closed", got, err, true, true)
+	got, err = EvaluateWithImpact(reg, affected, impact, []string{"code/specs/docs.md"}, true)
+	check("force", got, err, true, true)
+	got, err = EvaluateWithImpact(reg, affected, impact, nil, false)
+	check("missing diff", got, err, true, true)
+	got, err = EvaluateWithImpact(reg, affected, impact, []string{RegistryPath}, false)
+	check("registry self-change", got, err, true, true)
+	got, err = Evaluate(reg, affected, []string{"code/specs/docs.md"}, false)
+	check("legacy evaluator keeps affected scope", got, err, true, true)
+}
+
+func TestPackageMatchScopeRegistryIsTypedAndLimitedToThreeGates(t *testing.T) {
+	reg := loadRealRegistry(t)
+	want := map[string]bool{"build-linux-os-suites": true, "build-windows-os-suites": true, "forme-release-platform": true}
+	for id, gate := range reg.Gates {
+		if got := gate.PackageMatchScope == PackageMatchImpact; got != want[id] {
+			t.Errorf("gate %s impact scope=%t, want %t", id, got, want[id])
+		}
+	}
+	for _, scope := range []string{"affected", "source", "prerequisites"} {
+		bad := &Registry{SchemaVersion: 1, Gates: map[string]Gate{"bad": {Description: "Invalid scope.", Packages: []string{"go/pkg"}, PackageMatchScope: scope}}}
+		if _, err := EvaluateWithImpact(bad, map[string]bool{}, map[string]bool{}, []string{}, false); err == nil {
+			t.Errorf("unknown package_match_scope %q accepted", scope)
+		}
+	}
+	bad := &Registry{SchemaVersion: 1, Gates: map[string]Gate{"bad": {Description: "No packages.", Paths: []string{"code/specs/**"}, PackageMatchScope: PackageMatchImpact}}}
+	if _, err := EvaluateWithImpact(bad, map[string]bool{}, map[string]bool{}, []string{}, false); err == nil {
+		t.Error("impact scope without packages accepted")
+	}
+}
+
 type neutralGateCase struct {
 	ID    string `json:"id"`
 	Input struct {
@@ -921,6 +976,45 @@ func jobGates(reg *Registry) []string {
 		}
 	}
 	return ids
+}
+
+// Native optional build-tool lanes must stay independent from the neutral
+// corpus selector. A change to one port runs only that port; shared corpus
+// inputs run the neutral validator without waking every optional adapter.
+func TestBuildToolPortConformanceSelectorsStayIndependent(t *testing.T) {
+	reg := loadRealRegistry(t)
+	const neutral = "contracts-build-tool-conformance"
+	ports := []string{
+		"contracts-build-tool-java-conformance",
+		"contracts-build-tool-kotlin-conformance",
+		"contracts-build-tool-dart-conformance",
+	}
+
+	assertSelection := func(name string, affected map[string]bool, changed []string, wantNeutral bool, wantPorts ...string) {
+		t.Helper()
+		got := mustEvaluate(t, reg, affected, changed, false)
+		if got[neutral] != wantNeutral {
+			t.Errorf("%s: neutral conformance = %t, want %t", name, got[neutral], wantNeutral)
+		}
+		want := map[string]bool{}
+		for _, id := range wantPorts {
+			want[id] = true
+		}
+		for _, id := range ports {
+			if got[id] != want[id] {
+				t.Errorf("%s: %s = %t, want %t", name, id, got[id], want[id])
+			}
+		}
+	}
+
+	assertSelection("unrelated change", map[string]bool{"python/unrelated": true}, []string{"code/packages/python/unrelated/x.py"}, false)
+	assertSelection("Java package", map[string]bool{"java/programs/build-tool": true}, []string{"code/programs/java/build-tool/src/Main.java"}, false, ports[0])
+	assertSelection("Kotlin package", map[string]bool{"kotlin/programs/build-tool": true}, []string{"code/programs/kotlin/build-tool/src/Main.kt"}, false, ports[1])
+	assertSelection("Dart package", map[string]bool{"dart/programs/build-tool": true}, []string{"code/programs/dart/build-tool/lib/build_tool.dart"}, false, ports[2])
+	assertSelection("Go remains the primary builder", map[string]bool{"go/programs/build-tool": true}, []string{"code/programs/go/build-tool/internal/plan/plan.go"}, true)
+	assertSelection("shared fixture", map[string]bool{}, []string{"code/specs/fixtures/build-tool-v1/cases/graph-empty.json"}, true)
+	assertSelection("shared runner", map[string]bool{}, []string{"code/scripts/build_tool_conformance.py"}, true)
+	assertSelection("near path", map[string]bool{}, []string{"code/programs/java/build-tooling/src/Main.java"}, false)
 }
 
 // TestHumanLanguagesChangeSkipsEveryJobGate is the case that motivated this

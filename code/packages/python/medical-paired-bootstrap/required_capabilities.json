@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "python/medical-paired-bootstrap",
+  "capabilities": [],
+  "justification": "Pure bounded clustering/count arithmetic over values and an explicit draw transcript function. No host randomness, filesystem, process, clock, network, SDK, environment or native default is acquired. Draw distribution/seed and any provider effects are separately qualified consumer obligations; a precomputed in-memory draw provider needs no host service."
+}

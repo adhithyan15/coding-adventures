@@ -1,0 +1,23 @@
+# Pomsky v0.12.0, explicit P0d choice profile (SAFEX27 §2.4).
+# Raw token values retain quotes; only the frontend's decoder interprets escapes.
+# Skip before matching; quote bodies preserve whitespace and # verbatim.
+# The two repeated string branches have disjoint first characters.
+escapes: none
+
+skip:
+  COMMENT = /#[^\n]*/
+  SPACE = /[\t-\r \u{0085}\u{00A0}\u{1680}\u{2000}-\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}]+/
+
+RAW_TEXT = /'[^']*'/
+COOKED_TEXT = /"([^"\\]|\\[\s\S])*"/
+# A quote with no closing partner takes the rest of the source. Without this,
+# each later quote restarts a failing scan to the end: quadratic work.
+UNTERMINATED = /["'][\s\S]*/
+LBRACKET = "["
+RBRACKET = "]"
+MINUS = "-"
+LPAREN = "("
+RPAREN = ")"
+PIPE = "|"
+# Keep unknown punctuation visible: EOF validation must never drop it.
+OTHER = /[\s\S]/
