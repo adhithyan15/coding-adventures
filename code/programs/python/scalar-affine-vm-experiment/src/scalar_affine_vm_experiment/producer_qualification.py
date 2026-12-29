@@ -9,7 +9,7 @@ import hashlib
 import json
 import re
 
-from .lifecycle import ContractError, compact_bytes, parse_json_bytes
+from .lifecycle import ContractError, _keys, compact_bytes, parse_json_bytes
 from .release_descriptor import CAPS
 
 
@@ -26,6 +26,8 @@ def _validate_installed_context_fields(context, platform):
     packages = context.get("packages")
     if type(packages) is not list or not 1 <= len(packages) <= 8:
         raise ValueError("installed full-run context packages must be a list of 1 to 8 entries")
+    for index, package in enumerate(packages):
+        _keys(package, ("name", "version"), f"installed full-run context packages[{index}]")
 
 
 def _parse_installed_provider_context(raw, expected_run_id, label):
