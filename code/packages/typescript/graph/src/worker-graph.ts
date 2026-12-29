@@ -27,7 +27,7 @@ type CallRequest =
   | { kind: "removeNode" | "hasNode" | "neighbors" | "neighborsWeighted" | "degree" | "bfs" | "dfs"; label: string }
   | { kind: "removeEdge" | "hasEdge" | "edgeWeight"; left: string; right: string }
   | { kind: "graphProperties" }
-  | { kind: "isConnected" | "connectedComponents" }
+  | { kind: "isConnected" | "connectedComponents" | "hasCycle" }
   | { kind: "setGraphProperty"; key: string; value: GraphPropertyValue }
   | { kind: "removeGraphProperty"; key: string }
   | { kind: "nodeProperties"; label: string }
@@ -183,6 +183,10 @@ export class WorkerGraph {
 
   connectedComponents(): Promise<string[][]> {
     return this.request({ kind: "connectedComponents" }) as Promise<string[][]>;
+  }
+
+  hasCycle(): Promise<boolean> {
+    return this.request({ kind: "hasCycle" }) as Promise<boolean>;
   }
 
   graphProperties(): Promise<GraphPropertyBag> {

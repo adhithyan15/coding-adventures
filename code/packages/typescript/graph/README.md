@@ -70,6 +70,7 @@ try {
   console.log(await owner.dfs("London")); // ["London", "Paris"]
   console.log(await owner.isConnected()); // true
   console.log(await owner.connectedComponents()); // [["London", "Paris"]]
+  console.log(await owner.hasCycle()); // false
   await owner.setGraphProperty("region", "Europe");
   await owner.setNodeProperty("London", "kind", "capital");
   await owner.setEdgeProperty("Paris", "London", "weight", 2);
@@ -117,6 +118,10 @@ and has no components. Component seeds and members follow the ordinary graph
 algorithms' locale-aware order; tied labels can retain representation-specific
 insertion order. See
 [`DT00M`](../../../specs/DT00M-typescript-graph-worker-connectivity-reads.md).
+`hasCycle` runs as one worker read request and returns a Boolean without
+advancing revision. It treats present zero-weight edges and self-loops as
+edges, matching the ordinary undirected graph algorithm. See
+[`DT00N`](../../../specs/DT00N-typescript-graph-worker-cycle-read.md).
 Queued requests complete before orderly close. Rejected inputs do not reach
 the worker. The protocol and its limits are specified in
 [`DT00H`](../../../specs/DT00H-typescript-graph-worker-owner.md).

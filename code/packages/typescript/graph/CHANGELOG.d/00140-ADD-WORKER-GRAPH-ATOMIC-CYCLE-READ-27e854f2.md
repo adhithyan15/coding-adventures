@@ -1,0 +1,1 @@
+- Add opt-in WorkerGraph `hasCycle` as one worker read request with ordinary undirected graph parity and unchanged revision. Verify self-loops, zero-weight edges, triangle deletion/re-addition, finite independent union-find states, replayed histories, real-time mixed negative controls, and a strict packed consumer.

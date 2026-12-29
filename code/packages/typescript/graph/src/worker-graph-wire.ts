@@ -30,7 +30,7 @@ export type WorkerGraphRequest =
       properties: GraphPropertyBag;
     }
   | { id: number; kind: "snapshot" }
-  | { id: number; kind: "isConnected" | "connectedComponents" }
+  | { id: number; kind: "isConnected" | "connectedComponents" | "hasCycle" }
   | { id: number; kind: "removeNode"; label: string }
   | { id: number; kind: "removeEdge"; left: string; right: string }
   | { id: number; kind: "hasNode"; label: string }

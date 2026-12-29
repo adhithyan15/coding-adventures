@@ -114,6 +114,26 @@ class OrderedModel {
     return this.components(repr).length <= 1;
   }
 
+  /** Independent undirected union-find cycle oracle over one stored pair per
+   * edge. It never calls Graph or an ordinary algorithm. */
+  hasCycle(): boolean {
+    const parent = new Map([...this.nodes.keys()].map((label) => [label, label]));
+    function root(label: string): string {
+      let current = label;
+      while (parent.get(current) !== current) current = parent.get(current)!;
+      return current;
+    }
+    for (const [left, neighbors] of this.edges) {
+      for (const right of neighbors.keys()) {
+        const a = root(left);
+        const b = root(right);
+        if (a === b) return true;
+        parent.set(a, b);
+      }
+    }
+    return false;
+  }
+
   removeEdge(left: string, right: string): number | undefined {
     if (!this.hasEdge(left, right)) return undefined;
     if (this.edges.get(left)?.delete(right) !== true) this.edges.get(right)?.delete(left);
@@ -310,6 +330,7 @@ async function replay(owner: WorkerGraph, model: OrderedModel, repr: GraphRepr, 
   assert.deepEqual(await owner.snapshot(), model.snapshot(repr));
   assert.deepEqual(await owner.connectedComponents(), model.components(repr));
   assert.equal(await owner.isConnected(), model.isConnected(repr));
+  assert.equal(await owner.hasCycle(), model.hasCycle());
   for (const start of [labels[bytes[0] % labels.length], labels[bytes[bytes.length - 1] % labels.length]]) {
     for (const kind of ["bfs", "dfs"] as const) {
       const expected = model.traverse(start, repr, kind);
@@ -425,6 +446,7 @@ for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
         assert.equal((await owner.snapshot()).revision, model.revision);
         assert.deepEqual(await owner.connectedComponents(), model.components(repr));
         assert.equal(await owner.isConnected(), model.isConnected(repr));
+        assert.equal(await owner.hasCycle(), model.hasCycle());
       } finally {
         await owner.close();
       }
@@ -444,6 +466,7 @@ for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
       assert.deepEqual(await owner.dfs("root"), model.traverse("root", repr, "dfs"));
       assert.deepEqual(await owner.connectedComponents(), model.components(repr));
       assert.equal(await owner.isConnected(), model.isConnected(repr));
+      assert.equal(await owner.hasCycle(), model.hasCycle());
     } finally {
       await owner.close();
     }
