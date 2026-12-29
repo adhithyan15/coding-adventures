@@ -147,7 +147,12 @@ defmodule CodingAdventures.BoardVm.SerialSyncTest do
     test "a replay that never ends is reported as faster than the line" do
       line = port(flood: {:binary.copy(<<7, 0>>, 2048), 1_000_000})
 
-      assert {:error, {:sync_failed, {:unanswered, seen}}} = Serial.connect(opts(line))
+      # Every read is 2048 tiny frames, each decoded, and moves the fake clock
+      # 1 ms. The default 3 000 ms is six million decodes, which on a loaded
+      # machine outlasts ExUnit's 60 s. One 250 ms round shows the same thing.
+      assert {:error, {:sync_failed, {:unanswered, seen}}} =
+               Serial.connect(opts(line, sync_timeout_ms: 250))
+
       assert %{faster_than_line: true, hellos: hellos, bytes: bytes} = seen
       assert hellos >= 1 and bytes > 100_000
       assert_recovers(line)
