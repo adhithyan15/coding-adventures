@@ -1,0 +1,1 @@
+Require the installed full-run context runtime to match the already validated selected runtime before source identity projection. Missing, non-text, and mismatched values refuse through the existing owned-case cleanup.
