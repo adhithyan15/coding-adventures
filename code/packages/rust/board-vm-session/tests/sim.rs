@@ -94,7 +94,7 @@ fn a_refused_request_still_reports_what_the_pins_did_first() {
         push_u8:9 push_true call:gpio_write halt\nrun 1 20\n";
     let (_, lines) = converse(sim(), input.as_bytes());
     assert!(
-        lines[2].starts_with("err run kind=board code=512 events=gpio_open:13:output message="),
+        lines[2].starts_with("err run kind=board code=512 events=gpio_open:13:output;gpio_close:13 message="),
         "{}",
         lines[2]
     );
