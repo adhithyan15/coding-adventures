@@ -214,13 +214,32 @@ LED shows no on level before the first commanded one; items F1 and I1 test
 it), and a port that has not been qualified for it is a second reason,
 besides the link-loss release, to refuse `load="power"`.
 
+The rule is about the **first drive of a pin**, whatever drives it:
+
+| Latch before direction covers | How |
+| --- | --- |
+| `gpio.write` | the first write sets the output latch, then enables the driver |
+| `pwm.write` | `pwm.open` leaves the pin undriven; the first write loads the duty, then connects the timer to the pin. An active-low PWM LED is off at duty 65535, so a pin that started at duty 0 would flash at full brightness |
+| `board-vm-eject` | native code ejected from a rule (§4) makes the same calls in the same order: the generated C sets the latch or the duty before the direction. An ejected rule that glitches where the interpreted one does not is a defect of the ejector |
+
 AWK and Lua have no properties. In Lua, `led:state()` returns a table
-`{ name, value, confirmed_ms, age_ms }` and `led:last_commanded()` a boolean;
-each returns `nil, err` with `err.kind == "closed"` when the LED is not open.
-In AWK, `bvm_state("led")` returns the variant's name and fills
+`{ name, value, confirmed_ms, age_ms }` and `led:last_commanded()` a boolean.
+When the LED is not open each **raises**, like every other call of the Lua
+client: an error table whose `kind` is `closed`. There is no second
+convention of returning `nil` and an error.
+In AWK, `bvm_state("led")` returns the variant's name and sets
 `bvm_field("led.state.value")`, `.confirmed_ms` and `.age_ms`, and
-`bvm_field("led.last_commanded")`; when the LED is not open it returns `""`
-and sets `BVM_ERROR_KIND` to `closed`. Both use the session verb `state`.
+`bvm_field("led.last_commanded")`. **For `unknown` and `not_driven` it clears
+`led.state.value`** (the empty string), so a value left by an earlier
+`driven` is never read as the present one. When the LED is not open it
+returns `""`, clears all four and sets `BVM_ERROR_KIND` to `closed`. Both use
+the session verb `output_state`; the name keeps it apart from BVM01's
+`READ_STATE`, which reads a VM's state and has nothing to do with a pin.
+
+| Language | Actuator state |
+| --- | --- |
+| Lua | `led:state()`, `led:last_commanded()` |
+| AWK | `bvm_state("led")`, `bvm_field("led.state.value")`, `bvm_field("led.last_commanded")` |
 
 With the clock check off (always so for an actuator without (a)), nothing tells
 the host that the board still holds the pin. So a successful `set` **returns**
@@ -593,7 +612,7 @@ be an explicit "forever".
 | forever | Python `count="forever"`, Ruby `count: :forever`, Elixir `count: :forever`, Lua `count = "forever"`, AWK `bvm_tick(periods, "forever")` |
 | names | each must be a **sensor** added to this system, and there must be at least one; anything else is `config`. A device that is added but not scheduled is simply not read |
 | actuators | **cannot be scheduled**: an actuator has no `read`, so its name in a schedule is `config`. It is driven by `set`, and appears in `tick.outputs` only when the failure policy re-drove it or made it safe |
-| `tick.number` | `1`..`2147483647`: starts at 1 and goes up by one for each tick yielded, so the last tick of a counted schedule has `number == count`. A forever schedule that reaches the last number (24.8 days at 1 ms) yields that tick, then stops through the ordinary close path and raises `config`: it does not wrap or repeat a number |
+| `tick.number` | `1`..`2147483647`: starts at 1 and goes up by one for each tick yielded, so the last tick of a counted schedule has `number == count`. A forever schedule that reaches the last number (24.8 days at 1 ms) yields that tick, then stops through the ordinary close path and raises `schedule_exhausted`: it does not wrap or repeat a number, and it does not end as if it had been counted |
 | `tick.scheduled_ms` | the slot's time on the host clock: the start plus a whole number of periods, not the time the read happened. The first slot is the start itself, so tick 1 carries every scheduled device |
 
 The host puts **no wall-clock limit** on a forever schedule. The user stops it:
@@ -660,7 +679,21 @@ A retried read must be **idempotent**: running it twice must leave the part
 as running it once would. The built-in sensors' reads are (a forced
 measurement, or a plain register read with nothing that clears on read). A
 user's driver is retried only if it declares its read idempotent; otherwise
-`retry` on it is `config`. The order after a failed read is fixed: first the
+`retry` on it is `config`. The declaration is a property of the driver named
+**`idempotent`**. It has no default that helps: a driver that does not say
+`true` is not retried.
+
+| Language | Idempotent read |
+| --- | --- |
+| Python | `idempotent = True` |
+| Ruby | `def idempotent? = true` |
+| Elixir | `def idempotent?, do: true` |
+| Lua | `idempotent = true` |
+
+These are a class attribute, a method, a callback and a field of the driver
+table. **AWK has no declaration**: an AWK program's own driver is a function
+its loop calls, the session schedules only the built-in drivers, and so
+`retry` never applies to it. The order after a failed read is fixed: first the
 `RESET_VM` and the [after-a-fault](#after-a-fault) handling of §5, then the
 backoff, then the re-read.
 
@@ -993,7 +1026,9 @@ module, which today means: only `gpio.*`, `time.sleep_ms` and `time.now_ms`
 (**button and LED rules; not ADC, PWM or I²C until D7**), constant pins proven
 under BVM22 `Shipping`, no `push_bytes`, no persistent handles, every handle
 closed. `plan()` says "ejects" or gives the first reason it does not. Ejection
-uses `board-vm-eject`; drivers add no second code generator.
+uses `board-vm-eject`; drivers add no second code generator. Ejected code is
+held to the same [latch-before-direction](#what-an-actuators-state-means) rule
+as the interpreted rule it came from.
 
 ## 5. Errors
 
@@ -1037,6 +1072,7 @@ the board's code, and the [board code table](#board-codes) maps every code.
 | `rule_too_large` | jump range, module size, locals | not_sent | `branch_out_of_range`, `too_many_words`, `module_too_large` |
 | `busy` | a rule occupies the board | not_sent | new, or a board code |
 | `closed` | use after `close()` or after a link error | not_sent | the client's own |
+| `schedule_exhausted` | a forever schedule yielded tick 2,147,483,647, its last number, and stopped | not_sent | the client's own |
 | `board_refused` | the board answered a run with error `0x0200`, `0x0204` or `0x0101`, or with the status `budget_exceeded` or `faulted`. NACK, timeout and bad pin cannot be told apart until D6; the failing step is attached | unknown | a board code |
 | `board_fault` | error `0x0400`, a fault of the board itself, including "resource cleanup failed": an output may still be driven | unknown | a board code |
 | `board_feature_disagreement` | the board refused at upload what its own `HELLO_ACK` promised: a tooling fault, not the user's | not_sent | a board code |
@@ -1156,8 +1192,8 @@ Each operation has its **own** kinds, listed here. An operation that
 | `rule` `plan` | `config`, `rule_too_large`, `unsupported_board` | no |
 | `rule` `stop` | `config` | yes |
 | `system` `add` | `config` | no |
-| `system` `schedule` | `config`, `closed`, `board_reset` | yes |
-| `system` `every` | `config`, `closed`, `board_reset` | yes |
+| `system` `schedule` | `config`, `closed`, `board_reset`, `schedule_exhausted` | yes |
+| `system` `every` | `config`, `closed`, `board_reset`, `schedule_exhausted` | yes |
 | `system` `stop` | none | yes |
 | `system` `close` | none | yes |
 | `reading` `value` | `config` | no |
@@ -1397,7 +1433,7 @@ Session protocol additions for Lua and AWK: a `push_bytes:<hex>` word; the
 bytecode offset on error lines; a trace option that echoes each module's CRC;
 `claim i2c <name> <bus> <addr>` and then
 `i2c <name> write <hex> read <n> [poll <reg> <mask> <want> <tries>]`;
-verbs `device`, `read`, `set`, `state`, `system`, `tick`, `deploy` that run the Rust
+verbs `device`, `read`, `set`, `output_state`, `system`, `tick`, `deploy` that run the Rust
 drivers inside the session program; and `sim` verbs refused on other endpoints.
 Python, Ruby and Elixir bind `board-vm-drivers` in their native extensions and
 use their own transports.
@@ -1471,14 +1507,14 @@ rewrites the same clients and deletes what they would otherwise have used.
 | BT | Bounded I²C bus timeout or watchdog recovery in the Uno R4 firmware (**V1 gate**, not D6) | BVM22 1 | On a board with SDA or SCL held low, the board answers or resets within a stated bound, releases its outputs, and serves again |
 | H0 | Chip-id read on the Uno R4 by `upload .. hex` | BT; board; a sensor for the positive case | The id, or the missing-device error, recorded as evidence |
 | K1 | API contract fixture, including `schedule`, the tick, the actuator state shape and `load` (required on every actuator, `led` included; no default) | — | Fixture and its schema checked in |
-| F1 | Fake peripherals: `FakeBus`, parts, scripted part, `FaultPlan`, three-state outputs and release record | — | Register-level tests; seeds repeat; each fault fires and clears; each release is recorded; an output opened and not yet written is undriven, so an active-low load shows no on level before its first write |
+| F1 | Fake peripherals: `FakeBus`, parts, scripted part, `FaultPlan`, three-state outputs and release record | — | Register-level tests; seeds repeat; each fault fires and clears; each release is recorded; an output opened and not yet written is undriven, so an active-low load shows no on level before its first write, on a GPIO and on a PWM pin alike |
 | D1 | Drivers: transaction builder, grants, BVM18 resource plan, upload cap, `bme280`, `lsm6dsox` (parallel with F1) | K1, BVM22 2 | Known answers pass; sensor failures typed; every module's size asserted within the cap |
 | D2a | `button`, `led` (actuator modules run with keep) | D1 | Unit and fault tests; size asserted |
 | D2b | `analog` | D1 | Unit and fault tests; size asserted |
 | D2c | Rule compiler and foreground `deploy` | D2a, D2b, BVM22 3 | Each V1 rule builds, validates and is within the cap; oversize, unsupported, background and stored refused; ejectable rules proven under `Shipping` |
 | F2 | Virtual board: backend adapters, scenario parser, `sim://`, Elixir NIF | F1, BVM22 1 merged, including its security round (both change the Uno firmware crates) | Elixir tests keep their meaning; values return; old `SimHal` gone; error mapping shared with firmware; stuck bus is silent; a 249-byte module fails as on a board |
 | I1 | Integration: drivers and rules against the virtual board; `admit` wired in | F2, D1, D2c | D1's transcripts and each V1 rule run end to end; an actuator stays on after its module halts |
-| DOC1 | Update BVM04h (also the `state` verb), BVM04, BVM14 (latch before direction in the port contract), BVM18, BVM22 (the `held_resources` bit), BVM24 (it still says `FakeBus` implements BVM22's HAL traits), BVM27 (the program cache; no text yet, being written as BVM27-live-control on branch `claude/board-vm-live-control`) | — | Specs agree before code |
+| DOC1 | Update BVM04h (also the `output_state` verb), BVM04, BVM14 (latch before direction in the port contract, for `gpio.write` and `pwm.write`), BVM18, BVM20 (ejected native code latches before direction), BVM22 (the `held_resources` bit), BVM24 (it still says `FakeBus` implements BVM22's HAL traits), BVM27 (the program cache; no text yet, being written as BVM27-live-control on branch `claude/board-vm-live-control`) | — | Specs agree before code |
 | F3 | Session: `push_bytes`, offset, CRC trace, `i2c` verb | DOC1, F2, BVM22 3 | A transfer runs from AWK and Lua against `sim://`; every session-built module passes `admit` and the cap, with a refused case for each path; an unclaimed `i2c` name, `asm` without raw authority, and raw authority on a TCP or shared endpoint are refused; `raw on` is logged |
 | PT1 | Pico I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification, including BT's stuck-bus check |
 | PT2 | ESP32 I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification, including BT's stuck-bus check |

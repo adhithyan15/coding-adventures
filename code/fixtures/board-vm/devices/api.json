@@ -315,12 +315,13 @@
       "after_close": "closed",
       "after_failed_close": "unknown",
       "access": [
-        {"language": "lua", "text": "led:state() and led:last_commanded(); nil, err with err.kind == \"closed\" when not open"},
-        {
-          "language": "awk",
-          "text": "bvm_state(\"led\"), then bvm_field(\"led.state.value\"), .confirmed_ms, .age_ms and bvm_field(\"led.last_commanded\"); returns \"\" and sets BVM_ERROR_KIND to closed when not open"
-        }
-      ]
+        {"language": "lua", "text": "led:state(), led:last_commanded()"},
+        {"language": "awk", "text": "bvm_state(\"led\"), bvm_field(\"led.state.value\"), bvm_field(\"led.last_commanded\")"}
+      ],
+      "lua_when_not_open": "raises",
+      "awk_when_not_open": "returns the empty string and sets BVM_ERROR_KIND",
+      "awk_value_cleared_for": ["unknown", "not_driven"],
+      "session_verb": "output_state"
     },
     "pwm": {
       "handle": "pwm_output",
@@ -338,7 +339,8 @@
     },
     "without_held_resources": {"keep_handles_after_run": true, "other_transaction": "unsupported_board", "clock_check": "off"},
     "safe": {"meaning": "the level driven while the device is open", "released_state": "undriven", "on_requires_load": "indicator", "on_with_power": "config"},
-    "open_without_glitch": "latch_before_direction"
+    "open_without_glitch": "latch_before_direction",
+    "latch_before_direction_covers": ["gpio.write", "pwm.write", "board-vm-eject"]
   },
   "system": {
     "options": [
@@ -384,7 +386,7 @@
           {"name": "count", "type": "count", "unit": "count", "required": true, "also": ["forever"], "range": {"min": 1, "max": 2147483647}}
         ],
         "returns": "tick",
-        "raises": ["config", "closed", "board_reset"],
+        "raises": ["config", "closed", "board_reset", "schedule_exhausted"],
         "exchanges": true
       },
       {
@@ -395,7 +397,7 @@
           {"name": "count", "type": "count", "unit": "count", "required": true, "also": ["forever"], "range": {"min": 1, "max": 2147483647}}
         ],
         "returns": "tick",
-        "raises": ["config", "closed", "board_reset"],
+        "raises": ["config", "closed", "board_reset", "schedule_exhausted"],
         "exchanges": true
       },
       {"name": "stop", "args": [], "raises": [], "exchanges": true},
@@ -412,6 +414,17 @@
       "on_actuator": "config",
       "read_must_be_idempotent": true,
       "not_declared_idempotent": "config",
+      "idempotent_declaration": {
+        "name": "idempotent",
+        "omitted_means": false,
+        "spelling": [
+          {"language": "python", "text": "idempotent = True"},
+          {"language": "ruby", "text": "def idempotent? = true"},
+          {"language": "elixir", "text": "def idempotent?, do: true"},
+          {"language": "lua", "text": "idempotent = true"}
+        ],
+        "not_in": ["awk"]
+      },
       "order": ["after_fault", "backoff", "read"]
     }
   },
@@ -435,7 +448,7 @@
     "periods_start_together": true,
     "simultaneous_order": "order added",
     "catch_up": false,
-    "number_exhausted": "config"
+    "number_exhausted": "schedule_exhausted"
   },
   "tick": {
     "yielded_when": "any device is due",
@@ -714,6 +727,7 @@
       },
       {"name": "busy", "effect": "not_sent", "source": "new", "session_kinds": []},
       {"name": "closed", "effect": "not_sent", "source": "client", "session_kinds": []},
+      {"name": "schedule_exhausted", "effect": "not_sent", "source": "client", "session_kinds": []},
       {"name": "board_refused", "effect": "unknown", "source": "board", "session_kinds": []},
       {"name": "board_fault", "effect": "unknown", "source": "board", "session_kinds": []},
       {"name": "board_feature_disagreement", "effect": "not_sent", "source": "board", "session_kinds": []},

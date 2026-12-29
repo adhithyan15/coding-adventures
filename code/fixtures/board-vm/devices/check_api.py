@@ -438,6 +438,14 @@ def i10_state_shape(doc: dict) -> Iterator[str]:
         for field in variant["fields"]:
             if field["name"] == "value" and field["type"] != "boolean":
                 yield "$.actuator.state: a state value must be a boolean"
+    # AWK keeps fields in one flat table, so a value left by an earlier
+    # ``driven`` would still be there.  It must be cleared for exactly the
+    # variants that have no value.
+    valueless = sorted(
+        name for name, fields in variants.items() if "value" not in fields
+    )
+    if sorted(doc["actuator"]["state"]["awk_value_cleared_for"]) != valueless:
+        yield "$.actuator.state: AWK must clear the value for the variants without one"
     for device in doc["devices"]:
         if device["role"] == "actuator":
             properties = {p["name"]: p["type"] for p in device.get("properties", [])}
@@ -883,6 +891,12 @@ def i22_raises(doc: dict) -> Iterator[str]:
     for kind in doc["system"]["retry"]["retried"]:
         if kind not in read_kinds:
             yield f"$.system.retry.retried: no read raises {kind!r}"
+    # The declaration that lets a user's driver be retried is spelled in
+    # every language, or the language is named as having none.
+    declaration = doc["system"]["retry"]["idempotent_declaration"]
+    spelled = [entry["language"] for entry in declaration["spelling"]]
+    if sorted(spelled + declaration["not_in"]) != sorted(doc["languages"]):
+        yield "$.system.retry.idempotent_declaration: every language, once"
 
 
 # The only inputs a caller may leave out without a default taking their place.
@@ -1228,6 +1242,39 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
         for c in doc["errors"]["board_codes"]
     }
     compare("board code", found_rows, wanted_rows)
+
+    def spelled(header: str) -> set[str] | None:
+        """A table with a language in the first column, code in the second."""
+        rows = table(spec, header)
+        return rows and {f"{r[0].lower()} {', '.join(_ticked(r[1]))}" for r in rows}
+
+    def texts(entries: list[dict]) -> set[str]:
+        return {f"{entry['language']} {entry['text']}" for entry in entries}
+
+    retry = doc["system"]["retry"]
+    compare(
+        "idempotent spelling",
+        texts(retry["idempotent_declaration"]["spelling"]),
+        spelled("| Language | Idempotent read |"),
+    )
+    state = doc["actuator"]["state"]
+    compare(
+        "state access", texts(state["access"]), spelled("| Language | Actuator state |")
+    )
+    flat = " ".join(spec.split())
+    for sentence in (
+        f"Both use the session verb `{state['session_verb']}`",
+        f"verbs `device`, `read`, `set`, `{state['session_verb']}`,",
+        "When the LED is not open each **raises**",
+        "**AWK has no declaration**",
+    ):
+        if sentence not in flat:
+            problems.append(f"spec: no longer says {sentence!r}")
+
+    rows = table(spec, "| Latch before direction covers | How |")
+    wanted = rows and {_ticked(r[0])[0] for r in rows}
+    compare("latch rule", set(doc["actuator"]["latch_before_direction_covers"]), wanted)
+
     # Section 5: which requests each answer class covers.
     rows = table(spec, "| Answer to | Requests |")
     cells = {_ticked(r[0])[0]: _ticked(r[1]) for r in rows or []}

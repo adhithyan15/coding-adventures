@@ -247,6 +247,32 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
         "errors"]["raw_authority"]["session_kinds"].remove("unknown_op")),
     ("schema", "a user's bad assembly reported as a defect", lambda d: d[
         "errors"]["raw_authority"].update(session_kinds_are="internal")),
+    ("I10", "AWK keeping a stale value for not_driven", lambda d: d["actuator"][
+        "state"]["awk_value_cleared_for"].remove("not_driven")),
+    ("I10", "AWK clearing the value of a driven pin", lambda d: d["actuator"][
+        "state"]["awk_value_cleared_for"].append("driven")),
+    ("schema", "Lua returning nil where the client raises", lambda d: d["actuator"][
+        "state"].update(lua_when_not_open="nil, err")),
+    ("schema", "a session verb that reads like READ_STATE", lambda d: d["actuator"][
+        "state"].update(session_verb="state")),
+    ("spec", "a Lua state call the spec does not have", lambda d: pick(
+        d["actuator"]["state"]["access"], "lua", "language").update(
+            text="led.state")),
+    ("spec", "the latch rule forgetting PWM", lambda d: d["actuator"][
+        "latch_before_direction_covers"].remove("pwm.write")),
+    ("spec", "the latch rule forgetting ejected code", lambda d: d["actuator"][
+        "latch_before_direction_covers"].remove("board-vm-eject")),
+    ("I22", "a language with no word on idempotence", lambda d: d["system"]["retry"][
+        "idempotent_declaration"]["spelling"].pop()),
+    ("spec", "an idempotent spelling the spec does not have", lambda d: pick(
+        d["system"]["retry"]["idempotent_declaration"]["spelling"], "ruby",
+        "language").update(text="idempotent!")),
+    ("schema", "a driver retried unless it says otherwise", lambda d: d["system"][
+        "retry"]["idempotent_declaration"].update(omitted_means=True)),
+    ("schema", "the tick cap reported as a bad option", lambda d: d["schedule"].update(
+        number_exhausted="config")),
+    ("spec", "a schedule that cannot say it ran out of numbers", lambda d: pick(
+        d["system"]["methods"], "schedule")["raises"].remove("schedule_exhausted")),
     ("schema", "a retried error that does not exist",
      lambda d: d["system"]["retry"]["retried"].append("oops")),
     ("I12", "an error field promised but not listed",
