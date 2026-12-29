@@ -12,6 +12,7 @@ if str(_TESTS_DIR) not in sys.path:
 import test_analyzer_and_cli  # noqa: E402
 import test_cwe_detectors  # noqa: E402
 import test_device  # noqa: E402
+import test_frozen_tables  # noqa: E402
 import test_hostile_inputs  # noqa: E402
 import test_pbt  # noqa: E402
 import test_scanner_capabilities  # noqa: E402
@@ -27,6 +28,7 @@ def main() -> int:
     test_analyzer_and_cli.register_tests(suite)
     test_cwe_detectors.register_tests(suite)
     test_device.register_tests(suite)
+    test_frozen_tables.register_tests(suite)
     test_hostile_inputs.register_tests(suite)
     test_pbt.register_tests(suite)
     test_scanner_capabilities.register_tests(suite)
