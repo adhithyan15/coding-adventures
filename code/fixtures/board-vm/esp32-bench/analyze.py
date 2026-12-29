@@ -541,7 +541,12 @@ def analyse_cell(
     good, bad, calls, regions, gaps, hosts, wakes = 0, [], [], [], [], [], []
     calls_net, regions_net = [], []
     corrupt = [i for i, t in enumerate(trials) if not t["intact"]]
-    requested = int(meta.get("trials", len(trials)))
+    # How many trials were asked for comes from the host's own line, never
+    # from how many turned up: a cut-off file would then count as complete.
+    asked = meta.get("trials", "")
+    if not is_number(asked) or int(asked) <= 0:
+        raise SystemExit(f"{path}: no number of trials asked for (#HOSTMETA trials=)")
+    requested = int(asked)
     for i, t in enumerate(trials):
         if not t["intact"]:
             continue  # counted under "corrupt", never as a match or mismatch
@@ -717,13 +722,17 @@ def run_problems(
         )
     else:
         meta = json.loads(meta_path.read_text())
-        status = meta.get("status", "complete" if "finished" in meta else "unfinished")
+        # Nothing absent is assumed to be well ("finished" says nothing
+        # about success).
+        status = meta.get("status", "not recorded")
         if status != "complete":
             problems.append(
                 f"run status is {status}: {meta.get('failure', 'no reason recorded')}"
             )
-        dirty = meta.get("dirty_files_at_start", 0)
-        if dirty:
+        dirty = meta.get("dirty_files_at_start")
+        if type(dirty) is not int:
+            problems.append("meta.json records no dirty_files_at_start")
+        elif dirty:
             files = ", ".join(meta.get("dirty_at_start", [])) or "not recorded"
             problems.append(
                 f"built from a tree with {dirty} uncommitted file(s): {files}"

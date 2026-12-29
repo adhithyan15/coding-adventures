@@ -13,13 +13,18 @@ both figures, across the 32-bit counter's wrap.
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import analyze
+import compare
 import oracle
 
 HOOK = 10  # cycles from t_in to t_out, every hook
@@ -85,6 +90,61 @@ class NetOfHookTimings(unittest.TestCase):
             self.assertEqual(cell["call_us"]["median"], call)
             hooks = events * HOOK + (HOOK if extra_after else 0)
             self.assertEqual(cell["call_net_us"]["median"], call - hooks)
+
+
+class NothingAbsentIsAssumed(unittest.TestCase):
+    """analyze.py and compare.py refuse a record with a field missing."""
+
+    GOOD: ClassVar[dict] = {
+        "status": "complete",
+        "dirty_files_at_start": 0,
+        "finished": "t",
+    }
+
+    def run_problems(self, meta: dict) -> list[str]:
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "meta.json").write_text(json.dumps(meta))
+            return analyze.run_problems(Path(root), [], {})
+
+    def test_a_missing_status_or_dirty_count_is_refused(self):
+        good = self.run_problems(self.GOOD)
+        for why in ("run status", "uncommitted", "dirty_files_at_start"):
+            self.assertFalse([p for p in good if why in p], good)
+        for field, why in (
+            # "finished" is still there: it says nothing about success.
+            ("status", "run status is not recorded: no reason recorded"),
+            ("dirty_files_at_start", "meta.json records no dirty_files_at_start"),
+        ):
+            with self.subTest(field):
+                meta = {k: v for k, v in self.GOOD.items() if k != field}
+                self.assertIn(why, self.run_problems(meta))
+
+    def test_a_cell_with_no_number_of_trials_asked_for_is_refused(self):
+        trial = toggle_trial(False)[0]
+        boot = sealed([f"#BVMBOOT board=esp32 mode=native cpu_hz={CPU_HZ}"])
+        for asked in ("", " trials=", " trials=0", " trials=x"):
+            with self.subTest(asked), tempfile.TemporaryDirectory() as root:
+                path = Path(root) / "native-toggle.txt"
+                host = f"#HOSTMETA board=esp32 mode=native wl=toggle{asked}\n"
+                path.write_text(host + boot + trial)
+                with self.assertRaisesRegex(SystemExit, "no number of trials"):
+                    analyze.analyse_cell(path, "native", "toggle")
+
+    def test_a_run_that_names_no_commit_is_not_compared(self):
+        with tempfile.TemporaryDirectory() as root:
+            for meta, status in (({"commit": "c0"}, 0), ({}, 1), ({"commit": ""}, 1)):
+                run = Path(root) / "a"
+                run.mkdir(exist_ok=True)
+                (run / "meta.json").write_text(json.dumps(meta))
+                (run / "summary.json").write_text(
+                    json.dumps({"cells": [], "footprint": {}})
+                )
+                out = io.StringIO()
+                with self.subTest(meta=meta), contextlib.redirect_stderr(out):
+                    with contextlib.redirect_stdout(out):
+                        code = compare.main([str(run)])
+                    self.assertEqual(code, status, out.getvalue())
+                    self.assertEqual("names no commit" in out.getvalue(), bool(status))
 
 
 if __name__ == "__main__":

@@ -76,7 +76,8 @@ def load(run: Path) -> dict:
         "run": run,
         "board": board,
         "cpu_hz": int(hz) if hz else None,
-        "commit": meta.get("commit", "?"),
+        # "" if none is recorded, which comparison_problems refuses.
+        "commit": meta.get("commit") or "",
         "by": {(c["mode"], c["workload"]): c for c in cells},
         "footprint": summary.get("footprint", {}),
         "iteration": summary.get("iteration", {}),
@@ -308,6 +309,8 @@ def comparison_problems(
             images, vary | {"extra_features"}, allow_unknown, board=board
         )
     for r in runs:
+        if not isinstance(r["commit"], str) or not r["commit"]:
+            problems.append(f"{r['run'].name}: meta.json names no commit")
         problems += [
             f"{r['run'].name}: {why}"
             for why in analyze.flash_readback_problems(

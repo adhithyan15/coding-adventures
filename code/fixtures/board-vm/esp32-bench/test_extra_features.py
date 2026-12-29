@@ -177,6 +177,7 @@ class Comparisons(unittest.TestCase):
                     "footprint": {"live": {"extra_features": features, **FLASH_FIELDS}},
                 }
                 (run / "summary.json").write_text(json.dumps(summary))
+                (run / "meta.json").write_text(json.dumps({"commit": "c0"}))
                 runs.append(str(run))
             err = io.StringIO()
             with (
@@ -228,6 +229,7 @@ class Comparisons(unittest.TestCase):
                     "footprint": {"live": {"extra_features": features, **FLASH_FIELDS}},
                 }
                 (run / "summary.json").write_text(json.dumps(summary))
+                (run / "meta.json").write_text(json.dumps({"commit": "c0"}))
                 runs.append(str(run))
             out = io.StringIO()
             with contextlib.redirect_stdout(out):

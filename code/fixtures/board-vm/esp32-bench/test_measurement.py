@@ -391,7 +391,7 @@ class AcrossBoards(unittest.TestCase):
     def run_dir(self, root: Path, name: str, board: str, flash: dict) -> str:
         run = root / name
         run.mkdir()
-        (run / "meta.json").write_text(json.dumps({"board": board}))
+        (run / "meta.json").write_text(json.dumps({"board": board, "commit": "c0"}))
         boot = {**flash, "cpu_hz": "240000000", "board": board}
         if board == "pico":
             boot.update(dict.fromkeys(analyze.XIP_REGISTERS, "1"))
@@ -435,7 +435,8 @@ class AcrossBoards(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             run = Path(d) / "a"
             run.mkdir()
-            (run / "meta.json").write_text(json.dumps({"board": "esp32"}))
+            meta = {"board": "esp32", "commit": "c0"}
+            (run / "meta.json").write_text(json.dumps(meta))
             boot = {**FAST, "cpu_hz": "240000000", "board": "esp32"}
             cell = {"mode": "native", "workload": "mix", "boot": boot, "boots": [boot]}
             summary = {"cells": [cell], "footprint": {}}
