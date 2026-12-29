@@ -74,11 +74,18 @@ pub struct DispatchForm {
 pub enum Dispatch {
     /// BVM03's loop with W5's slice limits.
     Interpreter1,
+    /// BVM25's fast loop, in a build that can also fall back to
+    /// `Interpreter1`: a port's peak must cover both.
+    FastLoop1,
 }
 
 /// The form this build of the runtime has.
 pub const DISPATCH_FORM: DispatchForm = DispatchForm {
-    dispatch: Dispatch::Interpreter1,
+    dispatch: if cfg!(feature = "fast-form") {
+        Dispatch::FastLoop1
+    } else {
+        Dispatch::Interpreter1
+    },
     meter_in_memory: cfg!(feature = "meter-in-memory"),
     hot_path_in_ram: cfg!(feature = "hot-path-in-ram"),
 };
@@ -516,7 +523,7 @@ enum AfterCall {
 mod tests {
     extern crate std;
 
-    use super::DISPATCH_SOURCE_HASH;
+    use super::{Dispatch, DISPATCH_FORM, DISPATCH_SOURCE_HASH};
     use std::vec::Vec;
 
     /// The code between each pair of markers, hashed with 64-bit FNV-1a:
@@ -560,6 +567,16 @@ mod tests {
             hash, DISPATCH_SOURCE_HASH,
             "{hash:#x}; see DISPATCH_SOURCE_HASH"
         );
+    }
+
+    #[test]
+    fn a_build_with_the_fast_form_says_so() {
+        let expected = if cfg!(feature = "fast-form") {
+            Dispatch::FastLoop1
+        } else {
+            Dispatch::Interpreter1
+        };
+        assert_eq!(DISPATCH_FORM.dispatch, expected);
     }
 
     #[test]
