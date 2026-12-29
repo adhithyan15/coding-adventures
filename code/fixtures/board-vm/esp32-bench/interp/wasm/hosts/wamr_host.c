@@ -40,6 +40,15 @@
  * gets a 1 KiB wasm operand stack and no host-managed heap: the workloads
  * keep everything in locals and have no linear memory.
  *
+ * Trusted, fixed modules only. This glue runs the three workload modules
+ * build_wasm.sh compiled from this repository and wasm_module.py checked;
+ * it is not a sandbox and must not be reused to run untrusted WebAssembly.
+ * WAMR's own native-stack check on ESP-IDF depends on the FreeRTOS trace
+ * facility (os_thread_get_stack_boundary returns NULL without it); this
+ * Arduino core enables it, but the check was not tested here, and the
+ * bounds and memory checks were configured for these modules, not for
+ * hostile ones.
+ *
  * Results map as for the other contenders: no result → halted, unit; one
  * i32 → halted, u32; an exception (a refused effect, an argument out of
  * range, a failed load) → faulted.

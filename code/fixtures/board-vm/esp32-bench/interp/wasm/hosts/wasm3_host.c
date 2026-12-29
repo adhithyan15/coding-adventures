@@ -30,6 +30,15 @@
  * Every function is written out instead of with wasm3's m3ApiRawFunction
  * macro, so the Pico can compile this file with the bench's -Wall -Wextra
  * -Werror: the macro's signature has parameters these functions do not use.
+ *
+ * Trusted, fixed modules only. This glue runs the three workload modules
+ * build_wasm.sh compiled from this repository and wasm_module.py checked;
+ * it is not a sandbox and must not be reused to run untrusted WebAssembly.
+ * In particular, wasm3's embedded configuration on all three boards has no
+ * native-stack limit (d_m3MaxNativeStack 0, wasm3's own default for these
+ * platforms), so a module that recursed deeply could overrun the C stack
+ * unchecked; the Uno R4's after-run stack report is how this harness would
+ * see it, not a guard.
  */
 #include <stdint.h>
 
