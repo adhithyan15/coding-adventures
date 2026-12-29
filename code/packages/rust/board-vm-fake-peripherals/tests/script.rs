@@ -25,7 +25,7 @@ fn register_map_reads_writes_and_resets() {
     bus.i2c_write(1, ADDRESS, &[0x01, 0xAA, 0xBB]).unwrap();
     assert_eq!(read(&mut bus, ADDRESS, 0x01), Ok([0xAA, 0xBB]));
     assert_eq!(read(&mut bus, ADDRESS, 0x01), Ok([0, 0]), "power cycled");
-    let Some(Part::Scripted(ScriptedPart::Registers(map))) = bus.part_mut(1, ADDRESS) else {
+    let Some(map) = bus.registers_mut(1, ADDRESS) else {
         panic!("not a register map");
     };
     assert_eq!(map.get(0x07), 0x04);
@@ -57,7 +57,7 @@ fn scripted<'c>(clock: &'c VirtualClock) -> FakeBus<'c> {
 }
 
 fn outcome(bus: &mut FakeBus<'_>) -> (bool, Option<usize>) {
-    let Some(Part::Scripted(ScriptedPart::Script(script))) = bus.part_mut(1, ADDRESS) else {
+    let Some(script) = bus.script_mut(1, ADDRESS) else {
         panic!("not a script");
     };
     (script.finished(), script.failed_step())

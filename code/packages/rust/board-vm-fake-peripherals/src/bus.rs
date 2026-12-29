@@ -27,7 +27,7 @@ use crate::button::Button;
 use crate::clock::Timebase;
 use crate::fault::{Count, Extreme, FaultKind, FaultPlan, Fired, Selector, MAX_RULES};
 use crate::lsm6dsox::Lsm6dsox;
-use crate::script::ScriptedPart;
+use crate::script::{RegisterMap, Script, ScriptedPart};
 use crate::signal::noise;
 use crate::target::{Effects, I2cTarget, Override};
 
@@ -406,8 +406,52 @@ impl<'p> FakeBus<'p> {
         Ok(())
     }
 
-    /// The part at an address, to inspect or change it.
-    pub fn part_mut(&mut self, bus: u8, address: u8) -> Option<&mut Part<'p>> {
+    // Parts are reached by their concrete type. There is deliberately no
+    // accessor for the [`Part`] itself: swapping one kind for another would
+    // slip past the check [`FakeBus::attach`] made on its fault plan.
+
+    /// The BME280 at an address, to inspect or change it.
+    pub fn bme280_mut(&mut self, bus: u8, address: u8) -> Option<&mut Bme280> {
+        match self.part_at(bus, address)? {
+            Part::Bme280(part) => Some(part),
+            _ => None,
+        }
+    }
+
+    /// The LSM6DSOX at an address.
+    pub fn lsm6dsox_mut(&mut self, bus: u8, address: u8) -> Option<&mut Lsm6dsox> {
+        match self.part_at(bus, address)? {
+            Part::Lsm6dsox(part) => Some(part),
+            _ => None,
+        }
+    }
+
+    /// The register map at an address.
+    pub fn registers_mut(&mut self, bus: u8, address: u8) -> Option<&mut RegisterMap> {
+        match self.part_at(bus, address)? {
+            Part::Scripted(ScriptedPart::Registers(part)) => Some(part),
+            _ => None,
+        }
+    }
+
+    /// The script at an address.
+    pub fn script_mut(&mut self, bus: u8, address: u8) -> Option<&mut Script<'p>> {
+        match self.part_at(bus, address)? {
+            Part::Scripted(ScriptedPart::Script(part)) => Some(part),
+            _ => None,
+        }
+    }
+
+    /// The caller's own model at an address. (A `dyn` value can be used but
+    /// not replaced through this reference.)
+    pub fn custom_mut(&mut self, bus: u8, address: u8) -> Option<&mut (dyn I2cTarget + 'p)> {
+        match self.part_at(bus, address)? {
+            Part::Custom(part) => Some(&mut **part),
+            _ => None,
+        }
+    }
+
+    fn part_at(&mut self, bus: u8, address: u8) -> Option<&mut Part<'p>> {
         let at = self.slot(bus, address)?;
         self.slots[at].as_mut().map(|slot| &mut slot.part)
     }

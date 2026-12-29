@@ -379,8 +379,8 @@ fn bad_addresses_buses_and_pins() {
         bus.i2c_write(BUSES as u8, BME, &[0]),
         Err(BusError::NoSuchBus)
     );
-    assert!(bus.part_mut(1, BME).is_some());
-    assert!(bus.part_mut(1, 0x10).is_none());
+    assert!(bus.bme280_mut(1, BME).is_some());
+    assert!(bus.bme280_mut(1, 0x10).is_none());
     let refused = |bus: &mut FakeBus<'_>, b, a| {
         bus.attach(b, a, bme(Environment::default()), FaultPlan::new())
             .unwrap_err()
@@ -686,6 +686,51 @@ fn a_custom_target_refuses_data_faults_by_default() {
         let result = bus.attach(1, BME, Part::Custom(&mut plain), once(0, kind));
         assert_eq!(result.is_ok(), kind == FaultKind::PowerCycle, "{kind:?}");
     }
+}
+
+/// Parts are reached only as what they are, so one cannot be swapped for a
+/// kind that its fault plan was not checked against.
+#[test]
+fn parts_are_reached_by_their_own_type() {
+    struct Own(u8);
+    impl I2cTarget for Own {
+        fn start(&mut self, _now_us: u64) {}
+        fn write_byte(&mut self, _now_us: u64, _byte: u8) -> bool {
+            true
+        }
+        fn read_byte(&mut self, _now_us: u64) -> u8 {
+            self.0
+        }
+        fn power_cycle(&mut self, _now_us: u64) {
+            self.0 = 0;
+        }
+    }
+    let mut own = Own(7);
+    let clock = VirtualClock::new();
+    let mut bus = FakeBus::new(&clock, BusConfig::default());
+    let none = FaultPlan::new();
+    attach(&mut bus, 1, bme(Environment::default()), none.clone());
+    attach(&mut bus, 2, imu(Motion::default()), none.clone());
+    attach(&mut bus, 3, Part::Custom(&mut own), none.clone());
+    let map = Part::Scripted(ScriptedPart::Registers(RegisterMap::new()));
+    attach(&mut bus, 4, map, none.clone());
+    let script = Part::Scripted(ScriptedPart::Script(Script::new(&[])));
+    attach(&mut bus, 5, script, none);
+    for address in 0..=5 {
+        let found = [
+            bus.bme280_mut(1, address).is_some(),
+            bus.lsm6dsox_mut(1, address).is_some(),
+            bus.custom_mut(1, address).is_some(),
+            bus.registers_mut(1, address).is_some(),
+            bus.script_mut(1, address).is_some(),
+        ];
+        let want: [bool; 5] = core::array::from_fn(|kind| kind + 1 == usize::from(address));
+        assert_eq!(found, want, "{address}");
+    }
+    bus.custom_mut(1, 3).unwrap().power_cycle(0);
+    let mut byte = [9];
+    bus.i2c_read(1, 3, &mut byte).unwrap();
+    assert_eq!(byte, [0]);
 }
 
 #[test]
