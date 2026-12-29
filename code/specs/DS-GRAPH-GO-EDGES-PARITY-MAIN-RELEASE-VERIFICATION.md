@@ -80,10 +80,30 @@ independent exact-tree, compiled scoped/global shard and CI-S20 review.
   JSON SHA-256
   `0820a589f9423c584df41a9d3648ecdf28c52fd793e609a335d5310ce8cdca84`.
   Affected packages are planning results, not three or eleven executed
-  BUILDs. A later backlog-only durable-SHA pin will have its own docs-only
-  plan account. Independent correctness and security review passed at exact
+  BUILDs. The backlog-only durable-SHA pin has a separate docs-only plan
+  account below. Independent correctness and security review passed at exact
   staged tree `6f8fa0febad51cf59eef57171215351e69afbaf6`.
-  CI-S19/preflight and independent remote review remain pending.
+  The feature commit later passed CI-S19/private/trigger/open-PR gates and
+  independent remote review; release preflight remains pending.
+
+## Durable implementation and metadata scope
+
+The implementation commit `1751cde08b6482cd55588bfa0593e84a0f84f316`
+is durable on `warehouse/go-graph-edges-parity-release-main`; independent
+fresh remote fetch matched its reviewed tree
+`ae967eb22b547fd4593fb58f42847b4a21fef6bb` and changed blobs. This
+metadata update pins that SHA in the DS backlog. The docs-only normal
+validated plan used disposable commit `e31844b604` (tree
+`c146308d3ed62dfc4175b15aab33b45dcf173413`) with the actual feature
+commit `1751cde08b` as its `-diff-base`. It discovered 6,538 packages,
+reported no package files changed, passed orphan checks, and selected none
+of the 33 special jobs, including `human-language-corpus`. Log SHA-256
+`6c2df8432f81881e9a52d5829a8481ace0dafe1cec7437d70a136aa94d20bc7b`;
+JSON SHA-256
+`4280b1972ec547f913101f7173f8c1d30e5121053f8de08d6aa40de28262288a`.
+The final metadata tree differs from that sim only in this receipt's plan
+account. This docs-only result is separate from the feature-only and
+combined plans above; it does not establish hosted CI execution.
 
 ## Bounds and release state
 
