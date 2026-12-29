@@ -1530,6 +1530,11 @@ HAL is gone.
   sees a background run frozen between requests, which neither `sim://` nor a
   real board does. Host code tested only on `Transport.Fake` can assume
   something false about a board.
+- **`sim://` moves only on a request: there is no idle tick.** A background
+  run advances a few slices before each request and not while the host is
+  silent, although a board's main loop goes on. Only `board-vm repl` ticks it
+  while waiting for its user. A host that sleeps and then looks sees less
+  progress on `sim://` than on a board.
 - Changed meanings in the Elixir tests: a floating input reads as noise; a
   run that ends releases open pins; the board is the ESP32's in name and size.
 - **The 249-byte row** is about one upload chunk: its echo does not fit the
@@ -1622,7 +1627,8 @@ virtual board.
 native extensions.
 
 - The extensions bind `board_vm_session::sim::SimSession`, which wraps the
-  `sim://` link: one wire frame in, one out. The SDK's own session builds and
+  `sim://` link (`SimLink`, still in `board-vm-cli`; moving it into
+  `board-vm-session` is #24260): one wire frame in, one out. The SDK's own session builds and
   reads the frames, so it is the SDK's ordinary path that is exercised.
 - The endpoint is at most the scheme plus the largest scenario, is checked
   before it is read, and is never a path. A `sim://` connection is decided
@@ -1632,6 +1638,8 @@ native extensions.
   simulated board, and not over the SDK's transports: it shows that a
   scenario's sensor is read by the Rust driver without any language repeating
   it. The device layer for real boards is still P1a and R1, and replaces it.
+  The call is provisional until then: it resets the VM and replaces the
+  stored program in slot 1.
 
 ### Faults from both sides
 
