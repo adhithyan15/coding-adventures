@@ -1,0 +1,1 @@
+Require the admitted installed context platform label to use the pinned probe's OS prefix plus a nonempty ASCII suffix, within the existing 64-byte limit. Preserve the suffix without claiming a machine-architecture match.

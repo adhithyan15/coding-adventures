@@ -178,6 +178,7 @@ def make_controls(
                         "source_revision": profile.source_revision,
                         "runtime": profile.runtime,
                         "format": "NN59-context-v1",
+                        "platform": "linux-synthetic",
                         "source_files": [],
                     }).decode("utf-8")
 
@@ -267,7 +268,7 @@ def make_controls(
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
 
-        def _default_plan_invoke(self, inventory_mismatch=None, runtime_value="__profile_runtime__", format_value="NN59-context-v1"):
+        def _default_plan_invoke(self, inventory_mismatch=None, runtime_value="__profile_runtime__", format_value="NN59-context-v1", platform_value="linux-synthetic"):
             with tempfile.TemporaryDirectory(
                 dir="/dev/shm", prefix="nn59-plan-context-07c25b91-"
             ) as temporary:
@@ -316,11 +317,14 @@ def make_controls(
                         "source_revision": profile.source_revision,
                         "source_files": context_rows,
                         "format": format_value,
+                        "platform": platform_value,
                     }
                     if runtime_value != "missing":
                         document["runtime"] = profile.runtime if runtime_value == "__profile_runtime__" else runtime_value
                     if format_value == "__missing__":
                         del document["format"]
+                    if platform_value == "__missing__":
+                        del document["platform"]
                     return compact_bytes(document).decode("utf-8")
 
                 def probe(_executable, _cwd):
@@ -471,6 +475,27 @@ def make_controls(
             self.assertEqual(observed["root_reads"], [])
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
+
+        def _assert_platform_refusal(self, platform_value):
+            observed = self._default_plan_invoke(platform_value=platform_value)
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertEqual(str(observed["error"]), "installed full-run context platform mismatch")
+            self.assertEqual(observed["source_reads"], 17)
+            self.assertEqual(observed["root_reads"], [])
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_wrong_platform_prefix_refuses_and_cleans(self):
+            self._assert_platform_refusal("darwin-synthetic")
+
+        def test_default_plan_missing_platform_refuses_and_cleans(self):
+            self._assert_platform_refusal("__missing__")
+
+        def test_default_plan_malformed_platform_refuses_and_cleans(self):
+            for platform_value in (31317, "linux-", "linux-μ", "linux-" + "x" * 59):
+                with self.subTest(platform_value=platform_value):
+                    self._assert_platform_refusal(platform_value)
 
         def test_pure_installed_context_parser_entrypoint(self):
             self.assertIsNotNone(installed_context_parser, "pure parser entrypoint is absent")

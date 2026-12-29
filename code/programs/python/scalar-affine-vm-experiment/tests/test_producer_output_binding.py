@@ -2165,7 +2165,8 @@ class InstalledFinalInputHandoffTests(unittest.TestCase):
 
             def context(run_id):
                 return compact_bytes({"format": "NN59-context-v1", "run_id": run_id,
-                    "source_revision": profile.source_revision, "runtime": profile.runtime, "source_files": []}).decode()
+                    "source_revision": profile.source_revision, "runtime": profile.runtime,
+                    "platform": "linux-synthetic", "source_files": []}).decode()
 
             def source_identities(_context, _paths, _origins):
                 if injected_failure == "plan":
@@ -2312,7 +2313,8 @@ class InstalledReturnedRevisionTreeTests(unittest.TestCase):
 
             def context_provider(run_id):
                 return compact_bytes({"format": "NN59-context-v1", "run_id": run_id,
-                    "source_revision": profile.source_revision, "runtime": profile.runtime, "source_files": []}).decode("utf-8")
+                    "source_revision": profile.source_revision, "runtime": profile.runtime,
+                    "platform": "linux-synthetic", "source_files": []}).decode("utf-8")
 
             def source_identities(_context, _paths, _origins):
                 return ([{"path": "synthetic-source.py", "sha256": "c" * 64}],
