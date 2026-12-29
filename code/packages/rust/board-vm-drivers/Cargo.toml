@@ -1,0 +1,17 @@
+[package]
+name = "board-vm-drivers"
+version = "0.1.0"
+edition = "2021"
+description = "BVM26 sensor drivers, written once: bus transaction builder, grants, resource plan, BME280 and LSM6DSOX"
+
+[dependencies]
+board-vm-ir = { path = "../board-vm-ir" }
+
+[dev-dependencies]
+board-vm-fake-peripherals = { path = "../board-vm-fake-peripherals" }
+board-vm-runtime = { path = "../board-vm-runtime" }
+board-vm-targets = { path = "../board-vm-targets" }
+serde_json = "1"
+
+[lib]
+path = "src/lib.rs"

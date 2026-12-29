@@ -1137,6 +1137,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-drivers"
+version = "0.1.0"
+dependencies = [
+ "board-vm-fake-peripherals",
+ "board-vm-ir",
+ "board-vm-runtime",
+ "board-vm-targets",
+ "serde_json",
+]
+
+[[package]]
 name = "board-vm-eject"
 version = "0.1.0"
 dependencies = [

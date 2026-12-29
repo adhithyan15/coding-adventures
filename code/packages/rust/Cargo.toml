@@ -111,6 +111,7 @@ members = [
     "board-vm-arduino",
     "board-vm-eject",
     "board-vm-fake-peripherals",
+    "board-vm-drivers",
     "board-vm-asm",
     "board-vm-protocol",
     "board-vm-host",
