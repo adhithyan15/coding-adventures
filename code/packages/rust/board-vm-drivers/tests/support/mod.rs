@@ -190,6 +190,10 @@ impl BoardHal for Hal {
         (self.clock.now_us() / 1000) as u32
     }
 
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
+
     fn i2c_open(&mut self, bus: u16) -> Result<u32, HalError> {
         Ok(u32::from(bus))
     }

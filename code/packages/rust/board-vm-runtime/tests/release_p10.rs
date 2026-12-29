@@ -347,6 +347,10 @@ impl BoardHal for PinHal {
         0
     }
 
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
+
     fn pwm_write(&mut self, pin: u16, _duty: u16) -> Result<(), HalError> {
         self.drive(pin, Pin::Pwm)
     }

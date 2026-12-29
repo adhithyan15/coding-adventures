@@ -102,6 +102,10 @@ impl UnoR4Backend for Recorder {
     fn now_ms(&self) -> u32 {
         0
     }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
     fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
         self.release(Touch::ReleaseGpio(pin))
     }
@@ -501,6 +505,10 @@ impl UnoR4Backend for Delegating {
     }
     fn now_ms(&self) -> u32 {
         0
+    }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
     }
     fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
         self.gpio.retain(|&driven| driven != pin);

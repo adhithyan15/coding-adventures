@@ -101,6 +101,10 @@ impl BoardHal for QuietHal {
     fn now_ms(&self) -> u32 {
         0
     }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
 }
 
 type Vm = Runtime<QuietHal, STACK, 4>;

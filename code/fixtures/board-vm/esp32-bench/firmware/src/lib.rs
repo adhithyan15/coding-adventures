@@ -209,6 +209,10 @@ impl BoardHal for BenchHal {
         unsafe { bvm_hook_now_ms() }
     }
 
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
+
     // ## Release (BVM22, "Run-time faults and release")
     //
     // The trait gives these no defaults (a later step generates them from

@@ -229,6 +229,10 @@ impl BoardHal for Hal {
         self.events.borrow_mut().push((EV_NOW, 0, now));
         now
     }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
 }
 
 const C_HOOKS: &str = r#"

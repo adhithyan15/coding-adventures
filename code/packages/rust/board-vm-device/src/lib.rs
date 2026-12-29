@@ -3450,6 +3450,10 @@ mod tests {
             self.now_ms
         }
 
+        fn read_clock_ms(&self) -> Result<u32, HalError> {
+            Ok(self.now_ms())
+        }
+
         fn supports_bootloader_reboot(&self) -> bool {
             self.supports_bootloader_reboot
         }

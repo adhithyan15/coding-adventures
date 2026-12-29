@@ -780,6 +780,10 @@ mod tests {
         fn now_ms(&self) -> u32 {
             0
         }
+
+        fn read_clock_ms(&self) -> Result<u32, HalError> {
+            Ok(self.now_ms())
+        }
     }
 
     type ResetDevice = BoardVmDevice<'static, ResetHal, 256, 8, 8>;

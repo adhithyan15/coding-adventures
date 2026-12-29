@@ -81,6 +81,10 @@ impl BoardHal for ConstHal {
     fn now_ms(&self) -> u32 {
         0
     }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
 }
 
 /// A stream with no state, for the endpoint's `const` constructor.

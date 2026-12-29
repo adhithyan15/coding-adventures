@@ -398,6 +398,10 @@ impl BoardHal for ScriptedHal {
     fn now_ms(&self) -> u32 {
         self.inner.now_ms()
     }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        self.inner.read_clock_ms()
+    }
 }
 
 /// Poll until something happens, for at most one second.

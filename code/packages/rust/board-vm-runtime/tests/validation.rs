@@ -102,6 +102,10 @@ impl BoardHal for RefusingHal {
     fn now_ms(&self) -> u32 {
         0
     }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
 }
 
 /// This HAL opens handles but leaves optional I/O methods at their refusal
@@ -182,6 +186,10 @@ impl BoardHal for OpeningHal {
 
     fn now_ms(&self) -> u32 {
         0
+    }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
     }
 
     fn i2c_open(&mut self, _bus: u16) -> Result<u32, HalError> {
@@ -351,6 +359,10 @@ impl BoardHal for GpioLedgerHal {
 
     fn now_ms(&self) -> u32 {
         0
+    }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
     }
 }
 
@@ -1479,6 +1491,10 @@ impl BoardHal for AbilityHal {
 
     fn now_ms(&self) -> u32 {
         0
+    }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
     }
 }
 

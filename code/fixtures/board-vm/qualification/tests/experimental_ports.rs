@@ -73,6 +73,10 @@ macro_rules! impl_recorded_io {
             fn now_ms(&self) -> u32 {
                 self.elapsed_ms
             }
+
+            fn read_clock_ms(&self) -> Result<u32, HalError> {
+                Ok(self.elapsed_ms)
+            }
         }
     };
 }

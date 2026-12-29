@@ -99,6 +99,10 @@ impl BoardHal for AgreeableHal {
     fn now_ms(&self) -> u32 {
         7
     }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
 }
 
 /// xorshift64: seeded, so a failing case can be replayed from its number.

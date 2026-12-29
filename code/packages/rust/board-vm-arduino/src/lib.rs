@@ -155,6 +155,9 @@ pub trait ArduinoBackend {
     fn now_ms(&self) -> u32 {
         0
     }
+    /// What a program's `time.now_ms` reads: an error from a backend that
+    /// knows its clock has failed (see `BoardHal::read_clock_ms`).
+    fn read_clock_ms(&self) -> Result<u32, HalError>;
 }
 
 /// Whether the board's host link is the USB-to-serial bridge on D0 and D1
@@ -269,6 +272,10 @@ where
 
     fn now_ms(&self) -> u32 {
         self.backend.now_ms()
+    }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        self.backend.read_clock_ms()
     }
 
     // ## Release (BVM22, "Run-time faults and release")
@@ -1374,6 +1381,7 @@ mod tests {
     struct FakeBackend {
         events: Vec<Event>,
         now_ms: u32,
+        clock_lost: bool,
     }
 
     impl FakeBackend {
@@ -1381,6 +1389,7 @@ mod tests {
             Self {
                 events: Vec::new(),
                 now_ms: 0,
+                clock_lost: false,
             }
         }
     }
@@ -1404,6 +1413,14 @@ mod tests {
 
         fn now_ms(&self) -> u32 {
             self.now_ms
+        }
+
+        fn read_clock_ms(&self) -> Result<u32, HalError> {
+            if self.clock_lost {
+                Err(HalError::BoardFault)
+            } else {
+                Ok(self.now_ms())
+            }
         }
 
         fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
@@ -1521,6 +1538,16 @@ mod tests {
             Err(HalError::InvalidPin)
         );
         assert!(board.backend().events.is_empty());
+    }
+
+    /// What the backend knows about its clock reaches the runtime: the board
+    /// passes the fault on and does not answer with `now_ms` of its own.
+    #[test]
+    fn a_backend_that_lost_its_clock_is_heard_through_the_board() {
+        let mut board = ArduinoBoard::new(&ARDUINO_UNO_R3, FakeBackend::new()).unwrap();
+        assert_eq!(BoardHal::read_clock_ms(&board), Ok(0));
+        board.backend_mut().clock_lost = true;
+        assert_eq!(BoardHal::read_clock_ms(&board), Err(HalError::BoardFault));
     }
 
     #[test]

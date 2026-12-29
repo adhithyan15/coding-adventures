@@ -58,6 +58,10 @@ impl Esp32Backend for VirtualGpio {
         self.elapsed
     }
 
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
+
     fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
         self.effects.push(Effect::Release(pin));
         Ok(())

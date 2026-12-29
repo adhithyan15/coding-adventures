@@ -212,6 +212,10 @@ impl BoardHal for FaultyHal {
     fn now_ms(&self) -> u32 {
         0
     }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
     fn network_tcp_open(&mut self, _i: u16, _ip: u32, port: u16) -> Result<u32, HalError> {
         self.do_open(Method::TcpOpen, port, 0)
     }

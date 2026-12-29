@@ -815,6 +815,10 @@ mod tests {
         fn now_ms(&self) -> u32 {
             self.now_ms
         }
+
+        fn read_clock_ms(&self) -> Result<u32, HalError> {
+            Ok(self.now_ms())
+        }
     }
 
     #[test]

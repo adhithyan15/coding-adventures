@@ -106,6 +106,10 @@ impl BoardHal for DeadSocketBoard {
     fn now_ms(&self) -> u32 {
         0
     }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
     fn network_tcp_open(&mut self, _interface: u16, _ip: u32, _port: u16) -> Result<u32, HalError> {
         self.open_sockets += 1;
         Ok(9)

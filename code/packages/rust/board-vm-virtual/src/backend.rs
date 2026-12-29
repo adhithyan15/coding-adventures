@@ -266,6 +266,10 @@ impl UnoR4Backend for Backend {
         self.since_boot_ms()
     }
 
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
+
     fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
         self.close_pin(pin)
     }
@@ -398,6 +402,10 @@ macro_rules! gpio_port {
 
             fn now_ms(&self) -> u32 {
                 self.since_boot_ms()
+            }
+
+            fn read_clock_ms(&self) -> Result<u32, HalError> {
+                Ok(self.since_boot_ms())
             }
 
             fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {

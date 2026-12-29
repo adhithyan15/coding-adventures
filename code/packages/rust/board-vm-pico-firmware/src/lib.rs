@@ -92,6 +92,10 @@ mod tests {
             0
         }
 
+        fn read_clock_ms(&self) -> Result<u32, HalError> {
+            Ok(self.now_ms())
+        }
+
         fn release_gpio(&mut self, _pin: u8) -> Result<(), HalError> {
             Ok(())
         }

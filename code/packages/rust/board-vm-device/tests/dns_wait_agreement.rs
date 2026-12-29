@@ -117,6 +117,10 @@ impl BoardHal for DeadNetwork {
     fn now_ms(&self) -> u32 {
         0
     }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
     fn network_udp_open(
         &mut self,
         _interface: u16,

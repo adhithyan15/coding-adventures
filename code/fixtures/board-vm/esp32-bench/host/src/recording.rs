@@ -104,6 +104,10 @@ impl BoardHal for RecordingHal {
     fn now_ms(&self) -> u32 {
         0
     }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
 }
 
 /// (kind, value) as the firmware encodes a return: 0 unit, 1 bool, 2 u8,

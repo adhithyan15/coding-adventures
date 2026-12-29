@@ -223,6 +223,10 @@ impl BoardHal for FakeStation {
         self.radio.now.get()
     }
 
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
+
     fn network_wifi_associate(
         &mut self,
         interface: u16,

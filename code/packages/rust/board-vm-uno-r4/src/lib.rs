@@ -692,9 +692,7 @@ pub trait UnoR4Backend {
     fn now_ms(&self) -> u32;
     /// What a program's `time.now_ms` reads: an error from a backend that
     /// knows its clock has failed (see [`BoardHal::read_clock_ms`]).
-    fn read_clock_ms(&self) -> Result<u32, HalError> {
-        Ok(self.now_ms())
-    }
+    fn read_clock_ms(&self) -> Result<u32, HalError>;
 
     // ## Release (BVM22, "Run-time faults and release")
     //

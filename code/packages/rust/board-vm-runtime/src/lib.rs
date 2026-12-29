@@ -283,10 +283,9 @@ pub trait BoardHal {
     fn now_ms(&self) -> u32;
     /// What a program's `time.now_ms` reads. A HAL that can tell its clock
     /// has failed answers an error here, and the run faults; the program is
-    /// never handed a made-up time.
-    fn read_clock_ms(&self) -> Result<u32, HalError> {
-        Ok(self.now_ms())
-    }
+    /// never handed a made-up time. Required, so that every port says which
+    /// it is; one that cannot tell answers `Ok(self.now_ms())`.
+    fn read_clock_ms(&self) -> Result<u32, HalError>;
 
     fn pwm_write(&mut self, _pin: u16, _duty: u16) -> Result<(), HalError> {
         Err(HalError::UnsupportedMode)
@@ -7181,6 +7180,10 @@ mod tests {
             }
             fn now_ms(&self) -> u32 {
                 0
+            }
+
+            fn read_clock_ms(&self) -> Result<u32, HalError> {
+                Ok(self.now_ms())
             }
         }
         let mut hal = BareHal;

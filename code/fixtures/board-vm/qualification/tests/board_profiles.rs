@@ -105,6 +105,10 @@ impl BoardHal for ProfileHal {
     fn now_ms(&self) -> u32 {
         self.recorder.now_ms()
     }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        self.recorder.read_clock_ms()
+    }
 }
 
 fn profile_board<const PROGRAM: usize, const STACK: usize, const HANDLES: usize>(

@@ -173,6 +173,10 @@ impl BoardHal for CountingHal {
     fn now_ms(&self) -> u32 {
         7
     }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
 }
 
 /// The second watchdog, for loops that make no board call.

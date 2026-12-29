@@ -99,6 +99,9 @@ macro_rules! backend {
             fn now_ms(&self) -> u32 {
                 self.0.borrow().now_ms
             }
+            fn read_clock_ms(&self) -> Result<u32, HalError> {
+                Ok(self.0.borrow().now_ms)
+            }
         }
     };
 }

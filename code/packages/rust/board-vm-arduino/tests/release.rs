@@ -42,6 +42,10 @@ impl ArduinoBackend for Recorder {
             Ok(())
         }
     }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
 }
 
 #[test]

@@ -49,6 +49,10 @@ impl ArduinoBackend for Recorder {
         self.touches.push(Touch::Close(token));
         Ok(())
     }
+
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
 }
 
 const MODES: [GpioMode; 4] = [
