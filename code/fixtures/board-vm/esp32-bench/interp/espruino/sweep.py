@@ -23,6 +23,11 @@ The host tool is $BVM_BENCH_HOST; it reaches the board as esp32-espruino.
 whose boot chunk reports another clock, a radio that is on, or code that is
 not where its variant puts it, is a failed cell (../sweep_common.py).
 
+The engine is the one <image-dir>/footprint.txt names: "espruino" (stock
+flags) or "espruino_o2" (the interpreter at -O2), whose cells are named
+espruino_o2_<variant>. A cell also fails if the board does not report that
+build's opt=, flash_hz= and flash_mode=: the two images look alike otherwise.
+
 The run records itself in <run-dir>/meta.json, as ../sweep_common.py
 describes; <image-dir> is build_espruino.sh's output. compare_interp.py
 refuses a run that is not complete or was made from a dirty tree.
@@ -57,7 +62,7 @@ def _load_common():
 common = _load_common()
 
 
-def boot_js(workload: str, variant: str) -> str:
+def boot_js(workload: str, variant: str, engine: str = "espruino") -> str:
     """The boot code (.bootcde) for one cell."""
     read = f'require("Storage").read("{workload}.js")'
     source = read if variant == "flash" else f"E.toFlatString({read})"
@@ -71,7 +76,7 @@ def boot_js(workload: str, variant: str) -> str:
         code.replace("SOURCE", source)
         .replace("ENTRY", entry)
         .replace("WORKLOAD", workload)
-        .replace("VARIANT", variant)
+        .replace("VARIANT", variant if engine == "espruino" else f"o2_{variant}")
     )
 
 
@@ -89,16 +94,26 @@ def call(
 
 
 def run_cell(
-    host, port, cpu_hz, trials, raw, workload, variant, run: Callable = subprocess.run
+    host,
+    port,
+    cpu_hz,
+    trials,
+    raw,
+    workload,
+    variant,
+    build,
+    run: Callable = subprocess.run,
 ) -> tuple[str, str] | None:
     """None on success, else (kind of failure, its full text)."""
+    engine = build["engine"]
+    mode = f"{common.INTERPRETERS[engine][0]}_{variant}"
     boot = raw.parent / "boot.js"
-    boot.write_text(boot_js(workload, variant))
+    boot.write_text(boot_js(workload, variant, engine))
     source = HERE / "workloads" / f"{workload}.js"
     put = [host, "espruino-put", TARGET, port]
     put += [f"{workload}.js={source}", f".bootcde={boot}"]
-    out = raw / f"espruino_{variant}-{workload}.txt"
-    collect = [host, "collect", TARGET, port, f"espruino_{variant}", workload]
+    out = raw / f"{mode}-{workload}.txt"
+    collect = [host, "collect", TARGET, port, mode, workload]
     collect += [str(trials), str(out)]
     why = call(run, put, 120, "upload") or call(run, collect, 900, "collect")
     if why:
@@ -106,7 +121,12 @@ def run_cell(
     got = common.boot_cpu_hz(out)
     if got != cpu_hz:
         return f"ran at {got} Hz, not {cpu_hz}", ""
-    problems = common.espruino_boot_problems(common.boot_fields(out) or {}, variant)
+    problem = common.boot_flash_problem(out, build)
+    if problem:
+        return problem, ""
+    problems = common.espruino_boot_problems(
+        common.boot_fields(out) or {}, variant, common.ESPRUINO_OPT[engine]
+    )
     if problems:
         return "; ".join(problems), ""
     return None
@@ -126,9 +146,16 @@ def main(
     if not host:
         print("set BVM_BENCH_HOST to the bvm-bench binary", file=sys.stderr)
         return 2
-    meta = common.start_run(
-        run_dir, "espruino", BOARD, cpu_hz, trials, image, Path(host)
-    )
+    try:
+        engine = common.read_build(image)["engine"]
+        if engine not in common.ESPRUINO_OPT:
+            raise ValueError(f"footprint.txt names engine {engine}, not Espruino")
+        meta = common.start_run(
+            run_dir, engine, BOARD, cpu_hz, trials, image, Path(host)
+        )
+    except (OSError, ValueError) as e:
+        print(f"{image.name}: {e}", file=sys.stderr)
+        return 2
     if meta is None:
         print(
             f"{run_dir.name}: not empty; a run never adds to an old one",
@@ -137,7 +164,7 @@ def main(
         return 2
     why = call(run, [host, "espruino-setup", TARGET, port], 120, "setup")
     if why:
-        print(f"{BOARD} {why[0]}: {why[1]}", flush=True)
+        print(f"{BOARD} {why[0]}: {common.printable(why[1])}", flush=True)
         meta["status"] = "failed"
         meta["failures"] = [why[0]]
         common.write_meta(run_dir, meta)
@@ -145,7 +172,9 @@ def main(
     raw = run_dir / "raw"
 
     def cell(workload: str, variant: str) -> tuple[str, str] | None:
-        return run_cell(host, port, cpu_hz, trials, raw, workload, variant, run)
+        return run_cell(
+            host, port, cpu_hz, trials, raw, workload, variant, meta["build"], run
+        )
 
     return common.run_cells(run_dir, meta, cell)
 

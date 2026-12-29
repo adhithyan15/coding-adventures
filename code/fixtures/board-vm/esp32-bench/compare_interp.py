@@ -22,11 +22,22 @@ listed) unless:
   clock is not comparable, however its ratios come out;
 * every Espruino boot chunk shows the radios off and the workload's code
   where its variant puts it (interp/sweep_common.py);
+* every image (boot chunk and build footprint) says what flash clock and
+  read mode it ran, they are all the same (--variable flash_hz / flash_mode
+  to compare two on purpose), and each board's readback is what its image
+  was built with; "unknown" only with --allow-unknown-flash-hz;
+* every run records its build (engine, optimisation flags, ESP-IDF release);
 * no two BVM21 runs are of the same interpreter;
 * every run recorded themselves (meta.json) as complete, from a tree with
   no uncommitted bench or crate files.
 
-Ratios are to the ejected build ("native"), as in the BVM20 reports.
+The primary cost figure is CPU cycles per loop iteration (the effect region
+over the loop's iterations): mix's gaps fall in two groups, so its median gap
+is not a per-operation cost. It is given gross and net of in-hook time (t_in
+to t_out of every hook). The hooks run each engine's own port code, and that
+cost, common to both sides of a ratio, pulls the ratio toward 1: so engines
+are compared on **net** ("x ejected, net"), with the gross ratio beside it.
+Both ratios are to the ejected build ("native").
 """
 
 from __future__ import annotations
@@ -81,15 +92,36 @@ def interpreter_of(run: Path) -> str:
     return meta.get("interpreter", "micropython")
 
 
+def footprints(run: Path) -> dict:
+    """A BVM20 run's footprints, by build ("live", "native-mix", ...)."""
+    return {
+        p.stem.removeprefix("footprint-"): analyze.footprint(p)
+        for p in sorted((run / "raw").glob("footprint-*.txt"))
+    }
+
+
+def builds(bvm20: Path, *bvm21: Path) -> list[dict]:
+    """One row per build compared: what it is and how it was built."""
+    out = [
+        {"build": f"bvm20 {name}", **foot} for name, foot in footprints(bvm20).items()
+    ]
+    for run in bvm21:
+        path = run / "meta.json"
+        meta = json.loads(path.read_text()) if path.exists() else {}
+        out.append({"build": interpreter_of(run), **meta.get("build", {})})
+    return out
+
+
 def compare(
     bvm20: Path,
     *bvm21: Path,
-    features_vary: bool = False,
+    vary: frozenset = frozenset(),
+    allow_unknown: bool = False,
     images: list | None = None,
 ):
     """(rows, problems): one row per (workload, mode) found. `images`, if
-    given, receives (cell, extra_features) for every boot line."""
-    rows, boards, clocks, features = [], set(), set(), []
+    given, receives (what, record) for every boot line and build record."""
+    rows, boards, clocks, found, cells = [], set(), set(), [], []
     problems = run_problems(bvm20)
     runs = [(bvm20, None, BVM20_MODES)]
     seen = set()
@@ -121,17 +153,30 @@ def compare(
                     problems.append(f"{mode} {wl}: {why}")
                     continue
                 boot = cell["boot"]
-                if interpreter == "espruino":
-                    variant = mode.removeprefix("espruino_")
+                if interpreter in common.ESPRUINO_OPT:
+                    prefix = common.INTERPRETERS[interpreter][0]
+                    variant = mode.removeprefix(f"{prefix}_")
                     problems += [
                         f"{mode} {wl}: {why}"
-                        for why in common.espruino_boot_problems(boot, variant)
+                        for why in common.espruino_boot_problems(
+                            boot, variant, common.ESPRUINO_OPT[interpreter]
+                        )
                     ]
                 boards.add(boot.get("board"))
                 clocks.add(boot.get("cpu_hz"))
-                features += [
-                    (f"{mode} {wl}", analyze.extra_features(b)) for b in cell["boots"]
-                ]
+                found += [(f"{mode} {wl}", b) for b in cell["boots"]]
+                if interpreter is None:
+                    cells.append(cell)
+                else:
+                    # Held to the run's own build record, so it holds even
+                    # when the field is the declared variable.
+                    meta_path = run / "meta.json"
+                    meta = (
+                        json.loads(meta_path.read_text()) if meta_path.exists() else {}
+                    )
+                    problems += analyze.readback_problems(
+                        f"{mode} {wl}", meta.get("build") or {}, cell["boots"]
+                    )
                 bad = cell["requested"] - cell["match"]
                 if bad:
                     problems.append(
@@ -146,13 +191,35 @@ def compare(
                         "requested": cell["requested"],
                         "region_us": cell["effect_region_us"],
                         "gap_cycles": cell["median_gap_cycles"],
+                        "iterations": cell["iterations"],
+                        "cycles_per_iteration": cell["cycles_per_iteration"],
+                        "cycles_per_iteration_net": cell["cycles_per_iteration_net"],
                     }
                 )
+    feet = footprints(bvm20)
+    for mode in BVM20_MODES:
+        for wl in WORKLOADS:
+            key = analyze.footprint_key(mode, wl)
+            if key not in feet:
+                problems.append(f"{bvm20.name}: no footprint for {key}")
+    found += [(f"footprint {k}", f) for k, f in feet.items()]
+    problems += analyze.flash_readback_problems(cells, feet)
+    for run, interpreter, _ in runs[1:]:
+        path = run / "meta.json"
+        meta = json.loads(path.read_text()) if path.exists() else {}
+        build = meta.get("build")
+        if not build:
+            problems.append(f"{run.name}: no build record (flags, IDF, flash clock)")
+            continue
+        missing = [k for k in common.BUILD_KEYS if k not in build]
+        if missing:
+            problems.append(f"{run.name}: build record lacks {', '.join(missing)}")
+        found.append((f"{interpreter} build", build))
     if images is not None:
-        images += features
-    mismatch = analyze.feature_mismatch(features)
-    if mismatch and not features_vary:
-        problems.append(mismatch)
+        images += found
+    problems += analyze.image_problems(
+        found, vary, allow_unknown, board="pico" if "pico" in boards else None
+    )
     if len(boards) > 1:
         problems.append(
             f"the cells come from different boards: {sorted(map(str, boards))}"
@@ -167,44 +234,69 @@ def compare(
         )
         for r in rows:
             if r["workload"] == wl:
-                ok = native and native["region_us"] and r["region_us"]
-                r["x_native"] = (
-                    r["region_us"]["median"] / native["region_us"]["median"]
-                    if ok
-                    else None
-                )
+                for name, key in (
+                    ("x_native_net", "cycles_per_iteration_net"),
+                    ("x_native", "cycles_per_iteration"),
+                ):
+                    ok = native and native[key] and r[key]
+                    r[name] = (
+                        r[key]["median"] / native[key]["median"]
+                        if ok and native[key]["median"]
+                        else None
+                    )
     return rows, problems
 
 
 def table(rows) -> str:
     out = [
-        "| Workload | Mode | Matched | Effect region, µs: median [IQR] | Gap, cycles | × ejected |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "| Workload | Mode | Matched | Cycles per iteration, net: median [IQR] "
+        "| Cycles per iteration, gross | Effect region, µs: median [IQR] "
+        "| Gap, cycles | × ejected, net | × ejected, gross |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
+
+    def cycles(s: dict) -> str:
+        return f"{s['median']:,.0f} [{s['q1']:,.0f}–{s['q3']:,.0f}]" if s else "–"
+
+    def times(value: float | None) -> str:
+        return f"{value:.2f}" if value is not None else "–"
+
     for r in rows:
         reg, gap = r["region_us"], r["gap_cycles"]
         region = (
             f"{reg['median']:.1f} [{reg['q1']:.1f}–{reg['q3']:.1f}]" if reg else "–"
         )
         gaps = f"{gap['median']:.0f}" if gap else "–"
-        ratio = f"{r['x_native']:.2f}" if r.get("x_native") is not None else "–"
         out.append(
             f"| {r['workload']} | {r['mode']} | {r['match']}/{r['requested']} "
-            f"| {region} | {gaps} | {ratio} |"
+            f"| {cycles(r['cycles_per_iteration_net'])} "
+            f"| {cycles(r['cycles_per_iteration'])} | {region} | {gaps} "
+            f"| {times(r.get('x_native_net'))} | {times(r.get('x_native'))} |"
         )
     return "\n".join(out) + "\n"
 
 
+def build_table(rows: list[dict]) -> str:
+    """How each build compared was made: the build-flags row."""
+    out = [
+        "| Build | Optimisation flags | ESP-IDF | flash_hz | flash_mode |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for r in rows:
+        values = [
+            r.get(k, "–")
+            for k in ("opt_flags", "idf_version", "flash_hz", "flash_mode")
+        ]
+        out.append(f"| {r['build']} | " + " | ".join(values) + " |")
+    return "\n".join(out) + "\n"
+
+
 def main(argv: list[str]) -> int:
-    args = argv[1:]
-    features_vary = False
-    if "--variable" in args:
-        i = args.index("--variable")
-        if args[i + 1 : i + 2] != ["extra_features"]:
-            print("--variable takes one value: extra_features", file=sys.stderr)
-            return 2
-        features_vary = True
-        args = args[:i] + args[i + 2 :]
+    try:
+        args, vary, allow_unknown = analyze.take_flags(argv[1:])
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 2
     out = None
     if "--out" in args:
         i = args.index("--out")
@@ -214,11 +306,15 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     images: list = []
+    runs = [Path(a) for a in args]
     rows, problems = compare(
-        *(Path(a) for a in args), features_vary=features_vary, images=images
+        *runs, vary=vary, allow_unknown=allow_unknown, images=images
     )
-    note = analyze.variable_note(images) if features_vary else None
-    text = "\n".join(analyze.annotate(table(rows).split("\n"), note))
+    note = analyze.variable_note(images, vary, allow_unknown)
+    made = builds(*runs)
+    text = "\n".join(
+        analyze.annotate((table(rows) + "\n" + build_table(made)).split("\n"), note)
+    )
     if problems:
         text += "\nNot comparable:\n\n" + "".join(f"* {p}\n" for p in problems)
     print(text, end="")
@@ -226,7 +322,12 @@ def main(argv: list[str]) -> int:
         out.write_text(text)
         out.with_suffix(".json").write_text(
             json.dumps(
-                {"rows": rows, "problems": problems, "extra_features_variable": note},
+                {
+                    "rows": rows,
+                    "builds": made,
+                    "problems": problems,
+                    "declared_variables": note,
+                },
                 indent=1,
             )
             + "\n"

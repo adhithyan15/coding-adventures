@@ -34,6 +34,15 @@
 # Every board compiles the same core/ sources, the same generated module and
 # ejected C, and its own port layer (boards/<board>/). Writes the image, the
 # exact sources compiled in, and footprint.txt to <out-dir>.
+#
+# footprint.txt also records what the image was configured for, which the
+# analysis holds against what the board reads back and against every other
+# image it is compared with:
+#   flash_hz, flash_mode  esp32: from the Arduino core's sdkconfig for this
+#                         FQBN (80 MHz QIO, pinned below); pico: the second
+#                         stage boot loader's (W25Q080, quad; rp2040-boot2
+#                         builds it with CLKDIV 2, so 62.5 MHz); uno_r4: "n/a" (internal flash)
+#   opt_flags, idf_version
 set -euo pipefail
 
 board=$1 mode=$2 workload=$3 out=$4
@@ -242,7 +251,7 @@ esp32)
     fi
     # GCC 14: rewrite the tools, sketch, build and home prefixes.
     arduino_compile "$tools/arduino-data" \
-        "esp32:esp32:esp32:FlashSize=4M,PartitionScheme=default,CPUFreq=240" "$ldflags" \
+        "esp32:esp32:esp32:FlashSize=4M,PartitionScheme=default,CPUFreq=240,FlashFreq=80,FlashMode=qio" "$ldflags" \
         "-ffile-prefix-map=$tools=/esp32-tools -ffile-prefix-map=$out=/build -ffile-prefix-map=$HOME=/home$hosted_includes"
     elf="$out/bvm_bench.ino.elf" image="$out/bvm_bench.ino.bin" size="$bin/xtensa-esp-elf-size"
     nm="$bin/xtensa-esp-elf-nm"
@@ -308,6 +317,51 @@ done
 {
     echo "board=$board mode=$mode_name workload=$workload"
     echo "extra_features=$extra_features"
+    echo "engine=bvm20-$mode_name"
+    rust_flags=""
+    if [[ "$core_mode" == live || "$mode" == embedded ]]; then rust_flags=",rust:opt-level=s+lto"; fi
+    echo "opt_flags=c:-Os$rust_flags"
+    case "$board" in
+    esp32)
+        # The core's sdkconfig for the FQBN above, copied into the build.
+        # Each line is looked for on its own: a build that has none records
+        # nothing, and a run of it is refused (no flash_hz).
+        if grep -qx 'CONFIG_ESPTOOLPY_FLASHFREQ_80M=y' "$out/sdkconfig"; then echo "flash_hz=80000000"; fi
+        if grep -qx 'CONFIG_ESPTOOLPY_FLASHFREQ_40M=y' "$out/sdkconfig"; then echo "flash_hz=40000000"; fi
+        if grep -qx 'CONFIG_ESPTOOLPY_FLASHMODE_QIO=y' "$out/sdkconfig"; then echo "flash_mode=qio"; fi
+        if grep -qx 'CONFIG_ESPTOOLPY_FLASHMODE_DIO=y' "$out/sdkconfig"; then echo "flash_mode=dio"; fi
+        sed -nE 's/^# Espressif IoT Development Framework \(ESP-IDF\) ([0-9.]+) .*/idf_version=\1/p' "$out/sdkconfig"
+        ;;
+    pico)
+        echo "flash_hz=62500000"
+        echo "flash_mode=quad"
+        # The XIP divider and the second stage that sets it: the one named in
+        # the firmware's source. The rp2040-boot2 crate compiles its stages
+        # with PICO_FLASH_SPI_CLKDIV=2, the value pico-sdk's board header for
+        # the Pico also uses; the boot line reads clock and width back.
+        echo "flash_clkdiv=2"
+        boot2=$(sed -nE 's/.*rp2040_boot2::BOOT_LOADER_([A-Z0-9_]+);.*/\1/p' \
+            "$here/boards/pico/src/main.rs" | tr '[:upper:]' '[:lower:]')
+        [[ "$boot2" == w25q080 ]] || { echo "unexpected boot2: $boot2" >&2; exit 1; }
+        echo "flash_boot2=$boot2"
+        # The stage as built: the image's first 256 bytes, so that two images
+        # can be held to the same one, whoever compiled it.
+        # Assigned first: a failure inside echo's own $(...) would be lost.
+        # An empty image hashes to 64 digits too, so the stage's size is checked.
+        [[ $(head -c 256 "$out/bvm_bench.bin" | wc -c) -eq 256 ]] \
+            || { echo "no boot2 stage in $out/bvm_bench.bin" >&2; exit 1; }
+        boot2_sha=$(head -c 256 "$out/bvm_bench.bin" | shasum -a 256 | cut -d' ' -f1)
+        [[ "$boot2_sha" =~ ^[0-9a-f]{64}$ ]] \
+            || { echo "could not hash the boot2 stage" >&2; exit 1; }
+        echo "flash_boot2_sha256=$boot2_sha"
+        echo "idf_version=none"
+        ;;
+    uno_r4)
+        echo "flash_hz=n/a"
+        echo "flash_mode=n/a"
+        echo "idf_version=none"
+        ;;
+    esac
     berkeley=$("$size" -B "$elf" | awk 'NR == 2 {print $1, $2, $3}')
     read -r text data bss <<<"$berkeley"
     echo "text=$text data=$data bss=$bss"

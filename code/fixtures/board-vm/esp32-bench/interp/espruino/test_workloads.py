@@ -152,9 +152,12 @@ class BootCode(unittest.TestCase):
 class Sweep(unittest.TestCase):
     """sweep.py against a fake host tool that plays the board."""
 
-    def sweep(self, root: Path, boot_extra, setup_fails=False):
+    def sweep(
+        self, root: Path, boot_extra, setup_fails=False, engine="espruino", foot=None
+    ):
         image = root / "image"
         image.mkdir()
+        (image / "footprint.txt").write_text(FOOT.format(engine) if foot is None else foot)
         (image / "firmware.sha256").write_text("ab" * 32 + "  firmware.bin\n")
         host = root / "bvm-bench"
         host.write_text("fake")
@@ -166,7 +169,7 @@ class Sweep(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 1, "", "no board")
             if command[1] == "collect":
                 _, _, _, _, mode, wl, _, out = command
-                variant = mode.removeprefix("espruino_")
+                variant = mode.rsplit("_", 1)[1]
                 Path(out).write_text(
                     f"#BVMBOOT board=esp32 mode={mode} wl={wl} cpu_hz=240000000"
                     f"{boot_extra(variant)}\n"
@@ -176,7 +179,8 @@ class Sweep(unittest.TestCase):
         argv = ["sweep.py", "PORT", "240000000", "3", str(image), str(root / "run")]
         with contextlib.redirect_stdout(io.StringIO()):
             code = sweep.main(argv, run=fake, environ={"BVM_BENCH_HOST": str(host)})
-        meta = json.loads((root / "run" / "meta.json").read_text())
+        path = root / "run" / "meta.json"
+        meta = json.loads(path.read_text()) if path.exists() else None
         return code, meta, calls
 
     def test_a_clean_sweep_runs_setup_once_and_nine_cells(self):
@@ -188,6 +192,38 @@ class Sweep(unittest.TestCase):
         self.assertEqual(meta["failures"], [])
         self.assertEqual(calls, ["espruino-setup"] + ["espruino-put", "collect"] * 9)
         self.assertNotIn("PORT", json.dumps(meta))
+
+    def test_the_o2_image_is_its_own_engine(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, meta, _ = self.sweep(
+                Path(d),
+                lambda v: good_boot(v).replace("opt=Og", "opt=O2"),
+                engine="espruino_o2",
+            )
+            raw = sorted(p.name for p in (Path(d) / "run" / "raw").iterdir())
+        self.assertEqual((code, meta["interpreter"]), (0, "espruino_o2"))
+        self.assertIn("espruino_o2_ram-mix.txt", raw)
+        self.assertEqual(meta["build"]["opt_flags"], "interpreter:-O2")
+
+    def test_a_stock_board_is_not_the_o2_engine(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, meta, _ = self.sweep(Path(d), good_boot, engine="espruino_o2")
+        self.assertEqual((code, len(meta["failures"])), (1, 9))
+
+    def test_a_board_at_another_flash_clock_fails_every_cell(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, meta, _ = self.sweep(
+                Path(d), lambda v: good_boot(v).replace("80000000", "40000000")
+            )
+        self.assertEqual((code, len(meta["failures"])), (1, 9))
+        self.assertTrue(all("flash_hz=40000000" in f for f in meta["failures"]))
+
+    def test_an_image_that_does_not_say_how_it_was_built_is_not_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, meta, calls = self.sweep(
+                Path(d), good_boot, foot="engine=espruino\n"
+            )
+        self.assertEqual((code, meta, calls), (2, None, []))
 
     def test_a_radio_left_on_fails_every_cell(self):
         with tempfile.TemporaryDirectory() as d:
@@ -215,7 +251,16 @@ class Sweep(unittest.TestCase):
 
 def good_boot(variant: str) -> str:
     code = "flash" if variant == "flash" else "ram"
-    return f" impl=espruino ble=0 wifi=0 code={code} tokens={int(variant == 'ram')}"
+    return (
+        f" flash_hz=80000000 flash_mode=qio impl=espruino opt=Og ble=0 wifi=0 "
+        f"code={code} tokens={int(variant == 'ram')}"
+    )
+
+
+FOOT = (
+    "engine={}\nopt_flags=interpreter:-O2\nidf_version=4.4.8\n"
+    "flash_hz=80000000\nflash_mode=qio\n"
+)
 
 
 if __name__ == "__main__":

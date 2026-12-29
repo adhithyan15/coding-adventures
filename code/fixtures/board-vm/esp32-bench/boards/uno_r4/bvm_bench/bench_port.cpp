@@ -15,6 +15,10 @@ extern "C" {
 
 uint32_t port_cycles(void) { return DWT->CYCCNT; }
 uint32_t port_cpu_hz(void) { return SystemCoreClock; }
+/* The RA4M1 runs from its own internal flash: there is no flash bus clock
+ * or read mode to set. */
+uint32_t port_flash_hz(void) { return BENCH_FLASH_NOT_APPLICABLE; }
+const char *port_flash_mode(void) { return "n/a"; }
 
 int port_pin_mode(uint8_t pin, uint8_t mode) {
   /* The RA4M1 has no internal pull-down, so mode 3 is refused rather than

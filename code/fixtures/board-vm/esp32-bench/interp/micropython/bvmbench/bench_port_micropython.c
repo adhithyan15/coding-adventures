@@ -70,6 +70,8 @@ extern int esp_clk_cpu_freq(void);
 
 uint32_t port_cycles(void) { return (uint32_t)mp_hal_ticks_cpu(); }
 uint32_t port_cpu_hz(void) { return (uint32_t)esp_clk_cpu_freq(); }
+/* Defines port_flash_hz and port_flash_mode from the SPI0 registers. */
+#include "bench_esp32_flash.h"
 
 /* mode: 0 input, 1 output, 2 input with pull-up, 3 input with pull-down,
    as Arduino's pinMode configures them. */
@@ -100,6 +102,8 @@ static const char *port_sdk_version(void) { return esp_get_idf_version(); }
 #elif defined(BVM_BENCH_BOARD_PICO)
 #include "hardware/clocks.h"
 #include "hardware/structs/scb.h"
+#include "hardware/structs/ssi.h"
+#include "bench_flash.h"
 #include "hardware/gpio.h"
 #include "hardware/structs/systick.h"
 #include "hardware/watchdog.h"
@@ -144,6 +148,12 @@ uint32_t port_cycles(void) {
   }
 }
 uint32_t port_cpu_hz(void) { return clock_get_hz(clk_sys); }
+/* The SSI as it is now: MicroPython sets its divider again after it writes
+   the flash. */
+uint32_t port_flash_hz(void) {
+  return bench_rp2040_flash_hz(ssi_hw->baudr, clock_get_hz(clk_sys));
+}
+const char *port_flash_mode(void) { return bench_rp2040_flash_mode(ssi_hw->ctrlr0); }
 
 /* mode: 0 input, 1 output, 2 input with pull-up, 3 input with pull-down. */
 int port_pin_mode(uint8_t pin, uint8_t mode) {
@@ -195,6 +205,10 @@ uint32_t port_cycles(void) {
   return DWT->CYCCNT;
 }
 uint32_t port_cpu_hz(void) { return SystemCoreClock; }
+/* The RA4M1 runs from internal flash: nothing to read. */
+/* The RA4M1 runs from internal flash: no flash bus clock or read mode. */
+uint32_t port_flash_hz(void) { return BENCH_FLASH_NOT_APPLICABLE; }
+const char *port_flash_mode(void) { return "n/a"; }
 
 /* Setup only, not timed: MicroPython's own pin configuration. */
 int port_pin_mode(uint8_t pin, uint8_t mode) {

@@ -28,6 +28,8 @@ static uint32_t cycles, millis, pin_reads;
 
 uint32_t port_cycles(void) { return cycles += 7u; }
 uint32_t port_cpu_hz(void) { return 1000000u; }
+uint32_t port_flash_hz(void) { return 80000000u; }
+const char *port_flash_mode(void) { return "qio"; }
 
 /* The last mode each pin was put in, as a digit ('-' for never): the one
  * piece of electrical state test_core.py checks, through port_info. Mode 1

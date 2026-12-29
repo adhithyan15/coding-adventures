@@ -145,6 +145,10 @@ esp32-wasm3-b and esp32-wamr_*-c also have `after/` files; they describe a
 fresh boot, because the DevKit resets when the host closes its port, and
 the sweep no longer asks there.)
 
+The set's `footprint.txt` records the runtime's and the C flags and the
+flash settings of the BVM20 build shell the images share, and every board
+must read the same settings back.
+
 ## Testing without a board
 
 ```sh

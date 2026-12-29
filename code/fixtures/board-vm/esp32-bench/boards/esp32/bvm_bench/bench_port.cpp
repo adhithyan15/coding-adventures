@@ -11,6 +11,8 @@
 #include "bench_config.h"
 
 extern "C" {
+/* Defines port_flash_hz and port_flash_mode from the SPI0 registers. */
+#include "bench_esp32_flash.h"
 
 uint32_t port_cycles(void) { return ESP.getCycleCount(); }
 uint32_t port_cpu_hz(void) { return getCpuFrequencyMhz() * 1000000u; }

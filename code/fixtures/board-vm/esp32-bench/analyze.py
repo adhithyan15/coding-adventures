@@ -22,6 +22,20 @@ change, a sleep), which every mode pays alike. Subtracting it leaves the
 cost of getting from one effect to the next: dispatch, interpretation and
 the calling convention. What a hook does after t_out (storing its trace
 record and returning) is not subtracted.
+
+Cycles per loop iteration are the effect region, in CPU cycles, divided by the
+number of times the workload's loop runs (oracle.iterations). It is the
+primary cost figure for mix: mix alternates a read and a write, so its gaps
+fall in two groups (read to write is the arithmetic, write to read the loop),
+and the median of the pooled set lands on one group or between them. It is not
+the cost of an operation.
+
+Every image says, on its boot line, the flash clock and read mode it is
+running (flash_hz=, flash_mode=, read back from the controller) and its build
+footprint says what it was configured for. Images that differ are not
+compared, unless that difference is declared (--variable flash_hz); an image
+that says nothing is never compared; and "unknown" (a board with no flash
+controller to read) only with --allow-unknown-flash-hz.
 """
 
 from __future__ import annotations
@@ -33,6 +47,7 @@ from itertools import pairwise
 from pathlib import Path
 
 import oracle
+from board_text import printable
 
 MODES = ["live", "embedded", "native", "handwritten"]
 WORKLOADS = ["mix", "toggle", "pulse"]
@@ -40,7 +55,12 @@ EFFECT_KINDS = {1, 2, 3, 4, 5}
 
 
 def fields(line: str) -> dict[str, str]:
-    return dict(p.split("=", 1) for p in line.split()[1:] if "=" in p)
+    """The key=value words of a line, keys and values escaped (board_text):
+    this is where board text is parsed, and these values get printed."""
+    return dict(
+        (printable(k), printable(v))
+        for k, v in (p.split("=", 1) for p in line.split()[1:] if "=" in p)
+    )
 
 
 def is_number(text: str) -> bool:
@@ -176,34 +196,187 @@ def extra_features(record: dict) -> str:
     return record.get("extra_features", "none")
 
 
-def feature_mismatch(labelled: list[tuple[str, str]]) -> str | None:
-    """A refusal if the images do not all have the same extra features.
+def value_mismatch(field: str, labelled: list[tuple[str, str]]) -> str | None:
+    """A refusal if the images do not all have the same `field`.
 
-    `labelled` is (what, features). Images built with different features are
-    different firmware, so their figures are compared only when that
-    difference is the thing being measured (`--variable extra_features`).
+    `labelled` is (what, value). Images that differ are different firmware, or
+    run their flash differently, so their figures are compared only when that
+    difference is the thing being measured (`--variable <field>`).
     """
     by: dict[str, list[str]] = {}
-    for what, features in labelled:
-        by.setdefault(features, []).append(what)
+    for what, value in labelled:
+        by.setdefault(value, []).append(what)
     if len(by) < 2:
         return None
     detail = "; ".join(
-        f"{features}: {', '.join(sorted(set(what)))}"
-        for features, what in sorted(by.items())
+        f"{value}: {', '.join(sorted(set(what)))}"
+        for value, what in sorted(by.items())
     )
-    return f"images differ in extra_features ({detail}); not comparable"
+    return f"images differ in {field} ({detail}); not comparable"
 
 
-def variable_note(labelled: list[tuple[str, str]]) -> str:
-    """The line every output carries when --variable extra_features was given:
-    which features each run or image has. `labelled` as for
-    feature_mismatch."""
-    by: dict[str, set[str]] = {}
-    for what, features in labelled:
-        by.setdefault(what, set()).add(features)
-    named = "; ".join(f"{what}: {' and '.join(sorted(f))}" for what, f in by.items())
-    return f"Declared variable extra_features (images differ by design or may): {named or 'no images'}."
+# The fields a comparison may declare as its variable.
+VARIABLES = ("extra_features", "flash_hz", "flash_mode", "flash_boot2_sha256")
+FLASH_FIELDS = ("flash_hz", "flash_mode")
+ALLOW_UNKNOWN = "--allow-unknown-flash-hz"
+
+
+def flash_value_ok(field: str, value: str) -> bool:
+    """Board-sent text: a flash_hz is "unknown", "n/a" or a clock in Hz that
+    is not zero; a flash_mode is "n/a" or a short word ("qio", "unknown").
+
+    "n/a" says the board has no such setting (code in internal flash). It
+    equals "n/a" and nothing else, and needs no flag."""
+    if value == "n/a":
+        return True
+    if field == "flash_hz":
+        return value == "unknown" or (is_number(value) and int(value) > 0)
+    return 0 < len(value) <= 8 and value.isascii() and value.isalnum()
+
+
+def image_problems(
+    images: list[tuple[str, dict]],
+    vary: frozenset = frozenset(),
+    allow_unknown: bool = False,
+    board: str | None = None,
+) -> list[str]:
+    """Everything that keeps a set of images from being compared.
+
+    `images` is (what, record): a boot line's or a footprint's fields. In
+    order: extra_features (absent means "none", see extra_features), then
+    each flash field, which every record must carry. A missing or unreadable
+    flash field is refused whatever was declared: a declared variable says
+    the images differ, not that nobody knows what they ran.
+    """
+    problems = []
+    if "extra_features" not in vary:
+        mismatch = value_mismatch(
+            "extra_features", [(w, extra_features(r)) for w, r in images]
+        )
+        if mismatch:
+            problems.append(mismatch)
+    for field in FLASH_FIELDS:
+        missing = sorted({w for w, r in images if field not in r})
+        if missing:
+            problems.append(
+                f"no {field} recorded ({', '.join(missing)}); not comparable"
+            )
+        bad = sorted(
+            {w for w, r in images if field in r and not flash_value_ok(field, r[field])}
+        )
+        if bad:
+            problems.append(f"unreadable {field} ({', '.join(bad)}); not comparable")
+        present = [(w, r[field]) for w, r in images if field in r]
+        if field not in vary:
+            mismatch = value_mismatch(field, present)
+            if mismatch:
+                problems.append(mismatch)
+        unknown = sorted({w for w, v in present if v == "unknown"})
+        if unknown and not allow_unknown:
+            problems.append(
+                f"{field}=unknown ({', '.join(unknown)}): pass {ALLOW_UNKNOWN} "
+                "to compare unknown with unknown"
+            )
+    return problems + boot2_problems(images, vary, board)
+
+
+def boot2_problems(
+    images: list[tuple[str, dict]], vary: frozenset, board: str | None
+) -> list[str]:
+    """RP2040 images must boot with the same second stage: it sets how flash
+    is read. Build records carry its hash; boot lines cannot (they are the
+    records with a CPU clock). On a Pico every build record must have one."""
+    builds_ = [
+        (w, r) for w, r in images if "cpu_hz" not in r and "cpu_mhz" not in r
+    ]
+    have = [
+        (w, r["flash_boot2_sha256"]) for w, r in builds_ if "flash_boot2_sha256" in r
+    ]
+    problems = []
+    missing = sorted(
+        {
+            w
+            for w, r in builds_
+            if "flash_boot2_sha256" not in r
+            and (board == "pico" or "flash_boot2" in r)
+        }
+    )
+    if missing:
+        problems.append(
+            f"no flash_boot2_sha256 recorded ({', '.join(missing)}); not comparable"
+        )
+    bad = sorted(
+        {w for w, v in have if len(v) != 64 or v.strip("0123456789abcdef")}
+    )
+    if bad:
+        problems.append(
+            f"unreadable flash_boot2_sha256 ({', '.join(bad)}); not comparable"
+        )
+    if "flash_boot2_sha256" not in vary:
+        mismatch = value_mismatch("flash_boot2_sha256", have)
+        if mismatch:
+            problems.append(mismatch)
+    return problems
+
+
+def variable_note(
+    images: list[tuple[str, dict]],
+    vary: frozenset,
+    allow_unknown: bool = False,
+) -> str | None:
+    """The line every output carries when a variable was declared, or unknown
+    flash clocks were accepted: what each run or image has. None if neither."""
+    parts = []
+    for field in VARIABLES:
+        if field not in vary:
+            continue
+        by: dict[str, set[str]] = {}
+        for what, record in images:
+            # Only build records have a boot stage's hash to name.
+            if field == "flash_boot2_sha256" and field not in record:
+                continue
+            value = (
+                extra_features(record)
+                if field == "extra_features"
+                else record.get(field, "not recorded")
+            )
+            by.setdefault(what, set()).add(value)
+        named = "; ".join(
+            f"{what}: {' and '.join(sorted(v))}" for what, v in by.items()
+        )
+        parts.append(
+            f"Declared variable {field} (images differ by design or may): "
+            f"{named or 'no images'}."
+        )
+    if allow_unknown:
+        parts.append(
+            f"Unknown flash clocks accepted ({ALLOW_UNKNOWN}): they are not "
+            "known to be the same."
+        )
+    return " ".join(parts) or None
+
+
+def take_flags(args: list[str]) -> tuple[list[str], frozenset, bool]:
+    """(the other arguments, declared variables, unknown flash allowed).
+
+    "--variable <field>" may be given once per field; anything else after it
+    is an error, raised as ValueError.
+    """
+    rest, vary, allow_unknown, i = [], set(), False, 0
+    while i < len(args):
+        if args[i] == "--variable":
+            value = args[i + 1] if i + 1 < len(args) else None
+            if value not in VARIABLES:
+                raise ValueError(f"--variable takes one of: {', '.join(VARIABLES)}")
+            vary.add(value)
+            i += 2
+            continue
+        if args[i] == ALLOW_UNKNOWN:
+            allow_unknown = True
+        else:
+            rest.append(args[i])
+        i += 1
+    return rest, frozenset(vary), allow_unknown
 
 
 def annotate(lines: list[str], note: str | None) -> list[str]:
@@ -223,22 +396,64 @@ def annotate(lines: list[str], note: str | None) -> list[str]:
     return out
 
 
-def image_features(cells: list, feet: dict | None) -> list[tuple[str, str]]:
-    """(image, extra_features) for every boot line and footprint of a run."""
+def run_images(cells: list, feet: dict | None) -> list[tuple[str, dict]]:
+    """(image, record) for every boot line and footprint of a run."""
     return [
-        (f"{c['mode']} {c['workload']}", extra_features(b))
-        for c in cells
-        for b in c["boots"]
-    ] + [(f"footprint {k}", extra_features(f)) for k, f in (feet or {}).items()]
+        (f"{c['mode']} {c['workload']}", b) for c in cells for b in c["boots"]
+    ] + [(f"footprint {k}", f) for k, f in (feet or {}).items()]
 
 
-def analyse_cell(path: Path, mode: str, wl: str, require_sums: bool = True):
+def footprint_key(mode: str, wl: str) -> str:
+    """Which footprint describes a cell's image: one live image serves every
+    workload, the other modes build one per workload."""
+    return "live" if mode == "live" else f"{mode}-{wl}"
+
+
+def readback_problems(what: str, built: dict, boots: list) -> list[str]:
+    """Where a board read back something else than its build record says."""
+    problems = [
+        f"{what}: the image was built with {field}={built[field]} but the board "
+        f"reads {boot[field]}"
+        for field in FLASH_FIELDS
+        for boot in boots
+        if field in built and field in boot and built[field] != boot[field]
+    ]
+    return sorted(set(problems), key=problems.index)
+
+
+def flash_readback_problems(cells: list, feet: dict) -> list[str]:
+    """Where a board's readback is not what its image was built for. Checked
+    image by image, so it holds even when flash_hz is the declared variable.
+    A cell whose image left no footprint is refused: nothing says what it was
+    built with. (A field missing on either side is image_problems'.)"""
+    problems = []
+    for c in cells:
+        what = f"{c['mode']} {c['workload']}"
+        key = footprint_key(c["mode"], c["workload"])
+        if key not in feet:
+            problems.append(f"{what}: no footprint ({key}); not comparable")
+            continue
+        boots = c.get("boots") or [c.get("boot", {})]
+        problems += readback_problems(what, feet[key], boots)
+    return problems
+
+
+def analyse_cell(
+    path: Path,
+    mode: str,
+    wl: str,
+    require_sums: bool = True,
+    iterations: int | None = None,
+):
     boot, meta, trials, boots = parse_collect(path, require_sums)
     if boot is None:
         raise SystemExit(f"{path}: no intact #BVMBOOT chunk, so no clock to time it by")
     # Cycles per microsecond, from the clock the board reports at boot.
     mhz = int(boot["cpu_hz"]) / 1e6 if "cpu_hz" in boot else int(boot["cpu_mhz"])
     want_events, want_ret = oracle.expected(wl)
+    if iterations is None:
+        iterations = oracle.iterations(wl)
+    per_iter, per_iter_net = [], []
     good, bad, calls, regions, gaps, hosts, wakes = 0, [], [], [], [], [], []
     calls_net, regions_net = [], []
     corrupt = [i for i, t in enumerate(trials) if not t["intact"]]
@@ -271,10 +486,12 @@ def analyse_cell(path: Path, mode: str, wl: str, require_sums: bool = True):
         calls.append(call / mhz)
         calls_net.append((call - in_hook_cycles(t["events"])) / mhz)
         start, end = effects[0][3], effects[-1][4]
-        regions.append(cyc(start, end) / mhz)
-        regions_net.append(
-            (cyc(start, end) - in_hook_cycles(t["events"], start, end)) / mhz
-        )
+        region = cyc(start, end)
+        net = region - in_hook_cycles(t["events"], start, end)
+        regions.append(region / mhz)
+        regions_net.append(net / mhz)
+        per_iter.append(region / iterations)
+        per_iter_net.append(net / iterations)
         # Dispatch gap: cycles from one effect finishing to the next starting.
         g = [cyc(a[4], b[3]) for a, b in pairwise(effects) if a[0] != 5 and b[0] != 5]
         gaps.append(statistics.median(g))
@@ -296,11 +513,28 @@ def analyse_cell(path: Path, mode: str, wl: str, require_sums: bool = True):
         "effect_region_us": summarize(regions),
         "effect_region_net_us": summarize(regions_net),
         "median_gap_cycles": summarize(gaps),
+        "iterations": iterations,
+        "cycles_per_iteration": summarize(per_iter),
+        "cycles_per_iteration_net": summarize(per_iter_net),
         "host_round_trip_us": summarize(hosts),
         "transition_gap_us": summarize(wakes),
         "boot": boot,
         "boots": boots,
     }
+
+
+# Footprint values that are text, kept as they are.
+TEXT_KEYS = (
+    "extra_features",
+    "engine",
+    "opt_flags",
+    "flash_clkdiv",
+    "flash_boot2",
+    "flash_boot2_sha256",
+    "idf_version",
+    "flash_hz",
+    "flash_mode",
+)
 
 
 def footprint(path: Path) -> dict:
@@ -322,7 +556,7 @@ def footprint(path: Path) -> dict:
             out.setdefault("static_ram_bytes", int(line.split()[3]))
         for token in line.split():
             key, _, value = token.partition("=")
-            if key == "extra_features":
+            if key in TEXT_KEYS:
                 out[key] = value
             if key in keys and value.isdigit():
                 out[key.removeprefix("embedded_")] = int(value)
@@ -374,7 +608,8 @@ def run_problems(
     cells: list,
     iters: dict,
     feet: dict | None = None,
-    features_vary: bool = False,
+    vary: frozenset = frozenset(),
+    allow_unknown: bool = False,
 ) -> list[str]:
     """Everything that keeps this run from being a complete, clean result.
 
@@ -402,9 +637,14 @@ def run_problems(
             problems.append(
                 f"built from a tree with {dirty} uncommitted file(s): {files}"
             )
-    mismatch = feature_mismatch(image_features(cells, feet))
-    if mismatch and not features_vary:
-        problems.append(mismatch)
+    boards = {b.get("board") for c in cells for b in c["boots"]}
+    problems += image_problems(
+        run_images(cells, feet),
+        vary,
+        allow_unknown,
+        board="pico" if "pico" in boards else None,
+    )
+    problems += flash_readback_problems(cells, feet or {})
     have = {(c["mode"], c["workload"]): c for c in cells}
     for m in MODES:
         for w in WORKLOADS:
@@ -461,14 +701,11 @@ def main() -> int:
     # report then says its trials were not integrity-checked.
     require_sums = "--legacy-unchecked" not in args
     args = [a for a in args if a != "--legacy-unchecked"]
-    # Say so when a difference in extra_features is what the run measures.
-    features_vary = False
-    if "--variable" in args:
-        i = args.index("--variable")
-        if args[i + 1 : i + 2] != ["extra_features"]:
-            raise SystemExit("--variable takes one value: extra_features")
-        features_vary = True
-        args = args[:i] + args[i + 2 :]
+    # Say so when a difference between images is what the run measures.
+    try:
+        args, vary, allow_unknown = take_flags(args)
+    except ValueError as e:
+        raise SystemExit(str(e)) from None
     run = Path(args[0])
     raw = run / "raw"
     cells = [
@@ -494,10 +731,10 @@ def main() -> int:
         for m in ["live", "embedded", "native"]
         if (raw / f"iterate-{m}.csv").exists()
     }
-    problems = run_problems(run, cells, iters, feet, features_vary)
-    note = variable_note(image_features(cells, feet)) if features_vary else None
+    problems = run_problems(run, cells, iters, feet, vary, allow_unknown)
+    note = variable_note(run_images(cells, feet), vary, allow_unknown)
     result = {
-        "extra_features_variable": note,
+        "declared_variables": note,
         "complete": not problems,
         "problems": problems,
         "cells": cells,
@@ -585,6 +822,29 @@ def main() -> int:
         md.append(f"| {w} | {both(w, 'call_us')} |")
     md += [
         "",
+        "## CPU cycles per loop iteration (effect region / iterations)",
+        "",
+        "The primary figure for mix, whose gaps fall in two groups. Iterations: "
+        + ", ".join(f"{w} {oracle.iterations(w)}" for w in WORKLOADS)
+        + ". pulse's iterations are mostly sleep.",
+        "",
+        "| Workload | " + " | ".join(f"{m} | {m} net" for m in MODES) + " |",
+        "| --- |" + " --- |" * (2 * len(MODES)),
+    ]
+    for w in WORKLOADS:
+        md.append(
+            f"| {w} | "
+            + " | ".join(
+                f"{fmt(by[(m, w)]['cycles_per_iteration'], 0)} | "
+                f"{fmt(by[(m, w)]['cycles_per_iteration_net'], 0)}"
+                if (m, w) in by
+                else "- | -"
+                for m in MODES
+            )
+            + " |"
+        )
+    md += [
+        "",
         "## Median gap between consecutive effects, CPU cycles",
         "",
         "| Workload | " + " | ".join(MODES) + " |",
@@ -656,6 +916,29 @@ def main() -> int:
             f"| {k} | {f.get('program_bytes', '-')} | {f.get('static_ram_bytes', '-')} | "
             f"{f.get('image_bytes', '-')} | {f.get('module_bytes', '-')} | "
             f"{f.get('workload_function_bytes', '-')} |"
+        )
+    md += [
+        "",
+        "## Flash clock and build flags",
+        "",
+        "Flash clock and read mode as the board read them back; flags and IDF as "
+        "the build recorded them.",
+        "",
+        "| Build | flash_hz | flash_mode | Optimisation flags | ESP-IDF |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for k, f in feet.items():
+        boot = next(
+            (
+                c["boot"]
+                for c in cells
+                if footprint_key(c["mode"], c["workload"]) == k
+            ),
+            {},
+        )
+        md.append(
+            f"| {k} | {boot.get('flash_hz', '-')} | {boot.get('flash_mode', '-')} | "
+            f"{f.get('opt_flags', '-')} | {f.get('idf_version', '-')} |"
         )
     heaps = {c["mode"]: c["boot"].get("free_heap") for c in cells}
     md += [

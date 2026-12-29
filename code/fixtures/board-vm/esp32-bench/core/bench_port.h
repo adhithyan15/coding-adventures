@@ -22,6 +22,17 @@ extern "C" {
 uint32_t port_cycles(void);
 uint32_t port_cpu_hz(void);
 
+/* The clock and read mode of the bus code is fetched from flash on, as read
+ * from the controller. 0 and "unknown" where there is a setting that could
+ * not be read. BENCH_FLASH_NOT_APPLICABLE and "n/a" where there is no such
+ * setting at all: code in internal flash (Uno R4).
+ * Every port must implement both, so no build can leave them out, and a
+ * comparison never treats "unknown" as equal to anything without being told
+ * to (analyze.py). */
+#define BENCH_FLASH_NOT_APPLICABLE 0xFFFFFFFFu
+uint32_t port_flash_hz(void);
+const char *port_flash_mode(void);
+
 /* mode: 0 input, 1 output, 2 input with pull-up, 3 input with pull-down.
  * Returns 0, or -1 if this board cannot provide that mode; then nothing is
  * changed. A port must never substitute a different mode (for example a
