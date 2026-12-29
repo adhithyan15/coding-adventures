@@ -1016,6 +1016,7 @@ pin, operation, any board code, message and offset, and
 | `board_code` | the board's error code |
 | `offset` | the bytecode offset the board reported |
 | `raw` | the bytes read, for `reading_out_of_range` and `malformed_reading` |
+| `reset` | after `board_fault` and `internal`: `ok` when the `RESET_VM` the library then sent succeeded, `failed` when it did not |
 | `close_errors` | the errors collected while closing, attached to the original error |
 
 `kind`, `effect` and `message` are always present. A field that does not apply
@@ -1046,7 +1047,7 @@ the board's code, and the [board code table](#board-codes) maps every code.
 | `malformed_reading` | wrong type or length | unknown | driver |
 | `link` | cannot connect, timeout, closed, bad frame | unknown | `connect`, `transport`, `protocol` |
 | `board_reset` | see below | unknown | new |
-| `board_unsafe` | `RESET_VM` failed after a `board_fault`; power cycle needed | not_sent | new |
+| `board_unsafe` | `RESET_VM` failed after a `board_fault` or an `internal`; power cycle needed | not_sent | new |
 
 #### Board codes
 
@@ -1140,8 +1141,25 @@ Session errors only the library itself can cause are defects and surface as
 a user's value can never cause one, a device name is checked first: 1 to 32
 characters, `[a-z][a-z0-9_]*`, else `config`. The effect of `internal` is
 **`unknown`**: a defect can show itself at any point, so the library does not
-claim that nothing was sent. After it, as after `link`, every handle on that
-board is `closed`.
+claim that nothing was sent.
+
+**A defect in the library is not a reason to leave an output on.** After
+`internal` every handle on that board is `closed`, and a user who sees
+`closed` reads it as "nothing of mine is driven". Without (a) that is already
+true. With a kept or held output it is true only if the board is told, so the
+library **first sends one best-effort `RESET_VM`**, exactly as after
+`board_fault`, and only then closes the handles. The error reports both
+outcomes: the defect, and in its `reset` field whether the reset succeeded. If
+the reset fails, the board is `unsafe` as below, and `board_unsafe` wins over
+`closed` for every later operation, because its message is the one the user
+must read. What each of the three kinds that end a session's work is followed
+by:
+
+| After | Sent first | Handles then | If that reset fails |
+| --- | --- | --- | --- |
+| `board_fault` | `RESET_VM`, once | `open` | `board_unsafe` |
+| `internal` | `RESET_VM`, once, best effort | `closed` | `board_unsafe` |
+| `link` | `nothing`: there is no link to send on | `closed` | `nothing` |
 
 - After `board_refused` the library resets the VM before the next operation,
   and applies [After a fault](#after-a-fault) to any actuator.
@@ -1289,6 +1307,8 @@ fault i2c 1 0x76 nack register=0xF7 at=5 count=1
 | The same with an actuator, under each policy (**needs (a)**) | output recorded released, state `not_driven`, then safe or restored and reported in `tick.outputs` |
 | A fault in a lone actuator's own module | state `not_driven`; nothing re-driven outside a system; next `set` works |
 | A board fault (`0x0400`), including failed cleanup | `board_fault`; `RESET_VM` sent; actuators `not_driven` |
+| A library defect (`internal`) with an output kept or held | `RESET_VM` sent before the handles close; the output history shows the pin released; `reset` is `ok` |
+| The same, and `RESET_VM` fails | `internal` with `reset` `failed`; then `board_unsafe` for every operation, nothing sent |
 | The same, and `RESET_VM` fails too | then `board_unsafe` for every operation, nothing sent; outputs `unknown`; message says power-cycle |
 | BMP280, 0x00 or 0xFF chip id | `wrong_chip` |
 | Blank calibration; a calibration that would make a pressure step wrap | `calibration`; no division by zero; no wrapped value returned |
@@ -1622,13 +1642,13 @@ Each has a recommendation where there is one; none is decided.
     should `on_error`? Recommendation: keep the default. `stop` is the one
     policy valid with and without actuators, it drives the safe states, and
     every other policy still has to be named.
-18. **`internal` closes every handle.** After a library defect the library
-    closes every handle on that board and sends nothing more, not even a
-    best-effort `RESET_VM`, so a kept output stays driven until the user
-    reopens or power-cycles. Recommendation: send one best-effort `RESET_VM`
-    first, as after `board_fault`, and report both outcomes; a defect in the
-    library is not a reason to leave an output on. This changes the text of
-    §5, so it waits for the answer.
+18. **`internal` resets the board before it closes every handle: confirm or
+    revert.** §5 now has the library send one best-effort `RESET_VM` after a
+    library defect, as after `board_fault`, report both outcomes, and treat a
+    failed reset as `board_unsafe`. It was adopted without waiting because it
+    is the safe direction: the alternative leaves a kept output driven while
+    the user sees `closed`. The cost is one frame sent by a library that has
+    just found a defect in itself. Confirm, or revert to "send nothing".
 19. **What `retry` re-reads.** `board_refused`, `not_ready`,
     `malformed_reading`, `reading_out_of_range`. `board_refused` covers a
     NACK, a timeout and a bad pin alike until D6, so retrying it also retries

@@ -227,7 +227,7 @@ ERROR_REFS = {
     "count_omitted", "no_names", "unknown_name", "actuator_scheduled",
     "missing_channel", "same_names", "wrong_suffix", "bool_channel",
     "unlisted_channel", "other_unit_or_scale", "forever_in_foreground",
-    "before_open", "after_close", "then",
+    "before_open", "after_close", "then", "reset_fails",
 }  # fmt: skip
 
 # Keys whose value is a *list* of error kinds.
@@ -513,6 +513,7 @@ def i12_errors(doc: dict) -> Iterator[str]:
     internal = _named(kinds, "internal")
     if internal is None or internal["effect"] != "unknown":
         yield "internal must exist with effect unknown: a defect proves nothing"
+    yield from _after(doc, internal or {})
     fields = {field["name"] for field in doc["errors"]["fields"]}
     for name in doc["errors"]["always_present"]:
         if name not in fields:
@@ -528,6 +529,42 @@ def i12_errors(doc: dict) -> Iterator[str]:
             for ref in refs:
                 if ref not in names:
                     yield f"{path}.{key}: unknown error {ref!r}"
+
+
+def _after(doc: dict, internal: dict) -> Iterator[str]:
+    """What follows the kinds that end a board's work.
+
+    The dangerous case is ``internal``: the handles close, so the user reads
+    "nothing of mine is driven", while a kept output may still be on.  So a
+    kind that closes the handles of a board it can still talk to must send
+    ``RESET_VM`` first, and any reset that fails makes the board unsafe.
+    Only ``link`` sends nothing: it has nothing to send on.
+    """
+    rows = doc["errors"]["after"]
+    names = [row["kind"] for row in rows]
+    if len(names) != len(set(names)):
+        yield "$.errors.after: a kind is listed twice"
+    for row in rows:
+        where = f"after {row['kind']}"
+        if row["kind"] not in {kind["name"] for kind in doc["errors"]["kinds"]}:
+            yield f"{where}: unknown error"
+        resets = row["sends"] == "RESET_VM"
+        if resets != (row["kind"] != "link"):
+            yield f"{where}: only link sends nothing, and link cannot send"
+        if resets != ("reset_fails" in row):
+            yield f"{where}: says what a failed reset means exactly when it resets"
+    for name in ("board_fault", "internal", "link"):
+        if name not in names:
+            yield f"$.errors.after: {name} is missing"
+    row = _named([{**r, "name": r["kind"]} for r in rows], "internal") or {}
+    if (
+        internal.get("then") != row.get("handles_then")
+        or row.get("sends") != "RESET_VM"
+    ):
+        yield "internal must send RESET_VM and then close the handles"
+    reset = _named(doc["errors"]["fields"], "reset") or {}
+    if reset.get("range") != {"values": ["ok", "failed"]}:
+        yield "$.errors.fields: reset reports ok or failed"
 
 
 def i13_policies(doc: dict) -> Iterator[str]:
@@ -1141,6 +1178,21 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
         for c in doc["errors"]["board_codes"]
     }
     compare("board code", found_rows, wanted_rows)
+    # Section 5: what follows board_fault, internal and link.
+    rows = table(spec, "| After | Sent first | Handles then | If that reset fails |")
+    wanted_rows = rows and {
+        " ".join(_ticked(r[0]) + _ticked(r[1])[:1] + _ticked(r[2]) + _ticked(r[3]))
+        for r in rows
+    }
+    found_rows = {
+        " ".join(
+            [row["kind"], row["sends"], row["handles_then"]]
+            + [row.get("reset_fails", "nothing")]
+        )
+        for row in doc["errors"]["after"]
+    }
+    compare("recovery", found_rows, wanted_rows)
+
     default = doc["errors"]["board_code_default"]
     if f"**Anything else is `{default}`**" not in spec:
         problems.append("spec: the board code default disagrees with section 5")

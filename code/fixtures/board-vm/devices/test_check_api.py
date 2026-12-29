@@ -179,6 +179,27 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
      lambda d: d["errors"]["board_codes"][0].update(bvm01_name="BadCrc")),
     ("I12", "internal claiming nothing was sent", lambda d: pick(
         d["errors"]["kinds"], "internal").update(effect="not_sent")),
+    ("I12", "internal closing the handles without a reset", lambda d: pick(
+        d["errors"]["after"], "internal", "kind").update(sends="nothing")),
+    ("I12", "internal resetting but leaving the handles open", lambda d: pick(
+        d["errors"]["after"], "internal", "kind").update(handles_then="open")),
+    ("I12", "a failed reset after internal meaning nothing", lambda d: pick(
+        d["errors"]["after"], "internal", "kind").pop("reset_fails")),
+    ("schema", "a failed reset that is not board_unsafe", lambda d: pick(
+        d["errors"]["after"], "board_fault", "kind").update(reset_fails="link")),
+    ("I12", "nothing said about what follows internal", lambda d: d["errors"][
+        "after"].remove(pick(d["errors"]["after"], "internal", "kind"))),
+    ("I12", "link sending a reset on a dead link", lambda d: pick(
+        d["errors"]["after"], "link", "kind").update(sends="RESET_VM")),
+    ("I12", "what follows a kind said twice", lambda d: d["errors"]["after"].append(
+        dict(pick(d["errors"]["after"], "link", "kind")))),
+    ("I12", "what follows an unknown kind", lambda d: d["errors"]["after"].append(
+        {"kind": "oops", "sends": "RESET_VM", "handles_then": "open",
+         "reset_fails": "board_unsafe"})),
+    ("spec", "board_fault closing the handles", lambda d: pick(
+        d["errors"]["after"], "board_fault", "kind").update(handles_then="closed")),
+    ("I12", "the reset outcome not reported", lambda d: drop(
+        d["errors"]["fields"], "reset")),
     ("schema", "a retried error that does not exist",
      lambda d: d["system"]["retry"]["retried"].append("oops")),
     ("I12", "an error field promised but not listed",

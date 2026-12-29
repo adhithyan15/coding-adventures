@@ -632,6 +632,7 @@
       {"name": "board_code", "type": "integer", "unit": "id"},
       {"name": "offset", "type": "integer", "unit": "id"},
       {"name": "raw", "type": "bytes", "meaning": "the bytes read, for reading_out_of_range and malformed_reading"},
+      {"name": "reset", "type": "enum", "range": {"values": ["ok", "failed"]}, "meaning": "how the RESET_VM sent after board_fault or internal ended"},
       {"name": "close_errors", "type": "error_list", "meaning": "errors collected while closing, attached to the original error"}
     ],
     "exchange_raises": ["busy", "unsupported_board", "board_feature_disagreement", "board_fault", "board_unsafe", "link", "internal"],
@@ -655,6 +656,11 @@
       {"code": 1024, "bvm01_name": "BoardFault", "answer_to": "any", "kind": "board_fault"}
     ],
     "board_code_default": "board_fault",
+    "after": [
+      {"kind": "board_fault", "sends": "RESET_VM", "handles_then": "open", "reset_fails": "board_unsafe"},
+      {"kind": "internal", "sends": "RESET_VM", "handles_then": "closed", "reset_fails": "board_unsafe"},
+      {"kind": "link", "sends": "nothing", "handles_then": "closed"}
+    ],
     "kinds": [
       {
         "name": "config",
