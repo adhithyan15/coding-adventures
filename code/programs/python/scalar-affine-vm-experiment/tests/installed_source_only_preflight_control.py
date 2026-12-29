@@ -269,7 +269,7 @@ def make_controls(
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
 
-        def _default_plan_invoke(self, inventory_mismatch=None, runtime_value="__profile_runtime__", format_value="NN59-context-v1", platform_value="linux-synthetic", packages_value="__single_package__", artifact_reference=None, site_root_value="__safe_site_root__", input_dir_name=None, tool_sha256="b" * 64):
+        def _default_plan_invoke(self, inventory_mismatch=None, runtime_value="__profile_runtime__", format_value="NN59-context-v1", platform_value="linux-synthetic", packages_value="__single_package__", artifact_reference=None, site_root_value="__safe_site_root__", input_dir_name=None, tool_sha256="b" * 64, run_root_name=None):
             with tempfile.TemporaryDirectory(
                 dir="/dev/shm", prefix="nn59-plan-context-07c25b91-"
             ) as temporary:
@@ -343,18 +343,22 @@ def make_controls(
                         "purelib": str(root / "site") if site_root_value == "__safe_site_root__" else site_root_value,
                     }
 
+                safe_run_root = case_root / "run-root"
+
                 class Case:
                     def __init__(self):
                         self.root = case_root
-                        self.run_root = case_root / "run-root"
+                        self.run_root = safe_run_root
                     def setUp(self):
                         self.root.mkdir()
-                        self.run_root.mkdir()
+                        safe_run_root.mkdir()
                         child.write_bytes(b"owned")
+                        if run_root_name is not None:
+                            self.run_root = root / run_root_name
                     def doCleanups(self):
                         cleanup_calls.append("cleanup")
                         child.unlink(missing_ok=True)
-                        self.run_root.rmdir()
+                        safe_run_root.rmdir()
                         self.root.rmdir()
                     def tearDown(self):
                         pass
@@ -823,6 +827,17 @@ def make_controls(
             self.assertEqual(observed["source_reads"], 34)
             self.assertEqual(observed["cleanup_calls"], [])
             self.assertTrue(observed["child_exists"])
+
+        def test_default_plan_long_run_root_argument_refuses_and_cleans(self):
+            for run_root_name in ("r" * 5000, "é" * 2048):
+                with self.subTest(run_root_name_length=len(run_root_name)):
+                    observed = self._default_plan_invoke(run_root_name=run_root_name)
+                    self.assertFalse(observed["handed_off"])
+                    self.assertIsInstance(observed["error"], ValueError)
+                    self.assertIn("installed argv bounds", str(observed["error"]))
+                    self.assertEqual(observed["source_reads"], 34)
+                    self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+                    self.assertFalse(observed["child_exists"])
 
         def test_pure_installed_context_parser_entrypoint(self):
             self.assertIsNotNone(installed_context_parser, "pure parser entrypoint is absent")
