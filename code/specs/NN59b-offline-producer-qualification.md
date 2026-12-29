@@ -601,6 +601,10 @@ Before the default `real_source_identities` projection adds test rows, require `
 
 Move the exact nested `parse_provider_context(raw, expected_run_id, label)` body to the pure package helper `_parse_installed_provider_context` and import that helper in the installed controller. Change only the two controller call sites. Preserve its `type(raw) is str` check, character-length then UTF-8 byte-length precedence and 4096-byte limits, `json.loads` behavior, exact error messages, insertion-order `compact_bytes` canonical text check, expected `run_id` check, and returned document. Keep default `_context` provenance and both existing call positions unchanged; do not add schema checks or alter source, context, argv, cleanup, or runtime behavior. The declaration-only control exposes the parser contract directly, and the AST-scoped runner compares its exact selected helper without importing the module. The pre-fix controller does not expose this new pure helper entry point; that is the RED contract, not a claim of a prior behavioral failure.
 
+### Installed full-run context runtime pin
+
+After the admitted full-run context passes the existing `source_revision` check, require its `runtime` value to equal the already validated `runtime_label` from the selected interpreter and profile pin. Perform this check before invoking any source-identity provider or assembling plan rows. Missing, non-text, or mismatched runtime values refuse through the existing owned-case cleanup exactly once. Existing command-context equality then carries the admitted runtime into all four train/resume contexts. Keep the guard limited to this runtime field; package, platform, schema, source, raw argv and plan validation remain unchanged.
+
 ### Installed controller case ownership before handoff
 
 When the injected case factory returns a case, the controller owns its
