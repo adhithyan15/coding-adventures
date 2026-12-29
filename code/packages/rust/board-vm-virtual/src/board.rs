@@ -66,6 +66,16 @@ impl Profile {
         ("pico-w", Profile::PicoW),
     ];
 
+    /// The host's target table id of the board this profile stands for.
+    pub const fn board_id(self) -> &'static str {
+        match self {
+            Profile::UnoR4Wifi => "arduino-uno-r4-wifi",
+            Profile::Esp32 => "esp32-devkit-v1",
+            Profile::Pico => "raspberry-pi-pico",
+            Profile::PicoW => "raspberry-pi-pico-w",
+        }
+    }
+
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL
             .iter()
@@ -198,6 +208,8 @@ trait Served: Send {
     ) -> Result<DeviceStreamPoll, DeviceStreamAdmissionError<Empty, u32>>;
     fn poll(&mut self, budget: u32) -> Result<Option<BackgroundRunReport>, BackgroundRunError>;
     fn backend(&mut self) -> &mut Backend;
+    /// The program buffer compiled into this device, in bytes.
+    fn max_program_bytes(&self) -> u32;
 }
 
 macro_rules! served {
@@ -224,6 +236,11 @@ macro_rules! served {
 
             fn backend(&mut self) -> &mut Backend {
                 self.hal_mut().backend_mut()
+            }
+
+            fn max_program_bytes(&self) -> u32 {
+                // A buffer is far below 4 GiB.
+                u32::try_from(P).unwrap_or(u32::MAX)
             }
         }
     };
@@ -330,6 +347,12 @@ impl VirtualBoard {
 
     pub fn profile(&self) -> Profile {
         self.profile
+    }
+
+    /// The largest program the board's buffer holds. An upload is further
+    /// limited by the frame size, which `HELLO_ACK` reports.
+    pub fn max_program_bytes(&self) -> u32 {
+        self.device.as_ref().expect("a device").max_program_bytes()
     }
 
     fn backend(&mut self) -> &mut Backend {

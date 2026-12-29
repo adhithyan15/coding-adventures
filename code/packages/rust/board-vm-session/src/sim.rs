@@ -52,10 +52,20 @@ const FRAME_BYTES: usize = 1024;
 /// The program slot the driver's modules are uploaded to.
 const DRIVER_PROGRAM: u16 = 1;
 
-/// What the Uno R4 WiFi firmware says it accepts: a module of 248 bytes in a
-/// frame payload of 256.
-const MAX_PROGRAM_BYTES: u32 = 248;
-const MAX_FRAME_PAYLOAD: u16 = 256;
+/// The nonce of the `HELLO` that asks the board for its frame size.
+const HELLO_NONCE: u32 = 0x5EAD;
+
+/// Run `work`, turning a panic into an error message.
+///
+/// An extension's entry point is called through a C ABI, where an unwinding
+/// panic aborts the whole Python or Ruby process. The caller must then drop
+/// the board: a panic may have left it half changed.
+pub fn contain_panic<T>(work: impl FnOnce() -> T) -> Result<T, String> {
+    // What `work` borrows is thrown away on failure, so no broken state is
+    // observed afterwards.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+        .map_err(|_| "native_panic: the simulated board failed and was closed".to_owned())
+}
 
 /// One virtual board, for one SDK connection.
 ///
@@ -106,6 +116,11 @@ impl SimSession {
             .map_or("unknown", |(name, _)| name)
     }
 
+    /// The host's target table id of the board this one stands for.
+    pub fn board_id(&mut self) -> &'static str {
+        self.link.board().profile().board_id()
+    }
+
     /// Send one wire frame (COBS, with its delimiter) and return the wire
     /// frame that answers it. A board that does not answer is an error, as a
     /// timeout is on a cable.
@@ -131,6 +146,8 @@ impl SimSession {
     /// Every call claims the part, reads its calibration and takes one forced
     /// measurement; nothing is kept between calls. The driver's modules start
     /// with a VM reset, so a background run ends here, as it would on a board.
+    /// They are uploaded to program slot 1, replacing what was there.
+    /// Provisional: the device layers (BVM26 9, P1a and R1) replace it.
     pub fn read_bme280(&mut self, bus: u8, address: u8) -> Result<Reading, DeviceError> {
         let routes = self.i2c_routes()?;
         let plan = ResourcePlan::new(
@@ -144,11 +161,18 @@ impl SimSession {
             // Only what this read uses: the grant is for one I2C part.
             FeatureSet::EMPTY.with(Feature::I2c).with(Feature::Time),
         );
-        let link = SimBoardLink {
+        // Both limits are the board's own: its program buffer, and the frame
+        // size it reports in `HELLO_ACK`.
+        let max_program_bytes = self.link.board().max_program_bytes();
+        let mut link = SimBoardLink {
             client: BoardVmClient::new(Borrowed(self)),
             timeout_ms: 1_000,
         };
-        let cap = UploadCap::from_board(MAX_PROGRAM_BYTES, MAX_FRAME_PAYLOAD);
+        let hello = link
+            .client
+            .hello(HELLO_NONCE)
+            .map_err(|_| DeviceError::new(ErrorKind::Link))?;
+        let cap = UploadCap::from_board(max_program_bytes, hello.max_frame_payload);
         let mut session = Session::new(link, SimClock::default(), plan, cap);
         let grant = session.plan_mut().i2c_device(bus, address)?;
         let mut sensor = Sensor::new(Bme280::new(), grant);
@@ -165,7 +189,8 @@ impl SimSession {
         if self.link.board().profile() != Profile::UnoR4Wifi {
             return Err(none());
         }
-        let target = board_vm_targets::find_target("arduino-uno-r4-wifi").ok_or_else(none)?;
+        let board_id = self.link.board().profile().board_id();
+        let target = board_vm_targets::find_target(board_id).ok_or_else(none)?;
         Ok(target
             .i2c_buses
             .iter()
@@ -294,5 +319,50 @@ impl Clock for SimClock {
 
     fn sleep_ms(&mut self, ms: u32) {
         self.now_ms = self.now_ms.saturating_add(i64::from(ms));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use board_vm_drivers::emit::{pin_module, PinProgram};
+
+    /// The read's runs keep nothing (`Release`), and every run of this link
+    /// starts from a reset VM. The second is what lets a kept output be
+    /// opened again: without the reset flag the pin is still held and the
+    /// run is refused.
+    #[test]
+    fn every_run_starts_from_a_reset_vm_and_keep_and_reset_work() {
+        let mut board = SimSession::open("sim://uno-r4-wifi").unwrap();
+        let max = board.link.board().max_program_bytes();
+        let module = pin_module(
+            PinProgram::GpioDrive(true),
+            13,
+            UploadCap::from_board(max, 256),
+        )
+        .unwrap()
+        .bytes;
+        let mut link = SimBoardLink {
+            client: BoardVmClient::new(Borrowed(&mut board)),
+            timeout_ms: 1,
+        };
+        link.upload(&module).unwrap();
+        for _ in 0..2 {
+            let reply = link.run(1_000, RunMode::Keep).unwrap();
+            assert_eq!(reply.status, RunStatus::Halted);
+        }
+        link.reset_vm().unwrap();
+        link.set_timeout_ms(7).unwrap();
+        assert_eq!(link.timeout_ms(), 7);
+        let mut clock = SimClock::default();
+        clock.sleep_ms(5);
+        assert_eq!(clock.now_ms(), 5);
+    }
+
+    #[test]
+    fn a_panic_is_an_error_message() {
+        assert_eq!(contain_panic(|| 1), Ok(1));
+        let error = contain_panic(|| -> u8 { panic!("boom") }).unwrap_err();
+        assert!(error.starts_with("native_panic"), "{error}");
     }
 }
