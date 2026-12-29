@@ -223,6 +223,12 @@ whose lockfile installs no Vitest fails with `Cannot find module`.
 Vitest from the machine's npm cache or PATH, or download one, which no lockfile
 pins (#24135). The same string works on Windows.
 
+Hand-written BUILD files are held to the same rule. The Go build tool's
+validation rejects `npx vitest`, `npm exec vitest` and `npm x vitest`, with any
+flags between, in `BUILD` and every `BUILD_*` file (#24248). It reads command
+lines only: a runner reached through a script or a variable is not seen, and a
+Starlark BUILD file is skipped because its rule generates the command.
+
 The limit of this guarantee: it fixes which Vitest starts. What a package's own
 configuration and tests then load or spawn is not restricted by it.
 

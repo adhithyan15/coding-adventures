@@ -184,6 +184,7 @@ func validateBuildFiles(r *reader, packages, known []discovery.Package, graph *d
 	problems = append(problems, validateNoSilentlyTruncatedCommands(packages)...)
 	problems = append(problems, validateWindowsEnvAssignments(r, packages)...)
 	problems = append(problems, validateWindowsBuildLines(packages)...)
+	problems = append(problems, validateNoUnlockedVitest(r, packages)...)
 	problems = append(problems, validateWindowsPOSIXSyntax(packages)...)
 	problems = append(problems, validateLuaIsolatedBuildFiles(r, packages)...)
 	problems = append(problems, validatePerlBuildFiles(r, packages)...)
