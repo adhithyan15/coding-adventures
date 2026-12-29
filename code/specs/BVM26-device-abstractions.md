@@ -204,7 +204,7 @@ established it, and `age_ms`, how long ago that was:
 | State | Fields | `confirmed_ms` is the time of |
 | --- | --- | --- |
 | `driven` | `value`, `confirmed_ms`, `age_ms` | the answer to the `set` (or `open`) that drove the pin |
-| `unknown` | `confirmed_ms`, `age_ms` | the last answer about this pin, whatever it said |
+| `unknown` | `confirmed_ms`, `age_ms` | the last answer that said what the pin was: a drive the board did, or a release. `busy`, or an error answer whose `RESET_VM` failed, says nothing about the pin and does not move it |
 | `not_driven` | `confirmed_ms`, `age_ms` | the answer that released the pin: the fault report, or the successful `RESET_VM` |
 
 `not_driven` has no `value`: nothing is driven. `value` is a boolean, on or

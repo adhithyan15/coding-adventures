@@ -995,6 +995,95 @@ fn a_foreign_session_that_released_everything_still_refuses_close() {
     assert_eq!(drive_of(&bus, LAMP), PinDrive::High);
 }
 
+/// A session that has ended can be told nothing: closing a lamp on it sends
+/// no `RESET_VM`.
+#[test]
+fn a_close_on_an_ended_session_sends_no_reset() {
+    let (mut session, _, _) = rig();
+    let mut led = lamp(&mut session, options(Active::High, false));
+    led.open(&mut session).unwrap();
+    session
+        .link()
+        .injected
+        .borrow_mut()
+        .fail
+        .push_back((Call::Run, LinkFailure::Transport));
+    led.set(&mut session, true).unwrap_err();
+    let before = session.link().counts;
+    assert_eq!(led.close(&mut session).unwrap_err().kind, ErrorKind::Closed);
+    assert_eq!(session.link().counts.resets, before.resets);
+}
+
+/// The reset sent for an error answer is the reset the refusal owed: the next
+/// operation does not send another.
+#[test]
+fn the_operation_after_an_error_answer_sends_no_second_reset() {
+    let (mut session, _, _) = rig();
+    let mut led = lamp(&mut session, options(Active::High, false));
+    led.open(&mut session).unwrap();
+    session
+        .link()
+        .injected
+        .borrow_mut()
+        .fail
+        .push_back((Call::Run, board(0x0200)));
+    let before = session.link().counts;
+    led.set(&mut session, true).unwrap_err();
+    led.set(&mut session, true).unwrap();
+    assert_eq!(session.link().counts.resets, before.resets + 1);
+}
+
+/// `confirmed_ms` is when the pin's state was last learned. `busy`, and an
+/// error answer whose reset fails, teach nothing: the time stays and the age
+/// grows. A later release does move it.
+#[test]
+fn an_answer_that_says_nothing_of_the_pin_leaves_confirmed_ms() {
+    for failures in [
+        vec![(Call::Run, board(0x0006))],
+        vec![(Call::Run, board(0x0200)), (Call::Reset, board(0x0400))],
+    ] {
+        let (mut session, _, times) = rig();
+        let mut led = lamp(&mut session, options(Active::High, false));
+        times.borrow_mut().extend([6_000, 6_000]);
+        led.open(&mut session).unwrap();
+        session.link().injected.borrow_mut().fail.extend(failures);
+        times.borrow_mut().push_back(8_000);
+        led.set(&mut session, true).unwrap_err();
+        // Whatever the failed call did not read, this state does not use.
+        times.borrow_mut().clear();
+        times.borrow_mut().push_back(9_000);
+        assert_eq!(
+            led.state(&mut session).unwrap(),
+            ActuatorState::Unknown {
+                confirmed_ms: 6_000,
+                age_ms: 3_000
+            }
+        );
+    }
+
+    let (mut session, _, times) = rig();
+    let mut led = lamp(&mut session, options(Active::High, false));
+    times.borrow_mut().extend([6_000, 6_000]);
+    led.open(&mut session).unwrap();
+    session
+        .link()
+        .injected
+        .borrow_mut()
+        .fail
+        .push_back((Call::Run, board(0x0200)));
+    times.borrow_mut().extend([8_000, 8_000]);
+    led.set(&mut session, true).unwrap_err();
+    times.borrow_mut().clear();
+    times.borrow_mut().push_back(9_000);
+    assert_eq!(
+        led.state(&mut session).unwrap(),
+        ActuatorState::NotDriven {
+            confirmed_ms: 8_000,
+            age_ms: 1_000
+        }
+    );
+}
+
 /// A second lamp is refused while the first holds the session, and the
 /// refusal must not cost the first its pin.
 #[test]

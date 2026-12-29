@@ -142,3 +142,15 @@ until they run on hardware.
 reference oracle. The command at the top of `tests/transcripts.rs` regenerates
 the conformance transcripts; `tests/pin_transcripts.rs` does the same for the
 pin devices.
+
+One change to the lamp's code is known not to be caught by any test, because
+no caller can see the difference. The code is kept as a guard.
+
+- **`unhold` ignores the pin:** `Session::unhold` clearing the reservation
+  whichever pin holds it. Only the holder can be an open lamp with a grant of
+  this session, so it is the only one that reaches `unhold`.
+
+A second change was once thought to be the same kind, and is not: **`not_driven`
+without reset success**, `Led::learn` claiming a release after an error answer
+even when `session.abandon()` failed. `state` still says `unknown`, because the
+session is unsafe, but `confirmed_ms` moves, and a test pins that.

@@ -241,10 +241,10 @@ impl Led {
             ErrorKind::BoardFault => (error.reset == Some(ResetOutcome::Ok), true),
             _ => (false, false),
         };
+        // `confirmed_ms` is when the pin's state was last learned. A release
+        // is news; `busy`, or an error answer whose reset failed, is not.
         if released {
             self.not_driven = true;
-        }
-        if released || error.board_code.is_some() {
             self.confirmed_ms = session.now_or_last();
         }
         reset_sent
