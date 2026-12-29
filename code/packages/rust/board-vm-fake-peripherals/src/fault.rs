@@ -76,6 +76,16 @@ pub enum FaultKind {
     WrongChipId(u8),
     OutOfRange(Extreme),
     BlankCalibration(u8),
+    /// The part produces no new result: a BME280 does not finish its
+    /// conversion, an LSM6DSOX keeps its old sample and reports nothing new.
+    ///
+    /// It lasts only for the transactions the rule covers. **A permanently
+    /// stuck part needs [`Selector::Any`] with [`Count::Forever`]**; any other
+    /// selector or count is a transient fault, over at the first uncovered
+    /// transaction. So on an LSM6DSOX a rule on a data register, with status
+    /// polls in between, gives mostly live data; and on a BME280 a rule on the
+    /// status register lets a driver that ignores the busy bit read a fresh
+    /// conversion.
     NeverReady,
     PowerCycle,
     BoardReset,

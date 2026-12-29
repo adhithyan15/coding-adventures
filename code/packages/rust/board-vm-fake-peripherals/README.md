@@ -78,6 +78,20 @@ stretch of 0 us, a "wrong" chip id equal to the real one) as `EmptyRule`, and,
 by panicking, an unplug window that ends no later than it starts. A script
 keeps no state to lose, so it takes neither a timed power cycle nor an unplug.
 
+#### A stuck part, or a passing hiccup
+
+`NeverReady` lasts only for the transactions its rule covers. **A permanently
+stuck part needs `Selector::Any` with `Count::Forever`** (`FaultRule::forever`
+with `Selector::Any`). Any other selector or count models a transient fault:
+the part recovers on the first transaction the rule does not cover. Two ways
+this surprises:
+
+* **LSM6DSOX:** a rule on a data register, with status polls in between, gives
+  mostly live data. Each poll unsticks the part, and the next data read holds
+  whatever is newest by then.
+* **BME280:** a rule on the status register (0xF3) lets a driver that ignores
+  the busy bit read a fresh conversion, because its data read is not covered.
+
 `connect` never overwrites a pin's plan. With an empty plan it keeps the one
 already there; with a non-empty one it returns `PinHasFaults`. Use
 `set_pin_faults` to replace or clear.
