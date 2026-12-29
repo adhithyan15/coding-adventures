@@ -70,10 +70,10 @@ EFFECT_KINDS = {1, 2, 3, 4, 5}
 def fields(line: str) -> dict[str, str]:
     """The key=value words of a line, keys and values escaped (board_text):
     this is where board text is parsed, and these values get printed."""
-    return dict(
-        (printable(k), printable(v))
+    return {
+        printable(k): printable(v)
         for k, v in (p.split("=", 1) for p in line.split()[1:] if "=" in p)
-    )
+    }
 
 
 def is_number(text: str) -> bool:
@@ -1007,8 +1007,10 @@ def main() -> int:
         "",
         "## Flash clock and build flags",
         "",
-        "Flash clock and read mode as the board read them back; flags and IDF as "
-        "the build recorded them.",
+        (
+            "Flash clock and read mode as the board read them back; flags and IDF "
+            "as the build recorded them."
+        ),
         "",
         "| Build | flash_hz | flash_mode | Optimisation flags | ESP-IDF |",
         "| --- | --- | --- | --- | --- |",

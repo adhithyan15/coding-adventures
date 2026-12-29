@@ -447,10 +447,12 @@ def compare(
 
 def table(rows) -> str:
     out = [
-        "| Workload | Mode | Matched | Cycles per iteration, net: median [IQR] "
-        "| Cycles per iteration, gross | Effect region, µs: median [IQR] "
-        "| Gap, cycles | × ejected, net | × ejected, gross "
-        "| Core | Dispatch loop in | Call region, µs: median (n) | Load, cycles |",
+        (
+            "| Workload | Mode | Matched | Cycles per iteration, net: median [IQR] "
+            "| Cycles per iteration, gross | Effect region, µs: median [IQR] "
+            "| Gap, cycles | × ejected, net | × ejected, gross "
+            "| Core | Dispatch loop in | Call region, µs: median (n) | Load, cycles |"
+        ),
         "|" + " --- |" * 13,
     ]
 

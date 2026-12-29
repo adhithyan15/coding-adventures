@@ -190,9 +190,11 @@ def overhead(runs: list[dict]) -> list[str]:
     md = [
         "## Median gap between consecutive effects (mix)",
         "",
-        "Secondary: mix's gaps are two groups, so this is not a per-operation cost "
-        "(see cycles per iteration). Cycles at each board's own clock, and the same "
-        "in nanoseconds.",
+        (
+            "Secondary: mix's gaps are two groups, so this is not a per-operation "
+            "cost (see cycles per iteration). Cycles at each board's own clock, and "
+            "the same in nanoseconds."
+        ),
         "",
         "| Board | Clock | " + " | ".join(f"{m} cycles | {m} ns" for m in MODES) + " |",
         "| --- | --- |" + " --- | --- |" * len(MODES),
