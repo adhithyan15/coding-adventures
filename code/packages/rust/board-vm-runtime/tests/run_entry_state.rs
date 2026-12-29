@@ -36,16 +36,23 @@ use board_vm_ir::{
     FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES,
 };
 use board_vm_runtime::{
-    BoardHal, GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime, RuntimeError,
+    GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime, RuntimeError,
     RuntimeErrorKind,
 };
+
+use board_vm_runtime as hal_runtime;
+#[path = "support/fake_hal.rs"]
+mod fake_hal;
+use fake_hal::{FakeHal, HalModel};
 
 const STACK: usize = 4;
 const HANDLES: usize = 4;
 
+type LoggingHal = FakeHal<LoggingHalModel>;
+
 /// A GPIO-and-time board that logs every call and can be told to fail one.
 #[derive(Default)]
-struct LoggingHal {
+struct LoggingHalModel {
     /// Every call received, in order; a refused run must add nothing.
     calls: u32,
     /// Fail the call whose number (counting from 1) is this.
@@ -53,7 +60,7 @@ struct LoggingHal {
     next_token: u32,
 }
 
-impl LoggingHal {
+impl LoggingHalModel {
     fn enter(&mut self) -> Result<(), HalError> {
         self.calls += 1;
         if self.fail_at == Some(self.calls) {
@@ -64,43 +71,7 @@ impl LoggingHal {
     }
 }
 
-impl BoardHal for LoggingHal {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
-    }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-    }
+impl HalModel for LoggingHalModel {
     fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         self.enter()?;
         self.next_token += 1;
@@ -117,9 +88,6 @@ impl BoardHal for LoggingHal {
     }
     fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
         self.enter()
-    }
-    fn now_ms(&self) -> u32 {
-        0
     }
 }
 

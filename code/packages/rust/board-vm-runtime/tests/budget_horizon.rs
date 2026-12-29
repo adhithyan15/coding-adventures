@@ -73,14 +73,21 @@
 //! bound and termination do not depend on that check point.
 
 use board_vm_ir::{
-    decode_next, encode_op, CapabilitySet, Op, CAP_GPIO_OPEN, CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS,
+    decode_next, encode_op, Op, CAP_GPIO_OPEN, CAP_TIME_NOW_MS, CAP_TIME_SLEEP_MS,
     MAX_LOCALS,
 };
 use board_vm_runtime::{
-    BoardHal, GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime, RuntimeErrorKind,
+    GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime, RuntimeErrorKind,
 };
 
+use board_vm_runtime as hal_runtime;
+#[path = "support/fake_hal.rs"]
+mod fake_hal;
+use fake_hal::{FakeHal, HalModel};
+
 const STACK: usize = 6;
+
+type CountingHal = FakeHal<CountingHalModel>;
 
 /// A board on which every operation succeeds and which counts its calls.
 ///
@@ -89,18 +96,21 @@ const STACK: usize = 6;
 /// returns reports nothing. Programs that are expected to loop make one call
 /// per lap, and the board panics after `call_limit` calls, so a runaway
 /// program fails its test instead of hanging it.
-struct CountingHal {
+struct CountingHalModel {
     calls: u32,
     call_limit: u32,
 }
 
 impl CountingHal {
     fn new(call_limit: u32) -> Self {
-        Self {
+        FakeHal::from_model(CountingHalModel {
             calls: 0,
             call_limit,
-        }
+        })
     }
+}
+
+impl CountingHalModel {
 
     fn count(&mut self) {
         self.calls += 1;
@@ -113,43 +123,7 @@ impl CountingHal {
     }
 }
 
-impl BoardHal for CountingHal {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn fault_stop(&mut self) -> bool {
-        true
-    }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
-        CapabilitySet::blink_mvp()
-    }
+impl HalModel for CountingHalModel {
     fn gpio_open(&mut self, pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         self.count();
         Ok(u32::from(pin))

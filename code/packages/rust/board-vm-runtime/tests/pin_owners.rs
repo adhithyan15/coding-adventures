@@ -28,25 +28,32 @@ use std::collections::BTreeSet;
 
 use board_vm_ir::{encode_op, CapabilitySet, Module, Op, *};
 use board_vm_runtime::{
-    BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd,
+    BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, RunCursor, RunEnd,
     RunStatus, Runtime, RuntimeError, RuntimeErrorKind,
 };
 
+use board_vm_runtime as hal_runtime;
+#[path = "support/fake_hal.rs"]
+mod fake_hal;
+use fake_hal::{FakeHal, HalModel};
+
 /// The pin every owner in the table competes for.
 const PIN: u16 = 5;
+
+type OwnerHal = FakeHal<OwnerHalModel>;
 
 /// A board whose buses all have a line on [`PIN`]. It records what is
 /// driven, so a test can see that a refused second owner changed nothing
 /// and that the release undrove the first.
 #[derive(Default)]
-struct OwnerHal {
+struct OwnerHalModel {
     /// Calls that take or use something (not the releases).
     calls: u32,
     /// What is open or driven: ("gpio" | "pwm" | "dac" | a bus, number).
     driven: BTreeSet<(&'static str, u32)>,
 }
 
-impl OwnerHal {
+impl OwnerHalModel {
     fn take(&mut self, what: &'static str, id: u32) -> Result<u32, HalError> {
         self.calls += 1;
         self.driven.insert((what, id));
@@ -59,16 +66,13 @@ impl OwnerHal {
     }
 }
 
-impl BoardHal for OwnerHal {
+impl HalModel for OwnerHalModel {
     const PIN_COUNT: u16 = 64;
     fn pwm_release(&mut self, pin: u16) -> Result<(), HalError> {
         self.release("pwm", pin.into())
     }
     fn dac_release(&mut self, pin: u16) -> Result<(), HalError> {
         self.release("dac", pin.into())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
     }
     fn i2c_close(&mut self, token: u32) -> Result<(), HalError> {
         self.release("i2c", token)
@@ -98,7 +102,7 @@ impl BoardHal for OwnerHal {
             _ => BusLines::NONE,
         }
     }
-    fn capabilities(&self) -> CapabilitySet {
+    fn initial_capabilities(&self) -> CapabilitySet {
         CapabilitySet::blink_mvp()
             .with_pwm()
             .with_adc()
@@ -110,12 +114,6 @@ impl BoardHal for OwnerHal {
     }
     fn gpio_open(&mut self, pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         self.take("gpio", pin.into())
-    }
-    fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
-        Ok(Level::Low)
     }
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
         self.release("gpio", token)
@@ -151,12 +149,6 @@ impl BoardHal for OwnerHal {
     }
     fn can_open(&mut self, bus: u16) -> Result<u32, HalError> {
         self.take("can", bus.into())
-    }
-    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn now_ms(&self) -> u32 {
-        0
     }
 }
 
