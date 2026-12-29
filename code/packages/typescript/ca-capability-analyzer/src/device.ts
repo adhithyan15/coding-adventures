@@ -235,7 +235,8 @@ function bindingNames(name: ts.BindingName, out: Set<string>): void {
  */
 function hides(declaration: ts.VariableDeclaration | ts.ParameterDeclaration, name: string): boolean {
   const type = declaration.type?.getText() ?? "";
-  if (type.includes("Window") || type.includes("Navigator") || type.includes("typeof globalThis")) {
+  // Whole words only: `window: WindowType` is a DSP window, not the browser's.
+  if (/\b(Window|Navigator|typeof globalThis)\b/.test(type)) {
     return false;
   }
   if (name !== "navigator") return true;
