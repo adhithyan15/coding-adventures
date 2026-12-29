@@ -8,6 +8,7 @@ import json
 import math
 import sys
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Literal, TypeGuard, cast
 
 if TYPE_CHECKING:
@@ -215,7 +216,13 @@ def export_artifact(state: ArtifactExportState) -> ArtifactExportResult:
     eligible = []
     for arm in arms:
         if all(attempts_by_key[(arm, seed)].status == "success" for seed in seeds):
-            family_mae = math.fsum(scores_by_key[(arm, seed)] for seed in seeds) / 3
+            seed_maes = tuple(scores_by_key[(arm, seed)] for seed in seeds)
+            try:
+                family_mae = math.fsum(seed_maes) / 3
+            except OverflowError:
+                # The mean is bounded by the largest seed MAE even when the
+                # sum overflows. Divide the exact sum before rounding once.
+                family_mae = float(sum(Fraction(mae) for mae in seed_maes) / 3)
             eligible.append((arm, family_mae))
     if not eligible:
         return ArtifactExportResult("benchmark-only", None, None, None, None)
