@@ -294,12 +294,18 @@ bench's images with a few additions, all outside the published BVM20 modes:
   loop task's stack mark on the ESP32. It reports `mode=w0`.
 * `BVM_BENCH_EXTRA_FEATURES=small-endpoint` builds a live image with the
   smallest endpoint buffers BVM27 2.6 allows, for a static-RAM comparison only.
+  The variable is recorded as `extra_features=` in `footprint.txt` and on the
+  boot line (`none` otherwise), is refused for embedded, native and
+  hand-written builds, and `analyze.py`, `compare.py` and `compare_interp.py`
+  refuse to compare images that differ in it unless given
+  `--variable extra_features`.
 * `bvm-bench w0 <board> <port> <part> <log>` drives one group of
   measurements (`host/src/w0.rs` lists the parts). `ips` and `upload` also run
   against a plain live image.
 
 `w0_summary.py <run-dir>` turns a run's logs and footprints into medians and
-spreads.
+spreads. It refuses a board chunk whose `#SUM` does not match and a log that
+was cut short; see its header for the two override flags.
 
 ## Publishing a run
 

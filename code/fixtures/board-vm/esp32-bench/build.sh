@@ -21,10 +21,32 @@ set -euo pipefail
 
 board=$1 mode=$2 workload=$3 out=$4
 here=$(cd "$(dirname "$0")" && pwd)
-host="${BVM_BENCH_HOST:?build the host tool and set BVM_BENCH_HOST}"
-cli="${BVM_ARDUINO_CLI:-arduino-cli}"
 case "$board" in esp32 | uno_r4 | pico) ;; *) echo "bad board $board" >&2; exit 2 ;; esac
 case "$mode" in live | embedded | native | handwritten | w0) ;; *) echo "bad mode $mode" >&2; exit 2 ;; esac
+# BVM_BENCH_EXTRA_FEATURES changes what a live image is, so it is never
+# silent: the sorted list (or "none") goes into footprint.txt and into the
+# boot line, and the analysis refuses to compare images whose lists differ.
+# Only the VM's live builds have features to add; for any other mode a
+# variable left exported is refused rather than ignored.
+extra=${BVM_BENCH_EXTRA_FEATURES:-}
+if [[ -n "$extra" ]]; then
+    case "$mode" in
+    live | w0) ;;
+    *)
+        echo "BVM_BENCH_EXTRA_FEATURES is set ($extra) but applies only to live and w0 builds, not $mode: unset it" >&2
+        exit 2
+        ;;
+    esac
+    # Feature names only: the value goes into a C string and a cargo argument.
+    if [[ ! "$extra" =~ ^[a-z0-9-]+(,[a-z0-9-]+)*$ ]]; then
+        echo "BVM_BENCH_EXTRA_FEATURES must be a comma-separated list of feature names" >&2
+        exit 2
+    fi
+    extra=$(tr ',' '\n' <<<"$extra" | sort -u | paste -sd, -)
+fi
+extra_features=${extra:-none}
+host="${BVM_BENCH_HOST:?build the host tool and set BVM_BENCH_HOST}"
+cli="${BVM_ARDUINO_CLI:-arduino-cli}"
 case "$board" in esp32) baud=921600 ;; *) baud=115200 ;; esac
 # BVM27 W0: a "w0" image is the live image plus the on-board measurement
 # commands of core/bench_w0.c. It reports mode "w0" so it is never taken for a
@@ -86,6 +108,7 @@ cat > "$stage/bench_config.h" <<CFG
 #define BVM_BENCH_WORKLOAD "$workload"
 #define BENCH_BOARD "$board"
 #define BENCH_BAUD $baud
+#define BVM_BENCH_EXTRA_FEATURES_NAME "$extra_features"
 $([[ "$w0" == 1 ]] && echo '#define BVM_BENCH_W0 1')
 #endif
 CFG
@@ -100,7 +123,7 @@ case "$mode" in
 esac
 firmware_features="$cmode"
 if [[ "$w0" == 1 ]]; then firmware_features="live,w0"; fi
-firmware_features="$firmware_features${BVM_BENCH_EXTRA_FEATURES:+,$BVM_BENCH_EXTRA_FEATURES}"
+firmware_features="$firmware_features${extra:+,$extra}"
 if [[ "$mode" == embedded ]]; then
     export BVM_BENCH_EMBEDDED_MODULE="$emit/$workload.bvm"
 fi
@@ -197,7 +220,7 @@ pico)
     bin="$data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin"
     features="$cmode"
     if [[ "$w0" == 1 ]]; then features="w0"; fi
-    features="$features${BVM_BENCH_EXTRA_FEATURES:+,$BVM_BENCH_EXTRA_FEATURES}"
+    features="$features${extra:+,$extra}"
     BVM_BENCH_STAGE="$stage" BVM_ARM_GCC_BIN="$bin" CARGO_TARGET_DIR="$target" \
         cargo +1.100.0 build --locked --offline --manifest-path "$here/boards/pico/Cargo.toml" \
         --target thumbv6m-none-eabi --release --features "$features" >&2
@@ -231,6 +254,7 @@ done
 #    Berkeley text/data/bss is recorded for every board as well.
 {
     echo "board=$board mode=$mode workload=$workload"
+    echo "extra_features=$extra_features"
     berkeley=$("$size" -B "$elf" | awk 'NR == 2 {print $1, $2, $3}')
     read -r text data bss <<<"$berkeley"
     echo "text=$text data=$data bss=$bss"

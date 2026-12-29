@@ -1,0 +1,175 @@
+"""BVM_BENCH_EXTRA_FEATURES never changes an image silently.
+
+build.sh records it and refuses it where it does not apply; the board's boot
+line carries it; and every comparison refuses images that differ in it.
+
+build.sh is run here with a fake toolchain (a fake bench host, cargo, rustc
+and binutils), so its own steps run for real without a board's compilers.
+
+Run: python3 test_extra_features.py
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import analyze
+import compare
+import compare_interp
+from test_compare_interp import sealed, write_runs
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / "interp" / "micropython"))
+import sweep  # noqa: E402
+
+
+def script(path: Path, body: str) -> Path:
+    path.write_text("#!/bin/bash\n" + body)
+    path.chmod(0o755)
+    return path
+
+
+def fake_toolchain(root: Path) -> dict[str, str]:
+    """An environment in which `build.sh pico live` runs to its footprint."""
+    path = root / "path"
+    gcc = root / "arduino/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin"
+    path.mkdir()
+    gcc.mkdir(parents=True)
+    host = script(path / "bvm-bench", 'mkdir -p "$2" && : >"$2/bvm_native.h"\n')
+    script(
+        path / "cargo",
+        'echo "$@" >"$FAKE_LOG"\n'
+        'd="$CARGO_TARGET_DIR/thumbv6m-none-eabi/release"\n'
+        'mkdir -p "$d" && echo elf >"$d/bvm-bench-pico"\n',
+    )
+    script(path / "rustc", "exit 1\n")
+    script(gcc / "arm-none-eabi-objcopy", 'echo image >"${@: -1}"\n')
+    script(
+        gcc / "arm-none-eabi-size",
+        'if [[ $1 == -B ]]; then printf "h\\n1 2 3 6 6 x\\n"; '
+        'else echo ".text 10 268435456"; fi\n',
+    )
+    script(gcc / "arm-none-eabi-nm", ":\n")
+    env = dict(os.environ)
+    env.update(
+        PATH=f"{path}:{env['PATH']}",
+        BVM_BENCH_HOST=str(host),
+        BVM_UNO_R4_ARDUINO=str(root / "arduino"),
+        BVM_BENCH_TARGET_DIR=str(root / "target"),
+        FAKE_LOG=str(root / "cargo.log"),
+    )
+    env.pop("BVM_BENCH_EXTRA_FEATURES", None)
+    return env
+
+
+def build(env: dict, mode: str, out: Path, features: str | None):
+    if features is not None:
+        env = {**env, "BVM_BENCH_EXTRA_FEATURES": features}
+    return subprocess.run(
+        [str(HERE / "build.sh"), "pico", mode, "toggle", str(out)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+
+class Build(unittest.TestCase):
+    def test_modes_with_no_features_refuse_the_variable(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = fake_toolchain(Path(d))
+            for mode in ("embedded", "native", "handwritten"):
+                r = build(env, mode, Path(d) / mode, "small-endpoint")
+                self.assertEqual(r.returncode, 2, mode)
+                self.assertIn("unset it", r.stderr, mode)
+                self.assertFalse((Path(d) / mode).exists(), mode)
+
+    def test_a_value_that_is_not_a_feature_list_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = build(fake_toolchain(Path(d)), "live", Path(d) / "out", 'x" y')
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("feature names", r.stderr)
+
+    def test_the_footprint_and_boot_config_record_the_features(self):
+        for features, recorded in ((None, "none"), ("", "none"), ("small-endpoint", "small-endpoint")):
+            with tempfile.TemporaryDirectory() as d:
+                out = Path(d) / "out"
+                r = build(fake_toolchain(Path(d)), "live", out, features)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn(f"\nextra_features={recorded}\n", (out / "footprint.txt").read_text())
+                self.assertEqual(analyze.footprint(out / "footprint.txt")["extra_features"], recorded)
+                config = (out / "src/bvm_bench/bench_config.h").read_text()
+                self.assertIn(f'#define BVM_BENCH_EXTRA_FEATURES_NAME "{recorded}"', config)
+                cargo = (Path(d) / "cargo.log").read_text()
+                self.assertEqual("small-endpoint" in cargo, recorded != "none")
+
+
+class Comparisons(unittest.TestCase):
+    def test_analyze_refuses_a_run_whose_images_differ(self):
+        def cell(mode, features):
+            boot = {"extra_features": features} if features else {}
+            return {
+                "mode": mode, "workload": "mix", "boots": [boot], "missing": 0,
+                "corrupt": [], "mismatch": [], "requested": 1,
+            }
+
+        cells = [cell("live", "small-endpoint"), cell("native", None)]
+        with tempfile.TemporaryDirectory() as d:
+            problems = analyze.run_problems(Path(d), cells, {})
+            varied = analyze.run_problems(Path(d), cells, {}, features_vary=True)
+            footprints = analyze.run_problems(
+                Path(d), [], {}, {"live": {"extra_features": "x"}, "native-mix": {}}
+            )
+        self.assertTrue(any("extra_features" in p for p in problems))
+        self.assertFalse(any("extra_features" in p for p in varied))
+        self.assertTrue(any("extra_features" in p for p in footprints))
+
+    def test_compare_refuses_runs_whose_images_differ(self):
+        with tempfile.TemporaryDirectory() as d:
+            runs = []
+            for name, features in (("a", "none"), ("b", "small-endpoint")):
+                run = Path(d) / name
+                run.mkdir()
+                summary = {"cells": [], "footprint": {"live": {"extra_features": features}}}
+                (run / "summary.json").write_text(json.dumps(summary))
+                runs.append(str(run))
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(compare.main(runs), 1)
+                self.assertEqual(compare.main([*runs, "--variable", "extra_features"]), 0)
+        self.assertIn("extra_features", err.getvalue())
+
+    def test_compare_interp_refuses_images_that_differ(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = write_runs(Path(d))
+            path = a / "raw" / "live-mix.txt"
+            text = path.read_text()
+            start = text.index("#BVMBOOT")
+            end = text.index("#BVMTRACE")
+            line = text[start:end].split("\n")[0] + " extra_features=small-endpoint\n"
+            path.write_text(text[:start] + sealed(line) + text[end:])
+            _, problems = compare_interp.compare(a, b)
+            _, varied = compare_interp.compare(a, b, features_vary=True)
+        self.assertTrue(any("extra_features" in p for p in problems), problems)
+        self.assertEqual(varied, [])
+
+    def test_the_sweep_refuses_a_cell_that_names_features(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "cell.txt"
+            path.write_bytes(b"#BVMBOOT board=pico extra_features=small-endpoint\n")
+            self.assertIsNotNone(sweep.boot_feature_problem(path))
+            path.write_bytes(b"#BVMBOOT board=pico\n")
+            self.assertIsNone(sweep.boot_feature_problem(path))
+
+
+if __name__ == "__main__":
+    unittest.main()

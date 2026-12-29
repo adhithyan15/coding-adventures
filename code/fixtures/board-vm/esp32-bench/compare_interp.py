@@ -55,9 +55,9 @@ def run_problems(run: Path) -> list[str]:
     return problems
 
 
-def compare(bvm20: Path, bvm21: Path):
+def compare(bvm20: Path, bvm21: Path, features_vary: bool = False):
     """(rows, problems): one row per (workload, mode) found."""
-    rows, boards, clocks = [], set(), set()
+    rows, boards, clocks, features = [], set(), set(), []
     problems = run_problems(bvm20) + run_problems(bvm21)
     for wl in WORKLOADS:
         for run, modes in ((bvm20, BVM20_MODES), (bvm21, INTERP_MODES)):
@@ -79,6 +79,9 @@ def compare(bvm20: Path, bvm21: Path):
                 boot = cell["boot"]
                 boards.add(boot.get("board"))
                 clocks.add(boot.get("cpu_hz"))
+                features += [
+                    (f"{mode} {wl}", analyze.extra_features(b)) for b in cell["boots"]
+                ]
                 bad = cell["requested"] - cell["match"]
                 if bad:
                     problems.append(
@@ -95,6 +98,9 @@ def compare(bvm20: Path, bvm21: Path):
                         "gap_cycles": cell["median_gap_cycles"],
                     }
                 )
+    mismatch = analyze.feature_mismatch(features)
+    if mismatch and not features_vary:
+        problems.append(mismatch)
     if len(boards) > 1:
         problems.append(
             f"the cells come from different boards: {sorted(map(str, boards))}"
@@ -139,6 +145,14 @@ def table(rows) -> str:
 
 def main(argv: list[str]) -> int:
     args = argv[1:]
+    features_vary = False
+    if "--variable" in args:
+        i = args.index("--variable")
+        if args[i + 1 : i + 2] != ["extra_features"]:
+            print("--variable takes one value: extra_features", file=sys.stderr)
+            return 2
+        features_vary = True
+        args = args[:i] + args[i + 2 :]
     out = None
     if "--out" in args:
         i = args.index("--out")
@@ -147,7 +161,7 @@ def main(argv: list[str]) -> int:
     if len(args) != 2:
         print(__doc__, file=sys.stderr)
         return 2
-    rows, problems = compare(Path(args[0]), Path(args[1]))
+    rows, problems = compare(Path(args[0]), Path(args[1]), features_vary)
     text = table(rows)
     if problems:
         text += "\nNot comparable:\n\n" + "".join(f"* {p}\n" for p in problems)

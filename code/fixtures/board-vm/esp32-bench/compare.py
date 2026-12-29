@@ -34,6 +34,8 @@ import json
 import sys
 from pathlib import Path
 
+import analyze
+
 MODES = ["live", "embedded", "native", "handwritten"]
 WORKLOADS = ["mix", "toggle", "pulse"]
 
@@ -57,6 +59,8 @@ def load(run: Path) -> dict:
         "by": {(c["mode"], c["workload"]): c for c in cells},
         "footprint": summary.get("footprint", {}),
         "iteration": summary.get("iteration", {}),
+        "extra_features": [analyze.extra_features(b) for c in cells for b in c.get("boots", [c.get("boot", {})])]
+        + [analyze.extra_features(f) for f in summary.get("footprint", {}).values()],
     }
 
 
@@ -206,6 +210,14 @@ def iteration(runs: list[dict]) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
+    features_vary = False
+    if "--variable" in argv:
+        i = argv.index("--variable")
+        if argv[i + 1 : i + 2] != ["extra_features"]:
+            print("--variable takes one value: extra_features", file=sys.stderr)
+            return 2
+        features_vary = True
+        argv = argv[:i] + argv[i + 2 :]
     out = None
     if "--out" in argv:
         i = argv.index("--out")
@@ -215,6 +227,12 @@ def main(argv: list[str]) -> int:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
     runs = [load(Path(a)) for a in argv]
+    mismatch = analyze.feature_mismatch(
+        [(r["run"].name, f) for r in runs for f in r["extra_features"]]
+    )
+    if mismatch and not features_vary:
+        print(f"refused: {mismatch}", file=sys.stderr)
+        return 1
     md = [
         "# BVM20 across boards",
         "",

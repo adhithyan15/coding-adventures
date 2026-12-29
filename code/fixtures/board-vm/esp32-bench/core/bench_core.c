@@ -244,6 +244,10 @@ static void emit_boot(void) {
   out_str(WORKLOAD_NAME);
   out_kv("cpu_hz", port_cpu_hz());
   out_kv("trace_max", BENCH_TRACE_MAX);
+#ifdef BVM_BENCH_EXTRA_FEATURES_NAME
+  /* build.sh: firmware features added beyond the mode's own, or "none". */
+  out_str(" extra_features=" BVM_BENCH_EXTRA_FEATURES_NAME);
+#endif
   if (module_len >= 0) out_kv("module_len", (uint32_t)module_len);
   out_str(info);
   out_byte('\n');
