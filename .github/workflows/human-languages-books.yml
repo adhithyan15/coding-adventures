@@ -1394,15 +1394,13 @@ jobs:
       # If creating the release fails after the tag exists, a rerun of this run
       # is refused by the preflight ("tag already exists without a release").
       # A person deletes the tag, or the next run releases under its own.
-      - name: Publish GitHub Release
+      - name: Revalidate publication availability
         if: needs.publication_preflight.outputs.release == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          RELEASE_COMMIT: ${{ github.sha }}
           RELEASE_TAG: ${{ needs.publication_preflight.outputs.tag }}
-          RELEASE_NAME: ${{ needs.publication_preflight.outputs.name }}
         run: |
           set -euo pipefail
           set +e
@@ -1437,6 +1435,17 @@ jobs:
             exit 1
           fi
 
+      - name: Publish GitHub Release
+        if: needs.publication_preflight.outputs.release == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_COMMIT: ${{ github.sha }}
+          RELEASE_TAG: ${{ needs.publication_preflight.outputs.tag }}
+          RELEASE_NAME: ${{ needs.publication_preflight.outputs.name }}
+        run: |
+          set -euo pipefail
           gh api --method POST "repos/$REPOSITORY/git/refs" \
             -f ref="refs/tags/$RELEASE_TAG" -f sha="$RELEASE_COMMIT" >/dev/null
           tagged_commit="$(gh api "repos/$REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha)"

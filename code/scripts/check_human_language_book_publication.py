@@ -107,12 +107,13 @@ def release_should_create(
         if tag_target is not None:
             raise PublicationError("Book release tag already exists without a release")
         return True
+    # The tag ref is what says which commit was released. The release's own
+    # target_commitish does not: for a release made from an existing tag
+    # (--verify-tag) GitHub records the default branch's name, "main".
     if tag_target != source:
         raise PublicationError("Existing release tag ref does not target this source")
     if release.get("tag_name") != tag:
         raise PublicationError("Existing release tag mismatch")
-    if release.get("target_commitish") != source:
-        raise PublicationError("Existing release target commit mismatch")
     if release.get("immutable") is not True:
         raise PublicationError("Existing release is not confirmed immutable")
     if release.get("draft") is True or release.get("prerelease") is True:

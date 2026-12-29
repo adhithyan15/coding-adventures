@@ -95,10 +95,21 @@ DEPLOY_LANES = {
 OTHERS = {"publish.yml", "retire-language-ladder.yml"}
 #: What each skipped file holds today, as ``grants()`` spells it. A change to
 #: a workflow's authority has to be made here too, where a reviewer sees it.
+_DISPATCHED = {"on: push", "on: workflow_dispatch"}
+_WITH_PULL_REQUESTS = _DISPATCHED | {"on: pull_request"}
+_PREVIEWED = ("blog", "macsyma", "mosaic-docs", "root", "unix-history", "visicalc")
 RECORDED: dict[str, set[str]] = {
-    **{name: {"deploy: write contents"} for name in DEPLOY_LANES},
-    "retire-language-ladder.yml": {"retire: write contents"},
+    **{name: _DISPATCHED | {"deploy: write contents"} for name in DEPLOY_LANES},
+    **{
+        f"deploy-{site}.yml": _WITH_PULL_REQUESTS | {"deploy: write contents"}
+        for site in _PREVIEWED
+    },
+    "deploy-products.yml": _WITH_PULL_REQUESTS
+    | {"on: schedule", "deploy: write contents"},
+    "retire-language-ladder.yml": _DISPATCHED | {"retire: write contents"},
     "publish.yml": {
+        "on: release",
+        "on: workflow_dispatch",
         "attest: write attestations",
         "attest: write id-token",
         "publish-crates: write id-token",
@@ -154,7 +165,20 @@ OWN_TOKEN = re.compile(
 SECRET = re.compile(
     r"\bsecrets\b(?:\s*\.\s*([\w-]+)|\s*\[\s*'([^']*)'\s*\])?", re.I
 )
-GH_RELEASE = re.compile(r"\bgh\s+release\b")
+#: ``gh release``, with any global flags (``-R o/r``, ``--repo=o/r``) and their
+#: values before the subcommand. Only flags, so that prose naming both is not one.
+_GH_RELEASE = (
+    r"\bgh\s+"
+    r"(?:-[^\s;]+(?:\s+(?!release\b)(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s;\"'-][^\s;]*))?\s+)*"
+    r"release\b"
+)
+GH_RELEASE = re.compile(_GH_RELEASE)
+GH_CREATE = re.compile(_GH_RELEASE + r"\s+create\b")
+GH_OVERWRITE = re.compile(_GH_RELEASE + r"\s+(edit|upload|delete)\b")
+#: Ways to carry on after a command failed.
+IGNORES_FAILURE = re.compile(
+    r"\|\|\s*(?:true\b|:(?![\w-]))|\bset\s+\+(?:[a-z]*e[a-z]*\b|o\s+errexit)"
+)
 
 
 class Unreadable(Exception):
@@ -272,9 +296,19 @@ def privileged(workflow: dict, job: dict) -> bool:
     return writes(workflow, job) or "secrets" in job or bool(secret_names(workflow, job))
 
 
+def commands(script: str) -> str:
+    """A step's commands: no comments, continued lines joined."""
+    return "\n".join(code_lines(script)).replace("\\\n", " ")
+
+
 def grants(workflow: dict) -> set[str]:
-    """Each job's write scopes and secrets, one line each."""
-    found = set()
+    """The triggers, and each job's write scopes and secrets, one line each."""
+    on = workflow.get("on", workflow.get(True))
+    if isinstance(on, str):
+        on = [on]
+    if not isinstance(on, (dict, list)) or not all(isinstance(e, str) for e in on):
+        raise Unreadable("on: is not a trigger, a list or a mapping")
+    found = {f"on: {event}" for event in on}
     for name, job in workflow["jobs"].items():
         permissions = job.get("permissions", workflow.get("permissions"))
         if permissions is None:
@@ -292,7 +326,8 @@ def grants(workflow: dict) -> set[str]:
             found.add(f"{name}: has a secrets: key")
         if "uses" in job:
             found.add(f"{name}: calls {job['uses']}")
-        if any(GH_RELEASE.search(s.get("run", "")) for s in job.get("steps", [])):
+        steps = job.get("steps", [])
+        if any(GH_RELEASE.search(commands(s.get("run", ""))) for s in steps):
             found.add(f"{name}: runs gh release")
     return found
 
@@ -394,7 +429,7 @@ def guard_problems(workflow: dict, prefix: str) -> list[str]:
 
 
 def publishing_problems(job: dict) -> list[str]:
-    """A dispatch lane's write job: atomic tag, then create only."""
+    """A dispatch or main lane's write job: atomic tag, then create only."""
     script = "\n".join(
         line
         for step in job.get("steps") or []
@@ -416,11 +451,15 @@ def publishing_problems(job: dict) -> list[str]:
         "--clobber",
         "--target",
         "publish_github_release",
-        "gh release edit",
-        "gh release upload",
     ):
         if refused in script:
             problems.append(f"must not use {refused}")
+    for step in job.get("steps") or []:
+        run = commands(step.get("run", ""))
+        for verb in GH_OVERWRITE.findall(run):
+            problems.append(f"must not use gh release {verb}")
+        if "git/refs" in run and IGNORES_FAILURE.search(run):
+            problems.append("must not ignore failures in the step that makes the tag")
     if script.find("git/refs") > script.find("gh release create"):
         problems.append("must create the tag before the release")
     return problems
@@ -498,6 +537,12 @@ def main_lane_problems(text: str, expected: str) -> list[str]:
         if condition(job) != expected:
             problems.append(f"write job {name} needs exactly: if: {expected}")
         problems += [f"write job {name} {p}" for p in publishing_problems(job)]
+        created = sum(
+            len(GH_CREATE.findall(commands(step.get("run", ""))))
+            for step in job.get("steps", [])
+        )
+        if created != 1:
+            problems.append(f"write job {name} needs exactly one gh release create")
         if any("${{" in step.get("run", "") for step in job.get("steps", [])):
             problems.append(f"write job {name} must pass expressions in through env:")
     return problems
@@ -824,6 +869,21 @@ class NegativeControls(unittest.TestCase):
             ('!= "$RELEASE_COMMIT" ]]', '!= "$tagged_commit" ]]', "does not run"),
             ("git ls-remote --exit-code", "true", "does not run"),
             ('gh release create "$RELEASE_TAG"', "gh release edit x", "gh release edit"),
+            ("--latest\n", "--latest\n          gh -R o/r release upload t f\n",
+             "gh release upload"),
+            ("--latest\n", "--latest\n          gh release create v2\n", "exactly one"),
+            ("--latest\n", "--latest\n          gh --repo=o/r release create v2\n",
+             "exactly one"),
+            ("--latest\n", "--latest\n          gh -R o/r \\\n            release create v2\n",
+             "exactly one"),
+            ('sha="$RELEASE_COMMIT" >/dev/null', 'sha="$RELEASE_COMMIT" >/dev/null || true',
+             "ignore failures"),
+            ('sha="$RELEASE_COMMIT" >/dev/null', 'sha="$RELEASE_COMMIT" >/dev/null ||:',
+             "ignore failures"),
+            ('          gh api --method POST', '          set +e\n          gh api --method POST',
+             "ignore failures"),
+            ('          gh api --method POST',
+             '          set +o errexit\n          gh api --method POST', "ignore failures"),
             ('-f sha="$RELEASE_COMMIT"', '-f sha="${{ github.sha }}"', "through env"),
         ):
             with self.subTest(old=old, new=new):
@@ -856,6 +916,22 @@ class NegativeControls(unittest.TestCase):
             ("publish.yml", jobs,
              jobs + "  more:\n    permissions: {}\n    steps:\n"
              "      - run: gh release create v1\n", "runs gh release"),
+            *[
+                ("publish.yml", jobs,
+                 jobs + "  more:\n    permissions: {}\n    steps:\n"
+                 f"      - run: {command}\n", "runs gh release")
+                for command in (
+                    "gh -R o/r release create v1",
+                    "gh --repo o/r release upload v1 f",
+                    'gh --repo="$R" release delete v1',
+                )
+            ],
+            ("deploy-root.yml", "\non:\n", "\non:\n  pull_request_target:\n",
+             "not recorded: on: pull_request_target"),
+            ("publish.yml", "\non:\n", "\non:\n  workflow_run:\n",
+             "not recorded: on: workflow_run"),
+            ("retire-language-ladder.yml", "\non:\n", "\non:\n  pull_request_target:\n",
+             "not recorded: on: pull_request_target"),
         ):
             with self.subTest(name=name, new=new):
                 self.rejects(name, old, new, expect=expect)

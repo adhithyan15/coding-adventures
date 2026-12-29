@@ -190,6 +190,35 @@ class PublicationDecisionTests(unittest.TestCase):
             with self.assertRaisesRegex(publication.PublicationError, "tag ref"):
                 publication.release_should_create(release, tag, NEWER, [pdf], OLDER)
 
+    def test_rerun_accepts_a_release_made_from_an_existing_tag(self) -> None:
+        """--verify-tag leaves target_commitish as "main"; the tag ref decides."""
+        with tempfile.TemporaryDirectory() as directory:
+            pdf = Path(directory) / "punjabi.pdf"
+            payload = b"%PDF-known-bytes"
+            pdf.write_bytes(payload)
+            tag = "human-languages-v2026.10.26.12125"
+            release = {
+                "tag_name": tag,
+                "target_commitish": "main",
+                "immutable": True,
+                "assets": [
+                    {
+                        "name": pdf.name,
+                        "size": len(payload),
+                        "state": "uploaded",
+                        "digest": "sha256:" + hashlib.sha256(payload).hexdigest(),
+                    }
+                ],
+            }
+            self.assertFalse(
+                publication.release_should_create(release, tag, NEWER, [pdf], NEWER)
+            )
+            for elsewhere in (OLDER, None):
+                with self.assertRaisesRegex(publication.PublicationError, "tag ref"):
+                    publication.release_should_create(
+                        release, tag, NEWER, [pdf], elsewhere
+                    )
+
     def test_release_target_or_asset_set_mismatch_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             pdf = Path(directory) / "punjabi.pdf"
@@ -201,9 +230,8 @@ class PublicationDecisionTests(unittest.TestCase):
                 "immutable": True,
                 "assets": [],
             }
-            with self.assertRaisesRegex(publication.PublicationError, "target"):
-                publication.release_should_create(release, tag, NEWER, [pdf], NEWER)
-            release["target_commitish"] = NEWER
+            with self.assertRaisesRegex(publication.PublicationError, "tag ref"):
+                publication.release_should_create(release, tag, NEWER, [pdf], OLDER)
             with self.assertRaisesRegex(publication.PublicationError, "asset"):
                 publication.release_should_create(release, tag, NEWER, [pdf], NEWER)
             with self.assertRaisesRegex(
