@@ -7,7 +7,10 @@
 //!    to the highest, so a single section loaded in RAM makes it 512 MB.
 //! 2. Are the constructor tables in flash, run where they are stored, and
 //!    bounded by the symbols the walker uses?
-//! 3. Does the code call the walker?
+//! 3. Does the code call the walker? That a call exists, not that it comes
+//!    before anything: `lib.rs` reads each image's source for the order.
+//! 4. Is there no `.init` or `.ctors` section? Those are the older ways to
+//!    run code before `main`; nothing here runs them.
 //!
 //! Every odd shape is a fault: an image this cannot read is not passed.
 //!
@@ -58,6 +61,8 @@ pub enum ImageFault {
     Constructors,
     MissingSymbol(&'static str),
     WalkerNeverCalled,
+    /// An `.init` or `.ctors` section, which nothing runs.
+    UnrunInitializers,
 }
 
 impl core::fmt::Display for ImageFault {
@@ -75,11 +80,14 @@ impl core::fmt::Display for ImageFault {
             Self::Constructors => write!(out, "the constructor table is not placed for the walker"),
             Self::MissingSymbol(name) => write!(out, "no symbol {name}"),
             Self::WalkerNeverCalled => write!(out, "nothing calls {WALKER}"),
+            Self::UnrunInitializers => write!(out, ".init or .ctors, which nothing runs"),
         }
     }
 }
 
 struct Section {
+    /// Offset of the name in the section name table.
+    name: u32,
     kind: u32,
     flags: u32,
     address: u32,
@@ -128,6 +136,7 @@ fn sections(elf: &[u8]) -> Result<Vec<Section>, ImageFault> {
         .into_iter()
         .map(|at| {
             Ok(Section {
+                name: u32_at(elf, at)?,
                 kind: u32_at(elf, at + 4)?,
                 flags: u32_at(elf, at + 8)?,
                 address: u32_at(elf, at + 12)?,
@@ -137,6 +146,27 @@ fn sections(elf: &[u8]) -> Result<Vec<Section>, ImageFault> {
             })
         })
         .collect()
+}
+
+/// Whether any section that is loaded holds the older kinds of initializer.
+fn unrun_initializers(elf: &[u8], sections: &[Section]) -> Result<bool, ImageFault> {
+    let names = sections
+        .get(usize::from(u16_at(elf, 50)?))
+        .ok_or(ImageFault::Malformed)?;
+    let names = bytes(elf, names.offset, names.size)?;
+    for section in sections {
+        if section.flags & SHF_ALLOC == 0 || section.size == 0 {
+            continue;
+        }
+        let name = names
+            .get(section.name as usize..)
+            .and_then(|tail| tail.split(|&b| b == 0).next())
+            .ok_or(ImageFault::Malformed)?;
+        if name == b".init" || name == b".ctors" || name.starts_with(b".ctors.") {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Where a section's bytes are loaded: by the segment that carries them.
@@ -212,6 +242,9 @@ pub fn check_image(elf: &[u8]) -> Result<ImageReport, ImageFault> {
         return Err(ImageFault::Malformed);
     }
     let sections = sections(elf)?;
+    if unrun_initializers(elf, &sections)? {
+        return Err(ImageFault::UnrunInitializers);
+    }
 
     let (mut lowest, mut highest) = (u32::MAX, 0u32);
     for section in &sections {

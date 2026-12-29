@@ -76,6 +76,22 @@ fn the_walker_and_its_symbols_are_required() {
 }
 
 #[test]
+fn older_initializer_sections_are_refused() {
+    for code_section in [".init", ".ctors", ".ctors.00100"] {
+        let sample = Sample {
+            code_section,
+            ..Sample::default()
+        };
+        assert_eq!(check(sample), Err(ImageFault::UnrunInitializers));
+    }
+    let other = Sample {
+        code_section: ".initial",
+        ..Sample::default()
+    };
+    assert!(check(other).is_ok());
+}
+
+#[test]
 fn an_image_that_does_not_start_at_flash_is_refused() {
     let sample = Sample {
         vector_load: FLASH_START + 0x200,

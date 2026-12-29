@@ -17,11 +17,9 @@ mod firmware {
         // SAFETY: first thing in main, once (#24278).
         unsafe { board_vm_run_constructors() };
         // Before the clock is read (#24266). There is no host to tell, so at a
-        // wrong clock nothing is run.
+        // wrong clock nothing is run and the LED blinks the fault.
         if boot_clock::check().is_err() {
-            loop {
-                core::hint::spin_loop();
-            }
+            boot_clock::show_fault();
         }
         let backend = UnoR4WifiLedBackend::new();
         let board = UnoR4Board::wifi(backend);

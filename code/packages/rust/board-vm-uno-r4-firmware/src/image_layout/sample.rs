@@ -16,6 +16,8 @@ pub struct Sample {
     pub call_walker: bool,
     /// Leave this symbol out.
     pub omit: Option<&'static str>,
+    /// The name of the code section.
+    pub code_section: &'static str,
 }
 
 impl Default for Sample {
@@ -28,6 +30,7 @@ impl Default for Sample {
             end_skew: 0,
             call_walker: true,
             omit: None,
+            code_section: ".text",
         }
     }
 }
@@ -76,12 +79,18 @@ impl Sample {
             elf.extend(data);
             (at, data.len() as u32)
         };
+        // The section names: the code section's is the only one looked at.
+        let mut names = vec![0u8];
+        names.extend(self.code_section.as_bytes());
+        names.push(0);
+
         let placed = [
             place(&vectors, &mut elf),
             place(&text, &mut elf),
             place(&table, &mut elf),
             place(&symbols, &mut elf),
             place(&strings, &mut elf),
+            place(&names, &mut elf),
         ];
         let loads = [
             (placed[0], super::FLASH_START, self.vector_load),
@@ -99,18 +108,19 @@ impl Sample {
         }
 
         let section_table = elf.len() as u32;
-        // (type, flags, address, placed index, link)
+        // (name, type, flags, address, placed index, link)
         let sections = [
-            (1u32, 2u32, super::FLASH_START, 0usize, 0u32),
-            (1, 6, TEXT, 1, 0),
-            (14, 3, self.table_address, 2, 0),
-            (2, 0, 0, 3, 5),
-            (3, 0, 0, 4, 0),
+            (0u32, 1u32, 2u32, super::FLASH_START, 0usize, 0u32),
+            (1, 1, 6, TEXT, 1, 0),
+            (0, 14, 3, self.table_address, 2, 0),
+            (0, 2, 0, 0, 3, 5),
+            (0, 3, 0, 0, 4, 0),
+            (0, 3, 0, 0, 5, 0),
         ];
         elf.extend([0u8; 40]);
-        for (kind, flags, address, data, link) in sections {
+        for (name, kind, flags, address, data, link) in sections {
             let (offset, size) = placed[data];
-            for value in [0, kind, flags, address, offset, size, link, 0, 4, 0] {
+            for value in [name, kind, flags, address, offset, size, link, 0, 4, 0] {
                 elf.extend(u32::to_le_bytes(value));
             }
         }
@@ -118,7 +128,14 @@ impl Sample {
         elf[..6].copy_from_slice(b"\x7fELF\x01\x01");
         elf[28..32].copy_from_slice(&(HEADER as u32).to_le_bytes());
         elf[32..36].copy_from_slice(&section_table.to_le_bytes());
-        for (at, value) in [(42, 32u16), (44, SEGMENTS as u16), (46, 40), (48, 6)] {
+        for (at, value) in [
+            (42, 32u16),
+            (44, SEGMENTS as u16),
+            (46, 40),
+            (48, 7),
+            // Section 6 holds the names.
+            (50, 6),
+        ] {
             elf[at..at + 2].copy_from_slice(&value.to_le_bytes());
         }
         elf

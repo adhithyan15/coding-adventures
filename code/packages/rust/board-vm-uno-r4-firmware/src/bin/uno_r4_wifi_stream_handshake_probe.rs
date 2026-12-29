@@ -85,12 +85,15 @@ mod firmware {
     fn main() -> ! {
         // SAFETY: first thing in main, once (#24278).
         unsafe { board_vm_run_constructors() };
-        // Before the clock is read (#24266). A wrong clock is a failed probe.
-        let boot_clock = boot_clock::check();
+        // Before the clock is read (#24266). A wrong clock is not a probe
+        // failure: it has its own blink.
+        if boot_clock::check().is_err() {
+            boot_clock::show_fault();
+        }
         let backend = UnoR4WifiLedBackend::new();
         let board = UnoR4Board::wifi(backend);
         let mut device = board.into_device(BOARD_NONCE);
-        let ok = boot_clock.is_ok() && run_probe(&mut device);
+        let ok = run_probe(&mut device);
         let backend = device.hal_mut().backend_mut();
 
         loop {

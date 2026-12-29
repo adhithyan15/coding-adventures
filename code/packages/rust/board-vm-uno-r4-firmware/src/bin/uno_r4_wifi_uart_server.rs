@@ -29,10 +29,16 @@ mod firmware {
         let mut backend = UnoR4WifiLedBackend::new();
         // The server blocks in the UART receive for as long as its host is
         // silent, and nothing else runs: the clock is read from in there, or
-        // `time.now_ms` loses 89.5 s per counter wrap (#24261).
+        // `time.now_ms` loses 89.5 s per counter wrap (#24261). An unfit
+        // board blinks its fault from there too.
+        let idle: fn() = if boot_clock.is_ok() {
+            clock::idle_read
+        } else {
+            boot_clock::fault_led_step
+        };
         let uart = match UnoR4WifiSerialUart::new(
             |port, bit, value| UnoR4WifiPfs.write_pfs(port, bit, value),
-            clock::idle_read,
+            idle,
         ) {
             Ok(uart) => uart,
             Err(_) => fault_loop(backend),

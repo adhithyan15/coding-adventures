@@ -1645,27 +1645,34 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   check: PWM frequency, SPI bit rate, and ADC readings straight after open
   against later ones.
 - **The boot clock check** (#24266,
-  `board_vm_uno_r4::boot_clock`). Every image that starts a VM runs it before
-  the clock is read or a peripheral configured. It reads, and never writes,
-  the selection (`SCKSCR.CKSEL` 0 = HOCO, `SCKDIVCR` `ICK` 0, `PCKA` 0 (SCI9
-  and SPI run from it), `PCKB` 1, `OFS1.HOCOFRQ1` 4 = 48 MHz), then counts
-  `CYCCNT` over 328 ticks (about 10 ms) of AGT0 clocked from LOCO. A LOCO
-  the bootloader left stopped is started (`LOCOCR.LCSTP`, under `PRCR.PRC0`),
+  `board_vm_uno_r4::boot_clock`). Every image that runs a program calls it
+  before the clock is read or a peripheral configured (not the raw-blink or
+  constructor probes, which run none; the raw blink is what check 3 times).
+  It reads, and never writes, the selection: `SCKSCR.CKSEL` 0 = HOCO,
+  `SCKDIVCR` `ICK` 0, `PCKA` 0 (SCI9, SPI), `PCKB` 1, `PCKC` 0 (ADC timing),
+  `PCKD` 0 (PWM), `FCK` 1, and `OFS1.HOCOFRQ1` 4 = 48 MHz, which is what the
+  core's `bsp_clock_cfg.h` configures and the images rely on the bootloader
+  having left. It then counts `CYCCNT` over 328 ticks (about 10 ms) of AGT0
+  clocked from LOCO, starting and ending on a tick edge. A LOCO the
+  bootloader left stopped is started (`LOCOCR.LCSTP`, under `PRCR.PRC0`),
   given 1 ms to settle, and left running; only one that still does not tick
-  is refused. The
-  accepted range is **38.4 to 57.6 MHz**, 48 MHz +-20%. Why so wide: LOCO is
-  about +-15% and HOCO +-2% (**from memory, to check against the RA4M1
+  is refused. AGT0 is given back its mode, counter and running state (its
+  reload value cannot be read). The accepted range is **39.3 to 59.9 MHz**:
+  LOCO about +-15% and HOCO +-2% (**from memory, to check against the RA4M1
   manual**, as are `OFS1`'s address, 0x404, and LOCO's stabilisation time,
-  about 100 us), so a good board reads anything from 40.9 to 57.6 MHz. The
-  measurement catches a wrong source or divider (8, 16, 24 MHz) and a clock
-  that does not run as selected; it cannot separate 48 from 64 MHz, or
-  reliably from 32, which is why the frequency selection is read too. A
-  stopped LOCO, a stopped cycle counter, or any mismatch: the server still
-  answers `HELLO`, and every `RUN` is `board_fault` with a `boot clock: ...`
-  message; probes report failure; the blink smoke runs nothing. At a wrong
-  clock the UART server's baud rate may be wrong too, so that refusal may not
-  be readable there. Not the ejected-blink or raw-blink images, which start no
-  VM. **Unverified on a board** (checks 10 and 11 below).
+  about 100 us) let a good board read 40.9 to 57.6 MHz, and the bounds widen
+  that by 4%. The measurement catches a wrong source or divider (8, 16, 24,
+  32 MHz) and a clock that does not run as selected; it cannot separate 48
+  from 64 MHz, which the frequency selection does.
+- **An unfit board.** A stopped LOCO or cycle counter, or any mismatch: a
+  server still answers `HELLO`, and every `RUN` is `board_fault` with a
+  `boot clock: ...` message. The link may be dead at a wrong clock (the UART
+  server's baud rate, above all), so every image that checks also blinks D13:
+  five short flashes, then dark, every 2.5 s of the board's own time; steady
+  means the cycle counter does not move. Images with no host do nothing but
+  blink. **`HELLO` and `CAPS_REPORT` have no field for this state**, so a
+  host learns it only from the refused `RUN`; adding one is a protocol change
+  left for later. **Unverified on a board** (checks 10 and 11 below).
 - **C++ global constructors** (#24278). cortex-m-rt goes straight to `main`,
   so `Wire`, `Wire1` and `SPI` were never constructed, and the unplaced
   `.init_array` made the raw binary 512 MB. `board_vm_init_array.x` keeps the
@@ -1729,9 +1736,17 @@ SerialUSB server:
     assumed) with `HOCOFRQ1`'s 48 MHz encoding. All from memory.
 11. **The boot clock check itself**: a normal boot accepts `RUN`, from a cold
     start and after a reset, and the measured frequency is recorded. A
-    `boot clock:` refusal on a good board is recorded with its message.
+    `boot clock:` refusal on a good board is recorded with its message, and
+    the registers it read (`SCKSCR`, `SCKDIVCR`, `OFS1`) with it: the
+    dividers expected are the core's, not measured bootloader values. Check
+    the fault blink's look once, by building with a wrong expectation.
 12. **Constructors** (#24278): flash `uno-r4-constructor-probe` first; a slow
     blink (1 s period) means the table was walked, a fast one that it was not.
+13. **AGT0 read tearing** (#24266): its 16-bit counter runs on LOCO,
+    asynchronous to the CPU. Confirm against the manual whether one read can
+    tear, and read it in a tight loop on the board looking for a value out of
+    sequence. A torn value could end the window early and make the measured
+    figure wrong.
 
 **As built (F2b).** `VirtualBoard::from_scenario` parses one statement a line
 (`#` comments); the crate's `src/scenario.rs` tables every statement, key and

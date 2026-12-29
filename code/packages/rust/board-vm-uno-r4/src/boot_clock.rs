@@ -14,8 +14,15 @@
 //! | `SCKSCR.CKSEL`     | 0       | the system clock is HOCO               |
 //! | `SCKDIVCR.ICK`     | 0       | the CPU is not divided                 |
 //! | `SCKDIVCR.PCKA`    | 0       | SCI9 and SPI at the CPU clock          |
-//! | `SCKDIVCR.PCKB`    | 1       | the other peripherals at half of it    |
+//! | `SCKDIVCR.PCKB`    | 1       | half of it: I2C and most peripherals   |
+//! | `SCKDIVCR.PCKC`    | 0       | the ADC's conversion timing            |
+//! | `SCKDIVCR.PCKD`    | 0       | the PWM timers                         |
+//! | `SCKDIVCR.FCK`     | 1       | the flash interface at half            |
 //! | `OFS1.HOCOFRQ1`    | 4       | HOCO is 48 MHz                         |
+//!
+//! These are what the Arduino core's `bsp_clock_cfg.h` configures. The
+//! images do not run its clock setup, so they rely on the bootloader having
+//! left the same.
 //!
 //! **2. Does the CPU really run at that rate?** The cycle counter is compared
 //! with a second oscillator, the low-speed one (LOCO, 32.768 kHz), counted by
@@ -40,12 +47,19 @@
 //!   48 MHz * 0.98 / 1.15 = 40.9 MHz   to   48 MHz * 1.02 / 0.85 = 57.6 MHz
 //! ```
 //!
-//! and [`MIN_HZ`]..=[`MAX_HZ`] is 48 MHz +-20%, which holds that whole range.
-//! It catches a wrong source or divider by a wide margin (8, 16 or 24 MHz).
-//! It cannot separate 48 from 64 MHz, or reliably from 32: those differ only
-//! in the frequency selection, which question 1 reads exactly. Neither
-//! question says how accurate HOCO is to better than LOCO; that is measured
-//! against a host by BVM26's hardware check.
+//! [`MIN_HZ`] and [`MAX_HZ`] are those two ends widened by
+//! [`MARGIN_PERMILLE`], 4%: 39.3 to 59.9 MHz. It catches a wrong source or
+//! divider (8, 16, 24 or 32 MHz). It cannot separate 48 from 64 MHz, which
+//! differ only in the frequency selection that question 1 reads exactly.
+//! Neither question says how accurate HOCO is to better than LOCO; that is
+//! measured against a host by BVM26's hardware check.
+//!
+//! ## An unfit board blinks
+//!
+//! The link may be dead at a wrong clock, so the LED says it too
+//! ([`fault_led_lit`]): five short flashes, then dark, every 2.5 s of the
+//! board's own (possibly wrong) time. A steady LED means the cycle counter
+//! is not moving.
 
 /// LOCO's nominal frequency.
 pub const REFERENCE_HZ: u32 = 32_768;
@@ -58,9 +72,46 @@ pub const POLL_LIMIT: u32 = 100_000;
 /// about 100 us at most (**from memory, to check against the RA4M1 manual**),
 /// so this is ten times that.
 pub const STABILISE_CYCLES: u32 = 48_000;
-/// The lowest and highest CPU frequencies accepted from the measurement.
-pub const MIN_HZ: u32 = 38_400_000;
-pub const MAX_HZ: u32 = 57_600_000;
+/// What the CPU should run at.
+pub const NOMINAL_HZ: u32 = 48_000_000;
+/// The oscillators' accuracies, in thousandths (**from memory, to check
+/// against the RA4M1 manual**).
+pub const HOCO_TOLERANCE_PERMILLE: u32 = 20;
+pub const LOCO_TOLERANCE_PERMILLE: u32 = 150;
+/// Room beyond the worst a good board can read.
+pub const MARGIN_PERMILLE: u32 = 40;
+
+/// `hz * numerator / denominator`, without overflow on the way.
+const fn scaled(hz: u32, numerator: u32, denominator: u32) -> u32 {
+    (hz as u64 * numerator as u64 / denominator as u64) as u32
+}
+
+/// The lowest frequency accepted: HOCO slow, LOCO fast, less the margin.
+pub const MIN_HZ: u32 = scaled(
+    scaled(
+        NOMINAL_HZ,
+        1000 - HOCO_TOLERANCE_PERMILLE,
+        1000 + LOCO_TOLERANCE_PERMILLE,
+    ),
+    1000 - MARGIN_PERMILLE,
+    1000,
+);
+/// The highest: HOCO fast, LOCO slow, plus the margin.
+pub const MAX_HZ: u32 = scaled(
+    scaled(
+        NOMINAL_HZ,
+        1000 + HOCO_TOLERANCE_PERMILLE,
+        1000 - LOCO_TOLERANCE_PERMILLE,
+    ),
+    1000 + MARGIN_PERMILLE,
+    1000,
+);
+
+/// Whether the fault blink's LED is lit `ms` into the board's time.
+pub const fn fault_led_lit(ms: u32) -> bool {
+    let phase = ms % 2_500;
+    phase < 1_000 && phase % 200 < 100
+}
 
 /// The clock selection registers, as read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,7 +125,7 @@ impl ClockRegisters {
     /// What the Arduino core's `bsp_clock_cfg.h` configures.
     pub const EXPECTED: Self = Self {
         sckscr: 0,
-        sckdivcr: 1 << 8,
+        sckdivcr: (1 << 28) | (1 << 8),
         ofs1: 4 << 12,
     };
 }
@@ -132,7 +183,7 @@ pub fn check_registers(registers: ClockRegisters) -> Result<(), BootClockFault> 
         Err(BootClockFault::Source)
     } else if field(24) != 0 {
         Err(BootClockFault::CpuDivider)
-    } else if field(12) != 0 || field(8) != 1 {
+    } else if [field(28), field(12), field(8), field(4), field(0)] != [1, 0, 1, 0, 0] {
         Err(BootClockFault::PeripheralDivider)
     } else if (registers.ofs1 >> 12) & 0b111 != 4 {
         Err(BootClockFault::HocoFrequency)
@@ -210,7 +261,10 @@ mod tests {
     struct Fake {
         registers: ClockRegisters,
         cpu_hz: u64,
-        reference_hz: u64,
+        /// In thousandths of a hertz, so the tolerance corners are exact.
+        reference_mhz: u64,
+        /// How far into a tick the reference already is, in thousandths.
+        phase: u64,
         elapsed: u64,
         /// The reference freezes after this many ticks.
         reference_limit: u64,
@@ -229,7 +283,8 @@ mod tests {
         Fake {
             registers: ClockRegisters::EXPECTED,
             cpu_hz,
-            reference_hz,
+            reference_mhz: reference_hz * 1000,
+            phase: 0,
             elapsed: 0,
             reference_limit: u64::MAX,
             counter_runs: true,
@@ -268,7 +323,8 @@ mod tests {
             self.elapsed += POLL;
             assert!(self.timer_at.is_some(), "the timer is read unstarted");
             let ticks = if self.running {
-                self.elapsed * self.reference_hz / self.cpu_hz
+                (self.elapsed * self.reference_mhz + self.phase * self.cpu_hz)
+                    / (self.cpu_hz * 1000)
             } else {
                 0
             };
@@ -281,15 +337,44 @@ mod tests {
         u64::from(measured).abs_diff(expected) * 1000 < expected
     }
 
-    /// Every corner of HOCO's and LOCO's tolerances on a good board.
+    /// Every corner of HOCO's and LOCO's tolerances on a good board, with
+    /// LOCO at exactly 32 768 Hz less and more 15%.
     #[test]
     fn a_48_mhz_cpu_passes_at_every_corner_of_both_tolerances() {
         for cpu_hz in [47_040_000u64, 48_000_000, 48_960_000] {
-            for reference_hz in [27_853u64, 32_768, 37_683] {
-                let hz = check(&mut fake(cpu_hz, reference_hz)).unwrap();
-                let apparent = cpu_hz * u64::from(REFERENCE_HZ) / reference_hz;
-                assert!(close(hz, apparent), "{cpu_hz} {reference_hz}: {hz}");
+            for reference_mhz in [27_852_800u64, 32_768_000, 37_683_200] {
+                let mut probe = fake(cpu_hz, 0);
+                probe.reference_mhz = reference_mhz;
+                let hz = check(&mut probe).unwrap();
+                let apparent = cpu_hz * u64::from(REFERENCE_HZ) * 1000 / reference_mhz;
+                assert!(close(hz, apparent), "{cpu_hz} {reference_mhz}: {hz}");
             }
+        }
+    }
+
+    /// The bounds hold both extremes with room to spare.
+    #[test]
+    fn the_bounds_leave_a_margin_beyond_the_worst_good_board() {
+        let slowest = 48_000_000u64 * 980 / 1150;
+        let fastest = 48_000_000u64 * 1020 / 850;
+        assert_eq!(fastest, 57_600_000);
+        assert!(u64::from(MIN_HZ) < slowest * 97 / 100);
+        assert!(u64::from(MAX_HZ) > fastest * 103 / 100);
+        assert_eq!((MIN_HZ, MAX_HZ), (39_268_173, 59_904_000));
+    }
+
+    /// The window starts on a tick edge, wherever in a tick the check began.
+    /// Starting it at the first reading would be out by up to a tick, 0.3%.
+    #[test]
+    fn the_window_is_aligned_to_a_tick_edge() {
+        for phase in [0, 50, 500, 950] {
+            let mut probe = fake(48_000_000, 32_768);
+            probe.phase = phase;
+            let hz = check(&mut probe).unwrap();
+            assert!(
+                u64::from(hz).abs_diff(48_000_000) < 48_000_000 / 2000,
+                "{phase}: {hz}"
+            );
         }
     }
 
@@ -299,7 +384,7 @@ mod tests {
             8_000_000u64,
             16_000_000,
             24_000_000,
-            64_000_000,
+            32_000_000,
             100_000_000,
         ] {
             match check(&mut fake(cpu_hz, 32_768)) {
@@ -315,13 +400,26 @@ mod tests {
     #[test]
     fn the_range_ends_where_it_says() {
         for (cpu_hz, passes) in [
-            (38_200_000u64, false),
-            (38_600_000, true),
-            (57_400_000, true),
-            (57_800_000, false),
+            (MIN_HZ - 100_000, false),
+            (MIN_HZ + 100_000, true),
+            (MAX_HZ - 100_000, true),
+            (MAX_HZ + 100_000, false),
         ] {
-            assert_eq!(check(&mut fake(cpu_hz, 32_768)).is_ok(), passes, "{cpu_hz}");
+            let result = check(&mut fake(u64::from(cpu_hz), 32_768));
+            assert_eq!(result.is_ok(), passes, "{cpu_hz}");
         }
+    }
+
+    #[test]
+    fn the_fault_blink_is_five_flashes_then_dark() {
+        let lit: std::vec::Vec<bool> = (0..5_000).map(fault_led_lit).collect();
+        for period in lit.chunks(2_500) {
+            let flashes = period.windows(2).filter(|w| !w[0] && w[1]).count();
+            // The first flash starts with the period.
+            assert_eq!(flashes + usize::from(period[0]), 5);
+            assert!(period[1_000..].iter().all(|lit| !lit));
+        }
+        assert_eq!(lit[..2_500], lit[2_500..]);
     }
 
     #[test]
@@ -393,6 +491,10 @@ mod tests {
             (divided(24, 1), BootClockFault::CpuDivider),
             (divided(12, 1), BootClockFault::PeripheralDivider),
             (divided(8, 0), BootClockFault::PeripheralDivider),
+            (divided(4, 1), BootClockFault::PeripheralDivider),
+            (divided(0, 1), BootClockFault::PeripheralDivider),
+            (divided(0, 7), BootClockFault::PeripheralDivider),
+            (divided(28, 0), BootClockFault::PeripheralDivider),
         ];
         // HOCO at 24, 32 and 64 MHz.
         for hocofrq in [0, 2, 5] {
@@ -415,7 +517,7 @@ mod tests {
         // Bits outside the fields do not matter.
         let noisy = ClockRegisters {
             sckscr: 0xF8,
-            sckdivcr: good.sckdivcr | 0x0000_0007,
+            sckdivcr: good.sckdivcr | 0x000F_0000,
             ofs1: good.ofs1 | 0xFFFF_8FFF,
         };
         assert_eq!(check_registers(noisy), Ok(()));

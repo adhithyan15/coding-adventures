@@ -1,13 +1,17 @@
 //! The registers behind [`board_vm_uno_r4::boot_clock`], which decides and is
 //! tested on the host (#24266). The clock selection is only read. The
 //! reference is AGT0 counting LOCO: LOCO is started if the bootloader left it
-//! stopped, and stays running; AGT0 is started for the window and put back.
+//! stopped, and stays running. AGT0 is borrowed for the window: stopped if it
+//! was running, then given back its mode registers, counter and running
+//! state, and its module stop bit. Its reload value cannot be read, so it is
+//! left at the counter value found.
 
 use core::ptr::{read_volatile, write_volatile};
 
 use board_vm_uno_r4::boot_clock::{self, BootClockFault, BootClockProbe, ClockRegisters};
 
 use crate::uno_r4_wifi_clock as clock;
+use crate::uno_r4_wifi_led::UnoR4WifiLed;
 
 // RA4M1 registers (offsets as in the core's R7FA4M1AB.h).
 const SCKDIVCR: *const u32 = 0x4001_E020 as *const u32;
@@ -34,10 +38,34 @@ const PRCR_KEY: u16 = 0xA500;
 const PRCR_PRC0: u16 = 1 << 0;
 const LOCOCR_LCSTP: u8 = 1 << 0;
 
+/// AGT0 as it was found.
+#[derive(Clone, Copy)]
+struct Borrowed {
+    module_stop: u32,
+    running: bool,
+    mode1: u8,
+    mode2: u8,
+    counter: u16,
+}
+
 #[derive(Default)]
 struct Registers {
-    /// `MSTPCRD` as it was, once AGT0 has been started.
-    module_stop: Option<u32>,
+    /// Set once AGT0 has been taken.
+    borrowed: Option<Borrowed>,
+}
+
+/// Force AGT0 to stop, and wait for its status to say so: the mode registers
+/// may not be written before. Bounded, because with its count source stopped
+/// it never does.
+unsafe fn stop_timer() {
+    unsafe {
+        write_volatile(AGT0_CR, AGTCR_TSTOP);
+        for _ in 0..boot_clock::POLL_LIMIT {
+            if read_volatile(AGT0_CR) & AGTCR_TCSTF == 0 {
+                break;
+            }
+        }
+    }
 }
 
 impl BootClockProbe for Registers {
@@ -69,9 +97,18 @@ impl BootClockProbe for Registers {
     fn start_timer(&mut self) {
         unsafe {
             let module_stop = read_volatile(MSTPCRD);
-            self.module_stop = Some(module_stop);
             write_volatile(MSTPCRD, module_stop & !MSTPD_AGT0);
-            write_volatile(AGT0_CR, 0);
+            let running = read_volatile(AGT0_CR) & (AGTCR_TSTART | AGTCR_TCSTF) != 0;
+            if running {
+                stop_timer();
+            }
+            self.borrowed = Some(Borrowed {
+                module_stop,
+                running,
+                mode1: read_volatile(AGT0_MR1),
+                mode2: read_volatile(AGT0_MR2),
+                counter: read_volatile(AGT0_COUNTER),
+            });
             write_volatile(AGT0_MR1, AGTMR1_TIMER_LOCO);
             write_volatile(AGT0_MR2, 0);
             write_volatile(AGT0_COUNTER, 0xFFFF);
@@ -94,18 +131,36 @@ impl BootClockProbe for Registers {
 pub fn check() -> Result<u32, BootClockFault> {
     let mut registers = Registers::default();
     let result = boot_clock::check(&mut registers);
-    if let Some(module_stop) = registers.module_stop {
+    if let Some(found) = registers.borrowed {
         unsafe {
-            write_volatile(AGT0_CR, AGTCR_TSTOP);
-            // The stop takes a few reference ticks to take effect. Bounded:
-            // with the reference stopped it never does.
-            for _ in 0..boot_clock::POLL_LIMIT {
-                if read_volatile(AGT0_CR) & AGTCR_TCSTF == 0 {
-                    break;
-                }
+            stop_timer();
+            write_volatile(AGT0_MR1, found.mode1);
+            write_volatile(AGT0_MR2, found.mode2);
+            write_volatile(AGT0_COUNTER, found.counter);
+            if found.running {
+                write_volatile(AGT0_CR, AGTCR_TSTART);
             }
-            write_volatile(MSTPCRD, module_stop);
+            write_volatile(MSTPCRD, found.module_stop);
         }
     }
     result
+}
+
+/// Set the LED as the fault blink has it now. A server that refuses runs calls
+/// this wherever it idles; it has the shape of the UART's idle hook.
+pub fn fault_led_step() {
+    let mut led = UnoR4WifiLed;
+    if boot_clock::fault_led_lit(clock::read().millis()) {
+        led.set_high();
+    } else {
+        led.set_low();
+    }
+}
+
+/// For an image with no host to tell: blink the fault for ever.
+pub fn show_fault() -> ! {
+    let _configured = UnoR4WifiLed::configure_output();
+    loop {
+        fault_led_step();
+    }
 }

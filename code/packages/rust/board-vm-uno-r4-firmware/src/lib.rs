@@ -1735,55 +1735,53 @@ mod uart_server_source {
     #[test]
     fn the_uart_server_reads_the_clock_while_it_waits() {
         let source = include_str!("bin/uno_r4_wifi_uart_server.rs");
-        assert!(source.contains("clock::idle_read,"));
+        // Both choices read the clock: the fault blink does so to time itself.
+        assert!(source.contains("clock::idle_read\n"));
+        assert!(source.contains("boot_clock::fault_led_step\n"));
+        assert!(source.contains("            idle,\n"));
     }
 }
 
-/// Every image that starts a VM is target-only code with no host seam at its
-/// top, so this reads their source: each checks the boot clock before it
-/// builds the backend (which reads the clock), and a server refuses runs on
-/// a fault (#24266).
+/// The images are target-only code with no host seam at their top, so these
+/// read their source. The list of images is not written here: it is every
+/// file in `src/bin` with a `cortex_m_rt::entry`, so a new one cannot be left
+/// out of a list.
 #[cfg(test)]
-mod boot_clock_source {
-    #[test]
-    fn every_vm_image_checks_the_boot_clock_first() {
-        let servers = [
-            include_str!("bin/uno_r4_wifi_serialusb_server.rs"),
-            include_str!("bin/uno_r4_wifi_uart_server.rs"),
-        ];
-        let others = [
-            include_str!("bin/uno_r4_wifi_stream_handshake_probe.rs"),
-            include_str!("bin/uno_r4_wifi_stream_session_probe.rs"),
-            include_str!("bin/uno_r4_vm_blink_smoke.rs"),
-        ];
-        for source in servers.iter().chain(&others) {
-            let check = source.find("boot_clock::check()").expect("checked");
-            let backend = source.find("LedBackend::new()").expect("a backend");
-            assert!(check < backend);
-        }
-        for source in servers {
-            assert!(source.contains("device.refuse_runs(fault.reason());"));
-        }
-    }
-}
+mod image_source {
+    extern crate std;
+    use std::string::String;
+    use std::vec::Vec;
 
-/// Every image runs the C++ constructors before it does anything else (#24278;
-/// the serial USB server sets one variable first, #24262). The linked images
-/// are checked too ([`image_layout`]); this covers the one that cannot be
-/// built without the Arduino core.
-#[cfg(test)]
-mod constructor_source {
+    /// (binary name, source) of every image.
+    fn images() -> Vec<(String, String)> {
+        let manifest = include_str!("../Cargo.toml");
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin");
+        let mut images: Vec<_> = std::fs::read_dir(directory)
+            .expect("list src/bin")
+            .map(|entry| entry.expect("a directory entry").path())
+            .filter_map(|path| {
+                // A directory or anything else here would be an image this
+                // cannot see into.
+                let file = path.file_name().unwrap().to_str().unwrap();
+                assert!(path.is_file() && file.ends_with(".rs"), "{file}");
+                let source = std::fs::read_to_string(&path).expect("read an image");
+                let entry = source.contains("cortex_m_rt::entry");
+                let declared = std::format!("\"\npath = \"src/bin/{file}\"");
+                let at = manifest.find(&declared).expect("declared in Cargo.toml");
+                let name = manifest[..at].rsplit('"').next().unwrap();
+                entry.then(|| (String::from(name), source))
+            })
+            .collect();
+        images.sort();
+        assert!(images.len() >= 8, "the images were not found");
+        images
+    }
+
+    /// Every image runs the C++ constructors before it does anything else
+    /// (#24278; the serial USB server sets one variable first, #24262).
     #[test]
     fn every_image_runs_the_constructors_first() {
-        for source in [
-            include_str!("bin/uno_r4_constructor_probe.rs"),
-            include_str!("bin/uno_r4_vm_blink_smoke.rs"),
-            include_str!("bin/uno_r4_wifi_raw_blink_probe.rs"),
-            include_str!("bin/uno_r4_wifi_stream_handshake_probe.rs"),
-            include_str!("bin/uno_r4_wifi_stream_session_probe.rs"),
-            include_str!("bin/uno_r4_wifi_uart_server.rs"),
-            include_str!("bin/uno_r4_wifi_serialusb_server.rs"),
-        ] {
+        for (name, source) in images() {
             let body = source.split("fn main() -> ! {").nth(1).expect("a main");
             let first = body
                 .lines()
@@ -1795,7 +1793,67 @@ mod constructor_source {
                         && !line.starts_with("#[cfg")
                 })
                 .expect("a statement");
-            assert_eq!(first, "unsafe { board_vm_run_constructors() };");
+            assert_eq!(first, "unsafe { board_vm_run_constructors() };", "{name}");
+        }
+    }
+
+    /// Every image checks the boot clock before it builds a backend (which
+    /// reads the clock), unless it is listed here as running no program.
+    #[test]
+    fn every_image_that_runs_a_program_checks_the_boot_clock_first() {
+        // The raw blink is what BVM26's board check times to measure the
+        // clock; the constructor probe only blinks what the table did.
+        let run_no_program = ["uno-r4-constructor-probe", "uno-r4-wifi-raw-blink-probe"];
+        for (name, source) in images() {
+            if run_no_program.contains(&name.as_str()) {
+                assert!(!source.contains("UnoR4Board"), "{name}");
+                continue;
+            }
+            let check = source.find("boot_clock::check()").expect(&name);
+            let backend = source.find("LedBackend::new()").expect(&name);
+            assert!(check < backend, "{name}");
+            if name.ends_with("-server") {
+                assert!(source.contains("device.refuse_runs(fault.reason());"));
+                assert!(source.contains("fault_led_step"), "{name}");
+            } else {
+                assert!(source.contains("boot_clock::show_fault();"), "{name}");
+            }
+        }
+    }
+
+    /// Every image is linked by `build.rs` and has its linked layout checked:
+    /// by the package `BUILD`, or for the one that needs the Arduino core, by
+    /// the artifact tool.
+    #[test]
+    fn every_image_is_linked_and_checked() {
+        let linked = include_str!("../build.rs")
+            .split("const FIRMWARE_BINS")
+            .nth(1)
+            .and_then(|rest| rest.split("];").next())
+            .expect("the list of linked images");
+        for (name, _) in images() {
+            assert!(linked.contains(&std::format!("\"{name}\"")), "{name}");
+            if name == "uno-r4-wifi-serialusb-server" {
+                assert!(include_str!("bin/uno_r4_wifi_serialusb_artifact.rs")
+                    .contains("check_linked_image(&run.options.elf_path())"));
+                continue;
+            }
+            for build in [include_str!("../BUILD"), include_str!("../BUILD_windows")] {
+                let built = std::format!("--bin {name} ");
+                let checked = std::format!("target/images/thumbv7em-none-eabihf/release/{name} ");
+                let line = |start: &str| {
+                    build
+                        .lines()
+                        .filter(|line| line.contains(start))
+                        .map(|line| std::format!("{line} "))
+                        .collect::<String>()
+                };
+                assert!(
+                    line("--target-dir target/images").contains(&built),
+                    "{name}"
+                );
+                assert!(line("uno-r4-image-check --").contains(&checked), "{name}");
+            }
         }
     }
 }

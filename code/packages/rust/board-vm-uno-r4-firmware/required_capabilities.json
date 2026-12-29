@@ -22,5 +22,5 @@
       "justification": "Interactive Board VM firmware drives the onboard LED through the runtime and writes protocol responses over board-local serial transports."
     }
   ],
-  "justification": "Firmware code is no_std and accesses board hardware only through target HAL traits or board-specific transport crates at runtime; it does not use host OS resources."
+  "justification": "Firmware code is no_std and accesses board hardware only through target HAL traits or board-specific transport crates at runtime. The package's host tools, not the firmware, read the images they check."
 }

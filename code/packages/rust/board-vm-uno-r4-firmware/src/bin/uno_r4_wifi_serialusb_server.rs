@@ -46,6 +46,10 @@ mod firmware {
         let mut endpoint = serial_usb_endpoint(usb);
 
         loop {
+            // An unfit board runs nothing, so D13 is free to say so.
+            if boot_clock.is_err() {
+                boot_clock::fault_led_step();
+            }
             device.hal_mut().backend_mut().refresh_led_matrix_once();
             match serve_serial_usb_available(&mut endpoint, &mut device) {
                 Ok(DeviceStreamPoll::Served(_)) => {
