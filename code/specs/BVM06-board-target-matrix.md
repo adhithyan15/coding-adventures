@@ -398,6 +398,8 @@ descriptor and fake-backend target, but it is not complete for standalone use.
 | `led_matrix.frame` | board-specific | board-specific | unlikely first |
 | events/interrupts | later | later | profile-specific |
 
+> Proposed change: see [BVM22](BVM22-static-capability-tables.md), which replaces the reported capability list with a 64-bit feature set in `HELLO_ACK` and host tables keyed by board id.
+
 The host must always use the actual board descriptor, not a hardcoded profile
 assumption.
 
