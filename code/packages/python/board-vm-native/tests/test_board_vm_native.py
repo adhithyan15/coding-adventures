@@ -271,6 +271,31 @@ def test_connect_smoke_fails_when_no_reply_is_read():
             raise AssertionError(f"a smoke test with no reply passed: {transport}")
 
 
+def test_a_board_cannot_write_to_the_terminal_through_an_exception():
+    hostile = "a\x1b[2J\r\nforged\x9b31m\u202ereversed\u2066"
+    board = _ResponseTransport(_error_wire(7, hostile.encode(), request_id=1))
+    try:
+        connect("esp32", transport=board, port="/dev/never-opened", smoke=True)
+    except BoardError as error:
+        assert error.board_message == hostile
+        shown = str(error)
+        assert shown.isprintable(), repr(shown)
+        assert shown.endswith(
+            "7 a\\x1b[2J\\r\\nforged\\x9b31m\\u202ereversed\\u2066"
+        ), repr(shown)
+    else:
+        raise AssertionError("a refusal passed")
+
+    board = _ResponseTransport(_error_wire(7, b"x" * 201, request_id=1))
+    try:
+        connect("esp32", transport=board, port="/dev/never-opened", smoke=True)
+    except BoardError as error:
+        assert str(error).endswith("7 " + "x" * 200 + "...")
+        assert len(error.board_message) == 201
+    else:
+        raise AssertionError("a refusal passed")
+
+
 def test_smoke_hands_refusals_back_and_raise_for_errors_judges_them():
     session = Session(
         transport=_ResponseTransport(

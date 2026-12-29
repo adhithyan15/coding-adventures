@@ -82,6 +82,25 @@ _REPLY_KINDS = {
 }
 
 
+# The longest piece of a board's own words an exception message carries.
+_MAX_BOARD_TEXT = 200
+
+
+def _printable(text: str) -> str:
+    """A board's words, safe to show on a terminal or write to a log.
+
+    A message can hold anything, and a terminal obeys some of it: ESC starts a
+    command, CR or LF forges a line, and a bidirectional control (U+202E)
+    reorders the text around it.  Each character Python does not call
+    printable, which includes all of those, is spelled as its escape.
+    """
+    shown = "".join(
+        char if char.isprintable() else char.encode("unicode_escape").decode("ascii")
+        for char in text[:_MAX_BOARD_TEXT]
+    )
+    return shown + "..." if len(text) > _MAX_BOARD_TEXT else shown
+
+
 class BoardError(RuntimeError):
     """The board answered a request with an error, or with something that is
     not the reply to it.
@@ -97,8 +116,11 @@ class BoardError(RuntimeError):
         self.command = result.command
         self.code: int | None = payload.get("code")
         self.board_message: str | None = payload.get("message")
+        # ``board_message`` stays as sent; only what is shown is escaped.
         detail = " ".join(
-            str(part) for part in (self.code, self.board_message) if part is not None
+            _printable(str(part))
+            for part in (self.code, self.board_message)
+            if part is not None
         )
         if result.decoded_response is None:
             what = f"sent no reply to {result.command}"
