@@ -14,6 +14,11 @@
 //! bvm-bench live-iterate <board> <port> <edits> <out>
 //!     The live edit loop; one CSV row per edit.
 //!
+//! bvm-bench faults <board> <port> <out>
+//!     Live image only: programs that run out of stack, store or handles
+//!     must each get a typed error and leave the board controllable
+//!     (faults.rs). Exits non-zero if any does not.
+//!
 //! bvm-bench w0 <board> <port> <part> <out>
 //!     BVM27 W0's measurements (w0.rs): stack, turn, clock, tick, ips,
 //!     upload, rx, tx or drift.
@@ -45,6 +50,7 @@ mod espruino_linux_tests;
 mod espruino_tests;
 #[cfg(test)]
 mod fake;
+mod faults;
 mod link;
 mod os;
 mod rawrepl;
@@ -199,6 +205,17 @@ fn main() -> Fallible<()> {
             )?;
             Ok(fs::write(&args[4], log)?)
         }
+        Some("faults") if args.len() == 4 => {
+            let target = target(&args[1])?;
+            let (log, passed) = faults::faults(&ports, &clock, &target, &args[2])?;
+            fs::write(&args[3], &log)?;
+            print!("{log}");
+            if passed {
+                Ok(())
+            } else {
+                Err("a fault case failed".into())
+            }
+        }
         // BVM21: write files to a MicroPython board through its raw REPL and
         // soft-reset it, e.g. `mpy-put esp32-mpy <port> main.py=main.py`.
         Some("mpy-put") if args.len() >= 4 => {
@@ -277,6 +294,7 @@ fn main() -> Fallible<()> {
         }
         _ => Err("usage: bvm-bench emit <dir> [wl...] \
                   | collect <board> <port> <mode> <wl> <trials> <out> \
+                  | faults <board> <port> <out> \
                   | info <board> <port> <out> \
                   | live-iterate <board> <port> <edits> <out> \
                   | mpy-put <board>-mpy <port> <name>=<file>... \

@@ -33,6 +33,16 @@ RA4M1, so there is nothing to run on the other two boards.
 Espruino's compiled modes (`"jit"`, `"compiled"`) emit ARM Thumb code and do
 not exist for the ESP32's Xtensa cores.
 
+## Two builds: stock and `-O2`
+
+Espruino's stock ESP32 build compiles the interpreter `-Og`. That image is
+the `espruino` engine. `BVM_ESPRUINO_OPT=O2 ./build_espruino.sh ...` builds
+the same sources with `-O2` (and `-Wno-error=array-bounds`, which that level
+needs) as a second engine, `espruino_o2`; its boot lines say `opt=O2` and
+its cells are named `espruino_o2_<variant>`. Report both, with their flags.
+Both are built at Board VM's flash clock (80 MHz QIO), not Espruino's stock
+40 MHz DIO.
+
 ## Running it
 
 ```sh

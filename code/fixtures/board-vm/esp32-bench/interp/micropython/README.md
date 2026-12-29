@@ -40,6 +40,12 @@ export BVM_BENCH_HOST=/path/to/bvm-bench
 python3 sweep.py <board> <port> <cpu-hz> 30 /tmp/mpy-<board> <run-dir>
 ```
 
+The images run their flash as BVM20's do, not as MicroPython's defaults do:
+ESP32 at 80 MHz QIO (MicroPython's own `sdkconfig.flash_qio_80m`), Pico with
+the generic `03h` boot2 at `clk_sys`/4. The build writes `footprint.txt`
+with those settings and the optimisation flags, and the sweep refuses an
+image without it.
+
 `sweep.py` writes `<run-dir>/raw/mpy_<variant>-<workload>.txt`, the layout
 `analyze.py` reads, so the traces are checked against the same oracle as
 every BVM20 build. Each cell uploads the workload and a `main.py` with

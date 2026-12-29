@@ -255,6 +255,25 @@ As BVM20: effect region, call region, effect gap, footprint, iteration
 latency, 30 trials per cell, median/IQR/range, the same run-status gate and
 provenance (commit, clean tree, interpreter version and build hash).
 
+Added 2026-12-28 (GitHub issue #24200), because the first runs could not be
+compared fairly:
+
+* **CPU cycles per loop iteration** (effect region / iterations) for every
+  engine and workload. It is the primary figure for `mix`, whose two gap
+  groups make its median gap no operation's cost.
+* **Flash clock and read mode** read back from every image and put on its
+  boot line. The first MicroPython and Espruino images ran flash at 40 MHz
+  DIO beside Board VM's 80 MHz QIO. All images are now built at Board VM's
+  settings (ESP32 80 MHz QIO; Pico generic `03h` at `clk_sys`/4), and a
+  comparison refuses differing, missing or (unless allowed) unknown values.
+* **Build flags and SDK release** recorded per image. Espruino is measured
+  twice: as it ships (`-Og`, engine `espruino`) and at `-O2` (engine
+  `espruino_o2`).
+* **Fault behaviour** of Board VM: programs that exhaust the stack, the
+  program store or the handle table must get a typed error and leave the
+  board controllable (`bvm-bench faults`). Its bytecode cannot express
+  recursion.
+
 ## Dependencies
 
 Approved by the owner on 2026-12-28 ("download both the quick and fair
@@ -285,6 +304,10 @@ trial matching the oracle, clean trees). Not yet: the quick tier,
 iteration latency and footprint for the interpreters, and the Python and
 TypeScript SDK paths producing the BVM1 modules (the BVM20 modules are the
 ones run).
+
+The table below predates the flash-clock and per-iteration rules above: its
+MicroPython and Espruino figures were measured with flash at 40 MHz, and it
+is to be replaced by the reruns.
 
 Effect gap, CPU cycles between one effect's end and the next one's start,
 median of 30 trials (`toggle` / `mix`):

@@ -134,6 +134,50 @@ sleep) alike, and leaves what differs between modes: getting from one effect
 to the next. What a hook does after `t_out` (storing its trace record and
 returning) stays in both figures. The ratio table is given for both.
 
+## Cycles per iteration
+
+Every summary and comparison also reports **CPU cycles per loop iteration**:
+the effect region divided by the workload's iteration count (`toggle` 500
+writes, `mix` 256 rounds, `pulse` 5 pulses; the counts come from
+`oracle.py`, which tests tie to the bytecode). The effect gap is a median
+over gaps, and `mix` has two kinds of gap (read to write, and write to the
+next read) that form separate groups, so its median is one group or the
+other and not the cost of anything. Quote cycles per iteration for `mix`.
+
+## Flash clock and build flags
+
+Code that runs from external flash is only comparable at the same flash
+clock. Each port reads the clock and read mode back from the hardware (ESP32:
+SPI0's clock and control registers; RP2040: the XIP SSI's divider and frame
+format; Uno R4: nothing to read, so `unknown`) and puts `flash_hz=` and
+`flash_mode=` on the boot line. Each image's `footprint.txt` records what it
+was built to use, with its engine, optimisation flags (read from what was
+compiled) and ESP-IDF release, and a board that reads back something else
+fails. `analyze.py`, `compare.py` and `compare_interp.py` refuse images that
+
+* differ in `flash_hz` or `flash_mode`, unless given `--variable flash_hz`
+  (or `flash_mode`), in which case every table names each image's value;
+* say nothing (there is no flag for this: rebuild and rerun);
+* say `unknown`, unless given `--allow-unknown-flash-hz`, which also labels
+  every table.
+
+The comparators are built at Board VM's settings: 80 MHz QIO on the ESP32;
+on the Pico the generic `03h` single-line read at `clk_sys`/4 (31.25 MHz).
+Runs recorded before this check carry no flash fields and are refused; the
+MicroPython and Espruino ones ran their flash at 40 MHz DIO.
+
+## Fault tests
+
+`bvm-bench faults <board> <port> <log>`, on a flashed **live** image, sends
+programs that try to recurse, grow the stack for ever, overflow the program
+store and open a pin without end. Each must get its typed error (or the
+instruction budget), and after each the board must answer HELLO and run
+`toggle`. They are in the host tool (`host/src/faults.rs`), not the port
+tests, because they have to reach real boards over the wire; `cargo test`
+runs them against the fake board, which serves the real device and runtime.
+The bytecode has no instruction that calls bytecode, so recursion cannot be
+written at all.
+
 ## Against on-board interpreters (BVM21)
 
 `interp/` runs the same workloads under MicroPython
