@@ -207,3 +207,26 @@ sh BUILD          # POSIX: g++ and/or clang++
 ```
 
 Each compiler prints `N checks, 0 failed`.
+
+## Measuring the synchronized owner
+
+The opt-in `tools/bench_concurrent.sh` driver compares list and matrix
+representations with the same prebuilt node and edge fixtures. It validates
+fixture digests against an independent local model and runs a deliberately
+wrong checksum control before timing. The default command emits CSV with raw
+nanoseconds-per-operation samples and summary statistics; a case selector
+replays one row:
+
+```sh
+sh tools/bench_concurrent.sh > concurrent-measure.csv
+sh tools/bench_concurrent.sh --case 64:sparse:write:list
+```
+
+Cases use 64 and 192 nodes, sparse/medium/dense edge sets, clone-and-swap
+edge writes, detached snapshots, and single-thread 90/10 and 50/50 read/write
+sequences. The runner uses three warmup batches and eleven measured batches
+of 100 operations per case. Timing is deliberately separate from `BUILD`:
+its numbers depend on the host, compiler, scheduler and fixture shape. The
+driver reports no fairness or CPU-cache-miss conclusion without corresponding
+measurements. See `DT00D-cpp-concurrent-measurement.md` and the scoped
+verification receipt for the exact method and a recorded run.
