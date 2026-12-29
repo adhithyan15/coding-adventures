@@ -3,8 +3,7 @@ mod net;
 mod serial_link;
 mod sim_link;
 
-use std::ffi::{c_char, c_int};
-use std::ptr;
+use std::ffi::c_int;
 use std::slice;
 
 use board_vm_host::{
@@ -64,6 +63,8 @@ use board_vm_language_core::{
 };
 use ruby_bridge::VALUE;
 
+use crate::net::{arg_error, runtime_error, Stop};
+
 struct RubyBoardVmSession {
     inner: BoardVmLanguageSession,
 }
@@ -99,11 +100,9 @@ fn session_hello_wire(
     self_val: VALUE,
     host_name_val: VALUE,
     host_nonce_val: VALUE,
-) -> VALUE {
-    let host_name = ruby_bridge::str_from_rb(host_name_val)
-        .unwrap_or_else(|| ruby_bridge::raise_arg_error("host_name must be a Ruby String"));
-    let host_nonce = rb_u32(host_nonce_val, "host_nonce");
-
+) -> Result<VALUE, Stop> {
+    let host_name = net::text(host_name_val, "host_name must be a Ruby String")?;
+    let host_nonce = rb_u32(host_nonce_val, "host_nonce")?;
     with_session_mut(self_val, |session| {
         let mut wire = vec![0; host_name.len().saturating_add(64).max(128)];
         let written =
@@ -112,7 +111,8 @@ fn session_hello_wire(
     })
 }
 
-fn session_caps_query_wire(self_val: VALUE) -> VALUE {
+fn session_caps_query_wire(self_val: VALUE) -> Result<VALUE, Stop> {
+
     with_session_mut(self_val, |session| {
         let mut wire = [0u8; 64];
         let written = build_caps_query_wire_frame(&mut session.inner, &mut wire)?;
@@ -126,15 +126,15 @@ fn session_blink_module(
     high_ms_val: VALUE,
     low_ms_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let pin = rb_u8(pin_val, "pin");
-    let high_ms = rb_u16(high_ms_val, "high_ms");
-    let low_ms = rb_u16(low_ms_val, "low_ms");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let pin = rb_u8(pin_val, "pin")?;
+    let high_ms = rb_u16(high_ms_val, "high_ms")?;
+    let low_ms = rb_u16(low_ms_val, "low_ms")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_blink_module_value(pin, high_ms, low_ms, max_stack)
-        .unwrap_or_else(|error| raise_core_error("blink_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("blink_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_gpio_read_module(
@@ -142,14 +142,14 @@ fn session_gpio_read_module(
     pin_val: VALUE,
     mode_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let pin = rb_u8(pin_val, "pin");
-    let mode = rb_u8(mode_val, "mode");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let pin = rb_u8(pin_val, "pin")?;
+    let mode = rb_u8(mode_val, "mode")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_gpio_read_module_value(pin, mode, max_stack)
-        .unwrap_or_else(|error| raise_core_error("gpio_read_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("gpio_read_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_gpio_write_module(
@@ -157,14 +157,14 @@ fn session_gpio_write_module(
     pin_val: VALUE,
     value_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let pin = rb_u8(pin_val, "pin");
-    let value = rb_u8(value_val, "value") != 0;
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let pin = rb_u8(pin_val, "pin")?;
+    let value = rb_u8(value_val, "value")? != 0;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_gpio_write_module_value(pin, value, max_stack)
-        .unwrap_or_else(|error| raise_core_error("gpio_write_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("gpio_write_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_gpio_open_module(
@@ -172,64 +172,64 @@ fn session_gpio_open_module(
     pin_val: VALUE,
     mode_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let pin = rb_u8(pin_val, "pin");
-    let mode = rb_u8(mode_val, "mode");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let pin = rb_u8(pin_val, "pin")?;
+    let mode = rb_u8(mode_val, "mode")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_gpio_open_module_value(pin, mode, max_stack)
-        .unwrap_or_else(|error| raise_core_error("gpio_open_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("gpio_open_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
-fn session_gpio_handle_read_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+fn session_gpio_handle_read_module(_self_val: VALUE, max_stack_val: VALUE) -> Result<VALUE, Stop> {
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_gpio_handle_read_module_value(max_stack)
-        .unwrap_or_else(|error| raise_core_error("gpio_handle_read_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("gpio_handle_read_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_gpio_handle_write_module(
     _self_val: VALUE,
     value_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let value = rb_u8(value_val, "value") != 0;
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let value = rb_u8(value_val, "value")? != 0;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_gpio_handle_write_module_value(value, max_stack)
-        .unwrap_or_else(|error| raise_core_error("gpio_handle_write_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("gpio_handle_write_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
-fn session_gpio_handle_close_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+fn session_gpio_handle_close_module(_self_val: VALUE, max_stack_val: VALUE) -> Result<VALUE, Stop> {
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_gpio_handle_close_module_value(max_stack)
-        .unwrap_or_else(|error| raise_core_error("gpio_handle_close_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("gpio_handle_close_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
-fn session_time_now_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+fn session_time_now_module(_self_val: VALUE, max_stack_val: VALUE) -> Result<VALUE, Stop> {
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_time_now_module_value(max_stack)
-        .unwrap_or_else(|error| raise_core_error("time_now_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("time_now_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_time_sleep_ms_module(
     _self_val: VALUE,
     duration_ms_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let duration_ms = rb_u16(duration_ms_val, "duration_ms");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let duration_ms = rb_u16(duration_ms_val, "duration_ms")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_time_sleep_ms_module_value(duration_ms, max_stack)
-        .unwrap_or_else(|error| raise_core_error("time_sleep_ms_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("time_sleep_ms_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_led_matrix_frame_module(
@@ -238,15 +238,15 @@ fn session_led_matrix_frame_module(
     word1_val: VALUE,
     word2_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let word0 = rb_u32(word0_val, "word0");
-    let word1 = rb_u32(word1_val, "word1");
-    let word2 = rb_u32(word2_val, "word2");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let word0 = rb_u32(word0_val, "word0")?;
+    let word1 = rb_u32(word1_val, "word1")?;
+    let word2 = rb_u32(word2_val, "word2")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_led_matrix_frame_module_value([word0, word1, word2], max_stack)
-        .unwrap_or_else(|error| raise_core_error("led_matrix_frame_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("led_matrix_frame_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_pwm_write_module(
@@ -254,27 +254,27 @@ fn session_pwm_write_module(
     pin_val: VALUE,
     duty_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let pin = rb_u8(pin_val, "pin");
-    let duty = rb_u16(duty_val, "duty");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let pin = rb_u8(pin_val, "pin")?;
+    let duty = rb_u16(duty_val, "duty")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_pwm_write_module_value(pin, duty, max_stack)
-        .unwrap_or_else(|error| raise_core_error("pwm_write_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("pwm_write_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_adc_read_module(
     _self_val: VALUE,
     pin_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let pin = rb_u8(pin_val, "pin");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let pin = rb_u8(pin_val, "pin")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_adc_read_module_value(pin, max_stack)
-        .unwrap_or_else(|error| raise_core_error("adc_read_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("adc_read_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_dac_write_u12_module(
@@ -282,150 +282,150 @@ fn session_dac_write_u12_module(
     pin_val: VALUE,
     sample_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let pin = rb_u8(pin_val, "pin");
-    let sample = rb_u16(sample_val, "sample");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let pin = rb_u8(pin_val, "pin")?;
+    let sample = rb_u16(sample_val, "sample")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_dac_write_u12_module_value(pin, sample, max_stack)
-        .unwrap_or_else(|error| raise_core_error("dac_write_u12_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("dac_write_u12_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_i2c_open_module(
     _self_val: VALUE,
     bus_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let bus = rb_u8(bus_val, "bus");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let bus = rb_u8(bus_val, "bus")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_i2c_open_module_value(bus, max_stack)
-        .unwrap_or_else(|error| raise_core_error("i2c_open_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("i2c_open_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_spi_open_module(
     _self_val: VALUE,
     bus_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let bus = rb_u8(bus_val, "bus");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let bus = rb_u8(bus_val, "bus")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_spi_open_module_value(bus, max_stack)
-        .unwrap_or_else(|error| raise_core_error("spi_open_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("spi_open_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_uart_open_module(
     _self_val: VALUE,
     bus_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let bus = rb_u8(bus_val, "bus");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let bus = rb_u8(bus_val, "bus")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_uart_open_module_value(bus, max_stack)
-        .unwrap_or_else(|error| raise_core_error("uart_open_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("uart_open_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_uart_write_module(
     _self_val: VALUE,
     byte_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let byte = rb_u8(byte_val, "byte");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let byte = rb_u8(byte_val, "byte")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_uart_write_module_value(byte, max_stack)
-        .unwrap_or_else(|error| raise_core_error("uart_write_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("uart_write_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
-fn session_uart_read_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+fn session_uart_read_module(_self_val: VALUE, max_stack_val: VALUE) -> Result<VALUE, Stop> {
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_uart_read_module_value(max_stack)
-        .unwrap_or_else(|error| raise_core_error("uart_read_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("uart_read_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_can_open_module(
     _self_val: VALUE,
     bus_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let bus = rb_u8(bus_val, "bus");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let bus = rb_u8(bus_val, "bus")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_can_open_module_value(bus, max_stack)
-        .unwrap_or_else(|error| raise_core_error("can_open_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("can_open_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_can_write_module(
     _self_val: VALUE,
     byte_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let byte = rb_u8(byte_val, "byte");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let byte = rb_u8(byte_val, "byte")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_can_write_module_value(byte, max_stack)
-        .unwrap_or_else(|error| raise_core_error("can_write_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("can_write_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
-fn session_can_read_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+fn session_can_read_module(_self_val: VALUE, max_stack_val: VALUE) -> Result<VALUE, Stop> {
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_can_read_module_value(max_stack)
-        .unwrap_or_else(|error| raise_core_error("can_read_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("can_read_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
-fn session_rtc_now_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+fn session_rtc_now_module(_self_val: VALUE, max_stack_val: VALUE) -> Result<VALUE, Stop> {
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_rtc_now_module_value(max_stack)
-        .unwrap_or_else(|error| raise_core_error("rtc_now_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("rtc_now_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_rtc_set_module(
     _self_val: VALUE,
     epoch_seconds_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let epoch_seconds = rb_u32(epoch_seconds_val, "epoch_seconds");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let epoch_seconds = rb_u32(epoch_seconds_val, "epoch_seconds")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_rtc_set_module_value(epoch_seconds, max_stack)
-        .unwrap_or_else(|error| raise_core_error("rtc_set_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("rtc_set_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_watchdog_configure_module(
     _self_val: VALUE,
     timeout_ms_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let timeout_ms = rb_u32(timeout_ms_val, "timeout_ms");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let timeout_ms = rb_u32(timeout_ms_val, "timeout_ms")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_watchdog_configure_module_value(timeout_ms, max_stack)
-        .unwrap_or_else(|error| raise_core_error("watchdog_configure_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("watchdog_configure_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
-fn session_watchdog_kick_module(_self_val: VALUE, max_stack_val: VALUE) -> VALUE {
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+fn session_watchdog_kick_module(_self_val: VALUE, max_stack_val: VALUE) -> Result<VALUE, Stop> {
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_watchdog_kick_module_value(max_stack)
-        .unwrap_or_else(|error| raise_core_error("watchdog_kick_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("watchdog_kick_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_storage_write_module(
@@ -434,16 +434,15 @@ fn session_storage_write_module(
     offset_val: VALUE,
     bytes_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let region = rb_u8(region_val, "region");
-    let offset = rb_u16(offset_val, "offset");
-    let bytes = ruby_bridge::bytes_from_rb(bytes_val)
-        .unwrap_or_else(|| ruby_bridge::raise_arg_error("bytes must be a Ruby binary String"));
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let region = rb_u8(region_val, "region")?;
+    let offset = rb_u16(offset_val, "offset")?;
+    let bytes = net::bytes(bytes_val, "bytes must be a Ruby binary String")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_storage_write_module_value(region, offset, &bytes, max_stack)
-        .unwrap_or_else(|error| raise_core_error("storage_write_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("storage_write_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_storage_read_module(
@@ -452,28 +451,28 @@ fn session_storage_read_module(
     offset_val: VALUE,
     len_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let region = rb_u8(region_val, "region");
-    let offset = rb_u16(offset_val, "offset");
-    let len = rb_u8(len_val, "len");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let region = rb_u8(region_val, "region")?;
+    let offset = rb_u16(offset_val, "offset")?;
+    let len = rb_u8(len_val, "len")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_storage_read_module_value(region, offset, len, max_stack)
-        .unwrap_or_else(|error| raise_core_error("storage_read_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("storage_read_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_storage_size_module(
     _self_val: VALUE,
     region_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let region = rb_u8(region_val, "region");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let region = rb_u8(region_val, "region")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_storage_size_module_value(region, max_stack)
-        .unwrap_or_else(|error| raise_core_error("storage_size_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("storage_size_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_spi_transfer_module(
@@ -482,17 +481,15 @@ fn session_spi_transfer_module(
     write_bytes_val: VALUE,
     read_len_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let cs_pin = rb_u16(cs_pin_val, "cs_pin");
-    let write_bytes = ruby_bridge::bytes_from_rb(write_bytes_val).unwrap_or_else(|| {
-        ruby_bridge::raise_arg_error("write_bytes must be a Ruby binary String")
-    });
-    let read_len = rb_u8(read_len_val, "read_len");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let cs_pin = rb_u16(cs_pin_val, "cs_pin")?;
+    let write_bytes = net::bytes(write_bytes_val, "write_bytes must be a Ruby binary String")?;
+    let read_len = rb_u8(read_len_val, "read_len")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_spi_transfer_module_value(cs_pin, &write_bytes, read_len, max_stack)
-        .unwrap_or_else(|error| raise_core_error("spi_transfer_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("spi_transfer_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_spi_write_module(
@@ -500,15 +497,14 @@ fn session_spi_write_module(
     cs_pin_val: VALUE,
     bytes_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let cs_pin = rb_u16(cs_pin_val, "cs_pin");
-    let bytes = ruby_bridge::bytes_from_rb(bytes_val)
-        .unwrap_or_else(|| ruby_bridge::raise_arg_error("bytes must be a Ruby binary String"));
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let cs_pin = rb_u16(cs_pin_val, "cs_pin")?;
+    let bytes = net::bytes(bytes_val, "bytes must be a Ruby binary String")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_spi_write_module_value(cs_pin, &bytes, max_stack)
-        .unwrap_or_else(|error| raise_core_error("spi_write_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("spi_write_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_spi_read_module(
@@ -516,14 +512,14 @@ fn session_spi_read_module(
     cs_pin_val: VALUE,
     len_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let cs_pin = rb_u16(cs_pin_val, "cs_pin");
-    let len = rb_u8(len_val, "len");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let cs_pin = rb_u16(cs_pin_val, "cs_pin")?;
+    let len = rb_u8(len_val, "len")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_spi_read_module_value(cs_pin, len, max_stack)
-        .unwrap_or_else(|error| raise_core_error("spi_read_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("spi_read_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_i2c_write_u8_module(
@@ -531,14 +527,14 @@ fn session_i2c_write_u8_module(
     address_val: VALUE,
     byte_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let address = rb_u16(address_val, "address");
-    let byte = rb_u8(byte_val, "byte");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let address = rb_u16(address_val, "address")?;
+    let byte = rb_u8(byte_val, "byte")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_i2c_write_u8_module_value(address, byte, max_stack)
-        .unwrap_or_else(|error| raise_core_error("i2c_write_u8_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("i2c_write_u8_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_i2c_write_module(
@@ -546,28 +542,27 @@ fn session_i2c_write_module(
     address_val: VALUE,
     bytes_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let address = rb_u16(address_val, "address");
-    let bytes = ruby_bridge::bytes_from_rb(bytes_val)
-        .unwrap_or_else(|| ruby_bridge::raise_arg_error("bytes must be a Ruby binary String"));
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let address = rb_u16(address_val, "address")?;
+    let bytes = net::bytes(bytes_val, "bytes must be a Ruby binary String")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_i2c_write_module_value(address, &bytes, max_stack)
-        .unwrap_or_else(|error| raise_core_error("i2c_write_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("i2c_write_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_i2c_read_u8_module(
     _self_val: VALUE,
     address_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let address = rb_u16(address_val, "address");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let address = rb_u16(address_val, "address")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_i2c_read_u8_module_value(address, max_stack)
-        .unwrap_or_else(|error| raise_core_error("i2c_read_u8_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("i2c_read_u8_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_i2c_read_module(
@@ -575,14 +570,14 @@ fn session_i2c_read_module(
     address_val: VALUE,
     len_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let address = rb_u16(address_val, "address");
-    let len = rb_u8(len_val, "len");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let address = rb_u16(address_val, "address")?;
+    let len = rb_u8(len_val, "len")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_i2c_read_module_value(address, len, max_stack)
-        .unwrap_or_else(|error| raise_core_error("i2c_read_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("i2c_read_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_i2c_transfer_module(
@@ -591,17 +586,15 @@ fn session_i2c_transfer_module(
     write_bytes_val: VALUE,
     read_len_val: VALUE,
     max_stack_val: VALUE,
-) -> VALUE {
-    let address = rb_u16(address_val, "address");
-    let write_bytes = ruby_bridge::bytes_from_rb(write_bytes_val).unwrap_or_else(|| {
-        ruby_bridge::raise_arg_error("write_bytes must be a Ruby binary String")
-    });
-    let read_len = rb_u8(read_len_val, "read_len");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
+) -> Result<VALUE, Stop> {
+    let address = rb_u16(address_val, "address")?;
+    let write_bytes = net::bytes(write_bytes_val, "write_bytes must be a Ruby binary String")?;
+    let read_len = rb_u8(read_len_val, "read_len")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
 
     let module = build_i2c_transfer_module_value(address, &write_bytes, read_len, max_stack)
-        .unwrap_or_else(|error| raise_core_error("i2c_transfer_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("i2c_transfer_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_raw_module(
@@ -610,28 +603,24 @@ fn session_raw_module(
     max_stack_val: VALUE,
     code_val: VALUE,
     const_pool_val: VALUE,
-) -> VALUE {
-    let flags = rb_u8(flags_val, "flags");
-    let max_stack = rb_u8(max_stack_val, "max_stack");
-    let code = ruby_bridge::bytes_from_rb(code_val)
-        .unwrap_or_else(|| ruby_bridge::raise_arg_error("code must be a Ruby binary String"));
-    let const_pool = ruby_bridge::bytes_from_rb(const_pool_val)
-        .unwrap_or_else(|| ruby_bridge::raise_arg_error("const_pool must be a Ruby binary String"));
+) -> Result<VALUE, Stop> {
+    let flags = rb_u8(flags_val, "flags")?;
+    let max_stack = rb_u8(max_stack_val, "max_stack")?;
+    let code = net::bytes(code_val, "code must be a Ruby binary String")?;
+    let const_pool = net::bytes(const_pool_val, "const_pool must be a Ruby binary String")?;
 
     let module = build_raw_module_value(flags, max_stack, &code, &const_pool)
-        .unwrap_or_else(|error| raise_core_error("raw_module", error));
-    ruby_bridge::bytes_to_rb(&module)
+        .map_err(|error| core_error("raw_module", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&module))
 }
 
 fn session_program_begin_wire(
     self_val: VALUE,
     program_id_val: VALUE,
     module_val: VALUE,
-) -> VALUE {
-    let program_id = rb_u16(program_id_val, "program_id");
-    let module = ruby_bridge::bytes_from_rb(module_val)
-        .unwrap_or_else(|| ruby_bridge::raise_arg_error("module must be a Ruby binary String"));
-
+) -> Result<VALUE, Stop> {
+    let program_id = rb_u16(program_id_val, "program_id")?;
+    let module = net::bytes(module_val, "module must be a Ruby binary String")?;
     with_session_mut(self_val, |session| {
         let mut wire = [0u8; 96];
         let written =
@@ -645,12 +634,10 @@ fn session_program_chunk_wire(
     program_id_val: VALUE,
     offset_val: VALUE,
     chunk_val: VALUE,
-) -> VALUE {
-    let program_id = rb_u16(program_id_val, "program_id");
-    let offset = rb_u32(offset_val, "offset");
-    let chunk = ruby_bridge::bytes_from_rb(chunk_val)
-        .unwrap_or_else(|| ruby_bridge::raise_arg_error("chunk must be a Ruby binary String"));
-
+) -> Result<VALUE, Stop> {
+    let program_id = rb_u16(program_id_val, "program_id")?;
+    let offset = rb_u32(offset_val, "offset")?;
+    let chunk = net::bytes(chunk_val, "chunk must be a Ruby binary String")?;
     with_session_mut(self_val, |session| {
         let mut wire = vec![0; chunk.len().saturating_add(64).max(128)];
         let written = build_program_chunk_wire_frame(
@@ -664,9 +651,8 @@ fn session_program_chunk_wire(
     })
 }
 
-fn session_program_end_wire(self_val: VALUE, program_id_val: VALUE) -> VALUE {
-    let program_id = rb_u16(program_id_val, "program_id");
-
+fn session_program_end_wire(self_val: VALUE, program_id_val: VALUE) -> Result<VALUE, Stop> {
+    let program_id = rb_u16(program_id_val, "program_id")?;
     with_session_mut(self_val, |session| {
         let mut wire = [0u8; 64];
         let written = build_program_end_wire_frame(&mut session.inner, program_id, &mut wire)?;
@@ -679,11 +665,10 @@ fn session_store_program_wire(
     program_id_val: VALUE,
     slot_val: VALUE,
     boot_policy_val: VALUE,
-) -> VALUE {
-    let program_id = rb_u16(program_id_val, "program_id");
-    let slot = rb_u8(slot_val, "slot");
-    let boot_policy = rb_u8(boot_policy_val, "boot_policy");
-
+) -> Result<VALUE, Stop> {
+    let program_id = rb_u16(program_id_val, "program_id")?;
+    let slot = rb_u8(slot_val, "slot")?;
+    let boot_policy = rb_u8(boot_policy_val, "boot_policy")?;
     with_session_mut(self_val, |session| {
         let mut wire = [0u8; 64];
         let written = build_store_program_wire_frame(
@@ -701,10 +686,9 @@ fn session_run_background_wire(
     self_val: VALUE,
     program_id_val: VALUE,
     instruction_budget_val: VALUE,
-) -> VALUE {
-    let program_id = rb_u16(program_id_val, "program_id");
-    let instruction_budget = rb_u32(instruction_budget_val, "instruction_budget");
-
+) -> Result<VALUE, Stop> {
+    let program_id = rb_u16(program_id_val, "program_id")?;
+    let instruction_budget = rb_u32(instruction_budget_val, "instruction_budget")?;
     with_session_mut(self_val, |session| {
         let mut wire = [0u8; 96];
         let written = build_run_background_wire_frame(
@@ -723,12 +707,11 @@ fn session_run_wire(
     flags_val: VALUE,
     instruction_budget_val: VALUE,
     time_budget_ms_val: VALUE,
-) -> VALUE {
-    let program_id = rb_u16(program_id_val, "program_id");
-    let flags = rb_u8(flags_val, "flags");
-    let instruction_budget = rb_u32(instruction_budget_val, "instruction_budget");
-    let time_budget_ms = rb_u32(time_budget_ms_val, "time_budget_ms");
-
+) -> Result<VALUE, Stop> {
+    let program_id = rb_u16(program_id_val, "program_id")?;
+    let flags = rb_u8(flags_val, "flags")?;
+    let instruction_budget = rb_u32(instruction_budget_val, "instruction_budget")?;
+    let time_budget_ms = rb_u32(time_budget_ms_val, "time_budget_ms")?;
     with_session_mut(self_val, |session| {
         let mut wire = [0u8; 96];
         let written = build_run_wire_frame(
@@ -743,7 +726,8 @@ fn session_run_wire(
     })
 }
 
-fn session_stop_wire(self_val: VALUE) -> VALUE {
+fn session_stop_wire(self_val: VALUE) -> Result<VALUE, Stop> {
+
     with_session_mut(self_val, |session| {
         let mut wire = [0u8; 64];
         let written = build_stop_wire_frame(&mut session.inner, &mut wire)?;
@@ -755,23 +739,22 @@ fn session_blink_upload_run_frames(
     argc: c_int,
     argv: *const VALUE,
     self_val: VALUE,
-) -> VALUE {
+) -> Result<VALUE, Stop> {
     if argc != 6 {
-        ruby_bridge::raise_arg_error(
+        return Err(arg_error(
             "blink_upload_run_frames expects program_id, instruction_budget, pin, high_ms, low_ms, max_stack",
-        );
+        ));
     }
     let args = unsafe { slice::from_raw_parts(argv, argc as usize) };
-    let program_id = rb_u16(args[0], "program_id");
-    let instruction_budget = rb_u32(args[1], "instruction_budget");
-    let pin = rb_u8(args[2], "pin");
-    let high_ms = rb_u16(args[3], "high_ms");
-    let low_ms = rb_u16(args[4], "low_ms");
-    let max_stack = rb_u8(args[5], "max_stack");
+    let program_id = rb_u16(args[0], "program_id")?;
+    let instruction_budget = rb_u32(args[1], "instruction_budget")?;
+    let pin = rb_u8(args[2], "pin")?;
+    let high_ms = rb_u16(args[3], "high_ms")?;
+    let low_ms = rb_u16(args[4], "low_ms")?;
+    let max_stack = rb_u8(args[5], "max_stack")?;
 
     let module = build_blink_module_value(pin, high_ms, low_ms, max_stack)
-        .unwrap_or_else(|error| raise_core_error("blink_upload_run_frames", error));
-
+        .map_err(|error| core_error("blink_upload_run_frames", error))?;
     with_session_mut(self_val, |session| {
         let frames = ruby_bridge::array_new();
 
@@ -811,115 +794,105 @@ fn session_blink_upload_run_frames(
     })
 }
 
-fn session_decode_response(_self_val: VALUE, wire_val: VALUE) -> VALUE {
-    let wire = ruby_bridge::bytes_from_rb(wire_val)
-        .unwrap_or_else(|| ruby_bridge::raise_arg_error("wire response must be a binary String"));
+fn session_decode_response(_self_val: VALUE, wire_val: VALUE) -> Result<VALUE, Stop> {
+    let wire = net::bytes(wire_val, "wire response must be a binary String")?;
     let mut raw = vec![0; wire.len().max(64)];
     let decoded = decode_wire_response(&wire, &mut raw)
-        .unwrap_or_else(|error| raise_core_error("decode_response", error));
-    decoded_response_to_rb(&decoded)
+        .map_err(|error| core_error("decode_response", error))?;
+    Ok(decoded_response_to_rb(&decoded))
 }
 
 fn native_known_targets(_self_val: VALUE) -> VALUE {
     language_targets_to_rb(&known_targets())
 }
 
-fn native_detect_target(_self_val: VALUE, selector_val: VALUE) -> VALUE {
-    let selector = ruby_bridge::str_from_rb(selector_val)
-        .unwrap_or_else(|| ruby_bridge::raise_arg_error("selector must be a Ruby String"));
-    match core_detect_target(&selector) {
+fn native_detect_target(_self_val: VALUE, selector_val: VALUE) -> Result<VALUE, Stop> {
+    let selector = net::text(selector_val, "selector must be a Ruby String")?;
+    Ok(match core_detect_target(&selector) {
         Some(target) => language_target_to_rb(&target),
         None => ruby_bridge::nil_value(),
-    }
+    })
 }
 
-fn native_bluetooth_endpoint(_self_val: VALUE, endpoint_val: VALUE) -> VALUE {
-    let endpoint = ruby_bridge::str_from_rb(endpoint_val)
-        .unwrap_or_else(|| ruby_bridge::raise_arg_error("endpoint must be a Ruby String"));
-    match core_parse_bluetooth_endpoint(&endpoint) {
+fn native_bluetooth_endpoint(_self_val: VALUE, endpoint_val: VALUE) -> Result<VALUE, Stop> {
+    let endpoint = net::text(endpoint_val, "endpoint must be a Ruby String")?;
+    Ok(match core_parse_bluetooth_endpoint(&endpoint) {
         Some(endpoint) => bluetooth_endpoint_to_rb(&endpoint),
         None => ruby_bridge::nil_value(),
-    }
+    })
 }
 
-fn native_bluetooth_backend(_self_val: VALUE, endpoint_val: VALUE) -> VALUE {
-    let endpoint = ruby_bridge::str_from_rb(endpoint_val)
-        .unwrap_or_else(|| ruby_bridge::raise_arg_error("endpoint must be a Ruby String"));
-    match core_bluetooth_backend_open_plan(&endpoint) {
+fn native_bluetooth_backend(_self_val: VALUE, endpoint_val: VALUE) -> Result<VALUE, Stop> {
+    let endpoint = net::text(endpoint_val, "endpoint must be a Ruby String")?;
+    Ok(match core_bluetooth_backend_open_plan(&endpoint) {
         Some(plan) => bluetooth_backend_open_plan_to_rb(&plan),
         None => ruby_bridge::nil_value(),
-    }
+    })
 }
 
 fn native_bluetooth_transact(
     _self_val: VALUE,
     endpoint_val: VALUE,
     wire_val: VALUE,
-) -> VALUE {
-    let endpoint = ruby_bridge::str_from_rb(endpoint_val)
-        .unwrap_or_else(|| ruby_bridge::raise_arg_error("endpoint must be a Ruby String"));
-    let wire = ruby_bridge::bytes_from_rb(wire_val)
-        .unwrap_or_else(|| ruby_bridge::raise_arg_error("wire frame must be a binary String"));
+) -> Result<VALUE, Stop> {
+    let endpoint = net::text(endpoint_val, "endpoint must be a Ruby String")?;
+    let wire = net::bytes(wire_val, "wire frame must be a binary String")?;
     let mut response = vec![0u8; wire.len().saturating_add(4096).max(4096)];
     let len = bluetooth_transact_wire_frame(&endpoint, &wire, &mut response)
-        .unwrap_or_else(|error| raise_core_error("bluetooth_transact", error));
-    ruby_bridge::bytes_to_rb(&response[..len])
+        .map_err(|error| core_error("bluetooth_transact", error))?;
+    Ok(ruby_bridge::bytes_to_rb(&response[..len]))
 }
 
-fn native_bluetooth_endpoint_candidates(_self_val: VALUE, devices_val: VALUE) -> VALUE {
-    let devices = bluetooth_discovered_devices_from_rb(devices_val);
-    bluetooth_endpoint_candidates_to_rb(&bluetooth_endpoint_candidates_from_devices(&devices))
+fn native_bluetooth_endpoint_candidates(_self_val: VALUE, devices_val: VALUE) -> Result<VALUE, Stop> {
+    let devices = bluetooth_discovered_devices_from_rb(devices_val)?;
+    Ok(bluetooth_endpoint_candidates_to_rb(&bluetooth_endpoint_candidates_from_devices(&devices)))
 }
 
 fn native_bluetooth_devices(_self_val: VALUE) -> VALUE {
     bluetooth_discovered_devices_to_rb(&core_discover_bluetooth_devices())
 }
 
-fn native_esp_upload_options(_self_val: VALUE, selector_val: VALUE) -> VALUE {
-    let selector = ruby_bridge::str_from_rb(selector_val)
-        .unwrap_or_else(|| ruby_bridge::raise_arg_error("selector must be a Ruby String"));
-    match esp_upload_options_for_target(&selector) {
+fn native_esp_upload_options(_self_val: VALUE, selector_val: VALUE) -> Result<VALUE, Stop> {
+    let selector = net::text(selector_val, "selector must be a Ruby String")?;
+    Ok(match esp_upload_options_for_target(&selector) {
         Some(options) => esp_upload_options_to_rb(&options),
         None => ruby_bridge::nil_value(),
-    }
+    })
 }
 
-fn native_pico_uf2_upload_options(_self_val: VALUE, selector_val: VALUE) -> VALUE {
-    let selector = ruby_bridge::str_from_rb(selector_val)
-        .unwrap_or_else(|| ruby_bridge::raise_arg_error("selector must be a Ruby String"));
-    match pico_uf2_upload_options_for_target(&selector) {
+fn native_pico_uf2_upload_options(_self_val: VALUE, selector_val: VALUE) -> Result<VALUE, Stop> {
+    let selector = net::text(selector_val, "selector must be a Ruby String")?;
+    Ok(match pico_uf2_upload_options_for_target(&selector) {
         Some(options) => pico_uf2_upload_options_to_rb(&options),
         None => ruby_bridge::nil_value(),
-    }
+    })
 }
 
 fn native_discover_devices(_self_val: VALUE) -> VALUE {
     host_devices_to_rb(&core_discover_devices())
 }
 
-fn native_classify_devices(_self_val: VALUE, paths_val: VALUE) -> VALUE {
-    let paths = ruby_bridge::vec_str_from_rb(paths_val);
-    host_devices_to_rb(&discover_devices_from_paths(paths))
+fn native_classify_devices(_self_val: VALUE, paths_val: VALUE) -> Result<VALUE, Stop> {
+    let paths = rb_strings(paths_val)?;
+    Ok(host_devices_to_rb(&discover_devices_from_paths(paths)))
 }
 
-fn native_pico_uf2_mounts(_self_val: VALUE, roots_val: VALUE) -> VALUE {
-    if roots_val == ruby_bridge::nil_value() {
+fn native_pico_uf2_mounts(_self_val: VALUE, roots_val: VALUE) -> Result<VALUE, Stop> {
+
+    Ok(if roots_val == ruby_bridge::nil_value() {
         strings_to_rb(&core_discover_pico_bootsel_mounts())
     } else {
-        let roots = ruby_bridge::vec_str_from_rb(roots_val);
+        let roots = rb_strings(roots_val)?;
         strings_to_rb(&discover_pico_bootsel_mounts_in_roots(roots))
-    }
+    })
 }
 
 fn with_session_mut(
     self_val: VALUE,
     operation: impl FnOnce(&mut RubyBoardVmSession) -> Result<VALUE, LanguageCoreError>,
-) -> VALUE {
+) -> Result<VALUE, Stop> {
     let session = unsafe { ruby_bridge::unwrap_data_mut::<RubyBoardVmSession>(self_val) };
-    match operation(session) {
-        Ok(value) => value,
-        Err(error) => raise_core_error("BoardVM::Native::Session", error),
-    }
+    operation(session).map_err(|error| core_error("BoardVM::Native::Session", error))
 }
 
 fn bytes_result(buffer: &[u8], len: usize) -> VALUE {
@@ -1542,67 +1515,69 @@ fn bluetooth_discovered_devices_to_rb(devices: &[LanguageBluetoothDiscoveredDevi
 
 fn bluetooth_discovered_devices_from_rb(
     devices_val: VALUE,
-) -> Vec<LanguageBluetoothDiscoveredDevice> {
-    let len = ruby_bridge::array_len(devices_val);
-    let mut devices = Vec::with_capacity(len);
-    for index in 0..len {
-        let device = ruby_bridge::array_entry(devices_val, index);
-        let id = rb_hash_optional_str(device, "id").unwrap_or_else(|| {
-            ruby_bridge::raise_arg_error("Bluetooth discovered device id must be a String")
-        });
+) -> Result<Vec<LanguageBluetoothDiscoveredDevice>, Stop> {
+    let entries = net::elements(devices_val, "devices must be an Array")?;
+    let mut devices = Vec::with_capacity(entries.len());
+    for device in entries {
+        let id = rb_hash_optional_str(device, "id")?
+            .ok_or_else(|| arg_error("Bluetooth discovered device id must be a String"))?;
         devices.push(LanguageBluetoothDiscoveredDevice {
             id,
-            name: rb_hash_optional_str(device, "name"),
-            address: rb_hash_optional_str(device, "address"),
-            paired: rb_hash_bool(device, "paired"),
-            service_uuids: rb_hash_vec_str(device, "service_uuids"),
-            characteristic_uuids: rb_hash_vec_str(device, "characteristic_uuids"),
-            board_vm_rfcomm_channels: rb_hash_vec_u8(device, "board_vm_rfcomm_channels"),
+            name: rb_hash_optional_str(device, "name")?,
+            address: rb_hash_optional_str(device, "address")?,
+            paired: rb_hash_bool(device, "paired")?,
+            service_uuids: rb_hash_vec_str(device, "service_uuids")?,
+            characteristic_uuids: rb_hash_vec_str(device, "characteristic_uuids")?,
+            board_vm_rfcomm_channels: rb_hash_vec_u8(device, "board_vm_rfcomm_channels")?,
         });
     }
-    devices
+    Ok(devices)
 }
 
-fn rb_hash_value(hash: VALUE, key: &str) -> VALUE {
+fn rb_hash_value(hash: VALUE, key: &str) -> Result<VALUE, Stop> {
     let key = ruby_bridge::str_to_rb(key);
-    unsafe {
-        let mid = ruby_bridge::rb_intern(b"[]\0".as_ptr() as *const c_char);
-        ruby_bridge::rb_funcallv(hash, mid, 1, &key)
-    }
+    net::call(hash, c"[]", &[key])
 }
 
-fn rb_hash_optional_str(hash: VALUE, key: &str) -> Option<String> {
-    let value = rb_hash_value(hash, key);
-    (value != ruby_bridge::nil_value())
-        .then(|| ruby_bridge::str_from_rb(value))
-        .flatten()
-}
-
-fn rb_hash_bool(hash: VALUE, key: &str) -> bool {
-    let value = rb_hash_value(hash, key);
-    value != ruby_bridge::nil_value() && value != ruby_bridge::QFALSE
-}
-
-fn rb_hash_vec_str(hash: VALUE, key: &str) -> Vec<String> {
-    let value = rb_hash_value(hash, key);
+fn rb_hash_optional_str(hash: VALUE, key: &str) -> Result<Option<String>, Stop> {
+    let value = rb_hash_value(hash, key)?;
     if value == ruby_bridge::nil_value() {
-        Vec::new()
-    } else {
-        ruby_bridge::vec_str_from_rb(value)
+        return Ok(None);
     }
+    net::optional_text(value)
 }
 
-fn rb_hash_vec_u8(hash: VALUE, key: &str) -> Vec<u8> {
-    let value = rb_hash_value(hash, key);
+fn rb_hash_bool(hash: VALUE, key: &str) -> Result<bool, Stop> {
+    let value = rb_hash_value(hash, key)?;
+    Ok(value != ruby_bridge::nil_value() && value != ruby_bridge::QFALSE)
+}
+
+/// The Strings of an Array; what is not UTF-8 is left out.
+fn rb_strings(value: VALUE) -> Result<Vec<String>, Stop> {
+    let mut strings = Vec::new();
+    for entry in net::elements(value, "an Array of Strings is expected")? {
+        strings.extend(net::optional_text(entry)?);
+    }
+    Ok(strings)
+}
+
+fn rb_hash_vec_str(hash: VALUE, key: &str) -> Result<Vec<String>, Stop> {
+    let value = rb_hash_value(hash, key)?;
     if value == ruby_bridge::nil_value() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    let len = ruby_bridge::array_len(value);
-    let mut values = Vec::with_capacity(len);
-    for index in 0..len {
-        values.push(rb_u8(ruby_bridge::array_entry(value, index), key));
+    rb_strings(value)
+}
+
+fn rb_hash_vec_u8(hash: VALUE, key: &str) -> Result<Vec<u8>, Stop> {
+    let value = rb_hash_value(hash, key)?;
+    if value == ruby_bridge::nil_value() {
+        return Ok(Vec::new());
     }
-    values
+    net::elements(value, "an Array of Integers is expected")?
+        .into_iter()
+        .map(|entry| rb_u8(entry, key))
+        .collect()
 }
 
 fn esp_upload_options_to_rb(options: &LanguageEspUploadOptions) -> VALUE {
@@ -2272,63 +2247,30 @@ fn build_gpio_handle_close_module_value(max_stack: u8) -> Result<Vec<u8>, Langua
     Ok(module)
 }
 
-fn rb_u8(value: VALUE, name: &str) -> u8 {
-    let value = rb_nonnegative_integer(value, name);
-    if value > u8::MAX as u64 {
-        ruby_bridge::raise_arg_error(&format!("{name} must fit in u8"));
-    }
-    value as u8
+fn rb_u8(value: VALUE, name: &str) -> Result<u8, Stop> {
+    let value = rb_nonnegative_integer(value, name)?;
+    u8::try_from(value).map_err(|_| arg_error(&format!("{name} must fit in u8")))
 }
 
-fn rb_u16(value: VALUE, name: &str) -> u16 {
-    let value = rb_nonnegative_integer(value, name);
-    if value > u16::MAX as u64 {
-        ruby_bridge::raise_arg_error(&format!("{name} must fit in u16"));
-    }
-    value as u16
+fn rb_u16(value: VALUE, name: &str) -> Result<u16, Stop> {
+    let value = rb_nonnegative_integer(value, name)?;
+    u16::try_from(value).map_err(|_| arg_error(&format!("{name} must fit in u16")))
 }
 
-fn rb_u32(value: VALUE, name: &str) -> u32 {
-    let value = rb_nonnegative_integer(value, name);
-    if value > u32::MAX as u64 {
-        raise_argument(name, "must fit in u32");
-    }
-    value as u32
+fn rb_u32(value: VALUE, name: &str) -> Result<u32, Stop> {
+    let value = rb_nonnegative_integer(value, name)?;
+    u32::try_from(value).map_err(|_| arg_error(&format!("{name} must fit in u32")))
 }
 
-fn rb_nonnegative_integer(value: VALUE, name: &str) -> u64 {
-    let to_s = unsafe { ruby_bridge::rb_intern(b"to_s\0".as_ptr() as *const c_char) };
-    let string_value = unsafe { ruby_bridge::rb_funcallv(value, to_s, 0, ptr::null()) };
-    // `parsed` owns nothing, so the String is gone before anything raises.
-    let parsed = ruby_bridge::str_from_rb(string_value).map(|text| text.parse::<u64>().ok());
-    match parsed {
-        None => raise_argument(name, "must be an integer"),
-        Some(None) => raise_argument(name, "must be non-negative"),
-        Some(Some(value)) => value,
-    }
+fn rb_nonnegative_integer(value: VALUE, name: &str) -> Result<u64, Stop> {
+    let text = net::optional_text(net::call(value, c"to_s", &[])?)?
+        .ok_or_else(|| arg_error(&format!("{name} must be an integer")))?;
+    text.parse()
+        .map_err(|_| arg_error(&format!("{name} must be non-negative")))
 }
 
-/// ArgumentError "`name` `problem`", raised with no Rust allocation alive
-/// (`rb_raise` is a longjmp; see `serial_link`).
-fn raise_argument(name: &str, problem: &str) -> ! {
-    extern "C" {
-        fn rb_exc_new_str(class: VALUE, message: VALUE) -> VALUE;
-        fn rb_exc_raise(exception: VALUE) -> !;
-    }
-    let exception = {
-        let message = ruby_bridge::str_to_rb(&format!("{name} {problem}"));
-        let class = ruby_bridge::arg_error_class();
-        // SAFETY: a class and a String; nothing is raised here.
-        unsafe { rb_exc_new_str(class, message) }
-    };
-    // SAFETY: the formatted String was dropped above.
-    unsafe { rb_exc_raise(exception) }
-}
-
-fn raise_core_error(context: &str, error: LanguageCoreError) -> ! {
-    ruby_bridge::raise_runtime_error(&format!(
-        "{context} failed in Rust language core: {error:?}"
-    ))
+fn core_error(context: &str, error: LanguageCoreError) -> Stop {
+    runtime_error(&format!("{context} failed in Rust language core: {error:?}"))
 }
 
 #[no_mangle]

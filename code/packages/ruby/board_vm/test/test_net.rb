@@ -174,6 +174,69 @@ class TestPanicNet < Minitest::Test
     assert_includes err, "native_panic while an interrupt was served, not raised: panic probe at after_without_gvl"
   end
 
+  # `rb_raise` is a longjmp: one made while a body holds a Vec or a String
+  # leaks it, and the caller chooses its size. So only net.rs raises, or calls
+  # what raises from inside (ruby-bridge's conversions among them).
+  RAISING = /\b(rb_raise|rb_exc_raise|rb_jump_tag|rb_num2\w+|rb_string_value\w*|
+    rb_funcall\w*|rb_check_\w+|rb_convert_\w+|str_from_rb|bytes_from_rb|
+    vec_str_from_rb|f64_from_rb|array_len|raise_\w+)\b/x
+
+  def raising_calls(code)
+    code.gsub(%r{//[^\n]*}, "").scan(RAISING).flatten.uniq
+  end
+
+  def test_only_the_net_raises
+    sources.each do |path, code|
+      next if path.end_with?("net.rs")
+
+      assert_equal [], raising_calls(code), path
+    end
+    # Controls: it sees them where they are, and in a new place.
+    assert_includes raising_calls(sources.find { |path, _| path.end_with?("net.rs") }.last),
+      "rb_exc_raise"
+    assert_equal %w[raise_arg_error], raising_calls('ruby_bridge::raise_arg_error("no");')
+  end
+
+  # Each call is refused while the body holds a copy of 64 KiB the caller
+  # chose. A jump over it would lose it every time: 2000 calls, 128 MiB each.
+  REJECTED = {
+    "a later argument out of range" => 's.spi_transfer_module(1, big, 999, 8)',
+    "a later argument of another kind" => 's.raw_module(0, 8, big, 1)',
+    "the library's own refusal" => 's.spi_transfer_module(1, big, 1, 8)',
+    "a later element of another kind" => 'native.classify_devices([big, 5])',
+    "a later hash value of another kind" => 'native.bluetooth_endpoint_candidates([{"id" => big, "name" => 5}])'
+  }.freeze
+
+  def test_a_rejected_call_leaks_nothing
+    skip "needs ps" if Gem.win_platform?
+    REJECTED.each do |name, call|
+      out, err, status = in_a_child(<<~RUBY)
+        s = native::Session.new
+        big = ("x" * 65_536).b
+        rss = -> { `ps -o rss= -p \#{Process.pid}`.to_i }
+        refused = lambda do |_|
+          #{call}
+          abort "accepted"
+        rescue ArgumentError, TypeError, RuntimeError
+          nil
+        end
+        200.times(&refused)
+        GC.start
+        before = rss.call
+        2000.times(&refused)
+        GC.start
+        puts rss.call - before
+      RUBY
+      assert status.success?, "#{name}: #{status}: #{err}"
+      assert_operator Integer(out), :<, 40 * 1024, "#{name}: KiB grown"
+    end
+  end
+
+  # An Array is asked for where one is needed, and nothing else is read as one.
+  def test_what_is_no_array_is_refused
+    assert_raises(ArgumentError) { CodingAdventures::BoardVM::Native.classify_devices("abc") }
+  end
+
   # ruby-bridge's C functions are entered by Ruby too. It has one.
   def test_the_bridge_nets_its_finaliser
     bridge = File.read(File.expand_path("../../../rust/ruby-bridge/src/lib.rs", __dir__), encoding: "UTF-8")
