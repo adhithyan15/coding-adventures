@@ -1621,7 +1621,8 @@ and the normative text above to these codes, so the table and the tests now agre
 | `abs`: a spec bit with no source | W0816 | W0301 (the arity error of the constructor comes first); the W0816 guard is a unit test over a hand-built machine, `a_hand_built_specification_bit_with_no_source_is_w0816` |
 
 **The flipped literal.** `hw-proof`'s `TransitionSystem` has a seam,
-`certificate_in_transit`, that sees each DRAT text on its way to the checkers (they
+`certificate_in_transit`, that sees the `refine` obligation's DRAT text (its main
+solve, no other) on its way to the checkers (they
 hold it against the unchanged CNF, so it can only make a discharge fail).
 `warrant-machine` hands it through (`discharge_document_handing`):
 `a_certificate_with_one_flipped_literal_is_w0821` (`warrant-machine/tests/hostile.rs`)
@@ -1629,6 +1630,12 @@ is W0821 end to end, and `one_flipped_drat_literal_in_a_real_certificate_is_hw04
 (`hw-proof/tests/flipped_literal.rs`) is the `solve::judge` case. The lane-gate row is
 covered here for the Rust lanes only; the TypeScript lanes and the Python oracle are
 slice 8.
+
+**Steps above 4.** A phase-counter adder of 4-bit data discharges at rung `checked` at
+`steps` 5 and 8 when `machine.max_steps` and `hw.max_refine_k` are both raised (and
+`hw.max_conflicts`, to its ceiling of 50,000), and its sabotaged twin is W0818. With only
+the checker's `steps` limit raised it is W0819; with only the driver's, W0816
+(`a_claim_above_four_clocks_needs_both_limits_and_is_then_checked`).
 
 **One gap found, not closed: #24246.** A chain of 63 models, or a 30 + 30 arm
 one-ladder `step`, lowers, and then discharge refuses with W0821 (`the evaluator cannot
@@ -1641,14 +1648,19 @@ today (`chains_next_to_the_depth_bound_as_tracked_by_24246`: ok, ok, W0821).
 The sweep is `ingot4-proofs/src/step_sweep.rs`, receipt
 `ingot4-proofs/receipts/step-mutation.txt`, verbs `gen-step-mutation` and
 `check-step-mutation` (in the program's BUILD, every edit of its catalogue, about 4
-minutes on one core). It edits the text of every model `isa_step` reaches: dual
+minutes on one core). That line is the only run of the whole sweep in a build, and holds
+the receipt byte for byte; the program's tests check the committed receipt's document
+digest, edit count, survivor count and ids. It edits the text of every model `isa_step` reaches: dual
 operators (parenthesised), negated and stuck conditions, each operand of `and`/`or`
 negated or stuck, a removed `not`, flipped Boolean and literal bits, moved `bit` indices
 and `extract` windows, exchanged arguments, each parameter or field replaced by every
 other in scope of its type, and each call made to every other model of the same
 signature. Exchanging the branches of an `if` is the same function as negating the
-condition and is not a second edit; a call that would recurse is not an edit; a `match`,
-list or quantifier in a reached model is an error. For each edit:
+condition and is not a second edit; a call that would recurse is not an edit. A form with
+no edit in a reached model is an error, never a skip: a `match`, a list, a quantifier,
+unary `-`, a projection, a binary operator with no dual listed here, or a `bits`, `bit` or
+`extract` whose width or index is not a literal. **Not covered:** the builtin operators
+(`bit_xor` for `bit_and` or `bit_or`, the width of `zext`). For each edit:
 
 1. The front end. Only W0301 is **ill-typed**; any other refusal is a survivor.
 2. A miter of the original and edited `isa_step`, lowered over the same variables by
@@ -1660,9 +1672,14 @@ list or quantifier in a reached model is an error. For each edit:
 3. Otherwise the solver's witness, confirmed by the evaluator, is replayed against the
    edited document's own claim; if that does not fail there, the edited document is
    discharged in full, and W0818 is a catch by the claim.
-4. Otherwise the witness is run on the CPU netlist at `W = 12`, which must first agree
-   with the unedited `step` at that point. A difference is a catch by the netlist.
-5. Anything else, a budget that ran out included, is a survivor and fails the sweep.
+4. Otherwise, **only if that discharge answered `ok` or W0820**, the witness is run on the
+   CPU netlist at `W = 12`, which must first agree with the unedited `step` at that point. A
+   difference is a catch by the netlist. `ok` (the claim accepts the edit) and W0820 (the
+   claim is vacuous under it) are verdicts about the edited document.
+5. Anything else is a survivor and fails the sweep: a solver model the evaluator does not
+   confirm, a budget that ran out, and any other discharge code (W0813, W0819, W0821, a
+   parse error, an unknown code). A tool that faulted or ran out of budget gave no verdict,
+   so the netlist is not asked and cannot turn it into a catch.
 
 Every catch carries rung `tested`: it is a confirmed concrete run.
 
