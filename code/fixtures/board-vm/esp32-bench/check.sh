@@ -24,6 +24,7 @@ here=$(cd "$(dirname "$0")" && pwd)
   python3 ../test_w0_summary.py
   python3 ../test_extra_features.py
   python3 ../test_fast_size.py
+  python3 ../test_stack_depth.py
 )
 # The firmware crate is no_std; only the release profile aborts on panic as the
 # firmware does. Embedded builds compile one module in, taken from the bench host.
