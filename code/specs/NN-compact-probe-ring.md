@@ -95,10 +95,15 @@ owned ring buffer. Equality is accepted. Omitting the ceiling preserves the
 existing behavior. It does not change the v1 wire format or the ring's
 declared budget. It limits restart allocation admission for the logical ring
 budget only; hard total interpreter memory remains open. Decode checks input
-length and fixed header fields before allocating the owned ring buffer, then
-validates the canonical image. The input wire image (`W`) plus new owned ring
-buffer (`W`) fits the reserved `2W`. Copy directly into the new buffer without
-an intermediate wire-sized object, including an implicit copy from a
+length, fixed header fields and cursors before allocating the owned ring
+buffer. For an exact built-in `bytes` input, decode also checks canonical
+slots directly in the immutable image before constructing or copying the
+ring. An invalid slot in that input requires no retained ring buffer. Other
+buffer inputs, including read-only views that may alias mutable storage, use
+the owned copy for slot validation. Both paths use the same slot rules and
+error order. The input wire image (`W`) plus new owned ring buffer (`W`)
+fits the reserved `2W`. Copy directly into the new buffer without an
+intermediate wire-sized object, including an implicit copy from a
 `memoryview`. Decode releases its temporary input views after the copy and
 before checking the owned slots, or before propagating an earlier error. A
 caught validation error and its retained traceback do not keep the caller's
