@@ -1,5 +1,6 @@
 """Tests for benchmark_content_guard.py (synthetic text only, no real items)."""
 
+import json
 import sys
 import tempfile
 import time
@@ -65,9 +66,12 @@ class GuardTests(unittest.TestCase):
             self.assertEqual(len(problems), 1)
             self.assertIn("bad.md", problems[0])
 
-    def test_repo_is_clean(self):
-        allowed, errors = g.load_allowlist()
-        self.assertEqual(errors + g.scan(None, g.load_banned(), allowed), [])
+    def test_portfolio_registry_runs_one_full_scan(self):
+        # The registered command is the live-tree check. Keep this test on the
+        # registration so the unit suite does not sweep the repository again.
+        registry = g.REPO / "code/scripts/portfolio_checks.d/benchmark-content-guard.json"
+        commands = json.loads(registry.read_text(encoding="utf-8"))["commands"]
+        self.assertEqual(commands.count(["code/scripts/benchmark_content_guard.py"]), 1)
 
 
 class ItemIdTests(unittest.TestCase):
