@@ -23,15 +23,15 @@
     },
     {
       "category": "fs",
-      "action": "watch",
+      "action": "read",
       "target": "selected Forme project root excluding generated output, cache, dependency, and VCS trees",
-      "justification": "Coalesces authored project changes into conservative full-pipeline preview rebuilds."
+      "justification": "Used for watching (the closed table has no watch action). Coalesces authored project changes into conservative full-pipeline preview rebuilds."
     },
     {
       "category": "fs",
-      "action": "watch",
+      "action": "read",
       "target": "dynamic plugin grant: non-reserved configured project storage paths requested under storage:read",
-      "justification": "Streams bounded contained project changes only after the plugin host validates the installed plugin's manifest-bound storage:read grant."
+      "justification": "Used for watching (the closed table has no watch action). Streams bounded contained project changes only after the plugin host validates the installed plugin's manifest-bound storage:read grant."
     },
     {
       "category": "net",
@@ -116,6 +116,54 @@
       "action": "signal",
       "target": "SIGINT and SIGTERM",
       "justification": "Observes interactive and CI termination and propagates cooperative cancellation through builds and deploys."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "package.json manifests of the selected project's local file: dependency tree",
+      "justification": "The repository-only bootstrap helper reads them to order installs."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "node (the current executable)",
+      "justification": "On Windows, reads a TOML config through a bounded child process."
+    },
+    {
+      "category": "stdin",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads the interactive consent answer during plugin installation."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "Stamps the reviewed-at time of a plugin trust decision."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "HOME",
+      "justification": "os.homedir() locates the user plugin trust store and serves the plugin filesystem adapter."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "USERPROFILE",
+      "justification": "The Windows equivalent of HOME read by os.homedir()."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "TMPDIR",
+      "justification": "os.tmpdir() serves the plugin filesystem adapter."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "TEMP",
+      "justification": "The Windows equivalent of TMPDIR read by os.tmpdir()."
     },
     {
       "category": "stdout",

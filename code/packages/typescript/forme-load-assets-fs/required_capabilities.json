@@ -2,6 +2,13 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "typescript/forme-load-assets-fs",
-  "capabilities": ["storage:read"],
-  "justification": "Reads asset bytes referenced by upstream AssetRef values beneath a configured storage root. Canonical realpath containment rejects symlink escapes. It does not write files, access the network, environment, or shell."
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "configured-storage-root/**",
+      "justification": "Resolves, inspects, and reads the asset bytes named by upstream AssetRef values, with realpath containment."
+    }
+  ],
+  "justification": "Reads referenced asset bytes beneath a configured storage root. It does not write files or access the network, environment, or shell."
 }

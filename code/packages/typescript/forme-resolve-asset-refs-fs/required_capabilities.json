@@ -2,6 +2,25 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "typescript/forme-resolve-asset-refs-fs",
-  "capabilities": ["storage:read"],
-  "justification": "Resolves authored local image paths beneath a configured storage root and reads optional adjacent identity sidecars. It does not read asset bytes, write files, access the network, environment, or shell."
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "configured-storage-root/**/.*.id.json",
+      "justification": "Reads the optional identity sidecar next to each referenced image."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "A missing identity is minted as a UUIDv7, which reads the wall clock."
+    },
+    {
+      "category": "rand",
+      "action": "read",
+      "target": "*",
+      "justification": "A missing identity is minted as a UUIDv7, which draws random bytes."
+    }
+  ],
+  "justification": "Resolves authored image paths beneath a configured storage root and reads optional identity sidecars. It does not read asset bytes, write files, or access the network, environment, or shell."
 }

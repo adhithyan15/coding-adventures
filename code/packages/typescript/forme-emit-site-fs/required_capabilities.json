@@ -2,6 +2,37 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "typescript/forme-emit-site-fs",
-  "capabilities": ["filesystem:write"],
-  "justification": "The stage is the filesystem adapter responsible for materializing the complete static-site artifact. It declares the write capability while using node:fs/promises directly, matching the documented adapter boundary used by forme-emit-fs until FM02 supplies host filesystem APIs."
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "configured-out-directory/**",
+      "justification": "Inspects the output root and each path component with lstat and realpath to refuse symlinks."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "configured-out-directory/**",
+      "justification": "Creates the output root and missing sub-directories."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "configured-out-directory/**",
+      "justification": "Publishes each artifact file through an exclusive temporary sibling and rename."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "configured-out-directory/**/.forme-*.tmp",
+      "justification": "Removes its own temporary file."
+    },
+    {
+      "category": "rand",
+      "action": "read",
+      "target": "*",
+      "justification": "randomUUID names the temporary file."
+    }
+  ],
+  "justification": "Filesystem adapter that materialises the complete static-site artifact beneath the configured outDir. It uses node:fs/promises directly; no network, process, or environment access."
 }

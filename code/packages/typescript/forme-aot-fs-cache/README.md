@@ -5,8 +5,8 @@ Disk-backed `CacheIO` implementation for
 FM06 §4 storage backend.
 
 Third package of the FM06 family and the first FM06 package with
-non-injected filesystem access (`capabilities: ["fs"]`).  The
-upstream `forme-aot-incremental-cache` stays `["hash"]`-only by
+non-injected filesystem access.  The
+upstream `forme-aot-incremental-cache` stays capability-free by
 accepting any `CacheIO`; this package is what wires that interface
 to real disk for production use.
 
@@ -75,7 +75,7 @@ a brief cache miss, but never a partial value. Set to `false` to skip the
 temp-file protocol when concurrent writes are impossible
 (single-process, single-thread, or caller-coordinated).
 
-## Capabilities — `["fs"]`
+## Capabilities — `fs:read`, `list`, `create`, `write`, `delete`; `rand:read`
 
 First FM06 package with non-injected filesystem access.  Reads /
 writes cache entries under the caller-supplied `cacheDir`.  No

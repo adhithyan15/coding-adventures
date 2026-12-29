@@ -7,7 +7,7 @@ TypeScript glue.
 
 Per [FM03 §5 (CLI surface)](../../specs/FM03-forme-orchestrator.md).
 Seventh package of the FM04 family — the first one with non-empty
-`required_capabilities` (`["fs"]`).
+`required_capabilities`.
 
 ## Install / use
 
@@ -140,7 +140,7 @@ All real logic lives in `run(argv, io)` in `src/cli.ts`.  The npm
 function.  Tests exercise `run` directly with in-memory I/O — no
 subprocess spawning.
 
-## Capabilities — `["fs"]`
+## Capabilities — `fs:read`, `fs:write`, `stdin:read`, `stdout:write`
 
 First FM04-family package with a non-empty capability set.  Reads
 the positional input file (or stdin via `-`), reads the optional

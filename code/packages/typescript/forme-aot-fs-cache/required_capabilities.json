@@ -2,6 +2,43 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "typescript/forme-aot-fs-cache",
-  "capabilities": ["fs"],
-  "justification": "Disk-backed CacheIO implementation.  Reads / writes cache entries under a caller-supplied cacheDir.  No network, no shell, no env reads beyond what node:fs / node:path themselves consult.  This is the FIRST FM06 package with non-injected fs access; upstream forme-aot-incremental-cache stays capabilities: ['hash'] because it accepts an injected CacheIO instead."
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "caller-named-cache-directory/**",
+      "justification": "Reads cache entries and checks that the cache directory exists."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "caller-named-cache-directory/**",
+      "justification": "list() enumerates the cache directory and its two-hex shard directories."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "caller-named-cache-directory/*",
+      "justification": "Creates shard directories on demand."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "caller-named-cache-directory/*/*.cache*",
+      "justification": "Writes entries through a temporary sibling and renames it into place."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "caller-named-cache-directory/*/*.cache*",
+      "justification": "Removes a failed temporary file, and on Windows the entry being replaced."
+    },
+    {
+      "category": "rand",
+      "action": "read",
+      "target": "*",
+      "justification": "Math.random supplies the temporary-file suffix."
+    }
+  ],
+  "justification": "Disk-backed CacheIO implementation confined to a caller-supplied cache directory. No network, shell, or environment access."
 }

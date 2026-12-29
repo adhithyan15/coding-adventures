@@ -75,9 +75,10 @@ has to be the implementation.
 
 This first-party stage resolves it the same way the source stage does:
 
-- Declare `"filesystem:write"` in `required_capabilities.json` and
-  in the stage's `capabilities` array so the manifest audit layer
-  sees correct intent.
+- Declare the Spec 13 pairs (`fs:read`, `fs:create`, `fs:write`,
+  `fs:delete`, `rand:read`) in `required_capabilities.json`, and
+  `"filesystem:write"` in the stage's `capabilities` array, so the audit
+  layers see correct intent.
 - Write via `node:fs/promises` directly (the runtime path).
 
 FM02's capability-backed APIs now mediate installed third-party plugins. This

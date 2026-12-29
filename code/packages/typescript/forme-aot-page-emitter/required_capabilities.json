@@ -2,6 +2,25 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "typescript/forme-aot-page-emitter",
-  "capabilities": ["fs"],
-  "justification": "Writes per-page CSS (and optional HTML wrappers) to a caller-supplied distDir.  Reads nothing.  No network, no shell, no env reads.  The fs IO is also injectable (EmitIO) so tests run with in-memory writers; production wires to node:fs."
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "caller-named-dist-directory/**",
+      "justification": "Creates page sub-directories on demand."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "caller-named-dist-directory/**/*.css",
+      "justification": "Writes each page's CSS."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "caller-named-dist-directory/**/*.html",
+      "justification": "Writes the optional HTML wrapper."
+    }
+  ],
+  "justification": "Writes per-page CSS and optional HTML wrappers beneath a caller-supplied distDir. Reads nothing. IO is injectable; the default uses node:fs."
 }

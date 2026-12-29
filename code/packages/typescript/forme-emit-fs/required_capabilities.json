@@ -2,6 +2,37 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "typescript/forme-emit-fs",
-  "capabilities": ["filesystem:write"],
-  "justification": "Emit stages are filesystem adapters: they materialise pipeline output on disk. The first-party forme-emit-fs sink declares filesystem:write in this audit inventory and writes through node:fs/promises directly, matching forme-source-fs's implementation boundary. FM02's shipped capability-backed APIs separately mediate installed third-party plugins, so this stage is an explicit filesystem implementation rather than a consumer of ambient plugin authority. The boundary is documented in the README and source header."
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "configured-out-directory/**",
+      "justification": "Inspects the output root and each path component with lstat and realpath to refuse symlinks."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "configured-out-directory/**",
+      "justification": "Creates the output root and missing sub-directories."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "configured-out-directory/**",
+      "justification": "Publishes each artifact file through an exclusive temporary sibling and rename."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "configured-out-directory/**/.forme-*.tmp",
+      "justification": "Removes its own temporary file."
+    },
+    {
+      "category": "rand",
+      "action": "read",
+      "target": "*",
+      "justification": "randomUUID names the temporary file."
+    }
+  ],
+  "justification": "Filesystem sink that materialises rendered pages beneath the configured outDir. It uses node:fs/promises directly; no network, process, or environment access."
 }

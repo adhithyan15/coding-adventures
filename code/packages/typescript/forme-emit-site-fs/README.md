@@ -60,7 +60,8 @@ bounds so later producer mutation cannot alter the deploy manifest. Aggregate
 content and usage budgets are checked before those defensive copies.
 
 `filesystem:write` follows the same adapter exception as `forme-emit-fs`: the
-stage declares the capability and directly materializes through
+stage declares the capability (in `required_capabilities.json`, as the Spec 13
+`fs` pairs plus `rand:read`) and directly materializes through
 `node:fs/promises` until FM02 supplies host filesystem adapters.
 
 The emitter implements `Stage.replay` because its `DeployArtifact.files` map

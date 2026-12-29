@@ -24,6 +24,6 @@ replaces their destinations with `forme-asset:<logical-id>` placeholders. The
 placeholders with fingerprinted public paths. Authored query strings and SVG
 fragments remain on the placeholder so emission can preserve their semantics.
 
-The package declares `storage:read` because this first-party filesystem stage
+The stage declares `storage:read`, and the package manifest `fs:read`, because this first-party filesystem stage
 reads identity sidecars directly. FM02's capability-backed product adapter is
 implemented separately in `forme-cli`.

@@ -108,7 +108,7 @@ Optional fourth parameter.  When omitted, production wiring uses
 `node:fs/promises`.  Tests in this package use an in-memory
 implementation so 32 tests run without touching disk.
 
-## Capabilities — `["fs"]`
+## Capabilities — `fs:create`, `fs:write`
 
 Writes per-page CSS and optional HTML wrappers under the
 caller-supplied `distDir`.  Reads nothing.  No network, no shell.
