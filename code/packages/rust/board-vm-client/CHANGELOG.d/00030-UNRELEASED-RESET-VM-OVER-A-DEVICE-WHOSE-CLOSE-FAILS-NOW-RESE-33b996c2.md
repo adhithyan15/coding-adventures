@@ -1,5 +1,3 @@
-## Unreleased — RESET_VM over a device whose close fails now resets
-
 - Test only. The device-backed RESET_VM test expected the first RESET_VM
   after a failing pin close to fail. The device now runs its fault-stop
   hook and forgets the pin (BVM22, "When release fails"), so RESET_VM
