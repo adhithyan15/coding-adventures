@@ -125,8 +125,10 @@ the comparison requires core 1. Espruino pins its own task to core 0 in
 its source (`targets/esp32/main.c:168`). Moving it would be an engine
 edit, and decision 11 allows only one. So Espruino's core is recorded
 and printed on its row as a stated departure, and is not gated.
-MicroPython's core is recorded and printed the same way; whether it is a
-configuration line of its port is [N].
+MicroPython needs no departure: its port sets `MP_TASK_COREID` to 1
+unless the build is single-core (`ports/esp32/mphalport.h:51-55` at
+v1.29.0 [S]), so the dual-core `ESP32_GENERIC` build runs on core 1. Its
+core is recorded, and gated at 1 like the others.
 
 **What this amendment changes for rows BVM21 has already published.**
 Four things, and no more:
@@ -425,12 +427,16 @@ the platform's allocator on both of its boards.
   recorded command line, so it is not used for this. The flag is a real
   compiler argument for the whole `berry32` image: `compiler.c.extra_flags`
   in the Arduino builds, the equivalent argument in the Pico's
-  `build.rs`. That also covers the bench core and the glue. So the
-  build script makes two checks and refuses the image if either fails:
-  every Berry object's entry in the build's recorded compile commands
-  contains `-fwrapv`; and `bench_core.c`'s compiled text is
-  byte-identical to the stock `berry` image's, so the flag cannot have
-  changed the code that does the timing.
+  `build.rs`. That also reaches everything else the build compiles: the
+  bench core, the board port and the Arduino core's own C files. The
+  hooks and the port's pin and counter functions run inside the effect
+  region, so none of that code may change. The build script therefore
+  makes two checks and refuses the image if either fails: every Berry
+  object's entry in the build's recorded compile commands contains
+  `-fwrapv`; and every object the build compiles that is not Berry's or
+  its glue has compiled text byte-identical to the same object in the
+  stock `berry` image. The list of objects compared is recorded, and an
+  object present in one build and missing from the other is a failure.
 * Precompiled form: a `.bec` file written by the host `berry -c` from
   the same source and configuration. Its header records whether
   integers and reals are 8 bytes [S], so it must come from a matching
@@ -675,7 +681,8 @@ flashed. Each must be refused:
 | JavaScript, `mix` with `>>` in place of `>>>` | value `0x20BEE4C5` |
 | Erlang, `mix` without `band`, run on AtomVM v0.6.6's own `generic_unix` build | the trial faults with `overflow` |
 | the same module run on the host's Erlang/OTP | the state becomes a big integer and the range rule refuses it; this shows `overflow` is AtomVM's behaviour, not Erlang's |
-| any 64-bit or JavaScript row: a correct `mix` returning `state + 2^32` | out of range, with no overflow anywhere on the way |
+| any 64-bit or JavaScript row: a correct `mix` returning `state + 2^32` | out of range above, with no overflow anywhere on the way |
+| any 64-bit or JavaScript row: a correct `mix` returning `-1` | out of range below; the value is not read as `0xFFFFFFFF` |
 | the `lua32` glue compiled against the unpatched header; the `berry32` glue against the default configuration | the static assert stops the build |
 | a boot chunk reporting a width other than its mode's | the sweep and the comparison refuse the cell (tested with a doctored file) |
 | a loop one iteration short | effect count and value differ |
@@ -985,7 +992,7 @@ common gate:
 | L-E | Lua on the ESP32 | six modes run; source and `luac` rows' agreement, or lack of it, is stated; the patched header's two hashes are recorded |
 | L-P | Lua on the Pico | four modes run on the 48 KiB arena; its high-water mark is recorded |
 | L-U | Lua on the Uno R4 | four modes run with the stack check passing, or "does not fit" is recorded with the shortfall |
-| B-E | Berry on the ESP32 | six modes run; a `berry32` image is refused when any Berry object's recorded compile command lacks `-fwrapv`, or when the bench core's text differs from the stock image's |
+| B-E | Berry on the ESP32 | six modes run; a `berry32` image is refused when any Berry object's recorded compile command lacks `-fwrapv`, or when any object that is not Berry's or its glue differs in text from the stock image's |
 | B-P | Berry on the Pico | four modes run on the 48 KiB arena; its high-water mark is recorded |
 | B-U | Berry on the Uno R4 | four modes run on the core's heap, or "does not fit" is recorded |
 | J-E | JerryScript on the ESP32 | the eight modes run; where the snapshot was made is recorded |
@@ -1038,6 +1045,7 @@ D16 (the `mix16` diagnostic on every engine, Board VM included).
 | 1 | security review | 3 medium, 2 low. All addressed in [Sources and builds](#sources-and-builds) |
 | 2 | design review (Fable) | round 1 closed; the two new constants recomputed as correct; 1 major, 6 minor, all addressed below |
 | 2 | security review | 2 low, 1 informational, all addressed below |
+| 3 | both | sound; one minor, one nit and one [N] to resolve, all addressed below |
 
 Round 1's findings and where each is answered:
 
@@ -1085,9 +1093,17 @@ Berry `mix` would give if cut, because it rests on undefined behaviour.
 Still open for the next reviewer: the [N] items (chunk and snapshot
 portability from a 64-bit host; AtomVM v0.6.6 on ESP-IDF v5.5.2; the
 build type of AtomVM's Pico release; the ESP32 image's real flash read
-mode; which pico-sdk submodules AtomVM's plain-Pico build needs; whether
-MicroPython's core is a configuration line), and the claim that a NIF
-cannot call an Erlang function.
+mode; which pico-sdk submodules AtomVM's plain-Pico build needs), and
+the claim that a NIF cannot call an Erlang function.
+
+Both reviews then found the design sound. Three follow-ups were asked
+for and made:
+
+| Follow-up | Answer |
+| --- | --- |
+| the `-fwrapv` byte-identity check covered only `bench_core.c` | it covers every compiled object that is not Berry's or its glue: the board port and the Arduino core's C files included |
+| the range rule's lower bound was untested | a host control returning `-1` on the 64-bit and JavaScript rows |
+| MicroPython's core was [N] | read in the local v1.29.0 tree: core 1 on the dual-core build, so no departure, and it is gated |
 
 ## Owner questions
 
