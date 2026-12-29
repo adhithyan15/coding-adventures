@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import replace
 from math import nan
+from sys import float_info
 
 import pytest
 from sensor_gap_baseline import FeatureScaler
@@ -230,6 +231,57 @@ def test_stronger_pooled_neighbor_control_becomes_baseline_lock():
     state, *_ = _snapshot(neighbor_scores=(0.0, 1.2, 1.2))
     assert state.baseline_lock.family == "neighbor-change"
     assert abs(state.baseline_lock.mae_c - 0.8) < 1e-15
+
+
+def test_snapshot_locks_exact_mean_when_shared_sums_overflow():
+    unit = float.fromhex("0x1p+1023")
+    attempts, scores, reports, example, metadata, _ = _snapshot_inputs(
+        neighbor_scores=(unit, unit, unit / 2)
+    )
+    # The integer MAE is admitted and rounds to unit as binary64.
+    carry = 2**1023 + 1
+    scores = tuple(
+        replace(record, summary=ScoreSummary(153, carry, unit))
+        if record.family == "carry-forward"
+        else record
+        for record in scores
+    )
+    state = snapshot_export_state(
+        attempts=attempts,
+        validation_scores=scores,
+        arm_reports=reports,
+        development_example=example,
+        metadata=metadata,
+    )
+    assert state.baseline_lock.family == "neighbor-change"
+    assert state.baseline_lock.mae_c.hex() == "0x1.aaaaaaaaaaaabp+1022"
+
+
+def test_snapshot_preserves_winner_when_losing_model_sum_overflows():
+    ordinary, attempts, scores, reports, example, metadata, _ = _snapshot()
+    scores = tuple(
+        replace(
+            record,
+            summary=ScoreSummary(153, float_info.max, float_info.max),
+        )
+        if record.family == "tanh4" and record.arm == "synthetic"
+        else record
+        for record in scores
+    )
+    state = snapshot_export_state(
+        attempts=attempts,
+        validation_scores=scores,
+        arm_reports=reports,
+        development_example=example,
+        metadata=metadata,
+    )
+    assert state.baseline_lock == ordinary.baseline_lock
+    projected = tuple(record for record in scores if record.family == "tanh4")
+    assert all(
+        actual is expected
+        for actual, expected in zip(state.validation_scores, projected, strict=True)
+    )
+    assert export_artifact(state) == export_artifact(ordinary)
 
 
 def test_no_eligible_tanh4_family_preserves_benchmark_only_fallback():
