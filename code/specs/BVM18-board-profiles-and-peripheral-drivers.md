@@ -24,6 +24,50 @@ Compiler checks validate the declared wiring. Live probes can detect some mismat
 
 The Rust VM and host APIs own the structured runtime error variants. Preserve the stable protocol code, operation and diagnostic fields across bindings. Ruby should expose ordinary subclasses such as `BoardVM::PinModeError` and `BoardVM::DeviceAbsent` under `BoardVM::Error`, with symbolic codes and structured attributes suitable for rescue, logging or a result-oriented API. Optional RBS or Sorbet signatures can document that shape. The device-source compiler checks declared pin modes and wiring before emitting bytecode regardless of the host language's type system. A C-style binding can return the equivalent status code and an error record.
 
+## Host orchestration comes first (BVM26)
+
+Added for BVM26 (device abstractions), in its wording where it states a
+rule.
+
+**A change of direction.** BVM15 and this document plan a *device-language
+frontend*: a user's Python or Ruby function compiled into bytecode that runs
+on the board. BVM26 is **host orchestration**: the user's program runs on
+the host and sends one short module per bus operation. It does not replace
+that frontend; it is what can be built on today's calls, and its drivers and
+fakes can be reused by it later.
+
+What that changes here:
+
+- **The first drivers.** BVM26's V1 parts are the `bme280` and `lsm6dsox`
+  I²C sensors, a button, an LED (GPIO or PWM) and an analog input. Of the
+  three this document starts with, the environmental sensor is BVM26's;
+  the other two stay here. A display stays here because a 128×64 OLED frame
+  is 1,024 bytes, at least 32 bus writes of 32 bytes, each a round trip, so
+  a useful display driver has to run on the board. A servo stays here
+  because no call sets a PWM pulse width.
+- **One implementation.** A driver is written once, in Rust, and each
+  language is a thin layer over it. The "shared drivers" of this document
+  are those crates.
+- **The resource plan is built there.** Claims go through this document's
+  resource plan (built in BVM26's item D1), which also covers bus routes:
+  on the Uno R4 WiFi, A4/A5 are I²C bus 0, so a plan that claims bus 0 and
+  A4 as an analog input is refused. Each claim is a sealed handle that can
+  be claimed once, for one bus and address or one pin; a device accepts only
+  handles, never the board. Every generated module then passes BVM22's
+  shared `admit`. The board profile is resolved from `HELLO_ACK` and the
+  host table for that board id (BVM22); it is not passed in separately.
+- **The first drive of an output** follows the port contract's latch before
+  direction (BVM14), so a driver that opens an output pin and then writes
+  its inactive level does not pulse an active-low load.
+- **Diagnostics.** Unplugged is not an error kind: the library reports what
+  failed, not a physical cause. That is this document's rule ("avoid
+  claiming a physical diagnosis the driver cannot establish"), applied.
+- **Outputs.** An output a driver holds is released by the rules of BVM22's
+  release table. Whether an output can stay driven across programs is
+  BVM26's session-held resources (BVM22 bit 22, `held_resources`), which is
+  pending the owner's approval; a load that can cause harm also needs a
+  board-side release on link loss (bit 23, `link_loss_release`).
+
 ## Qualification evidence
 
 Each board overlay includes a vendor-pinout reference, generated mapping checks, input-only and reservation negative controls, a bus/multiplexing conflict fixture, and a physical report on the exact hardware revision. Accessory qualification is a reusable driver lane with a success case, injectable bus/sensor/display failures, and a timing and memory budget. The first integrated fixture should show text, then render a sampled sensor value from a fake source and from a physical I²C sensor.
