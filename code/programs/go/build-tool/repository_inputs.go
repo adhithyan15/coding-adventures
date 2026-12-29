@@ -1130,6 +1130,56 @@ const (
 )
 
 var repositoryInputConsumers = []repositoryInputConsumer{
+	// #24135: every build tool's test reads the shared TypeScript rule
+	// commands; the Go tool's also evaluates the two rule files.
+	{
+		name: "go/programs/build-tool", language: "go",
+		inputs:  "the shared TypeScript rule commands and the rule files they pin",
+		matches: isTypeScriptRuleCommandGoInput,
+		paths:   typescriptRuleCommandGoPaths,
+	},
+	{
+		name: "elixir/programs/build-tool", language: "elixir",
+		inputs:  "the shared TypeScript rule commands",
+		matches: isTypeScriptRuleCommandFixture,
+		paths:   typescriptRuleCommandReaderPaths,
+	},
+	{
+		name: "perl/programs/build-tool", language: "perl",
+		inputs:  "the shared TypeScript rule commands",
+		matches: isTypeScriptRuleCommandFixture,
+		paths:   typescriptRuleCommandReaderPaths,
+	},
+	{
+		name: "python/programs/build-tool", language: "python",
+		inputs:  "the shared TypeScript rule commands",
+		matches: isTypeScriptRuleCommandFixture,
+		paths:   typescriptRuleCommandReaderPaths,
+	},
+	{
+		name: "ruby/programs/build-tool", language: "ruby",
+		inputs:  "the shared TypeScript rule commands",
+		matches: isTypeScriptRuleCommandFixture,
+		paths:   typescriptRuleCommandReaderPaths,
+	},
+	{
+		name: "rust/programs/build-tool", language: "rust",
+		inputs:  "the shared TypeScript rule commands",
+		matches: isTypeScriptRuleCommandFixture,
+		paths:   typescriptRuleCommandReaderPaths,
+	},
+	{
+		name: "swift/programs/build-tool", language: "swift",
+		inputs:  "the shared TypeScript rule commands",
+		matches: isTypeScriptRuleCommandFixture,
+		paths:   typescriptRuleCommandReaderPaths,
+	},
+	{
+		name: "typescript/programs/build-tool", language: "typescript",
+		inputs:  "the shared TypeScript rule commands",
+		matches: isTypeScriptRuleCommandFixture,
+		paths:   typescriptRuleCommandReaderPaths,
+	},
 	// NETSIM-001: the Python deterministic-link tests read these exact shared
 	// schema and conformance vectors. Keep selection and fallback cache inputs
 	// registered together so fixture-only edits cannot reuse stale results.
