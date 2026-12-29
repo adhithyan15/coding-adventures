@@ -464,7 +464,8 @@ perform is incomplete:
 | GPIO pin | `gpio.open`, a handle | `gpio_close`, which is a no-op on the ESP32, Pico and Uno R4 adapters (BVM14) |
 | PWM or DAC output | `pwm.write`, `dac.write_u12`, on a pin number with no handle | Never. Nothing records the pin, so the output keeps driving through a fault, `STOP` and `RESET_VM` |
 | I²C, SPI, UART, CAN controller | `*.open`, a handle | The handle slot is freed; `BoardHal` has no close for them, so the hardware is not touched |
-| TCP, UDP socket | `network.*.open`, a handle | `network_tcp_close`, `network_udp_close` |
+| LED matrix | `led_matrix.frame`, no handle | Never |
+| TCP, UDP socket | `network.*.open`, a handle; plus the pending DNS socket, which is not a handle | `network_tcp_close`, `network_udp_close` |
 
 **The safe state** of a pin is undriven: high impedance, no pull, peripheral
 function detached. Layout version 1 has no per-pin exception. A pin that must
@@ -472,34 +473,63 @@ be held at a level for the board to be safe (an enable line, say) is marked
 `reserved`, so no program can take it in the first place. Port qualification
 (BVM14) checks the released state of every pin a port lets a program drive.
 
-**What the runtime records.** Besides the handle table, a bitmap with one bit
-per pin row, set when `pwm.write` or `dac.write_u12` succeeds on that pin. It
-is `r / 8` bytes rounded up: 5 bytes on the ESP32, 4 on the Pico, 3 on the
-Uno R4.
+**What the runtime records.** Besides the handle table and the pending DNS
+socket:
 
-**What the HAL adds.** `pwm_release(pin)`, `dac_release(pin)`, and
+- a bitmap with one bit per pin, set *before* the runtime calls the HAL for
+  `pwm.write` or `dac.write_u12`. An adapter may attach or start driving a
+  pin and then return an error, so success is the wrong moment to record;
+  releasing a pin that was never driven is harmless. A pin at or beyond the
+  bitmap's capacity is refused with `InvalidPin` before the HAL is called.
+  In step 1, before any table exists, the capacity is a fixed 256 bits (32
+  bytes; the largest pin table in the tree has 76 pins). From step 3 it is
+  the table's row count: 5 bytes on the ESP32, 4 on the Pico, 3 on the Uno
+  R4. It never exceeds the layout's 4,096;
+- one flag, set before the runtime calls the HAL for `led_matrix.frame`.
+
+**What the HAL adds.** `pwm_release(pin)`, `dac_release(pin)`,
+`led_matrix_release()` (blank the matrix and undrive its pins), and
 `i2c_close`, `spi_close`, `uart_close` and `can_close` taking the adapter
 token. Each returns the pins involved to the safe state. `gpio_close` must do
 the same; a no-op is no longer conforming. Like the calls they undo, each is
 compiled only into images whose call bit is set.
 
-**One release function.** `Runtime::release_all` closes every handle through
-the matching HAL close, releases every pin in the bitmap, clears the bitmap
-and empties the operand stack. It lives in the runtime, not the device, so
-every way of running a program gets it: the device's foreground and
-background runs, an embedded-VM image, and a stored program started at boot.
-A failed close leaves that resource recorded and the release pending, as
-`reset_vm` does today.
+An `*.open` that returns an error has given the runtime no token, so the
+runtime cannot undo it. The HAL contract is therefore: an open that fails
+leaves every pin it touched in the safe state and nothing claimed.
 
-**When it runs.**
+**One release function.** `Runtime::release_all` closes every handle through
+the matching HAL close, closes the pending DNS socket, releases every pin in
+the bitmap, releases the LED matrix if its flag is set, and empties the
+operand stack. It makes one pass and attempts every resource even after one
+fails, as `reset_vm` does today. A resource whose close failed stays
+recorded, and the release stays pending; everything else is cleared. It lives
+in the runtime, not the device, so every way of running a program gets it:
+the device's foreground and background runs, an embedded-VM image, and a
+stored program started at boot.
+
+**When it runs.** "Keep" below means the run was started with
+`keep_handles_after_run` (BVM01 `RunRequest`), or the module has
+`FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES`. This follows BVM03's "When a
+program ends" and extends it to what has no handle.
 
 | Event | Release |
 | --- | --- |
-| Any run-time fault, on any run path | Yes, inside the runtime, before the error is returned; the run's cursor is discarded |
-| `STOP`, `RESET_VM`, `PROGRAM_BEGIN`, a reset-flagged `RUN` | Yes, as today, now complete |
-| A foreground run ends with `BudgetExceeded` | Yes. The run is over: its cursor is gone and it cannot be resumed, so nothing owns its outputs. Left alone they would stay driven with no time limit |
-| A background slice ends with `BudgetExceeded` | No. That is a pause; the next slice resumes it with its handles, driven pins and stack. `STOP` or `RESET_VM` releases them |
-| `Halted` or a returned value | No. A program may leave a handle for the next one (the persistent-handles flag); `STOP` or `RESET_VM` releases it |
+| Any run-time fault, on any run path | Everything, inside the runtime, before the error is returned; the run's cursor is discarded. Keep does not apply |
+| `STOP`, `RESET_VM`, `PROGRAM_BEGIN`, a reset-flagged `RUN` | Everything, as today, now complete |
+| A foreground run ends with `BudgetExceeded` | Everything. The run is over: its cursor is gone and it cannot be resumed, so nothing owns its outputs. Keep does not apply |
+| A background slice ends with `BudgetExceeded` | Nothing. That is a pause; the next slice resumes it with its handles, driven pins and stack. `STOP` or `RESET_VM` releases them |
+| `Halted` or a returned value, without keep | Everything. This is the only case on an embedded image or a boot autorun without the module flag, where no host can send `STOP` |
+| `Halted` or a returned value, with keep | Nothing. Open handles, the operand stack, PWM and DAC outputs and the LED matrix all stay as the program left them, and all stay recorded, so the next fault, `STOP`, `RESET_VM` or halt without keep releases them |
+
+With keep, handle-less outputs are kept as well as handles. A session that
+sets a PWM duty in a one-line run and expects it to stay needs that, and
+because the bitmap and the flag survive, nothing kept is ever out of
+`release_all`'s reach.
+
+A consequence for the entry-depth rule above: after a halt without keep the
+stack is empty, so only a run that kept its state can leave the depth a
+flagged module needs.
 
 **What the host is told.** If the release completes, the reply is the
 original fault (or `BudgetExceeded`) with its bytecode offset. If any close
@@ -507,6 +537,14 @@ fails, the release failure wins: the reply is `BoardFault`, "resource cleanup
 failed", with the original offset, because an output may still be driven and
 that is what needs action first. The board then refuses `RUN` until
 `RESET_VM` or `STOP` completes the release.
+
+**When no host is there.** In an embedded image or a boot autorun, a failed
+release leaves an output driven with nobody to retry. The runtime then starts
+no further run, and the image calls its port's fault-stop hook, whose
+contract is to undrive every pin by chip-level means and halt without
+restarting. A live image that reached this state at boot still answers
+`HELLO` and `TABLE_QUERY`, refuses `RUN` and `RUN_STORED` with `BoardFault`,
+"resource cleanup failed", and completes the release on `RESET_VM`.
 
 All of this is a fix to current code and is migration step 1.
 
@@ -707,7 +745,7 @@ is checked against the call bits.
 | P8 | The checked-in digest of every table equals the digest of its encoding | Unit test per descriptor crate, part of its package build |
 | P9 | An image contains no HAL code for a call whose bit is clear | Symbol check on the linked target image |
 | P11 | Over any order of `PROGRAM_BEGIN`, `PROGRAM_CHUNK`, `PROGRAM_END` (including ones that fail), `RUN`, `STORE_PROGRAM`, `RUN_STORED`, boot, `STOP` and `RESET_VM`, with slots that may hold bytes written by other firmware: the bytes that execute are either the current upload, which passed validation, or a slot's bytes that passed validation against the current table on this load; the bytes that are stored are the current validated upload; otherwise nothing executes or is stored | Stateful property test against a model that records the validated upload and each slot's contents |
-| P12 | After any event that must release (a run-time fault at any call, a foreground `BudgetExceeded`, `STOP`, `RESET_VM`), on the device's foreground and background paths, in an embedded-VM image and in a stored program run at boot: no handle is open, the driven-pin bitmap is empty, the stack is empty, and every pin the program drove or claimed (GPIO, PWM, DAC, and each bus's pins) is in the safe state; then a valid module runs. After a background pause, `Halted` or a return, nothing was released | Property test with a HAL that records the state of every pin and controller and injects each `HalError` at each call; generated programs must include PWM, DAC and each bus kind |
+| P12 | After any event that must release (a run-time fault at any call, a foreground `BudgetExceeded`, `STOP`, `RESET_VM`, a halt without keep), on the device's foreground and background paths, in an embedded-VM image and in a stored program run at boot: no handle is open, the driven-pin bitmap and the matrix flag are clear, the stack is empty, and every pin the program drove or claimed (GPIO, PWM, DAC, the LED matrix, and each bus's pins) is in the safe state; then a valid module runs. After a background pause or a halt with keep, nothing was released and everything is still recorded. A `pwm.write` or `dac.write_u12` on a pin beyond the bitmap is `InvalidPin` with no HAL call | Property test, run with keep set and clear, with a HAL that records the state of every pin and controller, injects each `HalError` at each call, and for `pwm.write`, `dac.write_u12` and `led_matrix.frame` drives the output first and then returns the error; generated programs must include PWM, DAC, the matrix and each bus kind |
 | P10 | The host accepts a `TABLE_REPORT` ⇔ digest, `board_id` and every array bit agree with one registry entry | Property test: flip each bit of each registry array in turn; every flip is refused with that bit named |
 
 P1 holds by construction for the structural part, because `admit` calls the
@@ -738,6 +776,9 @@ exhaustive enumeration; the generated source-bound evidence follows
 | `TABLE_REPORT` truncated, with a wrong length, an unknown layout version, or a digest filed under another `board_id`; or `UnsupportedMessage` in its place | The host refuses with the error of section 1 |
 | A registry file altered after export | Its digest no longer matches; refused |
 | Every HAL method other than a close or release returning each `HalError` at each call | The run faults; before the reply everything is released (P12); the reply is the original fault; the next `RUN` works without `RESET_VM` |
+| An adapter's `*.open` attaching pins and then returning an error | Port contract test with a backend that fails after attach: the pins are in the safe state and nothing is claimed |
+| A release failing on the embedded and boot paths | No further run starts; the fault-stop hook is called; a live image still answers `HELLO` and refuses `RUN` until `RESET_VM` |
+| One close failing in the middle of a release with several resources open | Every other resource, including the pending DNS socket, is still released in the same pass; only the failed one stays recorded |
 | Each close and release method failing during that release | The reply is `BoardFault`, "resource cleanup failed", with the original offset; the resource stays recorded and the release pending; `RUN` is refused until a retry through `RESET_VM` or `STOP` completes it |
 | A slot holding bytes the current table refuses, loaded at boot and by `RUN_STORED` | Not run; reported; the board still answers `HELLO` and `TABLE_QUERY` |
 | A `--board-table` file that is oversized, not canonical, inconsistent, or that claims a registry `board_id` | Refused or ignored as section 1 states; a registry entry is never overridden |
@@ -761,6 +802,14 @@ Each must make a named test fail:
 - release skipped on a fault; skipped on the embedded path only; skipped on
   the boot path only; skipped on a foreground `BudgetExceeded` (P12, one
   control each);
+- release skipped on a halt without keep; release performed on a halt with
+  keep (P12, one control each);
+- `pwm.write` or `dac.write_u12` recorded only after the HAL succeeds; a pin
+  beyond the bitmap passed to the HAL; `led_matrix.frame` not flagged, and
+  `led_matrix_release` skipped; `release_all` stopping at the first failed
+  close (P12, one control each);
+- an adapter open that attaches and then errors without detaching (the port
+  contract test);
 - `gpio_close` left as a no-op; `pwm.write` not recorded in the bitmap;
   `dac.write_u12` not recorded; a bus close that frees the slot without
   calling the HAL, for each of I²C, SPI, UART and CAN (P12, one control
@@ -822,7 +871,7 @@ board, which is acceptable only because nothing is released.
 | Step | Adds | Deletes |
 | --- | --- | --- |
 | 0 | Baseline measurements; the bench harness learns the upload, pin-check and attribution measures | — |
-| 1 | **Fixes to current code.** The run entry-depth rule. `Runtime::release_all` on every run path, with the driven-pin bitmap; new HAL operations `pwm_release`, `dac_release`, `i2c_close`, `spi_close`, `uart_close`, `can_close`; `gpio_close` returning the pin to the safe state on the ESP32, Pico and Uno R4 ports; release on a foreground `BudgetExceeded`. Validation on every slot load. A chunk after `PROGRAM_END` refused. P2 over sequences, P11, P12 and their negative controls. If this is too large for one pull request it splits into entry depth, release, and slot loading, in that order | The unchecked entry state; the fault path with no release; bus handles freed without touching hardware |
+| 1 | **Fixes to current code.** The run entry-depth rule. `Runtime::release_all` on every run path, one pass over every resource, with the driven-pin bitmap (fixed 256-bit capacity until step 3, recorded before the HAL call) and the matrix flag; new HAL operations `pwm_release`, `dac_release`, `led_matrix_release`, `i2c_close`, `spi_close`, `uart_close`, `can_close`; `gpio_close` returning the pin to the safe state on the ESP32, Pico and Uno R4 ports; a failing open leaves nothing attached; release on a foreground `BudgetExceeded` and on a halt without keep; the fault-stop hook for a failed release with no host. Validation on every slot load. A chunk after `PROGRAM_END` refused. P2 over sequences, P11, P12 and their negative controls. If this is too large for one pull request it splits into entry depth, release, and slot loading, in that order | The unchecked entry state; the fault path with no release; bus handles freed without touching hardware |
 | 2 | `board-vm-table`: layout version 1 with its bounds, bit tests, canonical encoding, digest; the dense-id and layout tests; P5 and P7 on generated tables; the layout solver proof | — |
 | 3 | A `BoardTable` and digest in each descriptor crate, the Uno's GPIO mode bits stated; HALs test `pin_allows` and `bus_exists`; `board-vm-targets` derives from the tables; P5 and P8 on real tables; the consistency solver check | Per-pin structs in firmware, per-HAL pin and bus checks, `board-vm-targets`' name lists |
 | 4 | Host `admit` with policies and pin classification, including the unfinished-analysis rule and `Shipping` before `STORE_PROGRAM`; the `--board-table` decoder; P1 and P3 | — |
@@ -854,7 +903,7 @@ path. This section states the minimum; it does not design one.
 | BVM00 | "Board Descriptor": the board reports a bit array and a digest; limits, names and details are resolved on the host. "Capabilities": fixed per firmware image |
 | BVM01 | `0x03` / `0x04` become `TABLE_QUERY` / `TABLE_REPORT`; `CapsReport` and `CapabilityDescriptor` are removed; "Flow Control": the fit is a build-time assertion; host handling of reports |
 | BVM02 | "Portable Capability IDs": the dense-id rule and `wide_calls`. "Validation": the last rule becomes "every call id has its bit set"; validation runs once per upload |
-| BVM03 | A new run starts only at the validated entry depth; `Runtime::release_all`, the driven-pin bitmap, the new HAL release operations and when release runs; validation on every slot load. "Capability Dispatch": constant-guarded arms. "Callable capabilities and admission": replaced by this document; one array, checked at `PROGRAM_END` and `STORE_PROGRAM`. HAL traits: `TABLE` replaces `capabilities()`; pin and bus checks are the shared bit tests |
+| BVM03 | A new run starts only at the validated entry depth; "When a program ends" is replaced by BVM22's release table: a halt releases everything unless `keep_handles_after_run` or the persistent-handles flag is set, and keep then covers handles, stack, PWM and DAC outputs and the LED matrix; `Runtime::release_all`, the driven-pin bitmap and matrix flag, the new HAL release operations, the failing-open contract and the fault-stop hook; validation on every slot load. "Capability Dispatch": constant-guarded arms. "Callable capabilities and admission": replaced by this document; one array, checked at `PROGRAM_END` and `STORE_PROGRAM`. HAL traits: `TABLE` replaces `capabilities()`; pin and bus checks are the shared bit tests |
 | BVM04h | `ok caps` reports `table=<digest>` and takes names from the host; `call` is checked against the call bits before assembly |
 | BVM06 | "The host must always use the actual board descriptor" becomes "the table whose digest and array the board reports". Target crates supply a `BoardTable`; `EjectedOnly` joins the eject policy |
 | BVM09 | The frame corpus rows for `0x03` and `0x04` are replaced; the corpus is regenerated once, in step 5, and gains negative `TABLE_REPORT` fixtures that every client must refuse |
