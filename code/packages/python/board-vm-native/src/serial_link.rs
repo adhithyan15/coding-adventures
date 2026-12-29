@@ -7,6 +7,13 @@
 //!
 //! `python-bridge` has no object types, so an open link is an integer handle
 //! into a table kept here; `board_vm_native.serial_link` wraps it in a class.
+//!
+//! ## Panics
+//!
+//! A panic that unwinds into the C ABI aborts the interpreter. Every entry
+//! does its work inside a net ([`board_vm_session::shared`]): the panic is
+//! raised as `RuntimeError("native_panic: ...")`, and the link it was working
+//! on is thrown away, so that it reads as closed.
 
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void};
@@ -17,6 +24,7 @@ use std::time::Duration;
 
 use board_vm_session::assembly::assemble_declaring;
 use board_vm_session::link::{OsSerialLink, SerialOptions, WireLink};
+use board_vm_session::shared::{contain, probe, Held, Shared};
 use python_bridge::*;
 
 use crate::{parse_arg_bytes, parse_arg_u32, parse_arg_u8, parse_arg_unsigned};
@@ -43,7 +51,16 @@ struct Entry(WireLink<OsSerialLink>);
 // moving the whole value between threads moves every clone with it.
 unsafe impl Send for Entry {}
 
-type Table = Mutex<HashMap<u64, Arc<Mutex<Entry>>>>;
+impl Held for Entry {
+    const CLOSED: &'static str = <WireLink<OsSerialLink> as Held>::CLOSED;
+    const PANICKED: &'static str = <WireLink<OsSerialLink> as Held>::PANICKED;
+
+    fn discard(self) {
+        self.0.discard();
+    }
+}
+
+type Table = Mutex<HashMap<u64, Arc<Shared<Entry>>>>;
 
 fn table() -> &'static Table {
     static TABLE: OnceLock<Table> = OnceLock::new();
@@ -56,17 +73,32 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Run `work` on the link behind `handle`. Call with the lock released.
+fn entry(handle: u64) -> Option<Arc<Shared<Entry>>> {
+    // The table lock is let go before the board is waited for.
+    lock(table()).get(&handle).cloned()
+}
+
+/// Forget a handle whose link a panic has thrown away.
+fn forget_closed(handle: u64, link: &Shared<Entry>) {
+    if !link.is_open() {
+        lock(table()).remove(&handle);
+    }
+}
+
+/// Run `work` on the link behind `handle`, as the entry point `name`. Call
+/// with the lock released.
 fn with_link<T>(
+    name: &str,
     handle: u64,
     work: impl FnOnce(&mut WireLink<OsSerialLink>) -> Result<T, String>,
 ) -> Result<T, String> {
-    // The table lock is let go before the board is waited for.
-    let entry = lock(table()).get(&handle).cloned();
-    match entry {
-        Some(entry) => work(&mut lock(&entry).0),
-        None => Err("the serial link is closed".to_owned()),
-    }
+    let link = entry(handle).ok_or_else(|| Entry::CLOSED.to_owned())?;
+    let outcome = link.with(|entry| {
+        probe::trip(name);
+        work(&mut entry.0)
+    });
+    forget_closed(handle, &link);
+    outcome
 }
 
 pub(crate) unsafe fn fail(message: &str) -> PyObjectPtr {
@@ -120,11 +152,14 @@ unsafe extern "C" fn py_serial_open(_module: PyObjectPtr, args: PyObjectPtr) -> 
     options.pseudo_terminal = pseudo_terminal != 0;
 
     let opened = without_gil(move || {
-        let mut link = WireLink::serial(options).map_err(|error| error.to_string())?;
-        link.open().map_err(|error| error.to_string())?;
-        let handle = NEXT.fetch_add(1, Ordering::Relaxed);
-        lock(table()).insert(handle, Arc::new(Mutex::new(Entry(link))));
-        Ok::<u64, String>(handle)
+        contain(Entry::PANICKED, move || {
+            let mut link = WireLink::serial(options).map_err(|error| error.to_string())?;
+            link.open().map_err(|error| error.to_string())?;
+            probe::trip("open");
+            let handle = NEXT.fetch_add(1, Ordering::Relaxed);
+            lock(table()).insert(handle, Arc::new(Shared::new(Entry(link))));
+            Ok::<u64, String>(handle)
+        })?
     });
     match opened {
         Ok(handle) => usize_to_py(handle as usize),
@@ -144,7 +179,7 @@ unsafe extern "C" fn py_serial_transact(_module: PyObjectPtr, args: PyObjectPtr)
         return ptr::null_mut();
     };
     let response = without_gil(|| {
-        with_link(handle, |link| {
+        with_link("transact", handle, |link| {
             link.exchange(&wire, Some(timeout))
                 .map_err(|error| error.to_string())
         })
@@ -164,7 +199,7 @@ unsafe extern "C" fn py_serial_ping(_module: PyObjectPtr, args: PyObjectPtr) -> 
         return ptr::null_mut();
     };
     let result = without_gil(|| {
-        with_link(handle, |link| {
+        with_link("ping", handle, |link| {
             link.ping(Some(timeout)).map_err(|error| error.to_string())
         })
     });
@@ -179,8 +214,21 @@ unsafe extern "C" fn py_serial_is_open(_module: PyObjectPtr, args: PyObjectPtr) 
     let Some(handle) = parse_handle(args) else {
         return ptr::null_mut();
     };
-    let open = without_gil(|| with_link(handle, |link| Ok(link.is_open())));
-    bool_to_py(open.unwrap_or(false))
+    let open = without_gil(|| {
+        let Some(link) = entry(handle) else {
+            return Ok(false);
+        };
+        let open = link.inspect(|entry| {
+            probe::trip("is_open");
+            entry.0.is_open()
+        });
+        forget_closed(handle, &link);
+        open.map(|open| open.unwrap_or(false))
+    });
+    match open {
+        Ok(open) => bool_to_py(open),
+        Err(message) => fail(&message),
+    }
 }
 
 /// `serial_close(handle)`: close the port once the line is quiet.
@@ -188,13 +236,19 @@ unsafe extern "C" fn py_serial_close(_module: PyObjectPtr, args: PyObjectPtr) ->
     let Some(handle) = parse_handle(args) else {
         return ptr::null_mut();
     };
-    without_gil(|| {
-        let entry = lock(table()).remove(&handle);
-        if let Some(entry) = entry {
-            lock(&entry).0.close();
-        }
+    let closed = without_gil(|| {
+        let link = lock(table()).remove(&handle);
+        link.map_or(Ok(()), |link| {
+            link.close_with(|mut entry| {
+                probe::trip("close");
+                entry.0.close();
+            })
+        })
     });
-    py_none()
+    match closed {
+        Ok(()) => py_none(),
+        Err(message) => fail(&message),
+    }
 }
 
 /// `assemble(words, max_stack)`: a module from assembly words separated by
@@ -206,18 +260,36 @@ unsafe extern "C" fn py_assemble(_module: PyObjectPtr, args: PyObjectPtr) -> PyO
     let Some(stack) = parse_arg_u8(args, 1, "max_stack") else {
         return ptr::null_mut();
     };
-    let words: Vec<&str> = words.split_whitespace().collect();
-    match assemble_declaring(&words, (stack > 0).then_some(stack)) {
+    let assembled = contain("native_panic: the assembler failed", || {
+        probe::trip("assemble");
+        let words: Vec<&str> = words.split_whitespace().collect();
+        assemble_declaring(&words, (stack > 0).then_some(stack))
+            .map_err(|failure| failure.render(&[]))
+    });
+    match assembled.and_then(|module| module) {
         Ok(module) => bytes_to_py(&module),
-        Err(failure) => fail(&failure.render(&[])),
+        Err(message) => fail(&message),
     }
+}
+
+/// `serial_panic_arm(entry)`: make the named entry (`open`, `transact`,
+/// `ping`, `is_open`, `close` or `assemble`) panic once, so the tests can
+/// prove the net. Built only for tests (the `panic-probe` feature).
+#[cfg(feature = "panic-probe")]
+unsafe extern "C" fn py_serial_panic_arm(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+    let Some(entry) = parse_text(args, 0, "entry") else {
+        return ptr::null_mut();
+    };
+    probe::arm(&entry);
+    py_none()
 }
 
 type Function = unsafe extern "C" fn(PyObjectPtr, PyObjectPtr) -> PyObjectPtr;
 
 /// The entries this module adds to the extension's method table.
-pub(crate) fn methods() -> [PyMethodDef; 6] {
-    let table: [(&'static [u8], Function); 6] = [
+pub(crate) fn methods() -> Vec<PyMethodDef> {
+    #[cfg_attr(not(feature = "panic-probe"), allow(unused_mut))]
+    let mut table: Vec<(&'static [u8], Function)> = vec![
         (b"serial_open\0", py_serial_open),
         (b"serial_transact\0", py_serial_transact),
         (b"serial_ping\0", py_serial_ping),
@@ -225,10 +297,15 @@ pub(crate) fn methods() -> [PyMethodDef; 6] {
         (b"serial_close\0", py_serial_close),
         (b"assemble\0", py_assemble),
     ];
-    table.map(|(name, function)| PyMethodDef {
-        ml_name: name.as_ptr() as *const c_char,
-        ml_meth: Some(function),
-        ml_flags: METH_VARARGS,
-        ml_doc: ptr::null(),
-    })
+    #[cfg(feature = "panic-probe")]
+    table.push((b"serial_panic_arm\0", py_serial_panic_arm));
+    table
+        .into_iter()
+        .map(|(name, function)| PyMethodDef {
+            ml_name: name.as_ptr() as *const c_char,
+            ml_meth: Some(function),
+            ml_flags: METH_VARARGS,
+            ml_doc: ptr::null(),
+        })
+        .collect()
 }

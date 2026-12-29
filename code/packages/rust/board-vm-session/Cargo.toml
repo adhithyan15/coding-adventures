@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2021"
 description = "Line-oriented Board VM session for hosts that can start a program but cannot use a C interface"
 
+[features]
+# A deliberate panic the extensions' test suites arm. Never in a release build.
+panic-probe = []
+
 [dependencies]
 board-vm-asm = { path = "../board-vm-asm" }
 board-vm-client = { path = "../board-vm-client" }

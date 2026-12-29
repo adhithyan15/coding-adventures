@@ -18,7 +18,11 @@ def require(holds: bool, failure: str) -> None:
 
 
 require(hasattr(native, "sim_open"), "the control: the sim entries are not there")
+require(hasattr(native, "serial_open"), "the control: the serial entries are not there")
 require(not hasattr(native, "sim_panic_probe"), "the library has the panic probe")
+require(not hasattr(native, "serial_panic_arm"), "the library has the panic probe")
 with open(native.__file__, "rb") as library:
-    require(b"panic_probe" not in library.read(), "the library names the panic probe")
+    built = library.read()
+for name in (b"panic_probe", b"serial_panic_arm", b"panic probe at"):
+    require(name not in built, "the library names the panic probe")
 print("release build: no panic probe")

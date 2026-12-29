@@ -63,6 +63,52 @@ def _assert_dirt_was_sent(board: PtyBoard, fault: str) -> None:
     check(sum(size for _, size in board.emitted) > 0)
 
 
+def _panics(entry: str, call) -> None:
+    """Arm ``entry`` and make ``call``: it must raise, and nothing must abort."""
+    sdk.board_vm_native.serial_panic_arm(entry)
+    with raises(RuntimeError, match="native_panic"):
+        call()
+
+
+def test_a_native_panic_at_each_serial_entry_raises_and_closes_the_link():
+    native = sdk.board_vm_native
+    board = PtyBoard()
+    options = (board.path, 115_200, 600, "", 0, 1)
+    try:
+        _panics("open", lambda: native.serial_open(*options))
+        _panics("assemble", lambda: native.assemble("halt", 0))
+        for entry, call in {
+            "transact": lambda handle: native.serial_transact(handle, b"\x00", 600),
+            "ping": lambda handle: native.serial_ping(handle, 600),
+            "is_open": native.serial_is_open,
+            "close": native.serial_close,
+        }.items():
+            handle = native.serial_open(*options)
+            check(native.serial_is_open(handle), entry)
+            _panics(entry, lambda: call(handle))
+            check(not native.serial_is_open(handle), f"{entry}: still open")
+            with raises(RuntimeError, match="closed"):
+                native.serial_ping(handle, 600)
+            native.serial_close(handle)
+        # The process is fine, and so is the next link to the same board.
+        handle = native.serial_open(*options)
+        native.serial_ping(handle, 600)
+        native.serial_close(handle)
+    finally:
+        board.close()
+
+
+def test_a_native_panic_through_the_transport_reads_as_closed():
+    with _Rig() as rig:
+        rig.session.hello()
+        sdk.board_vm_native.serial_panic_arm("transact")
+        with raises(SerialTransportError, match="native_panic"):
+            rig.session.hello()
+        check(not rig.transport.is_open())
+        rig.transport.close()
+        check(rig.session.hello().decoded_response["kind"] == "hello_ack")
+
+
 def test_a_session_runs_and_ping_drains_the_line():
     with _Rig() as rig:
         check(not rig.transport.is_open())

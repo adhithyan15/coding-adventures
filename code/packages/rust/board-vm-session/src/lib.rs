@@ -28,6 +28,7 @@ pub mod link;
 pub mod request;
 pub mod response;
 pub mod session;
+pub mod shared;
 pub mod sim;
 pub mod sim_link;
 pub mod transport;

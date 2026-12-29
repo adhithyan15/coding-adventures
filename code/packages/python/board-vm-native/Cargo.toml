@@ -10,7 +10,7 @@ crate-type = ["cdylib"]
 
 [features]
 # A deliberate panic the test suites call. Never in a release build.
-panic-probe = []
+panic-probe = ["board-vm-session/panic-probe"]
 
 [dependencies]
 board-vm-host = { path = "../../rust/board-vm-host" }

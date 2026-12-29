@@ -269,6 +269,17 @@ fn check_timeout(timeout: Duration) -> Result<(), LinkError> {
     }
 }
 
+/// A link a host language holds. After a panic it is closed at once: its
+/// state is unknown, so there is nothing to wait quietly for.
+impl<T: LinkTransport> crate::shared::Held for WireLink<T> {
+    const CLOSED: &'static str = "the serial link is closed";
+    const PANICKED: &'static str = "native_panic: the serial link failed and was closed";
+
+    fn discard(mut self) {
+        self.close_now();
+    }
+}
+
 impl<T: LinkTransport> WireLink<T> {
     /// A link over any connector; `timeout` is the one each new connection
     /// was opened with.

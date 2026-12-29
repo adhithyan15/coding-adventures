@@ -33,7 +33,7 @@ task :compile do
   compile_extension
 end
 
-# The tests also call `panic_probe`, which a release build does not have.
+# The tests also call the panic probes, which a release build does not have.
 task :compile_for_test do
   compile_extension(["panic-probe"])
 end
@@ -51,12 +51,18 @@ task test: :compile_for_test
 desc "Rebuild without test features and check the result"
 task release_check: :compile do
   library = File.join(LIB_DIR, TARGET)
-  ruby "-I", LIB_DIR, "-e", <<~CHECK, library
+  ruby "-I", LIB_DIR, "-e", <<~'CHECK', library
     require "coding_adventures_board_vm"
     link = CodingAdventures::BoardVM::Native::SimLink
     abort "the control: SimLink has no transact" unless link.method_defined?(:transact)
     abort "a release build has panic_probe" if link.method_defined?(:panic_probe)
-    abort "a release build names panic_probe" if File.binread(ARGV[0]).include?("panic_probe")
+    native = CodingAdventures::BoardVM::Native
+    abort "the control: no assemble" unless native.respond_to?(:assemble)
+    abort "a release build has serial_panic_arm" if native.respond_to?(:serial_panic_arm)
+    built = File.binread(ARGV[0])
+    ["panic_probe", "serial_panic_arm", "panic probe at"].each do |name|
+      abort "a release build names #{name}" if built.include?(name)
+    end
     puts "release build: no panic probe"
   CHECK
 end

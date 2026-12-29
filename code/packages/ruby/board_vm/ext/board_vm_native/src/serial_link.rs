@@ -23,13 +23,20 @@
 //!                                                       (cannot raise)
 //!  3. finish(outcome)        everything is dropped; now raise
 //! ```
+//!
+//! ## Panics
+//!
+//! A panic that unwinds into the C ABI aborts the process. Every entry does
+//! its work inside a net ([`board_vm_session::shared`]): the panic is raised
+//! as `RuntimeError("native_panic: ...")`, and the link it was working on is
+//! thrown away, so that it reads as closed.
 
 use std::ffi::{c_char, c_int, c_long, c_void};
-use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use board_vm_session::assembly::assemble_declaring;
 use board_vm_session::link::{OsSerialLink, SerialOptions, WireLink};
+use board_vm_session::shared::{contain, probe, Held, Shared};
 use ruby_bridge::VALUE;
 
 use crate::{rb_nonnegative_integer, rb_u32};
@@ -148,25 +155,23 @@ pub(crate) fn without_gvl<T>(work: impl FnOnce() -> T) -> Result<T, Stop> {
 
 /// The Rust data behind one `Native::SerialLink`.
 pub(crate) struct Handle {
-    link: Mutex<Option<WireLink<OsSerialLink>>>,
+    link: Shared<WireLink<OsSerialLink>>,
 }
 
 impl Handle {
-    fn lock(&self) -> MutexGuard<'_, Option<WireLink<OsSerialLink>>> {
-        // A panic in another call leaves a link that closes on its own next
-        // failure; refusing to use it would only hide that error.
-        self.link.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Run `work` on the open link with the global lock released. The handle's
-    /// own lock is taken only after that, so two threads cannot deadlock.
+    /// Run `work` on the open link with the global lock released, as the
+    /// entry point `name`. The handle's own lock is taken only after that, so
+    /// two threads cannot deadlock.
     fn with_link<T>(
         &self,
+        name: &str,
         work: impl FnOnce(&mut WireLink<OsSerialLink>) -> Result<T, String>,
     ) -> Result<T, Stop> {
-        without_gvl(|| match self.lock().as_mut() {
-            Some(link) => work(link),
-            None => Err("the serial link is closed".to_owned()),
+        without_gvl(|| {
+            self.link.with(|link| {
+                probe::trip(name);
+                work(link)
+            })
         })?
         .map_err(|message| runtime_error(&message))
     }
@@ -177,9 +182,9 @@ impl Handle {
 /// once. Call `close` for a quiet close.
 impl Drop for Handle {
     fn drop(&mut self) {
-        let link = self.link.get_mut().unwrap_or_else(PoisonError::into_inner);
-        if let Some(link) = link.as_mut() {
-            link.close_now();
+        if let Some(mut link) = self.link.take() {
+            // The finaliser is a C entry point too.
+            let _ = contain(WireLink::<OsSerialLink>::PANICKED, || link.close_now());
         }
     }
 }
@@ -188,7 +193,7 @@ unsafe extern "C" fn link_alloc(klass: VALUE) -> VALUE {
     ruby_bridge::wrap_data(
         klass,
         Handle {
-            link: Mutex::new(None),
+            link: Shared::default(),
         },
     )
 }
@@ -255,12 +260,12 @@ extern "C" fn link_open(
         options.settle = settle;
         options.pseudo_terminal = pseudo_terminal == ruby_bridge::true_value();
         without_gvl(move || {
-            let mut slot = link.lock();
-            *slot = None;
-            let mut opened = WireLink::serial(options).map_err(|error| error.to_string())?;
-            opened.open().map_err(|error| error.to_string())?;
-            *slot = Some(opened);
-            Ok::<(), String>(())
+            link.link.replace_with(|| {
+                let mut opened = WireLink::serial(options).map_err(|error| error.to_string())?;
+                opened.open().map_err(|error| error.to_string())?;
+                probe::trip("open");
+                Ok(opened)
+            })
         })?
         .map_err(|message| runtime_error(&message))?;
         Ok(ruby_bridge::nil_value())
@@ -276,7 +281,7 @@ extern "C" fn link_transact(self_val: VALUE, frame: VALUE, timeout_ms: VALUE) ->
     let outcome = (|| {
         let wire = ruby_bridge::bytes_from_rb(frame)
             .ok_or_else(|| runtime_error("the frame cannot be read"))?;
-        let response = link.with_link(|link| {
+        let response = link.with_link("transact", |link| {
             link.exchange(&wire, Some(timeout))
                 .map_err(|error| error.to_string())
         })?;
@@ -289,7 +294,7 @@ extern "C" fn link_transact(self_val: VALUE, frame: VALUE, timeout_ms: VALUE) ->
 extern "C" fn link_ping(self_val: VALUE, timeout_ms: VALUE) -> VALUE {
     let timeout = timeout(timeout_ms);
     let outcome = handle(self_val)
-        .with_link(|link| link.ping(Some(timeout)).map_err(|error| error.to_string()))
+        .with_link("ping", |link| link.ping(Some(timeout)).map_err(|error| error.to_string()))
         .map(|()| ruby_bridge::true_value());
     finish(outcome)
 }
@@ -297,15 +302,32 @@ extern "C" fn link_ping(self_val: VALUE, timeout_ms: VALUE) -> VALUE {
 /// `open?`: whether the port is open now (a failure closes it).
 extern "C" fn link_is_open(self_val: VALUE) -> VALUE {
     let link = handle(self_val);
-    let outcome = without_gvl(|| link.lock().as_ref().is_some_and(WireLink::is_open))
-        .map(ruby_bridge::bool_to_rb);
+    let outcome = (|| {
+        let open = without_gvl(|| {
+            link.link.inspect(|link| {
+                probe::trip("is_open");
+                link.is_open()
+            })
+        })?
+        .map_err(|message| runtime_error(&message))?;
+        Ok(ruby_bridge::bool_to_rb(open.unwrap_or(false)))
+    })();
     finish(outcome)
 }
 
 /// `close`: close the port once the line is quiet.
 extern "C" fn link_close(self_val: VALUE) -> VALUE {
     let link = handle(self_val);
-    let outcome = without_gvl(|| drop(link.lock().take())).map(|()| ruby_bridge::nil_value());
+    let outcome = (|| {
+        without_gvl(|| {
+            link.link.close_with(|link| {
+                probe::trip("close");
+                drop(link);
+            })
+        })?
+        .map_err(|message| runtime_error(&message))?;
+        Ok(ruby_bridge::nil_value())
+    })();
     finish(outcome)
 }
 
@@ -325,14 +347,39 @@ extern "C" fn native_assemble(_module: VALUE, words: VALUE, max_stack: VALUE) ->
                 ))
             })?),
         };
-        let module = assemble_declaring(&words.split_whitespace().collect::<Vec<_>>(), stack)
-            .map_err(|failure| runtime_error(&failure.render(&[])))?;
+        let module = contain("native_panic: the assembler failed", || {
+            probe::trip("assemble");
+            assemble_declaring(&words.split_whitespace().collect::<Vec<_>>(), stack)
+                .map_err(|failure| failure.render(&[]))
+        })
+        .and_then(|module| module)
+        .map_err(|message| runtime_error(&message))?;
         Ok(ruby_bridge::bytes_to_rb(&module))
     })();
     finish(outcome)
 }
 
+/// `Native.serial_panic_arm(entry)`: make the named entry (`open`,
+/// `transact`, `ping`, `is_open`, `close` or `assemble`) panic once, so the
+/// tests can prove the net. Built only for tests (the `panic-probe` feature).
+#[cfg(feature = "panic-probe")]
+extern "C" fn native_serial_panic_arm(_module: VALUE, entry: VALUE) -> VALUE {
+    let entry = string(entry, false);
+    let outcome = text(entry, "entry").map(|entry| {
+        probe::arm(&entry);
+        ruby_bridge::nil_value()
+    });
+    finish(outcome)
+}
+
 pub(crate) fn define(native: VALUE) {
+    #[cfg(feature = "panic-probe")]
+    ruby_bridge::define_module_function_raw(
+        native,
+        "serial_panic_arm",
+        native_serial_panic_arm as *const c_void,
+        1,
+    );
     let class = ruby_bridge::define_class_under(native, "SerialLink", ruby_bridge::object_class());
     ruby_bridge::define_alloc_func(class, link_alloc);
     let methods: [(&str, *const c_void, i32); 5] = [

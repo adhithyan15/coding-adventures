@@ -25,7 +25,6 @@
 //! layer of each language (BVM26 9, P1a and R1) is not built yet.
 
 use std::fmt;
-use std::sync::{Mutex, PoisonError};
 
 use board_vm_client::{BoardVmClient, ClientError, RawFrameTransport, RunValue, TransportError};
 use board_vm_drivers::session::{LinkFailure, RunReply, RunStatus, Value};
@@ -41,6 +40,7 @@ use board_vm_protocol::{
 };
 use board_vm_virtual::{Profile, MAX_SCENARIO_BYTES};
 
+use crate::shared::{contain, Held, Shared};
 use crate::sim_link::{SimLink, SIM_ENDPOINT_SCHEME};
 use crate::transport::{gather, EventSource, Events};
 
@@ -65,70 +65,24 @@ const PANICKED: &str = "native_panic: the simulated board failed and was closed"
 /// panic aborts the whole Python or Ruby process. The caller must then drop
 /// the board: a panic may have left it half changed.
 pub fn contain_panic<T>(work: impl FnOnce() -> T) -> Result<T, String> {
-    // What `work` borrows is thrown away on failure, so no broken state is
-    // observed afterwards.
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).map_err(|_| PANICKED.to_owned())
+    contain(PANICKED, work)
 }
 
 /// What a board that is not there says.
 const CLOSED: &str = "the simulated board is closed";
 
-/// A session that several threads of a host language can hold.
-///
-/// One thread uses the board at a time. A call that panics takes the board
-/// with it *before it lets the lock go*: it may have left the board half
-/// changed, and a thread already waiting must find it closed, not broken.
-///
-/// ```text
-///  thread A   lock ── work ── panic ── take the board ── unlock
-///  thread B          waits ...................................... lock ── closed
-/// ```
-///
-/// A poisoned lock (a panic that got past the net) reads as closed too. The
-/// board is never recovered from one.
-#[derive(Debug, Default)]
-pub struct SharedSim(Mutex<Option<SimSession>>);
+impl Held for SimSession {
+    const CLOSED: &'static str = CLOSED;
+    const PANICKED: &'static str = PANICKED;
+}
 
-impl SharedSim {
-    /// Hold `session`.
-    pub fn new(session: SimSession) -> Self {
-        Self(Mutex::new(Some(session)))
-    }
+/// A board that several threads of a host language can hold ([`Shared`]).
+pub type SharedSim = Shared<SimSession>;
 
-    /// Replace whatever is held with the board `endpoint` names. A poisoned
-    /// lock is cleared here and only here: the old board is thrown away first.
+impl Shared<SimSession> {
+    /// Replace whatever is held with the board `endpoint` names.
     pub fn open(&self, endpoint: &str) -> Result<(), String> {
-        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        // Inside the net: dropping a board is board code too.
-        contain_panic(|| *slot = None)?;
-        self.0.clear_poison();
-        *slot = Some(contain_panic(|| SimSession::open(endpoint))??);
-        Ok(())
-    }
-
-    /// Run `work` on the open board.
-    pub fn with<T>(
-        &self,
-        work: impl FnOnce(&mut SimSession) -> Result<T, String>,
-    ) -> Result<T, String> {
-        let mut slot = self.0.lock().map_err(|_| CLOSED.to_owned())?;
-        let board = slot.as_mut().ok_or_else(|| CLOSED.to_owned())?;
-        contain_panic(|| work(board)).unwrap_or_else(|panic| {
-            // Dropping a half-changed board may panic as well; what is
-            // reported is the first panic.
-            let _ = contain_panic(|| *slot = None);
-            Err(panic)
-        })
-    }
-
-    pub fn is_open(&self) -> bool {
-        self.0.lock().is_ok_and(|slot| slot.is_some())
-    }
-
-    /// Forget the board, waiting for a call in progress. Safe to call twice.
-    pub fn close(&self) -> Result<(), String> {
-        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        contain_panic(|| drop(slot.take()))
+        self.replace_with(|| SimSession::open(endpoint))
     }
 }
 

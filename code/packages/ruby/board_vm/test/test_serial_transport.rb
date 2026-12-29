@@ -32,6 +32,48 @@ class SerialTransportOnAPtyTest < Minitest::Test
     @board&.close
   end
 
+  # Arm one native entry point and call it: it must raise, not abort.
+  def assert_native_panic(entry, error_class = RuntimeError)
+    BoardVM::Native.serial_panic_arm(entry)
+    error = assert_raises(error_class, entry) { yield }
+    assert_includes error.message, "native_panic", entry
+  end
+
+  def test_a_native_panic_at_each_serial_entry_raises_and_closes_the_link
+    open_link = lambda do |link = BoardVM::Native::SerialLink.new|
+      link.open(@board.path, 115_200, 600, "", 0, true)
+      link
+    end
+    assert_native_panic("open") { open_link.call }
+    assert_native_panic("assemble") { BoardVM::Native.assemble("halt", 0) }
+    calls = {
+      "transact" => ->(link) { link.transact("\x00".b, 600) },
+      "ping" => ->(link) { link.ping(600) },
+      "is_open" => ->(link) { link.open? },
+      "close" => ->(link) { link.close }
+    }
+    calls.each do |entry, call|
+      link = open_link.call
+      assert link.open?, entry
+      assert_native_panic(entry) { call.call(link) }
+      refute link.open?, "#{entry}: still open"
+      error = assert_raises(RuntimeError) { link.ping(600) }
+      assert_includes error.message, "closed", entry
+      # The same object opens again, and the process is fine.
+      open_link.call(link).ping(600)
+      link.close
+    end
+  end
+
+  def test_a_native_panic_through_the_transport_reads_as_closed
+    @session.hello
+    BoardVM::Native.serial_panic_arm("transact")
+    error = assert_raises(BoardVM::TransportError) { @session.hello }
+    assert_includes error.message, "native_panic"
+    refute @transport.open?
+    assert_equal "hello_ack", @session.hello.kind
+  end
+
   def test_a_session_runs_and_ping_drains_the_line
     refute @transport.open?
     assert_equal "hello_ack", @session.hello.kind
