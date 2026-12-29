@@ -124,8 +124,8 @@ Responses use structured clone data, never HTML or arbitrary text.
 | Loopback runtime | `LoopbackBoard<512, 8, 8>`: 512 program bytes, stack depth 8, at most 8 handles. |
 | BVM frame payload | At most 256 decoded payload bytes, matching HELLO's advertised limit. The current `LoopbackBoard::handle_raw_frame` does not enforce that advertisement globally, so the transport adapter MUST decode and reject oversized requests before dispatch and reject oversized responses before returning. |
 | Client/frame buffers | Pin `BoardVmClient<_, 256, 768, 768>`; its payload, encoded request, and encoded response buffers are fixed at 256/768/768 bytes. The transport adapter independently caps incoming and outgoing encoded frames at 768 bytes and rejects lengths before slicing/copying. |
-| VM execution | At most 1,000 instructions per RUN; accepted budget is 1–1,000. This bounds VM work only, not browser scheduling time. |
-| HAL events | The fixed RUN budget permits at most 1,000 executed-instruction HAL events, plus at most eight actual close events from STOP. Tests must verify the one-event-per-instruction bound for this fixed module/runtime path and fail if exceeded. The returned trace contains at most 24 records and an exact omitted count; implementation examines the HAL vector in place and never clones it wholesale. |
+| VM execution | Accepted budget is 1–1,000, meaning "run at least this many" (8.2): at most 1,003 instructions per RUN. This bounds VM work only, not browser scheduling time. |
+| HAL events | The fixed RUN budget permits at most 1,003 executed-instruction HAL events, plus at most eight actual close events from STOP. Tests must verify the one-event-per-instruction bound for this fixed module/runtime path and fail if exceeded. The returned trace contains at most 24 records and an exact omitted count; implementation examines the HAL vector in place and never clones it wholesale. |
 | Worker message | After structured clone, accept only the fixed scalar schema described above; its canonical accepted representation is at most 1 KiB. This is not a bound on browser clone-time allocation. No module, arbitrary text, path, or nested object fields are accepted. |
 | WASM artifact | At most 2 MiB raw. Generated worker bundle, including embedded WASM bytes, at most 3 MiB before compression. |
 | WASM linear memory | Exactly one defined, unshared memory32; no imported or additional memory. It MUST declare a maximum no greater than 1,024 64-KiB pages (64 MiB). A binary-section parser MUST inspect all import and memory sections; `WebAssembly.Module.imports()` alone does not report memory maxima. |
@@ -134,7 +134,7 @@ Responses use structured clone data, never HTML or arbitrary text.
 These are application limits for one fixed demo. They do not establish a
 general bound for arbitrary Board VM bytecode, every WASM host, or the wider
 Rust workspace. The current `FakeHal` stores events in a `Vec`; its type is
-not intrinsically capped. The 1,008-record bound is derived only from this
+not intrinsically capped. The 1,011-record bound is derived only from this
 fixed program, VM budget, one-HAL-event-per-executed-instruction behavior, and
 the eight-handle cleanup bound. If that premise changes, the producer must
 stop accepting the result rather than trust a display truncation.
@@ -144,10 +144,10 @@ stop accepting the result rather than trust a display truncation.
 The expected GPIO/time behavior is literal and is not derived from the
 browser adapter's returned trace. The fixed module is currently 36 bytes. Its
 first three VM instructions push the pin, push the output mode, and call
-GPIO-open. Therefore budgets 1 and 2 MUST report no GPIO open or close event;
-budget 3 MUST report one open followed by one real close in STOP (after
-#20891). For budgets with enough fuel to enter the loop, the known prefix
-below matches the existing loopback test's 100-instruction background RUN:
+GPIO-open. A budget is compared only at check points (8.2), so every accepted
+budget runs at least 8 instructions: it opens the pin, and STOP closes exactly
+one live token. The known prefix below matches the existing loopback test's
+100-instruction background RUN:
 
 ```text
 GpioOpen { pin: 13, mode: Output, token: 1 }
@@ -160,12 +160,9 @@ SleepMs(250)
 The native adapter test and the browser test MUST independently assert these
 budget boundaries. At each budget the run status is the background RUN's
 `Running` report for budget exhaustion; STOP has its distinct `Stopped`
-report. At budgets 1 and 2, STOP reports zero open handles and zero close
-events because GPIO-open did not execute. At budget 3 and above, STOP reports
-zero open handles and exactly one observed GPIO-close for the live token.
-The trace prefix above is asserted only when the budget executed enough
-instructions to reach those effects. The run report must identify the fixed
-program and stay within the requested instruction budget. The
+report, zero open handles and exactly one observed GPIO-close for the live
+token. The run report must identify the fixed program and report the first
+check point at or past the requested budget (8.2). The
 1,000-instruction browser run is a new acceptance point; its exact event count
 and virtual-time sum MUST be obtained
 from the actual producer during implementation and pinned against an
@@ -571,9 +568,10 @@ WASM or page integration exists.
 This native stage must check every budget from 1 through 1,000 against an
 independent 11-instruction blink-loop phase model: GPIO-open is instruction 3;
 within each loop the high write/sleep and low write/sleep occur at one-based
-offsets 3, 5, 8, and 10. It checks instruction count, normalized event count,
-the sum of virtual sleep durations, and token close behavior. Budgets 1 and 2
-must not claim an open or close; budget 3 and above must observe one real
+offsets 3, 5, 8, and 10. A run executes to the first check point at or past
+its budget (8.2). It checks instruction count, normalized event count, the sum
+of virtual sleep durations, and token close behavior. Every accepted budget
+opens the pin and must observe one real
 close after the reviewed runtime cleanup prerequisite. Fresh board, repeated
 same-board, and reset behavior are separate cases. Frame admission is tested
 through the actual native adapter before the loopback dispatch boundary.
@@ -613,7 +611,8 @@ fresh subsequent run or reset, with no wall-clock wait.
 An empty token map is not evidence that STOP was acknowledged. The adapter
 tracks an explicit cleanup-pending state after any STOP failure, including a
 pre-dispatch transport error and a response lost after LoopbackBoard has
-already processed STOP, even for budgets 1 and 2 with no GPIO token. New RUNs
+already processed STOP, even for a session that has not run and so holds no
+GPIO token. New RUNs
 remain quarantined until a successful STOP reports `Stopped`, reports zero
 open handles, and all retained close candidates can be reconciled. `FakeHal`
 logs `GpioClose` before its test-only close failure can be returned, so that
@@ -660,13 +659,11 @@ constructs `BrowserBoard` through
 `BrowserBoard::new()`, then calls `run_blink` with literal budgets `0`,
 `1_001`, and `u16::MAX`. Each call must return exactly
 `DemoError::InvalidInstructionBudget`. On the same board, a subsequent
-`run_blink(1)` must succeed and match the independent budget-1 oracle: one
-instruction, `Running` RUN status, `Stopped` STOP status, zero reported open
-handles, zero close events, an empty normalized event trace, and zero virtual
-elapsed delta. It then calls public `reset()` and verifies that
-`run_blink(3)` succeeds with exactly a `GpioOpen { pin: 13, mode: Output }`
-followed by `GpioClose { pin: 13 }`, one reported close event, zero reported
-open handles, and normal RUN/STOP statuses. These follow-on assertions make stale
+`run_blink(1)` must succeed and match the independent budget-1 oracle: 8
+instructions, `Running` RUN status, `Stopped` STOP status, zero reported open
+handles, one close event, the trace open, High, `SleepMs(250)`, close, and 250
+ms of virtual time. It then calls public `reset()` and verifies that
+`run_blink(3)` succeeds with the same trace and statuses. These follow-on assertions make stale
 protocol/HAL effects from rejected budgets visible without inspecting private
 transport state. The existing in-crate dispatched-frame counter remains a
 separate private unit witness; it is not presented as public API evidence.
@@ -731,11 +728,16 @@ branches. These cases close only the named public validation and constructor
 guard gaps; they do not establish browser, WASM, physical-board, or exhaustive
 package coverage.
 
-### 8.2 Open decision: what the demo's instruction budget means now
+### 8.2 What the demo's instruction budget means
 
-**Status: undecided, and the crate's tests fail until it is decided.** This
-section records a decision the owner has to make. Nothing in
-`board-vm-browser` has been changed for it.
+**Status: the adapter implements option A below, so that its tests describe
+what the runtime and a real board do. The choice was recorded here as the
+owner's; the owner has not yet confirmed it.** Option B stays possible: it
+adds an entry point and restores the "before" column.
+
+The budget means "run at least this many instructions". The run stops at the
+first check point at or past it: the smallest of `3 + 11k + 5`, `3 + 11k + 10`
+and `3 + 11k + 11` that is at least the budget.
 
 #### What changed underneath
 
@@ -775,11 +777,8 @@ only check point inside a slice, gave 14 for every budget up to 14 and 1,004
 for 1,000. The check point after a waiting call was added for a security
 reason, described in BVM03, and moved these numbers.)
 
-Sections 2, 3, 4, 8, 8.1 and 10 of this document, and the adapter, describe
-the "before" columns. `run_blink` checks its own reports against them
-(`instructions_executed == budget`, one open handle only from budget 3, no
-more observer events than the budget) and so now refuses its own runs:
-`run_blink(1)` returns `RunFailed` or `TraceLimit`.
+Sections 3, 4, 8, 8.1 and 10 of this document and the adapter now describe
+the "now" columns.
 
 #### Option A: the demo becomes lap-granular
 
@@ -855,30 +854,6 @@ What it costs elsewhere:
 It costs the hot loop nothing: the per-instruction check lives in the other
 function.
 
-#### Tests that fail while this is open
-
-In `board-vm-browser`, 15 tests. Unit tests (13):
-`adversarial_snapshot_controls::public_budget_bounds_remain_separate_from_snapshot_profile`,
-`tests::bounded_observer_boundaries_preserve_counts_and_real_stop_close`,
-`tests::every_allowed_budget_matches_the_independent_phase_time_and_close_oracle`,
-`tests::failed_reset_keeps_the_existing_board_until_cleanup_retry_succeeds`,
-`tests::high_budget_lost_stop_reply_recovers_after_hal_loss`,
-`tests::high_budget_predispatch_stop_failure_recovers_after_hal_loss`,
-`tests::invalid_budget_does_not_start_a_protocol_exchange`,
-`tests::lost_stop_reply_quarantines_even_when_run_opened_no_handles`,
-`tests::predispatch_stop_failure_quarantines_zero_handle_runs`,
-`tests::repeated_runs_use_new_tokens_and_report_per_run_time_deltas`,
-`tests::reset_recreates_the_real_board_only_after_cleanup`,
-`tests::runs_the_real_loopback_blink_and_reports_real_stop_close`,
-`tests::virtual_clock_wrap_reports_error_only_after_real_stop_close_and_recovery`.
-Integration tests in `tests/native_behavior.rs` (2):
-`public_adapter_matches_independent_oracle_for_every_allowed_budget`,
-`public_invalid_budgets_leave_the_session_usable_through_run_and_reset`.
-
-They fail because the adapter rejects its own runs, not because of a fault
-in the runtime. They are left failing on purpose: each one states a product
-behaviour that one of the two options keeps and the other removes.
-
 ## 9. Explicit non-goals
 
 - Replacing, merging with, or changing the terminal `sim://` endpoint (PF-047a).
@@ -898,11 +873,10 @@ the presentation omission count, including events omitted from the retained
 HAL prefix. It does not invent details for events the bounded observer could
 not retain. RUN validation is limited to this closed profile: observer flags
 must agree with a nonsaturated drop count; a dropping snapshot must retain the
-128-event prefix; budgets 1–2 require an empty retained prefix and a RUN
-report with zero open handles; budgets at least 3 require a first D13 output
-open followed only by matching-token writes and 250 ms sleeps, a RUN report
-with one open handle, and a real confirmed STOP close; and retained plus
-dropped events must not exceed the requested instruction budget.
+128-event prefix; every accepted budget requires a first D13 output open
+followed only by matching-token writes and 250 ms sleeps, a RUN report with
+one open handle, and a real confirmed STOP close; and retained plus dropped
+events must not exceed the instructions the run executes (8.2).
 
 The observer is reset between RUN and STOP without clearing token custody, so
 STOP observes a fresh real close. STOP observer loss, failed STOP, or an

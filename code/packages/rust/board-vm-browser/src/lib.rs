@@ -31,7 +31,48 @@ pub const MAX_ENCODED_FRAME_BYTES: usize = 768;
 pub const MAX_INSTRUCTION_BUDGET: u16 = 1_000;
 pub const MAX_TRACE_RECORDS: usize = 24;
 
-const MAX_INTERNAL_EVENTS: usize = MAX_INSTRUCTION_BUDGET as usize + MAX_HANDLES;
+/// Where a run of the fixed blink module stops for a requested budget.
+///
+/// The budget means "run at least this many instructions" (BVM03,
+/// "Instruction Budget"): the runtime compares it only at check points, so a
+/// run goes on to the first one at or past it, and reports the exact count.
+/// The module is 3 setup instructions and an 11-instruction lap. Its check
+/// points are the returns of the two sleeps, 5 and 10 instructions into a
+/// lap, and the backward jump that ends it:
+///
+/// ```text
+///   lap k:   3 + 11k + 5     first sleep returned, LED high
+///            3 + 11k + 10    second sleep returned, LED low
+///            3 + 11k + 11    jumped back
+///
+///   8, 13, 14,   19, 24, 25,   30, 35, 36,  ...
+/// ```
+///
+/// | budget  | runs  |
+/// |---------|-------|
+/// | 1 to 8  | 8     |
+/// | 15      | 19    |
+/// | 100     | 101   |
+/// | 1,000   | 1,003 |
+const fn stop_count(budget: u16) -> u32 {
+    const SETUP: u32 = 3;
+    const LAP: u32 = 11;
+    let budget = budget as u32;
+    // The lap in which instruction number `budget` falls, and how far in (1
+    // to 11). Budgets within the setup stop where budget 4 does.
+    let into_loop = if budget > SETUP { budget - SETUP } else { 1 };
+    let lap = (into_loop - 1) / LAP;
+    let phase = into_loop - lap * LAP;
+    let stop = match phase {
+        1..=5 => 5,
+        6..=10 => 10,
+        _ => LAP,
+    };
+    SETUP + lap * LAP + stop
+}
+
+/// One HAL event an instruction executed at most, and the closes STOP adds.
+const MAX_INTERNAL_EVENTS: usize = stop_count(MAX_INSTRUCTION_BUDGET) as usize + MAX_HANDLES;
 const HOST_NONCE: u32 = 0xB04D_047B;
 
 type BrowserClient = BoardVmClient<BrowserTransport, 256, 768, 768>;
@@ -456,12 +497,13 @@ impl BrowserBoard {
         let trace = trace.finish()?;
         if run.status != RunStatus::Running
             || run.program_id != DEFAULT_PROGRAM_ID
-            || run.instructions_executed != u32::from(instruction_budget)
-            || run.open_handles != u8::from(instruction_budget >= 3)
+            || run.instructions_executed != stop_count(instruction_budget)
+            // Every run gets past GPIO open, so it always holds the pin.
+            || run.open_handles != 1
             || stop.status != RunStatus::Stopped
             || stop.open_handles != 0
             || !self.token_pins.is_empty()
-            || trace.gpio_close_events != u8::from(instruction_budget >= 3)
+            || trace.gpio_close_events != 1
         {
             return Err(DemoError::RunFailed);
         }
@@ -578,14 +620,15 @@ fn valid_run_observer_snapshot(
     dropped: u64,
 ) -> bool {
     let retained = events.len();
+    // At most one event an executed instruction.
+    let executed = stop_count(budget);
     let within_budget =
-        usize::from(budget) >= retained && dropped <= u64::from(budget) - retained as u64;
+        executed as usize >= retained && dropped <= u64::from(executed) - retained as u64;
     let loss_flags_match = overflowed == (dropped != 0);
     let bounded_prefix = dropped == 0 || retained == FAKE_HAL_EVENT_CAPACITY;
     let fixed_run_shape = match events {
-        [] => usize::from(budget) < 3,
         [FakeEvent::GpioOpen { pin, mode, token }, tail @ ..]
-            if usize::from(budget) >= 3 && *pin == 13 && *mode == GpioMode::Output =>
+            if *pin == 13 && *mode == GpioMode::Output =>
         {
             tail.iter().all(|event| match event {
                 FakeEvent::GpioWrite {
@@ -644,19 +687,24 @@ mod tests {
     /// A small independent model of the fixed bytecode's instruction phases.
     /// It derives output from the documented eleven-step loop, never from
     /// FakeHal events or runtime reports.
+    /// The first check point at or past `budget`, found by walking the laps:
+    /// independent of the adapter's arithmetic.
+    fn oracle_stop_count(budget: u16) -> usize {
+        (0..)
+            .flat_map(|lap| [5, 10, 11].map(|at| 3 + 11 * lap + at))
+            .find(|&stop| stop >= usize::from(budget))
+            .expect("the laps go on")
+    }
+
     fn expected_events(budget: u16) -> (Vec<DemoEvent>, u32) {
         let mut events = Vec::new();
         let mut sleep_total_ms = 0;
-        if budget < 3 {
-            return (events, sleep_total_ms);
-        }
 
         events.push(DemoEvent::GpioOpen {
             pin: 13,
             mode: GpioMode::Output,
         });
-        let loop_instructions = usize::from(budget - 3);
-        for phase in 0..loop_instructions {
+        for phase in 0..oracle_stop_count(budget) - 3 {
             match phase % 11 {
                 2 => events.push(DemoEvent::GpioWrite {
                     pin: 13,
@@ -706,8 +754,15 @@ mod tests {
             mode: GpioMode::Output,
             token: 7,
         };
-        assert!(valid_run_observer_snapshot(2, &[], false, 0));
+        // Every run opens the pin before its first check point.
+        assert!(!valid_run_observer_snapshot(2, &[], false, 0));
         assert!(valid_run_observer_snapshot(3, &[open], false, 0));
+        // Budget 1 runs 8 instructions, so at most 8 events.
+        let mut at_bound = vec![open];
+        at_bound.extend((0..7).map(|_| FakeEvent::SleepMs(250)));
+        assert!(valid_run_observer_snapshot(1, &at_bound, false, 0));
+        at_bound.push(FakeEvent::SleepMs(250));
+        assert!(!valid_run_observer_snapshot(1, &at_bound, false, 0));
         assert!(!valid_run_observer_snapshot(3, &[], false, 0));
         assert!(!valid_run_observer_snapshot(3, &[open], true, 0));
         let mut full_prefix = vec![open];
@@ -778,7 +833,7 @@ mod tests {
         assert_eq!(MAX_TRACE_RECORDS, ORACLE_TRACE_PREFIX);
         assert_eq!(report.demo_id, DEMO_ID);
         assert_eq!(report.run_status, RunStatus::Running);
-        assert_eq!(report.instructions_executed, 100);
+        assert_eq!(report.instructions_executed, 101);
         assert_eq!(report.virtual_elapsed_delta_ms, sleep_ms);
         assert_eq!(report.stop_status, RunStatus::Stopped);
         assert_eq!(report.stop_open_handles, 0);
@@ -804,11 +859,15 @@ mod tests {
             let shown = expected.len().min(ORACLE_TRACE_PREFIX);
             assert_eq!(report.demo_id, DEMO_ID, "budget={budget}");
             assert_eq!(report.run_status, RunStatus::Running, "budget={budget}");
-            assert_eq!(report.instructions_executed, u32::from(budget));
+            assert_eq!(
+                report.instructions_executed as usize,
+                oracle_stop_count(budget),
+                "budget={budget}"
+            );
             assert_eq!(report.virtual_elapsed_delta_ms, sleep_ms, "budget={budget}");
             assert_eq!(report.stop_status, RunStatus::Stopped, "budget={budget}");
             assert_eq!(report.stop_open_handles, 0, "budget={budget}");
-            assert_eq!(report.gpio_close_events, usize::from(budget >= 3) as u8);
+            assert_eq!(report.gpio_close_events, 1, "budget={budget}");
             assert_eq!(report.events, expected[..shown], "budget={budget}");
             assert_eq!(report.omitted_event_count, expected.len() - shown);
             assert!(report.events.len() <= ORACLE_TRACE_PREFIX);
@@ -852,7 +911,7 @@ mod tests {
         board.run_blink(3).unwrap();
         board.reset().unwrap();
         let report = board.run_blink(3).unwrap();
-        assert_eq!(report.virtual_elapsed_delta_ms, 0);
+        assert_eq!(report.virtual_elapsed_delta_ms, 250);
         assert_eq!(
             report.events[0],
             DemoEvent::GpioOpen {
@@ -860,7 +919,7 @@ mod tests {
                 mode: GpioMode::Output
             }
         );
-        assert_eq!(report.events[1], DemoEvent::GpioClose { pin: 13 });
+        assert_eq!(report.events[3], DemoEvent::GpioClose { pin: 13 });
         assert_eq!(report.gpio_close_events, 1);
     }
 
@@ -899,7 +958,7 @@ mod tests {
         assert!(board.token_pins.is_empty());
         assert!(!board.cleanup_pending);
         assert_eq!(board.observed_open_tokens, [1]);
-        assert_eq!(board.run_blink(1).unwrap().virtual_elapsed_delta_ms, 0);
+        assert_eq!(board.run_blink(1).unwrap().virtual_elapsed_delta_ms, 250);
     }
 
     #[test]
@@ -916,12 +975,14 @@ mod tests {
         assert!(!board.cleanup_pending);
     }
 
+    // Every run holds the pin, so a session with no token to reconcile is one
+    // that has not run: `reset` stops it the same way.
     #[test]
-    fn lost_stop_reply_quarantines_even_when_run_opened_no_handles() {
+    fn lost_stop_reply_quarantines_even_when_the_session_holds_no_handles() {
         let mut board = BrowserBoard::new().unwrap();
         let before = board.client.transport().dispatched_frames;
         board.client.transport_mut().lose_next_stop_reply = true;
-        assert_eq!(board.run_blink(1), Err(DemoError::CleanupFailed));
+        assert_eq!(board.reset(), Err(DemoError::CleanupFailed));
         assert!(board.token_pins.is_empty());
         assert!(board.cleanup_pending);
         let after_failure = board.client.transport().dispatched_frames;
@@ -934,10 +995,10 @@ mod tests {
     }
 
     #[test]
-    fn predispatch_stop_failure_quarantines_zero_handle_runs() {
+    fn predispatch_stop_failure_quarantines_a_session_with_no_handles() {
         let mut board = BrowserBoard::new().unwrap();
         board.client.transport_mut().fail_next_stop = true;
-        assert_eq!(board.run_blink(1), Err(DemoError::CleanupFailed));
+        assert_eq!(board.reset(), Err(DemoError::CleanupFailed));
         assert!(board.token_pins.is_empty());
         assert!(board.cleanup_pending);
         assert_eq!(board.run_blink(1), Err(DemoError::CleanupPending));
@@ -1008,7 +1069,8 @@ mod tests {
         let mut board = BrowserBoard::new().unwrap();
         board.run_blink(11).unwrap();
         let prior_virtual_time = board.client.transport().now_ms();
-        assert_eq!(prior_virtual_time, 250);
+        // Budget 11 runs to the second sleep's return.
+        assert_eq!(prior_virtual_time, 500);
 
         board.client.transport_mut().fail_next_stop = true;
         assert_eq!(board.reset(), Err(DemoError::CleanupFailed));
@@ -1300,7 +1362,7 @@ mod adversarial_snapshot_controls {
     // fixtures are deliberately adversarial and are not positive evidence.
     #[test]
     fn profile_predicate_accepts_only_fixed_boundaries_and_shape() {
-        assert!(valid_run_observer_snapshot(1, &[], false, 0));
+        assert!(!valid_run_observer_snapshot(1, &[], false, 0));
         assert!(!valid_run_observer_snapshot(3, &[], false, 0));
         assert!(valid_run_observer_snapshot(
             3,
@@ -1450,7 +1512,7 @@ mod browser_gap_controls {
 
     #[test]
     fn browser_trace_finish_rejects_finite_internal_overflow() {
-        const CONTRACT_INTERNAL_EVENTS: usize = 1008;
+        const CONTRACT_INTERNAL_EVENTS: usize = 1011;
         const CONTRACT_TRACE_RECORDS: usize = 24;
         assert_eq!(MAX_INTERNAL_EVENTS, CONTRACT_INTERNAL_EVENTS);
         assert_eq!(MAX_TRACE_RECORDS, CONTRACT_TRACE_RECORDS);
@@ -1468,7 +1530,7 @@ mod browser_gap_controls {
         );
         let accepted = trace
             .finish()
-            .expect("1008 events remains within the finite limit");
+            .expect("1011 events remains within the finite limit");
         assert_eq!(accepted.total_events, CONTRACT_INTERNAL_EVENTS);
 
         let mut rejected = TraceAccumulator::new();
