@@ -278,7 +278,15 @@ pub trait BoardHal {
     fn fault_stop(&mut self) -> bool;
 
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError>;
+    /// The board's millisecond clock, for the runtime's own accounting. A HAL
+    /// whose clock has failed answers a value that no longer advances.
     fn now_ms(&self) -> u32;
+    /// What a program's `time.now_ms` reads. A HAL that can tell its clock
+    /// has failed answers an error here, and the run faults; the program is
+    /// never handed a made-up time.
+    fn read_clock_ms(&self) -> Result<u32, HalError> {
+        Ok(self.now_ms())
+    }
 
     fn pwm_write(&mut self, _pin: u16, _duty: u16) -> Result<(), HalError> {
         Err(HalError::UnsupportedMode)
@@ -1663,7 +1671,10 @@ where
                 })
             }
             CAP_TIME_NOW_MS => {
-                let now = self.hal.now_ms();
+                let now = self.hal.read_clock_ms().map_err(|err| RuntimeError {
+                    ip,
+                    kind: hal_error_kind(err),
+                })?;
                 self.push(Value::U32(now), ip)
             }
             _ => self.call_extended(capability_id, ip),
@@ -3538,6 +3549,8 @@ mod tests {
         udp_read_failures_remaining: u8,
         /// The next this-many sleeps fail with `BoardFault`.
         sleep_failures_remaining: u8,
+        /// The HAL knows its clock has failed.
+        clock_failed: bool,
         close_failures: Vec<(CloseKind, u32, HalError)>,
         /// The fault-stop hook reports a release it could not make.
         fault_stop_fails: bool,
@@ -3554,6 +3567,7 @@ mod tests {
                 udp_write_failures_remaining: 0,
                 udp_read_failures_remaining: 0,
                 sleep_failures_remaining: 0,
+                clock_failed: false,
                 close_failures: Vec::new(),
             }
         }
@@ -3668,6 +3682,14 @@ mod tests {
 
         fn now_ms(&self) -> u32 {
             self.now_ms
+        }
+
+        fn read_clock_ms(&self) -> Result<u32, HalError> {
+            if self.clock_failed {
+                Err(HalError::BoardFault)
+            } else {
+                Ok(self.now_ms)
+            }
         }
 
         fn pwm_write(&mut self, pin: u16, duty: u16) -> Result<(), HalError> {
@@ -4762,6 +4784,21 @@ mod tests {
         runtime.hal_mut().sleep_failures_remaining = 1;
         let error = runtime.run_code(&code, 1).unwrap_err();
         assert_eq!(error.ip, 4);
+    }
+
+    /// A HAL whose clock has failed faults the program that asks the time,
+    /// rather than handing it a number; with the clock good it answers.
+    #[test]
+    fn a_failed_clock_faults_the_program_that_reads_it() {
+        let code = [0x40, 0x11]; // call time.now_ms
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        runtime.hal_mut().clock_failed = true;
+        let error = runtime.run_code(&code, 4).unwrap_err();
+        assert_eq!(error.kind, RuntimeErrorKind::BoardFault);
+        assert_eq!(error.ip, 0);
+
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        assert!(runtime.run_code(&code, 4).is_ok());
     }
 
     /// Which capabilities are check points, checked against BVM03's table

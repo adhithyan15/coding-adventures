@@ -250,6 +250,12 @@ pub trait ProgramStore {
 }
 ```
 
+In the implemented `BoardHal`, `now_ms` is the runtime's own accounting clock
+and `read_clock_ms` is what a program's `time.now_ms` reads. It defaults to
+`Ok(now_ms())`. A HAL that can tell its clock has failed returns an error from
+it, so the run faults rather than handing the program a made-up time, and
+holds `now_ms` still so the failure is not disguised as time passing.
+
 The current no-heap Rust HAL exposes this first tranche as
 `BoardHal::store_program(program_id, slot, boot_policy, module)`. Board adapters
 may lower that protocol-level request into their existing bounded storage writes,
