@@ -219,7 +219,9 @@ BVM20 run it used by its commit and the SHA-256 of its `meta.json` and raw
 files. Both runs need boot lines that name the core, a complete record from a
 clean tree, and every sweep needs its flashed controls (`interp/controls.py`)
 refused. The BVM20 run given must be its `publish_copy.py` copy, whose hashes
-can be printed, and every cell needs 30 trials. To look at anything else,
+can be printed, and every cell needs 30 trials. An Espruino run also records
+what each upload took (attempts, and how many a board restart ended), which
+the comparison prints. To look at anything else,
 pass `--not-for-publication`: every row then says so.
 
 ## Building with the network denied

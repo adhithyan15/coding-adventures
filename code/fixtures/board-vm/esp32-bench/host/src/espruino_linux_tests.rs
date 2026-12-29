@@ -19,10 +19,12 @@
 //! the next write starts it again and is itself lost, as bytes sent to a
 //! booting board are, and the host tool's retries carry on from there.
 //!
-//! It also crashes, now and then, during an upload: SIGABRT from the stack
-//! check in Espruino's own `jsiIdle`, which copies an input event into a
-//! 64-byte array using a length that its input thread updates with no lock
-//! (the likely cause; `assert` is compiled out of this build). `put_files`
+//! It also crashes, now and then, during an upload: a stack overflow in
+//! Espruino's own `jsiIdle`, where `jshPopIOEvent` copies an input event into
+//! a 64-byte array by a length from the input buffer, which the input thread
+//! writes with no lock (AddressSanitizer shows the overflow and
+//! ThreadSanitizer the race; `assert` is compiled out of this build, so the
+//! stack check aborts it). `put_files`
 //! allows three attempts, which two crashes and a Ctrl-C exit use up, so the
 //! test uploads again, a few times at most, if and only if the process
 //! crashed during that upload. An upload is checked by CRC and every trial

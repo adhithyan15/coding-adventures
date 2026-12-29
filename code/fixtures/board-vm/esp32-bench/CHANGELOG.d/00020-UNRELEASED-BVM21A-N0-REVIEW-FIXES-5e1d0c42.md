@@ -19,3 +19,9 @@
   upload (SIGABRT, a stack overflow in its own `jsiIdle`), a second cause of
   that failure.
 - `test_bench_result.c` means the same under a port's floating-point flags.
+- `analyze.py` refuses a missing `status`, `dirty_files_at_start` or number
+  of trials, and `compare.py` a run that names no commit.
+- The Espruino sweep records each upload's attempts and board restarts, shown
+  and required by `compare_interp.py`; the Linux test prints crash and restart
+  totals and forces a crash in every upload attempt.
+- A MicroPython ESP32 build record without `managed_components` is refused.

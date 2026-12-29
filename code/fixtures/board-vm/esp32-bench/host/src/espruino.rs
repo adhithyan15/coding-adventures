@@ -22,9 +22,14 @@
 //! an earlier or a half-written workload. `E.reboot()` then runs it.
 //!
 //! Input can be lost on the way in: Espruino 2v29 fills its input buffer from
-//! another task with no lock (`jshInterruptOff` is empty on the ESP32 and on
-//! Linux). That is the likely cause of an "Invalid escape sequence" seen once
-//! on the Linux build. A whole `\xNN` group lost that way would still parse, so after writing, the
+//! another thread with no lock (`jshInterruptOff` is empty). On Linux that
+//! is a real race, seen by ThreadSanitizer, and it can corrupt input or crash
+//! the interpreter. It is the likely cause of an "Invalid escape sequence"
+//! seen once on that build. On the ESP32 both tasks are pinned to core 0 and
+//! the one that fills the buffer has the higher priority (targets/esp32/
+//! main.c), so the other cannot interrupt a fill part-way. Input can still be
+//! lost there (a board restarting), and a whole `\xNN` group lost that way
+//! would still parse, so after writing, the
 //! board's CRC-32 of each file is compared with the host's, and an upload
 //! that fails is started again, at most `ATTEMPTS` times. The caller is told
 //! how many attempts it took, and how many of them the board's restart
