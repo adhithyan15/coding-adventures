@@ -43,9 +43,9 @@ fn short_frame_record_tails_preserve_candidate_word_coverage() {
     // base from caller_fp through caller_fp+15 exercises every short-tail size.
     for tail_len in 0..16 {
         let mut stack = [0usize; 10];
+        stack[3] = 0x7fff_0000 + tail_len; // no map is registered
         let caller_fp = addr(&stack, 4);
         stack[2] = caller_fp;
-        stack[3] = 0x7fff_0000 + tail_len; // no map is registered
 
         // All integer-address exposures used as bounds happen after the writes.
         let sp = addr(&stack, 0);
@@ -57,16 +57,28 @@ fn short_frame_record_tails_preserve_candidate_word_coverage() {
         unsafe { super::build_precise_roots(start_fp, sp, base, &mut slots, &mut regions) };
 
         assert!(slots.is_empty());
-        assert_eq!(regions.len(), if tail_len == 0 { 1 } else { 2 });
-        assert_eq!(regions[0], (start_fp as *const u8, 16));
+        assert_eq!(regions.len(), if tail_len == 0 { 2 } else { 3 });
+        assert_eq!(regions[0], (sp as *const u8, 16));
+        assert_eq!(regions[1], (start_fp as *const u8, 16));
         if tail_len != 0 {
-            assert_eq!(regions[1], (caller_fp as *const u8, tail_len));
+            assert_eq!(regions[2], (caller_fp as *const u8, tail_len));
         }
-        // The pointer-sized candidate word at caller_fp is fully readable only
-        // for tails of eight through fifteen bytes, and then its region starts
-        // on the same word grid as sp.
-        assert_eq!(tail_len >= 8, regions.iter().any(|(p, len)| {
-            *p as usize == caller_fp && *len >= core::mem::size_of::<usize>()
+        // Every complete candidate word in the span is covered by a readable
+        // region whose scan grid starts at the same sp-relative word boundary.
+        let span_len = base - sp;
+        for offset in (0..span_len.saturating_sub(7)).step_by(8) {
+            let word = sp + offset;
+            assert!(regions.iter().any(|(region, len)| {
+                let region = *region as usize;
+                region <= word
+                    && word + core::mem::size_of::<usize>() <= region + *len
+                    && (region - sp) % core::mem::size_of::<usize>() == 0
+            }));
+        }
+        // The tail word at caller_fp is complete only for sizes eight through
+        // fifteen; the whole-word coverage loop above must include it then.
+        assert_eq!(tail_len >= 8, (0..span_len.saturating_sub(7)).step_by(8).any(|off| {
+            sp + off == caller_fp
         }));
     }
 }
@@ -89,6 +101,7 @@ fn short_frame_record_tail_retains_live_and_reclaims_cold() {
         stack[2] = caller_fp;
         stack[3] = 0x7ffe_0000 + tail_len; // unmapped frame
         stack[4] = live;
+        stack[9] = cold;
 
         let sp = addr(&stack, 0);
         let start_fp = addr(&stack, 2);
@@ -117,6 +130,7 @@ fn unaligned_start_preserves_live_word_and_reclaims_cold() {
 
         let mut stack = [0usize; 10];
         stack[4] = live; // complete candidate word on the sp-relative grid
+        stack[9] = cold;
         let caller_fp = addr(&stack, 8);
         let fp_byte_offset = start_offset;
         // The link is the final stack write. The byte buffer is owned and fully
@@ -160,6 +174,7 @@ fn unaligned_forward_link_preserves_live_word_and_reclaims_cold() {
 
         let mut stack = [0usize; 10];
         stack[3] = live; // return-address-sized candidate at sp + 24
+        stack[9] = cold;
         let caller_fp = addr(&stack, 2) + link_offset;
         // Store the misaligned link last, after all other synthetic-stack writes.
         stack[2] = caller_fp;

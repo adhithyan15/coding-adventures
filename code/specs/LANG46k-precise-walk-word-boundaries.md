@@ -4,8 +4,8 @@
 
 Proposed contract for bounded frame-pointer root walking. The walker is an
 optimization of conservative root discovery: malformed or incomplete frame
-geometry must preserve every readable candidate word in the supplied stack
-span.
+geometry must preserve every readable candidate word in the untrusted stack
+portion that falls back to conservative scanning.
 
 ## Contract
 
@@ -20,9 +20,11 @@ divide a word between scans.
 
 For the 64-bit ABI, conservative candidate words use the grid beginning at
 `sp`, at offsets `0, 8, 16, ...` whose complete eight bytes lie in `[sp, base)`.
-The walk must either preserve those words as precise root slots or provide a
-conservative region whose scan includes each word in full. In particular, a
-short tail is not safe to discard merely because it is shorter than a complete
+For a portion that falls back to conservative scanning, the walk must provide
+regions whose scans include each complete candidate word in full. Valid mapped
+frames retain their existing precision contract: their named slots are roots,
+and unnamed words are deliberately excluded. In particular, an incomplete
+frame tail is not safe to discard merely because it is shorter than a complete
 frame record: it may still contain a complete candidate word.
 
 ## Required fallback behavior
