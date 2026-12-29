@@ -76,7 +76,8 @@ func repository(t testing.TB) tree {
 		return loaded.clone()
 	}
 	out := tree{}
-	for _, root := range []string{lz77, "code/packages/typescript/test-bootstrap", "code/kiln/owners",
+	for _, root := range []string{lz77, "code/packages/typescript/test-bootstrap", "code/packages/typescript/pbt",
+		"code/packages/typescript/fuzz", "code/specs/contracts/lz77", "code/kiln/owners",
 		"code/packages/typescript/tsconfig.base.json", ciWorkflow, gateWorkflow,
 		"code/programs/go/kiln/go.mod", gateSources[0], gateSources[1]} {
 		err := filepath.WalkDir(filepath.Join(repo, root), func(p string, d fs.DirEntry, err error) error {

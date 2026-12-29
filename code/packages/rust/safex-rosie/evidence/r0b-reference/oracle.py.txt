@@ -1,0 +1,249 @@
+"""Host-only finite observations of pinned librosie's native prefix API.
+
+Search and whole-text are explicitly labeled adapters over prefix observations
+for this fixed, nonempty literal-only profile. Failures never become no-match.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import resource
+import selectors
+import signal
+import struct
+import subprocess
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+EXE = HERE / 'rosie-prefix-driver'
+LIB = HERE / 'source-complete/build/lib/librosie.so'
+HOME = HERE / 'source-complete/build/lib/rosie'
+CASES_SHA = '2eb9ff364756cd4e18e36d08c89dc9dde04e61de35050035855a12072b822bbe'
+LIMITS = dict(input_bytes=1048576, stdout_bytes=262144, stderr_bytes=65536,
+              wall_seconds=5, cpu_seconds=3, address_space_bytes=536870912,
+              stack_bytes=8388608, open_files=32, file_bytes=1048576, core_bytes=0)
+ENV = {'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def caps():
+    for name, amount in [('RLIMIT_CPU', LIMITS['cpu_seconds']),
+                         ('RLIMIT_AS', LIMITS['address_space_bytes']),
+                         ('RLIMIT_STACK', LIMITS['stack_bytes']),
+                         ('RLIMIT_NOFILE', LIMITS['open_files']),
+                         ('RLIMIT_FSIZE', LIMITS['file_bytes']),
+                         ('RLIMIT_CORE', LIMITS['core_bytes'])]:
+        resource.setrlimit(getattr(resource, name), (amount, amount))
+
+
+def verify_file(path, expected):
+    if sha(path.read_bytes()) != expected:
+        raise RuntimeError(f'identity mismatch: {path}')
+
+
+def invoke(payload, identity):
+    verify_file(EXE, identity['executable_sha256'])
+    verify_file(LIB, identity['library_sha256'])
+    if len(payload) > LIMITS['input_bytes']:
+        raise RuntimeError('input byte admission')
+    with tempfile.TemporaryFile(dir=HERE) as inp:
+        inp.write(payload)
+        inp.seek(0)
+        proc = subprocess.Popen([str(EXE), str(HOME)], stdin=inp,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=HERE, env=ENV,
+            shell=False, close_fds=True, start_new_session=True, preexec_fn=caps)
+        buffers = {'stdout': bytearray(), 'stderr': bytearray()}
+        deadline = time.monotonic() + LIMITS['wall_seconds']
+        try:
+            with selectors.DefaultSelector() as sel:
+                for name in buffers:
+                    stream = getattr(proc, name)
+                    os.set_blocking(stream.fileno(), False)
+                    sel.register(stream, selectors.EVENT_READ, name)
+                while sel.get_map():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise RuntimeError('reference deadline; incomplete observation')
+                    for key, _ in sel.select(min(remaining, 0.05)):
+                        name = key.data
+                        room = LIMITS[name+'_bytes'] - len(buffers[name])
+                        chunk = os.read(key.fd, min(8192, room+1))
+                        if not chunk:
+                            sel.unregister(key.fileobj)
+                        else:
+                            buffers[name].extend(chunk)
+                            if len(buffers[name]) > LIMITS[name+'_bytes']:
+                                raise RuntimeError('reference output bound; incomplete observation')
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError('reference deadline; incomplete observation')
+            status = proc.wait(timeout=remaining)
+            return status, bytes(buffers['stdout']), bytes(buffers['stderr'])
+        finally:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+            proc.stdout.close()
+            proc.stderr.close()
+
+
+def unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('duplicate JSON key')
+        result[key] = value
+    return result
+
+
+def signed(n):
+    return n - 2**32 if n >= 2**31 else n
+
+
+class Frame:
+    def __init__(self, data):
+        self.data, self.at = data, 0
+
+    def take(self, n):
+        if n < 0 or n > len(self.data)-self.at:
+            raise ValueError('truncated reference frame')
+        result = self.data[self.at:self.at+n]
+        self.at += n
+        return result
+
+    def u32(self):
+        return struct.unpack('<I', self.take(4))[0]
+
+    def string(self):
+        return self.take(self.u32())
+
+
+def decode(data, queries):
+    frame = Frame(data)
+    if frame.take(4) != b'ROS1':
+        raise ValueError('reference magic')
+    status, pattern, messages = signed(frame.u32()), signed(frame.u32()), frame.string()
+    if status != 0 or pattern <= 0:
+        raise ValueError('reference compiler/API refusal')
+    if messages and json.loads(messages.decode('utf-8'), object_pairs_hook=unique) != []:
+        raise ValueError('reference compiler diagnostics')
+    if frame.u32() != len(queries):
+        raise ValueError('reference query count')
+    records = []
+    for text, start in queries:
+        api, leftover, abend = signed(frame.u32()), signed(frame.u32()), signed(frame.u32())
+        has_data = frame.u32()
+        size = frame.u32()
+        if api != 0 or abend != 0 or has_data not in (0, 1):
+            raise ValueError('reference match/API refusal')
+        if not has_data:
+            # json encoder must provide data on a normal match. Other null
+            # pointer sentinels are errors, never ordinary no-match.
+            if size != 0:
+                raise ValueError('reference sentinel is not NO_MATCH')
+            records.append(dict(api_status=api, abend=abend, leftover=leftover,
+                                raw_json=None, span=None))
+            continue
+        raw = frame.take(size)
+        value = json.loads(raw.decode('utf-8'), object_pairs_hook=unique)
+        if not isinstance(value, dict) or not {'s', 'e', 'data', 'type'} <= set(value):
+            raise ValueError('reference root capture schema')
+        if set(value) - {'s', 'e', 'data', 'type', 'subs'}:
+            raise ValueError('unknown reference root field')
+        s, e = value['s'], value['e']
+        data_bytes = text.encode('utf-8')
+        if type(s) is not int or type(e) is not int or not 1 <= s <= e <= len(data_bytes)+1:
+            raise ValueError('reference root byte range')
+        span = [s-1, e-1]
+        if span[0] != start or not isinstance(value['data'], str):
+            raise ValueError('reference root start/data')
+        if value['data'].encode('utf-8') != data_bytes[span[0]:span[1]]:
+            raise ValueError('reference data/range disagreement')
+        if leftover != len(data_bytes)-span[1]:
+            raise ValueError('reference leftover/range disagreement')
+        records.append(dict(api_status=api, abend=abend, leftover=leftover,
+                            raw_json=raw.decode('utf-8'), span=span))
+    if frame.at != len(data):
+        raise ValueError('trailing reference output')
+    return dict(api_status=status, pattern_handle=pattern,
+                messages_utf8=messages.decode('utf-8'), prefix_queries=records)
+
+
+def bytes_frame(value):
+    return struct.pack('<I', len(value)) + value
+
+
+def main():
+    identity = json.loads((HERE/'build-identity.json').read_text())
+    for item in identity['runtime_files']:
+        verify_file(HOME/item['path'], item['sha256'])
+    cases_bytes = (HERE/'independent-cases.json').read_bytes()
+    if sha(cases_bytes) != CASES_SHA:
+        raise RuntimeError('immutable independent input identity')
+    cases = json.loads(cases_bytes)
+    raw_dir = HERE/'raw'
+    raw_dir.mkdir(exist_ok=True)
+    records, differences = [], []
+    for pattern in cases['patterns']:
+        queries, intervals = [], []
+        for cell in pattern['texts']:
+            text = cell['text']
+            boundaries, offset = [0], 0
+            for char in text:
+                offset += len(char.encode('utf-8'))
+                boundaries.append(offset)
+            begin = len(queries)
+            queries.extend((text, start) for start in boundaries)
+            intervals.append((begin, len(queries)))
+        source = pattern['source'].encode('utf-8')
+        payload = bytes_frame(source) + struct.pack('<I', len(queries))
+        for text, start in queries:
+            payload += bytes_frame(text.encode('utf-8')) + struct.pack('<I', start+1)
+        status, stdout, stderr = invoke(payload, identity)
+        for suffix, value in [('input',payload), ('stdout',stdout), ('stderr',stderr)]:
+            (raw_dir/(pattern['id']+'.'+suffix)).write_bytes(value)
+        if status != 0 or stderr:
+            raise RuntimeError(f"{pattern['id']}: reference process refused; status={status}; raw artifacts retained")
+        observed = decode(stdout, queries)
+        cells = []
+        for cell, (begin, end) in zip(pattern['texts'], intervals, strict=True):
+            results = observed['prefix_queries'][begin:end]
+            prefix = results[0]['span']
+            whole = prefix if prefix is not None and prefix[1] == len(cell['text'].encode('utf-8')) else None
+            search = next((r['span'] for r in results if r['span'] is not None), None)
+            actual = dict(at_start=prefix, whole_text=whole, search=search)
+            if actual != cell['expected_spans']:
+                differences.append(dict(pattern_id=pattern['id'], text=cell['text'],
+                                        expected=cell['expected_spans'], actual=actual))
+            cells.append(dict(text=cell['text'], observed_spans=actual,
+                              prefix_query_range=[begin,end]))
+        records.append(dict(id=pattern['id'], source=pattern['source'],
+                            compile=observed, texts=cells,
+                            input_sha256=sha(payload), stdout_sha256=sha(stdout), stderr_sha256=sha(stderr)))
+    for item in identity['runtime_files']:
+        verify_file(HOME/item['path'], item['sha256'])
+    result = dict(schema_version=1, profile=cases['profile'],
+        provenance=dict(upstream_commit='24dd25e12e650595bb9d37e2d4d12eb45408487a',
+            independent_cases_sha256=CASES_SHA, build_identity_sha256=sha((HERE/'build-identity.json').read_bytes()),
+            runner_sha256=sha(Path(__file__).read_bytes()), limits=LIMITS, environment=ENV,
+            native_api='rosie_compile unchanged source; rosie_match2 json, startpos=offset+1,endpos=0,collect_times=0',
+            adapters='AtStart is native prefix at byte0. Search is first successful native prefix across UTF8 boundaries. WholeText filters the byte0 prefix to end==input.len. Adapters apply only to this nonempty fixed-literal profile, not arbitrary PEG alternatives or CLI find root captures.',
+            caveat='Locally built exact-revision source, not an official prebuilt executable. Finite synthetic conformance, no usage coverage/performance/general compatibility claim. Process bounds are not a filesystem or network sandbox.'),
+        pattern_count=len(records), scope_cells=sum(len(p['texts'])*3 for p in records),
+        native_prefix_queries=sum(len(p['compile']['prefix_queries']) for p in records),
+        discrepancy_count=len(differences), discrepancies=differences, patterns=records)
+    output = HERE/'r0b-official-observations.json'
+    output.write_text(json.dumps(result,ensure_ascii=True,indent=2)+'\n')
+    print(json.dumps(dict(path=str(output),sha256=sha(output.read_bytes()),patterns=len(records),
+                         scope_cells=result['scope_cells'],prefix_queries=result['native_prefix_queries'],
+                         discrepancies=len(differences))))
+
+
+if __name__ == '__main__':
+    main()

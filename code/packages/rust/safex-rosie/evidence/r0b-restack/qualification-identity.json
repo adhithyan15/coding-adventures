@@ -1,0 +1,129 @@
+{
+  "source_commit": "58207bfa240d572f9b2fb946d589c535251ca0c0",
+  "source_tree": "905b6336a1f56148ecaa45c1ea5bfb89805ce073",
+  "old_ready": "7c994006e9113356bec4e8f0f47dda12eb0a97b9",
+  "build_target": "/workspace/safex-work/target-rosie-r0b-restack",
+  "environment": {
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_BUILD_JOBS": "1",
+    "CARGO_PROFILE_DEV_DEBUG": "0",
+    "CARGO_PROFILE_TEST_DEBUG": "0"
+  },
+  "scope": "Functional restack qualification only, no new timing or coverage run. Original R0b profiling target untouched. Hash-bound old coverage remains historical evidence.",
+  "source_bindings": {
+    "code/packages/rust/safex-rosie": {
+      "old": "0efccc0e1f649b154e6954d2d89e4dc21b305b38",
+      "restacked": "0efccc0e1f649b154e6954d2d89e4dc21b305b38",
+      "identical": true
+    },
+    "code/grammars/rosie": {
+      "old": "fd76aabdc8bcd6040da78456beffad5a02b5fe0c",
+      "restacked": "fd76aabdc8bcd6040da78456beffad5a02b5fe0c",
+      "identical": true
+    },
+    "code/specs/SAFEX28-rosie-frontend.md": {
+      "old": "0e1d1cb2dd32ca66aef64b0e86e2142e4c07d323",
+      "restacked": "0e1d1cb2dd32ca66aef64b0e86e2142e4c07d323",
+      "identical": true
+    },
+    "code/packages/rust/safex-vm": {
+      "old": "f8c2fc9092a7809ec410cf26d031902f39834a11",
+      "restacked": "f8c2fc9092a7809ec410cf26d031902f39834a11",
+      "identical": true
+    },
+    "code/packages/rust/grammar-tools": {
+      "old": "9b7e63c8e36f4413e822dd399f191ca6da4bffc9",
+      "restacked": "9b7e63c8e36f4413e822dd399f191ca6da4bffc9",
+      "identical": true
+    },
+    "code/packages/rust/lexer": {
+      "old": "fc467462e1d0909fa3d36e536c8ef7539c733e90",
+      "restacked": "fc467462e1d0909fa3d36e536c8ef7539c733e90",
+      "identical": true
+    },
+    "code/packages/rust/parser": {
+      "old": "9b0103a0346587290773d2d88358e655b55391fa",
+      "restacked": "9b0103a0346587290773d2d88358e655b55391fa",
+      "identical": true
+    },
+    "code/packages/rust/state-machine": {
+      "old": "0afbc9781b1f0825d04010c28f260b0ba183d4a2",
+      "restacked": "0afbc9781b1f0825d04010c28f260b0ba183d4a2",
+      "identical": true
+    },
+    "code/packages/rust/zeroize": {
+      "old": "b8da82646abe76fd4a061b29e6fd60b034191ded",
+      "restacked": "b8da82646abe76fd4a061b29e6fd60b034191ded",
+      "identical": true
+    },
+    "code/packages/rust/sha256": {
+      "old": "d57d9aa22b96abca76bc6cab9c82684090b4f139",
+      "restacked": "d57d9aa22b96abca76bc6cab9c82684090b4f139",
+      "identical": true
+    },
+    ".cargo/config.toml": {
+      "old": "57747f7c96efdc16c93495218cbea10a14ed3a24",
+      "restacked": "57747f7c96efdc16c93495218cbea10a14ed3a24"
+    },
+    "code/packages/rust/Cargo.toml": {
+      "old": "c92dadc2ed0152e35fadf9bb445c89877231b9de",
+      "restacked": "270e5d510384dcd31c0cf4365237055ff3471049"
+    },
+    "code/packages/rust/Cargo.lock": {
+      "old": "26fe56b175577a5d0c78b2118dcc800316715a93",
+      "restacked": "665fd89654f82ec2e71faa8eef9c07ef8ecf7475"
+    },
+    "CLAUDE.md": {
+      "old": "cfee9fad8f8a2eaca0459eecf2905abad487bf45",
+      "restacked": "cfee9fad8f8a2eaca0459eecf2905abad487bf45"
+    },
+    "AGENTS.md": {
+      "old": "9d0f17414ecbe028c4874ba9189f98eb38fc9aea",
+      "restacked": "9d0f17414ecbe028c4874ba9189f98eb38fc9aea"
+    },
+    "code/specs/CI-S19-warehouse-pattern.md": {
+      "old": "02e79d1da7f2ba719d14fe7420e7e73d2a412c3c",
+      "restacked": "02e79d1da7f2ba719d14fe7420e7e73d2a412c3c"
+    }
+  },
+  "fresh_native_test_binaries": {
+    "/workspace/safex-work/target-rosie-r0b-restack/debug/build/safex-rosie/79d145ec51472e26/out/cpu_model-79d145ec51472e26": {
+      "bytes": 10012672,
+      "sha256": "b89b4d307d64d63275432f22fde3c73f74eeb30c91b6119435ab658fa4a5ccac"
+    },
+    "/workspace/safex-work/target-rosie-r0b-restack/debug/build/safex-rosie/0bf2e839c060afed/out/cpu_official-0bf2e839c060afed": {
+      "bytes": 11965936,
+      "sha256": "2dddcef9e87afd00560e9fa5b425452aabec2d7754e3b77bea8e6534b2c4cdfa"
+    },
+    "/workspace/safex-work/target-rosie-r0b-restack/debug/build/safex-rosie/9f84fd73b5f3277f/out/grammar-9f84fd73b5f3277f": {
+      "bytes": 7978368,
+      "sha256": "a1e5641d468c9afb1373b5a0a4dbf40216bdb166caeb045f736f02a2148cb972"
+    },
+    "/workspace/safex-work/target-rosie-r0b-restack/debug/build/safex-rosie/10a111f7302cf7a0/out/safex_rosie-10a111f7302cf7a0": {
+      "bytes": 9381248,
+      "sha256": "e13f48602352830b474d60683e402122b09b66698dea11143a3652091573033a"
+    }
+  },
+  "initial_diagnostics": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--package",
+        "safex-rosie",
+        "--",
+        "--check"
+      ],
+      "log": "fmt-initial-workspace-partial.log",
+      "status": "PARTIAL_TERMINATED_LOCAL_READONLY_CHECK",
+      "exit": 143,
+      "reason": "Accidental --all traversed unrelated workspace files. No edits; explicit root authorization to terminate irrelevant local check. Never a package qualification pass."
+    },
+    {
+      "log": "apply-initial-snapshot.log",
+      "status": "SAFE_PRE_MUTATION_REFUSAL",
+      "reason": "No-checkout sparse index unpopulated; initialized with read-tree before retry. No restack-started receipt or child mutation from that attempt."
+    }
+  ]
+}
