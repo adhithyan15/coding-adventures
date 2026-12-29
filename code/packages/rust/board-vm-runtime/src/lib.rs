@@ -158,6 +158,25 @@ pub trait BoardHal {
     /// retryable by the caller. A no-op is not conforming.
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError>;
 
+    // ## The release contract (BVM22, "Run-time faults and release")
+    //
+    // Every release below, and `gpio_close`, answers `Ok(())` for something
+    // this HAL never opened or drove: a pin never driven, a bus never
+    // opened, a feature the board does not offer. The runtime records an output *before* the HAL
+    // call that drives it, so it releases things whose open or write
+    // failed, and the fault-stop hook releases everything it could have
+    // driven. A release that fails is fail-closed: the runtime keeps the
+    // resource recorded and refuses every run until a release succeeds. So
+    // a release that answers an error for a thing that was never there
+    // locks the board until a power cycle (or a `RESET_VM` that abandons
+    // it). Only a pin or controller that may still be driven may fail.
+    //
+    // The socket closes differ on purpose. The runtime calls them only for
+    // a socket whose open succeeded, never on speculation, and their
+    // defaults refuse: a board that implements an open but forgets its
+    // close then fails closed (the socket stays recorded and runs are
+    // refused) instead of leaking a live socket behind an `Ok`.
+
     /// Stop driving `pin` as a PWM output and return it to the safe state.
     /// Called for every pin a program passed to `pwm_write`, including pins
     /// whose write failed, so releasing a pin that was never driven must
@@ -184,10 +203,13 @@ pub trait BoardHal {
     fn can_close(&mut self, token: u32) -> Result<(), HalError>;
 
     /// Put every pin this HAL can drive into the safe state, by whatever
-    /// means remain, and do not fail. Called when a release failed where no
-    /// host can send `STOP` (an embedded image, a boot autorun): there is
-    /// nobody to retry, so the board stops driving outputs rather than leave
-    /// them in an unknown state.
+    /// means remain, and do not fail. Called whenever a release fails: by a
+    /// live device (`board-vm-device`), which then keeps refusing runs until
+    /// `STOP` or `RESET_VM` completes the release; by an image with no host
+    /// (an embedded image, a boot autorun), which then halts; and by
+    /// [`Runtime::fault_stop_and_abandon`]. The board stops driving outputs
+    /// rather than leave them in an unknown state. Pins the board's own
+    /// transport uses are left alone (no program can open them).
     fn fault_stop(&mut self);
 
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError>;
@@ -699,6 +721,22 @@ where
     matrix_driven: bool,
 }
 
+/// What [`Runtime::fault_stop_and_abandon`] forgot without the HAL agreeing
+/// it was closed: the resources a fault-stop cannot reach.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Abandoned {
+    pub tcp_sockets: u8,
+    pub udp_sockets: u8,
+    pub dns_socket: bool,
+}
+
+impl Abandoned {
+    /// Nothing was abandoned: every non-pin resource had been released.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// Which pin-driven output [`Runtime::record_driven`] records.
 #[derive(Debug, Clone, Copy)]
 enum Output {
@@ -853,6 +891,58 @@ where
             self.cleanup_generation_bumped = false;
             Ok(())
         }
+    }
+
+    /// The last resort when [`Self::release_all`] keeps failing (BVM22,
+    /// "When release fails"): call the HAL's fault-stop hook, then forget
+    /// everything the program held, and say which resources were abandoned.
+    ///
+    /// | resource                      | after this                          |
+    /// |-------------------------------|-------------------------------------|
+    /// | GPIO and bus handles, the PWM and DAC records, the LED matrix | undriven by `fault_stop`, then forgotten |
+    /// | TCP and UDP sockets, the pending DNS socket | abandoned: forgotten, and reported in [`Abandoned`] |
+    ///
+    /// The distinction is what can still act on the world. A pin-driving
+    /// resource is safe once `fault_stop` has undriven its pins, whatever its
+    /// own close said. A socket is not a pin: `fault_stop` cannot reach it,
+    /// so it is reported, because the network peer may still see it open.
+    ///
+    /// Afterwards nothing is recorded, the stack and locals are empty, every
+    /// handle that was open is stale (its generation is bumped once), and
+    /// runs are no longer refused with `CleanupPending`.
+    pub fn fault_stop_and_abandon(&mut self) -> Abandoned {
+        self.hal.fault_stop();
+        self.stack_len = 0;
+        self.clear_locals();
+        self.mark_cleanup_pending();
+        let mut abandoned = Abandoned {
+            dns_socket: self.pending_dns_udp.take().is_some(),
+            ..Abandoned::default()
+        };
+        for slot in self.handles.iter_mut().take(u8::MAX as usize) {
+            if !slot.open {
+                continue;
+            }
+            match slot.kind {
+                HandleKind::NetworkTcp => {
+                    abandoned.tcp_sockets = abandoned.tcp_sockets.saturating_add(1)
+                }
+                HandleKind::NetworkUdp => {
+                    abandoned.udp_sockets = abandoned.udp_sockets.saturating_add(1)
+                }
+                _ => {}
+            }
+            *slot = HandleSlot {
+                generation: slot.generation,
+                ..HandleSlot::default()
+            };
+        }
+        self.pwm_driven = DrivenPins::NONE;
+        self.dac_driven = DrivenPins::NONE;
+        self.matrix_driven = false;
+        self.cleanup_pending = false;
+        self.cleanup_generation_bumped = false;
+        abandoned
     }
 
     /// Whether an earlier release failed, so that every run is refused with
@@ -3092,6 +3182,7 @@ mod tests {
         Write(u32, Level),
         GpioClose(u32),
         // The BVM22 releases, recorded like every other call.
+        FaultStop,
         PwmRelease(u16),
         DacRelease(u16),
         LedMatrixRelease,
@@ -3226,9 +3317,9 @@ mod tests {
             self.events.push(Event::CanClose(token));
             Ok(())
         }
-        /// The runtime never calls the hook; only a hostless image does.
+        /// Recorded: only `fault_stop_and_abandon` may call it.
         fn fault_stop(&mut self) {
-            unreachable!("the runtime called the fault-stop hook")
+            self.events.push(Event::FaultStop);
         }
 
         fn capabilities(&self) -> CapabilitySet {
@@ -4921,6 +5012,57 @@ mod tests {
         );
         assert_eq!(report.open_handles, 1);
         assert_eq!(runtime.hal().events, vec![Event::I2cOpen(0)]);
+    }
+
+    /// `fault_stop_and_abandon` runs the hook first, then forgets
+    /// everything, reporting only the sockets it could not close.
+    #[test]
+    fn fault_stop_and_abandon_reports_sockets_and_forgets_pins() {
+        let mut runtime: Runtime<FakeHal, 4, 4> = Runtime::new(FakeHal::new());
+        let gpio = runtime.alloc_handle(0, HandleKind::Gpio, 2);
+        runtime.alloc_handle(1, HandleKind::NetworkTcp, 20);
+        runtime.alloc_handle(2, HandleKind::NetworkTcp, 21);
+        runtime.alloc_handle(3, HandleKind::NetworkUdp, 30);
+        runtime.pending_dns_udp = Some(31);
+        runtime.pwm_driven.insert(9);
+        runtime.dac_driven.insert(15);
+        runtime.matrix_driven = true;
+        let failures = [
+            (CloseKind::Gpio, 2, HalError::BoardFault),
+            (CloseKind::Tcp, 20, HalError::BoardFault),
+            (CloseKind::Tcp, 21, HalError::BoardFault),
+            (CloseKind::Udp, 30, HalError::BoardFault),
+            (CloseKind::Udp, 31, HalError::BoardFault),
+        ];
+        runtime.hal_mut().close_failures.extend(failures);
+        assert!(runtime.release_all().is_err());
+        assert!(runtime.cleanup_pending());
+        runtime.hal_mut().events.clear();
+
+        let abandoned = runtime.fault_stop_and_abandon();
+        assert_eq!(
+            abandoned,
+            Abandoned {
+                tcp_sockets: 2,
+                udp_sockets: 1,
+                dns_socket: true,
+            }
+        );
+        assert!(!abandoned.is_empty());
+        assert_eq!(runtime.hal().events, vec![Event::FaultStop]);
+        assert!(!runtime.cleanup_pending());
+        assert!(!runtime.holds_resources());
+        assert_eq!(
+            runtime.handle_token(gpio, HandleKind::Gpio, 0),
+            Err(RuntimeError {
+                ip: 0,
+                kind: RuntimeErrorKind::HandleNotFound,
+            })
+        );
+        assert!(runtime.run_code(&[0x00], 1).is_ok());
+
+        // With nothing held, nothing is abandoned.
+        assert!(runtime.fault_stop_and_abandon().is_empty());
     }
 
     /// A halt without keep closes every bus handle the run left open,

@@ -413,16 +413,15 @@ fn failing_cleanup_is_reported_and_retried() {
         "budget",
     );
     assert_eq!(device.hal().open.len(), 1);
-    for frame in [
-        stop_frame(),
-        request(MessageType::RESET_VM, 10, &[]),
-        begin_frame(8, 0),
-    ] {
+    // STOP and PROGRAM_BEGIN: a failed release is reported, the fault-stop
+    // hook undrives the pins (the fake forgets them), and the runtime keeps
+    // its record, so the loaded program must not run.
+    for (index, frame) in [stop_frame(), begin_frame(8, 0)].into_iter().enumerate() {
         let next = device.hal().calls + 1;
         device.hal_mut().fail_at = Some((next, HalError::BoardFault));
         expect_type(&mut device, &frame, MessageType::ERROR, "failing close");
-        assert_eq!(device.hal().open.len(), 1);
-        // While quarantined the loaded program must not run.
+        assert_eq!(device.hal().fault_stops, index as u32 + 1);
+        assert!(device.runtime().cleanup_pending());
         expect_type(
             &mut device,
             &run_frame(0, 100),
@@ -430,5 +429,19 @@ fn failing_cleanup_is_reported_and_retried() {
             "quarantine",
         );
     }
+    // RESET_VM whose release fails again: the fault-stop hook runs once
+    // more, and the runtime forgets the GPIO handle (a pin, which the hook
+    // has undriven), so the VM is reset and answered as one.
+    let next = device.hal().calls + 1;
+    device.hal_mut().fail_at = Some((next, HalError::BoardFault));
+    expect_type(
+        &mut device,
+        &request(MessageType::RESET_VM, 10, &[]),
+        MessageType::RESET_VM,
+        "reset after a failing close",
+    );
+    assert_eq!(device.hal().fault_stops, 3);
+    assert!(!device.runtime().cleanup_pending());
+    assert!(!device.runtime().holds_resources());
     assert_still_usable(&mut device, "after failed cleanup");
 }

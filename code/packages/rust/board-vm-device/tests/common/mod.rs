@@ -34,6 +34,13 @@ pub struct FakeBoard {
     pub opened: Vec<u16>,
     /// The bytes of every persisted program, in order.
     pub stored_modules: Vec<Vec<u8>>,
+    /// How many times the fault-stop hook ran. It undrives every pin: they
+    /// move from `open` to `stopped`.
+    pub fault_stops: u32,
+    /// Pins the fault-stop hook undrove whose handles the runtime still
+    /// holds. Closing one succeeds (the release contract: releasing what is
+    /// no longer driven is `Ok`); closing a pin in neither set is a bug.
+    pub stopped: BTreeSet<u32>,
 }
 
 impl FakeBoard {
@@ -74,7 +81,10 @@ impl BoardHal for FakeBoard {
     fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
         Ok(())
     }
-    fn fault_stop(&mut self) {}
+    fn fault_stop(&mut self) {
+        self.fault_stops += 1;
+        self.stopped.append(&mut self.open);
+    }
 
     fn capabilities(&self) -> CapabilitySet {
         self.capabilities.unwrap_or(CapabilitySet::blink_mvp())
@@ -84,6 +94,7 @@ impl BoardHal for FakeBoard {
         if !self.open.insert(pin.into()) {
             return Err(HalError::ResourceBusy);
         }
+        self.stopped.remove(&pin.into());
         self.opened.push(pin);
         Ok(pin.into())
     }
@@ -96,9 +107,14 @@ impl BoardHal for FakeBoard {
         self.enter().map(|()| Level::High)
     }
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
-        assert!(self.open.contains(&token), "double close of pin {token}");
+        assert!(
+            self.open.contains(&token) || self.stopped.contains(&token),
+            "double close of pin {token}"
+        );
         self.enter()?;
-        self.open.remove(&token);
+        if !self.open.remove(&token) {
+            self.stopped.remove(&token);
+        }
         Ok(())
     }
     fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {

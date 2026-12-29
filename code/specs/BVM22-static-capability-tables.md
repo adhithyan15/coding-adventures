@@ -475,6 +475,18 @@ An `*.open` that returns an error has given the runtime no token, so the
 runtime cannot undo it. The HAL contract is therefore: an open that fails
 leaves every pin it touched in the safe state and nothing claimed.
 
+Releasing something the HAL never opened or drove returns `Ok`: a pin never
+driven, a bus never opened, a feature the board does not offer. The runtime
+records an output before the call that drives it, so it releases things
+whose write failed before anything was driven, and the fault-stop hook
+releases everything it could have driven. A release that answered an error
+for a thing that was never there would hold the board in the release-pending
+state for good. Only something that may still be driven may fail its
+release. The socket closes are the exception: the runtime calls them only
+for a socket whose open succeeded, and their defaults refuse, so a port that
+implements an open but not its close fails closed rather than leak a live
+socket behind an `Ok`.
+
 **One release function.** `Runtime::release_all` closes every handle through
 the matching HAL close, closes the pending DNS socket, releases every pin in
 the bitmap, releases the LED matrix if its flag is set, and empties the
@@ -516,20 +528,34 @@ failed", with the original offset, because an output may still be driven and
 that is what needs action first. The board then refuses `RUN` until
 `RESET_VM` or `STOP` completes the release.
 
-**When a release fails with no host to retry** (an embedded image, or a boot
-autorun), the image calls its port's fault-stop hook. The hook writes chip
-registers to undrive every pin a program could drive: every pin in the
-board's pin table that has a mode, and every other pin a call can drive
-without being in the table, which today means the LED matrix's pins (the Uno
-R4's table lists 0–19 and not them). It leaves reserved pins and the
-transport's pins alone. It cannot fail and returns nothing; BVM14 port
-qualification checks what it leaves, matrix pins included. What follows
-depends on the image:
+**The fault-stop hook.** Each port has one. It writes chip registers to
+undrive every pin a program could drive: every pin in the board's pin table
+that has a mode, and every other pin a call can drive without being in the
+table, which today means the LED matrix's pins (the Uno R4's table lists
+0–19 and not them). It leaves reserved pins, the transport's pins among
+them, alone. It cannot fail and returns nothing; BVM14 port qualification
+checks what it leaves, matrix pins included.
 
-| Image | After the hook |
+**When release fails.** Whenever any release fails, on any image, the image
+calls the fault-stop hook at once: a run's own release, `STOP`'s, the
+release before a reset-flagged `RUN` or `PROGRAM_BEGIN`, and the discard of a
+paused background run. A failed release means an output may still be driven,
+and a live device may wait any length of time for the host; until then
+nothing a program drove stays driven. The runtime keeps its records, so the
+release stays pending, `RUN` is refused and the host still learns which
+release failed. What follows depends on the image and the request:
+
+| Image or request | After the hook |
 | --- | --- |
-| Live (a boot autorun) | Keeps serving in the release-pending state: answers `HELLO`, refuses `RUN` and `RUN_STORED` with `BoardFault`, "resource cleanup failed", and completes the release on `RESET_VM` |
+| Live, any request | Keeps serving in the release-pending state: answers `HELLO`, refuses `RUN` and `RUN_STORED` with `BoardFault`, "resource cleanup failed". `STOP`, a reset-flagged `RUN` and `PROGRAM_BEGIN` retry the release, and a retry that completes it ends the pending state |
+| Live, `RESET_VM` | Retries the release. If it fails again, the hook runs again and the runtime forgets everything it recorded: the pin-driving resources (GPIO and bus handles, PWM and DAC pins, the matrix), which the hook has undriven, and the sockets (TCP, UDP and the pending DNS socket), which the hook cannot reach and which are abandoned. The VM is reset either way and the pending state ends. If no socket was abandoned the answer is the usual empty `RESET_VM`; if one was, it is `BoardFault` naming the kinds abandoned ("reset; abandoned tcp sockets"), because the empty answer BVM01 requires cannot carry the report |
+| Live, `BOOTLOADER_REBOOT` | Reboots anyway: a board that cannot release can always be reflashed, and the reboot clears what the runtime still recorded |
 | Embedded | Halts: starts no further run and does not restart |
+
+A pin-driving resource is never forgotten on the strength of a failed close
+alone: only after the hook has run. A socket is not a pin, so after the hook
+the worst an abandoned one does is stay open toward its peer until the
+peer's timeout; the error answer says so.
 
 **The watchdog.** A program may arm it, and some chips cannot disarm it.
 
@@ -573,11 +599,15 @@ step named:
 - *A second error kind.* `CleanupFailed` is the release failing;
   `CleanupPending` is a run refused because an earlier release is still
   pending. Both reach the host as `BoardFault`, "resource cleanup failed".
-- *The fault-stop hook is `BoardHal::fault_stop`.* The transport pins it
-  leaves alone: GPIO1 and GPIO3 on the ESP32 DevKit V1 (UART0, the USB
-  bridge); D0 and D1 on the classic AVR Arduinos (the USB bridge); none on
-  the Uno R4 (native USB) and the Pico (native USB). It also leaves the Pico
-  W's GPIO23 to GPIO25, which the wireless chip owns. On the Uno R4 it
+- *The fault-stop hook is `BoardHal::fault_stop`*, and the device calls it
+  from `BoardVmDevice` on every failed release. `RESET_VM`'s forgetting is
+  `Runtime::fault_stop_and_abandon`, which calls the hook itself and returns
+  what it abandoned. The transport and wireless pins it leaves alone are
+  the reserved pins above; the pin tables (`ESP32_DEVKIT_V1_DIGITAL_PINS`,
+  `ARDUINO_SERIAL_LINK_DIGITAL_PINS`, the Mega's, `PICO_W_DIGITAL_PINS`)
+  give them no mode, and the host tables are built from the same constants.
+  Wi-Fi association is not a runtime resource yet (no call joins a
+  network), so there is nothing of it to release or abandon. On the Uno R4 it
   goes through every release the backend has, not only `release_gpio`
   (a backend's GPIO release covers only the pins its GPIO open drove): each
   header pin with a mode, each PWM pin, the DAC pin, every I²C, SPI, UART
@@ -877,7 +907,9 @@ opens.
 | A release failing in a boot autorun on a live image | The hook is called as above with the transport's pins untouched; the image answers `HELLO`, refuses `RUN` until `RESET_VM`, and after a simulated reset does not autorun |
 | A program arms the watchdog and halts, faults, or fails its release; then a simulated watchdog reset, repeated | No autorun after the reset and no loop; the watchdog is serviced while halted; a host's `RESET_VM` clears the condition |
 | One close failing in the middle of a release with several resources open | Every other resource, including the pending DNS socket, is still released in the same pass; only the failed one stays recorded |
-| Each close and release method failing during that release | The reply is `BoardFault`, "resource cleanup failed", with the original offset; the resource stays recorded and the release pending; `RUN` is refused until a retry through `RESET_VM` or `STOP` completes it |
+| Each close and release method failing during that release | The reply is `BoardFault`, "resource cleanup failed", with the original offset; the fault-stop hook has run; the resource stays recorded and the release pending; `RUN` is refused until a retry through `STOP` completes it, or `RESET_VM` completes or abandons it |
+| A release that keeps failing, then `RESET_VM` | The hook runs again; the VM is reset and `RUN` works; the answer is the empty `RESET_VM` when only pin resources were held, and `BoardFault` naming the abandoned kinds when a socket was |
+| A release that keeps failing, then `BOOTLOADER_REBOOT` | The hook runs and the reboot is accepted |
 | A slot holding bytes the current `FEATURES` refuse, loaded at boot and by `RUN_STORED` | Not run; reported; the board still answers `HELLO` |
 | `HELLO_ACK` with a new `board_nonce` in the middle of a session | The host discards its table and set and resolves again before any upload |
 

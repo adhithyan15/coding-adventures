@@ -1318,23 +1318,22 @@ mod tests {
     }
 
     #[test]
-    fn reset_vm_cleans_up_device_runtime_and_reports_retryable_cleanup_failure() {
+    fn reset_vm_cleans_up_device_runtime_even_when_a_close_fails() {
         let mut client: BoardVmClient<_, 256, 512, 512> =
             BoardVmClient::new(DeviceTransport::new(true));
         let run = client.blink_onboard_led(7, 100).unwrap();
         assert_eq!(run.open_handles, 1);
         assert_eq!(client.transport().device.loaded_program_id(), Some(7));
 
-        let cleanup_error = client.reset_vm().unwrap_err();
-        let ClientError::Board(cleanup_error) = cleanup_error else {
-            panic!("device cleanup failure must remain a typed board error");
-        };
-        assert_eq!(cleanup_error.request_id, 5);
-        assert_eq!(cleanup_error.bytecode_offset, NO_BYTECODE_OFFSET);
-        assert_eq!(client.transport().device.hal().close_attempts, 1);
-
+        // The pin's close fails, so the device runs its fault-stop hook and
+        // forgets the pin (BVM22, "When release fails"): RESET_VM resets.
+        // A typed cleanup error from RESET_VM is
+        // `reset_vm_returns_correlated_cleanup_error_and_can_retry`.
         assert_eq!(client.reset_vm(), Ok(()));
-        assert_eq!(client.transport().device.hal().close_attempts, 2);
+        assert_eq!(client.transport().device.hal().close_attempts, 1);
+        assert!(!client.transport().device.runtime().holds_resources());
+        assert_eq!(client.reset_vm(), Ok(()));
+        assert_eq!(client.transport().device.hal().close_attempts, 1);
         let requests = &client.transport().requests;
         assert_eq!(
             requests.len(),

@@ -153,7 +153,15 @@ fn a_failed_discard_refuses_the_request_until_stop_completes_the_release() {
             0,
             "{ctx}: stored after a failed release"
         );
-        assert_eq!(device.hal().open.iter().copied().collect::<Vec<_>>(), [2]);
+        // The failed release ran the fault-stop hook: the pin is undriven,
+        // but the runtime still holds its handle until a release succeeds.
+        assert_eq!(device.hal().fault_stops, 1, "{ctx}");
+        assert!(device.hal().open.is_empty(), "{ctx}");
+        assert_eq!(
+            device.hal().stopped.iter().copied().collect::<Vec<_>>(),
+            [2]
+        );
+        assert!(device.runtime().cleanup_pending(), "{ctx}");
         assert!(
             !device.is_background_running(),
             "{ctx}: the run was dropped"
@@ -176,6 +184,8 @@ fn a_failed_discard_refuses_the_request_until_stop_completes_the_release() {
         let header = report(&mut device, &stop_frame(), ctx);
         assert_eq!(header.open_handles, 0);
         assert!(device.hal().open.is_empty(), "{ctx}");
+        assert!(device.hal().stopped.is_empty(), "{ctx}");
+        assert!(!device.runtime().holds_resources(), "{ctx}");
         assert_still_usable(&mut device, ctx);
     }
 }

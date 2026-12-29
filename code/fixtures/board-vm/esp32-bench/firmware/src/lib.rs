@@ -290,8 +290,8 @@ mod embedded {
     static mut RUNTIME: Runtime<BenchHal, MAX_STACK, MAX_HANDLES> = Runtime::new(BenchHal);
     static mut PARSED: Option<Module<'static>> = None;
     /// Set once a release has failed: the fault-stop hook has run, and the
-    /// image halts, starting no further run (BVM22, "When a release fails
-    /// with no host to retry").
+    /// image halts, starting no further run (BVM22, "When release fails",
+    /// the embedded row).
     static mut HALTED: bool = false;
 
     /// Parse and validate the compiled-in module once, at boot, the way a

@@ -34,7 +34,7 @@ use board_vm_protocol::{
     RUN_FLAG_KEEP_HANDLES_AFTER_RUN, RUN_FLAG_RESET_VM_BEFORE_RUN,
 };
 use board_vm_runtime::{
-    BoardHal, HalError, RunCursor, RunEnd, RunReport as RuntimeRunReport,
+    Abandoned, BoardHal, HalError, RunCursor, RunEnd, RunReport as RuntimeRunReport,
     RunStatus as RuntimeRunStatus, Runtime, RuntimeError, Value as RuntimeValue,
 };
 
@@ -1828,10 +1828,43 @@ where
     /// Stop any background execution and release all VM-owned HAL resources.
     ///
     /// The runtime remains in place when cleanup fails so a caller can retry
-    /// without losing custody of resources whose close operation failed.
+    /// without losing custody of resources whose close operation failed; the
+    /// board's fault-stop hook has undriven its pins meanwhile (see
+    /// [`Self::release_everything`]).
     pub fn stop_and_reset(&mut self) -> Result<(), RuntimeError> {
         self.background = None;
-        self.runtime.release_all()
+        self.release_everything()
+    }
+
+    /// `release_all`, and if it fails, the HAL's fault-stop hook (BVM22,
+    /// "When release fails"). A failed release means something may still be
+    /// driven, and a live device may wait any length of time for the host's
+    /// `STOP` or `RESET_VM`: until then, nothing a program drove is left
+    /// driven. The runtime keeps its records (and refuses runs with
+    /// `CleanupPending`) so that the host still learns of the failure and
+    /// retries the release itself.
+    fn release_everything(&mut self) -> Result<(), RuntimeError> {
+        let released = self.runtime.release_all();
+        if released.is_err() {
+            self.runtime.hal_mut().fault_stop();
+        }
+        released
+    }
+
+    /// The fault-stop hook for a run whose own release failed: the runtime
+    /// answers `CleanupFailed` after trying to release at the end of a run,
+    /// and the device stops the pins exactly as [`Self::release_everything`]
+    /// does.
+    fn after_run(
+        &mut self,
+        result: Result<RuntimeRunReport, RuntimeError>,
+    ) -> Result<RuntimeRunReport, BoardFault> {
+        if let Err(error) = result {
+            if error.kind == board_vm_runtime::RuntimeErrorKind::CleanupFailed {
+                self.runtime.hal_mut().fault_stop();
+            }
+        }
+        result.map_err(BoardFault::from_runtime)
     }
 
     /// Drop a paused background run, if there is one, releasing everything
@@ -1844,7 +1877,7 @@ where
     /// what it could not release, and the error is `BoardFault::Cleanup`.
     fn discard_background(&mut self) -> Result<(), BoardFault> {
         if self.background.take().is_some() {
-            self.runtime.release_all().map_err(BoardFault::Cleanup)?;
+            self.release_everything().map_err(BoardFault::Cleanup)?;
         }
         Ok(())
     }
@@ -2240,19 +2273,17 @@ where
             return write_run_report_response(report, request.request_id, payload_out, frame_out);
         }
 
-        let report = self
-            .runtime
-            .run_admitted_module_slice(
-                &module,
-                admitted_for,
-                &mut RunCursor::new(),
-                run.instruction_budget,
-                RunEnd {
-                    background: false,
-                    keep,
-                },
-            )
-            .map_err(BoardFault::from_runtime)?;
+        let result = self.runtime.run_admitted_module_slice(
+            &module,
+            admitted_for,
+            &mut RunCursor::new(),
+            run.instruction_budget,
+            RunEnd {
+                background: false,
+                keep,
+            },
+        );
+        let report = self.after_run(result)?;
         write_run_report_response(
             BackgroundRunReport::from_runtime(
                 run.program_id,
@@ -2314,7 +2345,20 @@ where
         {
             return Err(BoardFault::InvalidFrame);
         }
-        self.stop_and_reset().map_err(BoardFault::Cleanup)?;
+        // RESET_VM is the host's last word on what the program held (BVM22,
+        // "When release fails"). If the release fails again, the fault-stop
+        // hook undrives every pin, and the runtime forgets everything: the
+        // pins are safe, and what a fault-stop cannot reach (sockets) is
+        // abandoned and reported. Either way the VM is reset and runs are no
+        // longer refused; a report of abandoned sockets is an error answer,
+        // since the empty RESET_VM answer cannot carry it.
+        self.background = None;
+        if self.runtime.release_all().is_err() {
+            let abandoned = self.runtime.fault_stop_and_abandon();
+            if !abandoned.is_empty() {
+                return Err(BoardFault::Abandoned(abandoned));
+            }
+        }
         write_response(MessageType::RESET_VM, request.request_id, &[], frame_out)
     }
 
@@ -2346,7 +2390,11 @@ where
         if !self.runtime.hal().supports_bootloader_reboot() {
             return Err(BoardFault::UnsupportedMessage);
         }
-        self.stop_and_reset().map_err(BoardFault::Cleanup)?;
+        // A board that cannot release must still be reflashable: if the
+        // release fails, the fault-stop hook (inside `stop_and_reset`) has
+        // undriven every pin, and the reboot goes ahead. The reboot clears
+        // whatever the runtime still recorded.
+        let _ = self.stop_and_reset();
         self.bootloader_reboot_requested = true;
         write_response(
             MessageType::BOOTLOADER_REBOOT,
@@ -2382,19 +2430,17 @@ where
         let Ok(module) = parse_module(&self.program[..self.program_len]) else {
             return Err(self.release_discarded(BoardFault::InvalidBytecode));
         };
-        let report = self
-            .runtime
-            .run_admitted_module_slice(
-                &module,
-                supported,
-                &mut background.cursor,
-                instruction_budget,
-                RunEnd {
-                    background: true,
-                    keep: background.keep,
-                },
-            )
-            .map_err(BoardFault::from_runtime)?;
+        let result = self.runtime.run_admitted_module_slice(
+            &module,
+            supported,
+            &mut background.cursor,
+            instruction_budget,
+            RunEnd {
+                background: true,
+                keep: background.keep,
+            },
+        );
+        let report = self.after_run(result)?;
         let report = BackgroundRunReport::from_background(
             background.program_id,
             report,
@@ -2414,7 +2460,7 @@ where
     /// The answer for a paused run dropped by `refusal`: release what it
     /// holds, and if that fails, report the failed release instead.
     fn release_discarded(&mut self, refusal: BoardFault) -> BoardFault {
-        match self.runtime.release_all() {
+        match self.release_everything() {
             Ok(()) => refusal,
             Err(error) => BoardFault::Cleanup(error),
         }
@@ -2858,10 +2904,14 @@ enum BoardFault {
     PayloadTooLarge,
     InvalidProgram,
     InvalidBytecode,
-    UnsupportedCapability { ip: usize },
+    UnsupportedCapability {
+        ip: usize,
+    },
     Hal(HalError),
     Runtime(RuntimeError),
     Cleanup(RuntimeError),
+    /// `RESET_VM` reset the VM, but only by abandoning these.
+    Abandoned(Abandoned),
 }
 
 /// Parse a stored module and decide whether this board may run it at all.
@@ -2957,7 +3007,7 @@ impl BoardFault {
                 HalError::InvalidPin | HalError::UnsupportedMode | HalError::ResourceBusy,
             ) => ERROR_INVALID_PROGRAM,
             Self::Hal(HalError::BoardFault) => ERROR_BOARD_FAULT,
-            Self::Cleanup(_) => ERROR_BOARD_FAULT,
+            Self::Cleanup(_) | Self::Abandoned(_) => ERROR_BOARD_FAULT,
             Self::Runtime(error) => match error.kind {
                 board_vm_runtime::RuntimeErrorKind::InvalidBytecode
                 | board_vm_runtime::RuntimeErrorKind::ValidationFailed => ERROR_INVALID_BYTECODE,
@@ -2996,6 +3046,7 @@ impl BoardFault {
             Self::Hal(HalError::ResourceBusy) => "resource busy",
             Self::Hal(HalError::BoardFault) => "board fault",
             Self::Cleanup(_) => "resource cleanup failed",
+            Self::Abandoned(abandoned) => abandoned_message(abandoned),
             Self::Runtime(error) => match error.kind {
                 board_vm_runtime::RuntimeErrorKind::InvalidBytecode
                 | board_vm_runtime::RuntimeErrorKind::ValidationFailed => "invalid bytecode",
@@ -3003,6 +3054,26 @@ impl BoardFault {
                 _ => "runtime rejected program",
             },
         }
+    }
+}
+
+/// The error message for a `RESET_VM` that reset the VM by abandoning
+/// resources the fault-stop hook cannot reach: which kinds, in words.
+fn abandoned_message(abandoned: Abandoned) -> &'static str {
+    match (
+        abandoned.tcp_sockets != 0,
+        abandoned.udp_sockets != 0,
+        abandoned.dns_socket,
+    ) {
+        (true, false, false) => "reset; abandoned tcp sockets",
+        (false, true, false) => "reset; abandoned udp sockets",
+        (false, false, true) => "reset; abandoned dns socket",
+        (true, true, false) => "reset; abandoned tcp and udp sockets",
+        (true, false, true) => "reset; abandoned tcp sockets and dns socket",
+        (false, true, true) => "reset; abandoned udp and dns sockets",
+        (true, true, true) => "reset; abandoned tcp, udp and dns sockets",
+        // Never built: `handle_reset_vm` answers success for nothing.
+        (false, false, false) => "reset",
     }
 }
 
@@ -3188,6 +3259,8 @@ mod tests {
         gpio_close_count: usize,
         gpio_close_success_count: usize,
         gpio_close_failures_remaining: u8,
+        /// How many times the device called the fault-stop hook.
+        fault_stops: usize,
     }
 
     impl FakeHal {
@@ -3203,6 +3276,7 @@ mod tests {
                 gpio_close_count: 0,
                 gpio_close_success_count: 0,
                 gpio_close_failures_remaining: 0,
+                fault_stops: 0,
             }
         }
 
@@ -3248,7 +3322,9 @@ mod tests {
         fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
             Ok(())
         }
-        fn fault_stop(&mut self) {}
+        fn fault_stop(&mut self) {
+            self.fault_stops += 1;
+        }
 
         fn capabilities(&self) -> CapabilitySet {
             self.capabilities
@@ -4767,8 +4843,9 @@ mod tests {
         );
         assert!(device.is_background_running());
 
-        // All three command paths must surface a close failure without
-        // restarting work, reporting STOPPED, or requesting a reboot.
+        // STOP and RUN must surface a close failure without restarting work
+        // or reporting STOPPED; each failed release also calls the
+        // fault-stop hook. BOOTLOADER_REBOOT goes ahead regardless.
         device.runtime_mut().hal_mut().gpio_close_failures_remaining = 3;
         let stop = session.stop_frame(&mut request).unwrap();
         let response_len = handle(
@@ -4852,6 +4929,7 @@ mod tests {
             "an unflagged run after failed cleanup must not install a stalled background run"
         );
 
+        let fault_stops_before = device.hal().fault_stops;
         let reboot = session.bootloader_reboot_frame(&mut request).unwrap();
         let response_len = handle(
             &mut device,
@@ -4859,15 +4937,17 @@ mod tests {
             &mut device_payload,
             &mut response,
         );
+        // The release fails again, the fault-stop hook runs, and the reboot
+        // is accepted: a board that cannot release can still be reflashed.
         let frame = decode_frame(&response[..response_len]).unwrap();
-        assert_eq!(frame.message_type, MessageType::ERROR);
-        assert_eq!(
-            decode_error_payload(frame.payload).unwrap().code,
-            ERROR_BOARD_FAULT
-        );
-        assert!(!device.take_bootloader_reboot_requested());
+        assert_eq!(frame.message_type, MessageType::BOOTLOADER_REBOOT);
+        assert!(device.take_bootloader_reboot_requested());
         assert_eq!(device.hal().gpio_open_count, 1);
         assert_eq!(device.hal().gpio_close_success_count, 0);
+        // STOP's failed release stopped the pins once already; the reboot's
+        // failed release does so again.
+        assert!(fault_stops_before >= 1, "{fault_stops_before}");
+        assert_eq!(device.hal().fault_stops, fault_stops_before + 1);
 
         let reset = session.reset_vm_frame(&mut request).unwrap();
         let response_len = handle(
@@ -4893,6 +4973,33 @@ mod tests {
                 .count(),
             4
         );
+    }
+
+    /// Every combination of abandoned kinds has its own words, and they name
+    /// exactly the kinds abandoned.
+    #[test]
+    fn an_abandoned_report_names_exactly_the_kinds_abandoned() {
+        let mut seen = std::vec::Vec::new();
+        for tcp in [0u8, 2] {
+            for udp in [0u8, 1] {
+                for dns in [false, true] {
+                    let abandoned = Abandoned {
+                        tcp_sockets: tcp,
+                        udp_sockets: udp,
+                        dns_socket: dns,
+                    };
+                    let fault = BoardFault::Abandoned(abandoned);
+                    assert_eq!(fault.code(), ERROR_BOARD_FAULT);
+                    let message = fault.message();
+                    assert!(message.starts_with("reset"), "{message}");
+                    assert_eq!(message.contains("tcp"), tcp != 0, "{message}");
+                    assert_eq!(message.contains("udp"), udp != 0, "{message}");
+                    assert_eq!(message.contains("dns"), dns, "{message}");
+                    assert!(!seen.contains(&message), "{message} twice");
+                    seen.push(message);
+                }
+            }
+        }
     }
 
     #[test]

@@ -366,8 +366,8 @@ impl From<RuntimeError> for FirmwareSmokeError {
 
 impl FirmwareSmokeError {
     /// Whether the image must halt: a release failed with no host to retry
-    /// it, and the fault-stop hook has run (BVM22, "When a release fails
-    /// with no host to retry"). An embedded image then starts no further
+    /// it, and the fault-stop hook has run (BVM22, "When release
+    /// fails", the embedded row). An embedded image then starts no further
     /// run and does not restart; looping back to run again would let a
     /// later release succeed and the program start over a board that
     /// stopped itself.
