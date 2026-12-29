@@ -319,7 +319,13 @@ export class EpochActivationStore {
     fail("concurrent_update");
   }
 
-  /** Reserve a publish using only the epoch authoritative in D18S v2. */
+  /**
+   * Reserve a publish using only the epoch authoritative in D18S v2.
+   *
+   * The channel holds at most one pending reservation. Keep the returned
+   * header: if this publish is given up, release it with
+   * `abandonPendingAt(reservation.header.sequence)`.
+   */
   async reservePublishUsingActiveEpoch(
     definition: ChannelDefinition,
     request: ActiveEpochAppendRequest,
@@ -363,7 +369,25 @@ export class EpochActivationStore {
     fail("concurrent_update");
   }
 
-  /** Encrypt, idempotently persist, and clear one exact reservation. */
+  /**
+   * Encrypt, idempotently persist, and clear one exact reservation.
+   *
+   * Recovering from a failed commit: an error does not say how far the commit
+   * got. The reservation may still be pending, and the message may already be
+   * stored. Calling this again with the same arguments is always safe, and
+   * completes the publish unless another writer has since reserved. In that
+   * case it fails with `invalid_plan`, even though the message may already be
+   * stored. To give the publish up instead, call `abandonPendingAt` with
+   * `reservation.header.sequence`. It leaves any other writer's reservation
+   * alone. A message already stored stays stored.
+   *
+   * Neither that `invalid_plan` nor `abandonPendingAt` returning `false` means
+   * "not published". Check the message slot at your sequence before
+   * publishing again.
+   *
+   * Do not recover with `abandonPending()`: by the time it runs, the pending
+   * reservation may be someone else's.
+   */
   async commitReserved(
     definition: ChannelDefinition,
     reservation: EpochReservation,
@@ -402,12 +426,57 @@ export class EpochActivationStore {
     return message;
   }
 
+  /**
+   * Clear whatever reservation is pending, without decrementing its consumed
+   * sequence. Returns the abandoned header, or `undefined` when nothing was
+   * pending.
+   *
+   * **Unsafe for recovery.** It cannot tell whose reservation it clears. A
+   * caller cleaning up after its own failed publish can, by the time this
+   * runs, clear another writer's newer reservation and make that writer's
+   * commit fail. Use `abandonPendingAt` for recovery, and this only when no
+   * other writer can exist.
+   */
   async abandonPending(): Promise<MessageHeader | undefined> {
+    return this.#abandonPendingIf(() => true);
+  }
+
+  /**
+   * Clear the pending reservation only if it is at `sequence`.
+   *
+   * This is the recovery path for a caller that holds the header it reserved.
+   * Sequences are never reused, so the sequence names exactly one reservation:
+   *
+   * | pending reservation | effect    | returns |
+   * |---------------------|-----------|---------|
+   * | at `sequence`       | cleared   | `true`  |
+   * | at another sequence | untouched | `false` |
+   * | none                | untouched | `false` |
+   *
+   * `nextSequence` is preserved, so the abandoned sequence stays consumed.
+   * A `sequence` that is not a u64 `bigint` is refused with `corrupt_record`,
+   * as this package's codecs refuse it. Without that check a `number` would
+   * never be `===` to a `bigint` and would silently answer `false`.
+   */
+  async abandonPendingAt(sequence: bigint): Promise<boolean> {
+    if (typeof sequence !== "bigint" || sequence < 0n || sequence > MAX_U64) fail("corrupt_record");
+    const abandoned = await this.#abandonPendingIf((pending) => pending.sequence === sequence);
+    return abandoned !== undefined;
+  }
+
+  /**
+   * The one bounded CAS loop behind both abandon operations. `matches` is
+   * asked again on every attempt: losing the CAS means the state changed,
+   * possibly to hold a different reservation.
+   */
+  async #abandonPendingIf(
+    matches: (pending: MessageHeader) => boolean,
+  ): Promise<MessageHeader | undefined> {
     for (let attempt = 0; attempt < MAX_EPOCH_CAS_ATTEMPTS; attempt += 1) {
       const record = await this.#stateRecord();
       if (record === undefined) fail("not_initialized");
       const state = this.#decodeV2StateRecord(record);
-      if (state.pendingHeader === undefined) return undefined;
+      if (state.pendingHeader === undefined || !matches(state.pendingHeader)) return undefined;
       const updated = state.withPending(this.#channelId, state.nextSequence);
       try {
         await this.#backend.put(publicPut(

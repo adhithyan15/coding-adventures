@@ -460,7 +460,11 @@ defmodule CodingAdventures.ScaffoldGeneratorTest do
       assert File.exists?(Path.join(target, "pyproject.toml"))
       assert File.exists?(Path.join(target, "BUILD"))
       assert File.exists?(Path.join(target, "README.md"))
-      assert File.exists?(Path.join(target, "CHANGELOG.md"))
+      refute File.exists?(Path.join(target, "CHANGELOG.md"))
+      meta = File.read!(Path.join([target, "CHANGELOG.d", "_meta.md"]))
+      assert String.starts_with?(meta, "# Changelog\n")
+      entry = File.read!(Path.join([target, "CHANGELOG.d", "00010-0-1-0-3ba7e5b6.md"]))
+      assert String.starts_with?(entry, "## [0.1.0]\n")
       assert File.exists?(Path.join([target, "src", "test_pkg", "__init__.py"]))
       assert File.exists?(Path.join([target, "tests", "test_test_pkg.py"]))
     end
