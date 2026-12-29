@@ -428,9 +428,13 @@ installed wheel. These explicit values are provenance inputs, not proof of
 authorization or weight redistribution rights.
 
 An arm is eligible only when all three of its fixed `tanh4` seed attempts
-have status `success` and matching validation scores. Pooled arm MAE is the
-`math.fsum` of those three validation MAEs divided by three. Select the
-minimum using the existing UCI selection key `(pooled MAE, parameter count,
+have status `success` and matching validation scores. Each seed validation MAE
+is a finite nonnegative binary64 value. Compute the pooled arm MAE with
+`math.fsum` of the three MAEs divided by three. If `math.fsum` raises
+`OverflowError`, divide the exact sum of the same three binary64 values by
+three before rounding once to binary64. This mean is at most the largest seed
+MAE, so an eligible arm still has a finite score when its sum overflows.
+Select the minimum using the existing UCI selection key `(pooled MAE, parameter count,
 family ASCII, arm ASCII)` with family `tanh4` and parameter count `41`, which
 preserves the runner's validation tie order. If no arm qualifies, return
 `ArtifactExportResult(status="benchmark-only", artifact=None)`; this path
