@@ -209,6 +209,12 @@ fn incremental_core_uses_entry_roots_and_barrier_then_reclaims_cold_object() {
     let barrier_parent = heap.alloc(16, 0) as usize;
     let barrier_child = heap.alloc(16, 0) as usize;
     let cold = heap.alloc(16, 0) as usize;
+    assert!(
+        [snapshot_live, caller_live, global_live, barrier_parent, barrier_child, cold]
+            .iter()
+            .all(|handle| *handle != 0),
+        "all synthetic heap allocations must succeed before raw payload writes"
+    );
     let mut stack = SyntheticEntryStack([0; 32]);
     let base = stack.0.as_mut_ptr() as usize + core::mem::size_of_val(&stack.0);
     let anchor = stack.0.as_mut_ptr() as usize + 8 * core::mem::size_of::<usize>();
@@ -244,10 +250,12 @@ fn incremental_core_uses_entry_roots_and_barrier_then_reclaims_cold_object() {
     }
     let stats = unsafe { heap.incremental_finish() };
     assert_eq!(stats.freed, 1, "only the cold object is reclaimed");
-    for live in [snapshot_live, caller_live, global_live, barrier_parent, barrier_child] {
+    for live in [snapshot_live, caller_live, global_live, barrier_child] {
         assert_eq!(heap.payload_size_at_base(live), Some(16));
         assert_eq!(unsafe { *(live as *const u8) }, 0);
     }
+    assert_eq!(heap.payload_size_at_base(barrier_parent), Some(16));
+    assert_eq!(unsafe { *(barrier_parent as *const usize) }, barrier_child);
     assert_eq!(heap.payload_size_at_base(cold), None);
 }
 
