@@ -3456,6 +3456,14 @@ mod tests {
         assert_eq!(error.code, ERROR_BAD_CRC);
     }
 
+    /// The blink program is 3 instructions of setup and a lap of 11 that
+    /// ends in a backward jump. A slice stops at the first backward jump at
+    /// which it has executed at least its budget (BVM03, "Instruction
+    /// Budget"), so the first background slice, with the default budget of
+    /// 13, runs the setup and one whole lap.
+    const BLINK_LAP: u32 = 11;
+    const BLINK_FIRST_SLICE: u32 = 3 + BLINK_LAP;
+
     fn new_device() -> Device {
         BoardVmDevice::new(
             DeviceDescriptor::blink_mvp("test-board", 0xB04D_1001),
@@ -3908,10 +3916,7 @@ mod tests {
         decoder.finish().unwrap();
         assert_eq!(frame.request_id, 0x1103);
         assert_eq!(report.status, RunStatus::Running);
-        assert_eq!(
-            report.instructions_executed,
-            DEFAULT_BACKGROUND_INSTRUCTION_SLICE
-        );
+        assert_eq!(report.instructions_executed, BLINK_FIRST_SLICE);
         assert_eq!(
             admission.last_run,
             Some(RunRequest {
@@ -3984,10 +3989,7 @@ mod tests {
         .unwrap();
         decoder.finish().unwrap();
         assert_eq!(start_report.open_handles, 1);
-        assert_eq!(
-            start_report.instructions_executed,
-            DEFAULT_BACKGROUND_INSTRUCTION_SLICE
-        );
+        assert_eq!(start_report.instructions_executed, BLINK_FIRST_SLICE);
 
         let mut wire = [0u8; 64];
         let wire_len = encode_wire_frame(&RUN_100_001_RESET_RAW, &mut wire).unwrap();
@@ -5839,10 +5841,7 @@ mod tests {
         decoder.finish().unwrap();
         assert_eq!(report.program_id, DEFAULT_PROGRAM_ID);
         assert_eq!(report.status, RunStatus::Running);
-        assert_eq!(
-            report.instructions_executed,
-            DEFAULT_BACKGROUND_INSTRUCTION_SLICE
-        );
+        assert_eq!(report.instructions_executed, BLINK_FIRST_SLICE);
         assert_eq!(report.open_handles, 1);
         assert_eq!(device.background_program_id(), Some(DEFAULT_PROGRAM_ID));
         assert_eq!(
@@ -5868,25 +5867,26 @@ mod tests {
         let poll = device.poll_background(100).unwrap().unwrap();
         assert_eq!(poll.program_id, DEFAULT_PROGRAM_ID);
         assert_eq!(poll.status, RunStatus::Running);
+        // The second slice starts at the top of the loop. One lap is 11
+        // instructions, short of the slice's 13, so a second lap runs.
         assert_eq!(
             poll.instructions_executed,
-            DEFAULT_BACKGROUND_INSTRUCTION_SLICE * 2
+            BLINK_FIRST_SLICE + 2 * BLINK_LAP
         );
-        assert_eq!(
-            &device.hal().events()[5..9],
-            &[
-                Some(Event::GpioWrite {
-                    token: 1,
-                    level: Level::High
-                }),
-                Some(Event::SleepMs(250)),
-                Some(Event::GpioWrite {
-                    token: 1,
-                    level: Level::Low
-                }),
-                Some(Event::SleepMs(250)),
-            ]
-        );
+        let lap = [
+            Some(Event::GpioWrite {
+                token: 1,
+                level: Level::High,
+            }),
+            Some(Event::SleepMs(250)),
+            Some(Event::GpioWrite {
+                token: 1,
+                level: Level::Low,
+            }),
+            Some(Event::SleepMs(250)),
+        ];
+        assert_eq!(&device.hal().events()[5..9], &lap);
+        assert_eq!(&device.hal().events()[9..13], &lap);
 
         let ping = session.ping_frame(&mut request).unwrap();
         let response_len = handle(
