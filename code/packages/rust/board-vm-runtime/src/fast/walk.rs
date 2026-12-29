@@ -571,6 +571,9 @@ impl Walk {
             Op::Halt => falls_through = false,
             Op::JumpS8(o) | Op::JumpIfFalseS8(o) | Op::JumpIfTrueS8(o) => {
                 // Bytes are not carried across a join.
+                // A mutant without this test survives, and is equivalent: the
+                // translator refuses the same programs at the jump, where it
+                // cannot make a bytes entry home.
                 if self.holds_bytes() {
                     return Err(NoImage::UsesByteValues);
                 }
@@ -614,6 +617,8 @@ impl Walk {
             return Set::EMPTY;
         };
         let index = usize::from(index) % MAX_LOCALS;
+        // A mutant without this test survives, and is equivalent: it only
+        // gives dead code wider sets, which can refuse more, never accept more.
         if !self.state.live {
             return Set::EMPTY;
         }

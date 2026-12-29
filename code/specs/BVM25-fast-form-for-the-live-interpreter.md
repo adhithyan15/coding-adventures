@@ -920,9 +920,10 @@ holding the image of one program slot.
   that stays loaded is still there (BVM27 L14). The upload commits whether
   or not an image results.
 * **The key.** An image is identified by five fields: the slot index, that
-  slot's slot's upload generation, the board's capability set, the **port**
+  slot's upload generation, the board's capability set, the **port**
   (`max_stack`, `K` and the pin count; a run takes its port from the key, so
-  translation and execution cannot disagree about the frame), and a that counts writes of the cache. Any commit to the
+  translation and execution cannot disagree about the frame), and a
+  **translation epoch** that counts writes of the cache. Any commit to the
   slot and any change of the capability set discards the image.
 * **Order of writes.** The key is set to "no image" *before* the first word
   of the cache is written, and is set to the new key only after the image
@@ -1129,7 +1130,9 @@ returning it, because of the Uno R4's 1 KB main stack. Two things work item 5
 must still do: place the workspace in its static without building it on the
 stack first, and measure the stack's high-water mark as above. The Uno R4
 could take back about 190 bytes by sizing the check's bit map to its 512-word
-cache.
+cache. Sizing the workspace for each port, rather than for the largest, goes
+with that painted-stack measurement: the review estimates about 0.8 KB on the
+Uno R4.
 
 The loop figure is an estimate for the full operation set; the prototype's
 20-operation loop is 893, 916 and 852 bytes. The fixed record counts (16
@@ -1168,7 +1171,7 @@ the work breakdown) before any of it is on a board.
    | a full handle table (`ResourceBusy`), stale handles, `DUP`, `SWAP` and `OVER` over every pair of entry kinds (small constant, literal, local, home) with mixed handle and integer types, before a call, before a jump and before a `LOCAL_SET` of a referenced local | the picture |
    | a handle reused after 255 reopens, **once closed by `gpio.close` and once by a bridged closing call**, wrong-kind handles | "Handles" |
    | the persistent-handles entry (one handle on the stack at entry), with and without a kept stack | entry state |
-| L5, slicing independence (BVM27): every slice quantum including 1, wall quantum and clock schedule, sliced fast run against single-slice stack run, traces equal modulo sleep splitting. **The sleep-splitting part stays open until work item 5**: owed sleeps (BVM27 W5) do not exist yet, so the host model does not split one | pauses |
+   | L5, slicing independence (BVM27): every slice quantum including 1, wall quantum and clock schedule, sliced fast run against single-slice stack run, traces equal modulo sleep splitting. **The sleep-splitting part stays open until work item 5**: owed sleeps (BVM27 W5) do not exist yet, so the host model does not split one | pauses |
    | the same suite on a 32-bit target | `usize` is 64 bits on the host and 32 on every board |
    | the same suite at `max_stack` 16 and 32 | the frame, masks and temporary differ by port |
    | programs that keep values on the stack across joins and after dead code | compilers leave the stack empty at joins, so a structured generator alone never tests the translator there |
@@ -1245,7 +1248,7 @@ on a board until step 3's harness is green.
 | 2 | 1 | **The typed signature table**: one generated table of operand sets, results, value-dependent faults with operands popped, handle kinds and "returns at once", for all 33 instructions and every capability. The stack interpreter's arms are generated from it or checked against it. No behaviour change | The interpreter's existing tests; a test per table row that the interpreter raises that fault with that many operands popped |
 | 3 | 2 | **Host only**: the `no_std` type pass, translator, image check and replay, with a host model of the fast loop; the fail-closed differential harness; and a **corpus tool** that runs them over the bytecode programs the repository has and reports, per program, form and reason, passes used, words per byte, record high-water marks, and jumps that did not fit | Verification 1 to 5 on the host; the corpus report |
 | 4 | BVM27 W1 | **BVM27 W5**: slice limits, the clock test at check point 3, owed sleeps, in the stack interpreter. It edits the loop the fast loop must mirror, so it lands first | BVM27's L5 and L7 |
-| 5 | 3, 4 | **The fast loop and the bridge call** in the runtime, behind the cargo feature; the cache; the per-run choice of form; the cursor | Verification 1 to 5 with the real loop, on the host and on the virtual board |
+| 5 | 3, 4 | **The fast loop and the bridge call** in the runtime, behind the cargo feature; the cache; the per-run choice of form; the cursor; the workspace sized per port, with the Uno R4's painted-stack measurement (about 0.8 KB estimated there; see "RAM, all of it static") | Verification 1 to 5 with the real loop, on the host and on the virtual board |
 | 6 | 5, BVM27 W3 | **BVM27 W15**, as amended below: translation inside `PROGRAM_END`, `arena_need(n) = n`, the form and reason, `end_timeout_ms` with translation included | BVM27's L1 and L2 with the translator |
 | 7 | 6 | **A full BVM20 run** on the three boards, fast form on and off; BVM03's and BVM20's tables rewritten from it | The run's evidence |
 
@@ -1263,6 +1266,13 @@ therefore the bench workloads, the golden modules of the host and client
 crates, and the modules of the BVM26 D1 sensor drivers (read from their
 conformance transcripts). It is checked in, each program named by a hash of
 its bytes, and a test regenerates and compares it.
+
+The two D1 driver modules that loop get no image (`UsesByteValues`). Their
+poll loop is scalar; what refuses them is the end of the module, where
+`i2c.transfer` returns bytes that go straight to `RETURN_TOP`. **A share-of-
+programs item, not a prerequisite:** allow a bridged bytes result that is
+consumed by the very next `RETURN_TOP` or `DROP`. It is not urgent because
+those loops are bound by the I2C bus, not by the interpreter.
 
 It is small, and mostly hand-written test programs. What it **blocks** is
 freezing the fixed limits (cache size, record counts, pass count, the need
