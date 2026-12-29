@@ -84,7 +84,8 @@ double-quoted strings, newlines, `;` and `&&` are accepted. A script of lines
 that start with `echo` or `exit`, mentions `exit`, and is not of that shape is
 UNRESOLVED. The one-line
 `if [ "${{ github.run_attempt }}" != "1" ]; then ...; fi` around such a script
-fails from attempt 2. The "Refuse a stale re-run" script (`set -euo pipefail`,
+fails from attempt 2 (in simulations only: its `${{` makes the workflow
+UNRESOLVED for proofs). The "Refuse a stale re-run" script (`set -euo pipefail`,
 `git ls-remote` of main, compare with `RUN_SHA`, `exit 1`) fails when main's
 tip, injected as `MainBranch`, is not the run's commit. The repository form asks
 `origin` and so needs the publisher checkout; the generator's form asks
@@ -237,12 +238,9 @@ rule holds with or without the job shapes.
 | `env` of a publisher step | `GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}` | the value is passed as an environment variable, not pasted into the script |
 | `env` of the re-run check | `github.sha`, and for the generator `github.token`, `github.server_url`, `github.repository`, each in its own named variable | the same; the values are GitHub's own, not chosen by a contributor, and the script quotes them |
 | `with: token` | `${{ secrets.GITHUB_TOKEN }}` | an action input, not a script |
-| `run` of the one-line re-run guard | exactly one `"${{ github.run_attempt }}"` | a number GitHub supplies |
 
-The last row is the form `if [ "${{ github.run_attempt }}" != "1" ]; then
-echo ...; exit N; fi`. No deploy workflow uses it, and it is not part of any
-job shape; the re-run checks the workflows do use have no expression in their
-script.
+No `run:` may contain `${{` at all: not in a command, a comment, a quoted
+string or a here-document.
 
 ### Expression grammar (simulation only)
 

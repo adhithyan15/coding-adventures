@@ -48,7 +48,10 @@ GUARD = """
       - run: |
           if [ "${{ github.run_attempt }}" != "1" ]; then echo "no"; exit 1; fi
 """
-GUARDED = GOOD.replace("jobs:\n", "jobs:" + REFUSE).replace(
+# The guard job alone can be proved; the guard *step* has an expression in its
+# script, so a workflow with it is only ever simulated.
+REFUSING = GOOD.replace("jobs:\n", "jobs:" + REFUSE)
+GUARDED = REFUSING.replace(
     "    steps:\n      - uses: actions/download-artifact",
     "    steps:" + GUARD + "      - uses: actions/download-artifact",
 )
@@ -83,7 +86,7 @@ def app(name, publish_group="shared-publish", queue=""):
 # ── the solver ──────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("text", [GOOD, BAD, GUARDED])
+@pytest.mark.parametrize("text", [GOOD, BAD, REFUSING])
 @pytest.mark.parametrize("invariant", PROVABLE)
 def test_the_cdcl_solver_agrees_with_brute_force(text, invariant):
     workflow = load_any(text)
@@ -172,8 +175,15 @@ def test_a_contradictory_circuit_is_not_a_proof():
         prove(load_any(GOOD), "I1", Answers(Unsat()))
 
 
+def test_a_guard_step_with_an_expression_is_never_proved():
+    for invariant in PROVABLE:
+        proof = prove(load_any(GUARDED), invariant, CdclSolver(Solver))
+        assert proof.status == "unresolved", invariant
+        assert "an expression in a script" in proof.note
+
+
 def test_a_guard_job_does_not_make_the_graph_parallel():
-    workflow = load_any(GUARDED)
+    workflow = load_any(REFUSING)
     assert any(n.startswith("cancel ") for n, _ in encode(workflow, "I5").inputs)
     assert "cancelled during it" in prove(workflow, "I5", CdclSolver(Solver)).note
 
@@ -204,8 +214,11 @@ def test_other_uses_of_run_attempt_are_unresolved(script):
 
 
 def test_guards_are_understood_and_run_no_repository_code():
+    assert load_any(REFUSING).unresolved == ()
     workflow = load_any(GUARDED)
-    assert workflow.unresolved == ()
+    assert workflow.unresolved == (
+        "publish[0]: an expression in a script, expanded before it runs",
+    )
     assert not workflow.job("refuse-rerun").runs_other_code
     assert not workflow.job("publish").runs_other_code
 

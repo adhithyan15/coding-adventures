@@ -521,9 +521,6 @@ def test_an_expression_anywhere_in_a_script_is_unresolved(script):
     both_ways(text_of(step("build", 2, run=script)), SCRIPT_NOTE)
 
 
-GUARD_LINE = 'if [ "${{ github.run_attempt }}" != "1" ]; then exit 1; fi'
-
-
 def guard_workflow(script):
     return yaml.safe_dump(
         {
@@ -535,21 +532,15 @@ def guard_workflow(script):
     )
 
 
-def test_the_one_line_rerun_guard_is_the_one_exception():
-    assert load_any(guard_workflow(GUARD_LINE)).unresolved == ()
-
-
 @pytest.mark.parametrize(
     "script",
     [
-        f"# {INJECTED}\n{GUARD_LINE}",
-        f"{GUARD_LINE} # {INJECTED}",
-        f'{GUARD_LINE}\n# "${{{{ github.run_attempt }}}}"',
+        'if [ "${{ github.run_attempt }}" != "1" ]; then exit 1; fi',
         'echo "${{ github.run_attempt }}"',
     ],
-    ids=["comment", "trailing", "a-second-one", "not-the-guard"],
+    ids=["the-one-line-rerun-guard", "an-echo"],
 )
-def test_the_exception_is_not_a_blanket(script):
+def test_no_expression_is_allowed_in_a_script_not_even_the_attempt(script):
     notes = "; ".join(load_any(guard_workflow(script)).unresolved)
     assert SCRIPT_NOTE in notes
 

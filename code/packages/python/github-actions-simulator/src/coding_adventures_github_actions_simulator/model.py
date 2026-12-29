@@ -505,7 +505,9 @@ def _step(
     recognised = only_exits_non_zero(run) or exits_on_rerun(run) or rerun_check
     if "run_attempt" in run.lower() and not recognised:
         notes.append(f"{what}: what a script does with run_attempt")
-    if _expands_in_script(run):
+    # The *raw* text: GitHub expands an expression in a comment or a
+    # here-document too, and a value with a newline then ends the comment.
+    if "${{" in run:
         notes.append(f"{what}: an expression in a script, expanded before it runs")
     if unrecognised_guard(run):
         notes.append(f"{what}: a guard that may not fail")
@@ -763,25 +765,9 @@ def _checked_elsewhere(path: tuple) -> bool:
             ("jobs", "*", "steps", "*", "if"),
             ("jobs", "*", "steps", "*", "env", "*"),  # the recognisers' `env`
             ("jobs", "*", "steps", "*", "with", "*"),  # only the token
-            ("jobs", "*", "steps", "*", "run"),  # `_expands_in_script`
+            ("jobs", "*", "steps", "*", "run"),  # checked, raw, in `_step`
         )
     )
-
-
-_ATTEMPT_WORD = '"${{ github.run_attempt }}"'
-
-
-def _expands_in_script(run: str) -> bool:
-    """Whether GitHub would rewrite this script before the shell sees it.
-
-    The *raw* text is searched: an expression is expanded in a comment or a
-    here-document too, and a value with a newline in it then ends the comment.
-    The one exception is the one-line re-run guard, whose single expression is
-    a number GitHub itself supplies.
-    """
-    if exits_on_rerun(run) and run.count(_ATTEMPT_WORD) == 1:
-        run = run.replace(_ATTEMPT_WORD, "")
-    return "${{" in run
 
 
 Shapes = Callable[[Mapping, "Workflow"], list[str]]
