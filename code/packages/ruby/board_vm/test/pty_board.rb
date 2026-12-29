@@ -54,9 +54,21 @@ class PtyBoard
   # own does it: a Ruby thread would stop whenever Ruby's lock is held, which
   # is exactly when the collector's close must be measured.
   def noise!
-    script = 'loop { STDOUT.syswrite("#BVMTRACE x\0"); sleep 0.005 }'
-    @noise = Process.spawn(RbConfig.ruby, "--disable-gems", "-e", script, out: @master)
-    sleep 0.5 # let it start
+    script = <<~RUBY
+      line = "#BVMTRACE x\\0"
+      STDOUT.syswrite(line)
+      STDERR.syswrite("!")
+      loop { sleep 0.005; STDOUT.syswrite(line) }
+    RUBY
+    started, ready = IO.pipe
+    @noise = Process.spawn(RbConfig.ruby, "--disable-gems", "-e", script, out: @master, err: ready)
+    ready.close
+    # Wait for the first line, however long starting Ruby takes: on a busy
+    # machine a fixed sleep ran out first, and the line was quiet.
+    raise "the noise process did not start" unless started.read(1) == "!"
+  ensure
+    started&.close
+    ready&.close unless ready&.closed?
   end
 
   def hush!
