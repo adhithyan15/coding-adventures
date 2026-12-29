@@ -39,6 +39,7 @@ from scalar_affine_vm_experiment.producer_qualification import (
     TEST_PATH,
     TESTS,
     _parse_installed_provider_context,
+    _validate_installed_context_fields,
     run_local_producer_output_check,
 )
 from scalar_affine_vm_experiment.release_descriptor import CAPS
@@ -1632,15 +1633,7 @@ def installed_controller(
             raise ValueError("installed full-run context runtime mismatch")
         if context.get("format") != "NN59-context-v1":
             raise ValueError("installed full-run context format mismatch")
-        platform_value = context.get("platform")
-        platform_prefix = runtime["platform"] + "-"
-        if (
-            type(platform_value) is not str
-            or not platform_value.isascii()
-            or not len(platform_prefix) < len(platform_value) <= 64
-            or not platform_value.startswith(platform_prefix)
-        ):
-            raise ValueError("installed full-run context platform mismatch")
+        _validate_installed_context_fields(context, runtime["platform"])
         paths = (TEST_PATH, INSTRUMENT_PATH, CONTROLLER_PATH)
         origin_specs = [(test, TEST_PATH) for test in TESTS] + [("nn59-instrumented-cli", INSTRUMENT_PATH), ("nn59-local-output-controller", CONTROLLER_PATH)]
         def real_source_identities(selected_context, selected_paths, selected_origins):
@@ -2175,7 +2168,7 @@ class InstalledFinalInputHandoffTests(unittest.TestCase):
             def context(run_id):
                 return compact_bytes({"format": "NN59-context-v1", "run_id": run_id,
                     "source_revision": profile.source_revision, "runtime": profile.runtime,
-                    "platform": "linux-synthetic", "source_files": []}).decode()
+                    "platform": "linux-synthetic", "packages": [0], "source_files": []}).decode()
 
             def source_identities(_context, _paths, _origins):
                 if injected_failure == "plan":
@@ -2323,7 +2316,7 @@ class InstalledReturnedRevisionTreeTests(unittest.TestCase):
             def context_provider(run_id):
                 return compact_bytes({"format": "NN59-context-v1", "run_id": run_id,
                     "source_revision": profile.source_revision, "runtime": profile.runtime,
-                    "platform": "linux-synthetic", "source_files": []}).decode("utf-8")
+                    "platform": "linux-synthetic", "packages": [0], "source_files": []}).decode("utf-8")
 
             def source_identities(_context, _paths, _origins):
                 return ([{"path": "synthetic-source.py", "sha256": "c" * 64}],
