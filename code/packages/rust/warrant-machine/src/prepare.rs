@@ -18,7 +18,8 @@ use crate::diag::Diagnostic;
 use crate::limits::DischargeLimits;
 use coding_adventures_sha256::sha256_hex;
 use coding_adventures_warrant_grammar::checker::{
-    check_hardware, CheckedMachine, CheckedRefines, CheckedWarrantModule, FlatLeaf,
+    check_hardware_with_machine_limits, CheckedMachine, CheckedRefines, CheckedWarrantModule,
+    CheckerLimits, FlatLeaf, MachineLimits,
 };
 use coding_adventures_warrant_grammar::parser::{
     BinaryOp, Declaration, Expression, ModelDecl, WarrantFile,
@@ -41,6 +42,8 @@ pub struct Prepared<'a, 'f> {
     pub boundary: Vec<(String, &'f str)>,
     /// The models of the `inv` conjuncts.
     pub inv: Vec<&'f str>,
+    /// The checker's limits the document was admitted under.
+    pub machine: MachineLimits,
 }
 
 /// The top-level `and` operands of `e`, left to right.
@@ -231,8 +234,9 @@ pub fn with_prepared<R>(
             boundary.push((format!("{}.{j}", m.name), name.as_str()));
         }
     }
-    let copy_checked = check_hardware(&copy)
-        .map_err(|e| engine(&format!("a split conjunct does not check: {e}")))?;
+    let copy_checked =
+        check_hardware_with_machine_limits(&copy, CheckerLimits::default(), limits.machine)
+            .map_err(|e| engine(&format!("a split conjunct does not check: {e}")))?;
     let (file, checked) = (&copy, &copy_checked);
     let inv = invs;
     let prepared = Prepared {
@@ -243,6 +247,7 @@ pub fn with_prepared<R>(
         spec_m,
         boundary,
         inv,
+        machine: limits.machine,
     };
     f(&prepared)
 }

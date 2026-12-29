@@ -46,7 +46,10 @@ impl<'p, 'a: 'f, 'f> Judge<'p, 'a, 'f> {
     pub fn new(p: &'p Prepared<'a, 'f>) -> Judge<'p, 'a, 'f> {
         Judge {
             p,
-            eval: RefCell::new(Evaluator::new_hardware(p.file, CodegenLimits::default())),
+            eval: RefCell::new(
+                Evaluator::new_hardware(p.file, CodegenLimits::default())
+                    .with_machine_limits(p.machine),
+            ),
         }
     }
 

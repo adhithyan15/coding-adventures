@@ -35,6 +35,9 @@ let report = discharge_document(&bytes, "acc_two_clock", &DischargeLimits::defau
 assert_eq!(report.rung, hw_proof::Rung::Checked);
 ```
 
+The budgets are `DischargeLimits`. `steps` is at most 4 by default; up to 8 needs both
+`machine.max_steps` and `hw.max_refine_k` raised.
+
 ## The Ingot-4 claim (slice 7)
 
 `code/specs/hardware/ingot4-isa.warrant` states that a byte-serial micro-architecture refines

@@ -35,6 +35,7 @@
 //! A sabotaged system has no second replay engine: it is replayed on its own graph.
 
 use crate::diag::Diagnostic;
+use crate::discharge::CertificateHook;
 use crate::prepare::Prepared;
 use bit_blaster::aig::{Aig, Edge};
 use bit_blaster::bv::BitVec;
@@ -238,6 +239,8 @@ pub struct WarrantSystem<'r> {
     broken: Vec<Candidate>,
     /// The second engine (the evaluator).
     replay: &'r dyn Replay,
+    /// A test's hand on each certificate (`None` in every other use).
+    certificate: Option<&'r CertificateHook>,
 }
 
 impl<'r> WarrantSystem<'r> {
@@ -281,7 +284,14 @@ impl<'r> WarrantSystem<'r> {
             description,
             broken,
             replay,
+            certificate: None,
         })
+    }
+
+    /// The same system, with `hook` given each DRAT text before it is checked.
+    pub fn handing(mut self, hook: Option<&'r CertificateHook>) -> Self {
+        self.certificate = hook;
+        self
     }
 
     /// The candidates of one form, in order.
@@ -332,6 +342,11 @@ impl TransitionSystem for WarrantSystem<'_> {
     }
     fn replay(&self) -> Option<&dyn Replay> {
         Some(self.replay)
+    }
+    fn certificate_in_transit(&self, drat: &mut String) {
+        if let Some(hook) = self.certificate {
+            hook(drat);
+        }
     }
     fn controls<'s>(&'s self, scope: &ControlScope<'_>) -> Vec<Control<'s>> {
         self.candidates(scope.form)

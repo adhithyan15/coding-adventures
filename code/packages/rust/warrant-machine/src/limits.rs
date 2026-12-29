@@ -4,6 +4,7 @@
 //! The defaults are the ones the Ingot-4 rows run at.
 
 use crate::diag::Diagnostic;
+use coding_adventures_warrant_grammar::checker::MachineLimits;
 use coding_adventures_warrant_grammar::parser::Profile;
 use warrant_bitblast::BlastLimits;
 
@@ -29,6 +30,9 @@ pub struct DischargeLimits {
     pub blast: BlastLimits,
     /// State + `K` x input bits of one `refine` obligation.
     pub max_free_bits: u64,
+    /// The checker's limits: leaf bits of a state and of a port, and the largest `steps`.
+    /// A `steps` above 4 needs `max_steps` here **and** `hw.max_refine_k` raised.
+    pub machine: MachineLimits,
 }
 
 impl Default for DischargeLimits {
@@ -43,6 +47,7 @@ impl Default for DischargeLimits {
             },
             blast: BlastLimits::default(),
             max_free_bits: DEFAULT_FREE_BITS,
+            machine: MachineLimits::default(),
         }
     }
 }

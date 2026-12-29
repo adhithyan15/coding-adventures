@@ -13,15 +13,16 @@
 //! Where the code that exists differs from the one section 14 names, the row says `as built`
 //! and VER04y 14.1 records it.
 //!
-//! One row of section 14 has no row here: a certificate with one flipped literal. The
-//! certificate is made and checked inside `hw-proof`, with no seam to alter it from outside;
-//! the mapping of the checker's refusal (HW04) to W0821 is pinned by the unit test
-//! `each_driver_failure_has_its_warrant_code` in `src/discharge.rs`.
+//! The certificate with one flipped literal is its own test below: it goes in through the
+//! driver's certificate seam (`discharge_document_handing`), the way the lying evaluator goes
+//! in through the witness seam.
 
 mod common;
 
 use common::*;
+use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::rc::Rc;
 use warrant_machine::DischargeLimits;
 
 struct Row {
@@ -127,6 +128,33 @@ fn self_refines(step: &str, extra: &str, steps: u32) -> String {
     )
 }
 
+/// A claim of `steps` clocks in which every clock count is selected by some input (`k` is
+/// chosen by the first input, `k = steps` otherwise): `k` clocks of an adder against one step of
+/// adding the sum of the `k` inputs.
+fn summing(steps: u32) -> String {
+    let mut models = String::new();
+    let mut rows = String::new();
+    for k in 1..=steps {
+        let ins: Vec<String> = (1..=k).map(|j| format!("i{j}: E")).collect();
+        let ins = ins.join(", ");
+        let sum: Vec<String> = (1..=k).map(|j| format!("i{j}.m")).collect();
+        let done = if k == steps {
+            "true".to_string()
+        } else {
+            format!("i1.m == bits<16>({k})")
+        };
+        models.push_str(&format!(
+            "  model ext{k}({ins}) -> E = E({})\n",
+            sum.join(" + ")
+        ));
+        models.push_str(&format!("  model done{k}(a: C, {ins}) -> Bool = {done}\n"));
+        rows.push_str(&format!("    ext {k} ext{k}\n    done {k} done{k}\n"));
+    }
+    format!(
+        "warrant p v1 profile machine\n  record C(n: Bits<16>)\n  record E(m: Bits<16>)\n  model step(s: C, e: E) -> C = C(s.n + e.m)\n  model init(s: C) -> Bool = s.n == bits<16>(0)\n  machine A:\n    state C\n    inputs E\n    init init\n    step step\n  machine B:\n    state C\n    inputs E\n    init init\n    step step\n  model wire(s: C) -> C = C(s.n)\n{models}  refines c:\n    impl A\n    spec B\n    abs wire\n    steps {steps}\n{rows}"
+    )
+}
+
 /// `m0 <- m1 <- ... <- m<n-1>`, each calling the one below.
 fn chain(n: usize) -> String {
     let mut extra = String::from("  model m0(x: C) -> C = x\n");
@@ -218,6 +246,94 @@ fn a_claim_with_no_inv_has_no_inv_rows() {
     assert!(iface.split(',').any(|p| p == "inv=none"), "{iface}");
 }
 
+/// The first literal of the first added clause negated (a `d` line deletes, and `0` alone is
+/// the empty clause). A proof with no literal is left as it is.
+fn flip_one_literal(drat: &mut String) {
+    let mut at = 0;
+    for line in drat.split_inclusive('\n') {
+        if line.starts_with('-') {
+            drat.remove(at);
+            return;
+        }
+        if line.starts_with(|c: char| ('1'..='9').contains(&c)) {
+            drat.insert(at, '-');
+            return;
+        }
+        at += line.len();
+    }
+}
+
+/// VER04y 14: a certificate with one flipped literal is W0821, end to end.
+#[test]
+fn a_certificate_with_one_flipped_literal_is_w0821() {
+    let limits = DischargeLimits::default();
+    let seen = Rc::new(Cell::new(0usize));
+    let claim = |hook: &warrant_machine::discharge::CertificateHook| {
+        warrant_machine::discharge::discharge_document_handing(
+            TWO_CLOCK.as_bytes(),
+            "acc_two_clock",
+            &limits,
+            hook,
+        )
+    };
+    // The control: the same seam, the text left alone, is accepted.
+    let counter = Rc::clone(&seen);
+    assert!(claim(&move |_| counter.set(counter.get() + 1)).is_ok());
+    assert!(seen.get() > 0, "no certificate passed the seam");
+    let d = claim(&|drat| {
+        let before = drat.clone();
+        flip_one_literal(drat);
+        assert_ne!(*drat, before, "nothing was flipped: {before:?}");
+    })
+    .expect_err("an altered certificate");
+    expect(&d, "W0821", &["certificate rejected"]);
+}
+
+/// VER04y 14 "a 1,100-deep chain": where the depths near the bound stand **today**. A chain
+/// of 63 models lowers and the evaluator then cannot replay it: issue #24246 tracks the gap.
+/// These rows pin the behaviour; a fix of #24246 changes them.
+#[test]
+fn chains_next_to_the_depth_bound_as_tracked_by_24246() {
+    let limits = DischargeLimits::default();
+    let got: Vec<String> = [61, 62, 63]
+        .into_iter()
+        .map(|n| match run_with(&chain(n), "c", &limits) {
+            Ok(_) => format!("{n} ok"),
+            Err(d) => format!("{n} {d}"),
+        })
+        .collect();
+    assert_eq!(got[0], "61 ok");
+    assert_eq!(got[1], "62 ok");
+    assert_eq!(
+        got[2],
+        "63 W0821: the engine cannot run: internal error: the evaluator cannot replay: W0703: RecursionDepthExceeded"
+    );
+}
+
+/// VER04y 9: `steps` 5 to 8 need the limit raised in the checker and in the driver.
+#[test]
+fn a_raised_steps_limit_reaches_the_driver() {
+    let big = format!("C(s.n + {})", vec!["e.m"; 60].join(" + "));
+    let doc = self_refines(&big, "", 8);
+    let mut limits = DischargeLimits::default();
+    limits.machine.max_steps = 8;
+    limits.hw.max_refine_k = 8;
+    let d = run_with(&doc, "c", &limits).unwrap_err();
+    expect(&d, "W0819", &["unrolling 8 clocks"]);
+    // A refutation at `steps 8` comes back confirmed: the checker, the driver and the
+    // evaluator, which replays all eight clocks, took the raised limit. The claim is false on
+    // purpose (no boundary, so every state in between is one: obligation (b')).
+    let d = run_with(&summing(8), "c", &limits).unwrap_err();
+    expect(&d, "W0818", &["refine (b')", "inputs[8]"]);
+    // Under the default limits the same document is refused by the checker.
+    let d = run_with(&summing(8), "c", &DischargeLimits::default()).unwrap_err();
+    expect(&d, "W0816", &["outside 1..=4"]);
+    // The checker's ceiling still holds.
+    limits.machine.max_steps = 9;
+    let d = run_with(&doc, "c", &limits).unwrap_err();
+    expect(&d, "W0602", &[]);
+}
+
 #[test]
 fn budgets_and_depth() {
     let big = format!("C(s.n + {})", vec!["e.m"; 60].join(" + "));
@@ -236,7 +352,7 @@ fn budgets_and_depth() {
             .saying(&["lowering depth"]),
         // As built: the checker's own depth budget refuses first.
         row("a chain of 1,100 models (as built)", chain(1100), "W0602").claim("c"),
-        // As built: the discharge checks with the default machine limits, `steps` <= 4.
+        // Under the default limits `steps` is at most 4 (raised limits: the test above).
         row(
             "steps 8 over a large step (as built)",
             self_refines(&big, "", 8),

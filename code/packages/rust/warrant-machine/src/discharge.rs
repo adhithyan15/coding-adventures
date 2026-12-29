@@ -13,7 +13,7 @@ use crate::confirm::confirm;
 use crate::diag::{Diagnostic, DISAGREES, SPURIOUS_NOTE, UNREACHABLE_CLOCK, UNREACHABLE_CONJUNCT};
 use crate::domain::lower_in;
 use crate::limits::DischargeLimits;
-use crate::load::with_document;
+use crate::load::with_document_limits;
 use crate::pred::Conjunct;
 use crate::prepare::{layout_digest, shared_models, with_prepared, Prepared};
 use crate::spec::SpecMachine;
@@ -63,6 +63,19 @@ pub struct ClaimReport {
 /// witnesses, never about an UNSAT answer.
 pub type WitnessHook = dyn for<'x> Fn(&'x dyn Replay) -> Box<dyn Replay + 'x>;
 
+/// Sees, and may alter, the DRAT text of each obligation before the checkers read it. The
+/// command line passes none; a test flips a literal, to see the certificate refused. The
+/// checkers hold the altered text against the same formula, so this too can only ever make a
+/// discharge fail.
+pub type CertificateHook = dyn Fn(&mut String);
+
+/// What a test may put between the parts of a discharge.
+#[derive(Clone, Copy, Default)]
+struct Hooks<'h> {
+    witness: Option<&'h WitnessHook>,
+    certificate: Option<&'h CertificateHook>,
+}
+
 /// Parse, check and discharge one claim of the document `bytes`.
 ///
 /// This is the only way in: the rows name the document by a SHA-256 that is computed here,
@@ -85,9 +98,36 @@ pub fn discharge_document_with(
     limits: &DischargeLimits,
     hook: Option<&WitnessHook>,
 ) -> Result<ClaimReport, Diagnostic> {
+    let hooks = Hooks {
+        witness: hook,
+        certificate: None,
+    };
+    discharge_hooked(bytes, claim, limits, hooks)
+}
+
+/// [`discharge_document`] with `hook` given each certificate on its way to the checkers.
+pub fn discharge_document_handing(
+    bytes: &[u8],
+    claim: &str,
+    limits: &DischargeLimits,
+    hook: &CertificateHook,
+) -> Result<ClaimReport, Diagnostic> {
+    let hooks = Hooks {
+        witness: None,
+        certificate: Some(hook),
+    };
+    discharge_hooked(bytes, claim, limits, hooks)
+}
+
+fn discharge_hooked(
+    bytes: &[u8],
+    claim: &str,
+    limits: &DischargeLimits,
+    hooks: Hooks<'_>,
+) -> Result<ClaimReport, Diagnostic> {
     let sha = sha256_hex(bytes);
-    with_document(bytes, |file, checked| {
-        discharge_checked(file, checked, claim, &sha, limits, hook)
+    with_document_limits(bytes, limits.machine, |file, checked| {
+        discharge_checked(file, checked, claim, &sha, limits, hooks)
     })?
 }
 
@@ -98,12 +138,12 @@ pub(crate) fn discharge_every_claim(
     limits: &DischargeLimits,
 ) -> Result<(String, Vec<(String, ClaimReport)>), Diagnostic> {
     let sha = sha256_hex(bytes);
-    let claims = with_document(bytes, |file, checked| {
+    let claims = with_document_limits(bytes, limits.machine, |file, checked| {
         checked
             .refinements
             .keys()
             .map(|name| {
-                discharge_checked(file, checked, name, &sha, limits, None)
+                discharge_checked(file, checked, name, &sha, limits, Hooks::default())
                     .map(|r| (name.clone(), r))
             })
             .collect::<Result<Vec<_>, _>>()
@@ -119,10 +159,10 @@ fn discharge_checked(
     claim: &str,
     document_sha: &str,
     limits: &DischargeLimits,
-    hook: Option<&WitnessHook>,
+    hooks: Hooks<'_>,
 ) -> Result<ClaimReport, Diagnostic> {
     with_prepared(file, checked, claim, limits, |p| {
-        run(p, document_sha, limits, hook)
+        run(p, document_sha, limits, hooks)
     })
 }
 
@@ -267,11 +307,11 @@ fn run(
     p: &Prepared<'_, '_>,
     document_sha: &str,
     limits: &DischargeLimits,
-    hook: Option<&WitnessHook>,
+    hooks: Hooks<'_>,
 ) -> Result<ClaimReport, Diagnostic> {
     let engine = |what: String| Diagnostic::new("W0821", format!("the engine cannot run: {what}"));
     let judge = Judge::new(p);
-    let wrapped = hook.map(|h| h(&judge));
+    let wrapped = hooks.witness.map(|h| h(&judge));
     let witness: &dyn Replay = match &wrapped {
         Some(w) => w.as_ref(),
         None => &judge,
@@ -288,7 +328,8 @@ fn run(
         layout: layout_digest([p.impl_m, p.spec_m]),
         shared: shared_models(p.file, &p.impl_m.step, &p.spec_m.step),
     };
-    let system = WarrantSystem::new(p, limits.blast, identity, description, witness)?;
+    let system = WarrantSystem::new(p, limits.blast, identity, description, witness)?
+        .handing(hooks.certificate);
     dry_run(p, limits)?;
     check_wiring(p, limits)?;
     check_vacuity(p, limits)?;
@@ -466,6 +507,7 @@ fn classify(f: Failure) -> Diagnostic {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::load::with_document;
     use hw_proof::labels::forbidden_word_in;
 
     fn finding(code: Code, message: &str) -> Failure {
@@ -664,7 +706,8 @@ mod tests {
                 let mut bad = checked.clone();
                 f(&mut bad.refinements.get_mut("acc_two_clock").unwrap().abs_map);
                 let d =
-                    discharge_checked(file, &bad, "acc_two_clock", "0", &limits, None).unwrap_err();
+                    discharge_checked(file, &bad, "acc_two_clock", "0", &limits, Hooks::default())
+                        .unwrap_err();
                 assert_eq!(d.code, "W0821", "{d}");
                 assert!(d.detail.contains("wire map"), "{d}");
             }
