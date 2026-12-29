@@ -94,6 +94,10 @@ pub struct Options {
     pub max_budget: u32,
     pub max_events: usize,
     pub bus: BusConfig,
+    /// `false` for a board whose loop only answers frames, so that
+    /// [`VirtualBoard::main_loop`] does nothing. It can only take away: a
+    /// profile that does not advance background runs stays so.
+    pub polls_between_frames: bool,
 }
 
 impl Default for Options {
@@ -103,6 +107,7 @@ impl Default for Options {
             max_budget: 1_000_000,
             max_events: 100_000,
             bus: BusConfig::default(),
+            polls_between_frames: true,
         }
     }
 }
@@ -331,6 +336,8 @@ fn device(profile: Profile, backend: Backend, nonce: u32) -> Box<dyn Served> {
 /// raw authority rests on a `sim://` board having one (BVM04h section 11).
 pub struct VirtualBoard {
     profile: Profile,
+    /// Whether [`Self::main_loop`] does anything.
+    advances_between_frames: bool,
     nonce: u32,
     /// `None` only while a restart is moving the hardware across.
     device: Option<Box<dyn Served>>,
@@ -344,6 +351,8 @@ impl VirtualBoard {
         let backend = Backend::new(clock, options.bus, max_events);
         Self {
             profile,
+            advances_between_frames: profile.advances_background_runs()
+                && options.polls_between_frames,
             nonce: options.nonce,
             device: Some(device(profile, backend, options.nonce)),
             endpoint: Box::new(DeviceStreamEndpoint::new(Link::default())),
@@ -522,7 +531,7 @@ impl VirtualBoard {
     /// is no run or the board is hung.
     pub fn main_loop(&mut self, turns: u32) -> (Vec<Event>, u64) {
         let (mut events, mut dropped) = (Vec::new(), 0_u64);
-        if !self.profile.advances_background_runs() {
+        if !self.advances_between_frames {
             return (events, dropped);
         }
         for _ in 0..turns {

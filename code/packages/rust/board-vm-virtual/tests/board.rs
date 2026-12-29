@@ -259,6 +259,18 @@ fn the_main_loop_moves_a_background_run_and_nothing_else() {
         );
     }
 
+    // A board whose loop does not poll leaves a run where RUN left it.
+    let options = Options {
+        polls_between_frames: false,
+        ..Options::default()
+    };
+    let mut still = client_with(Profile::Esp32, options);
+    still.upload(&blink(13, 250)).unwrap();
+    still.run_with(RUN_FLAG_BACKGROUND_RUN, 1).unwrap();
+    assert_eq!(still.board.main_loop(SLICES_PER_EXCHANGE), nothing);
+    // The control: the run is there, and a poll asked for moves it.
+    assert!(still.board.poll(1).unwrap().report.unwrap().is_some());
+
     // A board that admits no instructions refuses the slice and does nothing.
     let options = Options {
         max_budget: 0,
