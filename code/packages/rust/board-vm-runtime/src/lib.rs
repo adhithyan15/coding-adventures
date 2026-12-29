@@ -754,12 +754,13 @@ where
         self.run_code_slice_with_const_pool(code, &[], cursor, instruction_budget)
     }
 
-    // The loop keeps the instruction pointer and the remaining budget in
+    // The loop keeps the instruction pointer and the budget meter in
     // locals and writes them back to the cursor once, when the slice ends
     // (budget, halt, return or error). Stored through `cursor` on every
     // instruction they cost a load and a store per bytecode. The executed
     // count is derived at the end: n saturating increments of a u32 equal one
-    // saturating add of n. On every exit the cursor ends exactly as the
+    // saturating add of n. The budget is checked only where a program can go
+    // backwards (see `BudgetMeter`). On every exit the cursor ends exactly as the
     // per-instruction version left it: a decode error before the ip moves, any
     // other error after it (a failed jump leaves the next ip).
     // With `hot-path-in-ram`, the dispatch loop (and `call`, below) run from
@@ -793,14 +794,12 @@ where
             self.clear_locals();
         }
         let mut ip = cursor.ip;
-        let mut remaining = instruction_budget;
+        let mut meter = BudgetMeter::new(instruction_budget);
         let mut return_value = cursor.return_value;
-        let outcome = self.run_loop(code, const_pool, &mut ip, &mut remaining, &mut return_value);
+        let outcome = self.run_loop(code, const_pool, &mut ip, &mut meter, &mut return_value);
         cursor.ip = ip;
         cursor.return_value = return_value;
-        cursor.instructions_executed = cursor
-            .instructions_executed
-            .saturating_add(instruction_budget - remaining);
+        cursor.instructions_executed = meter.add_executed_to(cursor.instructions_executed);
         let status = outcome?;
         Ok(self.report(status, cursor.instructions_executed, cursor.return_value))
     }
@@ -811,21 +810,38 @@ where
         code: &[u8],
         const_pool: &[u8],
         ip: &mut usize,
-        remaining: &mut u32,
+        meter: &mut BudgetMeter,
         return_value: &mut Value,
     ) -> Result<RunStatus, RuntimeError> {
+        // Check point 1 of 2: slice entry. Nothing has run yet, so this stops
+        // only a zero budget, which must execute nothing.
+        if *ip < code.len() && meter.budget_is_spent() {
+            return Ok(RunStatus::BudgetExceeded);
+        }
         while *ip < code.len() {
-            if *remaining == 0 {
-                return Ok(RunStatus::BudgetExceeded);
-            }
-
             let instruction_ip = *ip;
-            let (op, next_ip) = decode_next(code, *ip).map_err(|_| RuntimeError {
-                ip: instruction_ip,
-                kind: RuntimeErrorKind::InvalidBytecode,
-            })?;
+            // The instruction is counted once, here or just below, depending
+            // on `COUNT_BEFORE_DECODE`. An instruction that does not decode
+            // is not counted either way.
+            if COUNT_BEFORE_DECODE {
+                meter.count_instruction();
+            }
+            let (op, next_ip) = match decode_next(code, *ip) {
+                Ok(decoded) => decoded,
+                Err(_) => {
+                    if COUNT_BEFORE_DECODE {
+                        meter.uncount_instruction();
+                    }
+                    return Err(RuntimeError {
+                        ip: instruction_ip,
+                        kind: RuntimeErrorKind::InvalidBytecode,
+                    });
+                }
+            };
             *ip = next_ip;
-            *remaining -= 1;
+            if !COUNT_BEFORE_DECODE {
+                meter.count_instruction();
+            }
 
             match op {
                 Op::Halt => return Ok(RunStatus::Halted),
@@ -862,17 +878,29 @@ where
                 }
                 Op::Swap => self.swap(instruction_ip)?,
                 Op::Over => self.copy_to_top(2, instruction_ip)?,
+                // Check point 2 of 2: a jump that was taken and went
+                // backwards. These three arms are the only places the loop
+                // can move to a lower offset, so they are the only places a
+                // program can repeat itself. `jump` reports whether the
+                // budget is spent; the jump itself has already happened and
+                // been counted, so a resumed run continues at its target.
                 Op::JumpS8(offset) => {
-                    *ip = jump_target(*ip, offset, code.len(), instruction_ip)?;
+                    if jump(ip, offset, code.len(), instruction_ip, meter)? {
+                        return Ok(RunStatus::BudgetExceeded);
+                    }
                 }
                 Op::JumpIfFalseS8(offset) => {
-                    if !self.pop_bool(instruction_ip)? {
-                        *ip = jump_target(*ip, offset, code.len(), instruction_ip)?;
+                    if !self.pop_bool(instruction_ip)?
+                        && jump(ip, offset, code.len(), instruction_ip, meter)?
+                    {
+                        return Ok(RunStatus::BudgetExceeded);
                     }
                 }
                 Op::JumpIfTrueS8(offset) => {
-                    if self.pop_bool(instruction_ip)? {
-                        *ip = jump_target(*ip, offset, code.len(), instruction_ip)?;
+                    if self.pop_bool(instruction_ip)?
+                        && jump(ip, offset, code.len(), instruction_ip, meter)?
+                    {
+                        return Ok(RunStatus::BudgetExceeded);
                     }
                 }
                 Op::CallU8(capability_id) => self.call(capability_id as u16, instruction_ip)?,
@@ -2369,6 +2397,164 @@ fn require_dns_range(
     Ok(end)
 }
 
+/// The instruction budget of one slice, charged a block at a time
+/// (BVM03, "Instruction Budget").
+///
+/// The obvious meter compares and decrements a counter before every
+/// instruction. On the ESP32 that cost about 46 of 1,380 CPU cycles per lap
+/// of a pin-toggling loop. This meter does less per instruction and the same
+/// job:
+///
+/// * per instruction, one add: `block` counts the instructions executed since
+///   the last check point;
+/// * at a check point (slice entry, and after every taken backward jump), the
+///   block is charged against `remaining`. If it does not fit, the budget is
+///   spent and the slice stops.
+///
+/// ```text
+///   check          check                    check
+///     |  i  i  i  i  |  i  i  i  i  i  i  i   |   ...
+///     '--- block ----'-------- block ---------'
+///              charged here            charged here
+/// ```
+///
+/// Why this still bounds every run: between two check points control only
+/// moves to higher offsets, because an instruction that is not a taken
+/// backward jump continues at a higher offset than its own. Instructions at
+/// strictly increasing offsets inside `code` number at most `code.len()`. So
+/// a block never holds more than `code.len()` instructions, a slice with
+/// budget `b >= 1` executes at most `b - 1 + code.len()`, and a program that
+/// loops for ever passes a check point on every lap and is always stopped.
+///
+/// The count stays exact: nothing is estimated. Every decoded instruction is
+/// added once, and the total is the charged blocks plus the block in
+/// progress.
+struct BudgetMeter {
+    /// The slice's budget, kept to derive what has been charged.
+    budget: u32,
+    /// Budget not yet charged. Only ever lowered by a block that fits.
+    remaining: u32,
+    /// Instructions executed since the last check point. At most
+    /// `code.len()` (see above), so a `usize` cannot overflow: the wrapping
+    /// add below never wraps, it only keeps the hot path free of an overflow
+    /// branch in builds that check arithmetic.
+    block: usize,
+}
+
+/// One of the two things the `meter-in-memory` feature changes: whether an
+/// instruction is counted before it is decoded (and uncounted if it turns out
+/// not to decode) or after. Both count exactly the instructions that decode.
+///
+/// | feature `meter-in-memory` | counted         | end-of-slice accounting |
+/// |---------------------------|-----------------|-------------------------|
+/// | off (default)             | after decoding  | inlined                 |
+/// | on                        | before decoding | out of line             |
+///
+/// Neither choice is visible to a program or a caller. They exist because the
+/// code generator decides what this loop costs, and it decided differently
+/// per CPU: the default measured faster on the Cortex-M0+ and Cortex-M4, the
+/// other on the Xtensa LX6, where the default was slower than the
+/// per-instruction check it replaces (BVM03, "Two compilations of one
+/// meter"). A board crate picks; the tests run under both.
+const COUNT_BEFORE_DECODE: bool = cfg!(feature = "meter-in-memory");
+
+impl BudgetMeter {
+    const fn new(budget: u32) -> Self {
+        Self {
+            budget,
+            remaining: budget,
+            block: 0,
+        }
+    }
+
+    /// Called once per instruction: the whole per-instruction cost.
+    #[inline(always)]
+    fn count_instruction(&mut self) {
+        self.block = self.block.wrapping_add(1);
+    }
+
+    /// Take back the count of an instruction that did not decode. Only used
+    /// when instructions are counted before decoding, so `block` is at least
+    /// one here and this never wraps.
+    #[inline(always)]
+    fn uncount_instruction(&mut self) {
+        self.block = self.block.wrapping_sub(1);
+    }
+
+    /// A check point. `true` means the instructions executed in this slice
+    /// have reached the budget and the slice must stop.
+    ///
+    /// | block vs remaining | result | effect                          |
+    /// |--------------------|--------|---------------------------------|
+    /// | block < remaining  | false  | block charged, new block starts |
+    /// | block >= remaining | true   | nothing changes; slice stops    |
+    ///
+    /// At slice entry the block is empty, so only a zero budget stops there.
+    #[inline(always)]
+    fn budget_is_spent(&mut self) -> bool {
+        let block = self.block_as_u32();
+        if block >= self.remaining {
+            return true;
+        }
+        self.remaining -= block;
+        self.block = 0;
+        false
+    }
+
+    /// The block count as a `u32`. On a 32-bit board this is the identity. On
+    /// a 64-bit host a block could in principle exceed `u32::MAX` (a code
+    /// slice over 4 GiB); such a block exceeds any budget and saturates any
+    /// count, which `u32::MAX` does too.
+    #[inline(always)]
+    fn block_as_u32(&self) -> u32 {
+        u32::try_from(self.block).unwrap_or(u32::MAX)
+    }
+
+    /// The cumulative count after this slice: `total` plus every instruction
+    /// the slice executed, saturating at `u32::MAX` like the per-instruction
+    /// increments it stands for.
+    ///
+    /// The second thing `meter-in-memory` changes. Called out of line, this
+    /// takes the meter's address, and a value whose address is taken lives in
+    /// memory for the whole loop instead of in a register. See
+    /// [`COUNT_BEFORE_DECODE`] for why that is sometimes the faster loop.
+    #[cfg_attr(feature = "meter-in-memory", inline(never))]
+    #[cfg_attr(not(feature = "meter-in-memory"), inline(always))]
+    fn add_executed_to(&self, total: u32) -> u32 {
+        total
+            .saturating_add(self.budget - self.remaining)
+            .saturating_add(self.block_as_u32())
+    }
+}
+
+/// Take a jump, and say whether the slice must now stop for its budget.
+///
+/// A jump with a negative offset is a check point; any other jump moves
+/// forward (or nowhere) and cannot repeat code. The sign of the offset is the
+/// test, not the target: offset `-1` lands inside the jump's own two bytes,
+/// which is forward of where the jump began, but treating every negative
+/// offset alike costs one comparison against a constant and errs on the side
+/// of checking.
+///
+/// | offset | target        | check point |
+/// |--------|---------------|-------------|
+/// | >= 0   | >= next_ip    | no          |
+/// | < 0    | < next_ip     | yes         |
+///
+/// A jump whose target is out of range is an error, as before, and leaves
+/// `ip` after the jump.
+#[inline(always)]
+fn jump(
+    ip: &mut usize,
+    offset: i8,
+    code_len: usize,
+    instruction_ip: usize,
+    meter: &mut BudgetMeter,
+) -> Result<bool, RuntimeError> {
+    *ip = jump_target(*ip, offset, code_len, instruction_ip)?;
+    Ok(offset < 0 && meter.budget_is_spent())
+}
+
 #[inline(always)]
 fn jump_target(
     next_ip: usize,
@@ -3044,11 +3230,20 @@ mod tests {
     #[test]
     fn background_slices_keep_locals_between_slices() {
         let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
-        // l0 = 5; then (in a later slice) return l0 + 1.
-        let code = [0x12, 5, 0x25, 0, 0x24, 0, 0x12, 1, 0x60, 0x50];
+        // l0 = 5; then (in a later slice) return l0 + 1. A slice only pauses
+        // after a backward jump, so the program takes one between the two
+        // halves:
+        //
+        //    0: PUSH_U8 5     2: LOCAL_SET 0     4: JUMP +6 (to 12)
+        //    6: LOCAL_GET 0   8: PUSH_U8 1      10: ADD_U32   11: RETURN_TOP
+        //   12: JUMP -8 (to 6)
+        let code = [
+            0x12, 5, 0x25, 0, 0x30, 6, 0x24, 0, 0x12, 1, 0x60, 0x50, 0x30, 0xF8,
+        ];
         let mut cursor = RunCursor::new();
         let first = runtime.run_code_slice(&code, &mut cursor, 2).unwrap();
         assert_eq!(first.status, RunStatus::BudgetExceeded);
+        assert_eq!((cursor.ip, first.instructions_executed), (6, 4));
         let second = runtime.run_code_slice(&code, &mut cursor, 10).unwrap();
         assert_eq!(second.return_value, Value::U32(6));
     }
@@ -3056,9 +3251,16 @@ mod tests {
     #[test]
     fn reset_vm_clears_locals() {
         let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
-        let code = [0x12, 9, 0x25, 1, 0x24, 1, 0x50];
+        // The first slice stores 9 in local 1 and pauses after the backward
+        // jump; the second reads the local back.
+        //
+        //   0: PUSH_U8 9   2: LOCAL_SET 1   4: JUMP +3 (to 9)
+        //   6: LOCAL_GET 1 8: RETURN_TOP    9: JUMP -5 (to 6)
+        let code = [0x12, 9, 0x25, 1, 0x30, 3, 0x24, 1, 0x50, 0x30, 0xFB];
         let mut cursor = RunCursor::new();
-        runtime.run_code_slice(&code, &mut cursor, 2).unwrap();
+        let first = runtime.run_code_slice(&code, &mut cursor, 2).unwrap();
+        assert_eq!(first.status, RunStatus::BudgetExceeded);
+        assert_eq!(cursor.ip, 6);
         runtime.reset_vm().unwrap();
         // Resuming the same cursor after a reset sees a cleared slot.
         let report = runtime.run_code_slice(&code, &mut cursor, 10).unwrap();
@@ -3457,32 +3659,38 @@ mod tests {
         let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
         let mut cursor = RunCursor::new();
 
+        // BLINK_CODE is 3 instructions of setup and an 11-instruction lap
+        // that ends in a backward jump to offset 6. A slice stops at the
+        // first lap end at which it has executed at least its budget.
+        let lap = [
+            Event::Write(13, Level::High),
+            Event::Sleep(250),
+            Event::Write(13, Level::Low),
+            Event::Sleep(250),
+        ];
+
+        // Budget 3 is spent inside the first lap; the lap is finished.
         let first = runtime.run_code_slice(BLINK_CODE, &mut cursor, 3).unwrap();
         assert_eq!(first.status, RunStatus::BudgetExceeded);
-        assert_eq!(first.instructions_executed, 3);
-        assert_eq!(
-            runtime.hal().events,
-            vec![Event::Open(13, GpioMode::Output)]
-        );
+        assert_eq!(first.instructions_executed, 3 + 11);
+        assert_eq!(cursor.ip, 6);
+        assert_eq!(runtime.hal().events[0], Event::Open(13, GpioMode::Output));
+        assert_eq!(&runtime.hal().events[1..], &lap);
 
+        // Budget 10: one lap is 11, which reaches it.
         let second = runtime.run_code_slice(BLINK_CODE, &mut cursor, 10).unwrap();
         assert_eq!(second.status, RunStatus::BudgetExceeded);
-        assert_eq!(second.instructions_executed, 13);
-        assert_eq!(
-            runtime.hal().events,
-            vec![
-                Event::Open(13, GpioMode::Output),
-                Event::Write(13, Level::High),
-                Event::Sleep(250),
-                Event::Write(13, Level::Low),
-                Event::Sleep(250),
-            ]
-        );
+        assert_eq!(second.instructions_executed, 14 + 11);
+        assert_eq!(cursor.ip, 6);
+        assert_eq!(&runtime.hal().events[5..], &lap);
 
-        let third = runtime.run_code_slice(BLINK_CODE, &mut cursor, 4).unwrap();
+        // Budget 12: one lap (11) does not reach it, so a second lap runs.
+        let third = runtime.run_code_slice(BLINK_CODE, &mut cursor, 12).unwrap();
         assert_eq!(third.status, RunStatus::BudgetExceeded);
-        assert_eq!(third.instructions_executed, 17);
-        assert_eq!(&runtime.hal().events[5..], &[Event::Write(13, Level::High)]);
+        assert_eq!(third.instructions_executed, 25 + 22);
+        assert_eq!(cursor.ip, 6);
+        assert_eq!(&runtime.hal().events[9..13], &lap);
+        assert_eq!(&runtime.hal().events[13..], &lap);
     }
 
     #[test]
@@ -3695,7 +3903,10 @@ mod tests {
                     };
 
                     let report = runtime.run_code_slice(&code, &mut cursor, budget).unwrap();
-                    let consumed = budget.min(code_len as u32);
+                    // A NOP stream has no backward jump, so the only check
+                    // point is slice entry: a zero budget runs nothing and
+                    // any other budget runs the whole stream.
+                    let consumed = if budget == 0 { 0 } else { code_len as u32 };
 
                     assert_eq!(
                         cursor.ip, consumed as usize,
@@ -3712,7 +3923,7 @@ mod tests {
                     );
                     assert_eq!(
                         report.status,
-                        if code_len as u32 > budget {
+                        if budget == 0 && code_len > 0 {
                             RunStatus::BudgetExceeded
                         } else {
                             RunStatus::Halted
@@ -3725,7 +3936,7 @@ mod tests {
     }
 
     #[test]
-    fn run_code_slice_at_max_total_stops_after_the_requested_slice_work() {
+    fn run_code_slice_at_max_total_stops_at_the_first_check_point_past_its_budget() {
         let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
         let mut cursor = RunCursor {
             ip: 0,
@@ -3733,12 +3944,27 @@ mod tests {
             return_value: Value::Unit,
         };
 
+        // NOP; JUMP -3 (to 0). Budget 1 is reached by the NOP; the slice
+        // stops at the jump, the first check point after that.
         let report = runtime
-            .run_code_slice(&[0x01, 0x01], &mut cursor, 1)
+            .run_code_slice(&[0x01, 0x30, 0xFD], &mut cursor, 1)
             .unwrap();
 
         assert_eq!(report.status, RunStatus::BudgetExceeded);
-        assert_eq!(cursor.ip, 1);
+        assert_eq!(cursor.ip, 0);
+        assert_eq!(cursor.instructions_executed, u32::MAX);
+
+        // Straight-line code is not interrupted, saturated total or not.
+        let mut cursor = RunCursor {
+            ip: 0,
+            instructions_executed: u32::MAX,
+            return_value: Value::Unit,
+        };
+        let report = runtime
+            .run_code_slice(&[0x01, 0x01], &mut cursor, 1)
+            .unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+        assert_eq!(cursor.ip, 2);
         assert_eq!(cursor.instructions_executed, u32::MAX);
     }
 
@@ -3787,10 +4013,9 @@ mod tests {
         let first = runtime.run_code_slice(BLINK_CODE, &mut cursor, 3).unwrap();
         assert_eq!(first.status, RunStatus::BudgetExceeded);
         assert_eq!(cursor.instructions_executed, u32::MAX);
-        assert_eq!(
-            runtime.hal().events,
-            vec![Event::Open(13, GpioMode::Output)]
-        );
+        // Setup and one whole lap: open, then two writes and two sleeps.
+        assert_eq!(runtime.hal().events.len(), 5);
+        assert_eq!(runtime.hal().events[0], Event::Open(13, GpioMode::Output));
 
         let second = runtime.run_code_slice(BLINK_CODE, &mut cursor, 10).unwrap();
         assert_eq!(second.status, RunStatus::BudgetExceeded);

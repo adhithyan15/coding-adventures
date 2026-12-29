@@ -670,8 +670,9 @@ median CPU cycles per gap, `toggle` / `mix`):
 
 On the Xtensa the default formulation is slower than the code it replaces,
 although it does strictly less work per instruction; on the Cortex-M0+ the
-in-memory one costs a load and a store per instruction. So the ESP32 board
-crates enable the feature and the Arm ones do not. These numbers belong to
+in-memory one costs a load and a store per instruction. So the benchmark
+firmware (`code/fixtures/board-vm/esp32-bench/firmware`) enables the feature
+for the ESP32 and not for the Arm boards. These numbers belong to
 one compiler version and one image layout: a board port must measure both
 before choosing, and re-measure when the interpreter changes.
 
@@ -807,17 +808,24 @@ The package-level validation record includes these concrete domains:
 - **The budget bound (`tests/budget_horizon.rs`):** seeded random programs,
   run on a board where every operation succeeds, against an independent
   reference interpreter that checks its budget at check points and counts
-  one per instruction in the plainest way. Three properties:
-  the runtime and the reference agree on the status, the exact count and the
-  cursor for every program and budget, including when a run is cut into
-  slices of random budgets; no slice executes more than `b - 1 + L`
-  instructions, and none reports `BudgetExceeded` below `b`; and a program
-  built to loop for ever always ends in `BudgetExceeded`. A second generator
-  feeds uniformly random bytes (not valid programs) and requires no panic and
-  the same bound. These are seeded pseudo-random tests, repeatable from the
+  one per instruction in the plainest way. The runtime and the reference
+  must agree on the status, the exact count and the cursor of every slice of
+  every program, with runs cut into slices of random budgets. Every slice of
+  every test is also checked against the bound: no more than `b - 1 + L`
+  instructions, and never `BudgetExceeded` below `b`. Loops that end by
+  themselves and loops that never end are generated with a known layout and
+  must stop at the lap end that arithmetic on the layout predicts; the
+  endless ones must always end in `BudgetExceeded`. A last generator feeds
+  random bytes (not valid programs) and requires no panic, the bound, and
+  the same stopping points when the run is repeated. These are seeded pseudo-random tests, repeatable from the
   seed; they are not coverage-guided fuzzing.
   Negative control: with the check at the backward jump removed from the
-  runtime, the bound test fails at its first looping program.
+  runtime, the counted-loop test fails at its first case on the bound
+  ("budget 1, code length 24, executed 47: past the bound"), and the
+  endless-loop test fails at its first case on its board watchdog (each lap
+  makes one board call, and the test board panics after more calls than a
+  budgeted run can make). The tests whose loops make no calls do not fail on
+  that broken runtime; they never return.
 - **Instruction decoding:** independently enumerate the declared opcode-byte
   set and the reserved bytes. For each instruction form with operands, check
   every strict truncated prefix and the complete encoding; exercise signed

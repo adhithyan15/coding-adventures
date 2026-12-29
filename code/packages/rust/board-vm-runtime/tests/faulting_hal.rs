@@ -214,6 +214,33 @@ fn blink() -> Vec<Op> {
     ops
 }
 
+/// Blink as a counted loop: open, then `LAPS` times (high, sleep, low,
+/// sleep), then close. Each lap but the last ends in a taken backward jump,
+/// which is where an instruction budget can stop a run.
+fn looped_blink() -> Vec<Op> {
+    let mut body = Vec::new();
+    for level in [Op::PushTrue, Op::PushFalse] {
+        body.extend([Op::Dup, level, call(CAP_GPIO_WRITE)]);
+        body.extend([Op::PushU16(5), call(CAP_TIME_SLEEP_MS)]);
+    }
+    // local 0 -= 1; loop while it is not zero.
+    body.extend([Op::LocalGet(0), Op::PushU8(1), Op::SubU32]);
+    body.extend([Op::Dup, Op::LocalSet(0), Op::NezU32]);
+    // The jump is two bytes and its offset counts from its own end.
+    let back = -((assemble(&body).len() + 2) as i8);
+    body.push(Op::JumpIfTrueS8(back));
+
+    let mut ops = open(2).to_vec();
+    ops.extend([Op::PushU8(LAPS as u8), Op::LocalSet(0)]);
+    ops.extend(body);
+    ops.extend([call(CAP_GPIO_CLOSE), Op::Halt]);
+    ops
+}
+
+/// How [`looped_blink`] is laid out, in instructions.
+const LAPS: u32 = 3;
+const LAP_INSTRUCTIONS: u32 = 17;
+
 /// Two pins held in locals: copy one input level to the other output.
 fn copy_pin() -> Vec<Op> {
     let mut ops = open(4).to_vec();
@@ -427,18 +454,55 @@ fn repeatedly_failing_close_stays_quarantined_until_it_succeeds() {
 
 #[test]
 fn every_instruction_budget_stops_cleanly_with_a_trace_prefix() {
-    let code = assemble(&blink());
+    let code = assemble(&looped_blink());
     let mut vm = Vm::new(FaultyHal::default());
     let total = vm.run_code(&code, BUDGET).unwrap().instructions_executed;
     let golden = vm.hal().trace.clone();
     reset(&mut vm, "golden");
-    for budget in 0..total {
+
+    // Where a budget can stop this program, worked out from its layout and
+    // not from the runtime: after the backward jump that ends each lap but
+    // the last (the last lap's jump is not taken).
+    let setup = open(2).len() as u32 + 2;
+    assert_eq!(total, setup + LAPS * LAP_INSTRUCTIONS + 2);
+    let lap_ends: Vec<u32> = (1..LAPS)
+        .map(|lap| setup + lap * LAP_INSTRUCTIONS)
+        .collect();
+
+    for budget in 0..=total + 2 {
         vm.hal_mut().recover();
         let report = vm.run_code(&code, budget).unwrap();
-        assert_eq!(report.status, RunStatus::BudgetExceeded, "budget {budget}");
-        assert_eq!(report.instructions_executed, budget, "budget {budget}");
+        // A zero budget runs nothing. Otherwise the run stops at the first
+        // lap end at which it has executed at least its budget, and if there
+        // is none it runs to its end.
+        let (status, executed) = if budget == 0 {
+            (RunStatus::BudgetExceeded, 0)
+        } else {
+            match lap_ends.iter().find(|&&end| end >= budget) {
+                Some(&end) => (RunStatus::BudgetExceeded, end),
+                None => (RunStatus::Halted, total),
+            }
+        };
+        assert_eq!(report.status, status, "budget {budget}");
+        assert_eq!(report.instructions_executed, executed, "budget {budget}");
         assert!(golden.starts_with(&vm.hal().trace), "budget {budget}");
+        // A stopped run still holds its pin; reset must give it back.
         reset(&mut vm, "budget");
+    }
+
+    // The unrolled blink has no backward jump: no budget but zero stops it.
+    let straight = assemble(&blink());
+    let whole = vm
+        .run_code(&straight, BUDGET)
+        .unwrap()
+        .instructions_executed;
+    reset(&mut vm, "straight golden");
+    for budget in 1..whole {
+        vm.hal_mut().recover();
+        let report = vm.run_code(&straight, budget).unwrap();
+        assert_eq!(report.status, RunStatus::Halted, "straight {budget}");
+        assert_eq!(report.instructions_executed, whole, "straight {budget}");
+        reset(&mut vm, "straight");
     }
 
     // A loop that never ends ends at the budget.
@@ -456,6 +520,61 @@ fn every_instruction_budget_stops_cleanly_with_a_trace_prefix() {
         {}
         assert_eq!(vm.hal().trace, golden, "slice {step}");
         reset(&mut vm, "slice");
+    }
+}
+
+/// A board fault inside a loop is the same fault, at the same instruction,
+/// however the run is cut into slices: the budget's check points move where a
+/// run pauses, never what it does. And the VM recovers from it the same way.
+#[test]
+fn a_fault_inside_a_loop_is_the_same_fault_however_the_run_is_sliced() {
+    let code = assemble(&looped_blink());
+    // The fourth pin write is the low half of the second lap.
+    let fault = (Method::GpioWrite, 4, HalError::BoardFault);
+
+    let mut vm = Vm::new(FaultyHal::default());
+    vm.hal_mut().fault = Some(fault);
+    let mut whole = RunCursor::new();
+    let error = vm
+        .run_code_slice(&code, &mut whole, BUDGET)
+        .expect_err("the fourth write fails");
+    assert_eq!(error.kind, RuntimeErrorKind::BoardFault);
+    let golden = vm.hal().trace.clone();
+    vm.hal_mut().recover();
+    reset(&mut vm, "whole");
+
+    for step in 0..=(2 * LAP_INSTRUCTIONS + 8) {
+        vm.hal_mut().recover();
+        vm.hal_mut().fault = Some(fault);
+        let mut cursor = RunCursor::new();
+        // A zero budget never advances, so give such a run one real slice.
+        let mut budgets = core::iter::once(step).chain(core::iter::repeat(step.max(1)));
+        let mut slices = 0;
+        let sliced = loop {
+            match vm.run_code_slice(&code, &mut cursor, budgets.next().unwrap()) {
+                Ok(report) => {
+                    assert_eq!(report.status, RunStatus::BudgetExceeded, "step {step}");
+                    // The fault has not happened yet. A slice that ran at
+                    // all paused inside the loop, holding the pin.
+                    let held = u8::from(report.instructions_executed > 0);
+                    assert_eq!(report.open_handles, held, "step {step}");
+                }
+                Err(error) => break error,
+            }
+            slices += 1;
+            assert!(slices <= 4, "step {step}: the fault never arrived");
+        };
+        assert_eq!(sliced, error, "step {step}");
+        assert_eq!(cursor, whole, "step {step}");
+        assert_eq!(vm.hal().trace, golden, "step {step}");
+
+        // Recovery: the board heals, reset closes the pin, and the same
+        // program then runs to its end.
+        vm.hal_mut().recover();
+        reset(&mut vm, "after the fault");
+        let report = vm.run_code(&code, BUDGET).expect("healthy run");
+        assert_eq!(report.status, RunStatus::Halted, "step {step}");
+        reset(&mut vm, "healthy");
     }
 }
 

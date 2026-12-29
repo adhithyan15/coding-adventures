@@ -555,17 +555,22 @@ fn module_slice_revalidates_and_resumes_with_each_requested_budget() {
     let module = Module {
         flags: 0,
         max_stack: 4,
-        code: &[0x01, 0x00],
+        // 0: JUMP +1 (to 3)   2: HALT   3: JUMP -3 (to 2)
+        // A slice can only pause after a backward jump, so the module takes
+        // one on its way to HALT.
+        code: &[0x30, 0x01, 0x00, 0x30, 0xFD],
         const_pool: &[],
     };
     let mut runtime = Runtime::<_, 4, 1>::new(RefusingHal);
     let mut cursor = RunCursor::default();
     let first = runtime.run_module_slice(&module, &mut cursor, 1).unwrap();
     assert_eq!(first.status, RunStatus::BudgetExceeded);
-    assert_eq!(cursor.ip, 1);
+    assert_eq!(cursor.ip, 2);
+    assert_eq!(first.instructions_executed, 2);
     let second = runtime.run_module_slice(&module, &mut cursor, 1).unwrap();
     assert_eq!(second.status, RunStatus::Halted);
-    assert_eq!(cursor.ip, 2);
+    assert_eq!(cursor.ip, 3);
+    assert_eq!(second.instructions_executed, 3);
 
     let invalid = Module {
         flags: 0,
@@ -577,7 +582,7 @@ fn module_slice_revalidates_and_resumes_with_each_requested_budget() {
         runtime.run_module_slice(&invalid, &mut cursor, 1),
         RuntimeErrorKind::ValidationFailed,
     );
-    assert_eq!(cursor.ip, 2);
+    assert_eq!(cursor.ip, 3);
 }
 
 #[test]
