@@ -2054,7 +2054,7 @@ class InstalledPostProbeInputGateTests(unittest.TestCase):
 class InstalledFinalInputHandoffTests(unittest.TestCase):
     """Only synthetic selected inputs and an injected inert owned case are used."""
 
-    def _run_controller(self, drift_during_plan, observed, read_failure=False):
+    def _run_controller(self, drift_during_plan, observed, read_failure=False, injected_failure=None, cleanup_failure=False):
         with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="nn59-red-ccbade58-") as temporary:
             root = Path(temporary)
             inputs = tuple(root / name for name in ("dataset.jsonl", "run-config.json", "graph.json"))
@@ -2075,13 +2075,18 @@ class InstalledFinalInputHandoffTests(unittest.TestCase):
 
                 def setUp(self):
                     self.root.mkdir()
-                    self.run_root.mkdir()
                     calls.append("setup")
+                    if injected_failure == "setup":
+                        observed["primary"] = RuntimeError("synthetic partial setup failure")
+                        raise observed["primary"]
+                    self.run_root.mkdir()
 
                 def doCleanups(self):
                     calls.append("cleanup")
                     import shutil
                     shutil.rmtree(self.root)
+                    if cleanup_failure:
+                        raise RuntimeError("synthetic secondary cleanup failure")
 
                 def tearDown(self):
                     calls.append("teardown")
@@ -2096,6 +2101,9 @@ class InstalledFinalInputHandoffTests(unittest.TestCase):
                     "source_revision": profile.source_revision, "source_files": []}).decode()
 
             def source_identities(_context, _paths, _origins):
+                if injected_failure == "plan":
+                    observed["primary"] = RuntimeError("synthetic plan assembly failure")
+                    raise observed["primary"]
                 if read_failure:
                     inputs[1].unlink()
                 elif drift_during_plan:
@@ -2132,6 +2140,33 @@ class InstalledFinalInputHandoffTests(unittest.TestCase):
             self._run_controller(False, observed, read_failure=True)
         self.assertEqual(observed["cleanup_calls"], ["setup", "cleanup"])
         self.assertFalse(observed["owned_root_exists"])
+
+    def test_pre_return_plan_assembly_failure_cleans_owned_case_once(self):
+        observed = {}
+        with self.assertRaisesRegex(RuntimeError, "synthetic plan assembly failure") as raised:
+            self._run_controller(False, observed, injected_failure="plan")
+        self.assertIs(raised.exception, observed["primary"])
+        self.assertEqual(observed["cleanup_calls"], ["setup", "cleanup"])
+        self.assertFalse(observed["owned_root_exists"])
+        self.assertNotIn("returned", observed)
+
+    def test_partial_setup_failure_cleans_owned_case_once(self):
+        observed = {}
+        with self.assertRaisesRegex(RuntimeError, "synthetic partial setup failure") as raised:
+            self._run_controller(False, observed, injected_failure="setup")
+        self.assertIs(raised.exception, observed["primary"])
+        self.assertEqual(observed["cleanup_calls"], ["setup", "cleanup"])
+        self.assertFalse(observed["owned_root_exists"])
+        self.assertNotIn("returned", observed)
+
+    def test_cleanup_failure_keeps_original_plan_exception(self):
+        observed = {}
+        with self.assertRaisesRegex(RuntimeError, "synthetic plan assembly failure") as raised:
+            self._run_controller(False, observed, injected_failure="plan", cleanup_failure=True)
+        self.assertIs(raised.exception, observed["primary"])
+        self.assertEqual(observed["cleanup_calls"], ["setup", "cleanup"])
+        self.assertFalse(observed["owned_root_exists"])
+        self.assertEqual(raised.exception.__notes__, ["owned-case cleanup also failed: RuntimeError"])
 
     def test_matching_selected_inputs_handoff_without_cleanup(self):
         observed = {}
