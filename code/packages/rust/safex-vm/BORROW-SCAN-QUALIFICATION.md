@@ -12,6 +12,12 @@ scalar bulk plan accepts a restricted whole-text literal shape. Choices
 with Split or Switch instructions fall outside it. This change leaves
 backend selection and bulk execution alone.
 
+The two sections below, the compiler observation and the first set of
+checks, describe the earlier source published at
+`1f4130335965b19a00bb5bf68a1d5b206f60c3d9`. Their counts and figures have
+not been rerun as measurements of the later source. Results for that
+source are in the last section.
+
 ## Earlier compiler observation
 
 With Rust 1.100.0 on x86-64, the VM `src` trees compared were
@@ -26,7 +32,7 @@ This compilation preceded the window-map integration and local lint
 expectation. Final code generation may differ. No query timings were
 collected for this change and these observations establish no speedup.
 
-## Checks after integration
+## Checks after integration (earlier source)
 
 The VM `src` tree was `89411f6be6b6c8147200449976e491267165bfa4`
 after integrating main `2b3bf1bdb36293076a3d40f22691b62b893263a6`.
@@ -54,3 +60,73 @@ after integrating main `2b3bf1bdb36293076a3d40f22691b62b893263a6`.
 - Formatting, all-target trace Clippy, five shipping library checks,
   Cargo dependency inventory, CI-S17, VM-scoped monkey-patch policy,
   lessons and diff checks passed.
+
+## Checks after integrating main `b674d4713b34`
+
+Main `b674d4713b34257f629c733c04d2e6391260998f` was merged in commit
+`17719587ea56bc6c6043d554feeea9bdbefdda57`, the source checked here
+(tree `34924d1fe96c4dfcbe99e595beefada98904ec34`, VM `src` tree
+`d544b2b63195f6b521c6f9eba1366a56704cbc41`). The commit adding this section
+changes only this file. Main brought deferred scalar advancement and
+streamed trie pricing into the same crate. The two conflicts, a test module
+list and a SAFEX21 section, were additive. The borrow itself is unchanged.
+
+The toolchain was rustc 1.100.0 (`0ef1bc386`, 2026-11-09) and cargo 1.100.0
+on aarch64-apple-darwin, selected with `RUSTUP_TOOLCHAIN=1.100.0`. The
+checkout was sparse. The compiler observation above was not repeated, and
+no timings were collected. Nothing here establishes a speedup.
+
+Each line of the three `BUILD` files ran from its crate directory, with
+its `--config` flags, and all exited 0:
+
+| `BUILD` command | passed | failed | ignored |
+| --- | ---: | ---: | ---: |
+| VM `cargo test --locked -p safex-vm --features trace` | 406 | 0 | 9 |
+| VM `cargo test --locked -p safex-vm --lib` | 191 | 0 | 0 |
+| VM `cargo test --locked -p safex-vm --test fuzz_targets` | 11 | 0 | 5 |
+| Pomsky `cargo test --locked -p safex-pomsky` | 57 | 0 | 0 |
+| Rosie `cargo test --locked -p safex-rosie` | 48 | 0 | 0 |
+
+The 406 trace cases are 192 unit, 200 integration and 14 documentation
+tests. The VM total is 608 passed and 14 ignored, counting repetition
+across modes. No test was filtered out of these runs.
+
+These also exited 0, run from `code/packages/rust` unless a script path is
+shown:
+
+- `cargo fmt -p safex-vm -- --check`
+- `cargo clippy --locked -p safex-vm --all-targets -- -D warnings`, with
+  and without `--features trace`
+- `cargo check --locked -p <crate> --lib` for `safex-vm`, `safex-lang`,
+  `safex-regex`, `safex-pomsky` and `safex-rosie`
+- `python3.13 code/scripts/third_party_dependency_policy.py check
+  --ecosystem cargo` (71 approved names, 1,899 manifests)
+- `python3.13 code/scripts/monkey_patch_policy.py check --only
+  code/packages/rust/safex-vm`
+- `python3.13 code/scripts/lessons.py validate` and `git diff --check
+  origin/main...HEAD`
+
+`python3.13 code/scripts/rust_build_test_policy.py check` exited 1 in the
+sparse checkout: seven allow-listed Dart and Wasm crates were not on disk.
+With `--root` set to a `git archive` copy of the `code` tree at the merge
+commit, it exited 0 with all seven still findings.
+
+The Pomsky and Rosie capability checks in their `BUILD` files passed, each
+with four dependencies unanalyzed under VER08a G-1, including the VM. The
+VM check (`cargo run --locked -q -p
+coding_adventures_ca_capability_analyzer -- --dir .`) exited 1 with 32
+findings. A `git archive` copy of the VM crate at the same main commit gave
+the same 32 after line and column numbers were removed. No waiver or
+certificate follows.
+
+Coverage used cargo-llvm-cov 0.9.0 on the trace unit tests only:
+`cargo llvm-cov --locked -p safex-vm --features trace --lib -- --skip
+checker_agrees_with_brute_force`. It passed 190 tests and filtered out the
+two exhaustive checker tests, which ran in the full suite. Line coverage
+was 680 of 727 in `checked.rs`, 958 of 976 in `vm.rs`, and 8,583 of 9,067
+over 32 source files, leaving out files named `*tests.rs`. Inline test
+modules and test hooks are included. These are LLVM's per-file line
+summaries, not the unique-row count used above, so the two are not
+comparable. The constructor call, both match arms (including the failed
+setup return) and the following use of the VM had nonzero counts. Branch
+coverage and safety remain unproven.
