@@ -45,6 +45,77 @@ class Frames(unittest.TestCase):
         self.assertEqual(deepest(parse(listing), "a"), (8 + 32 + 16, ["a", "c", "b"], {"hook"}))
 
 
+# Each form of indirect transfer that once passed unseen.
+INDIRECT = {
+    "a jump through a register": "mov\tpc, r3",
+    "a jump through memory": "ldr.w\tpc, [r3]",
+    "a computed jump": "add\tpc, r0",
+    "a conditional jump through a register": "movne\tpc, r3",
+    "a call through lr": "blx\tlr",
+    "a call through ip": "blx\tip",
+    "a conditional call": "blxne\tr3",
+    "a conditional branch through a register": "bxne\tr3",
+    "a branch through a register": "bx\tr3",
+    "pc loaded from somewhere else": "ldm.w\tr0, {r1, pc}",
+    "a table of another kind": "tbb\t[r0, r1]",
+}
+
+
+class IndirectTransfers(unittest.TestCase):
+    def unknown(self, *lines):
+        return parse(function("a", *lines))["a"].unknown
+
+    def test_each_form_is_refused(self):
+        for why, line in INDIRECT.items():
+            with self.subTest(why):
+                self.assertEqual(len(self.unknown(line)), 1, line)
+
+    def test_returns_are_followed(self):
+        for line in ("bx\tlr", "bxeq\tlr", "pop\t{r4, pc}", "ldr\tpc, [sp], #0x4",
+                     "ldmia.w\tsp!, {r4, pc}"):
+            with self.subTest(line):
+                self.assertEqual(self.unknown(line), [])
+
+    def test_the_thumb_2_jump_tables_are_followed(self):
+        self.assertEqual(self.unknown("tbb\t[pc, r0]"), [])
+        self.assertEqual(self.unknown("tbh\t[pc, r0, lsl #0x1]"), [])
+
+    # The two ways the Pico's code writes pc from a table, as the built
+    # ``execute_fast`` has them.
+    ABSOLUTE = ("lsls\tr0, r4, #0x2", "adr\tr1, #4", "ldr\tr0, [r1, r0]", "mov\tpc, r0")
+    RELATIVE = ("add\tr1, pc", "ldrh\tr1, [r1, #0x4]", "lsls\tr1, r1, #0x1", "add\tpc, r1")
+    BYTES = ("add\tr1, pc", "ldrb\tr1, [r1, #0x4]", "lsls\tr1, r1, #0x1", "add\tpc, r1")
+    FROM_ADR = ("adr\tr2, #16", "lsls\tr1, r1, #0x1", "ldrh\tr1, [r2, r1]",
+                "lsls\tr1, r1, #0x1", "add\tpc, r1")
+    # The entry is read, then moved past other work.
+    MOVED = ("adr\tr0, #8", "ldr\tr1, [r0, r1]", "str\tr1, [sp, #0x10]", "mov\tr3, r1",
+             "mov\tpc, r3")
+
+    def test_the_thumbv6m_jump_tables_are_followed(self):
+        for lines in (self.ABSOLUTE, self.RELATIVE, self.BYTES, self.FROM_ADR, self.MOVED):
+            with self.subTest(lines):
+                self.assertEqual(self.unknown(*lines), [])
+
+    def test_a_table_entry_that_changed_is_refused(self):
+        load, jump = self.ABSOLUTE[:-1], self.ABSOLUTE[-1]
+        for why, between in {
+            "overwritten": "movs\tr0, #0x0",
+            "after a call": "bl\t0x0 <x>",
+            "after a jump": "b\t0x40 <x>",
+        }.items():
+            with self.subTest(why):
+                self.assertEqual(len(self.unknown(*load, between, jump)), 1)
+
+    def test_a_table_entry_is_forgotten_at_a_branch_target(self):
+        # The last line, the jump, sits at offset 4 and is branched to.
+        lines = self.ABSOLUTE[1:] + ("beq\t0x2 <a+0x2>",)
+        self.assertEqual(len(self.unknown(*lines)), 1)
+
+    def test_a_load_that_is_not_from_a_table_is_refused(self):
+        self.assertEqual(len(self.unknown("ldr\tr0, [r1, r0]", "mov\tpc, r0")), 1)
+        self.assertEqual(len(self.unknown("add\tr1, pc", "add\tpc, r1")), 1)
+
+
 class Refusals(unittest.TestCase):
     def refused(self, listing, why):
         with self.assertRaisesRegex(Unmeasured, why):

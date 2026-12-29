@@ -12,9 +12,26 @@ inlining differs from the Arduino images'; interrupts add their own frames;
 and functions outside the library (the C bench's hooks) count as nothing and
 are listed. BVM25 5.5 paints the stack on the board.
 
-It **fails closed** on anything it cannot follow: an indirect call, recursion,
-a write to ``sp`` it does not recognise, or a root that is not there. It reads
-Arm code only; the ESP32 is measured on the board.
+It **fails closed** on anything it cannot follow: an indirect call or jump,
+recursion, a write to ``sp`` it does not recognise, or a root that is not
+there. It reads Arm code only; the ESP32 is measured on the board.
+
+**The one indirect jump it follows** is a compiler's jump table, whose targets
+are all inside the function, so none hides a call. Thumb-2 has its own
+instruction for it (``tbb``/``tbh [pc, rN]``). Thumbv6-M has none, and the
+Pico's code writes ``pc`` from a table in one of two ways::
+
+    adr   rB, table            add   rI, pc
+    ldr   rT, [rB, rI]         ldrb  rI, [rI, #4]     (or ldrh)
+    ...                        lsls  rI, rI, #1
+    mov   pc, rT               add   pc, rI
+
+The second also reads its table through an ``adr`` register. A walk along the
+function keeps what each register holds (a table's base, an entry read from
+it) and forgets it at any other write, at a call, after a jump and at every
+branch target. ``pc`` may be written only from a register so filled; every
+other write to it, every ``blx`` and every ``bx`` but ``bx lr``, under any
+condition, is refused.
 """
 
 from __future__ import annotations
@@ -45,34 +62,139 @@ def registers(listed: str) -> int:
     return count
 
 
+# A condition a Thumb mnemonic may carry inside an ``it`` block.
+CONDITION = "(eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le|al)?"
+# Instructions that read their first operand and write no core register.
+READS_ONLY = re.compile(r"^(str|stm|vstr|cmp|cmn|tst|teq|it|nop|b$|bl$|cb|push)")
+INSTRUCTION = re.compile(r"^\s+([0-9a-f]+):\s+([a-z][a-z0-9.]*)\s*([^@<]*)")
+
+
+class Tables:
+    """What the registers hold of a jump table, along straight-line code."""
+
+    def __init__(self) -> None:
+        self.held: dict[str, str] = {}
+
+    def forget(self) -> None:
+        self.held.clear()
+
+    def follow(self, mnemonic: str, operands: str) -> None:
+        """One instruction that does not itself jump."""
+        first = operands.partition(",")[0]
+        if mnemonic == "adr":
+            self.held[first] = "base"
+        elif mnemonic == "add" and re.match(r"^r\d+, pc$", operands):
+            self.held[first] = "from pc"
+        elif mnemonic == "mov" and (copy := re.match(r"^(r\d+), (r\d+)$", operands)):
+            state = self.held.pop(copy[2], None)
+            self.held.pop(copy[1], None)
+            if state:
+                self.held[copy[1]] = self.held[copy[2]] = state
+        elif mnemonic in ("ldr", "ldrh", "ldrb") and (
+            load := re.match(r"^(r\d+), \[(r\d+), (r\d+|#0x4|#4)\]$", operands)
+        ):
+            target, base, index = load.groups()
+            relative = self.held.get(base) == "from pc" and index.startswith("#")
+            absolute = self.held.get(base) == "base" and index.startswith("r")
+            self.held.pop(target, None)
+            if mnemonic == "ldr" and absolute:
+                self.held[target] = "address"
+            elif mnemonic != "ldr" and (absolute or (relative and target == base)):
+                self.held[target] = "offset"
+        elif (
+            mnemonic == "lsls"
+            and (shift := re.match(r"^(r\d+), (r\d+), #(0x1|1)$", operands))
+            and self.held.get(shift[2]) == "offset"
+        ):
+            self.held[shift[1]] = "scaled"
+        elif mnemonic.startswith(("pop", "ldm")):
+            for name in re.findall(r"r\d+", operands):
+                self.held.pop(name, None)
+        elif not READS_ONLY.match(mnemonic):
+            written = operands.split(", ")[: 2 if mnemonic.startswith(("ldrd", "umull", "smull", "umlal", "smlal")) else 1]
+            for name in written:
+                self.held.pop(name, None)
+        if written_back := re.search(r"\[(r\d+)(?:, [^\]]*)?\](?:!|, )", operands):
+            self.held.pop(written_back[1], None)
+
+
+def transfer(mnemonic: str, operands: str, tables: Tables) -> tuple[bool, bool]:
+    """Whether the instruction is an indirect transfer the walk cannot follow,
+    and whether it ends the straight line."""
+    first = operands.partition(",")[0].strip()
+    if exchange := re.match(rf"^(bl?x)(ns)?{CONDITION}$", mnemonic):
+        returns = exchange[1] == "bx" and not exchange[2] and operands == "lr"
+        return not returns, exchange[1] == "bx"
+    if re.match(r"^tb[bh]", mnemonic):
+        return not operands.startswith("[pc, "), True
+    if mnemonic.startswith(("pop", "ldm")) and re.search(r"\bpc\}", operands):
+        # A return when it comes off the stack.
+        return not (mnemonic.startswith("pop") or operands.startswith("sp!")), True
+    if first == "pc" and not READS_ONLY.match(mnemonic):
+        if mnemonic == "ldr" and re.match(r"^pc, \[sp\], #(0x[0-9a-f]+|\d+)$", operands):
+            return False, True
+        register = operands.partition(", ")[2]
+        state = tables.held.get(register)
+        table = (mnemonic, state) in (("mov", "address"), ("add", "scaled"))
+        return not table, True
+    return False, mnemonic == "b"
+
+
+def branch_targets(lines: list[str]) -> set[int]:
+    targets = set()
+    for line in lines:
+        instruction = INSTRUCTION.match(line)
+        if instruction and re.match(rf"^(b{CONDITION}|cbn?z)(\.w)?$", instruction[2]):
+            if found := re.search(r"0x([0-9a-f]+)\s*$", instruction[3].strip()):
+                targets.add(int(found[1], 16))
+    return targets
+
+
 def parse(listing: str) -> dict[str, Function]:
     """``llvm-objdump -d -r --no-show-raw-insn``."""
     functions: dict[str, Function] = {}
-    current = None
-    # ``mov sp, rN`` is an epilogue when a pop follows it at once; anything
-    # else it could be (realigning, a frame sized in a register) is not read.
-    restoring = None
+    # Addresses restart in every function's section, so targets are per block.
+    blocks: list[tuple[str, list[str]]] = []
     for line in listing.splitlines():
         header = re.match(r"^[0-9a-f]+ <(.+)>:$", line)
         if header:
-            current = functions.setdefault(header[1], Function())
-            continue
-        if current is None:
-            continue
+            blocks.append((header[1], []))
+        elif blocks:
+            blocks[-1][1].append(line)
+    for name, lines in blocks:
+        walk_function(functions.setdefault(name, Function()), lines)
+    return functions
+
+
+def walk_function(current: Function, lines: list[str]) -> None:
+    targets = branch_targets(lines)
+    tables = Tables()
+    # ``mov sp, rN`` is an epilogue when a pop follows it at once; anything
+    # else it could be (realigning, a frame sized in a register) is not read.
+    restoring = None
+    for line in lines:
         relocation = re.match(r"^\s+[0-9a-f]+:\s+R_ARM_THM_(?:CALL|JUMP\d+)\s+(\S+)$", line)
         if relocation:
             current.calls.add(relocation[1].removeprefix(".text."))
             continue
-        instruction = re.match(r"^\s+[0-9a-f]+:\s+([a-z][a-z0-9.]*)\s*([^@<]*)", line)
+        instruction = INSTRUCTION.match(line)
         if not instruction:
             continue
-        mnemonic, operands = instruction[1].removesuffix(".w"), instruction[2].strip()
+        if int(instruction[1], 16) in targets:
+            tables.forget()
+        mnemonic = instruction[2].removesuffix(".w")
+        operands = instruction[3].strip()
         if restoring is not None:
             if mnemonic != "pop":
                 current.unknown.append(restoring)
             restoring = None
+
+        unfollowed, ends = transfer(mnemonic, operands, tables)
+        if unfollowed:
+            current.unknown.append(f"{mnemonic} {operands} (at {instruction[1]})")
+
         immediate = re.match(r"^sp, (?:sp, )?#(0x[0-9a-f]+|\d+)$", operands)
-        if mnemonic in ("push", "vpush"):
+        if re.match(rf"^v?push{CONDITION}$", mnemonic):
             each = 8 if operands.startswith("{d") else 4
             current.frame += each * registers(operands)
         elif mnemonic in ("stmdb", "vstmdb") and operands.startswith("sp!"):
@@ -83,18 +205,16 @@ def parse(listing: str) -> dict[str, Function]:
         elif mnemonic in ("sub", "subw") and immediate:
             current.frame += int(immediate[1], 0)
         elif mnemonic in ("add", "addw") and immediate:
-            continue
+            pass
         elif mnemonic == "mov" and re.match(r"^sp, r\d+$", operands):
             restoring = f"{mnemonic} {operands}"
-        elif operands.startswith("sp,") and mnemonic not in (
-            "str", "strb", "strh", "strd", "stm", "cmp",
-        ):
+        elif operands.startswith("sp,") and not mnemonic.startswith(("str", "stm", "cmp")):
             current.unknown.append(f"{mnemonic} {operands}")
-        elif (mnemonic == "blx" and operands.startswith("r")) or (
-            mnemonic == "bx" and operands != "lr"
-        ):
-            current.unknown.append(f"{mnemonic} {operands}")
-    return functions
+
+        if ends or mnemonic in ("bl", "blx"):
+            tables.forget()
+        else:
+            tables.follow(mnemonic, operands)
 
 
 def deepest(functions: dict[str, Function], root: str) -> tuple[int, list[str], set[str]]:
