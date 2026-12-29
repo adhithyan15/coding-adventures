@@ -48,7 +48,12 @@ linked into any shipped Mosaic crate).
 
 `check` and `select` refuse an entry that the name rule does not pick, or that
 any crate of the set ships with: a normal or build dependency, at any depth,
-as the manifests or cargo see it. So the list cannot hide a shipped crate.
+as the manifests or cargo see it. They also refuse any other crate, Mosaic
+or not, whose manifest has a normal or build path dependency on a listed
+tool (harness crates aside): such a crate's only route into the set may be
+the tool, and then neither it nor the tool's code it ships would be analysed.
+Together these stop the list hiding a shipped crate, as far as cargo and the
+manifests are read (see Limits for dependents reached only by redirection).
 Dev-dependencies do not count, as in rule 3. The list is not
 `exclusions.json`: that only stops a crate being a seed by name, and this tool
 also depends on Mosaic crates, so rule 2 would pull it back in.
@@ -60,9 +65,12 @@ and `main` failed: the tool brought itself, `warrant-grammar`,
 Removing the entry brings them back.
 
 Review: the list is in the gate script, so a change to it shows in the diff
-and checks every crate, and a unit test pins its exact contents. **Gap:**
-unlike `exclusions.json`, the gate does not mechanically refuse a new entry
-against the base ref, and neither file has a code-owner rule.
+and checks every crate, and a unit test pins its exact contents. With
+`--base-ref`, a new entry that takes a crate with base data out of the set
+already fails, since that crate still has a `Cargo.toml`. **Gap:** unlike a
+new line in `exclusions.json`, a new entry that only removes crates with no
+base data (new ones) is not refused mechanically, and neither list has a
+code-owner rule.
 
 **Harness crates** under `code/packages/mosaic/` and `code/programs/mosaic/`
 are component sources with a `Cargo.toml` that only hosts tests. They have no

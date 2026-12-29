@@ -299,6 +299,17 @@ class CrateSet(unittest.TestCase):
         with self.assertRaisesRegex(policy.PolicyError, "ships with it"):
             policy.crate_set(self.tool_tree(), set(), {R + "mosaic-tool"}, tools)
 
+    def test_no_crate_outside_the_set_may_ship_a_tool(self) -> None:
+        # Its only route to Mosaic is the tool, so it never enters the set.
+        tools = {R + "mosaic-tool": "why"}
+        use = {"t": {"path": "../mosaic-tool"}}
+        for section in ("dependencies", "build-dependencies"):
+            manifests = {**self.tool_tree(), R + "studio-app": crate("studio-app", **{section: use})}
+            with self.subTest(section), self.assertRaisesRegex(policy.PolicyError, "studio-app ships with a build-time"):
+                policy.crate_set(manifests, set(), build_tools=tools)
+        manifests = {**self.tool_tree(), R + "studio-app": crate("studio-app", **{"dev-dependencies": use})}
+        self.assertEqual(policy.crate_set(manifests, set(), build_tools=tools)[0], [R + "mosaic-a"])
+
     def test_a_tool_entry_must_be_a_mosaic_named_crate(self) -> None:
         with self.assertRaisesRegex(policy.PolicyError, "delete it"):
             policy.crate_set(self.tool_tree(), set(), build_tools={R + "heavy": "why"})
