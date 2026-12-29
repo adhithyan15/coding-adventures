@@ -69,6 +69,80 @@ A useful independent wrap vector is start `0xffff_fff0`, sleep `0x0020`, end `0x
 
 Where an adapter inherits one of `BoardHal`'s 45 error-returning defaults, it must preserve the exact `UnsupportedMode` refusal and must not manufacture a success value. `supports_bootloader_reboot()` is the separate false-valued query default, not an `UnsupportedMode` error. Bootloader reboot is advertised only when that query is true and the backend operation is implemented. Adapter-specific backend trait defaults can have different semantics and must be inventoried separately. Test advertised and implemented operation mappings separately.
 
+### The first drive of a pin: latch before direction
+
+Added for BVM26 ("What an actuator's state
+means"), whose wording this is.
+
+**Opening must not glitch.** `gpio.open` makes the pin an output and
+`gpio.write` sets its level, as two calls. A port that drives the pin low in
+between turns an active-low load on for a moment. So every port must **latch
+before direction**: `gpio.open` in output mode records the claim and leaves
+the pin undriven, and the first `gpio.write` sets the output latch and only
+then enables the driver. This needs no new instruction. It is part of the
+port contract.
+
+The rule is about the **first drive of a pin**, whatever drives it:
+
+| Latch before direction covers | How |
+| --- | --- |
+| `gpio.write` | the first write sets the output latch, then enables the driver |
+| `pwm.write` | the pin is undriven until the first write; the first write loads the duty, then connects the timer to the pin. An active-low PWM LED is off at duty 65535, so a pin that started at duty 0 would flash at full brightness |
+| `board-vm-eject` | native code ejected from a module makes the same calls in the same order: the generated C sets the latch or the duty before the direction ([BVM20](BVM20-interactive-to-native-benchmark.md)) |
+
+The bytecode has no `pwm.open`: `pwm.write` takes a pin number and no handle
+(BVM22, "Run-time faults and release"), so the PWM row is stated for the
+call that exists, here and in BVM26.
+
+What this adds to the host contract tests above:
+
+- The expected backend events for an output open change. Today's adapters
+  configure the pin at `gpio_open` (`configure_gpio(pin, mode)` in the
+  ESP32, Pico and Uno R4 adapters), so the literal oracle row
+  `gpio_open(2, Output)` -> `[Configure(2, Output)]` describes the ports as
+  they are, not as this rule requires. A port that follows the rule records
+  no driving event at the open, and at the first write records the latch
+  write **before** the direction change. The oracle rows are rewritten with
+  the port change, not before it.
+- A read of an output pin that has been opened and not yet written returns
+  the pin's undriven level; it is not an error. **This rule is this
+  amendment's own**: BVM26 does not state it. It follows from "leaves the
+  pin undriven", and is written down so that ports agree.
+- `gpio.close` and every release still end with the pin undriven (BVM22's
+  safe state), whatever was latched.
+- The virtual board models the rule: the output history of an active-low
+  LED shows no on level before the first commanded one (BVM26 items F1 and
+  I1).
+
+A port is **qualified for glitch-free opening** only by a physical record
+(**also this amendment's own addition**: BVM26 says a port must be
+qualified and not how; the evidence asked for here is what this document's
+gate 3 asks of any electrical claim):
+an active-low load on the pin and a logic analyser or scope trace of
+open-then-write-inactive that shows no active level, for `gpio.write` and,
+where the port advertises `pwm`, for `pwm.write`. A host fake cannot
+establish this. Until a port has that record, BVM26 refuses `load="power"`
+on it; this is a second reason besides the link-loss release
+(`link_loss_release`, BVM22 bit 23). No port has the record at the time of
+this amendment.
+
+### The transport contract, both directions
+
+Added for [BVM27](BVM27-live-control.md) 2.3. A port's transport is checked
+against these rules on a host fake and then on hardware (the table below):
+
+| | Rule |
+| --- | --- |
+| Read | `try_read_byte` does not wait. An error is "no byte" for this poll |
+| Write | `write_all` and `flush` return within `write_deadline_ms`, written or not. Past the deadline the rest of the response is dropped, `dropped_responses` is incremented, and the loop goes on. If part of the frame was written, the endpoint writes one `0x00` delimiter before its next response, so the host discards the fragment as one malformed frame instead of joining it to the next. The deadline is at least twice the time the link needs for the largest frame |
+| Disconnect | Reads and writes fail at once; runs continue |
+| Flood | Bytes without end are read a bounded number per poll; runs continue; memory is fixed. On a `Drops` port a `STOP` may be lost among them |
+| Unread bytes | The transport holds `rx_buffer_bytes` and then does what `rx_overflow` says |
+
+`write_deadline_ms`, `rx_buffer_bytes` and `rx_overflow` are fields of the
+port's `PORT_LIMITS` (BVM27 1.1). The Uno R4's CDC write loop spins while
+the host is connected and not reading; that loop gets the deadline.
+
 ## Existing source inventory
 
 The following inventory is a source observation at main `0fc6c89a500f3d03fb9f84c1b215cfb7b88105e9`. Counts are the number of `#[test]` declarations in the cited Rust files; they are not test-run results or coverage claims.
@@ -94,6 +168,33 @@ Keep results in three separate records:
 1. **Host contract tests.** Bind the tested adapter, exact source revision, test names, independent expected literals, finite case list, and negative controls. Fake-backend or runtime tests remain host software evidence.
 2. **Target firmware compile.** Following [BVM10](BVM10-board-vm-verification-profiles.md) and [VER00](VER00-verified-shipping-program.md), name the board target and variant, exact compiler, SDK, and linker identities/digests, target triple and flags, source revision plus dependency-lock/build-config hashes, command and exit result, and resulting firmware artifact hash. A host test or a successful compile does not establish physical behavior.
 3. **Physical smoke.** Name the exact board model/revision and MCU, firmware artifact hash, toolchain, wiring, power, transport/upload procedure, observed operation, and measurement assumptions. Distinguish a successful upload from the observed GPIO/time behavior.
+
+### Live-control qualification on hardware
+
+Added for [BVM27](BVM27-live-control.md) 4.5, which holds the table and
+every pass line; it is not copied here so that the two cannot drift. It is
+a gate-3 record, taken on each of the ESP32 DevKit V1, the Raspberry Pi
+Pico and the Arduino Uno R4 WiFi (SerialUSB and UART servers), and for the
+TCP server on a host. Full runs only: 30 trials per cell, with the median,
+interquartile range, minimum and maximum, and everything the board sent
+kept (BVM20's rules).
+
+The checks, by name:
+
+| Group | Checks |
+| --- | --- |
+| Upload | every boundary size up to `max_program_bytes`; one byte over; replace during a background run; cable pulled mid-upload |
+| Link | cable pulled during a run; host stops reading; `rx_buffer_bytes` and `rx_overflow`; board reset during a foreground run; the boot nonce over 1,000 resets |
+| Stop and time | `STOP` during a pin loop, a 60 s sleep and the slowest waiting call; sleep accuracy; slice turn and clock read; the peak instruction rate and the clock against the host's; a stopped clock |
+| Memory | stack high-water of every stack the VM runs on; VM stack overflow on a port with its own VM stack; static RAM and flash; the Uno R4's heap high-water |
+| Run records | 64 budget-ended runs in a row; longest gap between housekeeping rounds; `STORE_PROGRAM` within its timeout |
+| Speed, recorded under BVM20 | lap-time distribution of `toggle`; `toggle` and `mix` medians before and after |
+
+A port's `stop_latency_ms`, `end_timeout_ms` and `store_timeout_ms` become
+`Qualified` only from this record: the measured maxima with a stated margin,
+naming the record. Until then they are `Provisional`, the port is
+unqualified, and its release image does not build. A missing measurement is
+not a pass.
 
 No result at one gate is inherited by another. The 18 adoption lanes in BVM10/BVM11 are not 18 shipped SDKs; host SDK adoption and firmware backend support are separate. A new board port still needs its own concrete descriptor/backend, startup and transport integration, and the exact SDK/linker target build; the existing family adapter seam alone does not provide those. A FakeHal, generic adapter test, descriptor, capability bit, or firmware compile is not a physical-board result.
 
@@ -141,6 +242,7 @@ Choose the first adapter and exact case set in a reviewed implementation plan. K
 
 - 2026-12-16: proposed from the pinned main source inventory above. Source inspection only; no tests, target builds, firmware upload, or hardware observation were run.
 - 2026-12-27: added the Uno reference procedure from the physical USB and wall-charger tests and the successful SerialUSB restore. Scope is one board, firmware pair and host configuration.
+- 2026-12-28: added latch before direction (BVM26), the two-direction transport contract and the live-control qualification record (BVM27). These are requirements; no port has been changed or measured against them by this amendment. The source inventory above is still the observation pinned at `0fc6c89a50`; BVM22 step 1 has since changed the GPIO close paths it describes as no-ops, and the inventory is not re-taken here.
 
 ## ESP32 DevKit V1 boardless dual-link qualification
 

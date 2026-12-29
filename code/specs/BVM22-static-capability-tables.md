@@ -109,7 +109,7 @@ Rules:
 | ---: | --- | --- |
 | 0 | `live_vm` | accepts uploads and runs them (`PROGRAM_BEGIN` … `RUN`); was feature id `0x7001 program.ram_exec` |
 | 1 | `stored_programs` | stores programs and runs them (`STORE_PROGRAM`, `RUN_STORED`, boot autorun); was `0x7002 program.store` |
-| 2 | `pipelining` | accepts more than one request in flight; was `0x7003 transport.pipelining` |
+| 2 | `pipelining` | accepts more than one request in flight; was `0x7003 transport.pipelining`. Control requests during a run are not pipelining (BVM27 2.4): every live board serves one `STOP`, `RESET_VM`, `PING`, `HELLO`, `RUN_STATUS` or `BOOTLOADER_REBOOT` while a `RUN` is in flight, with this bit clear |
 | 3 | `gpio` | runs digital GPIO |
 | 4 | `time` | runs sleep and the millisecond clock |
 | 5 | `pwm` | runs PWM output |
@@ -128,7 +128,10 @@ Rules:
 | 18 | `udp` | runs UDP sockets |
 | 19 | `dns` | runs DNS resolution |
 | 20 | `pin_interrupts` | runs pin interrupts. No call or HAL trait exists yet, so `features!` has no name for it and no board can set it |
-| 21–63 | — | free |
+| 21 | `background_runs` | advances a run while no request is in flight (BVM27 2.7). Generated from the port's `PORT_LIMITS.background_runs`, the same constant the device tests before it refuses a `RUN` with `background_run` set, so the bit and the refusal cannot disagree |
+| 22 | `held_resources` | has session-held resources (BVM26): a resource class that outlives the program that opened it. **Reserved**: the feature is pending the owner's approval, its encoding is not specified, and no board sets the bit. See below |
+| 23 | `link_loss_release` | releases its outputs on its own when the link goes quiet (BVM26, open question 8). **Reserved**: not specified, and no board sets the bit. See below |
+| 24–63 | — | free |
 
 Bit 0 clear means an ejected-only board: it runs only code ejected for it,
 and a host refuses a live session. That is the 2 KB case.
@@ -142,6 +145,41 @@ Three rules among bits are checked when the firmware is built
   socket.
 - `watchdog` together with `stored_programs` requires the port's
   watchdog-latch flag ([The watchdog](#run-time-faults-and-release)).
+
+BVM27 adds two more, checked the same way:
+
+- `stored_programs` with boot autorun requires `background_runs`: an
+  autorun program is a run with no request in flight.
+- A port whose image owns a watchdog for its own halt (BVM27 4.5,
+  `image_watchdog_ms > 0` in its `PORT_LIMITS`) sets `watchdog` only if the
+  program's watchdog uses a **different timer**. One timer cannot serve
+  both: the image's is refreshed by the firmware loop to catch a locked-up
+  core, the program's is kicked by the program to catch a hung program. The
+  Uno R4's image owns the IWDT, so that port does not set bit 13 in V1; the
+  program feature there would use the chip's ordinary WDT.
+
+**Bits 22 and 23 are BVM26's, and both wait on the owner.** They are
+entered here so that the numbers are taken once; `features!` has no name
+for either until its feature is specified, so no board can set them.
+
+- `held_resources` says a board has BVM26's proposal (a): a resource class
+  that survives a change of program and a reset-flagged `RUN`. Only `STOP`,
+  `RESET_VM`, a new session (`HELLO`) or a fault releases it, so a failed
+  sensor read still turns outputs off. The encoding belongs to a BVM22 and
+  BVM03 change that has not been written.
+- BVM27 moved the release an upload makes from `PROGRAM_BEGIN` to the
+  commit at `PROGRAM_END` (the release table below), so the rule reads, in
+  BVM26 as here: a held resource survives a **commit**. When (a) is approved it
+  changes that one row of the release table and nothing else of BVM27.
+- Two points of (a) are not settled by either document and are decided with
+  it: whether `HELLO` releases held resources when no run is in flight
+  (BVM26 says a new session releases them; under BVM27 a `HELLO` ends and
+  releases a foreground run only, and a background run continues through
+  it), and what holds a resource on a board with several program slots.
+- `link_loss_release` is a precondition for approving (a) with any actuator
+  that can cause harm (a motor, heater, valve, relay or lock). Until a
+  board has it, link loss leaves outputs held, with or without (a), and
+  BVM26 refuses a `load="power"` actuator.
 
 ### Which bit each call needs
 
@@ -392,8 +430,9 @@ This is a fix to current code, independent of the feature set, and is
 migration step 1.
 
 **Found while implementing step 1: a flagged module never starts on a live
-device.** `PROGRAM_BEGIN` releases everything and empties the stack, so after
-an upload the stack is at depth 0. A module flagged
+device.** An upload releases everything and empties the stack (in step 1's
+code at `PROGRAM_BEGIN`; under BVM27 at the commit, see the release table),
+so after an upload the stack is at depth 0. A module flagged
 `FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES` needs depth 1, which only an
 earlier run of the same loaded module could leave, and that run would itself
 have needed depth 1. So the device refuses every `RUN` of a flagged module
@@ -403,6 +442,11 @@ flag is still meaningful to a `Runtime` used directly (an embedded image, a
 test) that runs two modules in turn. Giving a live session a way to hand a
 handle across an upload is a protocol change, and is left to a later
 specification.
+
+BVM27 1.9 turns the refusal at every `RUN` into one refusal at upload: a
+live device refuses a flagged module at `PROGRAM_END` with `InvalidProgram`,
+"persistent handles are not supported on a live device", and the host's
+`admit` refuses it before upload under both policies.
 
 An image with no host (the Uno R4 firmware's embedded and ejected programs,
 the BVM20 bench's embedded mode) starts every run released, at depth 0, so a
@@ -606,10 +650,12 @@ program ends" and extends it to what has no handle.
 | --- | --- |
 | Any run-time fault, on any run path | Everything, inside the runtime, before the error is returned; the run's cursor is discarded. Keep does not apply |
 | A resumed run refused by validation | Everything, as for a fault ("A resumed run refused before it starts"). A new run refused by validation started nothing and releases nothing |
-| `STOP`, `RESET_VM`, `PROGRAM_BEGIN`, a reset-flagged `RUN` | Everything, as today, now complete |
-| A foreground run ends with `BudgetExceeded` | Everything. The run is over: its cursor is gone and it cannot be resumed, so nothing owns its outputs. Keep does not apply |
-| A paused background run is discarded for any reason other than its own resume (a new foreground `RUN`, `STORE_PROGRAM`, anything that drops its cursor) | Everything, before the new run's entry-depth check or the store proceeds. Keep does not apply. If the release fails, the `RUN` or `STORE_PROGRAM` is refused with `BoardFault` |
-| A background slice ends with `BudgetExceeded` | Nothing. That is a pause; the next slice resumes it with its handles, driven pins and stack. `STOP` or `RESET_VM` releases them |
+| `STOP`, `RESET_VM`, a reset-flagged `RUN` | Everything, as today, now complete |
+| `PROGRAM_BEGIN`, `PROGRAM_CHUNK`, a `PROGRAM_END` that fails, `already_loaded` | **Step 1's code:** `PROGRAM_BEGIN` releases everything. **BVM27:** nothing. A failed or abandoned upload disturbs no program, no run, no handle and no output. The one exception is `PROGRAM_BEGIN` with `discard_first`, which releases everything when it drops a program |
+| A commit at `PROGRAM_END` (BVM27) | Everything, before the slot is assigned, whether or not a run is in progress: a run in progress is discarded, and whatever an earlier run kept is released. If the release fails the commit is refused with `BoardFault`. This is the release `PROGRAM_BEGIN` used to make, moved to the moment the program actually changes |
+| A run ends with `BudgetExceeded`: it reached **the run's** instruction or time budget | Everything, foreground or background. The run is over: its cursor is gone and it cannot be resumed, so nothing owns its outputs. Keep does not apply. Step 1's code does this for a foreground run; BVM27 gives a background run a budget for the whole run and the same ending |
+| A paused background run is discarded for any reason other than its own resume (a new `RUN`, `STORE_PROGRAM`, a replacing commit, `discard_first`, anything that drops its cursor) | Everything, before the new run's entry-depth check or the store proceeds. Keep does not apply. If the release fails, the `RUN`, `STORE_PROGRAM` or commit is refused with `BoardFault` |
+| A slice ends on its quantum (the runtime's slice returns `BudgetExceeded` for the **slice's** limit, the run's budget not yet reached) | Nothing. That is a pause; the next slice resumes it with its handles, driven pins and stack. `STOP` or `RESET_VM` releases them. Step 1's code pauses only background runs this way; under BVM27 every run, foreground too, is executed in slices |
 | `Halted` or a returned value, without keep | Everything. This is the only case on an embedded image or a boot autorun without the module flag, where no host can send `STOP` |
 | `Halted` or a returned value, with keep | Nothing. Open handles, the operand stack, PWM and DAC outputs and the LED matrix all stay as the program left them, and all stay recorded, so the next fault, `STOP`, `RESET_VM` or halt without keep releases them |
 
@@ -640,8 +686,8 @@ port qualification checks what it leaves, matrix pins included.
 
 **When release fails.** Whenever any release fails, on any image, the image
 calls the fault-stop hook at once: a run's own release, `STOP`'s, the
-release before a reset-flagged `RUN` or `PROGRAM_BEGIN`, and the discard of a
-paused background run. A failed release means an output may still be driven,
+release before a reset-flagged `RUN` or `PROGRAM_BEGIN` (under BVM27, before
+a commit), and the discard of a paused background run. A failed release means an output may still be driven,
 and a live device may wait any length of time for the host; until then
 nothing a program drove stays driven. The runtime keeps its records, so the
 release stays pending, `RUN` is refused and the host still learns which
@@ -649,7 +695,7 @@ release failed. What follows depends on the image and the request:
 
 | Image or request | After the hook |
 | --- | --- |
-| Live, any request | Keeps serving in the release-pending state: answers `HELLO`, refuses `RUN` and `RUN_STORED` with `BoardFault`, "resource cleanup failed". `STOP`, a reset-flagged `RUN` and `PROGRAM_BEGIN` retry the release, and a retry that completes it ends the pending state |
+| Live, any request | Keeps serving in the release-pending state: answers `HELLO`, refuses `RUN` and `RUN_STORED` with `BoardFault`, "resource cleanup failed". `STOP`, a reset-flagged `RUN` and `PROGRAM_BEGIN` retry the release, and a retry that completes it ends the pending state. Under BVM27 an upload no longer retries it: `PROGRAM_BEGIN` and `PROGRAM_END` are refused with `BoardFault`, "resource cleanup failed", while a release is pending, and a `HELLO` that ended a foreground run whose release failed is answered with the release still pending. `STOP`, `RESET_VM` and a reset-flagged `RUN` retry it under BVM27 as here (BVM27 2.4) |
 | Live, `RESET_VM` | Retries the release. If it fails again, the hook runs again and the runtime forgets everything it recorded: the pin-driving resources (GPIO and bus handles, PWM and DAC pins, the matrix, chip selects), which the hook has undriven if it reports success, and the sockets (TCP, UDP and the pending DNS socket), which the hook cannot reach and which are abandoned. The VM is reset either way and the pending state ends, so the board does not lock. If the hook reported a release it could not make, a pin may still be driven, and the runtime no longer records it. If no socket was abandoned and the hook undrove everything, the answer is the usual empty `RESET_VM`; otherwise it is `BoardFault` naming what is left, the still-driven pins first ("reset; pins may still be driven; abandoned tcp sockets"), because the empty answer BVM01 requires cannot carry the report |
 | Live, `BOOTLOADER_REBOOT` | Reboots anyway: a board that cannot release can always be reflashed, and the reboot clears what the runtime still recorded |
 | Embedded | Halts: starts no further run and does not restart |
@@ -765,7 +811,13 @@ step named:
   ejector's differential test injects hook failures, compares the
   program's part of the two traces, and checks the interpreter's release on
   its own. Releasing in the ejected function is left to step 5, which
-  revisits native ejection.
+  revisits native ejection. BVM27 section 3 adds the ejector option
+  `stop_points`: a native function built with it returns
+  `BVM_NATIVE_STOPPED` when its stop hook says so, having released nothing,
+  and the firmware around it must then call its fault-stop hook, exactly as
+  after a fault. Release in the ejected function remains step 5; until then
+  the interpreter and the native function are compared on the trace up to
+  the stop only.
 - *The Uno R4 WiFi bridge is built but not bench-checked.* The C++ that
   stops PWM and the DAC, ends `Wire` and `SPI` and returns their pins (and
   every SPI chip-select pin used) to inputs compiles against the Arduino
@@ -807,7 +859,9 @@ passed `PROGRAM_END`'s CRC check and validation. So "validation on every slot
 load" holds vacuously, and P9 is tested in its upload half: a chunk after
 `PROGRAM_END` is refused, `PROGRAM_BEGIN` unloads the previous program, only
 the validated upload runs or is stored, and `RUN_STORED` with any payload
-executes nothing (`board-vm-device/tests/program_loading.rs`). The first port
+executes nothing (`board-vm-device/tests/program_loading.rs`). That is
+step 1's code; under BVM27 `PROGRAM_BEGIN` unloads nothing and the previous
+program stays loaded and runnable until a commit replaces it. The first port
 that sets `stored_programs` with a slot read must validate the slot's bytes
 against the current `FEATURES` before the first instruction, and P9's slot
 half and its boot and `RUN_STORED` controls land with it.
@@ -829,6 +883,7 @@ name lists are deleted.
 | Limits: `max_program_bytes`, `max_stack_values`, `max_handles` | Host admission. The firmware's device type asserts at compile time that its size parameters equal them |
 | Whether the board has a live image at all | The host offers eject only, for a board id without one |
 | Feature names | The registry's names, shown in diagnostics |
+| Live-control limits, from the port's `PORT_LIMITS` (BVM27 1.1): `max_program_bytes`, `atomic_replace_bytes`, the two foreground caps (`max_foreground_ms`, `max_foreground_instructions`), `stop_latency_ms`, `end_timeout_ms`, `store_timeout_ms` (each with whether it is qualified or provisional), `background_runs`, `run_time_max_chunk_bytes` (0 = no uploads during a run) | The host's local refusals (a module too large, a budget above the cap) and its timeouts (BVM27 2.8). A test names the constant item, per port, so the table and the firmware are built from one `PORT_LIMITS` |
 
 A host table describes a board, not a firmware image. The Uno R4 WiFi bench
 image and a full Uno R4 WiFi image share a board id and a host table and
@@ -1024,6 +1079,22 @@ same `validate`. The test exists to catch drift: a host-only shortcut, a
 difference between 64-bit and 32-bit `usize`, a bit read differently on the
 two sides.
 
+**Amended by BVM27.** Its properties restate three of these for the new
+upload, and those statements replace the alphabets above when W3 and W5
+land:
+
+- **P2** and **P10** gain uploads and commits in their alphabets: any
+  `PROGRAM_BEGIN`, chunk, failed `PROGRAM_END` or `already_loaded` releases
+  nothing, and immediately after any commit P10's released state holds
+  (BVM27 L13, L14, L15). P10's list of events that must release gains a
+  commit, a background run that reaches its budget, and `discard_first`
+  dropping a program, and loses `PROGRAM_BEGIN`.
+- **P9** is stated per slot: the bytes that execute are those of a slot
+  whose upload was committed after passing the CRC check and validation; a
+  staging upload never executes and never replaces a slot's bytes except by
+  a commit; "the current upload" becomes "the program a commit loaded"
+  (BVM27 L2).
+
 Whole-program properties (P1–P3) stay with property tests and bounded
 exhaustive enumeration; the generated source-bound evidence follows
 [BVM11](BVM11-board-vm-ver-adoption-roadmap.md) BVM-VER-03 to -05. The
@@ -1162,4 +1233,5 @@ pull request as the host.
 | BVM09 | The frame corpus rows for `0x03` and `0x04` are removed and `HELLO_ACK` rows gain the set; the corpus is regenerated once, in step 3, with the fixtures of section 3 |
 | BVM14 | Capability mapping tests check `FEATURES` against the HAL traits; the literal oracle rows (`gpio_open(6, Input)` and the rest) are unchanged; token narrowing is checked; every close and release returns its pins to the safe state (undriven) on every port, checked in qualification; the smoke procedure expects the set in `HELLO_ACK` in place of a descriptor count |
 | BVM18 | The profile map is the host table; a driver declares the feature bits it needs; "refresh its descriptor" becomes "check the board's set" |
+| BVM27 | Requests to this document, applied above: feature bits 21 to 23; the `pipelining` text; the build rules for autorun and for an image-owned watchdog; the release table's upload, commit, budget and slice rows; "Run entry state"; the live-control row of the host tables; P2, P9 and P10; `stop_points` in native C |
 | BVM20 | Adds the upload and attribution measures; the call region no longer includes per-run admission after step 3, so results before and after are reported separately |

@@ -119,6 +119,19 @@ Pico, D2 and D4 on the Uno R4 WiFi.
   stack ever went past its limit is invalid. The Uno R4 WiFi runs the bench
   on its own painted 2 KB stack, since the live VM needed more than the 1 KB
   main stack; the main stack is still painted and reported.
+* **Slice turns (added for [BVM27](BVM27-live-control.md)).** With live
+  control, a live run is executed in slices and the board looks at its
+  transport between them, in foreground as well as background. The live
+  mode's call region therefore includes the slice turns of the run, which
+  the earlier live numbers did not have. Three consequences:
+  results taken **before and after** that change are reported separately
+  and never mixed in one table (the change alters the loop's machine code,
+  so no earlier table is quoted across it); the **lap-time distribution**
+  of `toggle` is recorded, and jitter (interquartile range, minimum and
+  maximum of the effect gap) is reported beside every median, since a turn
+  lands in some gaps and not others; and the embedded and native modes are
+  unaffected unless built with a stop source or stop points, which is then
+  stated with the result.
 * **Iteration latency:** host wall-clock time from "parameter edited" to
   "result reported by the board" for ten distinct edits per mode. Live: build
   module, upload, run. Embedded/native: build module, eject, compile, flash,
@@ -182,6 +195,47 @@ program. A hook error ends the function with a fault result, as the VM faults.
 The ejected function has no instruction budget. The VM's budget is a
 development-time guard, so a native image must terminate on its own. The
 benchmark workloads are finite, and the oracle checks their termination.
+
+### Ejected native code latches before direction
+
+Added for BVM26. The port contract requires that the first drive of a pin
+latches before direction (BVM14): `gpio.open` in output mode leaves the pin
+undriven, and the first `gpio.write` sets the output latch and only then
+enables the driver. Ejected native code is held to the same rule: it makes
+the same calls in the same order as the interpreted module, and the
+generated C sets the latch or the duty before the direction. An ejected
+program that glitches where the interpreted one does not is a defect of the
+ejector.
+
+How that is met, and what is true today:
+
+- The generated C does not touch a pin register. It calls
+  `bvm_hook_gpio_open` and `bvm_hook_gpio_write` in the module's order, so
+  the rule falls on the hooks a firmware supplies, which are port code and
+  under the port contract.
+- The bench hooks do not yet follow it: `bvm_hook_gpio_open` calls the
+  port's `port_pin_mode`, which sets the pin to an output at the open
+  (`pinMode` on the ESP32 and the Uno R4). No result here depends on the
+  pin's level between the open and the first write, but the hooks change
+  with the ports.
+- The change moves work from the open hook to the first write hook. That
+  alters the machine code between two effects, so the tables are measured
+  again and none is quoted across it.
+- "Or the duty" is for `pwm.write`, which the ejector does not admit today
+  (the last rule above); when it does, the first write loads the duty and
+  then connects the timer to the pin.
+- The trace does not record the direction change, so the oracle cannot see
+  this rule. It is checked on the virtual board (the output history of an
+  active-low LED shows no on level before the first commanded one) and, for
+  a port, by the physical record BVM14 requires.
+
+### Stopping an ejected image
+
+Added for [BVM27](BVM27-live-control.md) section 3. An embedded VM image
+runs the same slice engine as the live image and takes a stop source as a
+parameter; a native image has stop points only when built with the ejector
+option `stop_points` (one hook call and one branch per lap). The native
+numbers in this document are for images **without** stop points.
 
 ## Reproduction
 
