@@ -48,9 +48,9 @@ as one (BVM27, "Trust model").
   on purpose. Someone with the link can preload a different module with the
   same id, length and CRC, and an upload made without `force` then runs
   theirs.
-- **The TCP server binds the loopback address by default.** Binding
-  anything else is an explicit option, and its documentation says that it
-  gives the network full control of the board.
+- **The TCP server binds loopback only; a non-loopback bind is refused**
+  (`NonLoopbackBind`, `board-vm-tcp-server`). Every local process can still
+  reach it, and each has full control of the board.
 
 ## Layer Position
 
