@@ -1590,6 +1590,12 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   host, do not. So `Wire`'s 100 ms transfer timeout is 100 ms; **unverified on
   a board**, as is what a stuck bus does after it.
   `wifi_firmware::I2C_BOUND_MS` stays `None` until it is measured.
+- **After a clock loss**, a run report's `elapsed_ms` stops growing while its
+  status stays `running`: a run that neither sleeps nor asks the time goes on,
+  and nothing ends it for time until BVM27's stuck-clock test (W5). A known
+  divergence between the VM and ejected code is #24264: the C hook
+  `bvm_hook_now_ms` cannot report an error, so an ejected program reads the
+  stopped value where the VM faults.
 - **No image sets the CPU clock.** All of them, the linked SerialUSB one too,
   start at `cortex-m-rt`'s reset handler, which writes no clock register, and
   none links the core's `SystemInit`. The CPU runs on whatever the Arduino
@@ -1621,9 +1627,13 @@ SerialUSB server:
    **9.88 to 10.12 s**: 1% is the RA4M1 datasheet's HOCO accuracy at 48 MHz
    (47.52 to 48.48 MHz for Ta -20 to 85 °C; taken from a search excerpt of
    the datasheet's table, to be confirmed against the document), and the rest
-   is 20 ms of host timing. **Record the measured figure, 480 / t MHz, for
-   each image**, not only pass or fail. A `t` near 20 s means 24 MHz, near
-   60 s means 8 MHz; a run that faults means the counter does not run.
+   is 20 ms of host timing. For the blink probe's 100 periods the same window
+   is **98.8 to 101.2 s**. **Record the measured figure, 480 / t MHz, for
+   each image** (4800 / t for the 100 periods), not only pass or fail. A
+   result just outside the window is recorded and investigated, not failed: a
+   wrong clock source shows as a factor, not a percent or two (a `t` near 20 s
+   means 24 MHz, near 60 s means 8 MHz). A run that faults means the counter
+   does not run.
 4. **D13.** Opened as an output and then as an input: no status blink while it
    is held, and blinks resume after close.
 5. **No flash at open.** An active-low LED stays dark from open until the
