@@ -25,6 +25,12 @@ What to do:
   workflow it cannot classify. A new release lane must fit one of its two
   shapes.
 
+A `needs:` edge only holds while the dependent job keeps its implicit
+`success()`. Any status function in its `if:` removes it, in any letter case
+(`${{ success() || true }}`, `Always()`, `!success()`), so the test allows
+only known `if:` forms rather than hunting for bad ones. It also finds lanes
+by the write access they hold, not only by file name.
+
 These guards live in the workflow file, so someone who can edit the file on a
 branch can remove them there. Only protected deployment environments, set up
 in repository settings, stop that.
