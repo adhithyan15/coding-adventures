@@ -326,6 +326,9 @@ function elementLit(element: GrammarElement, indent: string): string {
     case "literal":
       return `{ type: "literal", value: ${JSON.stringify(element.value)} }`;
 
+    case "adjacency_predicate":
+      return `{ type: "adjacency_predicate", predicate: ${JSON.stringify(element.predicate)} }`;
+
     case "sequence": {
       const items = element.elements
         .map((e) => `${i}${elementLit(e, i)}`)
