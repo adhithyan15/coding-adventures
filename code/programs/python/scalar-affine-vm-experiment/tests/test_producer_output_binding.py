@@ -1647,6 +1647,15 @@ def installed_controller(
                 "tool": {"name": "python", "version": runtime["version"], "abi": runtime["abi"], "platform": runtime["platform"], "sha256": runtime["sha256"]},
                 "context": context, "inputs": input_snapshot,
                 "test_origins": origins, "commands": commands, "installed": installed}
+    try:
+        if installed_input_snapshot(profile) != input_snapshot:
+            raise ValueError("selected inputs changed before installed plan handoff")
+    except BaseException as handoff_error:
+        try:
+            cleanup()
+        except BaseException as cleanup_error:  # noqa: BLE001 - preserve the final input refusal
+            handoff_error.add_note(f"owned-case cleanup also failed: {type(cleanup_error).__name__}")
+        raise
     captured = []
     def capture(raw):
         assert raw == compact_bytes(plan), "independently selected installed plan changed"
