@@ -517,16 +517,19 @@ def analyse_cell(
     wl: str,
     require_sums: bool = True,
     iterations: int | None = None,
-    hosted: bool = False,
+    hosted: bool | None = None,
 ):
     """One cell's measures. `hosted` says the engine is created and the
     program loaded inside the first trial (BVM21a), so its call region is
-    left out of the call figures (n = one fewer)."""
+    left out of the call figures (n = one fewer). None reads it from the
+    file: only a hosted build sends a "#BVMFACTS" chunk."""
     boot, meta, trials, boots = parse_collect(path, require_sums)
     if boot is None:
         raise SystemExit(f"{path}: no intact #BVMBOOT chunk, so no clock to time it by")
     # Cycles per microsecond, from the clock the board reports at boot.
     mhz = int(boot["cpu_hz"]) / 1e6 if "cpu_hz" in boot else int(boot["cpu_mhz"])
+    if hosted is None:
+        hosted = b"\n#BVMFACTS " in path.read_bytes()
     want_events, want_ret = oracle.expected(wl)
     if iterations is None:
         iterations = oracle.iterations(wl)

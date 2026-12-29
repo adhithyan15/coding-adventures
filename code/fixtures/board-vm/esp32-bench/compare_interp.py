@@ -38,12 +38,29 @@ to t_out of every hook). The hooks run each engine's own port code, and that
 cost, common to both sides of a ratio, pulls the ratio toward 1: so engines
 are compared on **net** ("x ejected, net"), with the gross ratio beside it.
 Both ratios are to the ejected build ("native").
+
+A row exists only if its run equals Board VM's, digest for digest (BVM21a,
+"The check that fails closed"). For each mode and workload a SHA-256 is taken
+over what the board did (workload name, trial count, and each trial's status,
+result and effects, with no timestamps). It must equal the digest of the
+BVM20 run's *live* cell, Board VM running the same workload, and the digest
+of the oracle repeated as often. If any of a mode's three workloads does not,
+none of that mode's rows is printed. The output records which Board VM run
+that was, by its meta.json's SHA-256 and commit.
+
+Also required, and listed when missing: each BVM21 run's flashed controls,
+refused (the raw files are judged again here, interp/controls.py); the core
+and integer width on every boot line; load_cycles from a hosted engine; and
+where each image's dispatch loop runs from.
 """
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
+import re
+import struct
 import sys
 from pathlib import Path
 
@@ -61,6 +78,125 @@ def _load_common():
 
 
 common = _load_common()
+
+DIGEST_TAG = b"BVM21a-digest-v1"
+# A control's raw file, inside its run directory.
+CONTROL_RAW = re.compile(r"controls/[A-Za-z0-9_][A-Za-z0-9_.-]*")
+
+
+def digest(workload: str, trials: list[tuple]) -> str:
+    """SHA-256 of a cell's behaviour. `trials` is one (status, kind, value,
+    effects) per trial, in order; each effect is (kind, pin, argument).
+
+    Every number is a fixed four bytes and every list is preceded by its
+    length, so two different runs cannot encode to the same bytes. A number
+    that is not an unsigned 32-bit one is an error, never cut to fit."""
+    name = workload.encode("ascii")
+    data = bytearray(DIGEST_TAG)
+    data += struct.pack("<I", len(name)) + name
+    data += struct.pack("<I", len(trials))
+    for status, kind, value, effects in trials:
+        data += struct.pack("<IIII", status, kind, value, len(effects))
+        for effect in effects:
+            data += struct.pack("<III", *effect)
+    return hashlib.sha256(data).hexdigest()
+
+
+def oracle_digest(workload: str, count: int) -> str:
+    """The digest a run of `count` trials, each exactly right, has."""
+    events, (kind, value) = analyze.oracle.expected(workload)
+    return digest(workload, [(0, kind, value, events)] * count)
+
+
+def cell_digest(path: Path, mode: str, workload: str, count: int) -> str:
+    """The digest of one collect file. Raises ValueError, saying why, unless
+    it holds exactly `count` intact trials of `workload`, numbered in order.
+    The live firmware is one image for every workload, so its board lines may
+    name the workload "any"; its results are the host's "#HOST" lines."""
+    _, hostmeta, trials, _ = analyze.parse_collect(path)
+    if hostmeta.get("trials") != str(count):
+        raise ValueError(
+            f"collected {hostmeta.get('trials', '?')} trials, the run says {count}"
+        )
+    if hostmeta.get("wl") != workload:
+        raise ValueError(f"collected as workload {hostmeta.get('wl', '?')}")
+    if len(trials) != count:
+        raise ValueError(f"{len(trials)} trials in the file, {count} asked for")
+    names = (workload, "any") if mode == "live" else (workload,)
+    records = []
+    for i, t in enumerate(trials):
+        if not t["intact"]:
+            raise ValueError(f"trial {i} is corrupt")
+        if t["hdr"].get("wl") not in names:
+            raise ValueError(f"trial {i} ran workload {t['hdr'].get('wl', '?')}")
+        if t["hdr"].get("trial") != str(i):
+            raise ValueError(f"trial {i} is numbered {t['hdr'].get('trial', '?')}")
+        if mode == "live" and "host" not in t:
+            raise ValueError(f"trial {i} has no result line from the host")
+        result = t.get("host", t["hdr"])
+        try:
+            status, kind, value = (int(result[k]) for k in ("status", "kind", "value"))
+        except (KeyError, ValueError):
+            raise ValueError(f"trial {i} lacks its status or result") from None
+        effects = [e[:3] for e in t["events"] if e[0] in analyze.EFFECT_KINDS]
+        records.append((status, kind, value, effects))
+    try:
+        return digest(workload, records)
+    except struct.error:
+        raise ValueError("a number is not an unsigned 32-bit one") from None
+
+
+def read_meta(run: Path) -> dict:
+    path = run / "meta.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def compared_run(bvm20: Path) -> tuple[dict, list[str]]:
+    """Which Board VM run a comparison used: its directory's name (not its
+    path, which would name a person's machine), its meta.json's SHA-256 and
+    the commit that file names."""
+    path = bvm20 / "meta.json"
+    if not path.exists():
+        return {"run": bvm20.name}, []  # run_problems reports it
+    meta = read_meta(bvm20)
+    record = {
+        "run": bvm20.name,
+        "meta_sha256": common.sha256(path),
+        "commit": meta.get("commit"),
+    }
+    if not record["commit"]:
+        return record, [f"{bvm20.name}: meta.json names no commit"]
+    return record, []
+
+
+def control_problems(run: Path, interpreter: str, meta: dict, board: str) -> list[str]:
+    """Why a run does not show that its flashed controls were refused."""
+    recorded = meta.get("controls")
+    recorded = recorded if isinstance(recorded, dict) else {}
+    problems = []
+    for name in common.controls.REQUIRED[interpreter]:
+        what = f"{run.name}: control {name}"
+        entry = recorded.get(name)
+        if not isinstance(entry, dict):
+            problems.append(f"{what}: no record that it was flashed and refused")
+            continue
+        raw = entry.get("raw", "")
+        if not isinstance(raw, str) or not CONTROL_RAW.fullmatch(raw):
+            problems.append(f"{what}: its record names no file of the run")
+            continue
+        path = run / raw
+        if not path.is_file() or common.sha256(path) != entry.get("sha256"):
+            problems.append(f"{what}: {raw} is missing or not the file recorded")
+            continue
+        _, _, trials, boots = analyze.parse_collect(path)
+        problems += [
+            f"{run.name}: {why}"
+            for why in common.controls.judge(name, trials, meta.get("trials", 0))
+        ]
+        if not boots or any(b.get("board") != board for b in boots):
+            problems.append(f"{what}: not shown to have run on a {board}")
+    return problems
+
 
 BVM20_MODES = ["live", "embedded", "native", "handwritten"]
 WORKLOADS = ["mix", "toggle", "pulse"]
@@ -118,11 +254,18 @@ def compare(
     vary: frozenset = frozenset(),
     allow_unknown: bool = False,
     images: list | None = None,
+    record: dict | None = None,
 ):
-    """(rows, problems): one row per (workload, mode) found. `images`, if
-    given, receives (what, record) for every boot line and build record."""
+    """(rows, problems): one row per (workload, mode) found, except the modes
+    whose digests do not all match. `images`, if given, receives (what,
+    record) for every boot line and build record; `record`, the Board VM run
+    compared with."""
     rows, boards, clocks, found, cells = [], set(), set(), [], []
     problems = run_problems(bvm20)
+    compared, why = compared_run(bvm20)
+    problems += why
+    if record is not None:
+        record.update(compared)
     runs = [(bvm20, None, BVM20_MODES)]
     seen = set()
     for run in bvm21:
@@ -135,12 +278,33 @@ def compare(
         else:
             seen.add(interpreter)
             runs.append((run, interpreter, common.modes(interpreter)))
+    # Board VM's own live digest of each workload, what every other is held to.
+    live, live_count = {}, read_meta(bvm20).get("trials")
+    withheld = set()
+    for wl in WORKLOADS:
+        try:
+            live[wl] = cell_digest(
+                bvm20 / "raw" / f"live-{wl}.txt", "live", wl, live_count
+            )
+            if live[wl] != oracle_digest(wl, live_count):
+                problems.append(
+                    f"live {wl}: Board VM's digest is not the oracle's; "
+                    "no row can be admitted"
+                )
+                del live[wl]
+        except OSError:
+            problems.append(f"live {wl}: no Board VM run to compare with")
+        except ValueError as e:
+            problems.append(f"live {wl}: {e}")
     for wl in WORKLOADS:
         for run, interpreter, modes in runs:
+            meta = read_meta(run)
+            feet_here = footprints(run) if interpreter is None else {}
             for mode in modes:
                 path = run / "raw" / f"{mode}-{wl}.txt"
                 if not path.exists():
                     problems.append(f"{mode} {wl}: no traces ({path.name})")
+                    withheld.add(mode)
                     continue
                 try:
                     cell = analyze.analyse_cell(path, mode, wl)
@@ -151,7 +315,19 @@ def compare(
                         str(path), f"{path.parent.parent.name}/raw/{path.name}"
                     )
                     problems.append(f"{mode} {wl}: {why}")
+                    withheld.add(mode)
                     continue
+                count = meta.get("trials")
+                try:
+                    mine = cell_digest(path, mode, wl, count)
+                    want = oracle_digest(wl, count)
+                    if not (mine == want and mine == live.get(wl)):
+                        raise ValueError(
+                            "digest differs from the oracle's or Board VM's"
+                        )
+                except ValueError as e:
+                    problems.append(f"{mode} {wl}: {e}")
+                    withheld.add(mode)
                 boot = cell["boot"]
                 if interpreter in common.ESPRUINO_OPT:
                     prefix = common.INTERPRETERS[interpreter][0]
@@ -162,6 +338,22 @@ def compare(
                             boot, variant, common.ESPRUINO_OPT[interpreter]
                         )
                     ]
+                for line in cell["boots"]:
+                    problems += [
+                        f"{mode} {wl}: {why}"
+                        for why in common.gate_problems(
+                            interpreter, line.get("board"), line
+                        )
+                    ]
+                if interpreter in common.HOSTED and cell["load_cycles"] is None:
+                    problems.append(f"{mode} {wl}: no intact load_cycles fact")
+                placed = (
+                    feet_here.get(analyze.footprint_key(mode, wl), {})
+                    if interpreter is None
+                    else meta.get("build") or {}
+                ).get("dispatch_region")
+                if not placed:
+                    problems.append(f"{mode} {wl}: no dispatch placement recorded")
                 boards.add(boot.get("board"))
                 clocks.add(boot.get("cpu_hz"))
                 found += [(f"{mode} {wl}", b) for b in cell["boots"]]
@@ -170,10 +362,6 @@ def compare(
                 else:
                     # Held to the run's own build record, so it holds even
                     # when the field is the declared variable.
-                    meta_path = run / "meta.json"
-                    meta = (
-                        json.loads(meta_path.read_text()) if meta_path.exists() else {}
-                    )
                     problems += analyze.readback_problems(
                         f"{mode} {wl}", meta.get("build") or {}, cell["boots"]
                     )
@@ -194,6 +382,10 @@ def compare(
                         "iterations": cell["iterations"],
                         "cycles_per_iteration": cell["cycles_per_iteration"],
                         "cycles_per_iteration_net": cell["cycles_per_iteration_net"],
+                        "core": boot.get("core"),
+                        "dispatch": placed,
+                        "call_us": cell["call_us"],
+                        "load_cycles": cell["load_cycles"],
                     }
                 )
     feet = footprints(bvm20)
@@ -215,6 +407,12 @@ def compare(
         if missing:
             problems.append(f"{run.name}: build record lacks {', '.join(missing)}")
         found.append((f"{interpreter} build", build))
+    for run, interpreter, _ in runs[1:]:
+        board = next(iter(boards)) if len(boards) == 1 else None
+        problems += control_problems(run, interpreter, read_meta(run), board)
+    rows = [r for r in rows if r["mode"] not in withheld]
+    for mode in sorted(withheld):
+        problems.append(f"{mode}: rows withheld")
     if images is not None:
         images += found
     problems += analyze.image_problems(
@@ -251,8 +449,9 @@ def table(rows) -> str:
     out = [
         "| Workload | Mode | Matched | Cycles per iteration, net: median [IQR] "
         "| Cycles per iteration, gross | Effect region, µs: median [IQR] "
-        "| Gap, cycles | × ejected, net | × ejected, gross |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Gap, cycles | × ejected, net | × ejected, gross "
+        "| Core | Dispatch loop in | Call region, µs: median (n) | Load, cycles |",
+        "|" + " --- |" * 13,
     ]
 
     def cycles(s: dict) -> str:
@@ -267,11 +466,22 @@ def table(rows) -> str:
             f"{reg['median']:.1f} [{reg['q1']:.1f}–{reg['q3']:.1f}]" if reg else "–"
         )
         gaps = f"{gap['median']:.0f}" if gap else "–"
+        call = r.get("call_us")
+        called = f"{call['median']:.1f} ({call['n']})" if call else "–"
+        load = r.get("load_cycles")
+        loaded = f"{load:,}" if load is not None else "–"
         out.append(
             f"| {r['workload']} | {r['mode']} | {r['match']}/{r['requested']} "
             f"| {cycles(r['cycles_per_iteration_net'])} "
             f"| {cycles(r['cycles_per_iteration'])} | {region} | {gaps} "
-            f"| {times(r.get('x_native_net'))} | {times(r.get('x_native'))} |"
+            f"| {times(r.get('x_native_net'))} | {times(r.get('x_native'))} "
+            f"| {r.get('core') or '–'} | {r.get('dispatch') or '–'} "
+            f"| {called} | {loaded} |"
+        )
+    if any(r.get("load_cycles") is not None for r in rows):
+        out.append(
+            "\nA hosted engine is created and loaded inside its first trial, so "
+            "its call region leaves trial 1 out (one trial fewer)."
         )
     return "\n".join(out) + "\n"
 
@@ -306,14 +516,20 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     images: list = []
+    compared: dict = {}
     runs = [Path(a) for a in args]
     rows, problems = compare(
-        *runs, vary=vary, allow_unknown=allow_unknown, images=images
+        *runs, vary=vary, allow_unknown=allow_unknown, images=images, record=compared
     )
     note = analyze.variable_note(images, vary, allow_unknown)
     made = builds(*runs)
     text = "\n".join(
         analyze.annotate((table(rows) + "\n" + build_table(made)).split("\n"), note)
+    )
+    text += (
+        f"\nBoard VM run compared with: {compared.get('run')}, meta.json SHA-256 "
+        f"{compared.get('meta_sha256', 'none')}, commit "
+        f"{compared.get('commit') or 'none'}.\n"
     )
     if problems:
         text += "\nNot comparable:\n\n" + "".join(f"* {p}\n" for p in problems)
@@ -325,6 +541,7 @@ def main(argv: list[str]) -> int:
                 {
                     "rows": rows,
                     "builds": made,
+                    "compared_with": compared,
                     "problems": problems,
                     "declared_variables": note,
                 },
