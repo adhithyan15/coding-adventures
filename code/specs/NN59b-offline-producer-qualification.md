@@ -515,6 +515,25 @@ This post-probe gate covers selected input consistency only. It does not bind
 source, context or the completed plan, and does not establish the later
 pre-return cleanup guarantee.
 
+Immediately before `installed_controller` returns its plan/capture pair, repeat
+the same bounded read of the three selected ordinary input files and require
+the ordered name, byte length and SHA-256 records to equal the pre-probe
+snapshot. The final check occurs after plan construction and before either the
+plan or capture callback can escape. A mismatch or read failure refuses the
+handoff and invokes the owned case cleanup exactly once; successful handoff
+does not clean the case and preserves the existing callback lifecycle. Keep
+this final gate limited to selected input identities. Full source, context,
+command and completed-plan binding remain separate requirements.
+
+For inert controls, the existing injected case factory is accompanied by
+minimal explicit context and source-identity provider seams. Production defaults
+retain the existing context construction and source reads. Controls use only
+ordinary invented named temporary files and fake owned cases; they do not enter
+case setup or execute the selected interpreter. Cover a valid before/after
+match, stale final bytes and a final bounded-read failure, proving that no plan
+or capture escapes on failure and owned cleanup runs once. Do not use runtime
+monkey patching.
+
 The test controller must derive the runtime record from the selected executable.
 The controller host must be Linux; an unsupported host refuses before creating
 the probe process, while pure installed-plan preflight remains available. On a
