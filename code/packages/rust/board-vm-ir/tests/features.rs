@@ -524,7 +524,7 @@ fn reserved_features_are_the_ones_the_specification_reserves() {
 }
 
 /// Every combination of the nine bits a rule names and the three port facts,
-/// with every other registered and unregistered bit clear and then set. The
+/// with every other registered bit clear and then set. The
 /// expected answer is a separate list of the rules, written as BVM22 states
 /// them.
 #[test]
@@ -540,7 +540,8 @@ fn the_first_broken_rule_for_every_combination() {
         Feature::HeldResources,
         Feature::LinkLossRelease,
     ];
-    let others = !named.iter().fold(0, |bits, f| bits | 1_u64 << *f as u8);
+    let others =
+        FeatureSet::REGISTERED.bits() & !named.iter().fold(0, |bits, f| bits | 1_u64 << *f as u8);
     for combination in 0..1_u32 << (named.len() + 3) {
         let has = |index: usize| combination >> index & 1 == 1;
         let mut set = FeatureSet::EMPTY;
@@ -587,6 +588,47 @@ fn the_first_broken_rule_for_every_combination() {
             assert_eq!(set.first_broken_rule(port), expected, "{combination:#014b}");
         }
     }
+}
+
+/// Every bit with no registry row is refused, alone and beside registered
+/// ones, and the lowest is the one named. A broken rule about registered bits
+/// is still reported first.
+#[test]
+fn an_unregistered_bit_is_refused() {
+    let port = PortFacts {
+        watchdog_latch: false,
+        boot_autorun: false,
+        image_watchdog_shares_program_timer: false,
+    };
+    let registered: Vec<u8> = Feature::ALL.iter().map(|&f| f as u8).collect();
+    let mut refused = 0;
+    for bit in 0..64_u8 {
+        if registered.contains(&bit) {
+            continue;
+        }
+        refused += 1;
+        for base in [0, FeatureSet::EMPTY.with(Feature::Gpio).bits()] {
+            let set = FeatureSet::from_bits(base | 1 << bit);
+            assert_eq!(
+                set.first_broken_rule(port),
+                Some(FeatureRule::UnregisteredBit(bit)),
+                "bit {bit}"
+            );
+        }
+    }
+    assert_eq!(refused, 40, "bits 24 to 63");
+    assert_eq!(
+        FeatureSet::from_bits(1 << 30 | 1 << 40).first_broken_rule(port),
+        Some(FeatureRule::UnregisteredBit(30))
+    );
+    assert_eq!(
+        FeatureSet::from_bits(1 << 19 | 1 << 40).first_broken_rule(port),
+        Some(FeatureRule::DnsRequiresUdp)
+    );
+    assert_eq!(
+        FeatureSet::from_bits(1 << 20 | 1 << 40).first_broken_rule(port),
+        Some(FeatureRule::ReservedFeature(Feature::PinInterrupts))
+    );
 }
 
 // --- errors in words --------------------------------------------------------
@@ -648,6 +690,10 @@ fn errors_and_rules_say_what_is_wrong() {
         (
             FeatureRule::ReservedFeature(Feature::Gpio),
             "a reserved feature is set",
+        ),
+        (
+            FeatureRule::UnregisteredBit(24),
+            "an unregistered feature bit is set",
         ),
     ] {
         assert_eq!(rule.to_string(), words);

@@ -331,6 +331,10 @@ pub enum FeatureRule {
     /// The feature has no HAL trait, or is not specified yet, so no board can
     /// offer it.
     ReservedFeature(Feature),
+    /// A bit no registry row names (24 to 63 today). Firmware must not set it:
+    /// a later registry would give it a meaning this image never had. Carries
+    /// the lowest such bit.
+    UnregisteredBit(u8),
 }
 
 impl FeatureRule {
@@ -353,6 +357,7 @@ impl FeatureRule {
             Self::ReservedFeature(Feature::HeldResources) => "held_resources is reserved",
             Self::ReservedFeature(Feature::LinkLossRelease) => "link_loss_release is reserved",
             Self::ReservedFeature(_) => "a reserved feature is set",
+            Self::UnregisteredBit(_) => "an unregistered feature bit is set",
         }
     }
 }
@@ -414,6 +419,18 @@ impl FeatureSet {
         .with(Feature::HeldResources)
         .with(Feature::LinkLossRelease);
 
+    /// Every bit the registry names, reserved ones included. Its complement
+    /// is what [`FeatureRule::UnregisteredBit`] refuses.
+    pub const REGISTERED: Self = {
+        let mut bits = 0;
+        let mut index = 0;
+        while index < Feature::ALL.len() {
+            bits |= Feature::ALL[index].mask();
+            index += 1;
+        }
+        Self(bits)
+    };
+
     /// This set plus `feature`. With [`FeatureSet::EMPTY`] this builds a set
     /// at compile time:
     ///
@@ -462,6 +479,7 @@ impl FeatureSet {
     /// | `stored_programs` | boot autorun, no `background_runs` | [`FeatureRule::BootAutorunRequiresBackgroundRuns`] |
     /// | `watchdog` | the image owns that timer | [`FeatureRule::WatchdogSharesImageTimer`] |
     /// | a [`FeatureSet::RESERVED`] bit | | [`FeatureRule::ReservedFeature`] |
+    /// | a bit outside [`FeatureSet::REGISTERED`] | | [`FeatureRule::UnregisteredBit`] |
     ///
     /// The rows are checked in that order.
     ///
@@ -487,7 +505,17 @@ impl FeatureSet {
             let lowest = (self.0 & Self::RESERVED.0).trailing_zeros() as u8;
             match Feature::from_bit(lowest) {
                 Some(feature) => Some(FeatureRule::ReservedFeature(feature)),
-                None => None,
+                None => {
+                    // The mask test for bits with no registry row. It can only
+                    // be reached by a set made from raw bits, which is exactly
+                    // the case this rule is the guard for.
+                    let unknown = self.0 & !Self::REGISTERED.0;
+                    if unknown == 0 {
+                        None
+                    } else {
+                        Some(FeatureRule::UnregisteredBit(unknown.trailing_zeros() as u8))
+                    }
+                }
             }
         }
     }

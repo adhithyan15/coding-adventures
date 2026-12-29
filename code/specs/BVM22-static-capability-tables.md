@@ -302,7 +302,10 @@ documentation and exists for the host codec. Neither is a guard. The real guard 
 types: they assert the rules among bits of section 1
 (`FeatureSet::first_broken_rule`, their one definition in code) in a constant evaluated
 when they are instantiated for a HAL, so an image whose set breaks a rule
-does not build however the set was made.
+does not build however the set was made. The same check refuses any set
+with a reserved bit or with a bit the registry does not name (24 to 63
+today): firmware must not claim a bit before it has a meaning. A host does
+the opposite with a board's set and ignores such bits.
 
 This replaces today's `BoardHal::capabilities()` and the 45 error-returning
 default methods BVM14 inventories. It is the compile-time form of the rule
