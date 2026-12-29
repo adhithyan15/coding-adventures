@@ -18,6 +18,9 @@ mod glob;
 mod manifest;
 pub mod secure_env;
 pub mod secure_file;
+mod target;
+#[cfg(test)]
+mod target_tests;
 
 pub use audit::{
     AuditSink, NoopAuditSink, Operation, OperationDecision, OperationRecord, VecAuditSink,
@@ -26,6 +29,6 @@ pub use backend::{with_backend, Backend, BackendGuard, DenyAllBackend, OpenBacke
 pub use capability::Capability;
 pub use category::{Action, Category};
 pub use errors::{CapabilityViolationError, InvalidCombination, ManifestError};
-pub use glob::match_target;
+pub use glob::{match_capability_target, match_target};
 pub use manifest::{CapabilitySurfaceSummary, Manifest};
 pub use read_write_separation::{CapabilityFlavor, CapabilityTrust};

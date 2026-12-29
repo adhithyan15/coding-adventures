@@ -20,7 +20,7 @@ use crate::category::{Action, Category};
 #[cfg(test)]
 use crate::errors::InvalidCombination;
 use crate::errors::{CapabilityViolationError, ManifestError};
-use crate::glob::match_target;
+use crate::glob::match_capability_target;
 
 /// An immutable capability manifest.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +45,8 @@ pub struct CapabilitySurfaceSummary {
     pub rand_capabilities: usize,
     pub thread_capabilities: usize,
     pub ui_capabilities: usize,
+    /// Capabilities in any of the seven device categories.
+    pub device_capabilities: usize,
     pub read_like_capabilities: usize,
     pub write_like_capabilities: usize,
     pub external_effect_capabilities: usize,
@@ -87,6 +89,13 @@ impl CapabilitySurfaceSummary {
                 Category::Rand => summary.rand_capabilities += 1,
                 Category::Thread => summary.thread_capabilities += 1,
                 Category::Ui => summary.ui_capabilities += 1,
+                Category::Audio
+                | Category::Clipboard
+                | Category::Gpu
+                | Category::Serial
+                | Category::Bluetooth
+                | Category::Hid
+                | Category::Notification => summary.device_capabilities += 1,
             }
             if is_read_like_action(capability.action) {
                 summary.read_like_capabilities += 1;
@@ -278,7 +287,9 @@ impl Manifest {
     /// manifest are matched against the literal `target` argument.
     pub fn has(&self, category: Category, action: Action, target: &str) -> bool {
         self.capabilities.iter().any(|cap| {
-            cap.category == category && cap.action == action && match_target(&cap.target, target)
+            cap.category == category
+                && cap.action == action
+                && match_capability_target(category, action, &cap.target, target)
         })
     }
 
@@ -548,6 +559,7 @@ mod tests {
                 rand_capabilities: 0,
                 thread_capabilities: 0,
                 ui_capabilities: 0,
+                device_capabilities: 0,
                 read_like_capabilities: 2,
                 write_like_capabilities: 2,
                 external_effect_capabilities: 2,

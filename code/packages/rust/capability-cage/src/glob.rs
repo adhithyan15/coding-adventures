@@ -20,11 +20,21 @@
 //! matching). Net targets use `:` as the separator between host and
 //! port.
 
+use crate::category::{Action, Category};
+use crate::target::{valid_target, WEB_STORAGE_PREFIX};
+
 const PATH_SEP: char = '/';
 
 /// Returns true if `candidate` (a literal call argument) matches
 /// `pattern` (a target string from the manifest).
 pub fn match_target(pattern: &str, candidate: &str) -> bool {
+    // Browser storage is not a path. A `web-storage:` string on either side
+    // matches only itself, so no path or host:port pattern, `*` and `**`
+    // included, covers it.
+    if pattern.starts_with(WEB_STORAGE_PREFIX) || candidate.starts_with(WEB_STORAGE_PREFIX) {
+        return pattern == candidate && valid_target("fs", "read", pattern);
+    }
+
     if pattern == "*" {
         return true;
     }
@@ -50,6 +60,48 @@ pub fn match_target(pattern: &str, candidate: &str) -> bool {
     let pattern = normalize_separators(pattern);
     let candidate = normalize_separators(candidate);
     match_path(&pattern, &candidate)
+}
+
+/// Match a held target against a requested one, routed by category.
+///
+/// Device targets are compared as whole strings. They never reach the path or
+/// host:port matcher, which would read `1050:*` as "every port of host 1050"
+/// and so as every product of one vendor. The only patterns are a lone `*`
+/// and the restricted serial glob.
+///
+/// ```text
+///   held               requested          covered?
+///   audio "default"    "studio-monitors"  no
+///   audio "*"          "default"          yes
+///   serial ttyUSB*     /dev/ttyUSB1       yes
+///   serial ttyUSB*     gps-receiver       no
+/// ```
+pub fn match_capability_target(
+    category: Category,
+    action: Action,
+    held: &str,
+    requested: &str,
+) -> bool {
+    if !category.is_device() {
+        return match_target(held, requested);
+    }
+    let (category, action) = (category.as_str(), action.as_str());
+    // Both sides must be well formed; a malformed request is never a subset.
+    if !valid_target(category, action, held) || !valid_target(category, action, requested) {
+        return false;
+    }
+    // `*` is valid only for audio, gpu, bluetooth and hid, so the grammar
+    // check above already rejects a held `*` anywhere else.
+    if held == requested || held == "*" {
+        return true;
+    }
+    // A serial glob covers a literal path only: a requested pattern cannot be
+    // shown to be a subset, so it is refused.
+    category == "serial"
+        && held.starts_with("/dev/")
+        && requested.starts_with("/dev/")
+        && !requested.contains('*')
+        && match_path(held, requested)
 }
 
 fn normalize_separators(s: &str) -> String {

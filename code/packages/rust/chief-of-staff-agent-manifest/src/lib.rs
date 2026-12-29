@@ -3,6 +3,8 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod target;
+
 use coding_adventures_json_parser::try_parse_json;
 use coding_adventures_json_serializer::{serialize_pretty, SerializerConfig};
 use coding_adventures_json_value::{from_ast, JsonNumber, JsonValue};
@@ -575,6 +577,7 @@ fn validate_manifest(manifest: &AgentManifest) -> Result<(), ManifestError> {
             return Err(ManifestError::InvalidField("capabilities"));
         }
         if capability.target.is_empty()
+            || !target::valid_target(&capability.category, &capability.action, &capability.target)
             || (capability.category == "net"
                 && !valid_net_target(&capability.action, &capability.target))
         {
@@ -751,6 +754,16 @@ fn valid_capability(category: &str, action: &str) -> bool {
             | ("time", "read" | "sleep")
             | ("stdin", "read")
             | ("stdout", "write")
+            | ("rand", "read")
+            | ("thread", "spawn" | "message")
+            | ("ui", "read" | "write" | "event")
+            | ("audio", "write")
+            | ("clipboard", "read" | "write")
+            | ("gpu", "exec")
+            | ("serial", "read" | "write")
+            | ("bluetooth", "list" | "connect")
+            | ("hid", "list" | "connect")
+            | ("notification", "write")
     )
 }
 
@@ -1776,6 +1789,109 @@ mod tests {
             assert_eq!(
                 parse_manifest(&MINIMAL.replace(from, to)),
                 Err(ManifestError::InvalidField(field))
+            );
+        }
+    }
+
+    fn fixture_strings(value: &JsonValue) -> Vec<&str> {
+        match value {
+            JsonValue::Array(items) => items
+                .iter()
+                .map(|item| match item {
+                    JsonValue::String(text) => text.as_str(),
+                    _ => "",
+                })
+                .collect(),
+            _ => panic!("fixture value must be an array"),
+        }
+    }
+
+    fn fixture_field(source: &str, key: &str) -> JsonValue {
+        let ast = try_parse_json(source).expect("fixture parses");
+        match from_ast(&ast).expect("fixture converts") {
+            JsonValue::Object(fields) => {
+                fields
+                    .into_iter()
+                    .find(|(name, _)| name == key)
+                    .expect("fixture field")
+                    .1
+            }
+            _ => panic!("fixture must be an object"),
+        }
+    }
+
+    #[test]
+    fn capability_pairs_match_the_shared_taxonomy() {
+        const TAXONOMY: &str =
+            include_str!("../../../../specs/fixtures/capability-security-v1/taxonomy.json");
+        let JsonValue::Object(categories) = fixture_field(TAXONOMY, "categories") else {
+            panic!("categories must be an object");
+        };
+        let actions = fixture_field(TAXONOMY, "all_actions");
+        let (mut valid, mut invalid) = (0, 0);
+        for (category, allowed) in &categories {
+            let allowed = fixture_strings(allowed);
+            for action in fixture_strings(&actions) {
+                let want = allowed.contains(&action);
+                assert_eq!(
+                    valid_capability(category, action),
+                    want,
+                    "{category}:{action}"
+                );
+                if want {
+                    valid += 1;
+                } else {
+                    invalid += 1;
+                }
+            }
+        }
+        assert_eq!((valid, invalid), (36, 270));
+        for (category, action) in [("device", "write"), ("camera", "read"), ("audio", "read")] {
+            assert!(!valid_capability(category, action));
+        }
+    }
+
+    #[test]
+    fn target_grammars_match_the_shared_fixture() {
+        const TARGETS: &str =
+            include_str!("../../../../specs/fixtures/capability-security-v1/targets.json");
+        for (key, want) in [("valid", true), ("invalid", false)] {
+            let JsonValue::Array(rows) = fixture_field(TARGETS, key) else {
+                panic!("{key} must be an array");
+            };
+            assert!(rows.len() >= 40);
+            for row in &rows {
+                let row = fixture_strings(row);
+                assert_eq!(
+                    target::valid_target(row[0], row[1], row[2]),
+                    want,
+                    "{row:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_bad_device_target_rejects_the_whole_manifest() {
+        let with = |category: &str, action: &str, target: &str| {
+            MINIMAL.replace(
+                "\"capabilities\": []",
+                &format!(
+                    r#""capabilities": [{{"category": "{category}", "action": "{action}", "target": "{target}", "justification": "Exercises one device row."}}]"#
+                ),
+            )
+        };
+        assert!(parse_manifest(&with("audio", "write", "default")).is_ok());
+        assert!(parse_manifest(&with("thread", "spawn", "pool")).is_ok());
+        for (category, action, target) in [
+            ("hid", "connect", "1050:*"),
+            ("bluetooth", "connect", "service:*"),
+            ("serial", "write", "/dev/*"),
+            ("fs", "delete", "web-storage:x"),
+        ] {
+            assert_eq!(
+                parse_manifest(&with(category, action, target)),
+                Err(ManifestError::InvalidField("capabilities[].target"))
             );
         }
     }

@@ -12,6 +12,7 @@ use crate::backend::current_backend;
 use crate::category::{Action, Category};
 use crate::errors::CapabilityViolationError;
 use crate::manifest::Manifest;
+use crate::target::WEB_STORAGE_PREFIX;
 
 /// Read the entire contents of `path`.
 pub fn read_file(manifest: &Manifest, path: &Path) -> io::Result<Vec<u8>> {
@@ -45,6 +46,16 @@ pub fn list_dir(manifest: &Manifest, path: &Path) -> io::Result<Vec<String>> {
 
 fn check(manifest: &Manifest, action: Action, path: &Path) -> io::Result<()> {
     let target = path.to_string_lossy();
+    // Browser storage is declared under `fs` but is not a file, so a path
+    // provider refuses it even when the manifest grants that exact target.
+    if target.starts_with(WEB_STORAGE_PREFIX) {
+        return Err(violation_to_io(CapabilityViolationError {
+            category: Category::Fs,
+            action,
+            target: target.to_string(),
+            message: format!("a path provider cannot reach browser storage: {target}"),
+        }));
+    }
     manifest
         .check(Category::Fs, action, target.as_ref())
         .map_err(violation_to_io)

@@ -2,6 +2,7 @@
 
 use crate::category::{is_valid_combination, Action, Category};
 use crate::errors::InvalidCombination;
+use crate::target::valid_target;
 use read_write_separation::{Capability as ReadWriteCapability, CapabilityFlavor, CapabilityTrust};
 
 /// A single OS-level permission declaration.
@@ -24,8 +25,10 @@ impl Capability {
     /// pair and the target string.
     ///
     /// Returns [`InvalidCombination::UnsupportedPair`] if the pair is
-    /// not in the cage taxonomy, or [`InvalidCombination::EmptyTarget`]
-    /// if the target is empty.
+    /// not in the cage taxonomy, [`InvalidCombination::EmptyTarget`]
+    /// if the target is empty, or
+    /// [`InvalidCombination::InvalidTargetFormat`] if a device or
+    /// `web-storage:` target does not fit its closed grammar.
     pub fn new(
         category: Category,
         action: Action,
@@ -38,6 +41,11 @@ impl Capability {
         let target = target.into();
         if target.is_empty() {
             return Err(InvalidCombination::EmptyTarget);
+        }
+        if !valid_target(category.as_str(), action.as_str(), &target) {
+            return Err(InvalidCombination::InvalidTargetFormat {
+                reason: format!("{category}:{action} does not accept target {target:?}"),
+            });
         }
         Ok(Self {
             category,

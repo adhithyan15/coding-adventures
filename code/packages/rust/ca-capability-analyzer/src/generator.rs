@@ -117,10 +117,12 @@ fn capability_type_names(capabilities: &[Capability]) -> Vec<String> {
 
     let mut rename = Vec::new();
     for (base_name, indexes) in groups {
-        let has_new_net_target = indexes
+        // `1050:0407` and a label `1050-0407` camel-case to the same name, so
+        // colon-bearing targets need disambiguating wherever they can occur.
+        let has_colon_target = indexes
             .iter()
-            .any(|&i| capabilities[i].category == "net" && capabilities[i].target.contains(':'));
-        if indexes.len() < 2 || !has_new_net_target {
+            .any(|&i| capabilities[i].target.contains(':'));
+        if indexes.len() < 2 || !has_colon_target {
             continue;
         }
 

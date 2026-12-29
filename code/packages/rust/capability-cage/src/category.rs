@@ -1,19 +1,25 @@
 //! Capability categories and actions.
 //!
-//! The taxonomy is fixed by D21 and spec 13: 11 categories and 17 actions.
-//! Not every (category, action) pair is meaningful: only 25 of the 187
+//! The taxonomy is fixed by D21 and spec 13: 18 categories and 17 actions.
+//! Not every (category, action) pair is meaningful: only 36 of the 306
 //! combinations are. The valid pairings are encoded in
 //! [`is_valid_combination`], which [`Capability::new`] (see `capability.rs`)
 //! enforces.
 //!
-//! The last three categories, `rand`, `thread` and `ui`, were added for
-//! VER00 §6.3. They name the sources of nondeterminism a unit test must be
+//! The seven device categories, `audio`, `clipboard`, `gpu`, `serial`,
+//! `bluetooth`, `hid` and `notification`, name host devices and device-like
+//! services. Their targets have closed grammars (spec 13, "Device
+//! categories").
+//!
+//! The categories `rand`, `thread` and `ui` were added for VER00 §6.3. They name the sources of nondeterminism a unit test must be
 //! able to control: ambient entropy, in-process concurrency, and views.
 
 use std::fmt;
 use std::str::FromStr;
 
-/// One of the eleven category types in the cage taxonomy.
+use crate::target::is_device_category;
+
+/// One of the eighteen category types in the cage taxonomy.
 ///
 /// Adding a category requires a spec amendment and corresponding
 /// updates to the JSON schema and every backend.
@@ -36,9 +42,28 @@ pub enum Category {
     /// A DOM subtree or a native view: reading it, changing it, and
     /// receiving user input from it.
     Ui,
+    /// Sending sound to an audio output.
+    Audio,
+    /// The system clipboard's text.
+    Clipboard,
+    /// Running work on a graphics adapter.
+    Gpu,
+    /// A serial port.
+    Serial,
+    /// Discovering or connecting to Bluetooth peripherals.
+    Bluetooth,
+    /// Discovering or opening human interface devices.
+    Hid,
+    /// Showing a system notification.
+    Notification,
 }
 
 impl Category {
+    /// Whether this is one of the seven device categories.
+    pub fn is_device(self) -> bool {
+        is_device_category(self.as_str())
+    }
+
     /// Lower-case wire form. Stable across versions.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -53,6 +78,13 @@ impl Category {
             Category::Rand => "rand",
             Category::Thread => "thread",
             Category::Ui => "ui",
+            Category::Audio => "audio",
+            Category::Clipboard => "clipboard",
+            Category::Gpu => "gpu",
+            Category::Serial => "serial",
+            Category::Bluetooth => "bluetooth",
+            Category::Hid => "hid",
+            Category::Notification => "notification",
         }
     }
 }
@@ -79,6 +111,13 @@ impl FromStr for Category {
             "rand" => Ok(Category::Rand),
             "thread" => Ok(Category::Thread),
             "ui" => Ok(Category::Ui),
+            "audio" => Ok(Category::Audio),
+            "clipboard" => Ok(Category::Clipboard),
+            "gpu" => Ok(Category::Gpu),
+            "serial" => Ok(Category::Serial),
+            "bluetooth" => Ok(Category::Bluetooth),
+            "hid" => Ok(Category::Hid),
+            "notification" => Ok(Category::Notification),
             _ => Err(()),
         }
     }
@@ -186,6 +225,13 @@ impl FromStr for Action {
 /// rand     read
 /// thread   spawn, message
 /// ui       read, write, event
+/// audio          write
+/// clipboard      read, write
+/// gpu            exec
+/// serial         read, write
+/// bluetooth      list, connect
+/// hid            list, connect
+/// notification   write
 /// ```
 pub fn is_valid_combination(category: Category, action: Action) -> bool {
     use Action::*;
@@ -217,6 +263,17 @@ pub fn is_valid_combination(category: Category, action: Action) -> bool {
             | (Ui, Read)
             | (Ui, Write)
             | (Ui, Event)
+            | (Audio, Write)
+            | (Clipboard, Read)
+            | (Clipboard, Write)
+            | (Gpu, Exec)
+            | (Serial, Read)
+            | (Serial, Write)
+            | (Bluetooth, List)
+            | (Bluetooth, Connect)
+            | (Hid, List)
+            | (Hid, Connect)
+            | (Notification, Write)
     )
 }
 
@@ -229,7 +286,24 @@ mod tests {
     #[test]
     fn category_round_trips() {
         for s in [
-            "fs", "net", "proc", "env", "ffi", "time", "stdin", "stdout", "rand", "thread", "ui",
+            "fs",
+            "net",
+            "proc",
+            "env",
+            "ffi",
+            "time",
+            "stdin",
+            "stdout",
+            "rand",
+            "thread",
+            "ui",
+            "audio",
+            "clipboard",
+            "gpu",
+            "serial",
+            "bluetooth",
+            "hid",
+            "notification",
         ] {
             let cat: Category = s.parse().unwrap();
             assert_eq!(cat.as_str(), s);
@@ -289,6 +363,10 @@ mod tests {
 
     #[test]
     fn unknown_category_rejected() {
+        // There is no catch-all device category and no camera (spec 13).
+        assert!("device".parse::<Category>().is_err());
+        assert!("camera".parse::<Category>().is_err());
+        assert!(!is_valid_combination(Category::Audio, Action::Read));
         assert!("network".parse::<Category>().is_err());
         assert!("".parse::<Category>().is_err());
     }

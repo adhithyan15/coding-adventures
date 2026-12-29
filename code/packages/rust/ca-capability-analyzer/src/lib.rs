@@ -18,6 +18,7 @@ pub mod cargo;
 pub mod certificate;
 pub mod generator;
 pub mod manifest;
+mod target;
 pub mod parser;
 pub mod report;
 pub mod rules;

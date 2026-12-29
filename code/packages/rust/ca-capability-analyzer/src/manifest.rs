@@ -8,6 +8,8 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
+use crate::target::{is_device_category, valid_target, WEB_STORAGE_PREFIX};
+
 /// Maximum allowed size for `required_capabilities.json` (1 MiB).
 pub const MAX_MANIFEST_SIZE_BYTES: u64 = 1024 * 1024;
 
@@ -109,6 +111,10 @@ pub fn is_valid_capability_pair(category: &str, action: &str) -> bool {
         "rand" => action == "read",
         "thread" => matches!(action, "spawn" | "message"),
         "ui" => matches!(action, "read" | "write" | "event"),
+        "audio" | "notification" => action == "write",
+        "clipboard" | "serial" => matches!(action, "read" | "write"),
+        "gpu" => action == "exec",
+        "bluetooth" | "hid" => matches!(action, "list" | "connect"),
         _ => false,
     }
 }
@@ -279,15 +285,26 @@ fn validate_and_convert_manifest(val: JsonValue) -> Result<ManifestData, Manifes
                 "capability[{i}].target must not be empty"
             )));
         }
-        if !target.chars().all(|c| {
-            c.is_ascii_alphanumeric()
-                || c == '_'
-                || c == '-'
-                || c == '.'
-                || c == '/'
-                || c == '*'
-                || (category == "net" && c == ':')
-        }) {
+        if !valid_target(category, action, target) {
+            return Err(ManifestError::Validation(format!(
+                "capability[{i}].target {target:?} does not fit the {category}:{action} grammar"
+            )));
+        }
+        // A target with a closed grammar was checked in full just above. Its
+        // ':' is part of the grammar, so the path character set does not apply.
+        let closed_grammar = is_device_category(category)
+            || (category == "fs" && target.starts_with(WEB_STORAGE_PREFIX));
+        if !closed_grammar
+            && !target.chars().all(|c| {
+                c.is_ascii_alphanumeric()
+                    || c == '_'
+                    || c == '-'
+                    || c == '.'
+                    || c == '/'
+                    || c == '*'
+                    || (category == "net" && c == ':')
+            })
+        {
             let allowed = if category == "net" {
                 "ASCII letters/digits and '_-./*:'"
             } else {
@@ -317,7 +334,12 @@ fn validate_and_convert_manifest(val: JsonValue) -> Result<ManifestData, Manifes
             )));
         }
 
-        declared_wildcards.insert(cap.wildcard_string());
+        // Browser storage is not the filesystem (Spec 13, "Browser
+        // persistence"): a web-storage declaration must never cover a detected
+        // file read or write.
+        if !(category == "fs" && target.starts_with(WEB_STORAGE_PREFIX)) {
+            declared_wildcards.insert(cap.wildcard_string());
+        }
         capabilities.push(cap);
     }
 
