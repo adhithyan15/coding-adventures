@@ -274,10 +274,28 @@ one checked constant, and everything else reads it:
 | the device: `HELLO_ACK`, the handlers, `new` | `image_features`, a witness, `Runtime::new` |
 | `features!`, at the declaration | `assert_image_rules`, which reads `image_features` |
 
-There is no other public way to a set or a witness, so no code can run for
-an image whose set breaks a rule, whether or not a device exists. The check
-runs when the compiler evaluates the constant for a concrete image. It costs
-nothing at run time, and there is no panic path in the image.
+There is no other public way to a set, and no other way to a runtime or a
+device, so no program can run for an image whose set breaks a rule, whether
+or not a device exists. The check runs when the compiler evaluates the
+constant for a concrete image. It costs nothing at run time, and there is no
+panic path in the image.
+
+There is one other way to a *witness*, and it gains nothing. `WITNESS` is a
+constant of the sealed supertrait, and a constant of a supertrait can be
+read through any type bounded by the slot trait: generic code with
+`S: StoredProgramsSlot<H>` can write `S::WITNESS`, and so can code that
+names an image's slot (`<I::StoredPrograms>::WITNESS`), without evaluating
+the rules. What that yields, for an image that breaks a rule:
+
+| It can | It cannot |
+| --- | --- |
+| Hold a `Present`, as anyone can from an image that keeps the rules | Build a `Runtime` or a `Device` for the image: both read the checked constant |
+| Call the slot's methods on a HAL that implements the feature's trait, which is calling methods that HAL already offers to whoever holds it | Read the image's set, send it in `HELLO_ACK`, validate against it, or reach an arm |
+
+So the rules guard the set, the runtime and the device, which is where a
+broken rule would matter. They do not guard the witness value, and need
+not: a witness is not a credential (see [What is sealed, and by
+what](#what-is-sealed-and-by-what)).
 
 | Image declared by | Fails at | Under |
 | --- | --- | --- |
@@ -448,7 +466,9 @@ pattern as arms: `PROGRAM_BEGIN` tests `I::LIVE_VM`; `STORE_PROGRAM` takes
 Validation runs once, at `PROGRAM_END` and `STORE_PROGRAM`, with the
 image's set. `admit_module`, admission before every `RUN`,
 `run_admitted_module_slice` and the runtime's own `validate` calls are
-deleted, as BVM22 lists.
+deleted, as BVM22 lists, in two steps: the device's admission per `RUN` in
+3.1c, and the runtime's own `validate` calls in 3.2, when the witnessed arms
+are what answers a call the image lacks (see [Step 3, split](#step-3-split)).
 
 ## What is sealed, and by what
 
@@ -556,7 +576,8 @@ A new feature set costs one line and no HAL. The alternatives were judged:
 | A profile type parameter on the fake (`FakeHal<P>`) | Rejected: the profile is the image; putting it on the HAL type brings the orphan rule back for every HAL a test does not own |
 | One fake, one image per set | Chosen |
 
-**Scenarios deleted** in step 3.1c, because they cannot happen once
+**Scenarios deleted** in step 3.1c (the last of them, re-validation in
+`run_admitted_module_slice`, in 3.2), because they cannot happen once
 abilities are constants (BVM22 already lists the code): a HAL whose abilities change
 between upload and run (`device.hal_mut().capabilities = ...` in
 `board-vm-device`'s admission tests); a resumed background run refused by
@@ -823,21 +844,36 @@ in use to list exactly the calls its HAL's set supports.
 | --- | --- | --- | --- |
 | **3.1a** One fake per test-support module | Test code only, on today's `BoardHal`. Each test-support module gets one fake HAL that implements every method, records every call and fails where told (BVM22's P10 harness shape); the fakes scattered through `board-vm-runtime`, `board-vm-device`, `board-vm-client`, `board-vm-eject`, the TCP server and the qualification fixtures are replaced by it. Its abilities are still a `capabilities` field, as today | The duplicate fakes | No file outside `src/` of a HAL port implements `BoardHal` except the shared fakes (a test lists the implementations and fails on a new one); every existing test passes with its assertions unchanged; no production file changes |
 | **3.1b** Uno R4 abilities become types | `UnoR4Board<V, B>` with `Minima` and `Wifi`; one backend trait per feature with no defaults; the firmware's two backends and the port's test backends implement the ones they have. `BoardHal` is still today's trait; `capabilities()` is computed from the types | The `variant` field; the 15 `supports_*` methods; the 43 defaulted backend methods | `board-vm-uno-r4`, its firmware crate and the qualification fixtures pass unchanged tests, P12 included; `grep supports_` finds nothing in the backend trait; the three firmware images build for `thumbv7em-none-eabihf` and their `CAPS_REPORT` bytes are unchanged |
-| **3.1c** Abilities become constants; admission goes | `BoardHal::capabilities()` (a method, so a run-time value) becomes a required `const FEATURES: FeatureSet` on today's trait, stated by hand for this one step and replaced by the computed set in 3.2. `validate` takes a `FeatureSet` and tests the call's bit. One validation per upload, at `PROGRAM_END` and `STORE_PROGRAM`. The shared fakes take their set as a constant parameter. P2, P9 and P10 run again, their release assertions kept with another trigger where the old one was a change of abilities | `admit_module` and admission before every `RUN`; the runtime's own `validate` calls and `run_admitted_module_slice`; the tests of abilities that change between upload and run, and of a resumed run refused by validation; the "advertised" against "supported" split in the device | `grep 'fn capabilities'` finds nothing; a program is validated exactly once per upload (a counting test); P2, P9 and P10 pass; every release-on-discard and release-on-fault assertion that existed before still exists; the wire is unchanged, and each descriptor table lists exactly the calls its HAL's constant supports |
-| **3.2** The cut | In `board-vm-runtime`: `hal_features!`, the feature traits, the slots sealed by `Slot` and `Fits`, `Image` with its facts, `Witnesses` with the rule-checked `FEATURES`, `image_features`, `features!`, `assert_image_rules`; `Runtime<I, ..>`; every arm, release arm and fast-loop arm witnessed, `time.now_ms` and the two DNS helpers included. In `board-vm-ir`: `PortFacts` split into `PortFacts` and `ImageFacts`. In `board-vm-device`: `BoardVmDevice<'a, I, ..>`. Every `BoardHal` implementation split into feature traits (ESP32, Pico, Arduino, Uno R4, loopback, the BVM20 bench HAL, the shared fakes); every firmware crate and test declares its images. P4, P8, P11 | The hand-stated `const FEATURES` of 3.1c; the HAL's 45 error-returning defaults; `supports_bootloader_reboot`; `UnoR4Board::into_device`; the proof-of-concept fixture | The Board VM crates and fixtures pass. P4 is exhaustive for every image in the tree. P11's compile-fail tests pass, one per rule, each naming its error code. **The forged-implementation cases** (a slot trait implemented outside the runtime for `Present` and for `Absent`, with and without the HAL trait) fail to compile with the codes in this document. **The rules hold on the runtime-only path**: a hand-written image with `stored_programs` and no `live_vm` fails to build through `Runtime::new`, through `Runtime::FEATURES`, through one witness, and through the ejected and embedded entry points, with no device type involved. The source test finds no direct HAL use in `call`, `call_extended`, `release_all` or the fast loop, and its negative control fails. Every firmware `BUILD` builds, not only checks, its image. Everything under [What step 3.2 measures again](#what-step-32-measures-again) is recorded and within its bound |
+| **3.1c** Abilities become constants; admission goes | `BoardHal::capabilities()` (a method, so a run-time value) becomes a required `const FEATURES: FeatureSet` on today's trait, stated by hand for this one step and replaced by the computed set in 3.2. `validate` takes a `FeatureSet` and tests the call's bit. The device validates once per upload, at `PROGRAM_END` and `STORE_PROGRAM`, and no longer before each `RUN`. **The runtime's own entry points (`run_module`, `run_module_slice`) keep their `validate` call**, now against the constant: the ESP32, Pico and Arduino crates, the Uno R4 firmware and tests call them directly, with no device in front. The shared fakes take their set as a constant parameter. P2, P9 and P10 run again, their release assertions kept with another trigger where the old one was a change of abilities | `admit_module` and the device's admission before every `RUN`; the tests of abilities that change between upload and run, and of a resumed run refused by validation; the "advertised" against "supported" split in the device | `grep 'fn capabilities'` finds nothing; the device validates a program exactly once per upload and not at `RUN` (a counting test); a module with a call the HAL's constant lacks is still refused by `run_module` and `run_module_slice` called directly, before any instruction runs (a test per entry point); P2, P9 and P10 pass; every release-on-discard and release-on-fault assertion that existed before still exists; the wire is unchanged, and each descriptor table lists exactly the calls its HAL's constant supports |
+| **3.2** The cut | In `board-vm-runtime`: `hal_features!`, the feature traits, the slots sealed by `Slot` and `Fits`, `Image` with its facts, `Witnesses` with the rule-checked `FEATURES`, `image_features`, `features!`, `assert_image_rules`; `Runtime<I, ..>`; every arm, release arm and fast-loop arm witnessed, `time.now_ms` and the two DNS helpers included. In `board-vm-ir`: `PortFacts` split into `PortFacts` and `ImageFacts`. In `board-vm-device`: `BoardVmDevice<'a, I, ..>`. Every `BoardHal` implementation split into feature traits (ESP32, Pico, Arduino, Uno R4, loopback, the BVM20 bench HAL, the shared fakes); every firmware crate and test declares its images. P4, P8, P11 | The hand-stated `const FEATURES` of 3.1c; the runtime's own `validate` calls and `run_admitted_module_slice`; the HAL's 45 error-returning defaults; `supports_bootloader_reboot`; `UnoR4Board::into_device`; the proof-of-concept fixture | The Board VM crates and fixtures pass. P4 is exhaustive for every image in the tree. P11's compile-fail tests pass, one per rule, each naming its error code. **The forged-implementation cases** (a slot trait implemented outside the runtime for `Present` and for `Absent`, with and without the HAL trait) fail to compile with the codes in this document. **The rules hold on the runtime-only path**: a hand-written image with `stored_programs` and no `live_vm` fails to build through `Runtime::new`, through `Runtime::FEATURES`, through one witness, and through the ejected and embedded entry points, with no device type involved. **A direct caller is still answered**: with the runtime's `validate` gone, a module run through `run_module` directly that names a call the image lacks stops at that call with `UnsupportedCapability`, having reached no HAL code for it, for every call id and every image in the tree (P4's harness, driven through the direct entry points). **No autorun code without the fact**: the linked image of every image that does not list `boot_autorun` contains no boot-autorun function (a symbol check, with a control image that lists it once one can build), and `boot_autorun` with `stored_programs` and no `background_runs` fails to compile (E0080, the existing case). The source test finds no direct HAL use in `call`, `call_extended`, `release_all` or the fast loop, and its negative control fails. Every firmware `BUILD` builds, not only checks, its image. Everything under [What step 3.2 measures again](#what-step-32-measures-again) is recorded and within its bound |
 | **3.3** Host tables and the catalog | `BoardTable` and one `const TABLE` per descriptor crate (pins, modes, buses, limits, `PIN_COUNT`); `BoardCatalog`, and a fake one for tests; `board-vm-targets` builds its registry from those constants, one line per board; the per-crate test of table against the feature bits of each image | `board-vm-targets`' hand-written capability name lists; `TargetDescriptor.capabilities` | Each port's HAL pin check and its table agree for every `u16` pin and bus (P12's harness, reading the table); `pwm` set needs a PWM pin, and so on for `adc`, `dac` and each bus kind; no crate above `board-vm-targets` names a board crate; the wire is unchanged and every client test passes |
 | **3.4** The wire and `admit` | The set in `HELLO_ACK` (`board-vm-protocol`, with the bytes kept as they arrived); the device sends `image_features`; `board-vm-client` and `board-vm-host` decode it, resolve the table through the catalog and run `admit(table, features, module, policy)` steps 1 and 2 (the subset test, then `validate` with the table's limits); `UnknownBoard`, `NoLiveVm`, `BoardFeatureDisagreement`; re-resolution on a new `board_nonce`; `board-vm-language-core` exposes the set and the table; the loopback board and the CLI follow; the BVM09 corpus regenerated with BVM22's `HELLO_ACK` fixtures; P1; P5 on the wire; BVM22's fault-injection rows for `HELLO_ACK`, through the rewriting link; the catalog faults (no table, another board's table), each injected, handled and recovered | `CAPS_QUERY` / `CAPS_REPORT` and their codecs; `CapabilityDescriptor`; the 27 descriptor tables and step 3.2's test of them; the `0x70xx` feature ids; `CapabilitySet`; `DeviceDescriptor.capabilities` and `supports_store_program` | Message types `0x03` and `0x04` are answered like any unknown type; a decoded and re-encoded `HELLO_ACK` is byte-identical for every `n`; setting any reserved or unregistered bit changes no `admit` verdict; a board that reports a bit its validator lacks ends the session with `BoardFeatureDisagreement`; the Uno R4 WiFi's full `HELLO_ACK` fits its frame by a build-time assertion; `grep CapabilitySet` finds nothing. The own-codec clients cannot talk to a board from here until step 4, as BVM22 accepts |
 | **3.5** Typed pins | `admit` step 3: the forward analysis classifies every pin- and bus-taking call as Proven, Refused or Unknown against the table; the three policies; `admit(.., Shipping)` before `STORE_PROGRAM`; P3 | Nothing: the analysis `native_c` uses for `gpio.open` is moved to where `admit` can call it, not copied | P3 for each port against its own pin check; the test that feeds `admit` modules exhausting each analysis limit and requires none accepted under `Interactive` or `Shipping`; storing a module accepted only under `InteractiveDynamicPins` is refused with nothing sent |
 | **3.6** Session clients | `board-vm-session`: `ok caps` becomes `board <id> runtime <id> features <names>`, and `call <name>` is refused before assembly when its bit is clear; the AWK, Lua and Elixir clients where they parse that line; the Ruby and Python SDKs decode the new field. Starts once `claude/board-vm-ruby-python` is on `main` | Their `CapsReport` handling | Each client's suite passes against the loopback board and the BVM09 fixtures; no client names a board; BVM04h's text matches |
 
-**Why 3.1c can come before the cut.** Removing admission needs only one
-thing: that a HAL's abilities cannot differ between an upload and a run.
-Making them a constant of the HAL type gives that on today's trait, without
-splitting it. What 3.1c cannot give is the guarantee that the constant is
-true of the HAL's code; until 3.2 it is a hand-written statement, checked as
-today by the error-returning defaults and by the test of each descriptor
-table against it. That is no weaker than today, where the same statement is
-a method. 3.1c needs 3.1a (so there is one fake to give a constant set) and
+**Why 3.1c can come before the cut.** Removing the device's admission per
+`RUN` needs only one thing: that a HAL's abilities cannot differ between an
+upload and a run. Making them a constant of the HAL type gives that on
+today's trait, without splitting it.
+
+3.1c is no weaker than today only because of what it leaves in place:
+
+| Check | 3.1c | 3.2 |
+| --- | --- | --- |
+| The device's admission before every `RUN` | removed: the upload's validation cannot go stale | |
+| `validate` inside the runtime's own entry points | **kept**, against the constant | removed |
+| What answers a call the image lacks, for a caller with no device | that `validate`, as today | the witnessed arm, which answers `UnsupportedCapability` |
+
+An earlier draft removed the runtime's own `validate` in 3.1c as well. That
+would have left every direct caller of `run_module` (the ESP32, Pico and
+Arduino crates, the Uno R4 firmware, tests) with no check at all between
+3.1c and 3.2, resting on the error-returning defaults alone. The check goes
+only in the step that puts something stronger in its place.
+
+What 3.1c cannot give is the guarantee that the constant is true of the
+HAL's code. Until 3.2 it is a hand-written statement, checked as today by
+the error-returning defaults and by the test of each descriptor table
+against it, where today the same statement is a method. 3.1c needs 3.1a (so there is one fake to give a constant set) and
 3.1b (so the Uno R4's set is a constant at all).
 
 **Why 3.2 cannot be split further.** Changing `BoardHal`'s shape breaks
@@ -922,7 +958,8 @@ found the same two holes. Both are closed here and in the proof of concept.
 | "A witness cannot be made" overstated the guard | The table gave E0423 as what stops a forged witness | A witness is not a secret and the document says so; the bound is the guard |
 | Rules among bits were asserted only in the device's constructor | `Runtime::new`, `Runtime::FEATURES` and the `HELLO_ACK` bytes skipped them | Checked where the set is made; every reader goes through that constant |
 | Three arms were covered by a test, not by types | `time.now_ms` and the two pure DNS helpers took a witness by convention | Each does its work through a slot method; a source test covers the base trait's methods; the P4 caveat is gone |
-| Step 3.2 carried too much | Fakes, admission removal and the trait change in one step | Steps 3.1a and 3.1c take the first two out |
+| Step 3.2 carried too much | Fakes, admission removal and the trait change in one step | Steps 3.1a and 3.1c take the first two out. The runtime's own `validate` stays until 3.2, so that direct callers of `run_module` are never unchecked |
+| "No other way to a witness" was not quite true | | A slot trait's supertrait constant gives a witness without the rule check; the document says so and why it gains nothing |
 | What 3.2 re-measures was one clause | "re-run the comparison" | A list with bounds, on real linked bench images, the ESP32 linked |
 | No fault layer for the board catalog | | A fake catalog with no table, and one with another board's table |
 | Two image facts sat on the port | `PortFacts` on the HAL held all three | `ImageFacts` on the image, with names in `features!` whose omission is the careful answer |
