@@ -27,6 +27,28 @@ class SimEndpointTest < Minitest::Test
 
   RESET_ROWS = File.expand_path("../../../../fixtures/board-vm/reset-vm/sim.tsv", __dir__)
 
+  # gpio.open(13, output), then return the handle.  Unlike upload_gpio_open it
+  # leaves nothing on the VM stack, so it can be run again.
+  OPEN_D13 = [0x12, 13, 0x12, 1, 0x40, 1, 0x50].pack("C*").freeze
+
+  def open_and_keep(session)
+    session.upload(module_bytes: session.raw_module(code: OPEN_D13, max_stack: 2))
+    run_keeping(session)
+  end
+
+  def run_keeping(session)
+    session.run(reset_vm: false, keep_handles: true, background: false)
+  end
+
+  # The control: what RESET_VM is being asked to undo.
+  def test_without_a_reset_the_kept_pin_is_in_the_way
+    connection = connect("sim://board esp32")
+    open_and_keep(connection.session)
+    error = assert_raises(BoardVM::BoardError) { run_keeping(connection.session) }
+    assert_includes error.message, "resource busy while kept handles"
+    connection.close
+  end
+
   # RESET_VM end to end (#24250), the rows every SDK runs.
   def test_a_reset_releases_what_a_program_kept_open
     rows = File.readlines(RESET_ROWS, chomp: true).grep_v(/\A(#|id\t)/).map { |line| line.split("\t") }
@@ -35,12 +57,8 @@ class SimEndpointTest < Minitest::Test
     rows.each do |name, scenario, closed, reply|
       connection = connect("sim://#{scenario.tr("|", "\n")}")
       session = connection.session
-      run_keeping = -> { session.run(reset_vm: false, keep_handles: true, background: false) }
-      session.upload_gpio_open(pin: 13, mode: :output)
-      run_keeping.call
-      # Held: running it again cannot open the pin.
-      assert_raises(BoardVM::BoardError, name) { run_keeping.call }
-      connection.transport.events
+      open_and_keep(session)
+      assert_equal ["gpio_open:13:output"], connection.transport.events.listed, name
 
       if reply == "ok"
         session.reset_vm
@@ -52,8 +70,7 @@ class SimEndpointTest < Minitest::Test
       assert_equal closed == "yes", events.include?("gpio_close:13"), "#{name}: #{events}"
 
       # A new program can open it, whatever the reset had to report.
-      session.upload_gpio_open(pin: 13, mode: :output)
-      run_keeping.call
+      open_and_keep(session)
       assert_includes connection.transport.events.listed, "gpio_open:13:output", name
       connection.close
     end

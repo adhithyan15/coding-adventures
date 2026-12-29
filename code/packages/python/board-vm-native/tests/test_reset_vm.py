@@ -24,9 +24,28 @@ def rows():
     return kept[1:]
 
 
+# gpio.open(13, output), then return the handle.  Unlike ``upload_gpio_open``
+# it leaves nothing on the VM stack, so it can be run again.
+OPEN_D13 = bytes([0x12, 13, 0x12, 1, 0x40, 1, 0x50])
+
+
 def run_keeping(session):
     """Run the uploaded program, releasing nothing first, and keep D13 open."""
     return session.run(reset_vm=False, keep_handles=True, background=False)
+
+
+def open_and_keep(session):
+    session.upload(module_bytes=session.raw_module(code=OPEN_D13, max_stack=2))
+    run_keeping(session)
+
+
+def test_without_a_reset_the_kept_pin_is_in_the_way():
+    # The control: what RESET_VM is being asked to undo.
+    with connect(endpoint="sim://board esp32") as connection:
+        session = connection.session()
+        open_and_keep(session)
+        with raises(BoardError, match="resource busy while kept handles"):
+            run_keeping(session)
 
 
 def test_a_reset_releases_what_a_program_kept_open():
@@ -34,12 +53,9 @@ def test_a_reset_releases_what_a_program_kept_open():
     for name, scenario, closed, reply in rows():
         with connect(endpoint="sim://" + scenario.replace("|", "\n")) as connection:
             session = connection.session()
-            session.upload_gpio_open(pin=13, mode="output")
-            run_keeping(session)
-            # Held: running it again cannot open the pin.
-            with raises(BoardError):
-                run_keeping(session)
-            connection.transport.events()
+            open_and_keep(session)
+            events = connection.transport.events().listed
+            check(events == ("gpio_open:13:output",), f"{name}: {events}")
 
             if reply == "ok":
                 session.reset_vm()
@@ -50,8 +66,7 @@ def test_a_reset_releases_what_a_program_kept_open():
             check(("gpio_close:13" in events) == (closed == "yes"), f"{name}: {events}")
 
             # A new program can open it, whatever the reset had to report.
-            session.upload_gpio_open(pin=13, mode="output")
-            check(run_keeping(session) is not None, name)
+            open_and_keep(session)
             events = connection.transport.events().listed
             check("gpio_open:13:output" in events, f"{name}: {events}")
 
