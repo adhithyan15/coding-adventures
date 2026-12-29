@@ -5,8 +5,7 @@ use board_vm_protocol::{
     decode_caps_report_header, decode_error_payload, decode_frame, decode_hello_ack,
     decode_program_begin, decode_program_chunk, decode_program_end, decode_run_report_header,
     ErrorPayload, HelloAck, MessageType, ProgramBegin, ProgramChunk, ProgramEnd, ProgramFormat,
-    ProtocolError,
-    RunReportHeader, RunStatus, Value, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE,
+    ProtocolError, RunReportHeader, RunStatus, Value, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE,
     FLAG_RESPONSE_REQUIRED, PROTOCOL_VERSION,
 };
 
@@ -394,8 +393,7 @@ where
         let payload =
             self.exchange_checked(written.request_id, written.len, MessageType::PROGRAM_CHUNK)?;
         let chunk = decode_program_chunk(payload)?;
-        if chunk.program_id != program_id || chunk.offset != 0 || chunk.bytes != module
-        {
+        if chunk.program_id != program_id || chunk.offset != 0 || chunk.bytes != module {
             return Err(ClientError::UnexpectedMessage {
                 expected: MessageType::PROGRAM_CHUNK,
                 actual: MessageType::PROGRAM_CHUNK,
@@ -610,10 +608,13 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use board_vm_device::{BoardVmDevice, DeviceDescriptor};
-    use board_vm_ir::CapabilitySet;
+    use board_vm_device::{BoardVmDevice, DeviceDescriptor, BLINK_MVP_CAPABILITIES};
+    use board_vm_ir::{CapabilitySet, CAP_NETWORK_TCP_OPEN};
     use board_vm_loopback::{FakeEvent, LoopbackBoard, LOOPBACK_BOARD_ID, LOOPBACK_RUNTIME_ID};
-    use board_vm_protocol::{RunStatus, CAP_PROGRAM_RAM_EXEC, NO_BYTECODE_OFFSET};
+    use board_vm_protocol::{
+        CapabilityDescriptor, RunStatus, CAP_FLAG_BYTECODE_CALLABLE, CAP_PROGRAM_RAM_EXEC,
+        NO_BYTECODE_OFFSET, RUN_FLAG_KEEP_HANDLES_AFTER_RUN,
+    };
     use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
     use std::collections::VecDeque;
 
@@ -698,6 +699,8 @@ mod tests {
     struct ResetHal {
         close_attempts: usize,
         fail_first_close: bool,
+        /// What the fault-stop hook says: `false`, a pin may still be driven.
+        hook_releases: bool,
     }
 
     impl ResetHal {
@@ -705,6 +708,7 @@ mod tests {
             Self {
                 close_attempts: 0,
                 fail_first_close,
+                hook_releases: true,
             }
         }
     }
@@ -735,7 +739,7 @@ mod tests {
             Ok(())
         }
         fn fault_stop(&mut self) -> bool {
-            true
+            self.hook_releases
         }
 
         /// No buses: nothing for a bus to hold.
@@ -748,7 +752,18 @@ mod tests {
         }
 
         fn capabilities(&self) -> CapabilitySet {
-            CapabilitySet::blink_mvp()
+            CapabilitySet::blink_mvp().with_network_tcp()
+        }
+
+        /// Opens.  `network_tcp_close` is left at its refusing default, so this
+        /// socket can never be released.
+        fn network_tcp_open(
+            &mut self,
+            _interface: u16,
+            _remote_ipv4: u32,
+            _remote_port: u16,
+        ) -> Result<u32, HalError> {
+            Ok(2)
         }
 
         fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
@@ -790,13 +805,29 @@ mod tests {
         requests: Vec<Vec<u8>>,
     }
 
+    /// The blink board's calls, and opening a TCP socket.
+    const WITH_TCP_OPEN: [CapabilityDescriptor<'static>; 8] = [
+        BLINK_MVP_CAPABILITIES[0],
+        BLINK_MVP_CAPABILITIES[1],
+        BLINK_MVP_CAPABILITIES[2],
+        BLINK_MVP_CAPABILITIES[3],
+        BLINK_MVP_CAPABILITIES[4],
+        BLINK_MVP_CAPABILITIES[5],
+        BLINK_MVP_CAPABILITIES[6],
+        CapabilityDescriptor {
+            id: CAP_NETWORK_TCP_OPEN,
+            version: 1,
+            flags: CAP_FLAG_BYTECODE_CALLABLE,
+            name: "network.tcp.open",
+        },
+    ];
+
     impl DeviceTransport {
         fn new(fail_first_close: bool) -> Self {
+            let mut descriptor = DeviceDescriptor::blink_mvp("reset-client-test", 0x1234);
+            descriptor.capabilities = &WITH_TCP_OPEN;
             Self {
-                device: BoardVmDevice::new(
-                    DeviceDescriptor::blink_mvp("reset-client-test", 0x1234),
-                    ResetHal::new(fail_first_close),
-                ),
+                device: BoardVmDevice::new(descriptor, ResetHal::new(fail_first_close)),
                 payload: [0; 256],
                 requests: Vec::new(),
             }
@@ -1319,6 +1350,60 @@ mod tests {
         for call in calls {
             let mut client = BoardVmClient::new(EchoTransport);
             assert_eq!(call(&mut client), Err(ClientError::ResponseNotMarked));
+        }
+    }
+
+    #[test]
+    fn reset_vm_reports_what_a_real_device_could_not_release_and_then_succeeds() {
+        // The two things the device still answers with an error after its
+        // fault-stop hook (BVM22, "When release fails"): a socket it had to
+        // abandon, and a hook that says a pin may still be driven.
+        fn leave_a_socket_open(client: &mut BoardVmClient<DeviceTransport, 256, 512, 512>) {
+            let mut module = [0; board_vm_host::NETWORK_TCP_OPEN_MODULE_LEN];
+            let program = board_vm_host::NetworkTcpOpenProgram {
+                interface: 0,
+                remote_ipv4: 0x0A00_0001,
+                remote_port: 80,
+                max_stack: 4,
+            };
+            let length =
+                board_vm_host::write_network_tcp_open_module(program, &mut module).unwrap();
+            client.upload_program(7, &module[..length]).unwrap();
+            let run = client
+                .run(7, RUN_FLAG_KEEP_HANDLES_AFTER_RUN, 100, 0)
+                .unwrap();
+            assert_eq!(run.open_handles, 1);
+        }
+        fn leave_a_pin_driven(client: &mut BoardVmClient<DeviceTransport, 256, 512, 512>) {
+            client.transport_mut().device.hal_mut().hook_releases = false;
+            assert_eq!(client.blink_onboard_led(7, 100).unwrap().open_handles, 1);
+        }
+
+        type Arrange = fn(&mut BoardVmClient<DeviceTransport, 256, 512, 512>);
+        for (arrange, report) in [
+            (
+                leave_a_socket_open as Arrange,
+                "reset; abandoned tcp sockets",
+            ),
+            (
+                leave_a_pin_driven as Arrange,
+                "reset; pins may still be driven",
+            ),
+        ] {
+            // The first pin close fails; the socket close always does.
+            let mut client: BoardVmClient<_, 256, 512, 512> =
+                BoardVmClient::new(DeviceTransport::new(true));
+            arrange(&mut client);
+            assert!(client.transport().device.runtime().holds_resources());
+
+            let Err(ClientError::Board(error)) = client.reset_vm() else {
+                panic!("the reset must report what it could not release: {report}");
+            };
+            assert_eq!(error.message, report);
+            // Reported, not refused: the VM was reset all the same.
+            assert!(!client.transport().device.runtime().holds_resources());
+            assert_eq!(client.reset_vm(), Ok(()));
+            assert!(!client.transport().device.runtime().holds_resources());
         }
     }
 
