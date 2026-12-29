@@ -27,7 +27,6 @@ RELEASE = re.compile(r"(?im)^(?:- )?Released:\s+`?([A-Za-z0-9./_-]+)`?\s+is now 
 UPDATE_SLOT = re.compile(
     r"(?im)^(?:- )?(?:Update-push slot granted|Used the .*? update-push slot)[^\n]*?#(\d+)"
 )
-SAME_TURN_CORRECTION = re.compile(r"(?im)^(?:- )?same[- ]turn correction(?:[ \t:]|$)")
 TICK_MINUTES = 20
 WAITING = {"QUEUED", "PENDING", "REQUESTED", "WAITING", "EXPECTED"}
 
@@ -91,12 +90,7 @@ def read_queue(comments: list[dict], now: datetime) -> Queue:
             queue.releases.update((branch, int(number)) for branch, number in releases)
             queue.update_slots.update(slots)
             created_at = datetime.fromisoformat(row["created_at"])
-            same_turn_correction = SAME_TURN_CORRECTION.search(body) is not None
-            queue.slot_used |= (
-                release_tick(created_at) == current_tick
-                and bool(releases or slots)
-                and not same_turn_correction
-            )
+            queue.slot_used |= release_tick(created_at) == current_tick and bool(releases or slots)
             continue
         if kind not in {"queue-request v1", "queue-withdraw v1"}:
             continue
@@ -443,6 +437,8 @@ def plan(
             raise QueueError("the PRs with running checks changed during planning")
         if reader.github_head("main") != main:
             raise QueueError("main moved during planning")
+        if not gate["reasons"] and clock and release_tick(clock()) != release_tick(now):
+            raise QueueError("the release tick changed during the final recheck")
     return {
         "main": main, "next": ready[0] if ready and not gate["reasons"] else None,
         "eligible": ready, "blocked": blocked,

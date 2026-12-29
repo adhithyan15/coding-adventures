@@ -103,17 +103,24 @@ class Parsing(unittest.TestCase):
                 )
                 self.assertEqual(queue.read_queue([record], now).slot_used, expected)
 
-    def test_same_turn_correction_does_not_use_another_slot(self):
+    def test_same_turn_correction_line_does_not_reserve_a_tick(self):
         record = comment(
             1,
             "coordinator-note v1\n\n"
-            "Same-turn correction for #22188 at 0fc1221f284c0b2e8216a6f6254aad00afb7b7be.\n"
-            "Used the same-turn update-push slot for #22188.",
+            "Same-turn correction: #22188 at 0fc1221f284c0b2e8216a6f6254aad00afb7b7be.",
             when="2026-12-29T20:01:00Z",
         )
-        data = queue.read_queue([record], NOW)
-        self.assertFalse(data.slot_used)
-        self.assertEqual(data.update_slots, {22188})
+        self.assertFalse(queue.read_queue([record], NOW).slot_used)
+
+    def test_same_turn_correction_line_does_not_hide_a_release(self):
+        record = comment(
+            1,
+            "coordinator-note v1\n\n"
+            "Same-turn correction: #22188 at 0fc1221f284c0b2e8216a6f6254aad00afb7b7be.\n"
+            "Released: work/independent is now #43",
+            when="2026-12-29T20:01:00Z",
+        )
+        self.assertTrue(queue.read_queue([record], NOW).slot_used)
 
     def test_active_slot_and_previous_releases(self):
         data = queue.read_queue([
@@ -539,6 +546,13 @@ class LivePlan(unittest.TestCase):
         self.assertIsNotNone(self.ready(clock=lambda: NOW.replace(minute=19, second=59))["next"])
         with self.assertRaisesRegex(queue.QueueError, "release tick changed"):
             self.ready(clock=lambda: NOW + timedelta(minutes=20))
+
+    def test_tick_change_during_final_recheck_closes_the_plan(self):
+        head = self.branch("work/candidate", {"candidate": "ready"})
+        self.comments.append(request(1, "work/candidate", head))
+        moments = iter((NOW, NOW + timedelta(minutes=20)))
+        with self.assertRaisesRegex(queue.QueueError, "tick changed during the final recheck"):
+            queue.plan(self.reader, NOW, clock=lambda: next(moments))
 
     def test_rechecks_canonical_candidate_ref(self):
         head = self.branch("work/candidate", {"candidate": "ready"})
