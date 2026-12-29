@@ -32,7 +32,7 @@ fn an_output_has_three_states_and_releases_are_recorded() {
     bus.release(13, ReleaseReason::Fault).unwrap();
     bus.release(13, ReleaseReason::ProgramEnd).unwrap();
 
-    let mut history = LED.history(&bus);
+    let mut history = LED.history(&mut bus);
     let mut next = || history.next().map(|(e, s)| (e.at_us, e.change, s));
     assert_eq!(
         next(),
@@ -254,4 +254,37 @@ fn the_far_end_of_time_does_not_overflow() {
 #[should_panic(expected = "empty replay")]
 fn an_empty_replay_is_refused() {
     let _ = AnalogSource::new(AnalogShape::Replay(&[]), 0);
+}
+
+#[test]
+fn history_includes_a_reset_that_is_only_now_due() {
+    for read_through_led in [false, true] {
+        let clock = VirtualClock::new();
+        let mut bus = new(&clock);
+        bus.gpio_write(13, Level::High).unwrap();
+        bus.schedule_board_reset(10);
+        clock.elapse_us(20);
+        // Reading the history is the first thing to happen after the reset.
+        let last = if read_through_led {
+            LED.history(&mut bus).last().map(|(event, _)| event)
+        } else {
+            bus.pin_events().last()
+        };
+        assert_eq!(
+            last.map(|e| (e.at_us, e.change)),
+            Some((10, PinChange::Release(ReleaseReason::BoardReset)))
+        );
+    }
+}
+
+#[test]
+fn dropped_events_counts_a_due_reset() {
+    let clock = VirtualClock::new();
+    let mut bus = new(&clock);
+    for _ in 0..PIN_LOG {
+        bus.gpio_write(13, Level::High).unwrap();
+    }
+    bus.schedule_board_reset(1);
+    clock.elapse_us(2);
+    assert_eq!(bus.dropped_events(), 1);
 }

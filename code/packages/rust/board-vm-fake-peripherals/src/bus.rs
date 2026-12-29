@@ -403,8 +403,10 @@ impl<'p> FakeBus<'p> {
             .is_some_and(|pin| pin.faults.present(self.clock.now_us()))
     }
 
-    /// The remembered pin events, oldest first.
-    pub fn pin_events(&self) -> impl Iterator<Item = PinEvent> + '_ {
+    /// The remembered pin events, oldest first. A scheduled board reset that
+    /// has come due happens first, so its releases are in the history.
+    pub fn pin_events(&mut self) -> impl Iterator<Item = PinEvent> + '_ {
+        self.run_due_reset();
         let start = self.logged.saturating_sub(PIN_LOG);
         // Borrow only the log, so the iterator does not borrow the parts.
         let (log, end) = (&self.log, self.logged);
@@ -413,7 +415,8 @@ impl<'p> FakeBus<'p> {
 
     /// Events lost because the log was full. A test that reads the history
     /// should assert this is zero.
-    pub fn dropped_events(&self) -> usize {
+    pub fn dropped_events(&mut self) -> usize {
+        self.run_due_reset();
         self.logged.saturating_sub(PIN_LOG)
     }
 

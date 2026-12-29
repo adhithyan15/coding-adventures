@@ -58,7 +58,7 @@ impl Led {
     /// like after)`.
     pub fn history<'b>(
         &'b self,
-        bus: &'b FakeBus<'_>,
+        bus: &'b mut FakeBus<'_>,
     ) -> impl Iterator<Item = (PinEvent, LedState)> + 'b {
         bus.pin_events()
             .filter(|event| event.pin == self.pin)
