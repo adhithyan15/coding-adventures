@@ -74,7 +74,8 @@ start/rescan/finish methods in an initialized synthetic fixture. Verify that
 snapshot-only, caller-frame, and registered-global roots survive, an object
 outside those inputs is reclaimed, and a barriered heap store during marking
 keeps the installed child alive. Keep malformed-snapshot validation
-fail-closed. Preserve the existing original 13 entry-snapshot assertions.
+fail-closed. Preserve the original Twig 13-byte reclamation assertion and the
+existing entry-snapshot tests.
 
 ### Observable red proof
 
