@@ -35,6 +35,18 @@
     },
     {
       "category": "fs",
+      "action": "create",
+      "target": "caller-named-output-directory/**/.*.class.*.tmp",
+      "justification": "The path-check writer opens its temporary sibling exclusively before publishing."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "caller-named-output-directory/**/.*.class.*.tmp",
+      "justification": "The path-check writer writes the class bytes to the temporary sibling, then renames it into place."
+    },
+    {
+      "category": "fs",
       "action": "delete",
       "target": "caller-named-output-directory/**/.*.tmp",
       "justification": "The writer removes its own temporary file when publication fails."

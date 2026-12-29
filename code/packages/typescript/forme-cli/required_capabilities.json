@@ -166,6 +166,36 @@
       "justification": "The Windows equivalent of TMPDIR read by os.tmpdir()."
     },
     {
+      "category": "env",
+      "action": "read",
+      "target": "TMP",
+      "justification": "Also read by os.tmpdir() to serve the plugin filesystem adapter."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "SystemRoot",
+      "justification": "os.tmpdir() reads it on Windows when TEMP and TMP are unset."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "windir",
+      "justification": "os.tmpdir() reads it on Windows when SystemRoot is unset."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "directories of the one explicitly selected local plugin package",
+      "justification": "Plugin installation walks the package tree to snapshot it, within fixed depth and entry limits."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "the content directory of the selected deploy input",
+      "justification": "Deploy checks that its entries exactly match the manifest digest set."
+    },
+    {
       "category": "stdout",
       "action": "write",
       "target": "stdout and stderr",
