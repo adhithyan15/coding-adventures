@@ -644,6 +644,21 @@ void __twig_store_byte(int64_t base, int64_t index, int64_t value) {
     if (result < 0) __twig_trap((int32_t)-result);
 }
 
+extern int64_t __gc_load_field(int64_t base, int64_t index, int64_t *result);
+extern int64_t __gc_store_field(int64_t base, int64_t index, int64_t value);
+
+int64_t __twig_load_field(int64_t base, int64_t index) {
+    int64_t value = 0;
+    int64_t status = __gc_load_field(base, index, &value);
+    if (status < 0) __twig_trap((int32_t)-status);
+    return value;
+}
+
+void __twig_store_field(int64_t base, int64_t index, int64_t value) {
+    int64_t status = __gc_store_field(base, index, value);
+    if (status < 0) __twig_trap((int32_t)-status);
+}
+
 /* __twig_alloc_ref_array_bytes -- like `__twig_alloc_bytes`, but for a
  * LANG-FULL E5 `alloc_array` block whose ELEMENTS themselves carry GC
  * references (a `str`/`any`/`symbol`/`ref<T>` element, each stored as an

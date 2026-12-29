@@ -43,6 +43,7 @@ pub mod generate;
 mod inspection;
 pub mod ir;
 mod limits;
+mod literal;
 mod look;
 mod lower;
 mod memo;
@@ -67,7 +68,8 @@ pub use cost::{modelled_iteration_step_bound, modelled_step_bound};
 pub use error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
 pub use execution::{
     BackendSelector, BackendSupport, DefaultBackendSelector, ExecutionBackend, ExecutionError,
-    ExecutionFailure, ExecutionInfo, ExecutionMode, ExecutionReason,
+    ExecutionFailure, ExecutionInfo, ExecutionMode, ExecutionOutcome, ExecutionReason,
+    ExecutionReport,
 };
 pub use inspection::{
     InspectionError, InspectionFailure, InspectionLimits, InspectionRefusal, InspectionSummary,

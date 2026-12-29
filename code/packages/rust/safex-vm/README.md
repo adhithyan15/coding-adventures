@@ -26,9 +26,10 @@ There is no serialized IR and no parser yet.
 ## Execution selection and fault injection
 
 [SAFEX26](../../../specs/SAFEX26-execution-plans-and-simd-compilation.md) starts
-with an explicit selection interface. Today the reference interpreter is the
-only implemented backend. `Auto` selects it, `Reference` requires it, and
-`BulkRequired` / `NativeRequired` return a typed configuration error.
+with an explicit selection interface. Compilation selects the reference
+interpreter. `Reference` requires it; after preparing an eligible K1 plan,
+explicit `BulkRequired` or `Auto` selects portable bulk execution. Bulk without
+a plan and all `NativeRequired` requests return typed configuration errors.
 
 ```rust
 use safex_vm::{CheckedPattern, ExecutionBackend, ExecutionMode, Extent, Ir, Limits};
@@ -56,8 +57,8 @@ and panics are the caller's responsibility, outside match budgets.
 `ExecutionInfo` reports configuration, not kernel entry or inspected machine
 instructions. Reference execution includes the existing qualified helpers;
 their compiler-generated vector instructions do not make this a per-pattern
-native backend. No accelerated executor or native compiler is added by this
-selection interface. Results, captures, logical `Usage`, and budget failures
+native backend. The K1 bulk executor is described below; native compilation
+remains future work. Results, captures, logical `Usage`, and budget failures
 retain their reference behavior.
 
 ## Bounded instruction inspection
@@ -136,6 +137,38 @@ Default preparation caps inspection and retained literal capacity at 65,536
 each. Host provider work, allocations and panics remain outside match budgets;
 the capacity bound excludes allocator metadata and arbitrary provider peak memory.
 Preparation adds no matching speedup or native execution claim.
+
+## Scalar bulk execution and actual-entry reports
+
+The first K1 executor uses a portable scalar routine. Compilation and plan
+preparation leave reference execution selected; opt in explicitly:
+
+```rust
+use safex_vm::{CheckedPattern, ExecutionBackend, ExecutionMode, Extent, Ir, Limits, PlanLimits};
+let mut ir = Ir::new();
+let root = ir.literal("hello");
+let mut pattern = CheckedPattern::compile(
+    &ir.finish(root, Extent::WholeText), Limits::default()
+).unwrap();
+pattern.prepare_bulk_plan(PlanLimits::default()).unwrap();
+pattern.set_execution_mode(ExecutionMode::BulkRequired).unwrap();
+let run = pattern.find_reported("hello");
+assert_eq!(run.execution.backend(), Some(ExecutionBackend::Bulk));
+assert_eq!(run.execution.bulk_scalar_tests(), 5);
+assert_eq!(run.result.unwrap().unwrap().span, 0..5);
+```
+
+`find_reported` and `is_match_reported` include logical usage after failure and
+actual executor entry. Admission refusal reports no entered backend. The bulk
+scalar-test count is separate from VM logical usage and hardware instructions;
+it does not count reference interpreter work. `visited` explicitly runs the
+reference instruction diagnostic regardless of selected matching backend.
+
+K1 retains input/result limits, the reference workspace model, live-thread
+admission and ordered decode/work failures. Actual thread allocations are
+avoided; this does not promise identical allocator/OOM outcomes. Execution
+reports are ordinary per-call diagnostic data, not native code certificates.
+This scalar slice makes no SIMD or measured speedup claim.
 
 ## `text up to`
 
@@ -300,6 +333,12 @@ Known limits:
   the default budgets; other branches are tried only against branches that can
   start with the same character. A list of a few hundred branches that are not
   plain literals (a keyword followed by a set, say) can still run out.
+- **Window membership during compilation.** Without any `after` or `before`
+  nodes, validation already tells the compiler that every choice is outside
+  a window. Sizing and emission can use that fact without building maps.
+  Patterns with windows still mark descendants so choices inside a window
+  stay out of keyword tries and ambiguity site numbering. This leaves
+  compile budgets unchanged. No timing improvement is assumed.
 - **Keyword lists share their prefixes when matching.** A choice's literal
   branches are lowered as a trie: a search for 5,000 keywords of 3 to 12
   letters costs about 16 steps per character (it was about 10,000), measured
@@ -498,13 +537,13 @@ A search whose every successful path requires the start of the text is executed
 only at offset zero. It remains a search for API purposes: `find_all`, `split`
 and `replace` retain their behavior. Mixed alternatives and line-start tests
 still search later positions. The anchored-search regression checks metered
-work on a short miss and a 1 MiB miss; the full M8 H1 target needs a separate
+work on a short miss and a 1 MiB miss; broader H1 throughput needs a separate
 benchmark run and is not implied by this optimization.
 
 Run `cargo run --release -p safex-vm --example anchored_search` for a small,
 repeatable work-count demonstration. It compares 1 byte, 1 KiB and 1 MiB misses
 and prints the charged steps and decoded characters, while retaining the Search
-operation permissions. It measures this optimization, not the H1 corpus target.
+operation permissions. Its work counts describe this optimization; broader H1 throughput is measured separately.
 
 The interpreter keeps straight closure continuations locally and uses its
 pending-branch stack for alternatives. Closure dispatch and ordinary state
@@ -522,5 +561,31 @@ tables. One buffer is reserved lazily and charged by its full retained capacity;
 tight budgets use direct recording. Overflow and search completion flush marks
 in visit order. Only committed dead states can prune subsequent searches.
 
+When memoization is disabled and no memo exists, setup skips the program's
+memo-eligibility walk. Existing memo state and enabled rules retain their
+eligibility/reset behavior. Workspace admission, fallible VM reservations,
+metering, result admission and executor reports follow their existing paths.
+The owned state and forced-probe controls test this narrow setup change; they
+do not establish a timing improvement. The
+[functional qualification](DISABLED-MEMO-QUALIFICATION.md) records the full
+checks and their limits.
+
 The [memo bookkeeping profile](performance/memo-staging-20261227.md) records
 focused repeated measurements, broader diagnostics and accounting comparisons.
+
+Reference scanning looks up a following scalar width only when an empty
+unanchored match continues. First-result visitors and nonempty continuation
+need no post-match width lookup. Logical resource charges, errors, captures,
+empty-match suppression and execution receipts retain their behavior. The
+[functional qualification](DEFERRED-PEEK-QUALIFICATION.md) records the owned
+comparison controls, phase-continuation evidence and coverage limits; it makes
+no performance claim.
+
+Direct-literal trie pricing counts borrowed words and UTF-8 bytes without
+building temporary partitions. Its conservative compile fees remain the same,
+including duplicate words. Sequences and captures remain opaque to this direct
+price; malformed literals and indices are rejected in their original phase.
+The [streaming-price contract](../../../specs/SAFEX35-streaming-direct-trie-cost.md)
+describes the equivalence checks; this change alone makes no timing claim. See the
+[functional qualification](STREAM-TRIE-PRICE-QUALIFICATION.md) for source-bound
+checks, the uncovered defensive overflow return and remaining analysis gaps.

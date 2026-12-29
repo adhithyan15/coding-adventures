@@ -1,0 +1,181 @@
+# Ingot-4 ISA conformance vectors: the return stack (JMS, BBL).
+# Hand-written from PF46 4.2 rows 12 and 13, PF46 5 ("Stack") and PF46 6.4.
+#
+# PF46 5, the stack: three slots of W bits and a pointer that counts modulo 3 (slot numbering
+# of the 4004 oracles, which is what `s0 s1 s2` and `sp` mean in these files).
+#   push : write slot ptr, THEN ptr <- (ptr + 1) mod 3
+#   pop  : ptr <- (ptr - 1) mod 3, THEN read slot ptr
+# There is no overflow or underflow detection: a fourth nested call overwrites the oldest
+# return address.  JMS pushes the address of the instruction AFTER the JMS (pc + 2).
+#
+# The netlist is put in a stack state by a driver program of JUN+JMS pairs (see machine.rs), so
+# every reachable stack state is voted on by all four machines.  Only sp=3 is not reachable
+# (PF46 6.4: the 2-bit pointer value 3 cannot be produced from reset), so those two vectors
+# list the model alone.
+
+# ---------------------------------------------------------------- JMS  (PF46 4.2 row 12)
+vector JMS.from-reset
+  spec     PF46 6.1 worked example: "JMS 3" at 0x000 pushes 0x002 and sets PC to 3
+  rom      50 03
+  before   pc=0
+  after    pc=3 s0=0x002 sp=1
+  consumed 2
+  clocks   2
+
+vector JMS.pushes-the-next-instruction
+  spec     PF46 4.2 row 12: push (address of next instr) = pc + 2; PC <- A12
+  rom      51 23
+  before   pc=0x100
+  after    pc=0x123 s0=0x102 sp=1
+  consumed 2
+  clocks   2
+
+vector JMS.second-push-uses-slot-one
+  spec     PF46 5: push writes slot ptr (1), then ptr <- 2
+  rom      52 34
+  before   pc=0x100 sp=1 s0=0x010
+  after    pc=0x234 s1=0x102 sp=2
+  consumed 2
+  clocks   2
+
+vector JMS.third-push-wraps-pointer-to-zero
+  spec     PF46 5: ptr <- (2 + 1) mod 3 = 0
+  rom      53 45
+  before   pc=0x100 sp=2 s0=0x010 s1=0x020
+  after    pc=0x345 s2=0x102 sp=0
+  consumed 2
+  clocks   2
+
+vector JMS.fourth-call-overwrites-the-oldest
+  spec     PF46 5: "a fourth nested call silently overwrites the oldest return address"
+  rom      54 56
+  before   pc=0x100 sp=0 s0=0x010 s1=0x020 s2=0x030
+  after    pc=0x456 s0=0x102 sp=1
+  consumed 2
+  clocks   2
+
+vector JMS.highest-target
+  spec     PF46 4.2 row 12: 12-bit target
+  rom      5F FF
+  before   pc=0x100
+  after    pc=0xFFF s0=0x102 sp=1
+  consumed 2
+  clocks   2
+
+vector JMS.preserves-acc-carry-registers
+  spec     PF46 4.2 row 12: only PC and the stack change
+  rom      50 40
+  before   pc=0x100 acc=7 cy=1 r9=5
+  after    pc=0x040 s0=0x102 sp=1
+  consumed 2
+  clocks   2
+
+vector JMS.w8-pushes-w-bit-address
+  spec     PF46d 4.3: the target at W=8 is the operand byte alone; JMS pushes pc.next (W bits)
+  width    8
+  rom      51 23
+  before   pc=0xF0
+  after    pc=0x23 s0=0xF2 sp=1
+  consumed 2
+  clocks   2
+  oracles  model net
+  why      masked: the 4004 oracles keep a 12-bit PC, so their answer equals the vector only after the PF46d 10.1 mask_to_width; that is not an independent vote on the W=8 rule (their raw answer differs)
+
+vector JMS.w8-return-address-wraps
+  spec     PF46d 2: addresses are W bits and wrap; JMS at 0xFE pushes 0x100 mod 256 = 0
+  width    8
+  rom      50 10
+  before   pc=0xFE s0=0x00
+  after    pc=0x10 s0=0x00 sp=1
+  consumed 2
+  clocks   2
+  oracles  model net
+  why      masked: the 4004 oracles keep a 12-bit PC, so their answer equals the vector only after the PF46d 10.1 mask_to_width; that is not an independent vote on the W=8 rule (their raw answer differs)
+
+vector JMS.w8-return-address-wraps-over-old-slot
+  spec     PF46d 2: as above, with slot 0 holding a different value so the write is visible
+  width    8
+  rom      50 10
+  before   pc=0xFE s0=0x77
+  after    pc=0x10 s0=0x00 sp=1
+  consumed 2
+  clocks   2
+  oracles  model net
+  why      masked: the 4004 oracles keep a 12-bit PC, so their answer equals the vector only after the PF46d 10.1 mask_to_width; that is not an independent vote on the W=8 rule (their raw answer differs)
+
+# ---------------------------------------------------------------- BBL  (PF46 4.2 row 13)
+vector BBL.returns-and-loads-acc
+  spec     PF46 4.2 row 13: pop; ACC <- N; PC <- popped; CY not mentioned, unchanged
+  rom      C5
+  before   pc=0x200 acc=9 cy=1 sp=1 s0=0x123
+  after    pc=0x123 acc=5 sp=0
+  consumed 1
+  clocks   1
+
+vector BBL.pops-the-second-slot
+  spec     PF46 5: pop: ptr <- (2 - 1) mod 3 = 1, then read slot 1
+  rom      C0
+  before   pc=0x200 sp=2 s0=0x010 s1=0x222
+  after    pc=0x222 sp=1
+  consumed 1
+  clocks   1
+
+vector BBL.pop-wraps-below-zero
+  spec     PF46 5: pop: ptr <- (0 - 1) mod 3 = 2, then read slot 2
+  rom      CF
+  before   pc=0x200 sp=0 s2=0x333
+  after    pc=0x333 acc=0xF sp=2
+  consumed 1
+  clocks   1
+
+vector BBL.on-empty-stack-pops-whatever-the-slot-holds
+  spec     PF46 5: "no overflow or underflow detection"; from reset slot 2 is 0, so PC <- 0
+  rom      C3
+  before   pc=0x200
+  after    pc=0 acc=3 sp=2
+  consumed 1
+  clocks   1
+
+vector BBL.leaves-the-slots-as-they-were
+  spec     PF46 5: pop only moves the pointer (ptr <- 1 - 1 = 0, read slot 0); PF46 does not say a slot is cleared
+  rom      C1
+  before   pc=0x200 sp=1 s0=0x0AA s1=0x0BB s2=0x0CC
+  after    pc=0x0AA acc=1 sp=0
+  consumed 1
+  clocks   1
+
+vector BBL.w8-popped-address-is-w-bits
+  spec     PF46d 2 and 4.3: stack slots are W bits; PC <- popped
+  width    8
+  rom      C2
+  before   pc=0x40 sp=1 s0=0xFE
+  after    pc=0xFE acc=2 sp=0
+  consumed 1
+  clocks   1
+
+# ---------------------------------------------------------------- sp = 3 (as built)
+# The pointer has two bits, so the value 3 exists although it counts modulo 3 and is
+# unreachable from reset.  PF46 6.4: "as built it indexes like 2, a push writes slot 2
+# (section 5 numbering) and wraps to 0, and a pop goes to 2".  PF46 is silent on which
+# slot a pop READS from sp = 3; ISA-ingot4-step-model.md 3.1 says slot 1.  OPEN QUESTION
+# (reported with the slice): PF46 6.4 alone does not determine the popped PC.
+
+vector STACK.sp3-push
+  spec     PF46 6.4: with sp=3 a push writes slot 2 and the pointer wraps to 0
+  rom      50 10
+  before   pc=0x100 sp=3
+  after    pc=0x010 s2=0x102 sp=0
+  consumed 2
+  clocks   2
+  oracles  model
+  why      sp=3: the 4004 oracles reject a stack pointer of 3 and the netlist cannot be put there (the 2-bit pointer value 3 is unreachable from reset, PF46 6.4)
+
+vector STACK.sp3-pop
+  spec     PF46 6.4: with sp=3 a pop goes to 2 and reads slot 1 in section 5 numbering (also ISA-ingot4-step-model.md 3.1)
+  rom      C1
+  before   pc=0x100 sp=3 s0=0x0AA s1=0x0BB s2=0x0CC
+  after    pc=0x0BB acc=1 sp=2
+  consumed 1
+  clocks   1
+  oracles  model
+  why      sp=3: the 4004 oracles reject a stack pointer of 3 and the netlist cannot be put there (the 2-bit pointer value 3 is unreachable from reset, PF46 6.4)

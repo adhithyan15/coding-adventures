@@ -331,9 +331,13 @@ class ActorSystem:
     def run_until_idle(self) -> dict[str, int]:
         """Process all actors round-robin until no work remains.
 
-        Repeatedly finds an actor with a non-empty mailbox and IDLE status,
-        processes one message, then moves to the next actor. Stops when
-        no actor has pending messages.
+        Each pass visits the actors in registration order, using a snapshot
+        taken at the start of that pass. Each IDLE actor with a non-empty
+        mailbox processes one message when its slot arrives. Messages sent to
+        actors whose slots have passed, and messages sent to the current actor,
+        wait for the next pass. Actors created during a pass join the next
+        pass at the end. The first pass of each invocation starts at the first
+        registered actor. Stops when a full pass processes no messages.
 
         Returns:
             Statistics dict with keys:
@@ -353,16 +357,20 @@ class ActorSystem:
         actors_before = len(self._actors)
 
         while True:
-            # Find any IDLE actor with messages
-            found = False
+            # A fixed insertion-order snapshot defines this pass. Actors
+            # created during it join the next pass; each existing actor gets
+            # at most one turn before the snapshot is revisited.
+            pass_processed = 0
             for actor_id, actor in list(self._actors.items()):
-                if actor.status == IDLE and actor.mailbox_size > 0:
-                    self.process_next(actor_id)
+                if (
+                    actor.status == IDLE
+                    and actor.mailbox_size > 0
+                    and self.process_next(actor_id)
+                ):
                     messages_processed += 1
-                    found = True
-                    break  # Restart the scan for round-robin fairness
+                    pass_processed += 1
 
-            if not found:
+            if pass_processed == 0:
                 break
 
         actors_created = len(self._actors) - actors_before
