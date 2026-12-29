@@ -66,6 +66,12 @@ jobs:
           (cd code/packages/typescript/power-supply && npm ci --ignore-scripts)
           (cd code/packages/typescript/electronics && npm ci --ignore-scripts)
 
+      # tsc and Vite read this package through `exports`, which points at its
+      # untracked dist/. The other local `file:` packages are consumed as src/,
+      # so this is the only one that has to be built before the app.
+      - name: Build local dependencies
+        run: (cd code/packages/typescript/analog-waveform && npm run build)
+
       - name: Install dependencies (app)
         run: (cd code/programs/typescript/electronics-visualizers && npm ci --ignore-scripts)
 
