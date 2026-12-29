@@ -485,6 +485,14 @@ fn parse_rule<'a>(
                     span,
                     "parser depth limit exceeded",
                 )
+            } else if crate::unterminated(&e.token) {
+                diag(
+                    "SFX-POM-005",
+                    Category::Syntax,
+                    Phase::Parsing,
+                    crate::quote_span(span),
+                    "unterminated quoted text",
+                )
             } else {
                 diag(
                     "SFX-POM-003",

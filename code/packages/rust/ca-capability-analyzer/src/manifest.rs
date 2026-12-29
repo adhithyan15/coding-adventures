@@ -191,19 +191,23 @@ fn validate_and_convert_manifest(val: JsonValue) -> Result<ManifestData, Manifes
         .get("package")
         .and_then(|v| v.as_str())
         .ok_or_else(|| ManifestError::Validation("missing or non-string 'package'".into()))?;
-    if !package.starts_with("rust/") {
-        return Err(ManifestError::Validation(format!(
-            "invalid package '{package}', expected rust/<name>"
-        )));
-    }
-    let pkg_suffix = &package["rust/".len()..];
+    // `<language>/<name>` as the schema spells it.  A Rust crate is `rust/…`,
+    // or `wasm/…` when it is a WebAssembly wrapper under `code/packages/wasm/`.
+    let pkg_suffix = package
+        .strip_prefix("rust/")
+        .or_else(|| package.strip_prefix("wasm/"))
+        .ok_or_else(|| {
+            ManifestError::Validation(format!(
+                "invalid package '{package}', expected rust/<name> or wasm/<name>"
+            ))
+        })?;
     if pkg_suffix.is_empty()
         || !pkg_suffix
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
     {
         return Err(ManifestError::Validation(format!(
-            "invalid package '{package}', expected rust/<name> containing only [a-z0-9-_]"
+            "invalid package '{package}', expected rust/<name> or wasm/<name> containing only [a-z0-9-_]"
         )));
     }
 

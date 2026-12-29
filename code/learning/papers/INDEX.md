@@ -55,9 +55,10 @@ within the active thread.
 | 1978 | Backus, Can programming be liberated from the von Neumann style? | FP critique; combinators |
 | 1981 | Byte Smalltalk issue (Goldberg et al.) | Live objects; the image |
 | 1983 | Goldberg and Robson, Smalltalk-80 (book) | Citable OO reference |
+| 1984 | Birrell and Nelson, Implementing Remote Procedure Calls [read](./1984-01-rpc.md) | Lost replies, duplicate effects, and retained results |
 | 1984 | Milner, A proposal for Standard ML | Typed FP standard |
 | 1985 | Cardelli and Wegner, On understanding types | Types, ADTs, polymorphism survey |
-| 1987 | Ungar and Smith, Self | Prototypes; maps; JIT roots |
+| 1987 | Ungar and Smith, Self [1991-revision experiment; 1987 original not verified](./1987-self.md) | Prototype slots and delegation; pagination and original-text gap remain open |
 | 1989 | Wadler and Blott, How to make ad-hoc polymorphism less ad hoc | Type classes |
 | 1990 | Haskell 1.0 report | Lazy pure FP, standardized |
 | 1992 | Milner et al., A calculus of mobile processes | Pi calculus; mobility |
@@ -68,3 +69,9 @@ within the active thread.
 | 2006 | Leroy, Formal verification of a realistic compiler (CompCert) | Verified compilation |
 | 2014 | Ongaro and Ousterhout — see Distributed | (Raft listed once) |
 | 2018 | Jung et al., RustBelt: securing the foundations of Rust | Unsafe, verified |
+
+## Operating systems and IPC
+
+| Year | Paper | Why it matters here |
+|------|-------|---------------------|
+| 1986 | Accetta et al., Mach [read and synthetic experiment](./1986-mach.md) | Send-time message snapshots, page-copy assumptions, and a bounded dense-write counterexample |
