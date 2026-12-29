@@ -53,8 +53,8 @@ def main(argv: list[str]) -> int:
     sweep = _load("espruino_sweep", HERE / "sweep.py")
     common = sweep.common
 
-    def collect(root: Path, workloads: Path) -> bool:
-        """Upload and collect all nine cells into `root`."""
+    def collect(root: Path, workloads: Path, only: str | None = None) -> bool:
+        """Upload and collect the cells into `root`, of one workload if `only`."""
         for wl in common.WORKLOADS:
             for variant in common.INTERPRETERS["espruino"][1]:
                 (root / f"{variant}-{wl}.boot.js").write_text(
@@ -66,6 +66,9 @@ def main(argv: list[str]) -> int:
             BVM_ESPRUINO_CASES=str(root),
             BVM_ESPRUINO_WORKLOADS=str(workloads),
         )
+        env.pop("BVM_ESPRUINO_ONLY", None)
+        if only:
+            env["BVM_ESPRUINO_ONLY"] = only
         command = ["cargo", "test", "--offline", "--locked", "--manifest-path"]
         command += [str(BENCH / "host" / "Cargo.toml"), "real_espruino"]
         command += ["--", "--ignored", "--nocapture"]
@@ -85,7 +88,7 @@ def main(argv: list[str]) -> int:
                 if wl == common.controls.CONTROL_WORKLOAD:
                     source = common.controls.source_control("espruino", name, source)
                 (workloads / f"{wl}.js").write_text(source)
-            if not collect(case, workloads):
+            if not collect(case, workloads, common.controls.CONTROL_WORKLOAD):
                 return 1
             # The sweep runs a control as the first variant, which calls
             # workload(); "flash" calls it too. The "ram" variant calls

@@ -182,7 +182,17 @@ fn real_espruino_runs_every_cell_through_the_host_tool() {
             rts: false,
         },
     };
-    for workload in ["toggle", "mix", "pulse"] {
+    // BVM_ESPRUINO_ONLY names one workload, for the control passes.
+    let only = std::env::var("BVM_ESPRUINO_ONLY").ok();
+    let workloads_run: Vec<&str> = ["toggle", "mix", "pulse"]
+        .into_iter()
+        .filter(|w| only.as_deref().is_none_or(|o| o == *w))
+        .collect();
+    assert!(
+        !workloads_run.is_empty(),
+        "BVM_ESPRUINO_ONLY names no workload"
+    );
+    for workload in workloads_run {
         for variant in ["source", "ram", "flash"] {
             let file = format!("{workload}.js");
             let source = fs::read(workloads.join(&file)).unwrap();

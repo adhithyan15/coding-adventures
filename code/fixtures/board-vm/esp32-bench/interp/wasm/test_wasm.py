@@ -163,6 +163,9 @@ class Host:
                 str(self.workdir),
                 "-I",
                 str(EMIT),
+                # bench_port.h and bench_result.h, which the glue includes.
+                "-I",
+                str(BENCH / "core"),
                 *self.includes,
                 str(BENCH / "host_check.c"),
                 str(HERE / "hosts" / self.glue),
@@ -432,6 +435,8 @@ done
 printf 'program_bytes=1\\nstatic_ram_bytes=1\\nimage_bytes=1\\nimage_sha256=x\\n' \\
     > "$out/footprint.txt"
 printf 'flash_hz=80000000\\nflash_mode=qio\\nidf_version=5.5.6\\n' >> "$out/footprint.txt"
+printf 'dispatch_region=iram\\ndispatch_symbol=f\\n' >> "$out/footprint.txt"
+printf 'dispatch_address=0x1\\ndispatch_section=.x\\n' >> "$out/footprint.txt"
 """
 
 
@@ -461,9 +466,9 @@ class TestBuildRecords(unittest.TestCase):
         r, out = self.build("")
         self.assertEqual(r.returncode, 0, r.stderr)
         lines = (out / "images.sha256").read_text().splitlines()
-        self.assertEqual(len(lines), 12)  # 3 workloads x 4 files
+        self.assertEqual(len(lines), 16)  # 3 workloads and 1 control x 4 files
         for line in lines:
-            self.assertRegex(line, r"^[0-9a-f]{64}  (toggle|mix|pulse)/image/\S+$")
+            self.assertRegex(line, r"^[0-9a-f]{64}  (toggle|mix|pulse|control-mix255)/image/\S+$")
         # A stand-in builder never passes for a real build.
         self.assertIn("WARNING: BVM_BENCH_BUILD replaces build.sh", r.stderr)
         marker = (out / "firmware.sha256").read_text()

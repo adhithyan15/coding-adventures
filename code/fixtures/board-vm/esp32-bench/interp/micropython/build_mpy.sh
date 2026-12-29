@@ -72,6 +72,13 @@ env -u MAKEFLAGS make -C "$mpy/mpy-cross" -j8
 case "$board" in
     esp32)
         : "${IDF_PATH:?set IDF_PATH to ESP-IDF v5.5.2}"
+        # nonet.sh turns ESP-IDF's component manager off as a second layer.
+        # This port cannot build without it (its main/idf_component.yml
+        # names mdns and lan867x, which the manager adds to the build from
+        # ports/esp32/managed_components). It stays on here; the network
+        # rule, not this setting, is what stops it fetching, so a component
+        # that is not already there fails the build.
+        export IDF_COMPONENT_MANAGER=1
         # shellcheck disable=SC1091
         . "$IDF_PATH/export.sh" >/dev/null
         idf_version=$(sed -nE 's/^set\(IDF_VERSION_(MAJOR|MINOR|PATCH) ([0-9]+)\)$/\2/p' \

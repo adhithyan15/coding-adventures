@@ -95,16 +95,10 @@ wamr_*)
     want=0fa421193212b3fb45c7f59ec53662cc2851fcc7 # tag WAMR-2.4.6
     ;;
 esac
-got=$(git -C "$src" rev-parse HEAD)
-if [[ $got != "$want" ]]; then
-    echo "build_wasm.sh: $src is at $got, not $want" >&2
-    exit 1
-fi
-# A tag's commit is not the whole story: an edited checkout must not pass.
-if [[ -n $(git -C "$src" status --porcelain --untracked-files=no) ]]; then
-    echo "build_wasm.sh: $src has local changes" >&2
-    exit 1
-fi
+# shellcheck source=../hosted_build.sh
+source "$here/../hosted_build.sh"
+hosted_git_source "$src" "$want" || exit 1
+got=$want
 if [[ $runtime == wamr_aot ]]; then
     wamrc=${BVM_WAMRC:?set BVM_WAMRC to wamrc 2.4.6}
     wamrc_version=$("$wamrc" --version 2>&1 | head -1)
@@ -117,52 +111,20 @@ emit=$(cd "$3" && pwd)
 mkdir -p "$4"
 out=$(cd "$4" && pwd)
 # This script deletes and rewrites <wl>/ and its records inside <out-dir>,
-# so it only works in a directory it made itself (marked below) or an empty
-# one, as build.sh does. The listing is assigned on its own line so that
-# set -e stops the script if ls fails.
-marker="$out/.bvm-wasm-build"
-if [[ ! -e "$marker" ]]; then
-    contents=$(ls -A "$out")
-    if [[ -n "$contents" ]]; then
-        echo "$out is not empty and is not a build_wasm.sh output directory; refusing to write there" >&2
-        exit 2
-    fi
-    echo "made by build_wasm.sh; safe for it to rewrite" > "$marker"
-fi
-# No input may sit inside <out-dir>, where this script deletes. Compared by
-# file identity (-ef) all the way up, so symlinks, `..` and the
-# case-insensitive macOS file system cannot hide a match.
-inside_out() {
-    local p
-    p=$(cd -P "$1" && pwd -P)
-    while :; do
-        [[ $p -ef $out ]] && return 0
-        [[ $p == / ]] && return 1
-        p=$(dirname "$p")
-    done
-}
-for input in "$src" "$wasi" "$emit" "$here"; do
-    if inside_out "$input"; then
-        echo "build_wasm.sh: $input is inside $out, where this build deletes" >&2
-        exit 2
-    fi
-done
+# so it only works in a directory it made itself or an empty one, and no
+# input may sit inside it (hosted_build.sh).
+hosted_out_dir "$out" .bvm-wasm-build build_wasm.sh || exit 2
+hosted_outside "$out" "$src" "$wasi" "$emit" "$here" || exit 2
 rm -rf "$out/toggle" "$out/mix" "$out/pulse" "$out/control-mix255" "$out/images.sha256" \
     "$out/firmware.sha256" "$out/build.txt" "$out/footprint.txt" "$out/runtime-src"
 
-# The runtime's sources, exactly as the pinned commit holds them. Replace
-# refs are ignored (GIT_NO_REPLACE_OBJECTS) and no line endings are
-# converted (core.autocrlf=false). The checkout's own .git directory (its
-# config, and attributes in .git/info/attributes) is trusted: it was
-# cloned by us from the project's tag, and git archive still reads it.
+# The runtime's sources, exactly as the pinned commit holds them.
 tree="$out/runtime-src"
-mkdir -p "$tree"
 case "$runtime" in
     wasm3) part=source ;;
     wamr_*) part=core ;;
 esac
-GIT_NO_REPLACE_OBJECTS=1 git -C "$src" -c core.autocrlf=false \
-    archive --format=tar "$want" -- "$part" | tar -x -f - -C "$tree"
+hosted_git_export "$src" "$want" "$tree" "$part" || exit 1
 
 # The image builder. A stand-in (BVM_BENCH_BUILD, for tests) must never
 # pass for a real build: it is announced, recorded without its path, and
