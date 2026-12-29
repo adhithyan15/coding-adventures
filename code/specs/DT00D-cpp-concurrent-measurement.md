@@ -30,7 +30,12 @@ operations, with three unreported warmup batches and eleven reported batches
 per case. Use `std::chrono::steady_clock` and compute nanoseconds per
 operation; preserve all raw samples and report median, interquartile range,
 minimum, and maximum. Validate the expected final weight and canonical graph
-checksum after each batch. A negative control deliberately corrupts one
+checksum after each batch. A write-containing batch must end with a changed
+weight/digest, then reset to the initial state outside the timer and verify
+that reset before the next batch; otherwise skipped writes could pass. Assert
+the expected consumed-read contribution for every batch as well, so skipped
+reads cannot pass merely because the topology is unchanged. A negative control
+deliberately corrupts one
 expected checksum and must be rejected. Provide a single-byte or explicit
 case replay selector for investigating a failed case.
 
