@@ -33,6 +33,9 @@ fn main() {
     if stage.join("bench_workload.c").exists() {
         sources.push((stage.join("bench_workload.c"), true));
     }
+    if stage.join("bench_w0.c").exists() {
+        sources.push((stage.join("bench_w0.c"), true));
+    }
     let mut hosted: Vec<PathBuf> = fs::read_dir(&stage)
         .unwrap()
         .map(|e| e.unwrap().path())

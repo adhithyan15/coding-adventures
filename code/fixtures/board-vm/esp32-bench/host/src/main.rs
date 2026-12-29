@@ -14,6 +14,10 @@
 //! bvm-bench live-iterate <board> <port> <edits> <out>
 //!     The live edit loop; one CSV row per edit.
 //!
+//! bvm-bench w0 <board> <port> <part> <out>
+//!     BVM27 W0's measurements (w0.rs): stack, turn, clock, tick, ips,
+//!     upload, rx, tx or drift.
+//!
 //! bvm-bench espruino-put <board>-espruino <port> <name>=<file>...
 //! bvm-bench espruino-setup <board>-espruino <port>
 //!     BVM21: put files in an Espruino board's Storage and reboot it; switch
@@ -49,6 +53,7 @@ mod rawrepl_tests;
 mod recording;
 #[cfg(test)]
 mod tests;
+mod w0;
 mod workloads;
 
 use std::fs;
@@ -177,6 +182,12 @@ fn main() -> Fallible<()> {
                 args[5].parse()?,
             )?;
             Ok(fs::write(&args[6], log)?)
+        }
+        // BVM27 W0: one group of measurements from a "w0" (or, for the
+        // parts that need no instrumentation, a live) image.
+        Some("w0") if args.len() == 5 => {
+            let log = w0::measure(&ports, &clock, &target(&args[1])?, &args[2], &args[3])?;
+            Ok(fs::write(&args[4], log)?)
         }
         Some("live-iterate") if args.len() == 5 => {
             let log = bench::live_iterate(

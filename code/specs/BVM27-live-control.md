@@ -1,7 +1,9 @@
 # BVM27 — Live control: uploads of any advertised size, and stopping a run
 
-**Status:** proposed design, revision 3, 2026-12-28 (after review rounds 1
-and 2, on `2670533ee3` and `01a46b7f1d`). No implementation. Scope: V1.
+**Status:** proposed design, revision 4, 2026-12-28 (after review rounds 1
+and 2, on `2670533ee3` and `01a46b7f1d`, and amended to W0's measurements).
+No implementation; W0's baseline is measured
+([4.5](#w0-baseline-measured-2026-12-28)). Scope: V1.
 **Issues:** #24181 (uploads), #24182 (stop).
 **Base:** written on `f79f0916ad` of `claude/bvm22-step1`. That branch has
 since gained fixes (`094d45e395`, `2b06ba60aa`) that this document already
@@ -137,7 +139,8 @@ pub struct PortLimits {
     pub wire_bytes: usize,               // receive buffer for one encoded frame
     pub raw_bytes: usize,                // one decoded frame
     pub rx_buffer_bytes: usize,          // what the transport holds unread
-    pub rx_overflow: RxOverflow,         // Drops (UART) or Blocks (USB CDC, TCP)
+    pub rx_overflow: RxOverflow,         // Drops or Blocks: what the port's whole receive
+                                         // path does when full, not what its link does
     pub write_deadline_ms: u16,          // see 2.3
     pub tx_bytes_per_second: u32,        // slowest rate the port's link is used at
     pub boot_nonce: BootNonceSource,     // see 2.3
@@ -148,14 +151,38 @@ pub struct PortLimits {
     pub slice_instructions: u32,         // q: see 2.2
     pub poll_interval_ms: u16,           // see 2.2
     pub clock_tick_ms: u16,              // largest step of now_ms; 1 on the V1 ports
+    pub peak_instructions_per_second: PeakRate, // no program runs faster; measured on
+                                         // one dispatch form; see 2.2 and 2.6
     pub max_foreground_instructions: u32,
     pub max_foreground_ms: u32,
-    pub stop_latency_ms: u32,            // qualified worst case, see 2.5
-    pub end_timeout_ms: u32,             // qualified worst case of PROGRAM_END:
+    pub stop_latency_ms: Timing,         // worst case, see 2.5
+    pub end_timeout_ms: Timing,          // worst case of PROGRAM_END:
                                          // validation, the release at commit, packing
-    pub store_timeout_ms: u32,           // qualified worst case of STORE_PROGRAM
+    pub store_timeout_ms: Timing,        // worst case of STORE_PROGRAM
+    pub vm_stack_bytes: usize,           // the VM's own stack; 0 = it runs on the port's
+                                         // main or task stack. See 4.5
+    pub image_watchdog_ms: u32,          // period of the watchdog the IMAGE owns and
+                                         // feeds after each clean poll; 0 = none. See 4.5
 }
 ```
+
+```rust
+pub enum Timing {
+    Provisional(u32),                            // computed, not measured: unqualified
+    Qualified { ms: u32, record: &'static str }, // measured in W13; names its record
+    NotServed,                                   // the port does not serve the request
+}
+```
+
+A timing is never a bare number, so a placeholder cannot pass for a
+measurement and a zero cannot ship: 0 is refused in both variants at compile
+time, `NotServed` is accepted only for `store_timeout_ms` and only on a port
+without `stored_programs`, and such a port must say `NotServed`. A port with
+any `Provisional` timing is **unqualified**: its host table says so, the CLI
+says so once per session, and an image built for release (the `qualified`
+build that BVM14 signs off) does not compile. Only a W13 commit that names
+the qualification record may write `Qualified`. Hosts use a provisional
+value as they would a qualified one; it is chosen to be long, not short.
 
 `frame(n)` below is the wire length of a frame with an `n`-byte payload:
 `n + 9` raw bytes, plus COBS and the delimiter.
@@ -173,6 +200,16 @@ slice_instructions > 0, poll_interval_ms > 0, tx_bytes_per_second > 0
                              so a working clock moves within any 2 · poll ms of
                              sleep, and the stuck-clock test of 2.2 cannot
                              fire on it
+peak_instructions_per_second.per_second > 0
+peak_instructions_per_second.measured_on == board_vm_runtime::DISPATCH_FORM
+                             a peak measured on another dispatch loop does not build
+peak_instructions_per_second.cpu_hz == the port's clock constant
+                             nor one measured at another clock speed
+STUCK_CLOCK_INSTRUCTIONS = (2 · poll_interval_ms + clock_tick_ms)
+                           · peak_instructions_per_second / 1000   (in u64, rounded down)
+                         fits in a u32 and is at least slice_instructions
+max_foreground_instructions = 2 · peak_instructions_per_second · max_foreground_ms / 1000
+                             (in u64) fits in a u32
 rx_buffer_bytes >= 2 · frame(R)   R = the largest request that is not a chunk:
                                   HELLO with a 32-byte host name, 39 bytes;
                                   so at least 100 (this also covers the 64
@@ -180,6 +217,17 @@ rx_buffer_bytes >= 2 · frame(R)   R = the largest request that is not a chunk:
 write_deadline_ms >= 2 · frame(P) · 1000 / tx_bytes_per_second
                              a response that the link can carry is never dropped
 arena_need(max_program_bytes) <= program_arena_bytes
+POLL_BOUND_MS = max(end_timeout_ms, store_timeout_ms where served) + stop_latency_ms
+                             the longest one poll may take (2.5), from the Timing
+                             values, provisional or qualified
+image_watchdog_ms == 0  or  image_watchdog_ms >= 2 · POLL_BOUND_MS
+                             so raising a timing (W13, W15) without raising the
+                             watchdog does not build
+vm_stack_bytes > 0  implies  image_watchdog_ms > 0
+                             an image with its own VM stack has the halt of 4.5,
+                             and a halt needs a watchdog to end it
+image_watchdog_ms > 0  implies  the port does not advertise BVM22 bit 13 (`watchdog`)
+                             unless it names a different timer for it (4.5)
 ```
 
 So a frame whose payload is at most `P` always fits, in both directions, and
@@ -217,9 +265,88 @@ A port whose second value would be below 16 sets it to 0 and answers
 `PROGRAM_BEGIN` with `UploadsUnavailableDuringRun` (`0x021A`) while a run
 exists.
 
-V1 keeps today's buffers (wire 1,024, raw 512, payload 256). The assertions
-would allow wire 271 and raw 265, which is 1,248 bytes less static RAM per
-endpoint; that reduction is measured and decided in step W0, not assumed.
+**Endpoint buffers, decided in W0.** Today's buffers are wire 1,024, raw 512
+and payload 256. The assertions allow wire 271 and raw 265 with the same
+payload. W0 built both and measured the difference: exactly 1,248 bytes of
+static RAM on each of the three live images. **V1 takes wire 271, raw 265,
+payload 256 on every port.** No frame a host may send is longer, and on the
+Uno R4 the saving is about an eighth of the RAM left after static data.
+
+#### `PORT_LIMITS` values chosen in W0
+
+From the measurements of [4.5](#w0-baseline-measured-2026-12-28). "Not
+measured" is not a pass; the field stays open until a step measures it.
+
+| Field | ESP32 DevKit V1 | Pico | Uno R4 WiFi (UART bridge) | From |
+| --- | ---: | ---: | ---: | --- |
+| `max_frame_payload` / `wire_bytes` / `raw_bytes` | 256 / 271 / 265 | 256 / 271 / 265 | 256 / 271 / 265 | above |
+| `rx_buffer_bytes` | 4,096 | 4,096 | 512 | receive test; see the note |
+| `rx_overflow` | Drops | Drops | Drops | receive test; see the note for the Pico |
+| `tx_bytes_per_second` | 89,000 | 500,000 | 11,100 | measured 89,244 / 885,622 / 11,176; the Pico's depends on the host, so it is set below the measurement |
+| `write_deadline_ms` | 20 | 20 | 100 | assertion needs at least 7 / 2 / 49 |
+| `slice_instructions` | 2,048 | 1,024 | 1,024 | [2.5](#25-cost-and-bounds) |
+| `poll_interval_ms` | 10 | 10 | 10 | |
+| `clock_tick_ms` | 1 | 1 | 1 | largest step seen, 30 windows of 100 ms |
+| `max_foreground_ms` | 10,000 | 10,000 | 10,000 | a choice, not a measurement |
+| `peak_instructions_per_second`: `per_second` | 6,250,000 | 4,550,000 | 2,250,000 | measured 6,193,926 / 4,549,646 / 2,229,474 (largest of 30: 6,200,127 / 4,549,646 / 2,231,706), rounded up to the next 50,000 |
+| its `cpu_hz` | 240,000,000 | 125,000,000 | 48,000,000 | the clock the image ran at |
+| its `measured_on` (all `Interpreter1`) | meter in memory, hot path in RAM | default meter, hot path in RAM | default meter, hot path in flash | the runtime features each bench image was built with |
+| `STUCK_CLOCK_INSTRUCTIONS` (derived) | 131,250 | 95,550 | 47,250 | 21 ms at the peak rate; [2.2](#22-what-ends-a-slice) |
+| `max_foreground_instructions` (derived) | 125,000,000 | 91,000,000 | 45,000,000 | [2.6](#26-budgets) |
+| `max_chunk_bytes`, idle / a run exists | 248 / 248 | 248 / 248 | 248 / 237 | the formulas above; worked below for the Uno R4 |
+| `vm_stack_bytes` | 0 (8,192-byte loop task) | 0 (main stack) | 4,096 | [4.5](#w0-baseline-measured-2026-12-28) |
+| `image_watchdog_ms` | 0 | 0 | at least 5,400 (`2 · (2,000 + 700)`, provisional), rounded up to a period the independent watchdog offers | [4.5](#w0-baseline-measured-2026-12-28); W7 picks the period, W13 qualifies it |
+| `stop_latency_ms` | `Provisional(250)` | `Provisional(300)` | `Provisional(700)` | twice the bound of [2.5](#25-cost-and-bounds) with a sleep as the only waiting call (103 / 134 / 327 ms), rounded up to 50. **Not measured**; W13 |
+| `end_timeout_ms` | `Provisional(900)` | `Provisional(200)` | `Provisional(2000)` | twice W0's whole 248-byte upload (13.1 / 2.9 / 58.0 ms, which contains its `PROGRAM_END`) scaled to `max_program_bytes`, rounded up to 100. **Not measured**; W13, and W15 with translation |
+| `store_timeout_ms` | `NotServed` | `NotServed` | `NotServed` | none of the three images stores programs. A port that does starts from twice its flash part's stated worst erase and program time for the sectors it writes, as `Provisional` |
+
+The provisional `stop_latency_ms` covers an image whose only waiting call is
+a sleep, which is what the bench images are. A port whose features include a
+longer waiting call adds BVM03's wall-time bound for the longest of them
+before it may state even a provisional value.
+
+**Note on the receive figures.** They are those of the BVM20 bench's
+transports, the only live transports run on these boards.
+
+- ESP32: the bench calls `Serial.setRxBufferSize(4096)`. `board-vm-esp32-firmware`
+  takes an injected byte stream, so a firmware's own capacity is whatever its
+  driver provides, and it must state it. 4,288 bytes survived 31 of 31 tries
+  and 4,608 lost 396.
+- Pico: USB CDC itself blocks (the host's write of 4,096 bytes or more did
+  not return until the board read again). The bench port's 4,096-byte ring
+  behind it **drops** what does not fit while it is being drained: nothing
+  lost up to 4,608, 2,668 lost of 8,192. `rx_overflow` describes the whole
+  path from the wire to `try_read_byte`, so **the Pico is `Drops` at 4,096**,
+  and every rule for a `Drops` port applies to it (the control-request
+  allowance, the chunk formula, the flood row of the transport contract).
+  4,096 is at least 2 · `frame(256)` = 536, so its two chunk sizes are both
+  248. `board-vm-pico-firmware` takes an injected byte stream; a production
+  transport is a different receive path and is **not measured**. It is
+  measured in W13, and it may state `Blocks` only if that measurement shows
+  it (the receive row of 4.5). Until then no Pico image states `Blocks`.
+- Uno R4: 512 bytes survive, everything after is lost. Worked through with
+  `frame(n)` = `n + 9` raw bytes, plus `ceil(raw / 254)`, plus 1:
+
+  ```text
+  frame(256)     = 265 + 2 + 1 = 268      2 · 268 = 536 > 512: the sizes differ
+  a chunk of n   : payload n + 8, raw n + 17
+  n = 237        : raw 254, frame 254 + 1 + 1 = 256      2 · 256 = 512 <= 512
+  n = 238        : raw 255, frame 255 + 2 + 1 = 258      2 · 258 = 516 >  512
+  ```
+
+  So `max_chunk_bytes` is 248 idle and **237 while a run exists**, the
+  shrink rule above gives exactly that, and because the two differ **the
+  `UploadDiscardedByRun` rule applies to this port**: a background `RUN`
+  that starts discards a staging upload that was given 248. 237 is not below
+  16, so uploads during a run are served. The compile-time assertion on the
+  receive buffer is about the largest request that is **not** a chunk
+  (`2 · frame(39)` = 100 <= 512), not about `frame(P)`, so it holds for
+  these values; the assertions deliberately do not require
+  `rx_buffer_bytes >= 2 · frame(P)`, and the chunk formula is what takes up
+  the difference. W1's compile-fail tests include a port with a 99-byte
+  buffer (refused) and this port's 512 (accepted, 237).
+- The Uno R4's SerialUSB and UART servers (`board-vm-uno-r4-firmware`) were
+  not run: not measured.
 
 ### 1.2 Messages
 
@@ -434,7 +561,7 @@ RAM, with `S` = `program_slots`:
 | Staging state (id, flags, length, CRC, received length, last chunk) | 24 |
 | Slot table (id, offset, source length, image length, CRC) | 16 · S |
 | Last-run record, with the request it compares repeats against, and its session number ([2.3](#23-the-last-run-record-and-run_status)) | 88 |
-| Run state (owed sleep, stuck-clock accounting, budgets, the waiting request) | 40 |
+| Run state (owed sleep, stuck-clock accounting with its wrapping instruction counter, budgets, the waiting request) | 48 |
 | The arena | `A` (already there as `[u8; MAX_PROGRAM_BYTES]`) |
 
 There is no second program buffer. What a port chooses is `A`, and `A` is
@@ -443,15 +570,44 @@ defines. The proposal is stated in terms of it:
 
 | Board | Static RAM of the live bench image today | `A` today | `M` | Proposed `A` | `atomic_replace_bytes` |
 | --- | ---: | ---: | ---: | --- | ---: |
-| ESP32 DevKit V1 | 40,972 | 8,192 | 8,192 | `2 · arena_need(8,192)`; 16,384 with today's identity | 8,192 |
-| Raspberry Pi Pico | 24,024 | 8,192 | 8,192 | `2 · arena_need(8,192)`; 16,384 today | 8,192 |
-| Arduino Uno R4 WiFi (32 KB RAM, 1 KB main stack) | 22,728 | 4,096 | largest `n` with `arena_need(n) <= 4,096`; 4,096 today | 4,096 (+0) | 0 |
+| ESP32 DevKit V1 | 41,180 | 8,192 | 8,192 | `2 · arena_need(8,192)`; 16,384 with today's identity | 8,192 |
+| Raspberry Pi Pico | 29,260 | 8,192 | 8,192 | `2 · arena_need(8,192)`; 16,384 today | 8,192 |
+| Arduino Uno R4 WiFi (32 KB RAM, 1 KB main stack, the VM on its own stack) | 22,852 | 4,096 | largest `n` with `arena_need(n) <= 4,096`; 4,096 today | 4,096 (+0) | 0 |
 | TCP virtual board | host | 4,096 | as the board it models | | |
 
-The static RAM column is each board's own toolchain report for BVM20's live
-image (run `compare-final-c`); W0 measures the full firmware images. The
-Uno R4 has about 10 KB between its static RAM and the end of memory for
-every stack and the core's heap, so it keeps one arena's worth. If BVM25's
+The TCP server is a virtual board ([1.8](#18-the-simulator-and-the-fakes)): every `PORT_LIMITS` field it has, `peak_instructions_per_second` and the clock included, is that of the board it models, not a property of the host it runs on.
+
+The static RAM column is each board's own toolchain report for the BVM20
+live image as W0 built it (commit `c2c857daab`); those are the only full live
+images that run on these boards. The
+Uno R4 image has 9,916 bytes between its static RAM and the end of memory
+for the main stack and the core's heap, so it keeps one arena's worth.
+
+What V1 adds to and takes from those figures. Only the first two rows are
+measurements:
+
+| Static RAM, bytes | ESP32 | Pico | Uno R4 |
+| --- | ---: | ---: | ---: |
+| Live image as measured (the Uno R4's includes the bench's 2,048-byte VM stack) | 41,180 | 29,260 | 22,852 |
+| With wire 271 and raw 265 (measured: 1,248 less) | 39,932 | 28,012 | 21,604 |
+| The VM stack at 4,096 instead of 2,048 ([4.5](#w0-baseline-measured-2026-12-28)) | | | +2,048 |
+| Staging, one slot, the record and the run state (the table above: 172), less what they replace, which W0 did not size separately | at most +172 | at most +172 | at most +172 |
+| A second arena's worth, if W15 adopts it | +8,192 | +8,192 | +0 |
+| Expected, by arithmetic | at most 48,296 | at most 36,376 | at most 23,824, plus a guard if one is needed |
+| A guard region below the VM stack, only if the stack cannot be placed lowest in RAM ([4.5](#w0-baseline-measured-2026-12-28)) | | | +0, or the largest frame rounded up (W7) |
+| Left of the Uno R4's 32,768 for its 1 KB main stack and the core's heap | | | at least 8,944, less the guard |
+
+W13 records the real figures, for each Uno R4 image (the UART bridge server
+and the SerialUSB server, whose static RAM W0 did not measure), and the
+**heap high-water mark** of the core's allocator after the whole
+qualification table has run. The pass line is numeric:
+
+```text
+static RAM + main stack (1,024 unless W7 grows it) + heap high-water + 1,024 (never used) <= 32,768
+```
+
+With the expected 23,824 bytes of static RAM that allows a heap high-water
+of 6,896, less any guard and any growth of the main stack. An image that does not report its heap high-water does not pass. If BVM25's
 image is larger than its source, the Uno R4's `M` falls below 4,096 and the
 larger boards' `A` rises; both are decided in W15, with measurements.
 
@@ -617,6 +773,39 @@ was written). The contract BVM27 needs from it:
    board's does.
 8. BVM25 and W5 edit the same dispatch loop; they are sequenced, not
    parallel ([6](#6-work-breakdown)).
+9. **A minimum cost per counted instruction, or a new peak.** The
+   stuck-clock test of [2.2](#22-what-ends-a-slice) and the instruction cap
+   of 2.6 both rest on one fact about the engine: `n` counted instructions
+   take at least `n / peak_instructions_per_second` seconds. W0's peak was
+   measured on today's interpreter, where every counted instruction is
+   fetched and dispatched. A translator can break the fact in two ways, and
+   both must be answered explicitly:
+
+   - **Elided instructions.** If the translated image drops a `Nop` (or
+     any instruction it can prove has no effect) but the meter still
+     charges for it, as BVM03's budget semantics require, a counted
+     instruction costs nothing. A module of `Nop`s then counts without
+     bound in no time, and no peak exists.
+   - **Superinstructions.** If `k` source instructions become one dispatch
+     charged as `k`, the counted rate rises by up to `k` on code made of
+     such runs, far past a rate measured on unfused code.
+
+   So BVM25 must do one of:
+
+   - state, per port, `min_cycles_per_counted_instruction`, a bound that
+     holds over every admissible module (one that is all `Nop`s and one
+     that is fused end to end included), from which the peak is
+     `cpu_hz / min_cycles`, rounded up; or
+   - where a counted instruction can be free, have the stuck-clock test
+     count **dispatches** instead of charged instructions (the budget and
+     the report keep counting charged instructions), and state the peak
+     dispatches per second; or
+   - re-derive the peak by measurement on the translated engine, over a
+     program set that it argues contains the fastest.
+
+   Whichever it does, it adds a `Dispatch` variant, and every port's
+   `peak_instructions_per_second.measured_on` must be changed to it by a
+   commit that carries the new figure (below). W15 does this.
 
 ### 1.8 The simulator and the fakes
 
@@ -635,9 +824,90 @@ there is no fake board with limits of its own.
   write deadline. It can delay, drop, duplicate and corrupt bytes, and cut
   the link, from a seeded plan. This is the fault-injecting link of the
   unmerged branch `claude/board-vm-transport-faults`; W9a depends on it.
-- The **fake clock** is injected and shared by the board's `now_ms`, the wire
-  and the host's timeouts. Every fake HAL call advances it by a duration the
-  test assigns.
+- The **fake clock is a counted clock**, injected and shared by the board's
+  `now_ms`, the wire and the host's timeouts. Its time is
+
+  ```text
+  fake time = instructions executed / rate  +  the durations of the HAL calls so far
+              (+ what the test assigns to housekeeping and to each write)
+  ```
+
+  A clock that advanced only on HAL calls would stand still through a
+  compute loop, and the stuck-clock test of [2.2](#22-what-ends-a-slice)
+  would rightly call it stopped after `STUCK_CLOCK_INSTRUCTIONS`
+  instructions: 47,250 on the Uno R4's profile. So instructions take time on
+  the fake as they do on a board. The clock capability gains one
+  **required** method, `executed(counter: u32)`. It has no default body: a
+  firmware clock writes an explicit empty one (`fn executed(&mut self, _: u32) {}`),
+  as a port writes `NeverStops` for `StopSource`, so that leaving it out is
+  a compile error and not a silently stopped fake. An empty body compiles
+  to nothing.
+
+  The engine calls it with the runtime's **wrapping instruction counter**
+  ([2.2](#22-what-ends-a-slice)), plus what the current block has executed so
+  far when the read is not at a check point, immediately before **every** read of the
+  clock, whoever asked for it. The runtime reads the clock through one
+  function, `read_clock()`, which is `executed(counter)` and then `now_ms`,
+  and nothing else in the runtime or the device calls `now_ms`:
+
+  | Clock read | Why it matters |
+  | --- | --- |
+  | slice entry; check point 3; after a HAL sleep | the stuck-clock test and the slice's wall limit |
+  | **the `time.now_ms` capability, when the program calls it** | the value the program sees must include the instructions it has executed up to that call, or a program that times its own loop reads a clock that stood still |
+  | **the read that ends a run**, for `elapsed_ms` and the time budget | the same, for the report |
+
+  The counter is a `u32` that wraps, and it is not the count in the run
+  report, which saturates. The counted clock keeps the last counter value it
+  was given and advances by the wrapping difference, accumulated in 64
+  bits, so it is right across the wrap and for runs of any length. Two
+  consecutive calls are never 2^32 instructions apart: there is one at
+  every slice entry.
+
+  `rate` defaults to the profile's
+  `peak_instructions_per_second`, the fastest any program runs there, and a
+  test may set any other rate or a per-instruction duration. With the
+  default, one millisecond is `peak / 1000` instructions, a twenty-first of
+  the limit.
+- **Slicing does not change what a program reads.** Because `executed` is
+  called at every read with the exact counter, fake time at any read is a
+  function of the instructions executed and the HAL calls made so far, not
+  of where slices ended. With the durations a test assigns to a poll turn
+  (housekeeping, writes) set to zero, every `time.now_ms` a program reads,
+  its `elapsed_ms` and the end of every sleep are identical however the
+  run is sliced, and L5 holds on the counted clock in full, time-reading
+  programs included. With non-zero turn durations a sliced run sees more
+  time pass than an unsliced one, as it does on a board, and L5 is claimed
+  only for what does not depend on the clock's value.
+- **There is no other fake clock.** A fake that advances only on HAL calls,
+  or only when a test steps it, is not offered to the engine. A test that
+  wants a stopped or stalling clock says so with the counted clock's
+  `stop()`, `stall(ms)` and `resume()`, which is how the stuck-clock rows
+  of [4.3](#43-fault-injection) are injected.
+- **The TCP server uses the same counted clock**, at the rate of the board
+  it models. Host wall time would be wrong in the other direction: a host
+  runs the interpreter tens of times faster than the Uno R4's peak, so
+  with the Uno R4's limit a compute loop would be accused within its first
+  host millisecond. On the TCP server a sleep both advances the counted
+  clock and sleeps the host thread, so a blinking program is paced as on a
+  board; a compute loop runs at host speed while its `elapsed_ms` and its
+  time budget are those of the modelled board. The host's own deadlines
+  stay on the host's clock and are only ever met early.
+  **Transport write deadlines on the TCP server are on host time**:
+  `write_deadline_ms` there bounds a real socket write that a real peer is
+  not reading, and the counted clock does not advance while the server is
+  blocked in one. So is the pacing of `poll` when no run exists. Everything
+  a program or a run report can see is counted time; everything about the
+  socket is host time.
+  The counted clock's `now_ms` is a `u32` of milliseconds like a board's,
+  and because a compute loop advances it at host speed it wraps after hours
+  of computing (a day or so at 40 times the modelled rate), not after 49
+  days. Every comparison of clock readings in the engine is a wrapping
+  subtraction or an inequality of two readings (owed sleeps, the time
+  budget, the stuck-clock test), so the wrap changes no decision.
+  `elapsed_ms` in a report is that wrapping difference: on a background run
+  with no time limit that outlasts 2^32 ms of board time it has wrapped, on
+  the TCP server and on a board alike, and the documentation of the field
+  says so.
 - Clients that link the shared Rust client test against this virtual board
   through `board-vm-language-core`. Own-codec clients (TypeScript, Go, C and
   C++, Java, C#) cannot link it, so BVM09 gains **fault scripts**: a
@@ -772,7 +1042,7 @@ sleep, as today. A longer sleep is an **owed sleep**, kept in the run cursor:
 owed sleep: start_ms (the clock when the call began), duration d,
             the call's offset
 
-each quantum:   elapsed = now_ms.wrapping_sub(start_ms)
+each quantum:   elapsed = read_clock().wrapping_sub(start_ms)   # read_clock: below
                 if elapsed >= d: the sleep is complete         # tested first
                 hal_sleep(min(poll_interval_ms, d - elapsed))  # below
 ```
@@ -783,8 +1053,10 @@ sleep; the implementation also writes it as a saturating subtraction.
 
 **A clock that is not advancing ends the run.** The accounting belongs to
 the run, not to one sleep call, so that many short sleeps are caught as
-surely as one long one. The run cursor keeps two words, set to
-`(now_ms, 0)` when the run starts:
+surely as one long one. The run cursor keeps two words here and a third
+below. All three are set when the run starts, to
+`(read_clock(), 0, exact())`: the clock reading, no sleep requested, and
+the instruction counter as it stands at that moment:
 
 ```text
 stuck_at_ms   the clock reading at which the sum below was last reset
@@ -792,17 +1064,19 @@ stuck_ms      milliseconds of sleep requested from the HAL since then (saturatin
 
 hal_sleep(q):                  # every HAL sleep: a short sleep, or one quantum
     hal.sleep_ms(q)
-    t = now_ms                 # the read check point 3 makes anyway
-    if t != stuck_at_ms:  stuck_at_ms = t;  stuck_ms = 0      # the clock moved
-    else:                 stuck_ms = stuck_ms.saturating_add(q)
+    before = stuck_at_ms
+    t = read_clock()           # below: the only path to the clock. It is the read
+                               # check point 3 makes anyway, and it resets the
+                               # accounting if the clock moved
+    if t == before:       stuck_ms = stuck_ms.saturating_add(q)
                           if stuck_ms > 2 * poll_interval_ms:
                               the run faults: ClockStuck
 ```
 
 - The sum is of **requested** milliseconds, across sleep calls, since the
   clock last moved. `sleep_ms(0)` adds nothing, so a loop of zero sleeps
-  never trips it (on a stopped clock it ends by its instruction cap, as a
-  loop with no sleep does). A sleep shorter than the clock's tick adds its
+  never trips it (on a stopped clock it is ended by the instruction test
+  below, as a loop with no sleep is). A sleep shorter than the clock's tick adds its
   few milliseconds and the sum is reset at the next tick; because
   `clock_tick_ms <= poll_interval_ms`, a working clock moves long before
   `2 · poll_interval_ms` of honoured sleep has been requested.
@@ -828,8 +1102,8 @@ hal_sleep(q):                  # every HAL sleep: a short sleep, or one quantum
   is requested is the same fault: the board cannot tell it from a stopped
   clock, and either way it cannot keep time.
 - Letting a sleep "complete" on a stopped clock instead would leave a
-  foreground run's time cap open: with no clock, the only limit left is the
-  instruction cap, and a program that mostly sleeps reaches it very slowly.
+  foreground run's time cap open: with no clock, the only limits left count
+  instructions, and a program that mostly sleeps reaches them very slowly.
   A board whose clock has stopped is broken, and says so.
 - A sleep of at most `poll_interval_ms` is one HAL sleep and lasts what the
   HAL makes it last; the engine adds the accounting above and nothing else.
@@ -838,9 +1112,211 @@ hal_sleep(q):                  # every HAL sleep: a short sleep, or one quantum
 - By the board's clock a sleep lasts at least `d` (unless cut, below) and at
   most `d` plus one clock tick plus one poll turn; a poll turn includes at
   most one frame dispatch.
-- The cursor gains 20 bytes: 12 for the owed sleep, 8 for the stuck-clock
-  accounting. The accounting costs one comparison per HAL sleep and no extra
-  clock read.
+- The cursor gains 24 bytes: 12 for the owed sleep, 12 for the stuck-clock
+  accounting (`stuck_count_at` below included); the runtime gains 4 for the
+  wrapping counter. The accounting costs
+  one comparison per HAL sleep and no extra clock read.
+
+**A stopped clock is also found without a sleep.** The sum above never
+grows in a program that does not sleep, and W0 showed what that leaves: the
+instruction cap is sized from the peak rate, so a pin loop on a stopped
+clock ran for 85 to 126 s before the cap ended it. Instructions take time,
+so their count is a clock of its own. No program executes more than
+`peak_instructions_per_second`, so `n` instructions executed mean at least
+`n / peak_instructions_per_second` seconds have passed. The cursor keeps a
+third word beside the two above:
+
+```text
+counter              a u32 in the runtime that WRAPS, charged wherever the meter
+                     charges the run's count, never reset. It is not the count of
+                     the run report: BVM03's cumulative count saturates at
+                     u32::MAX and stays there, which is right for a report and
+                     useless for a difference
+stuck_count_at       `counter` when stuck_at_ms was last set
+since()              = exact().wrapping_sub(stuck_count_at): instructions executed
+                       since the clock reading last changed
+
+exact()              = counter.wrapping_add(instructions of the current block
+                       executed so far): the meter charges `counter` a block at
+                       a time at check points, so between check points it lags
+                       by the part of the block already run. At a check point
+                       the second term is 0
+
+read_clock():        # the only way the runtime reads the clock (1.8)
+    hal.executed(exact())                                 # empty on firmware
+    t = hal.now_ms()
+    if t != stuck_at_ms:  stuck_at_ms = t;  stuck_ms = 0;  stuck_count_at = exact()
+    return t
+
+at run start:        stuck_at_ms = read_clock();  stuck_ms = 0;  stuck_count_at = exact()
+
+at slice entry, after read_clock():
+    if an owed sleep is still incomplete after its quantum: the slice ends here;
+                                            the instruction test is NOT made
+    otherwise:
+    if since() > STUCK_CLOCK_INSTRUCTIONS:  the run faults: ClockStuck
+    instructions = min(instructions, STUCK_CLOCK_INSTRUCTIONS + 1 - since())
+```
+
+**`since()` is taken from `exact()` on both sides.** `stuck_count_at` is
+written from `exact()`, which runs ahead of `counter` by the part of the
+current block already executed. A sleep is a call in the middle of a block,
+so when a slice ends inside an owed sleep that block is still pending:
+`counter` alone is then *behind* a `stuck_count_at` written during the
+sleep, and `counter.wrapping_sub(stuck_count_at)` would be a number near
+2^32 and a false `ClockStuck` at the next slice entry. With `exact()` as the
+minuend the pending part is on both sides and the difference is the true
+count, never negative. And while an owed sleep is incomplete the
+instruction test is not made at all: no instruction can run until the sleep
+ends, and a stopped clock in that state is the sleep sum's business
+(`stuck_ms`), which is tested inside `hal_sleep`.
+
+**The third word is set at run start, not left at 0.** `counter` belongs to
+the runtime and is never reset, so by the second run it is wherever the
+earlier runs left it. A `stuck_count_at` of 0 would make `since()` the whole
+history of the board, and the first slice entry of every run after the
+first could fault with `ClockStuck` on a clock that is working. Setting it
+from `exact()` at run start makes `since()` 0 there.
+
+**A clock read that is not at a check point passes the exact count.** The
+program's own `time.now_ms` is such a read: it can come in the middle of a
+block. `read_clock()` therefore passes `exact()`, the counter plus what the
+current block has executed so far, both to `executed` and into
+`stuck_count_at`. The counted clock's time at that read then includes every
+instruction executed up to it, and the value does not depend on where
+blocks or slices end. On firmware `executed` is empty and the sum is
+computed only where `stuck_count_at` is written, when the clock moved.
+
+**Why a separate counter.** With the saturating count, `since()` would be 0
+for ever once the count reached `u32::MAX`: about 32 minutes of a background
+run at the Uno R4's peak, 11 at the ESP32's. From then on the instruction
+test would be silent on a board, and on the virtual board and the TCP
+server fake time would stop advancing for compute, so the run would be
+accused or stall. `since()` never exceeds the limit plus one slice, so a
+wrapping difference of two `u32`s is exact for ever. The cost is one more
+add where the meter charges a block, and 4 bytes.
+
+The count is taken **at the read that saw the clock move**, not added up a
+slice at a time. If check point 3 sees a new reading in the middle of a
+slice, the instructions of that slice that ran before it are not counted
+against the new reading: `since()` is exactly the instructions executed
+after the stored reading was taken, which is what the proof below needs.
+(A slice whose quantum was clamped before such a mid-slice reset simply
+ends a little early; that changes no result.)
+
+- **The arithmetic is exact.** The test is "the lower bound on elapsed time
+  exceeds `2 · poll_interval_ms + clock_tick_ms`", that is
+  `n · 1000 > (2 · poll + tick) · peak` in integers. With
+  `X = (2 · poll + tick) · peak` computed in 64 bits, `n · 1000 > X` holds
+  for an integer `n` exactly when `n > floor(X / 1000)`, and that floor is
+  the constant `STUCK_CLOCK_INSTRUCTIONS`. No division, multiplication or
+  rounding happens at run time: one subtraction, one comparison and one
+  `min` per slice entry.
+- **It cannot fire on a working clock.** Let `v` be the reading stored in
+  `stuck_at_ms`, taken at real time `t0`. `stuck_count_at` is the count at
+  that same read, so every instruction in `since()` ran after `t0`, and
+  none that ran before it is included. If the test fires at `t1`, the clock
+  still reads `v` and `t1 - t0 >= n / r`, `r` being the rate the program
+  really ran at. With `n > (2 · poll + tick) · peak / 1000`:
+
+  ```text
+  t1 - t0  >  (2 · poll_interval_ms + clock_tick_ms) · (peak / r)   milliseconds
+  ```
+
+  A working clock changes its reading within `clock_tick_ms` of any
+  instant. So a false fault needs `t1 - t0 <= clock_tick_ms`, which needs
+  `r > peak · (2 · poll + tick) / tick`, 21 times the stored peak on the V1
+  ports. The measured peak is 38.7, 27.5 and 21.5 cycles per instruction, so
+  the program would have to run at under 1.9, 1.4 and 1.1 cycles per
+  instruction, which no loop that fetches, decodes, meters and dispatches
+  can do. At exactly the peak rate the test needs 21 ms without a tick from
+  a clock that ticks every millisecond. Every slower program, down to the
+  slowest measured (the pin loop), only takes longer to reach the count, so
+  the margin grows: the slowest case is the conservative one for a false
+  fault and the worst one for detection time, below.
+- **How long a stopped clock goes unnoticed**, for a program that never
+  sleeps: `STUCK_CLOCK_INSTRUCTIONS + 1` instructions, rounded up to a check
+  point, at whatever rate it runs.
+
+  | Stopped clock found after | ESP32 | Pico | Uno R4 |
+  | --- | ---: | ---: | ---: |
+  | `STUCK_CLOCK_INSTRUCTIONS` | 131,250 | 95,550 | 47,250 |
+  | At the peak rate | 21 ms | 21 ms | 21 ms |
+  | Arithmetic loop | 48 ms | 62 ms | 73 ms |
+  | Pin loop (the lowest measured rate) | 90 ms | 107 ms | 132 ms |
+  | Every instruction at 1,000 cycles | 547 ms | 764 ms | 984 ms |
+  | The instruction cap alone, pin loop (before) | 85 s | 102 s | 126 s |
+
+  Arithmetic on W0's rates, not a measurement; W13 stops a board's clock
+  source where the port allows it and measures.
+- **Where the run ends.** The `min` makes the slice end at the first check
+  point at which the count since the stored reading is at least
+  `STUCK_CLOCK_INSTRUCTIONS + 1`, whatever `slice_instructions` is; the
+  fault is raised at the next slice entry if the clock still has not moved.
+  So on a clock that never advances from the run's start, the faulting
+  instruction does not depend on slicing. On a clock that stops part-way it
+  depends on when the last tick was seen, which slicing does affect; the
+  fault then comes within `STUCK_CLOCK_INSTRUCTIONS + slice_instructions +
+  2 · L` instructions of the stop, and what ran before it is a prefix of
+  the unsliced run. A run whose instruction budget is reached at that same
+  check point ends with `budget_exceeded`, as it would have anyway.
+- On a working clock the `min` never shortens a slice: the count is reset at
+  least once per tick, and one tick is at most 6,250 instructions on the
+  fastest port against a limit of 131,250.
+- **The stored peak belongs to one dispatch loop.** It must be at least the
+  true peak, and it is W0's largest measured rate rounded up, on today's
+  interpreter. `PORT_LIMITS` records that:
+
+  ```rust
+  pub struct PeakRate { pub per_second: u32, pub cpu_hz: u32, pub measured_on: DispatchForm }
+  pub struct DispatchForm { pub dispatch: Dispatch, pub meter_in_memory: bool, pub hot_path_in_ram: bool }
+  pub enum Dispatch { Interpreter1 /* BVM03's loop with W5's slice limits */ }
+  // board-vm-runtime:  pub const DISPATCH_FORM: DispatchForm, built from its cargo features
+  ```
+
+  `board-vm-runtime` exports the form it is built with, and a port whose
+  `measured_on` differs does not compile. What the tag does and does not
+  cover:
+
+  - **The runtime's two build features are part of the form.**
+    `meter-in-memory` and `hot-path-in-ram` (BVM03) compile the same loop
+    differently and measured differently on each CPU, in opposite
+    directions on two of them. W0's three images each used a different
+    combination, so each port's peak is tagged with its own, and switching
+    a feature on a port is a re-measure like any other change.
+  - **The clock speed is tagged, not divided out.** The stored figure is the
+    measured rate, with the `cpu_hz` it was measured at, and the port's
+    clock constant must equal it. Storing cycles per instruction and
+    deriving the rate was the alternative; it was not chosen because
+    instruction time on these boards does not scale cleanly with the core
+    clock (flash wait states and cache behaviour change with it), so a
+    derived rate at another speed would be a guess presented as a
+    measurement. A port clocked differently re-measures.
+  - **A change of form adds a variant.** A change to how instructions are
+    dispatched or metered (a translator, threaded code, fused or elided
+    instructions, a different meter granularity) adds a `Dispatch` variant
+    and changes `DISPATCH_FORM`; every port then fails to build until its
+    peak has been measured again on that form and committed with the new
+    variant. BVM25 is the first such change ([1.7](#17-composition), item
+    9).
+  - **Editing the loop without changing the variant is caught by a test.**
+    The compiler cannot see that. `board-vm-runtime` has a test that hashes
+    the source of the dispatch and meter functions (the test takes the text
+    through `include_str!`, between two marker comments) and compares it
+    with a constant kept beside `DISPATCH_FORM`. An edit inside the markers
+    fails the test. The author then either adds a variant and re-measures,
+    or, for an edit that cannot change timing (a comment), updates the
+    constant in a commit that says why. The hash pins the source, not the
+    machine code: a compiler upgrade is covered by W13's re-measurement,
+    not by this test.
+
+  The peak is also
+  re-measured in W13. A stored peak that is too low by less
+  than the factor of 21 only narrows the margin; one that is too high only
+  delays detection and raises the cap.
+- The instruction cap of 2.6 stays as the backstop: it ends a foreground
+  run even if this test were wrong, and it is what bounds a run on a clock
+  that still moves but runs slow.
 
 **What cuts an owed sleep short.** Only three things: `STOP` (or another
 request that ends the run), the run's **time** budget, and a fault (of the
@@ -851,7 +1327,8 @@ ends at check point 3, exactly where a single slice would end it.
 **The run's stop point does not depend on slicing.** A run with instruction
 budget `B` ends at the first check point at which its total executed count is
 at least `B`, whatever the slice limits were and whenever the clock test
-fired. Every slice ends at a check point or inside an owed sleep; an owed
+fired. (A run that faults with `ClockStuck` first is the exception stated
+above: independent of slicing only when the clock never moved.) Every slice ends at a check point or inside an owed sleep; an owed
 sleep completes before any instruction test; and the last slice is given
 exactly what is left. So the run ends at the same instruction, with the same
 count, status and stack, as one slice of budget `B` (BVM03's bound
@@ -892,15 +1369,28 @@ last-run record (88 bytes of RAM, cleared at boot):
     the returned value), or the fields of its ErrorPayload
 ```
 
-| `end_reason` | Meaning |
-| ---: | --- |
-| 0 | halted or returned a value |
-| 1 | faulted |
-| 2 | instruction budget (reported when both budgets are reached at one check point) |
-| 3 | time budget |
-| 4 | stopped by `STOP`, `RESET_VM` or `BOOTLOADER_REBOOT` |
-| 5 | ended by `HELLO` (a foreground run whose host went away) |
-| 6 | discarded by a new `RUN`, a replacing commit, `discard_first` or `STORE_PROGRAM` |
+| `end_reason` | Meaning | What is released when the run ends |
+| ---: | --- | --- |
+| 0 | halted or returned a value | Without keep: everything. With keep: nothing; it stays recorded and the next fault, `STOP`, `RESET_VM` or halt without keep releases it |
+| 1 | faulted (`ClockStuck` included) | Everything; keep does not apply |
+| 2 | instruction budget (reported when both budgets are reached at one check point) | Everything; keep does not apply |
+| 3 | time budget | Everything; keep does not apply |
+| 4 | stopped by `STOP`, `RESET_VM` or `BOOTLOADER_REBOOT` | Everything |
+| 5 | ended by `HELLO` (a foreground run whose host went away) | Everything |
+| 6 | discarded by a new `RUN`, a replacing commit, `discard_first` or `STORE_PROGRAM` | Everything, before what discards it proceeds |
+
+The third column is BVM22's release table ("When it runs"), applied by the
+runtime through the `RunEnd { background, keep }` it is given, with the
+rows 2.4 restates: a budget ends a run in both modes here, so reasons 2 and
+3 release in both. It is stated here because W0 measured the opposite on
+the base it ran (`c2c857daab`, without BVM22 step 1's change): a foreground
+run that ended at its budget **kept** its handles, and the 17th run of a
+pin loop without `RESET_VM` failed at its `gpio.open` with the handle table
+full. That is a defect, BVM22 step 1 is expected to have fixed it, and it
+is not taken on trust: after a run with `end_reason` 2 or 3, `handles` in
+the report and in `RUN_STATUS` is 0, nothing is driven, and the same
+program can be run again any number of times (L14, BVM22 P10, and the
+qualification row of 4.5).
 
 **Sessions are numbered by the board.** At boot there is no session. The
 first `HELLO` of a boot starts session `board_nonce.wrapping_mul(0x9E37_79B1)`
@@ -1105,28 +1595,58 @@ again). It happens once per `slice_instructions` instructions or
 and `n` the instructions of one lap, the cost per lap is
 `T · n / slice_instructions`.
 
-| | ESP32 | Pico | Uno R4 |
-| --- | ---: | ---: | ---: |
-| Cycles per `toggle` lap today (BVM03) | 1,319 | 1,344 | 1,282 |
-| Proposed `slice_instructions` | 1,024 | 1,024 | 1,024 |
-| Proposed `poll_interval_ms` | 10 | 10 | 10 |
-| Turn, cycles | not measured | not measured | not measured; includes `tud_task_ext` |
-| Cost per 5-instruction lap if a turn is 1,000 cycles | 5 (0.4%) | 5 | 5 |
-| Cost per 5-instruction lap if a turn is 10,000 cycles | 49 (3.7%) | 49 | 49 |
+W0 measured today's proxy for a turn on the three boards: one
+`serve_available` that finds no byte, then one `poll_background(1)` of a
+program whose lap is a bare backward jump (so the lap itself is negligible).
+The proxy includes what the new turn will not (parsing the module header, a
+traced clock hook) and lacks what it will (the budget and deadline tests), so
+W5 and W13 measure the real one. Medians of 30 trials of 1,000 turns; the
+spread between trials was under 0.1%.
 
-**No turn has been measured.** On the Uno R4 every `try_read_byte` runs the
-USB stack (`poll` calls `tud_task_ext`), so its turn is certainly more than
-the bare loop's. W0 measures the turn and the clock read on the three boards
-before anything is built, and `slice_instructions` is then chosen per port
-so that the cost per lap is under a stated share. BVM03's rule applies: the
-change alters the loop's machine code, so BVM20's tables are measured again
-and none is quoted across this change.
+| | ESP32 (240 MHz) | Pico (125 MHz) | Uno R4 (48 MHz) |
+| --- | ---: | ---: | ---: |
+| Turn, cycles (12-byte / 248-byte module) | 7,862 / 7,884 | 4,069 / 4,106 | 3,002 / 3,020 |
+| of which the transport look that finds nothing | 2,175 | 334 | 223 |
+| Worst single turn seen (interrupts included) | 16,925 | 15,370 | 3,288 |
+| One clock read (`millis`), cycles | 224 | 192 | 20 |
+| Cycles per instruction: arithmetic loop | 88.2 | 81.2 | 73.8 |
+| Cycles per instruction: pin loop | 164 | 139.7 | 134.4 |
+| Cycles per instruction: straight-line `Nop`s, the peak | 38.7 | 27.5 | 21.5 |
+| Chosen `slice_instructions` | 2,048 | 1,024 | 1,024 |
+| Turn as a share of a slice, arithmetic / pin loop (248-byte module) | 4.4% / 2.3% | 4.9% / 2.9% | 4.0% / 2.2% |
+| Chosen `poll_interval_ms` | 10 | 10 | 10 |
+
+The share is `T / (slice_instructions · c)`, independent of the lap's length.
+`slice_instructions` is the smallest power of two that keeps it at or under 5%
+for the arithmetic loop. A slice of the pin loop then lasts 1.4 ms, 1.1 ms and
+2.9 ms, well inside `poll_interval_ms`. The Uno R4 figure is for the UART
+bridge; its SerialUSB server's turn also runs `tud_task_ext` and was **not
+measured**. BVM03's rule applies: the change alters the loop's machine code,
+so BVM20's tables are measured again and none is quoted across this change.
 
 **Why the work is bounded.** One `poll` reads at most `wire_bytes` bytes,
 dispatches at most one frame, writes at most two responses each within
 `write_deadline_ms`, and runs at most one slice. A slice executes at most
 `slice_instructions - 1 + L` instructions (BVM03, `L` = code length) and,
 once `poll_interval_ms` has passed, at most one more waiting call.
+
+**The longest one `poll` may take** follows from that, in the terms of the
+stop bound below: the dispatch of one frame, then two writes, then one
+slice with at most one waiting call, with one housekeeping round.
+
+```text
+T_poll <= E_any + R + D + W + H + 2 · write_deadline_ms
+E_any  = the longest dispatch of any one frame: end_timeout_ms, store_timeout_ms,
+         or a STOP, RESET_VM or HELLO, whose dispatch is release_all (R)
+```
+
+`R` is in it because a `STOP` is dispatched inside a `poll`, and
+`release_all` on a dead socket or a hung bus is as slow as that port lets it
+be. In `PORT_LIMITS` terms it is bounded by
+`POLL_BOUND_MS = max(end_timeout_ms, store_timeout_ms) + stop_latency_ms`,
+since `stop_latency_ms` already contains `D`, `W`, `H`, `R` and both
+writes. A port's image watchdog is sized from this constant
+([1.1](#11-sizes-and-one-place-they-are-stated)).
 
 **Stop latency**, from the last byte of `STOP` reaching the board's receive
 buffer to the last byte of its response leaving:
@@ -1147,11 +1667,32 @@ R = the time of release_all
 
 | | ESP32 (240 MHz, `L` 8,192) | Pico (125 MHz, 8,192) | Uno R4 (48 MHz, 4,096) |
 | --- | ---: | ---: | ---: |
-| `D`, worst case at `c` = 1,000 cycles | 38 ms | 74 ms | 107 ms |
-| `D`, a pin loop (about 300 cycles per instruction) | 1.3 ms | 2.5 ms | 6.4 ms |
+| `D`, worst case at `c` = 1,000 cycles | 43 ms | 74 ms | 107 ms |
+| `D`, every instruction as dear as one `gpio.write` lap (656 / 559 / 538 cycles) | 28 ms | 41 ms | 57 ms |
 
-These rows are arithmetic on the proposed constants and BVM03's cycle
-counts, not measurements.
+These rows are arithmetic on the chosen constants and W0's cycle counts, not
+measurements of stop latency, which was **not measured**.
+
+The other terms, rechecked against W0's figures:
+
+| | ESP32 | Pico | Uno R4 (UART bridge) |
+| --- | ---: | ---: | ---: |
+| `frame(256)`, bytes on the wire | 268 | 268 | 268 |
+| `write_deadline_ms` must be at least `2 · 268 · 1000 / tx_bytes_per_second` | 6.1, so 7 | 1.1, so 2 | 48.3, so 49 |
+| Chosen `write_deadline_ms` | 20 | 20 | 100 |
+| `2 · write_deadline_ms` in the stop bound | 40 ms | 40 ms | 200 ms |
+| One report on the wire (a 96-byte payload, 107 bytes, at the stated `tx_bytes_per_second`) | 1.2 ms | 0.2 ms | 9.6 ms |
+| `poll_interval_ms` | 10 ms | 10 ms | 10 ms |
+| A turn, the proxy | 0.033 ms | 0.033 ms | 0.063 ms |
+| Stop bound with `E` = 0 and no waiting call at all (`W` = 0), `D` at its worst, without `H` and `R` | 93 ms | 124 ms | 317 ms |
+| The same when the program sleeps (`W` = `poll_interval_ms`) | 103 ms | 134 ms | 327 ms |
+
+So on the Uno R4's UART bridge the write deadline, not the slice, is the
+largest term, and on every board the bound without `H`, `R` and `W` is
+between a tenth and a third of a second. `H`, `R` and each port's `W` are
+**not measured**; `stop_latency_ms` cannot be stated until W13 has them.
+The earlier guess that a UART report takes "about 2 ms" was low for the Uno
+R4: 9.6 ms at the measured 11,176 bytes a second.
 
 `W` is what dominates on a board with buses or sockets: BVM03's wall-time
 bound gives `32 · T` for the DNS exchange. A waiting call also starves
@@ -1168,9 +1709,9 @@ W0 or W13 measurement with a pass condition in [4.5](#45-per-port-qualification-
 
 | Measure | Why |
 | --- | --- |
-| Stack high-water of `poll` with a slice inside it, on the Uno R4's 1 KB main stack | the run now nests under the endpoint instead of under a frame handler |
+| Stack high-water of `poll` with a slice inside it, on every port; on the Uno R4, of the VM's own 4,096-byte stack and of the main stack beside it, which now carries every interrupt handler | the run now nests under the endpoint instead of under a frame handler, and W0 found today's paths already use 1,548 bytes there |
 | The longest gap between two housekeeping rounds (a slice, plus `PROGRAM_END` with validation) against each port's watchdog and USB service needs | the loop is the only thing servicing them |
-| Jitter of a pin loop: the distribution of lap times, not the median | a slice turn, and a blocking response write (about 2 ms for a UART report), land inside some laps |
+| Jitter of a pin loop: the distribution of lap times, not the median | a slice turn, and a blocking response write (1.2 ms for a report on the ESP32's UART, 9.6 ms on the Uno R4's bridge, by W0's rates), land inside some laps |
 
 ### 2.6 Budgets
 
@@ -1196,18 +1737,34 @@ that reaches a budget ends with status `budget_exceeded`; `end_reason` in the
 record says which, the instruction budget if both.
 
 **The caps are per port.** `max_foreground_ms` is proposed as 10,000 on
-every V1 port. The instruction cap exists so that a run ends even where the
-clock does not advance; it must not end a run before the time cap does. So:
+every V1 port. The instruction cap is the backstop: it ends a run where the
+clock still moves but cannot be trusted, and where the stuck-clock tests of
+2.2 would have to be wrong for the run to go on. It must not end a run
+before the time cap does. So:
 
 ```text
-max_foreground_instructions = 2 · (instructions per second of the fastest loop) · max_foreground_ms / 1000
+max_foreground_instructions = 2 · peak_instructions_per_second · max_foreground_ms / 1000
 ```
 
-A single figure for every board would be wrong by a factor of five:
-1,000,000 instructions is about 1.1 s on the ESP32 and about 5.6 s on the
-Uno R4. With those rates the formula gives about 18,000,000 for the ESP32
-and 3,600,000 for the Uno R4; W0 measures the rate on each board and the
-constants are set from it. The TCP server's `MAX_FOREGROUND_INSTRUCTIONS`
+The peak is not the shortest loop: W0 found a long straight-line lap of `Nop`
+runs 2.3 to 3.4 times as many instructions a second as an arithmetic loop,
+because the meter is charged a block at a time.
+
+| Instructions per second, 30 runs of about 1 s | ESP32 | Pico | Uno R4 |
+| --- | ---: | ---: | ---: |
+| Bare backward jump | 2,567,000 | 1,667,000 | 725,000 |
+| Arithmetic lap | 2,721,000 | 1,540,000 | 651,000 |
+| Pin loop | 1,463,000 | 895,000 | 357,000 |
+| 100 `Nop`s and a jump (peak) | 6,194,000 | 4,550,000 | 2,229,000 |
+| `peak_instructions_per_second` in `PORT_LIMITS` | 6,250,000 | 4,550,000 | 2,250,000 |
+| `max_foreground_instructions` | 125,000,000 | 91,000,000 | 45,000,000 |
+
+By itself the cap would let a loop that never sleeps run much longer than
+10 s on a board whose clock has stopped: a pin loop for about 85 s, 102 s
+and 126 s. That case is ended by the instruction test of
+[2.2](#22-what-ends-a-slice) in about a tenth of a second instead, so the cap is
+reached only on a clock that moves. A single figure for every board would
+still be wrong by a factor of nearly three. The TCP server's `MAX_FOREGROUND_INSTRUCTIONS`
 and its `admit_run` cap are deleted in favour of the same two constants in
 its `PORT_LIMITS`.
 
@@ -1457,12 +2014,12 @@ defect is rewritten to assert the fix, keeps its place, and loses the
 | L2 | **Atomic replace.** Over any sequence of: uploads (complete, abandoned at any chunk, failing CRC, failing validation, refused for space), `HELLO`, `RESET_VM`, runs, stops, **delayed duplicates of any earlier frame, and frames from a second host with its own request ids**: every loaded program is byte-identical to some upload that passed `PROGRAM_END`; an upload that did not pass, without `discard_first`, changes no loaded program, no run and no resource; and a loaded program is never a mix of two uploads | Stateful property test against a model; restates BVM22 P9 per slot |
 | L3 | Any split of a module into in-order chunks of 1 to `max_chunk_bytes`, with any chunk or acknowledgement repeated immediately any number of times, loads the same bytes. A repeat that arrives **after later chunks** is refused and loads nothing wrong. Any other order is refused with the board's expected offset | Property test |
 | L4 | For every frame length from 0 to twice the wire buffer: the board answers with a typed error or (only above the wire buffer) stays silent, and the next valid frame is served | Exhaustive per profile |
-| L5 | **Slicing independence.** For every program, budget, slice quantum, wall quantum and clock schedule (including a clock that stops at any point, where both runs fault with `ClockStuck` at the same sleep call): the sliced run ends at the same instruction, with the same count, status and stack, as one slice with that budget, and with the same HAL trace modulo sleep splitting. Includes programs whose budget is reached at a sleep | Property test against the single-slice runtime of BVM03's `budget_horizon.rs` |
+| L5 | **Slicing independence.** For every program, budget, slice quantum, wall quantum and clock schedule (any clock that advances, and a clock that never advances from the run's start, where both runs fault with `ClockStuck` at the same sleep call or the same instruction): the sliced run ends at the same instruction, with the same count, status and stack, as one slice with that budget, and with the same HAL trace modulo sleep splitting. Includes programs whose budget is reached at a sleep. **On the counted clock with zero turn durations the equality includes every value `time.now_ms` returns to the program and the reported `elapsed_ms`**, for programs that read the clock and branch on it; with non-zero turn durations it is claimed for programs whose path does not depend on the clock's value. On a clock that stops part-way the sliced run is a prefix of the unsliced one followed by `ClockStuck` (L23 bounds where) | Property test against the single-slice runtime of BVM03's `budget_horizon.rs`; for a stopped clock, against the same engine with `slice_instructions` at its maximum |
 | L6 | **Stop is bounded by the formula.** The fake HAL assigns every call a duration, housekeeping a duration and each write a duration. For every program on every profile and a `STOP` injected at any fake-time instant, the response leaves within `E + D + poll + W + H + R + 2·write` **computed from the durations assigned in that test**, not within the port's `stop_latency_ms` constant. Afterwards BVM22 P10 holds and a valid module runs | Property test over injection times, programs with long sleeps and every waiting call kind |
-| L7 | **On a clock that advances** (at any rate, including one that runs slow and one that jumps past the end of the sleep): a sleep of `d` ms with `d > poll_interval_ms` lasts, on the fake clock, at least `d` and at most `d + 1` + one poll turn (one dispatch included), **including with a HAL whose sleep returns early by any amount**, and no subtraction underflows; a sleep with `1 <= d <= poll_interval_ms` is exactly one HAL sleep of `d`; `d = 0` completes at once. For every `d` in 0..=65,535. **On a clock that never advances**, for every sequence of sleep calls with any `d` in 0..=65,535: the run faults with `ClockStuck` at exactly the HAL sleep that takes the sum of requested milliseconds since the run started past `2 · poll_interval_ms`, and is released; no sleep longer than `poll_interval_ms` completes; zero sleeps alone never fault. **On a clock that stops and restarts**: the sum is 0 again after the first HAL sleep that sees the clock moved, so a run faults if and only if more than `2 · poll_interval_ms` is requested within one stopped stretch. A working clock with `clock_tick_ms <= poll_interval_ms` and a HAL that honours its sleeps never faults | Exhaustive over `d` at fixed interleavings; property test over interleavings, sleep sequences and clock schedules |
+| L7 | **On a clock that advances** (at any rate, including one that runs slow and one that jumps past the end of the sleep): a sleep of `d` ms with `d > poll_interval_ms` lasts, on the fake clock, at least `d` and at most `d + 1` + one poll turn (one dispatch included), **including with a HAL whose sleep returns early by any amount**, and no subtraction underflows; a sleep with `1 <= d <= poll_interval_ms` is exactly one HAL sleep of `d`; `d = 0` completes at once. For every `d` in 0..=65,535. **On a clock that never advances**, for every sequence of sleep calls with any `d` in 0..=65,535: the run faults with `ClockStuck` at exactly the HAL sleep that takes the sum of requested milliseconds since the run started past `2 · poll_interval_ms`, or earlier, at a slice entry, when it has executed more than `STUCK_CLOCK_INSTRUCTIONS` instructions first (L23), and is released; no sleep longer than `poll_interval_ms` completes; zero sleeps alone never fault. **On a clock that stops and restarts**: the sum is 0 again after the first HAL sleep that sees the clock moved, so a run faults if and only if more than `2 · poll_interval_ms` is requested within one stopped stretch. A working clock with `clock_tick_ms <= poll_interval_ms` and a HAL that honours its sleeps never faults | Exhaustive over `d` at fixed interleavings; property test over interleavings, sleep sequences and clock schedules |
 | L8 | With a silent host, a background run's HAL trace equals the foreground trace of the same program on every profile, modulo sleep splitting | Property test |
 | L9 | Every admitted request gets exactly one response with its id, in every interleaving of `RUN`, the six control requests and upload requests, except a foreground `RUN` ended by `HELLO` and a response dropped at the write deadline; the `RUN`'s report precedes the `STOP`'s | Stateful property test |
-| L10 | A request is accepted if and only if both budgets are allowed for its mode by the table of 2.6; accepted foreground runs end within `max_foreground_ms` + one slice of fake time; on a stuck clock they end by the instruction cap or by `ClockStuck`, whichever comes first, and `ClockStuck` comes before more than `2 · poll_interval_ms` + one HAL sleep has been requested in sleeps of any length | Boundary-exhaustive at each cap, 0 and `0xFFFF_FFFF`; property test between |
+| L10 | A request is accepted if and only if both budgets are allowed for its mode by the table of 2.6; accepted foreground runs end within `max_foreground_ms` + one slice of fake time; on a clock that never advances every run that does not end otherwise ends with `ClockStuck`, before more than `2 · poll_interval_ms` + one HAL sleep has been requested in sleeps of any length and before more than `STUCK_CLOCK_INSTRUCTIONS + L` instructions have run, so the instruction cap is not what ends it unless the budget asked for is smaller; with the stuck-clock tests switched off (a test build) the cap still ends it | Boundary-exhaustive at each cap, 0 and `0xFFFF_FFFF`; property test between |
 | L11 | Native C with stop points: the trace-prefix equivalence of section 3, for every admitted module and every `k` up to a bound, including modules with sleeps longer than the quantum | Differential test in the ejector |
 | L12 | The virtual board and the firmware of each port are built from the same `PORT_LIMITS` | A test that names the constant item, per port |
 | L13 | After any sequence of runs (with and without keep), uploads and commits: a `RUN` starts only if the stack's depth equals the module's validated entry depth; otherwise `InvalidProgram` and no state changes. A flagged module is never loaded: `PROGRAM_END` refuses it and host `admit` refuses it first | Stateful property test; extends BVM22 P2 over commits |
@@ -1474,6 +2031,8 @@ defect is rewritten to assert the fix, keeps its place, and loses the
 | L20 | **A reboot is visible.** For every point in a session at which the virtual board reboots: `board_nonce` differs from the previous boot's, the first session of the new boot is a number the previous boot did not issue, the next `RUN` or upload request is `NoSession`, the host reports `BoardReset`, and no `RUN` is sent again after it |  Stateful property test with reboots in the alphabet |
 | L21 | An ordinary upload of a module that is already loaded is one exchange on every profile and releases nothing; with `force` it uploads. On a profile where chunk sizes differ, a background `RUN` during an idle-sized upload starts, and the uploader gets `UploadDiscardedByRun` and completes at the smaller size | Property test |
 | L22 | **`STORE_PROGRAM` stores only what it names.** For every loaded program and every `STORE_PROGRAM` whose `program_id`, `total_len` or `program_crc32` differs from the loaded program's in any one field, any two, or all three (each field also off by one and with one bit flipped): the answer is `ProgramNotLoaded`, the fake flash records no erase and no write, the stored program is byte for byte what it was, and a background run is not discarded. With all three equal the store happens and what is stored has that length and CRC. Stateful: for every interleaving in which a second host commits a program (the same id included, the same id and length included) between the first host's `PROGRAM_END` and its `STORE_PROGRAM`, the first host's store gets `ProgramNotLoaded` and flash is untouched, unless the second host's bytes have the same id, length and CRC (the deliberate case the Trust model leaves open) | Exhaustive over the field combinations on the fake flash; stateful property test with two hosts |
+| L23 | **A stopped clock is found without a sleep, and a working clock is never accused.** (a) For every `PORT_LIMITS` in the tree, `STUCK_CLOCK_INSTRUCTIONS` is the largest `n` with `n · 1000 <= (2 · poll_interval_ms + clock_tick_ms) · peak_instructions_per_second`, checked in 128-bit arithmetic. (b) **On the counted clock of 1.8**, at every rate from one instruction a second to 20 times `peak_instructions_per_second` (the default rate, the peak, included), with any per-instruction durations at or above `1 / (20 · peak)` and any HAL durations: no run of any program, sleeping or not, ends with `ClockStuck`; in particular a compute loop of 10 · `STUCK_CLOCK_INSTRUCTIONS` instructions with no HAL call runs to its end on every profile of the virtual board **and through the TCP server**, in the foreground and in the background. With a clock reading that changes in the middle of a slice (seen at check point 3), the count restarts at that read: a program arranged so that `STUCK_CLOCK_INSTRUCTIONS` instructions precede such a read and as many follow it does not fault. (c) On a clock that never advances: a run that does not otherwise end faults with `ClockStuck` at the first check point at which its count is at least `STUCK_CLOCK_INSTRUCTIONS + 1`, the same instruction for every `slice_instructions`, and is released. (d) On a clock that stops at any instant and stays stopped: `ClockStuck` within `STUCK_CLOCK_INSTRUCTIONS + slice_instructions + 2 · L` instructions of the stop. (e) On a clock that stops and restarts: no fault if at most `STUCK_CLOCK_INSTRUCTIONS` instructions ran between the last change of reading the engine saw before the stop and the first it saw after, and no more than `2 · poll_interval_ms` of sleep was requested in the stopped stretch. (The count starts at the last reading seen, which can be up to one tick and one slice before the stop, so the stretch itself must be that much shorter.) Foreground and background alike | Exhaustive at `STUCK_CLOCK_INSTRUCTIONS - 1`, the limit and `+ 1`; property test over programs, instruction durations and clock schedules |
+| L24 | **Nothing about time depends on the saturating count, on earlier runs, or on where a block ends.** **A slice that ends inside an owed sleep**, with the sleep's call at every offset of a block (so every size of pending block) and the clock moving during the sleep (so `stuck_count_at` is rewritten while the block is pending): `since()` at every later slice entry is at most the instructions really executed since that reading, never near 2^32, and no `ClockStuck` follows on a working clock; while the sleep is incomplete the instruction test is not made. A second, third and 1,000th run on one runtime, each after runs that left the wrapping counter anywhere (above `STUCK_CLOCK_INSTRUCTIONS` and just below 2^32 included), starts with `since()` = 0 and does not fault with `ClockStuck` on a working clock at its first slice entry or anywhere else. A program that calls `time.now_ms` at every offset inside a block of straight-line code reads, on the counted clock, the time of exactly the instructions executed before that call. Starting the runtime's wrapping counter at `2^32 - k` for every `k` in 0..=`2 · STUCK_CLOCK_INSTRUCTIONS`, and the report count at `u32::MAX - k` likewise, and (as a slow test) one background run of a compute loop executed for more than 2^32 + 2^20 real instructions on the virtual board and through the TCP server: fake time advances by `instructions / rate` throughout, before and after the report count saturates and across the counter's wrap; no `ClockStuck` on the counted clock; after the counted clock's `stop()` at any point, saturated or not, `ClockStuck` follows within the bound of L23 (d); the report's count is `u32::MAX` and stays there; a `time.now_ms` read by the program and `elapsed_ms` at the end include the instructions executed up to that read, with no slice boundary between | Exhaustive over `k`; one long run, in the nightly set |
 | L19 | On a `Drops` profile, a host that follows 1.6 with a run in progress never overflows the receive buffer; with `max_chunk_bytes` raised by one the buffer does overflow in some schedule | Property test over slice and arrival schedules |
 
 ### 4.3 Fault injection
@@ -1514,8 +2073,9 @@ upload and run succeed), on every port profile, from a seeded plan.
 | Host sends 64 bytes of control requests during one long waiting call | None is lost; each is answered after the call |
 | Chunks sent during a background run on a `Drops` port | None is lost at the stated `max_chunk_bytes` |
 | Host floods bytes with no delimiter during a run | The run keeps advancing: one `poll` reads at most `wire_bytes` |
-| The clock does not advance | A run that sleeps faults with `ClockStuck` at the HAL sleep that takes the requested total past `2 · poll_interval_ms` (the third quantum of a long sleep; the third `sleep_ms(10)` of a loop at a 10 ms poll interval) and is released; a run that never sleeps, or only sleeps 0, ends by its instruction cap. A later run on a working clock succeeds |
-| The clock stops for a while and restarts | At most `2 · poll_interval_ms` requested in the stopped stretch: no fault, and owed sleeps still last at least `d` by the clock. More: `ClockStuck`, as above |
+| The clock does not advance (the counted clock's `stop()`) | A run that sleeps faults with `ClockStuck` at the HAL sleep that takes the requested total past `2 · poll_interval_ms` (the third quantum of a long sleep; the third `sleep_ms(10)` of a loop at a 10 ms poll interval) and is released; a run that never sleeps, or only sleeps 0, faults with `ClockStuck` at the first check point after `STUCK_CLOCK_INSTRUCTIONS + 1` instructions and is released; the instruction cap is not reached. A later run on a working clock succeeds |
+| The clock stops for a while and restarts (`stall(ms)`) | At most `2 · poll_interval_ms` requested, and at most `STUCK_CLOCK_INSTRUCTIONS` instructions run since the last reading the engine saw change, in the stopped stretch: no fault, and owed sleeps still last at least `d` by the clock. More: `ClockStuck`, as above |
+| The VM stack overflows (the virtual board's deep-recursion call damages the modelled canary) | The check after that `poll` finds it: `fault_stop`, then nothing is served, no response to the request in progress. Recovery is a reset: a fresh board with the same profile works, and its boot nonce differs |
 | `release_all` fails on `STOP`; on a replacing commit; on `HELLO` during a foreground run | BVM22: `BoardFault`, release pending, `RUN` refused until `RESET_VM`. The commit is refused, the staging upload is discarded and a repeated `PROGRAM_END` commits nothing. `HELLO` is answered |
 | Arena full; `discard_first` then a failed upload | The typed error for each; in the second, `RUN` is `ProgramNotLoaded` and a new upload succeeds |
 | `Busy` on an upload request (a second host starts a foreground run) | The upload fails with `BoardBusy`, unretried; the staging upload is intact; the caller's later retry continues or restarts |
@@ -1531,7 +2091,7 @@ Each must make the named test fail.
 | L1 | The host's chunk size raised by one byte; the board's echo restored |
 | L2 | `PROGRAM_BEGIN` clearing the loaded program; the slot assigned before validation; the slot assigned before the release of a replaced run; packing skipped after a commit; the CRC not checked at `PROGRAM_END`; `discard_first` dropping a program when there was room without it; `already_loaded` answered when the id and length match and the CRC differs; `ChunkConflict` leaving the staging upload in place |
 | L3 | A chunk accepted at any offset; a repeat with different bytes acknowledged |
-| L5 | The last slice given the full quantum instead of what is left; the clock test ending a slice anywhere but a check point; the instruction test made before an owed sleep completes; the sleep's end computed without wrapping subtraction; the stuck-clock test removed; the stuck-clock test completing the sleep instead of faulting; the stuck sum kept per sleep call instead of per run, so a loop of short sleeps never faults; the sum not reset when the clock moves; `d - elapsed` computed before `elapsed >= d` is tested |
+| L5 | The last slice given the full quantum instead of what is left; the clock test ending a slice anywhere but a check point; the instruction test made before an owed sleep completes; the sleep's end computed without wrapping subtraction; the sleep stuck-clock test removed; the stuck-clock test completing the sleep instead of faulting; the stuck sum kept per sleep call instead of per run, so a loop of short sleeps never faults; the sum not reset when the clock moves; `d - elapsed` computed before `elapsed >= d` is tested |
 | L6 | A firmware loop that serves without running a slice; a loop that runs a slice without reading the transport; the sleep yield removed; the clock test removed; a term dropped from the formula |
 | L7 | The start taken at the slice's entry instead of the call's; the stuck sum counting calls instead of requested milliseconds, so zero sleeps fault; the threshold at `poll_interval_ms` or below, so a working clock with a coarse tick faults; an owed sleep completing when the HAL has been asked for `d` in total instead of when the clock shows it, so an early-returning HAL ends a sleep short |
 | L9 | `STOP` in flight answered once only; the `RUN` left unanswered |
@@ -1543,6 +2103,9 @@ Each must make the named test fail.
 | L20 | A constant boot nonce; `NoSession` not enforced; the host re-sending the `RUN` after a nonce change |
 | L21 | `restart` also switching off `already_loaded`; a background `RUN` answered `Busy` while an upload is staged |
 | L22 | The length not compared; the CRC not compared; the id alone compared (today's behaviour); the comparison made after the erase; the check never switched on, so the board accepts any value as it does between W2 and W3; a background run discarded before the comparison |
+| L23 | The instruction test removed, so a loop with no sleep on a stopped clock runs to the cap; the limit computed from the lowest measured rate instead of the peak, so straight-line code on a working clock is accused; `>=` in place of `>`; the limit's product computed in 32 bits; the count not reset when the clock moves; the count kept per slice instead of across slices; the count reset at slice entry whether or not the clock moved; a whole slice's instructions charged to a reading taken in the middle of it; the fake clock advancing only on HAL calls, so a compute loop on the virtual board is accused; `executed` not called before the read at check point 3 or before the program's own `time.now_ms`; the TCP server on the host's wall clock with a board's peak; the `min` on the slice's quantum removed, so the faulting instruction depends on `slice_instructions`; the tick left out of the limit |
+| L24 | `since()` taken from the block-granular `counter` while `stuck_count_at` holds `exact()`, so a slice that ends inside a sleep faults at the next entry; the instruction test made while an owed sleep is incomplete; `stuck_count_at` left at 0, or at the previous run's value, when a run starts; `read_clock()` passing the block-granular counter, so a `time.now_ms` in the middle of a block reads the time of the block's start; a HAL sleep reading `now_ms` directly; `since()` computed from the saturating report count; `executed` given the report count; the counted clock taking the counter as a total instead of a wrapping difference; `executed` not called before the program's `time.now_ms` or before the read that ends a run; a second path to `now_ms` beside `read_clock()`; `executed` with a default body, so a fake that forgets it compiles |
+| VM stack guard | The handler's one-shot flag removed, so a faulting `fault_stop` is called again; the watchdog refreshed inside the halt, so a halted board never resets; the watchdog refreshed before the canary check; the watchdog period below the longest `poll`, so a healthy board resets; the period computed from `end_timeout_ms` alone, so a slow `STOP` resets the board; no refresh at the end of setup, so a slow boot resets in a loop; the program's `watchdog.configure` reaching the image's timer; the canary not checked after `poll`; checked only when a run ended; one canary word instead of both; `fault_stop` not called before the halt; the board serving another frame after a damaged canary. Each must make the virtual board's deep-recursion test fail |
 | L18 | The write deadline removed; `poll` returning before the slice on a read error; no delimiter after a partial write |
 | L19 | The idle `max_chunk_bytes` stated while a run exists |
 
@@ -1562,22 +2125,347 @@ everything the board sent kept (BVM20's rules).
 | Cable pulled during a background run for 60 s | The program advances the whole time (pin trace): reads erroring does not stop it |
 | Host stops reading for 10 s during a background run | The program advances; `dropped_responses` rises; no reset |
 | `STOP` during: a pin loop, a 60 s sleep, a loop of the slowest waiting call the board offers | Response within the port's `stop_latency_ms`; every pin the program drove is undriven afterwards (BVM22's safe state) |
-| **`rx_buffer_bytes` and `rx_overflow`** | The host sends `rx_buffer_bytes` bytes during a waiting call longer than their transmission: all are served. One byte more: lost on a `Drops` port, delayed on a `Blocks` port. The measured figure is at least the constant |
+| **`rx_buffer_bytes` and `rx_overflow`** | The host sends `rx_buffer_bytes` bytes during a waiting call longer than their transmission: all are served. One byte more: lost on a `Drops` port, delayed on a `Blocks` port. The measured figure is at least the constant. **A port states `Blocks` only if** 4 · `rx_buffer_bytes`, and 16,384 bytes, sent while the board does not read for 3 s all arrive, on the transport the image ships with; otherwise it is `Drops` at the largest size that survived 30 of 30 tries. **Where `2 · frame(run_time_max_chunk_bytes + 8)` equals `rx_buffer_bytes`** (the Uno R4: two 256-byte frames in 512 bytes, no margin at all): two chunk frames of exactly that size sent back to back so that both arrive during one slice (the run inside its longest waiting call or a worst-case slice) are both served, 30 of 30, and one byte more in the second loses it. If that fails the port's run-time chunk size is lowered until it passes |
 | Board reset during a foreground run | The host reports `BoardReset` and does not run the program again |
 | Boot nonce over 1,000 resets (power, pin and software resets) | No two consecutive boots give the same value; the port's stated source is the one in use |
 | Sleep accuracy, 1 ms to 60 s | Within the bound of L7, measured on a pin |
-| Slice turn and clock read, cycles | Recorded; `slice_instructions` is set from them |
-| Instructions per second of the fastest loop; the board's clock against the host's | Recorded; `max_foreground_instructions` and the deadline allowance are set from them |
-| Stack high-water of the main stack during a slice under `poll` | Below the stack's size with a stated margin; on the Uno R4, of 1 KB |
+| Slice turn and clock read, cycles | Recorded; `slice_instructions` is set from them (W0 baseline below) |
+| Instructions per second of the fastest program (straight-line `Nop` laps of 100, 1,000 and the longest that fits, and any instruction W13 finds cheaper than `Nop`); the board's clock against the host's | `peak_instructions_per_second` is at least the largest rate seen in any trial; if it is not, the constant is raised before the port is qualified. The deadline allowance is set from the clock comparison. Measured again whenever the dispatch loop changes |
+| A stopped clock, on ports whose clock source can be halted from a test build | A pin loop and a loop of `sleep_ms(1)` both end with `ClockStuck` within the times of 2.2, pins undriven afterwards; with the clock running, 10 minutes of straight-line `Nop` laps never fault |
+| **Stack high-water**, by painting every stack the VM's paths can run on before the first frame and reading it after the whole of this table has run (largest upload and commit, a fault that releases every feature the port has, `STOP`, the deepest waiting call, interrupts enabled throughout). On the Uno R4: the VM's own stack of `vm_stack_bytes` **and** the 1 KB main stack | Every painted stack: the painted high-water **plus the computed interrupt allowance** (on a VM stack entered through the process stack pointer, one 104-byte frame; on the stack that carries the handlers, each priority level's largest handler frame and a 104-byte frame for the level it preempts) is at most 75% of the stack, and the canary is intact. On the Uno R4, at most 3,072 of 4,096. A stack that was not painted, a figure the image does not report, or a path of this table that was not run before the reading, is a failure, not a pass. `vm_stack_bytes` may be lowered only to a size at which this row still passes |
+| A pin loop that ends at its instruction budget, and one that ends at its time budget, each run 64 times in a row without `RESET_VM` | Every run starts and ends the same way; `handles` is 0 after each; the pin is undriven between runs (W0 saw the 17th fail on the base without BVM22 step 1) |
+| **VM stack overflow**, on a port with `vm_stack_bytes > 0`, with test images whose HAL has (a) a deliberately deep recursion of small frames and (b) one function with a frame larger than any real one (2 KB) called near the bottom of the stack | (a) and (b) both: the fault is taken at the first access outside the stack; the handler runs on the main stack; `fault_stop` runs; every pin is in its safe state; the board halts and serves nothing; a marker placed in the statics nearest the stack is unchanged; the core does not lock up (the halt is the handler's, shown by its marker). (c) With the protection off in a third image: the canary check after that `poll` calls `fault_stop` and halts. (d) With a `fault_stop` that faults, in two test images: (d1) the overflow taken by the memory-management handler, where the second fault escalates to the hard fault handler, which finds the flag set and halts without calling `fault_stop` again; (d2) the overflow arranged to arrive as a hard fault (interrupts masked at the overflow), where the fault inside `fault_stop` locks the core up. **In both, recovery is through the watchdog**: the board resets within the watchdog's period with no host action, the reset cause read at boot is the independent watchdog, every pin the program drove measures undriven from the reset onward (before and after the bootloader), and the board then answers `HELLO` with a new boot nonce. (e) A `poll` of the longest legitimate duration does **not** trip the watchdog, 30 of 30 each: the largest `PROGRAM_END`; the longest waiting call; a `STOP` whose `release_all` runs against a dead socket or a hung bus where the port has one, with the host not reading so that both writes run to `write_deadline_ms`. The longest measured `poll` is at most half of `image_watchdog_ms`. (f) **Boot**: 30 cold boots, 30 pin resets and 30 watchdog resets each reach `HELLO` without a further reset, the reset cause is never the watchdog except where the test caused it, and the longest time from reset to the first refresh is at most half the period. (g) A program in an endless loop with no budget in the background: the board is **not** reset; it answers `PING` throughout and `STOP` ends the run. Recorded: that the memory-management and bus fault handlers are enabled and their priority; that `fault_stop` contains no wait and no interrupt dependency, from its disassembly. Each 10 of 10. Also recorded: where the linker placed the stack; the guard's size against the largest frame in the stack-usage output, if a guard is used; `_sbrk` allocating under `poll`; the process-stack monitor's state; the trampoline's disassembly showing no prologue; the main stack pointer inside the main stack at every sample |
 | Longest gap between housekeeping rounds, including a `PROGRAM_END` of `max_program_bytes` | Inside the port's watchdog period and USB service need |
 | Lap-time distribution of `toggle` (jitter), and `toggle` / `mix` medians, before and after | Recorded under BVM20; no threshold is set here |
 | `STORE_PROGRAM` on ports that have it | Completes within `store_timeout_ms`; the host does not lose the device |
-| Static RAM and flash, before and after | Recorded |
+| Static RAM and flash, before and after, of every image | Recorded |
+| Uno R4, each image: heap high-water after this whole table | `static RAM + 1,024 + heap high-water + 1,024 <= 32,768` ([1.4](#14-atomic-replace-and-its-ram)); not reported is a failure |
 
-`stop_latency_ms`, `end_timeout_ms` and `store_timeout_ms` in a port's
-`PORT_LIMITS` are the measured maxima with a stated margin. A port whose
-values were not measured on hardware is not qualified, and a missing
-measurement is not a pass.
+`stop_latency_ms`, `end_timeout_ms` and `store_timeout_ms` become
+`Qualified` in a port's `PORT_LIMITS` only here: the measured maxima with a
+stated margin, naming the record. Until then they are `Provisional`
+([1.1](#11-sizes-and-one-place-they-are-stated)), the port is unqualified
+and its release image does not build. A missing measurement is not a pass.
+
+### W0 baseline, measured 2026-12-28
+
+One ESP32 DevKit V1, one Raspberry Pi Pico and one Arduino Uno R4 WiFi,
+running the BVM20 bench's images built from commit `c2c857daab` (the only live
+firmware that runs on them; the port firmware crates are libraries with
+injected transports). Timings on the board are by its cycle counter; host
+times are the host's clock. Raw logs and `summary.md` are kept outside the
+repository (`bvm27-w0-c2c857daab`). The turn, instruction-rate and clock
+figures are in [2.5](#25-cost-and-bounds) and [2.6](#26-budgets), the receive
+figures in [1.1](#11-sizes-and-one-place-they-are-stated).
+
+| Median of 30 (IQR shown where wide) | ESP32 | Pico | Uno R4 |
+| --- | ---: | ---: | ---: |
+| Upload, 12-byte module | 4.3 ms (IQR 4.2 to 9.5) | 0.8 ms | 13.1 ms |
+| Upload, 128 bytes | 8.8 ms (IQR 8.8 to 15.1) | 1.8 ms | 35.3 ms |
+| Upload, 248 bytes (the largest today) | 13.1 ms (IQR 13.0 to 16.4) | 2.9 ms | 58.0 ms |
+| Upload, 249 bytes | refused, "response too large for the board" | the same | the same |
+| `PING` round trip | 1.3 ms | 0.2 ms | 2.3 ms |
+| Transmit rate, 4,096 bytes, bytes/s | 89,244 | 885,622 | 11,176 |
+| Board clock against host, 3 runs of 10 s | -3 ppm | -47 ppm | +1,232 ppm |
+| Static RAM of the live image, bytes | 41,180 | 29,260 | 22,852 |
+| Flash of the live image, bytes | 344,953 | 58,256 | 99,664 |
+| Static RAM with 271/265 buffers | 39,932 | 28,012 | 21,604 |
+| Stack used after a largest upload, runs, a background run and `STOP` | 1,904 of 8,192 (loop task) | 1,256 of 232,860 (main) | **1,548 of 2,048** (the bench's own stack) |
+
+Uploads longer than 248 bytes do not work today (#24181), so chunked upload
+time is not measured. The clock differences are well inside the 2% of
+[2.8](#28-host-timeouts).
+
+What this changes or contradicts:
+
+- **The Uno R4's 1 KB main stack is too small.** The VM's paths used 1,548
+  bytes (frames of the bench core and interrupts included). **Decision: the
+  Uno R4 live image runs the VM on its own statically allocated stack**,
+  of `vm_stack_bytes` = **4,096**.
+
+  **The VM runs in thread mode on the process stack pointer; the main stack
+  pointer never leaves the main stack.** The bench moves the main stack
+  pointer itself into its array. That is not good enough for an image that
+  must fail safely: exceptions are then stacked and handled on the very
+  stack that has overflowed, the fault taken for the overflow cannot stack
+  its own frame, the core escalates and can lock up, and the pins stay as
+  the program left them. So instead:
+
+  - the trampoline points the process stack pointer at the top of the VM
+    stack, selects it for thread mode, calls `endpoint.poll`, and selects
+    the main stack pointer again on return. Thread mode stays privileged;
+  - every handler runs on the main stack, whatever state the VM stack is
+    in. When an interrupt or fault preempts the VM, the core pushes one
+    exception frame onto the VM stack and then switches; if that push itself
+    runs off the stack, the resulting fault is still handled on the main
+    stack;
+  - so the fault handler needs no stack surgery, and the question of the
+    main stack pointer's monitor does not arise: that pointer never moves.
+
+  What W7 must establish before the switch is relied on, each recorded with
+  its evidence, none assumed:
+
+  - **The switch is a naked trampoline**: a function with no
+    compiler-generated prologue or epilogue (assembly, or `naked`), because
+    the active stack pointer changes in the middle of it.
+  - **Nothing else in the core uses the process stack pointer** (no RTOS
+    task switch in this image), and the core's startup leaves thread mode
+    privileged.
+  - **`_sbrk` does not compare the heap's end with the stack pointer.**
+    Many newlib ports refuse to grow the heap past the current stack
+    pointer. In thread mode that is now a pointer into a static array below
+    the heap, and the test would make every `malloc` under `poll` fail. If
+    the core's `_sbrk` does this, the image supplies one bounded by the
+    linker's heap limit instead, or shows that nothing under `poll`
+    allocates.
+  - **The RA4M1's process-stack monitor**, if the core enables it, is set to
+    the VM stack's range (it is then one more guard); if the core leaves it
+    off, that is recorded. The main-stack monitor is untouched.
+  - **Interrupt nesting is computed, not only observed.** Painting sees the
+    nesting that happened to occur. An exception frame is up to 104 bytes
+    with the floating-point context on this core.
+
+    ```text
+    VM stack:    painted high-water of the VM's paths + 104
+                 (one frame: the first interrupt to preempt the VM; everything
+                  nested above it is on the main stack)
+    main stack:  painted high-water of what runs on it outside the VM
+                 + sum over the priority levels the image uses of
+                   (that level's largest handler frame + 104 for the level it preempts)
+    ```
+
+    The levels are read from the image's vector table and the handler
+    frames from the compiler's stack-usage output. The main stack is 1 KB,
+    it now carries every handler, and W0 saw 232 bytes of it used while the
+    VM and the interrupts that preempted it were on the other stack; whether 1 KB is enough for the computed
+    sum is a W7 result, and if it is not the main stack grows and the RAM
+    table of 1.4 changes with it.
+
+  **Overflow is caught, not only measured.**
+
+  - **The VM stack is the lowest thing in RAM**, if the core's linker script
+    can be made to put it there. A stack grows down, so an overflow of any
+    size, one deep frame included, then leaves RAM and faults at the first
+    access, with no guard to jump over and nothing below to corrupt. This
+    is the preferred arrangement and W7 tries it first.
+  - **Otherwise, a no-access memory-protection region directly below the
+    stack, at least as large as the largest single frame** on any path the
+    VM stack can carry, taken from the compiler's stack-usage output and
+    rounded up to the region sizes the unit allows. A fixed 32 bytes is not
+    a guard: a function whose frame is larger steps over it and writes into
+    the statics beyond without touching it. This is fail-closed: a build in
+    which any function reachable under `poll` has a dynamic or unknown
+    frame (variable-length arrays, `alloca`, a missing stack-usage entry)
+    does not get this arrangement accepted, and the port is not qualified.
+  - **A canary** in either arrangement: two words of a fixed pattern at the
+    stack's lowest addresses, checked by the trampoline after **every**
+    `poll`. If either is damaged the image calls `fault_stop` and halts. It
+    does not serve another frame.
+  - **The fault handlers.** Three things are required together, because
+    the one-shot flag below helps only if a second fault re-enters a
+    handler, and on this core that is not automatic:
+
+    - **The memory-management and bus fault handlers are enabled**, at a
+      configurable priority. If they are left disabled, the overflow arrives
+      as a hard fault directly; a fault inside a hard fault handler is not
+      taken again, the core locks up, and no flag is ever consulted. With
+      them enabled, the overflow is taken by the memory-management (or bus)
+      handler, and a second fault inside that handler or inside
+      `fault_stop` **escalates to the hard fault handler**, which is a
+      re-entry the flag can see.
+    - **The handler** runs on the main stack, tests a one-shot flag, and if
+      it is clear sets it, calls the port's `fault_stop`, and halts with
+      interrupts off. It never returns to the VM. **Entered with the flag
+      already set**, it halts at once and calls nothing. The hard fault
+      handler is the same code.
+    - **`fault_stop` needs no interrupts and does not wait.** On this port
+      it is plain register writes that put every pin the VM can drive into
+      its safe state: no bus transaction, no delay, no loop on a status bit
+      that an interrupt would set, no allocation. It may be entered with
+      interrupts masked and from any fault handler. (A `fault_stop` that
+      waited for an interrupt would hang there, since the handler it runs
+      in outranks it.)
+
+    What remains is stated, not hidden. A fault taken while interrupts are
+    masked goes straight to the hard fault handler; so does anything when
+    the two handlers cannot be enabled. If `fault_stop` then faults inside
+    the hard fault handler, **the core locks up, and only a watchdog
+    recovers it**. In the halted and locked-up states alike the pins may
+    still be as the program left them.
+  - **The independent watchdog runs on the Uno R4 live image.** The RA4M1's
+    independent watchdog has its own clock and keeps counting when the core
+    is locked up or halted with interrupts off. It is refreshed in exactly
+    two places (below): once at the end of setup, and by the trampoline
+    after a `poll` that returned with the canary intact. Nothing in a
+    handler, in `fault_stop` or in the halt refreshes it. So every halt of this section, and a lock-up, ends in a
+    watchdog reset.
+
+    **Its period is at least twice the longest legitimate `poll`**, and
+    that is the whole bound of [2.5](#25-cost-and-bounds), not only an
+    upload's end: `PORT_LIMITS.image_watchdog_ms >= 2 · POLL_BOUND_MS`,
+    where `POLL_BOUND_MS` is `max(end_timeout_ms, store_timeout_ms) +
+    stop_latency_ms`. That covers a `STOP` whose `release_all` is slow on a
+    dead socket or bus and the two writes of up to `write_deadline_ms` each,
+    as well as the largest `PROGRAM_END` and the longest waiting call. It is
+    a compile-time assertion on the `Timing` values, so a larger
+    `end_timeout_ms` from W15, or any timing raised in W13, does not build
+    until the watchdog is raised with it. From today's provisional values:
+    `2 · (2,000 + 700)` = 5,400 ms. A period shorter than a legitimate
+    `poll` would reset a healthy board, so the W13 row fails in that
+    direction too.
+
+    **What the watchdog is for, and what it is not for.** A program that is
+    stuck in a loop but whose `poll` keeps returning keeps the watchdog fed,
+    on purpose: that board is healthy, the host can still reach it, and
+    `STOP` and the budgets are what end such a program. The watchdog covers
+    the cases in which no request can be served at all: a `poll` that never
+    returns, a halt, and a lock-up.
+
+    **Boot is covered too.** If the watchdog starts from the option-setting
+    memory it counts from reset, before the image's first `poll`: through
+    the bootloader and through setup, which on this board includes bringing
+    up the Wi-Fi module's bridge. So the watchdog is refreshed in exactly
+    two places, not one: once at the end of setup, immediately before the
+    loop is entered, and by the trampoline after each clean `poll`. And the
+    period must also exceed the longest time from reset to that first
+    refresh, measured in W13 over cold boots, pin resets and watchdog
+    resets, with the same factor of two. If the bootloader alone can
+    outlast every period the watchdog offers (waiting for an upload, for
+    instance), the image cannot own this watchdog on this board, and that
+    is the "cannot be started" outcome below: reported, not worked around.
+
+    **This is not the program's watchdog.** BVM22's feature bit 13
+    (`watchdog.configure`, `watchdog.kick`) lets a *program* arm a timer
+    that resets the board if the program stops kicking it, and BVM22 has
+    rules for it (an idle image keeps servicing it; no autorun after such a
+    reset). The image's watchdog above is a different thing with a
+    different owner, and the two must not share a timer: a program could
+    otherwise lengthen, shorten or starve the timer the halt depends on.
+    The RA4M1 has two watchdog timers. **The image owns the independent
+    one. The program feature, if this port ever offers it, uses the
+    ordinary watchdog timer** (the one clocked from the peripheral clock),
+    never the independent one. Until a port implementation of bit 13 on
+    that timer exists and is qualified against BVM22's watchdog rules, **the
+    Uno R4 port does not advertise bit 13**, and a compile-time assertion
+    refuses a port that has `image_watchdog_ms > 0` and advertises bit 13
+    without naming a different timer for it. W7 checks whether the Uno R4
+    descriptor sets bit 13 today and, if it does, which timer its HAL arms;
+    if it is the independent one, the bit is cleared.
+
+    After a watchdog reset the board must be safe without any code having
+    run. The expectation is that a reset returns the RA4M1's port registers
+    to their reset values, with the I/O pins as high-impedance inputs, so
+    nothing the program drove stays driven. **That expectation was not
+    checked against the hardware manual here, and W7 must confirm it**:
+
+    - from the manual's table of pin states after reset, which pins are
+      not plain inputs (debug and mode pins, any with a default pull), and
+      that none of them is a pin the VM can drive, or what state it takes;
+    - that a watchdog reset resets the port registers as a pin reset does,
+      and is not a reset kind that preserves them;
+    - what runs before the image after a reset on this board (the
+      bootloader) and which pins it drives, measured;
+    - **how the independent watchdog is started.** On this chip it may be
+      startable only from the option-setting memory, which the board's
+      bootloader may own. If the image cannot start it, that is reported
+      and the port is **not qualified**: the fall-back (the ordinary
+      watchdog, which depends on the main clock) is a weaker guarantee and
+      needs a decision, not a silent substitution;
+    - the time from reset to the image's first refresh, over cold boots,
+      pin resets and watchdog resets, with the bootloader's own waits
+      included, against the periods the watchdog offers;
+    - which timer the port's `watchdog` feature (BVM22 bit 13) arms today,
+      if the descriptor advertises it;
+    - that the boot code reads the reset cause and reports a watchdog
+      reset in its boot trace.
+
+    The host sees such a reset as any other: the boot nonce changes and
+    the next request is `NoSession`.
+  - **What this does not police.** The memory-protection unit checks the
+    processor's own accesses. A peripheral writing by DMA is not checked,
+    so a DMA transfer aimed at the wrong address can still write anywhere,
+    the guard region included. That is no worse than today, and BVM27 adds
+    no DMA.
+
+  A port with its own VM stack and **no** memory protection unit uses the
+  canary alone, and its `PORT_LIMITS` documentation says that an overflow on
+  it is detected after the `poll` that caused it, not prevented. No V1 port
+  is in that position. Ports with `vm_stack_bytes = 0` rely on what their
+  platform gives the stack the VM runs on, and state it: W13 records the
+  ESP32's task-stack overflow check and the Pico's arrangement, and "none"
+  is recorded as none.
+
+  The endpoint sees this through one narrow injected check, `StackGuard`
+  (`intact() -> bool`), which the trampoline's canary implements. On the
+  virtual board the fake HAL offers a test-only call that recurses to a
+  given depth against a modelled stack of `vm_stack_bytes`; past the limit
+  it damages the modelled canary, and the test asserts that `fault_stop`
+  ran, that the board served nothing afterwards, and that a fresh board
+  works. The virtual board also models the handler's one-shot flag and the
+  watchdog: a `fault_stop` that itself faults halts the board without a
+  second call, and a halted board is reset by the modelled watchdog after
+  its period on the fake clock, coming back with a new boot nonce and
+  nothing driven.
+
+  Why 4,096:
+
+  - 1,548 was measured on today's engine. It does not include the slice
+    nested under `poll`, a commit with packing, `release_all` over every
+    feature after a fault, or BVM25's translation inside `PROGRAM_END`; none
+    of those exists yet.
+  - The bench's 2,048 leaves 500 bytes, 24%, for all of that. 4,096 puts
+    the measured use at 38% and leaves room for it to double (3,096) with a
+    quarter still free.
+  - It costs 2,048 bytes more than the bench image, which the buffer
+    reduction (1,248) and the remaining 8.9 KB cover ([1.4](#14-atomic-replace-and-its-ram)).
+
+  It is a starting size, not a qualified one. Stack painting is a W13 row
+  of the table above, with a 75% limit, and the row fails closed: no
+  reading is no pass. The ESP32 and Pico live images did not report their
+  stacks at all ("not reported" in the evidence); the figures in the table
+  are their W0 images', so those two are **not measured** for the live
+  image and fall under the same row.
+- **On W0's base a foreground run that ends at its budget keeps the handles
+  it opened**: a pin loop run 17 times without `RESET_VM` fails on the ESP32
+  and Pico with "runtime rejected program" at its `gpio.open`. W0's images
+  were built from `c2c857daab`, which does not have BVM22 step 1's change to
+  how a run ends. The expected behaviour is in the `end_reason` table of
+  [2.3](#23-the-last-run-record-and-run_status): everything is released. It
+  is re-measured in W13.
+- **The Pico is `Drops`, not `Blocks`**, on the only transport measured
+  ([1.1](#11-sizes-and-one-place-they-are-stated)); the Uno R4's two chunk
+  sizes differ (248 and 237).
+- **The instruction cap alone leaves a stopped clock unnoticed for 85 to
+  126 s** in a loop that never sleeps. [2.2](#22-what-ends-a-slice) adds a test that
+  needs no sleep.
+- The earlier figures this replaces: `slice_instructions` 1,024 on every
+  port (the ESP32's is 2,048), instruction caps of 18,000,000 and 3,600,000
+  (125,000,000, 91,000,000 and 45,000,000), a UART report of "about 2 ms"
+  (9.6 ms on the Uno R4), and static RAM of 40,972 / 24,024 / 22,728
+  (41,180 / 29,260 / 22,852).
+
+**Not measured.** Each of these is open, none is a pass, and no port is
+qualified while one of its rows is open:
+
+| Not measured | Measured in |
+| --- | --- |
+| Stop latency (`stop_latency_ms`), on any port; the value in `PORT_LIMITS` is provisional | W13; the engine exists from W6b |
+| `end_timeout_ms`; provisional likewise | W13 for today's identity image; again in W15 with translation |
+| `store_timeout_ms` | W13, on ports that serve `STORE_PROGRAM`; none of the three bench images does |
+| The time of `release_all` (`R`) and of one housekeeping round (`H`) | W13 |
+| The longest waiting call of each port (`W`) | W13 |
+| Lap-time jitter under slicing | W13, under BVM20's rules |
+| The real slice turn (W0's figure is a proxy) | W5 on the host and the simulator's cycle model; W13 on the boards |
+| The Uno R4's SerialUSB server: static RAM and flash of its image, heap high-water, turn (with `tud_task_ext`), receive buffer and policy, write deadline, stack | W7 builds it on `endpoint.poll`; W13 measures it |
+| The Uno R4's UART server of `board-vm-uno-r4-firmware`: the same | W7, W13 |
+| Production ESP32 and Pico transports (anything but the bench's `Serial` and ring): `rx_buffer_bytes`, `rx_overflow`, `tx_bytes_per_second` | W13, per transport an image ships with |
+| The ESP32 and Pico live images' stack high-water | W13 |
+| The Uno R4 on a 4,096-byte VM stack, with the main stack beside it; its heap high-water | W7 builds it; W13 measures it |
+| The Uno R4's interrupt priority levels in use and each level's largest handler frame; whether its 1 KB main stack carries every handler; whether its linker script can place the VM stack lowest in RAM; the largest frame under `poll`; whether the image can start the independent watchdog; the pin states after a watchdog reset and under the bootloader; the watchdog period against the full poll bound of 2.5 and against the time from reset to the first refresh; which timer BVM22 bit 13 arms on this port, if it is advertised | W7, from the vector table, the linker map and the compiler's stack-usage output; W13 checks the sums on hardware |
+| The TCP server: turn and `write_deadline_ms` on the reference host (its clock and peak are the modelled board's, 1.8, so there is no host peak to measure) | W7 moves it onto `endpoint.poll`; W13 records it |
+| Chunked upload: time per chunk, time of the largest module, `max_chunk_bytes` of 237 during a run on the Uno R4 | W13; uploads over 248 bytes do not work before W4 |
+| A stopped clock on hardware | W13, where the port's clock source can be halted |
+| The RA4M1's boot-nonce source | W1 |
 
 ## 5. What is deleted
 
@@ -1609,16 +2497,16 @@ exists) and would otherwise be written twice.
 
 | # | Depends on | Content | Flips or adds |
 | --- | --- | --- | --- |
-| W0 | — | **Measurement first.** On the three boards: cycles of one slice turn (today's `poll_background` with budget 1 is the proxy) and of `now_ms`; instructions per second; upload wall time; static RAM and flash of each live image; main-stack high-water; what each transport really holds unread and what it does when full. `board-vm-port-tests` moves here unchanged | Baseline numbers; the constants of 2.5 and 2.6 chosen |
+| W0 | — | **Done 2026-12-28** ([4.5](#w0-baseline-measured-2026-12-28)). **Measurement first.** On the three boards: cycles of one slice turn (today's `poll_background` with budget 1 is the proxy) and of `now_ms`; instructions per second; upload wall time; static RAM and flash of each live image; main-stack high-water; what each transport really holds unread and what it does when full. `board-vm-port-tests` moves here unchanged | Baseline numbers; the constants of 2.5 and 2.6 chosen |
 | W0b | W0 | **Specifications first.** BVM01, BVM03, BVM14 and BVM22 amended as in section 7, before any code | — |
-| W1 | W0b | `PortLimits` and `PORT_LIMITS` in each port crate (`clock_tick_ms` included); the compile-time assertions; firmware and the TCP server read them. **A per-boot `board_nonce` on every port** from its named source (the RA4M1's source is settled here), replacing the constants. No other behaviour change | L12 for firmware; compile-fail tests, including a port with no nonce source |
-| W9a | W1, `claude/board-vm-transport-faults` (unmerged) | The fake wire (receive buffer, overflow policy, stalled writes, seeded faults), the shared fake clock, and the virtual board on **today's** device. Everything after this is tested on it | L4, L12 for the simulator |
+| W1 | W0b | `PortLimits` and `PORT_LIMITS` in each port crate (`clock_tick_ms` and `peak_instructions_per_second` with its `cpu_hz` and `measured_on` tags included, with the two derived constants; `DISPATCH_FORM` in `board-vm-runtime`); the compile-time assertions; firmware and the TCP server read them. **A per-boot `board_nonce` on every port** from its named source (the RA4M1's source is settled here), replacing the constants. No other behaviour change | L12 for firmware; compile-fail tests, including a port with no nonce source and a port whose peak was measured on another dispatch form, with another runtime feature set, or at another clock speed |
+| W9a | W1, `claude/board-vm-transport-faults` (unmerged) | The fake wire (receive buffer, overflow policy, stalled writes, seeded faults), the shared **counted** fake clock (`executed(counter)` as a required method of the clock capability, each firmware clock with an explicit empty body; the runtime's wrapping counter and `read_clock()` as the only path to `now_ms`, the program's `time.now_ms` and the end-of-run read included; `stop`, `stall`, `resume`), and the virtual board on **today's** device. The TCP server moves onto the counted clock here. Clocks that advance only on HAL calls are deleted from the board tests. Everything after this is tested on it | L4, L12 for the simulator |
 | W2 | W0b | Protocol codecs, **in every codec in one pull request**: Rust `board-vm-protocol`, and the TypeScript, Go, C and C++, Java and C# codecs. New `PROGRAM_*` payloads, `RUN_STATUS`, `HELLO_ACK.session`, `RUN.session`, `STORE_PROGRAM` with `total_len` and `program_crc32`, the error codes (`StaleSession` included), `detail`; BVM09 frame rows. Every wire layout this specification changes is in this one pull request, so that an own-codec client keeps decoding and encoding from W2 on; the board gives the new fields their meaning later (W6c, and W3 for `STORE_PROGRAM`), sending 0 and accepting any value until then. The same pull request makes every client copy `HELLO_ACK.session` into its `RUN`s and fill `STORE_PROGRAM` from the module it uploaded, so no client starts being refused when the board begins to check. The chunk-echo codec is deleted everywhere at once, so no client is left unable to decode a board | Codec vectors in every language |
-| W5 | W1; **sequenced with BVM25**, which edits the same dispatch loop (whichever lands second rebases; they are not built in parallel) | Runtime: slice limits, the clock test at check point 3, owed sleeps, the per-run stuck-clock accounting and `ClockStuck` | L5, L7; `budget_horizon.rs` against sliced runs |
+| W5 | W1; **sequenced with BVM25**, which edits the same dispatch loop (whichever lands second rebases; they are not built in parallel) | Runtime: slice limits, the clock test at check point 3, owed sleeps, the per-run stuck-clock accounting (requested sleep and executed instructions, on the wrapping counter) and `ClockStuck`; the dispatch-source hash test beside `DISPATCH_FORM` | L5 (on the counted clock, clock-reading programs included), L7, L23, L24; `budget_horizon.rs` against sliced runs |
 | W6a | W2, W5, W9a | Transport contract: `try_read_byte` required, bounded `write_all`, `dropped_responses`; `endpoint.poll` with "a slice in every poll", still driving the old background run. Deletes `serve_one`, `serve_available`, `poll_background` | L18 |
 | W6b | W6a | The run engine: run state with the waiting request, foreground runs driven by the loop, control requests in flight, `Busy`, whole-run budgets, the caps and `BudgetNotAllowed`, the restated release rows. Deletes the synchronous run | L6, L8, L9, L10; the device-level #24182 flips |
 | W6c | W6b | Board behaviour only; the fields are on the wire since W2. Session numbering from the boot nonce (with the exhaustive no-repeat check of 2.3), `NoSession`, `StaleSession` for a `RUN` naming another session; the last-run record, `RUN` repeated by request id, `RUN_STATUS`, `end_reason` | L16, L17, L20 |
-| W7 | W6b | Every firmware loop is `endpoint.poll`: ESP32 and Pico firmware crates, both Uno R4 servers (with the CDC write deadline), the bench live loop, the TCP server | The per-loop #24182 flips, on real loop bodies |
+| W7 | W6b | Every firmware loop is `endpoint.poll`: ESP32 and Pico firmware crates, both Uno R4 servers (with the CDC write deadline), the bench live loop, the TCP server. The Uno R4 images run `endpoint.poll` on the VM's own painted stack of `vm_stack_bytes` through a naked trampoline that runs the VM in thread mode on the process stack pointer, the main stack pointer staying on the main stack; the VM stack lowest in RAM, or else a guard region at least the largest frame in the stack-usage output (fail-closed on unknown frames); the canary check after every `poll` (`StackGuard`); the memory-management and bus fault handlers enabled, the handler with its one-shot flag, a `fault_stop` of plain register writes, and the independent watchdog refreshed only at the end of setup and after a clean `poll`, with `image_watchdog_ms` and its assertions; bit 13 not advertised while the image owns that timer; `_sbrk`, the process-stack monitor and the absence of other users of the process stack pointer checked as 4.5 lists; the interrupt allowance computed for both stacks, and the main stack resized if 1 KB does not carry every handler. Every live image reports its stack marks and, on the Uno R4, its heap high-water | The per-loop #24182 flips, on real loop bodies |
 | W3 | W6b | Board upload: staging, arena with one slot, in-order chunks, `restart`, `max_chunk_bytes`, CRC at end, commit and packing, typed errors, `force`, `already_loaded`, the release at commit, `ProgramNotLoaded`, `STORE_PROGRAM` checking length and CRC, `UploadDiscardedByRun`, the flagged-module refusal at `PROGRAM_END` and in host `admit` | L2, L3, L13, L14, L15, L19, L21, L22; board half of the #24181 flips |
 | W4 | W3 | Rust client upload: splitter, buffer sizing at `HELLO_ACK`, the recovery table of 1.6, policies, `UploadReport`; CLI and `board-vm-host` | L1; the rest of the #24181 flips |
 | W8 | W6c | Rust client run control: `start_run`, `stop`, `wait_or_stop`, two outstanding ids, computed deadlines, the `RUN_STATUS` recovery of 2.8, `BoardReset`, `SessionLost`, `BoardUnresponsive`; CLI Ctrl-C | The client-level #24182 flips |
@@ -1626,9 +2514,9 @@ exists) and would otherwise be written twice.
 | W10 | W8, BVM22 step 3 | Feature bit 21 from `PORT_LIMITS.background_runs`, the build rule, the host check; `board-vm-session` (`stop`, `status`), AWK, Lua, Elixir, Ruby and Python through the shared Rust client | Session transcripts in BVM09 |
 | W11a–e | W9b, BVM22 step 4 | Own-codec clients, one pull request each: TypeScript, Go, C and C++, Java, C#. Splitter, recovery table, deadlines, control requests in flight, against the BVM09 fault scripts | Per-client conformance |
 | W12 | W5; BVM22 step 5 for the release half | Eject: the embedded runner on the slice engine with an injected `StopSource`; `native_c` option `stop_points` with quantised sleeps and `BVM_NATIVE_STOPPED`; the eject report line. Before step 5 it lands with the trace-prefix comparison only | L11 |
-| W13 | W7, W9b | Hardware qualification of 4.5 on the three boards; the qualified constants set from it; BVM20 re-measured; BVM20 and BVM14 results recorded | Qualification records |
+| W13 | W7, W9b | Hardware qualification of 4.5 on the three boards, including every row of its "Not measured" table; the qualified constants set from it; BVM20 re-measured; BVM20 and BVM14 results recorded | Qualification records |
 | W14 | W3, owner approval of B1 (b) | Several slots: `program_slots > 1`, `PROGRAM_DROP`, run by id across slots; the commit's release row restated so that it does not end another slot's run (1.7) | L2 over several slots |
-| W15 | W3, BVM25 | `arena_need`, translation inside `PROGRAM_END`, position-independent images, `A`, `max_program_bytes` and `atomic_replace_bytes` fixed per port, `end_timeout_ms` with translation | L1 and L2 with the translator |
+| W15 | W3, BVM25 | `arena_need`, translation inside `PROGRAM_END`, position-independent images, `A`, `max_program_bytes` and `atomic_replace_bytes` fixed per port, `end_timeout_ms` with translation. **The peak, for the new dispatch form** (1.7 item 9): a new `Dispatch` variant and a new source hash; `peak_instructions_per_second` re-measured or derived from BVM25's stated minimum cost, with all-`Nop` and fully fused modules in the program set, and the elided-instruction case answered; the two derived constants follow. **`slice_instructions` chosen again**: the turn is unchanged while a slice gets shorter, so at 3 to 4 times the instruction rate today's choice makes the turn 13 to 17% of a slice instead of 4 to 5% | L1 and L2 with the translator; L23, part (b) above all, against the translated engine; the turn share back under the 5% of 2.5 |
 
 Between W2 and its own W11 item, an own-codec client can decode every frame
 a board sends, names its session in `RUN` and states length and CRC in
@@ -1683,7 +2571,7 @@ These are made by W0b, before code.
 | Memory Model | The program buffer becomes the arena; the device holds the staging state, the slot table and the last-run record |
 | Main Loop | The pseudo-code becomes `endpoint.poll` (2.1), a slice in every poll. "Boards without background execution … return `UnsupportedCapability` or `BoardBusy`" becomes: `UnsupportedCapability` when `background_runs` is false. `serve_available`, `serve_one` and the blocking default are removed. The transport contract covers writes |
 | Instruction Budget, "Check points" | Check point 3 also ends a slice whose wall quantum has passed. Slice entry first continues an owed sleep, then tests a zero limit |
-| "The wall-time bound" | The 65.535 s term becomes `poll_interval_ms`: a sleep yields, and a run that requests more than `2 · poll_interval_ms` of sleep, in sleeps of any length, while the clock does not move faults with `ClockStuck` |
+| "The wall-time bound" | The 65.535 s term becomes `poll_interval_ms`: a sleep yields, and a run that requests more than `2 · poll_interval_ms` of sleep, in sleeps of any length, or executes more than `STUCK_CLOCK_INSTRUCTIONS` instructions, while the clock does not move faults with `ClockStuck` |
 | "What follows" | "Background slices" and "A budget of 1 is at most one lap" are replaced by 2.2. "Each slice starts with an independent budget" is kept for the runtime and gains: the device derives the limit from what is left of the run's budget. Determinism is restated for the run, with the HAL trace equal modulo sleep splitting |
 | Handle Table, "When a program ends" | A device does not load a module flagged for persistent handles (1.9) |
 | Public API | `run_slice` takes the two slice limits; the cursor carries the owed sleep; `StopSource` and `EmbeddedRunner` |
@@ -1700,9 +2588,10 @@ it.
 | The feature registry | Bits 21 `background_runs` (BVM27), 22 `held_resources` and 23 `link_loss_release` (BVM26). Bit 2 `pipelining`: its text gains "control requests during a run are not pipelining". Build rule: `stored_programs` with autorun requires `background_runs`. Bit 21 is generated from `PORT_LIMITS.background_runs` |
 | Run-time faults and release, "When it runs" | The three rows of 2.4: the release `PROGRAM_BEGIN` performed moves to the commit at `PROGRAM_END` |
 | Run entry state | "`PROGRAM_BEGIN` releases everything and empties the stack" becomes "a commit does"; a flagged module is refused at `PROGRAM_END` and by `admit` (1.9) |
-| Host tables | Gain what a host needs from `PORT_LIMITS`: `max_program_bytes`, `atomic_replace_bytes`, the two caps, `stop_latency_ms`, `end_timeout_ms`, `store_timeout_ms`, `background_runs`, `run_time_max_chunk_bytes` (0 = no uploads during a run) |
+| Host tables | Gain what a host needs from `PORT_LIMITS`: `max_program_bytes`, `atomic_replace_bytes`, the two caps, `stop_latency_ms`, `end_timeout_ms`, `store_timeout_ms` (each with whether it is qualified), `background_runs`, `run_time_max_chunk_bytes` (0 = no uploads during a run) |
 | Properties | P2 and P10 gain uploads and commits in their alphabets (L13, L14). P9 is stated per slot (L2) |
 | Section 4, native C | `stop_points`; release in the ejected function remains step 5 |
+| Feature bit 13 `watchdog`, "The watchdog" | A port whose image owns a watchdog for its own halt (BVM27 4.5, `image_watchdog_ms > 0`) advertises bit 13 only with a different timer for the program's watchdog; the Uno R4 does not advertise it in V1 |
 
 ### Others
 

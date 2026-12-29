@@ -54,6 +54,20 @@ def main_py(workload: str, variant: str, cpu_hz: int) -> str:
     )
 
 
+def boot_feature_problem(path: Path) -> str | None:
+    """A cell's image must add no firmware features: the interpreters have
+    none, so a boot line naming some is another image than the one meant."""
+    for line in path.read_bytes().split(b"\n"):
+        if line.startswith(b"#BVMBOOT "):
+            for field in line.split():
+                if (
+                    field.startswith(b"extra_features=")
+                    and field != b"extra_features=none"
+                ):
+                    return "boot line names extra_features, so not comparable"
+    return None
+
+
 def run_cell(
     host, board, port, cpu_hz, trials, raw, workload, variant
 ) -> tuple[str, str] | None:
@@ -96,6 +110,9 @@ def run_cell(
     got = common.boot_cpu_hz(out)
     if got != cpu_hz:
         return f"ran at {got} Hz, not {cpu_hz}", ""
+    problem = boot_feature_problem(out)
+    if problem:
+        return problem, ""
     return None
 
 

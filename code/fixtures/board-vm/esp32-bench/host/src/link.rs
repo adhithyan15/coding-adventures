@@ -44,6 +44,12 @@ pub trait ByteLink {
     /// both mean "nothing yet".
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize>;
     fn write_all(&mut self, bytes: &[u8]) -> io::Result<()>;
+    /// Write what the link will take now and say how much that was. BVM27's
+    /// W0 measurement needs the count when a device stops reading; a link
+    /// that cannot report partial writes accepts everything or fails.
+    fn write_some(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.write_all(bytes).map(|()| bytes.len())
+    }
     fn flush(&mut self) -> io::Result<()>;
 }
 
@@ -154,6 +160,11 @@ impl<'c> Link<'c> {
     pub fn send_line(&mut self, line: &str) -> io::Result<()> {
         self.io.write_all(&command_bytes(line))?;
         self.io.flush()
+    }
+
+    /// The underlying link's [`ByteLink::write_some`].
+    pub fn write_some(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.io.write_some(bytes)
     }
 
     /// The next 0x00-terminated chunk, without its terminator.

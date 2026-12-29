@@ -297,6 +297,31 @@ Built from two checkouts at different paths, one commit gives:
 A replicator should compare `image_sha256` (Pico), and the section sizes and
 `interpreter_loop_bytes` (ESP32, Uno R4), with the published run's.
 
+## BVM27 W0 measurements
+
+BVM27 (live control) chooses its constants from measurements. They use this
+bench's images with a few additions, all outside the published BVM20 modes:
+
+* `build.sh <board> w0 any <out>` builds the live image plus on-board timers
+  (`core/bench_w0.c`, the `#M` command), stack painting on the Pico and the
+  loop task's stack mark on the ESP32. It reports `mode=w0`.
+* `BVM_BENCH_EXTRA_FEATURES=small-endpoint` builds a live image with the
+  smallest endpoint buffers BVM27 2.6 allows, for a static-RAM comparison only.
+  The variable is recorded as `extra_features=` in `footprint.txt` and on the
+  boot line (`none` otherwise), is refused for embedded, native and
+  hand-written builds, and `analyze.py`, `compare.py` and `compare_interp.py`
+  refuse to compare images that differ in it unless given
+  `--variable extra_features`, in which case every table they write names each
+  run's or image's features.
+* `bvm-bench w0 <board> <port> <part> <log>` drives one group of
+  measurements (`host/src/w0.rs` lists the parts). `ips` and `upload` also run
+  against a plain live image.
+
+`w0_summary.py <run-dir>` turns a run's logs and footprints into medians and
+spreads. It refuses a board chunk whose `#SUM` does not match and a log that
+was cut short, and figures from any image but the plain one; see its header
+for the two override flags.
+
 ## Publishing a run
 
 A run directory identifies the hardware and the host it ran on: the ESP32's

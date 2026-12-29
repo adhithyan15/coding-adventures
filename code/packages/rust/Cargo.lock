@@ -1242,6 +1242,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-port-tests"
+version = "0.1.0"
+dependencies = [
+ "board-vm-client",
+ "board-vm-device",
+ "board-vm-esp32",
+ "board-vm-esp32-firmware",
+ "board-vm-host",
+ "board-vm-loopback",
+ "board-vm-pico",
+ "board-vm-pico-firmware",
+ "board-vm-protocol",
+ "board-vm-runtime",
+ "board-vm-tcp-server",
+ "board-vm-uno-r4",
+ "board-vm-uno-r4-firmware",
+ "board-vm-usb-cdc",
+]
+
+[[package]]
 name = "board-vm-protocol"
 version = "0.1.0"
 dependencies = [
