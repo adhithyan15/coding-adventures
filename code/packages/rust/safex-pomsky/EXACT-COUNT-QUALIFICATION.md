@@ -40,6 +40,7 @@ Run from `code/packages/rust` at `12ba9e6ef3`, all exit status 0.
 
 `safex-vm` and `safex-rosie` were not rerun: nothing they depend on changed.
 The fixture's eligible sources and scope cells pass unchanged.
+
 ## Earlier source: after the second review
 
 - Source and test commit: `f3703c0ef54c99a5f9f65617e9fc24083e003d53`, tree
