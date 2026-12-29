@@ -13,4 +13,7 @@
 - The Espruino Linux test restarts a process that two Ctrl-C ended (the cause
   of its "upload: Broken pipe", #24239), and `check.sh` now runs it: set
   `BVM_ESPRUINO_LINUX`.
+- The same test uploads again when Espruino's Linux build crashes during an
+  upload (SIGABRT, a stack overflow in its own `jsiIdle`), a second cause of
+  that failure.
 - `test_bench_result.c` means the same under a port's floating-point flags.

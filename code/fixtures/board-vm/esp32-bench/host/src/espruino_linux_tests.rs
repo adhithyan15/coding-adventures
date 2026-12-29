@@ -18,8 +18,17 @@
 //! round ends the process. A dead process is treated as a board that reset:
 //! the next write starts it again and is itself lost, as bytes sent to a
 //! booting board are, and the host tool's retries carry on from there.
+//!
+//! It also crashes, now and then, during an upload: SIGABRT from the stack
+//! check in Espruino's own `jsiIdle`, which copies an input event into a
+//! 64-byte array using a length that its input thread updates with no lock
+//! (the likely cause; `assert` is compiled out of this build). `put_files`
+//! allows three attempts, which two crashes and a Ctrl-C exit use up, so the
+//! test uploads again, a few times at most, if and only if the process
+//! crashed during that upload. An upload is checked by CRC and every trial
+//! by the oracle, so a crash cannot pass as a result.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -80,6 +89,8 @@ struct Process {
     binary: PathBuf,
     dir: PathBuf,
     board: Rc<RefCell<Option<Board>>>,
+    /// How many times the process was found killed by a signal.
+    crashes: Rc<Cell<u32>>,
 }
 
 impl SerialPorts for Process {
@@ -132,6 +143,9 @@ impl ByteLink for Process {
                 Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {}
                 written => return written,
             }
+        }
+        if exited.is_some_and(|status| status.code().is_none()) {
+            self.crashes.set(self.crashes.get() + 1);
         }
         // Visible with --nocapture: a restart is never silent.
         println!("espruino: the process had ended ({exited:?}); restarted, write lost");
@@ -197,6 +211,7 @@ fn real_espruino_outlives_a_second_ctrl_c() {
         binary: var("BVM_ESPRUINO_LINUX"),
         dir,
         board: Rc::default(),
+        crashes: Rc::default(),
     };
     let ports = Ports(process.clone());
     let clock = SystemClock::new();
@@ -238,6 +253,7 @@ fn real_espruino_runs_every_cell_through_the_host_tool() {
         binary,
         dir: cases.clone(),
         board: Rc::default(),
+        crashes: Rc::default(),
     });
     let clock = SystemClock::new();
     let target = Target {
@@ -264,13 +280,24 @@ fn real_espruino_runs_every_cell_through_the_host_tool() {
             let source = fs::read(workloads.join(&file)).unwrap();
             let boot = fs::read(cases.join(format!("{variant}-{workload}.boot.js"))).unwrap();
             let mut link = ports.open("", target.line).unwrap();
-            let attempts = put_files(
-                &mut *link,
-                &clock,
-                &[(&file, &source), (BOOT_FILE, &boot)],
-                Duration::from_secs(10),
-            )
-            .unwrap_or_else(|e| panic!("{variant} {workload}: upload: {e}"));
+            let mut uploads = 0;
+            let attempts = loop {
+                let crashed = ports.0.crashes.get();
+                uploads += 1;
+                let sent = put_files(
+                    &mut *link,
+                    &clock,
+                    &[(&file, &source), (BOOT_FILE, &boot)],
+                    Duration::from_secs(10),
+                );
+                match sent {
+                    Ok(attempts) => break attempts,
+                    Err(e) if uploads < 4 && ports.0.crashes.get() > crashed => {
+                        println!("{variant} {workload}: crashed, uploading again: {e}");
+                    }
+                    Err(e) => panic!("{variant} {workload}: upload: {e}"),
+                }
+            };
             println!("{variant} {workload}: uploaded in {attempts} attempt(s)");
             drop(link);
             let mode = format!("espruino_{variant}");
