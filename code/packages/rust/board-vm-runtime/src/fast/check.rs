@@ -60,6 +60,9 @@ pub enum CheckError {
     CheckPoint,
     /// The counts do not sum to the module's instruction count.
     CountSum,
+    /// A word charges more than the words of its flush segment allow
+    /// (BVM25, "What a dispatched word may charge").
+    Charge,
     /// The image does not end with a zero-count `HALT` and at least two
     /// `TRAP` words, with `TRAP` to the end.
     Ending,
@@ -412,6 +415,65 @@ impl Checker<'_> {
     }
 }
 
+impl Checker<'_> {
+    /// The charge bound, walked as the translator walks it: a segment runs
+    /// from the last word that took a count, or from a jump target, and the
+    /// count it ends with is at most the sum of `op::charge` over its words.
+    ///
+    /// Run last: it needs every operation already checked, and it reuses
+    /// `marks` for the jump targets.
+    fn charges(
+        &self,
+        prologue: usize,
+        halt: usize,
+        marks: &mut Marks<'_>,
+    ) -> Result<(), CheckError> {
+        marks.0.fill(0);
+        let mut index = prologue;
+        while index < halt {
+            if self.swap_at(index)? {
+                index += 3;
+                continue;
+            }
+            let [code, _, _, c] = self.word(index)?.to_le_bytes();
+            if matches!(code, op::JMP | op::JZ | op::JNZ) {
+                if let Some(target) = (index + 1).checked_add_signed(isize::from(c as i8)) {
+                    if target <= halt {
+                        marks.mark(target);
+                    }
+                }
+            }
+            index += self.operation(index)?.0;
+        }
+        // The prologue's words are dispatched before the first charge.
+        let mut allowed = (prologue / 2) as u32 * u32::from(op::charge(op::LOADK32));
+        let mut index = prologue;
+        while index < halt {
+            if marks.marked(index) {
+                allowed = 0;
+            }
+            if self.swap_at(index)? {
+                allowed = allowed.saturating_add(3 * u32::from(op::charge(op::MOV)));
+                index += 3;
+                continue;
+            }
+            let [code, ..] = self.word(index)?.to_le_bytes();
+            let (length, count) = self.operation(index)?;
+            let may = u32::from(op::charge(code));
+            if op::charges(code) {
+                if count > allowed.saturating_add(may) {
+                    return Err(CheckError::Charge);
+                }
+                allowed = 0;
+            } else {
+                allowed = allowed.saturating_add(may);
+            }
+            index += length;
+        }
+        Ok(())
+    }
+}
+
 /// Check the image in `words`, which claims to be a translation of `module`.
 pub fn check(
     module: &Module<'_>,
@@ -516,5 +578,5 @@ pub fn check(
         }
         index += checker.operation(index)?.0;
     }
-    Ok(())
+    checker.charges(prologue, halt, &mut marks)
 }

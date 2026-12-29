@@ -582,6 +582,16 @@ MUTANTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
         [(CHECK, "&& !(Port::STACK_BASE..self.port.constant_base()).contains(&a)",
           "&& false")],
     ),
+    (
+        "check-charge-unbounded",
+        "the image check accepts any charge",
+        [(CHECK, "if count > allowed.saturating_add(may) {", "if count > u32::MAX {")],
+    ),
+    (
+        "check-charge-target",
+        "the image check lets a segment run through a jump target",
+        [(CHECK, "if marks.marked(index) {\n                allowed = 0;\n            }\n", "")],
+    ),
 ]
 
 # A helper only the frame-scan mutants call: the wrong design, written out.

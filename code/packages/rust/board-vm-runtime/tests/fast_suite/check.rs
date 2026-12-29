@@ -20,7 +20,7 @@ use super::common::*;
 // ---------------------------------------------------------------------------
 
 /// Instructions in every module built by [`listing_module`].
-const INSTRUCTIONS: u8 = 16;
+const INSTRUCTIONS: u8 = 4;
 
 /// A module that calls `ids`, padded with `NOP` to [`INSTRUCTIONS`].
 fn listing_module(ids: &[u16]) -> Vec<u8> {
@@ -228,6 +228,37 @@ fn an_image_with_no_terminator_is_refused() {
 fn counts_that_do_not_sum_to_the_module_are_refused() {
     let one = w(op::COUNT, 1, 0, 0);
     breaks(&[], (&[one], 1), (&[one], 0), CheckError::CountSum);
+}
+
+#[test]
+fn a_word_that_charges_more_than_its_segment_allows_is_refused() {
+    // The verdict on `body`, as the whole image of a module of `n` `NOP`s.
+    let of = |body: &[u32], n: usize| {
+        let module = module_of(0, |asm| {
+            for _ in 0..n {
+                asm.op(Op::Nop);
+            }
+        });
+        let mut words = body.to_vec();
+        words.push(w(op::HALT, 0, 0, 0));
+        words.resize(64, u32::from(op::TRAP));
+        verdict(&module, &words)
+    };
+    // `COUNT` allows 4, a move before it 2 more.
+    assert_eq!(of(&[MOVE, w(op::COUNT, 6, 0, 0)], 6), Ok(()));
+    assert_eq!(
+        of(&[MOVE, w(op::COUNT, 7, 0, 0)], 7),
+        Err(CheckError::Charge)
+    );
+    // A jump target starts a segment: the move before it lends nothing.
+    let to_the_move = w(op::JMP, 0, 1, 0);
+    let past_the_move = w(op::JMP, 0, 1, 1);
+    let count = w(op::COUNT, 6, 0, 0);
+    assert_eq!(of(&[to_the_move, MOVE, count], 7), Ok(()));
+    assert_eq!(
+        of(&[past_the_move, MOVE, count], 7),
+        Err(CheckError::Charge)
+    );
 }
 
 // ---- slots ----
@@ -778,6 +809,9 @@ fn rules(module: &Module<'_>, capabilities: CapabilitySet, words: &[u32]) -> Opt
 
     let mut starts = Vec::new();
     let mut jumps = Vec::new();
+    // Each operation's address, code and count, for the charge bound.
+    let mut charged = Vec::new();
+    let prologue_words = at / 2;
     let mut counted = 0u32;
     let mut last_call_seen = false;
     let halt = loop {
@@ -794,6 +828,9 @@ fn rules(module: &Module<'_>, capabilities: CapabilitySet, words: &[u32]) -> Opt
             need(word(at + 2)? == op::word(op::MOV, y, temp, 0))?;
             write(x)?;
             write(y)?;
+            for i in 0..3 {
+                charged.push((at + i, op::MOV, None));
+            }
             at += 3;
             continue;
         }
@@ -949,6 +986,7 @@ fn rules(module: &Module<'_>, capabilities: CapabilitySet, words: &[u32]) -> Opt
             }
             _ => return None,
         }
+        charged.push((at, code, count));
         if let Some(count) = count {
             need(count > 0)?;
             counted += u32::from(count);
@@ -958,9 +996,35 @@ fn rules(module: &Module<'_>, capabilities: CapabilitySet, words: &[u32]) -> Opt
     };
     need(counted == instructions)?;
     need(halt + 2 < size && words[halt + 1..].iter().all(|&w| w == 0))?;
+    let mut targets = Vec::new();
     for (from, offset) in jumps {
         let target = (from + 1).checked_add_signed(isize::from(offset))?;
         need(starts.contains(&target))?;
+        targets.push(target);
+    }
+    // No word charges more than its flush segment's words allow.
+    let most = |code: u8| -> u32 {
+        match code {
+            op::COUNT | op::GPIO_OPEN | op::BRIDGE => 4,
+            c if (op::BINARY_REG..op::NEZ).contains(&c) => 4,
+            op::NEZ | op::JZ | op::JNZ | op::GPIO_WRITE | op::GPIO_READ => 3,
+            op::MOV | op::LOADK | op::LOADK32 | op::GPIO_CLOSE => 2,
+            op::SLEEP | op::SLEEP_LAST | op::NOW | op::RETURN => 2,
+            _ => 1,
+        }
+    };
+    let mut allowed = prologue_words as u32 * 2;
+    for (at, code, count) in charged {
+        if targets.contains(&at) {
+            allowed = 0;
+        }
+        match count {
+            Some(count) => {
+                need(u32::from(count) <= allowed + most(code))?;
+                allowed = 0;
+            }
+            None => allowed += most(code),
+        }
     }
     Some(())
 }

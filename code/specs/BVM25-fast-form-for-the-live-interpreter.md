@@ -927,6 +927,9 @@ peak = cpu_hz / (min over w of cycles(w) / c(w)),  rounded up
 
 A measured rate must come in at or below it.
 
+The **image check** walks the same bound again, over the words alone, and
+refuses an image that breaks it: a translator fault cannot publish one.
+
 **What this costs, and who pays.** Ordinary code charges fewer instructions
 than its words allow, so it gets no filler. Code made of instructions that
 emit nothing (`Nop`, `DUP`, `DROP`, unused pushes) gets one `COUNT` for every
