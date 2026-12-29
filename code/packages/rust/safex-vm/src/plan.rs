@@ -228,12 +228,14 @@ fn literal_header(program: &Program) -> bool {
         obliging,
         slot_count,
         history,
+        trimmed,
     } = program;
     *version == LITERAL_PLAN_ISA_VERSION
         && *extent == Extent::WholeText
         && *slot_count == 0
         && !*obliging
         && !*history
+        && trimmed.is_empty()
         && classes.is_empty()
         && tables.is_empty()
         && scans.is_empty()

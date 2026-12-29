@@ -59,6 +59,7 @@ mod skip_tests;
 mod trie;
 #[cfg(test)]
 mod trie_tests;
+mod trim;
 mod validate;
 mod vm;
 

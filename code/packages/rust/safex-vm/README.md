@@ -16,7 +16,7 @@ formula is **modelled**. Do not describe it as verified.
 | Built | Not built (rejected with `SFX-M1-001`) |
 |---|---|
 | Literals, sets, sequence, choice, greedy repetition, `text up to` literal stops, `after` / `before` windows, `the same text as`, one-character `nested` | Anchored stops, same choice, same count, same run, `Intersect`, `Except`, `Param`, `Empty` |
-| Named captures outside repetition | Captures in repetition, value modifiers |
+| Named captures outside repetition, `trimmed` values | Captures in repetition |
 | Text and line positions (CR LF, LF, CR), ASCII word boundaries | Declared word sets, other line families |
 | Exact case | Case folding |
 | Leftmost-longest (default), leftmost-first | Lazy repetition |
@@ -252,6 +252,20 @@ one way (`SFX-PRIM-006`). Scope is `whole text`, `at start` or `each line`
 `leftmost-first` is refused. The ambiguity check reads each comparison as
 "any text the capture allows", so it refuses some patterns that are in fact
 unambiguous (`SFX-LIM-007`); it never accepts an ambiguous one in our tests.
+
+## `trimmed` captures
+
+A capture with `ValueModifier::Trimmed` matches what it would match without it.
+Only the value handed back changes: leading and then trailing ASCII whitespace
+(U+0009 to U+000D, U+0020) is left out, and an all-whitespace capture is the
+empty text at its raw end. `find`, `find_all` and `replace` read the trimmed
+value; `the same text as` reads the raw text. Each character read while
+trimming is one metered step, and each trimmed capture adds one to the program's
+weighted size.
+
+The ambiguity check still compares the raw spans. It therefore refuses some
+patterns whose readings differ only in whitespace that trimming would remove.
+`leftmost-first` refuses the modifier (`SFX-IR-007`).
 
 ## `nested`
 

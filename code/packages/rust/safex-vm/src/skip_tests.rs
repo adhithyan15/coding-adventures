@@ -588,6 +588,7 @@ fn by_hand(extent: Extent, insts: Vec<Inst>) -> Program {
         obliging: false,
         slot_count: 2,
         history: false,
+        trimmed: Vec::new(),
     }
 }
 

@@ -116,7 +116,7 @@ budgets, a validator rule and evidence (SAFEX00).
 | `Seq` | Ordered children | Concatenation |
 | `Choice` | Children | `Split` |
 | `Repeat` | Child, `min`, `max` (or unbounded), greedy or lazy | `Split`/`Jmp`, expansion charged to compile budgets |
-| `Capture` | Name (or dialect index), child, value modifier | `Save` pairs |
+| `Capture` | Name (or dialect index), child, value modifier | `Save` pairs. `Trimmed` adds no instruction: the two offsets of the chosen match are moved inwards after the search, one metered step for each character read, and the capture weighs one in `P`. Leftmost-longest only. The §7 check compares the raw spans |
 | `Position` | A kind from the closed §5.1 assertion set | `Assert` |
 | `ScanUpTo` | A literal set satisfying SAFEX20 `SFX-PRIM-004`, anchoring, include flag | `Scan`, then the literal set if included |
 | `Context` | Direction, polarity, child (maximum length derived by the core) | `Look` |

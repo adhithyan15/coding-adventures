@@ -200,6 +200,8 @@ pub(crate) struct Program {
     /// Does the program hold an `EqualText`? Then what a thread can still do
     /// depends on its captures, and each line is searched from one start.
     pub history: bool,
+    /// The captures whose value is trimmed when a search ends.
+    pub trimmed: Vec<usize>,
 }
 
 impl Program {
@@ -243,11 +245,14 @@ impl Program {
         }
     }
 
-    /// `P`, the weighted program size of SAFEX00.
+    /// `P`, the weighted program size of SAFEX00. A trimmed capture weighs one:
+    /// it reads at most `N + 1` characters of each search.
     pub(crate) fn weighted_size(&self) -> u64 {
         self.insts
             .iter()
-            .fold(0, |sum, &i| sum.saturating_add(self.weight(i)))
+            .fold(self.trimmed.len() as u64, |sum, &i| {
+                sum.saturating_add(self.weight(i))
+            })
     }
 
     /// May iteration remember dead states while running this program? Only if
@@ -272,7 +277,8 @@ impl Program {
             .sum();
         let scans: u64 = self.scans.iter().map(Stops::bytes).sum();
         let looks = std::mem::size_of_val(&*self.looks);
-        (insts + classes + tables + looks) as u64 + scans
+        let trimmed = std::mem::size_of_val(&*self.trimmed);
+        (insts + classes + tables + looks + trimmed) as u64 + scans
     }
 
     /// Instructions of the longest window's code.
@@ -357,6 +363,9 @@ impl Program {
         }
         if !self.slot_count.is_multiple_of(2) || self.slot_count > limits.max_capture_slots {
             return bad("capture slot count is invalid");
+        }
+        if self.trimmed.iter().any(|&i| i >= self.slot_count / 2) {
+            return bad("a trimmed capture is not recorded");
         }
         if !self.classes.iter().all(|c| canonical_ranges(c)) {
             return bad("a class table is not canonical");
@@ -481,6 +490,7 @@ mod tests {
             obliging: false,
             slot_count: 0,
             history: false,
+            trimmed: Vec::new(),
         }
     }
 

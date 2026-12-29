@@ -844,6 +844,12 @@ fn lower_form(
         obliging: form == Form::Check,
         slot_count: facts.capture_names.len().checked_mul(2)?,
         history,
+        // The ambiguity check compares the raw spans: equal raw spans give
+        // equal trimmed ones, so it may refuse more than it must, never less.
+        trimmed: match form {
+            Form::Run => facts.trimmed.clone(),
+            Form::Check => Vec::new(),
+        },
     };
     for pc in 0..program.insts.len() {
         if let Inst::Look(i) = program.insts[pc] {

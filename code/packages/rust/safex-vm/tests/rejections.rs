@@ -204,14 +204,6 @@ fn everything_outside_m1_is_refused() {
             case,
         }));
     }
-    cases.push(pattern(|ir| {
-        let child = ir.literal("a");
-        ir.add(NodeKind::Capture {
-            name: vec!["x".into()],
-            child,
-            modifier: ValueModifier::Trimmed,
-        })
-    }));
     for kind in [
         PositionKind::EndBeforeFinalNewline(LineFamily::Lf),
         PositionKind::StartOfLine(LineFamily::Lf),

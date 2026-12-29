@@ -53,6 +53,8 @@ pub(crate) struct Validated {
     pub capture_index: Vec<usize>,
     /// Capture names, in arena order.
     pub capture_names: Vec<CapturePath>,
+    /// The indices in `capture_names` of the captures whose value is trimmed.
+    pub trimmed: Vec<usize>,
     /// For a `text up to` node, its index in `scans`.
     pub scan_index: Vec<usize>,
     /// The automata, in arena order.
@@ -326,6 +328,7 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
     let mut has_capture = vec![false; count];
     let mut capture_index = vec![0_usize; count];
     let mut capture_names: Vec<CapturePath> = Vec::new();
+    let mut trimmed = Vec::new();
     // A BTreeSet, not a HashSet: no ambient randomness in the core.
     let mut seen_names: BTreeSet<&[String]> = BTreeSet::new();
     let mut name_bytes = 0_usize;
@@ -548,8 +551,15 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 child,
                 modifier,
             } => {
-                if *modifier != ValueModifier::Raw {
-                    return fail(Id::NotSupportedInM1, "capture modifiers are not supported");
+                // No front end of leftmost-first asks for it, so it is
+                // refused there, not guessed at.
+                if *modifier == ValueModifier::Trimmed
+                    && pattern.policies.match_policy == MatchPolicy::LeftmostFirst
+                {
+                    return fail(
+                        Id::InconsistentPolicies,
+                        "a trimmed capture needs leftmost-longest",
+                    );
                 }
                 let bytes = name.iter().map(String::len).sum::<usize>();
                 name_bytes = match name_bytes.checked_add(bytes) {
@@ -580,6 +590,9 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                 }
                 has_capture[index] = true;
                 capture_index[index] = capture_names.len();
+                if *modifier == ValueModifier::Trimmed {
+                    trimmed.push(capture_names.len());
+                }
                 capture_names.push(name.clone());
                 (size[child.0].checked_add(2), Some(work[child.0]))
             }
@@ -733,6 +746,7 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
         size,
         capture_index,
         capture_names,
+        trimmed,
         scan_index,
         scans,
         max_chars,

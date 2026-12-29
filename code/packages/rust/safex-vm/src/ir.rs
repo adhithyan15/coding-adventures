@@ -165,12 +165,15 @@ pub enum CaseMode {
     UnicodeSimpleFold,
 }
 
-/// What a capture does to the value it returns. M1 supports only `Raw`.
+/// What a capture does to the value it returns. It never changes what is
+/// matched.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ValueModifier {
     /// The matched text, unchanged.
     Raw,
-    /// Surrounding whitespace removed. Not in M1.
+    /// Leading and trailing ASCII whitespace (SAFEX20 §4.4: U+0009 to U+000D
+    /// and U+0020) removed, the leading first, so a capture that is all
+    /// whitespace is the empty text at its raw end. Leftmost-longest only.
     Trimmed,
 }
 

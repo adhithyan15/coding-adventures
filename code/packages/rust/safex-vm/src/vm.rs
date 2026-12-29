@@ -1074,6 +1074,35 @@ impl<'a> Vm<'a> {
         Ok(())
     }
 
+    /// Move the offsets of each `trimmed` capture of the chosen match inwards
+    /// (see [`crate::trim`]). Only here, after matching: `the same text as`
+    /// reads the raw offsets while it runs.
+    fn trim_captures(&mut self, meters: &mut Meters) -> Result<(), MatchError> {
+        let program = self.program;
+        let text = self.text;
+        let Some(Found {
+            slots: Some(slots), ..
+        }) = self.best.as_mut()
+        else {
+            return Ok(());
+        };
+        for &capture in &program.trimmed {
+            let (Some(&from), Some(&to)) = (slots.get(2 * capture), slots.get(2 * capture + 1))
+            else {
+                continue;
+            };
+            // A capture that took no part has no value to trim.
+            if from == UNSET || to == UNSET {
+                continue;
+            }
+            let (from, to) = crate::trim::trimmed(meters, text, from, to)?;
+            let slots = Rc::make_mut(slots);
+            slots[2 * capture] = from;
+            slots[2 * capture + 1] = to;
+        }
+        Ok(())
+    }
+
     /// Run one search over `window`, drawing on the call's meters.
     pub(crate) fn search(
         &mut self,
@@ -1218,6 +1247,10 @@ impl<'a> Vm<'a> {
         if let Some(memo) = &mut self.memo {
             memo.commit();
             meters.usage.memo_bytes = meters.usage.memo_bytes.max(memo.peak());
+        }
+        // A yes or no answer hands no capture back, so nothing is read.
+        if !window.first_is_enough {
+            self.trim_captures(meters)?;
         }
         Ok(self.best.take())
     }
@@ -1493,6 +1526,7 @@ mod tests {
             obliging: false,
             slot_count: 2,
             history: false,
+            trimmed: Vec::new(),
         };
         assert!(!program.memo_admissible());
         let limits = Limits::default();
@@ -1525,6 +1559,7 @@ mod tests {
             obliging: false,
             slot_count: 2,
             history: true,
+            trimmed: Vec::new(),
         }
     }
 
