@@ -249,7 +249,6 @@ code/packages/cpp/ge225-encoder
 code/packages/cpp/ge225-simulator
 code/packages/cpp/gf256
 code/packages/cpp/gradient-descent
-code/packages/cpp/graph
 code/packages/cpp/hamurabi
 code/packages/cpp/hash-functions
 code/packages/cpp/hash-map
