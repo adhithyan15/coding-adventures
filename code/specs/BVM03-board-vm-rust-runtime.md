@@ -937,6 +937,38 @@ The package-level validation record includes these concrete domains:
   is the missed path; successful close and active-stack alias tombstoning are
   covered. The exact profile, source hashes, filter, and missed-line list are
   retained in the BVMS-00D qualification receipt.
+- **Measurement with the budget check points** (`cargo llvm-cov` 0.9.0,
+  `-p board-vm-runtime`, all of `src/lib.rs`, under each compilation of the
+  budget meter):
+
+  | | default | `meter-in-memory` |
+  | --- | --- | --- |
+  | lines executed by at least one test | 4,081 of 4,108 (99.34%) | 4,084 of 4,108 (99.42%) |
+  | of which production code, before the test module | 1,694 of 1,711 (99.01%) | 1,697 of 1,711 (99.18%) |
+  | `llvm-cov`'s summary figure | 3,897 of 4,108 (94.86%) | 3,900 of 4,108 (94.94%) |
+
+  The summary figure is lower for a reason that has nothing to do with what
+  the tests run. `Runtime<H, STACK, HANDLES>` is generic, the tests use 26
+  different instantiations of it, and for a generic function the summary
+  counts the lines of its single best-covered instantiation, not the lines
+  any instantiation ran. One function carries 168 of the 184 lines of
+  difference: the capability dispatcher, 339 lines, of which the best single
+  instantiation runs 171 and the instantiations together run all 339. Both
+  rows are computed from the same export; recomputing "best single
+  instantiation per function" from the export's per-function regions gives
+  the summary's numbers exactly. The first row is the one that answers "is
+  this line tested", and it is the one to compare against the 95% target.
+
+  What no test runs, and why: the half of the meter's counting that belongs
+  to the other compilation (three lines of the loop, and `uncount_instruction`
+  in the default one); the success tails of `NEZ_U32`, `BOOL_TO_U32` and the
+  slow path of the binary operators, which are unreachable because the fast
+  path accepts exactly the operand kinds the slow path would; the refusal of
+  a DNS exchange while a DNS socket is retained without cleanup being
+  pending, a state the runtime never enters; two error-mapping closures of
+  the backoff sleep, whose call is tested; one query-encoding overflow
+  branch; and unused methods of the test board. The `close_handle` refusal
+  that the BVMS-00D qualification recorded as missed is now tested.
 
 Finite subdomains are named with their exact values and expected outcomes in
 the tests. A bounded set of cases is never called “exhaustive” for the full

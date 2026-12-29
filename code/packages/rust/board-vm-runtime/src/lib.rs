@@ -2675,6 +2675,8 @@ mod tests {
         last_udp_transaction_id: u16,
         udp_write_failures_remaining: u8,
         udp_read_failures_remaining: u8,
+        /// The next this-many sleeps fail with `BoardFault`.
+        sleep_failures_remaining: u8,
         close_failures: Vec<(CloseKind, u32, HalError)>,
     }
 
@@ -2687,6 +2689,7 @@ mod tests {
                 last_udp_transaction_id: 0x1234,
                 udp_write_failures_remaining: 0,
                 udp_read_failures_remaining: 0,
+                sleep_failures_remaining: 0,
                 close_failures: Vec::new(),
             }
         }
@@ -2747,8 +2750,12 @@ mod tests {
         }
 
         fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
-            self.now_ms += duration_ms as u32;
             self.events.push(Event::Sleep(duration_ms));
+            if self.sleep_failures_remaining != 0 {
+                self.sleep_failures_remaining -= 1;
+                return Err(HalError::BoardFault);
+            }
+            self.now_ms += duration_ms as u32;
             Ok(())
         }
 
@@ -5193,5 +5200,532 @@ mod tests {
                 assert_eq!(runtime.handles[1].token, 27);
             }
         }
+    }
+
+    // --- Refusals, defaults and faults on the less-travelled paths --------
+    //
+    // The tests above mostly follow a capability down its working path. The
+    // ones below take the other branches: a length the VM must refuse before
+    // it asks the board for anything, a DNS response a hostile resolver
+    // could send, a backoff sleep that fails, and a board that implements
+    // only what it must.
+
+    /// A capability that returns bytes takes the length to read as its top
+    /// operand, and the VM has room for `MAX_BYTE_BUFFER_LEN` bytes. A longer
+    /// request is refused at the call, before the remaining operands are
+    /// looked at and before the board hears of it.
+    #[test]
+    fn oversized_read_lengths_are_refused_before_the_board_is_asked() {
+        for cap in [
+            CAP_I2C_READ,
+            CAP_I2C_TRANSFER,
+            CAP_SPI_TRANSFER,
+            CAP_STORAGE_READ,
+        ] {
+            let too_long = MAX_BYTE_BUFFER_LEN as u8 + 1;
+            let mut runtime: Runtime<FakeHal, 4, 1> = Runtime::new(FakeHal::new());
+            assert_eq!(
+                runtime.run_code(&[0x12, too_long, 0x40, cap as u8, 0x50], 10),
+                Err(RuntimeError {
+                    ip: 2,
+                    kind: RuntimeErrorKind::ByteBufferTooLarge,
+                }),
+                "capability {cap:#x}"
+            );
+            assert!(runtime.hal().events.is_empty(), "capability {cap:#x}");
+
+            // The boundary: the largest length passes this check. With no
+            // other operand on the stack the call then fails for that
+            // reason instead, still without reaching the board.
+            let mut runtime: Runtime<FakeHal, 4, 1> = Runtime::new(FakeHal::new());
+            let at_limit = runtime
+                .run_code(&[0x12, too_long - 1, 0x40, cap as u8, 0x50], 10)
+                .unwrap_err();
+            assert_eq!(at_limit.ip, 2, "capability {cap:#x}");
+            assert_eq!(
+                at_limit.kind,
+                RuntimeErrorKind::StackUnderflow,
+                "capability {cap:#x}"
+            );
+            assert!(runtime.hal().events.is_empty(), "capability {cap:#x}");
+        }
+    }
+
+    /// `PUSH_BYTES` copies a range of the constant pool into a byte buffer.
+    /// A range inside the pool but longer than a buffer is refused.
+    #[test]
+    fn a_byte_constant_longer_than_a_buffer_is_refused() {
+        let pool = [0xA5u8; MAX_BYTE_BUFFER_LEN + 8];
+        for (len, fits) in [
+            (MAX_BYTE_BUFFER_LEN as u8, true),
+            (MAX_BYTE_BUFFER_LEN as u8 + 1, false),
+        ] {
+            let code = [0x16, 0x00, 0x00, len, 0x50];
+            let mut cursor = RunCursor::new();
+            let mut runtime: Runtime<FakeHal, 2, 1> = Runtime::new(FakeHal::new());
+            let result = runtime.run_code_slice_with_const_pool(&code, &pool, &mut cursor, 10);
+            if fits {
+                let report = result.unwrap();
+                assert_eq!(
+                    report.return_value,
+                    Value::Bytes(ByteBuffer::from_slice(&pool[..len as usize]).unwrap())
+                );
+            } else {
+                assert_eq!(
+                    result,
+                    Err(RuntimeError {
+                        ip: 0,
+                        kind: RuntimeErrorKind::ByteBufferTooLarge,
+                    })
+                );
+            }
+        }
+    }
+
+    /// Every kind of value survives being split into a slot and joined
+    /// again, which is what every push and pop does.
+    #[test]
+    fn every_kind_of_value_survives_its_slot() {
+        let bytes = ByteBuffer::from_slice(&[1, 2, 3]).unwrap();
+        for value in [
+            Value::Unit,
+            Value::Bool(true),
+            Value::U8(0xFF),
+            Value::U16(0xFFFF),
+            Value::U32(0xFFFF_FFFF),
+            Value::I16(-2),
+            Value::Handle(Handle {
+                index: 3,
+                generation: 9,
+            }),
+            Value::Bytes(bytes),
+        ] {
+            let (slot, buffer) = Slot::split(value);
+            assert_eq!(buffer.is_some(), matches!(value, Value::Bytes(_)));
+            assert_eq!(slot.join(&buffer.unwrap_or_default()), value);
+        }
+    }
+
+    /// The DNS response parser reads bytes that came from the network. Each
+    /// row is a response a broken or hostile resolver could send; all but
+    /// the last two must be refused, and none may read out of bounds.
+    #[test]
+    fn dns_responses_are_parsed_defensively() {
+        const ID: u16 = 0x1234;
+        const HEADER: [u8; 12] = [0x12, 0x34, 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0];
+        const QUESTION: [u8; 5] = [0x00, 0x00, 0x01, 0x00, 0x01];
+        // name, type, class, ttl, data length, data
+        let a_record = |name: &[u8], ip: [u8; 4]| -> Vec<u8> {
+            let mut record = name.to_vec();
+            record.extend([0x00, 0x01, 0x00, 0x01, 0, 0, 0, 60, 0x00, 0x04]);
+            record.extend(ip);
+            record
+        };
+        let message = |header: [u8; 12], parts: &[&[u8]]| -> Vec<u8> {
+            let mut out = header.to_vec();
+            for part in parts {
+                out.extend(*part);
+            }
+            out
+        };
+        let refused = Err(RuntimeErrorKind::InvalidBytecode);
+        let good = message(HEADER, &[&QUESTION, &a_record(&[0x00], [192, 168, 1, 42])]);
+        assert_eq!(parse_dns_response_ipv4(ID, &good), Ok(0xC0A8_012A));
+
+        // Shorter than a header.
+        assert_eq!(parse_dns_response_ipv4(ID, &good[..11]), refused);
+        // An answer to somebody else's question.
+        assert_eq!(parse_dns_response_ipv4(ID + 1, &good), refused);
+        // A query, not a response.
+        let mut query = good.clone();
+        query[2] = 0x01;
+        assert_eq!(parse_dns_response_ipv4(ID, &query), refused);
+        // A response that reports an error (NXDOMAIN).
+        let mut nxdomain = good.clone();
+        nxdomain[3] = 0x83;
+        assert_eq!(parse_dns_response_ipv4(ID, &nxdomain), refused);
+        // Cut off at every length: never accepted, never a panic.
+        for len in 0..good.len() {
+            assert_eq!(parse_dns_response_ipv4(ID, &good[..len]), refused, "{len}");
+        }
+        // An answer count with no answers behind it.
+        assert_eq!(
+            parse_dns_response_ipv4(ID, &message(HEADER, &[&QUESTION])),
+            refused
+        );
+        // Answers, but none of them an IPv4 address.
+        let mut cname = a_record(&[0x00], [1, 2, 3, 4]);
+        cname[2] = 0x05;
+        assert_eq!(
+            parse_dns_response_ipv4(ID, &message(HEADER, &[&QUESTION, &cname])),
+            refused
+        );
+        // A compression pointer that points past the message.
+        assert_eq!(
+            parse_dns_response_ipv4(
+                ID,
+                &message(HEADER, &[&QUESTION, &a_record(&[0xC0, 0xFF], [1, 2, 3, 4])])
+            ),
+            refused
+        );
+        // A pointer cut off after its first byte.
+        assert_eq!(
+            parse_dns_response_ipv4(ID, &message(HEADER, &[&QUESTION, &[0xC0]])),
+            refused
+        );
+        // A label length with a reserved top bit, and one that is too long.
+        for bad_label in [0x40u8, 0x80] {
+            assert_eq!(
+                parse_dns_response_ipv4(
+                    ID,
+                    &message(
+                        HEADER,
+                        &[&QUESTION, &a_record(&[bad_label, 0x00], [1, 2, 3, 4])]
+                    )
+                ),
+                refused
+            );
+        }
+        // A label that claims more bytes than the message has.
+        assert_eq!(
+            parse_dns_response_ipv4(ID, &message(HEADER, &[&QUESTION, &[0x05, b'a']])),
+            refused
+        );
+
+        // Accepted: a name written out as labels, or as a pointer to the
+        // question, and an address that follows a record of another type.
+        let mut two_answers = HEADER;
+        two_answers[7] = 2;
+        let spelled = [1, b'a', 2, b'b', b'c', 0];
+        let mut spelled_question = spelled.to_vec();
+        spelled_question.extend([0x00, 0x01, 0x00, 0x01]);
+        assert_eq!(
+            parse_dns_response_ipv4(
+                ID,
+                &message(
+                    two_answers,
+                    &[
+                        &spelled_question,
+                        &cname,
+                        &a_record(&[0xC0, 0x0C], [10, 0, 0, 7])
+                    ]
+                )
+            ),
+            Ok(0x0A00_0007)
+        );
+    }
+
+    /// The same parser reached the way a program reaches it: a response for
+    /// another transaction is an error at the call.
+    #[test]
+    fn network_dns_response_ipv4_refuses_another_transactions_answer() {
+        let mut runtime: Runtime<FakeHal, 2, 1> = Runtime::new(FakeHal::new());
+        let response = dns_response_ipv4(0x4321, 0xC0A8_012A);
+        let module = Module {
+            flags: 0,
+            max_stack: 2,
+            code: &[
+                0x13,
+                0x34,
+                0x12,
+                0x16,
+                0x00,
+                0x00,
+                0x20,
+                0x40,
+                CAP_NETWORK_DNS_RESPONSE_IPV4 as u8,
+                0x50,
+            ],
+            const_pool: &response,
+        };
+        assert_eq!(
+            runtime.run_module(&module, 10),
+            Err(RuntimeError {
+                ip: 7,
+                kind: RuntimeErrorKind::InvalidBytecode,
+            })
+        );
+    }
+
+    /// A DNS exchange with arguments that cannot work is refused before a
+    /// socket is opened.
+    #[test]
+    fn dns_exchanges_with_impossible_arguments_open_no_socket() {
+        type Vm = Runtime<FakeHal, 4, 1>;
+        type Exchange = fn(&mut Vm) -> Result<ByteBuffer, RuntimeError>;
+        // A 30-byte name: header 12, length byte, name, root, type and class.
+        const LONG_NAME: [u8; 30] = [b'a'; 30];
+        assert!(12 + 1 + LONG_NAME.len() + 1 + 4 > MAX_BYTE_BUFFER_LEN);
+        let cases: [(&str, Exchange, RuntimeErrorKind); 5] = [
+            (
+                "no attempts",
+                |vm| vm.network_dns_exchange_udp_retry(0, 1, 2, b"example", 32, 0, 5, 9),
+                RuntimeErrorKind::InvalidBytecode,
+            ),
+            (
+                "no attempts, with a fallback that must not be tried",
+                |vm| vm.network_dns_exchange_udp_fallback(0, 1, 7, 2, b"example", 32, 0, 5, 9),
+                RuntimeErrorKind::InvalidBytecode,
+            ),
+            (
+                "an empty response buffer",
+                |vm| vm.network_dns_exchange_udp(0, 1, 2, b"example", 0, 9),
+                RuntimeErrorKind::ByteBufferTooLarge,
+            ),
+            (
+                "a response buffer longer than a byte buffer",
+                |vm| {
+                    vm.network_dns_exchange_udp(
+                        0,
+                        1,
+                        2,
+                        b"example",
+                        MAX_BYTE_BUFFER_LEN as u8 + 1,
+                        9,
+                    )
+                },
+                RuntimeErrorKind::ByteBufferTooLarge,
+            ),
+            (
+                "a name whose query does not fit a byte buffer",
+                |vm| vm.network_dns_exchange_udp(0, 1, 2, &LONG_NAME, 32, 9),
+                RuntimeErrorKind::ByteBufferTooLarge,
+            ),
+        ];
+        for (what, call, kind) in cases {
+            let mut runtime: Vm = Runtime::new(FakeHal::new());
+            assert_eq!(
+                call(&mut runtime),
+                Err(RuntimeError { ip: 9, kind }),
+                "{what}"
+            );
+            assert!(runtime.hal().events.is_empty(), "{what}");
+            assert_eq!(runtime.pending_dns_udp, None, "{what}");
+            assert!(!runtime.cleanup_pending, "{what}");
+        }
+    }
+
+    /// When the first resolver answers, the fallback resolver is never
+    /// contacted.
+    #[test]
+    fn dns_fallback_is_not_tried_when_the_primary_answers() {
+        let mut runtime: Runtime<FakeHal, 4, 1> = Runtime::new(FakeHal::new());
+        let response = runtime
+            .network_dns_exchange_udp_fallback(
+                0,
+                0x0808_0808,
+                0x0101_0101,
+                0x1234,
+                b"example",
+                32,
+                1,
+                5,
+                9,
+            )
+            .unwrap();
+        assert_eq!(
+            response,
+            ByteBuffer::from_slice(&dns_response_ipv4(0x1234, 0xC0A8_012A)).unwrap()
+        );
+        let opens: Vec<_> = runtime
+            .hal()
+            .events
+            .iter()
+            .filter(|event| matches!(event, Event::NetworkUdpOpen(..)))
+            .collect();
+        assert_eq!(opens, [&Event::NetworkUdpOpen(0, 0x0808_0808, 53)]);
+    }
+
+    /// Between attempts the VM sleeps. If the board cannot sleep, the
+    /// exchange ends with the board's error: it does not retry without the
+    /// backoff, it does not move on to the fallback, and the socket of the
+    /// failed attempt is already closed.
+    #[test]
+    fn a_failed_backoff_sleep_ends_the_dns_exchange() {
+        for fallback in [false, true] {
+            let mut runtime: Runtime<FakeHal, 4, 1> = Runtime::new(FakeHal::new());
+            runtime.hal_mut().udp_read_failures_remaining = 1;
+            runtime.hal_mut().sleep_failures_remaining = 1;
+            let result = if fallback {
+                // One attempt per resolver: the sleep is the one between
+                // the primary and the fallback.
+                runtime.network_dns_exchange_udp_fallback(
+                    0,
+                    0x0808_0808,
+                    0x0101_0101,
+                    0x1234,
+                    b"example",
+                    32,
+                    1,
+                    5,
+                    9,
+                )
+            } else {
+                runtime.network_dns_exchange_udp_retry(
+                    0,
+                    0x0808_0808,
+                    0x1234,
+                    b"example",
+                    32,
+                    3,
+                    5,
+                    9,
+                )
+            };
+            assert_eq!(
+                result,
+                Err(RuntimeError {
+                    ip: 9,
+                    kind: RuntimeErrorKind::BoardFault,
+                }),
+                "fallback {fallback}"
+            );
+            let events = &runtime.hal().events;
+            let count = |wanted: fn(&Event) -> bool| events.iter().filter(|e| wanted(e)).count();
+            assert_eq!(count(|e| matches!(e, Event::NetworkUdpOpen(..))), 1);
+            assert_eq!(count(|e| matches!(e, Event::NetworkUdpClose(..))), 1);
+            assert_eq!(events.last(), Some(&Event::Sleep(5)));
+            assert_eq!(runtime.pending_dns_udp, None);
+            assert!(!runtime.cleanup_pending);
+
+            // Recovery: the board sleeps again, and the same exchange works.
+            assert!(runtime
+                .network_dns_exchange_udp_retry(0, 0x0808_0808, 0x1234, b"example", 32, 3, 5, 9)
+                .is_ok());
+        }
+    }
+
+    /// A socket that will not close stops a fallback exchange as it stops a
+    /// retry: the VM keeps the socket, opens no other, and a reset that also
+    /// fails to close it reports that and keeps it for the next reset.
+    #[test]
+    fn dns_fallback_stops_at_a_socket_it_cannot_close_and_reset_retries() {
+        let mut runtime: Runtime<FakeHal, 4, 1> = Runtime::new(FakeHal::new());
+        runtime.hal_mut().udp_read_failures_remaining = 1;
+        for _ in 0..2 {
+            runtime
+                .hal_mut()
+                .close_failures
+                .push((CloseKind::Udp, 0x6_2003, HalError::BoardFault));
+        }
+        let result = runtime.network_dns_exchange_udp_fallback(
+            0,
+            0x0808_0808,
+            0x0101_0101,
+            0x1234,
+            b"example",
+            32,
+            1,
+            5,
+            9,
+        );
+        assert!(result.is_err());
+        assert_eq!(runtime.pending_dns_udp, Some(0x6_2003));
+        assert!(runtime.cleanup_pending);
+        let opens = |runtime: &Runtime<FakeHal, 4, 1>| {
+            runtime
+                .hal()
+                .events
+                .iter()
+                .filter(|event| matches!(event, Event::NetworkUdpOpen(..)))
+                .count()
+        };
+        assert_eq!(opens(&runtime), 1, "the fallback resolver was not tried");
+
+        // The first reset meets the second scripted close failure.
+        assert_eq!(
+            runtime.reset_vm(),
+            Err(RuntimeError {
+                ip: 0,
+                kind: RuntimeErrorKind::BoardFault,
+            })
+        );
+        assert_eq!(runtime.pending_dns_udp, Some(0x6_2003));
+        assert!(runtime.cleanup_pending);
+        // The second closes it, and the VM is usable again.
+        assert_eq!(runtime.reset_vm(), Ok(()));
+        assert_eq!(runtime.pending_dns_udp, None);
+        assert!(!runtime.cleanup_pending);
+        assert!(runtime
+            .network_dns_exchange_udp(0, 0x0808_0808, 0x1234, b"example", 32, 9)
+            .is_ok());
+        assert_eq!(opens(&runtime), 2);
+    }
+
+    /// A handle names a slot and the generation it was opened in. Once the
+    /// slot is closed, the same handle closes nothing: not the closed slot,
+    /// and not whatever is opened in that slot next.
+    #[test]
+    fn a_closed_handle_closes_nothing() {
+        let mut runtime: Runtime<FakeHal, 4, 2> = Runtime::new(FakeHal::new());
+        let refused = Err(RuntimeError {
+            ip: 5,
+            kind: RuntimeErrorKind::HandleNotFound,
+        });
+        let first = runtime.alloc_handle(0, HandleKind::Gpio, 13);
+        assert_eq!(runtime.close_handle(first, 5), Ok(()));
+        assert_eq!(runtime.close_handle(first, 5), refused);
+
+        // The slot is opened again: a new generation, which the stale
+        // handle does not name.
+        let second = runtime.alloc_handle(0, HandleKind::Gpio, 14);
+        assert_eq!(second.index, first.index);
+        assert_ne!(second.generation, first.generation);
+        assert_eq!(runtime.close_handle(first, 5), refused);
+        assert!(runtime.handles[0].open);
+        assert_eq!(runtime.close_handle(second, 5), Ok(()));
+
+        // A handle whose slot does not exist.
+        let nowhere = Handle {
+            index: 2,
+            generation: 0,
+        };
+        assert_eq!(runtime.close_handle(nowhere, 5), refused);
+    }
+
+    /// A board implements seven methods and inherits the rest. What it
+    /// inherits must refuse: a board that never said it can store a program,
+    /// close a TCP socket or reboot into its bootloader must not appear to.
+    #[test]
+    fn a_board_that_implements_only_the_required_methods_refuses_the_rest() {
+        struct BareHal;
+        impl BoardHal for BareHal {
+            fn capabilities(&self) -> CapabilitySet {
+                CapabilitySet::blink_mvp()
+            }
+            fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
+                Ok(1)
+            }
+            fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
+                Ok(())
+            }
+            fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
+                Ok(Level::Low)
+            }
+            fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
+                Ok(())
+            }
+            fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
+                Ok(())
+            }
+            fn now_ms(&self) -> u32 {
+                0
+            }
+        }
+        let mut hal = BareHal;
+        let unsupported = Err(HalError::UnsupportedMode);
+        assert_eq!(hal.network_tcp_close(1), unsupported);
+        assert_eq!(hal.store_program(1, 0, 0, &[0x00]), unsupported);
+        assert!(!hal.supports_bootloader_reboot());
+        assert_eq!(hal.reboot_to_bootloader(), unsupported);
+        // The required methods are this test's own; use them so that the
+        // fake is not dead code.
+        assert_eq!(hal.gpio_open(13, GpioMode::Output), Ok(1));
+        assert_eq!(hal.gpio_write(1, Level::High), Ok(()));
+        assert_eq!(hal.gpio_read(1), Ok(Level::Low));
+        assert_eq!(hal.gpio_close(1), Ok(()));
+        assert_eq!(hal.sleep_ms(1), Ok(()));
+        assert_eq!(hal.now_ms(), 0);
+        assert_eq!(hal.capabilities(), CapabilitySet::blink_mvp());
     }
 }
