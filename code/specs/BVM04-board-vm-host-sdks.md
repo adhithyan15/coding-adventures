@@ -103,6 +103,126 @@ led.low
 
 All three examples must eventually encode the same operations.
 
+## Device abstractions (BVM26)
+
+Added for BVM26 (device abstractions: sensors, drivers and composed
+systems), in its wording. It is a proposed design; this section records
+what it asks of a host SDK so that the two documents agree before code.
+
+Think of four floors in a building. Each floor talks only to the one below:
+
+```text
+ 4  composition   schedule, filter, threshold, several devices   (your language)
+ 3  device        a typed object: temperature in °C, g, pressed  (your language)
+ 2  driver        one part's register map and arithmetic         (Rust, once)
+ 1  bus           I²C / ADC / PWM / GPIO operations              (Board VM calls)
+```
+
+- **Floors 1 and 2, the bus and the drivers, are written once, in Rust**
+  (`board-vm-drivers`): each part's register map, its arithmetic, the
+  transactions it sends, and the typing of its faults.
+- **Floors 3 and 4, device objects and composition, are written in each
+  language**, idiomatically, as thin layers over that one implementation.
+- **No language package may re-implement a driver's register map, its
+  arithmetic or the transaction it sends.**
+- A language reaches the Rust drivers in one of two ways: Python, Ruby and
+  Elixir through their native extension; Lua and AWK through
+  `board-vm-session` (BVM04h). There is no third.
+
+Its scope is Python, Ruby, Elixir, Lua and AWK. The TypeScript, Go, Java, C#
+and C clients are out of scope for it.
+
+**Handles: authority is per part.** The facade's entry points for a device
+are sealed handles, each for one part, and each can be claimed once:
+
+```text
+board.i2c(1).device(0x76)          one address on one bus
+board.pin(13).output()             one pin, one mode
+board.pin(2).input(pull="up")
+board.pin("A0").analog()
+board.pin(9).pwm()
+```
+
+A device accepts only handles, never the board. `board.gpio(13).output()`
+in the reference shape above is the older spelling of
+`board.pin(13).output()`; BVM26's is the one its five languages implement.
+
+**Errors.** BVM26 has one taxonomy across the five languages: every error
+carries a `kind`, an `effect` (`not_sent` or `unknown`: whether the board
+may have acted) and a `message`, and the fields that apply. No BVM26 kind
+has the name of a BVM04h kind; its table maps every BVM04h kind and every
+board code to one of its own. The fields this document's "Error Handling"
+preserves are carried inside it (`board_code`, `offset`).
+
+**Outputs.** An SDK must not let an output's object claim more than the
+board has answered for: an actuator's state is `driven`, `unknown` or
+`not_driven`, each with the host-clock time of the board answer that
+established it. A first drive follows latch before direction (BVM14).
+Whether an output stays driven across programs is BVM26's session-held
+resources (BVM22 bit 22), pending the owner's approval.
+
+## Live control: uploads, runs and stopping (BVM27)
+
+Added for [BVM27](BVM27-live-control.md). Every SDK with a client layer
+implements this; the Rust client is the reference.
+
+**Upload.** `upload(program_id, module, policy)` sends a module of any
+length up to the board's `max_program_bytes`:
+
+- It refuses locally a module longer than the host table's
+  `max_program_bytes` (`ModuleTooLarge { len, max }`), and any payload above
+  the board's `max_frame_payload`.
+- It splits the module by the `max_chunk_bytes` the board states in its
+  `PROGRAM_BEGIN` response, one chunk in flight, and checks every value a
+  response carries before using it (BVM01, "Host operation response
+  mapping"). A response that fails a check is a protocol error and the
+  session is not reused.
+- The **policy** says whether the upload may drop the program it replaces
+  when both do not fit (`discard_first`), and whether to send the bytes
+  even if the board already holds them (`force`; every flow that ends in
+  `STORE_PROGRAM` sets it).
+- The recovery from each upload error is BVM27 1.6. Upload errors are no
+  longer all fatal.
+- `UploadReport` gains `chunks`, `retries`, and
+  `replaced: Fresh | Atomic | Discarded | AlreadyLoaded`.
+
+**Run, stop, wait, status.**
+
+```rust
+let run = client.start_run(program_id, flags, budgets)?;   // RUN sent
+run.stop()?;                    // may be called while the run is in flight
+let report = run.wait()?;       // the RUN's report
+```
+
+- `run()` remains, as `start_run(..)?.wait()`.
+- `wait_or_stop(&StopSignal)` takes a flag another thread may set (a Ctrl-C
+  handler); it sends `STOP` when the flag is set and collects both reports.
+- `status()` sends `RUN_STATUS` and returns the board's last-run record. It
+  is how a host learns that a background run ended on its own.
+- Every `RUN` carries the session number from the client's own `HELLO_ACK`.
+- The client checks both budgets against the host table's caps and the
+  `background_runs` bit before sending (`BackgroundRunsUnsupported`).
+- Deadlines are derived from what was asked for (BVM27 2.8). When a
+  foreground `RUN` passes its deadline the client asks `RUN_STATUS`; it
+  sends the `RUN` again only when the board is still in its session and the
+  record shows the request never started.
+
+**New client errors.** `SessionLost` (another `HELLO` has happened; the
+outcome of the `RUN` is unknown), `BoardReset` (the boot nonce changed, or
+the board answered `NoSession`; the run is gone and is not sent again),
+`BoardUnresponsive`, `BoardBusy`, `LinkLost`, `ModuleTooLarge`,
+`PayloadExceedsBoardLimit`, `BoardFrameLimitUnusable`, `ResponseTooLarge`,
+`BackgroundRunsUnsupported`. In each of the first three the client reports
+and leaves the decision to its caller, because a second run of a program
+that moves an actuator is worse than an error.
+
+**New board codes.** Every SDK maps `0x0006 Busy`, `0x0007 NoSession`,
+`0x0008 StaleSession`, `0x0210` to `0x021A` and `0x0221 BudgetNotAllowed`
+(BVM01) to a named error. `ErrorPayload.bytecode_offset` is renamed
+`detail`; the preserved field list below carries it under that name, and an
+SDK presents it as a bytecode offset only for run-time and validation
+errors.
+
 ## REPL Contract
 
 The first CLI REPL can be line-oriented:
@@ -268,7 +388,7 @@ An SDK can eject in three ways, depending on board support and host tooling:
 
 | Eject mode | Requirement | SDK action |
 |---|---|---|
-| `store` | board reports `supports_store_program` | upload module and send `STORE_PROGRAM` |
+| `store` | board reports `supports_store_program` | upload module with `force` and send `STORE_PROGRAM` with the module's length and CRC-32, which the board checks against what it holds (BVM27) |
 | `firmware` | board package supports firmware generation | emit or flash runtime + embedded module |
 | `artifact` | user wants files only | write bytecode module and manifest |
 
@@ -341,7 +461,7 @@ code
 name
 request_id
 program_id
-bytecode_offset
+detail          (was bytecode_offset; BVM01)
 message
 ```
 
@@ -375,6 +495,15 @@ does not replace this semantic count check.
 
 The protocol does not require pipelining in v1. SDKs should serialize requests
 unless the board descriptor reports `transport.pipelining`.
+
+One exception is not pipelining ([BVM27](BVM27-live-control.md) 2.4): while
+a `RUN` is in flight a client may have one control request outstanding
+(`STOP`, `RESET_VM`, `PING`, `HELLO`, `RUN_STATUS`, `BOOTLOADER_REBOOT`),
+and may have sent at most 64 bytes of them unanswered. The session then
+accepts a response for either outstanding id; a repeated response for a
+control id it has already completed is dropped, and any other id is a
+protocol error. A sync client offers this through `run.stop()` from another
+thread or `wait_or_stop`; an async client through its ordinary calls.
 
 Language-specific async support:
 
@@ -445,6 +574,10 @@ pub trait BoardFacade {
 - REPL smoke tests using a fake board.
 - Cross-language parity test: JS, Python, Ruby, Java, Lua builders all emit the
   same blink bytecode.
+- Live control ([BVM27](BVM27-live-control.md)): the upload splitter and its
+  recovery table against a scripted board; the deadline recovery of 2.8,
+  one test per branch, including that the `RUN` is sent again in exactly
+  one case; own-codec clients run BVM09's fault scripts.
 
 ## Future Extensions
 
