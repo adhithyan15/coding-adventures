@@ -357,7 +357,7 @@ match the registered handlers.
 
 ### Callable capabilities and admission
 
-> Proposed change: see [BVM22](BVM22-static-capability-tables.md), which replaces the reported capability list with a table identity.
+> Proposed change: see [BVM22](BVM22-static-capability-tables.md), which replaces the reported capability list with a 64-bit feature set in `HELLO_ACK` and host tables keyed by board id.
 
 A capability id is **callable** on a board only if both of these hold:
 
