@@ -147,7 +147,6 @@ def _origins(rows, expected):
 def _origin_records(rows):
     for row in rows:
         _record(row, ("test_id", "path", "sha256"))
-    return rows
 
 
 def _inventory(payloads):
