@@ -24,9 +24,11 @@ count)` arguments. They use the shared validated entry-root constructor to
 retain caller-frame roots and registered globals and append the initialized
 48-byte snapshot as a conservative region. Validate count, pointer, alignment,
 exact snapshot placement below the anchor, frame and stack bounds, and
-`MAX_STACK_SCAN` before reading snapshot words. Invalid roots at start leave no
-incremental phase active; invalid roots at finish abandon the phase without
-sweeping. Keep the existing non-Linux spill-based fallback.
+`MAX_STACK_SCAN` before reading snapshot words. If no phase is active, invalid
+roots at start leave no incremental phase active; invalid roots at finish
+abandon the current phase without sweeping. Preserve the existing active-phase
+precondition and do not replace or abandon an already active cycle at start.
+Keep the existing non-Linux spill-based fallback.
 
 Start passes those root inputs to the real `FlatHeap::incremental_start`,
 which shades the start-of-cycle roots. Step continues to drain the real bounded
