@@ -27,6 +27,8 @@ RELEASE = re.compile(r"(?im)^(?:- )?Released:\s+`?([A-Za-z0-9./_-]+)`?\s+is now 
 UPDATE_SLOT = re.compile(
     r"(?im)^(?:- )?(?:Update-push slot granted|Used the .*? update-push slot)[^\n]*?#(\d+)"
 )
+SAME_TURN_CORRECTION = re.compile(r"(?im)^(?:- )?same[- ]turn correction(?:[ \t:]|$)")
+TICK_MINUTES = 20
 WAITING = {"QUEUED", "PENDING", "REQUESTED", "WAITING", "EXPECTED"}
 
 
@@ -66,10 +68,18 @@ def valid_branch(branch: str) -> bool:
     )
 
 
+def release_tick(moment: datetime) -> datetime:
+    """Return the start of the UTC 20-minute tick containing a timestamp."""
+    if moment.tzinfo is None:
+        raise QueueError("release timestamps must include a timezone")
+    utc = moment.astimezone(UTC)
+    return utc.replace(minute=(utc.minute // TICK_MINUTES) * TICK_MINUTES, second=0, microsecond=0)
+
+
 def read_queue(comments: list[dict], now: datetime) -> Queue:
     """Interpret owner comments in creation order. A change of head keeps a turn."""
     queue = Queue({}, defaultdict(set), {}, set(), False)
-    hour = now.astimezone(UTC).strftime("%Y-%m-%dT%H")
+    current_tick = release_tick(now)
     for row in sorted(comments, key=lambda row: (row["created_at"], row["id"])):
         if row["author_association"] != "OWNER":
             continue
@@ -80,7 +90,13 @@ def read_queue(comments: list[dict], now: datetime) -> Queue:
             slots = {int(number) for number in UPDATE_SLOT.findall(body)}
             queue.releases.update((branch, int(number)) for branch, number in releases)
             queue.update_slots.update(slots)
-            queue.slot_used |= row["created_at"].startswith(hour) and bool(releases or slots)
+            created_at = datetime.fromisoformat(row["created_at"])
+            same_turn_correction = SAME_TURN_CORRECTION.search(body) is not None
+            queue.slot_used |= (
+                release_tick(created_at) == current_tick
+                and bool(releases or slots)
+                and not same_turn_correction
+            )
             continue
         if kind not in {"queue-request v1", "queue-withdraw v1"}:
             continue
@@ -127,7 +143,7 @@ def gate_reasons(
     if waiting_prs:
         reasons.append("queued or unreported checks on " + ", ".join(f"#{n}" for n in waiting_prs))
     if slot_used:
-        reasons.append("this UTC hour already has a release or update slot")
+        reasons.append("this UTC 20-minute tick already has a release or update slot")
     return reasons
 
 
@@ -416,8 +432,8 @@ def plan(
             raise QueueError("a selected head moved during planning")
     if ready and not gate["reasons"]:
         current_time = clock() if clock else now
-        if current_time.replace(minute=0, second=0, microsecond=0) != now.replace(minute=0, second=0, microsecond=0):
-            raise QueueError("the release hour changed during planning")
+        if release_tick(current_time) != release_tick(now):
+            raise QueueError("the release tick changed during planning")
         fresh_queue = read_queue(reader.comments(), current_time)
         fresh_pulls = reader.open_pulls()
         if fresh_queue != queue or pull_heads(fresh_pulls) != pull_heads(pulls):

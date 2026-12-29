@@ -84,6 +84,37 @@ class Parsing(unittest.TestCase):
         self.assertFalse(state.slot_used)
         self.assertEqual(state.releases, {"work/old": 37})
 
+    def test_release_slots_reset_on_utc_twenty_minute_boundaries(self):
+        cases = (
+            ("2026-12-29T19:59:59Z", datetime(2026, 12, 29, 20, 0, tzinfo=UTC), False),
+            ("2026-12-29T20:00:00Z", datetime(2026, 12, 29, 20, 19, 59, tzinfo=UTC), True),
+            ("2026-12-29T20:19:59Z", datetime(2026, 12, 29, 20, 19, 59, tzinfo=UTC), True),
+            ("2026-12-29T20:20:00Z", datetime(2026, 12, 29, 20, 20, tzinfo=UTC), True),
+            ("2026-12-29T20:19:59Z", datetime(2026, 12, 29, 20, 20, tzinfo=UTC), False),
+            ("2026-12-29T20:39:59Z", datetime(2026, 12, 29, 20, 40, tzinfo=UTC), False),
+            ("2026-12-29T20:20:00+00:00", datetime.fromisoformat("2026-12-29T12:19:59-08:00"), False),
+            ("2026-12-29T20:20:00Z", datetime.fromisoformat("2026-12-29T12:20:00-08:00"), True),
+        )
+        for stamp, now, expected in cases:
+            with self.subTest(stamp=stamp, now=now):
+                record = comment(
+                    1, "coordinator-note v1\n\nReleased: work/alpha is now #38",
+                    when=stamp,
+                )
+                self.assertEqual(queue.read_queue([record], now).slot_used, expected)
+
+    def test_same_turn_correction_does_not_use_another_slot(self):
+        record = comment(
+            1,
+            "coordinator-note v1\n\n"
+            "Same-turn correction for #22188 at 0fc1221f284c0b2e8216a6f6254aad00afb7b7be.\n"
+            "Used the same-turn update-push slot for #22188.",
+            when="2026-12-29T20:01:00Z",
+        )
+        data = queue.read_queue([record], NOW)
+        self.assertFalse(data.slot_used)
+        self.assertEqual(data.update_slots, {22188})
+
     def test_active_slot_and_previous_releases(self):
         data = queue.read_queue([
             comment(1, "coordinator-note v1\n\nReleased: `work/alpha` is now #38"),
@@ -99,6 +130,7 @@ class Parsing(unittest.TestCase):
         reasons = queue.gate_reasons(50, 0, 50, [4], True)
         self.assertEqual(len(reasons), 5)
         self.assertIn("#4", " ".join(reasons))
+        self.assertIn("20-minute tick", reasons[-1])
         for checks, waiting in (([], True), ([{"status": "QUEUED"}], True),
                                 ([{"state": "PENDING"}], True), ([{"status": "IN_PROGRESS"}], False)):
             self.assertEqual(queue.check_waiting({"statusCheckRollup": checks}), waiting)
@@ -169,7 +201,7 @@ class LivePlan(unittest.TestCase):
             if "head_sha" in data:
                 return json.dumps({"workflow_runs": self.main_ci})
             if data["status"] == ["queued"]:
-                self.assertEqual(data["created"], [">=2026-12-28T20:15:00Z"])
+                self.assertTrue(data["created"][0].startswith(">=2026-12-28T20:"))
                 return json.dumps({"total_count": self.queued})
             return json.dumps({"total_count": self.running})
         if endpoint.endswith("/jobs"):
@@ -504,8 +536,9 @@ class LivePlan(unittest.TestCase):
         self.pulls[0]["statusCheckRollup"][0]["status"] = "COMPLETED"
         with self.assertRaisesRegex(queue.QueueError, "running checks changed"):
             race(lambda: self.pulls[0]["statusCheckRollup"][0].update(status="IN_PROGRESS"))
-        with self.assertRaisesRegex(queue.QueueError, "release hour changed"):
-            self.ready(clock=lambda: NOW + timedelta(hours=1))
+        self.assertIsNotNone(self.ready(clock=lambda: NOW.replace(minute=19, second=59))["next"])
+        with self.assertRaisesRegex(queue.QueueError, "release tick changed"):
+            self.ready(clock=lambda: NOW + timedelta(minutes=20))
 
     def test_rechecks_canonical_candidate_ref(self):
         head = self.branch("work/candidate", {"candidate": "ready"})
