@@ -827,6 +827,10 @@ was written). The contract BVM27 needs from it:
    - re-derive the peak by measurement on the translated engine, over a
      program set that it argues contains the fastest.
 
+   BVM25 takes the first, by bounding what a dispatched word may charge
+   ([BVM25, "What a dispatched word may
+   charge"](BVM25-fast-form-for-the-live-interpreter.md#what-a-dispatched-word-may-charge)).
+
    Whichever it does, it adds a `Dispatch` variant, and every port's
    `peak_instructions_per_second.measured_on` must be changed to it by a
    commit that carries the new figure (below). W15 does this.

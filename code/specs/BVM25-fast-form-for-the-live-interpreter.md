@@ -851,6 +851,106 @@ only at a check point or inside an owed sleep.
   restarted: it ends, released, with the typed reason `CursorInvalidated`
   in its run record.
 
+### What a dispatched word may charge
+
+The stuck-clock test and the instruction cap ([BVM27 2.2 and
+2.6](BVM27-live-control.md#22-what-ends-a-slice)) both rest on one fact: `n`
+counted instructions take at least `n / peak` seconds. A translator breaks
+it if a word may charge any number: a loop of `Nop`s would count without
+dispatching. So the charge per word is bounded **by construction**
+([BVM27 1.7](BVM27-live-control.md#17-composition), item 9, first option).
+
+Each word kind `w` has a static maximum charge `c(w)`, the most
+instructions the translator naturally folds into a word of that kind:
+
+| Word | `c(w)` | For example |
+| --- | ---: | --- |
+| the binary operations | 4 | two pushes, the operation, the `LOCAL_SET` that stores it |
+| `GPIO_OPEN` | 4 | pin, mode, call, store |
+| `NEZ` | 3 | push, `NEZ`, store |
+| `JZ`, `JNZ` | 3 | push, `NEZ`, the jump |
+| `GPIO_WRITE`, `GPIO_READ` | 3 | |
+| `MOV`, `LOADK`, `LOADK32`, `GPIO_CLOSE`, `SLEEP`, `SLEEP_LAST`, `NOW`, `RETURN` | 2 | a push and its consumer |
+| `BRIDGE` | 4 | |
+| `COUNT` | `R` = 4 | |
+| `JMP`, `HALT` | 1 | |
+
+`R` = 4 is the largest of them.
+
+**The rule.** A *flush segment* is the run of words from the last word that
+charged, or from a jump target, through the next word that charges. The
+count a segment charges is at most the sum of `c(w)` over its words. Where
+the pending count would exceed that, the translator first emits `COUNT`
+words, each taking at most what the segment so far allows. No new "no
+image" reason exists. Every word of a segment is dispatched whenever its
+charging word is (a segment is entered only at its start), and charges are
+taken after the instructions they cover, so on any execution
+
+```text
+counted instructions  <=  sum of c(w) over dispatched words
+cycles                >=  counted instructions · min over w of cycles(w) / c(w)
+```
+
+and the peak of a port is
+
+```text
+peak = cpu_hz / (min over w of cycles(w) / c(w)),  rounded up
+```
+
+A measured rate must come in at or below it.
+
+**What this costs, and who pays.** Ordinary code charges fewer instructions
+than its words allow, so it gets no filler. Code made of instructions that
+emit nothing (`Nop`, `DUP`, `DROP`, unused pushes) gets one `COUNT` for every
+four of them. Such a loop body longer than about 500 instructions no longer
+fits a jump's offset, so it runs in the stack interpreter.
+
+The peak is up to `R` times a peak stated per dispatch, and both figures
+derived from it grow with it:
+
+- **A stopped clock is found up to `R` times later**: after
+  `21 ms · peak` counted instructions, at whatever rate they run.
+- **The foreground instruction cap is up to `R` times looser** as a
+  backstop. The time cap is unchanged.
+
+Both derived figures must fit a `u32`:
+`STUCK_CLOCK_INSTRUCTIONS = 21 · peak / 1000` and
+`max_foreground_instructions = 20 · peak` (10 s). The second is the tight
+one: it needs `peak <= 214,748,364`. The 21-fold margin between the peak and
+the rate at which a working clock could be accused is not spent: it is the
+definition of the limit.
+
+**Provisional peak, for the bench images of work item 5.** Until the words
+are timed, take 5 cycles as the least any dispatch of this loop can cost (a
+load, a mask, a table branch, the branch back), so
+`peak = 4 · cpu_hz / 5`:
+
+| | ESP32 | Pico | Uno R4 |
+| --- | ---: | ---: | ---: |
+| Provisional peak | 192,000,000 | 100,000,000 | 38,400,000 |
+| `STUCK_CLOCK_INSTRUCTIONS` | 4,032,000 | 2,100,000 | 806,400 |
+| `max_foreground_instructions` | 3,840,000,000 | 2,000,000,000 | 768,000,000 |
+
+It is arithmetic, not a measurement, and no board ships with it.
+
+**Fallback, not adopted:** have the stuck-clock test count dispatches instead
+of instructions, if the measured dilution proves unacceptable.
+
+### Which dispatch form a build is
+
+- One new `Dispatch` variant for the fast loop, selected by the runtime's
+  feature. A fast build can still run a module in the stack interpreter, so
+  its peak covers **both** loops: the larger of the two.
+- The hash markers cover the fast loop's dispatch, its timed test after a
+  call, and the translator's `c(w)` table and `R`, with their own region
+  count and hash constant for the fast build.
+- Ports stay on `Interpreter1` until the step that enables the feature on a
+  board, which changes the feature, `measured_on` and the figure in one
+  commit. The measurement before it takes W0's peak again on **both** loops
+  with W5's per-call test.
+- Nothing on a board may rely on L23 (b) for the fast loop until W9a's
+  counted clock exists.
+
 ### Faults, and the paths that end a run
 
 * **Only calls fault** in a translated program, and each call's faults are
@@ -1259,6 +1359,14 @@ on a board until step 3's harness is green.
 | 5 | 3, 4 | **The fast loop and the bridge call** in the runtime, behind the cargo feature; the cache; the per-run choice of form; the cursor; the workspace sized per port, with the Uno R4's painted-stack measurement (about 0.8 KB estimated there; see "RAM, all of it static") | Verification 1 to 5 with the real loop, on the host and on the virtual board |
 | 6 | 5, BVM27 W3 | **BVM27 W15**, as amended below: translation inside `PROGRAM_END`, `arena_need(n) = n`, the form and reason, `end_timeout_ms` with translation included | BVM27's L1 and L2 with the translator |
 | 7 | 6 | **A full BVM20 run** on the three boards, fast form on and off; BVM03's and BVM20's tables rewritten from it | The run's evidence |
+
+**Work item 5, in steps.** 5.0, the charge bound above; 5.1, the depth in
+check-point words; 5.2, the loop in the runtime, passing the differential
+suite, with the host model removed in a following commit; 5.3, timed slices,
+with negative controls of their own in a mutant script (a last sleep still
+pauses when owed, every waiting call has its test after it, the count is
+exact in the middle of a block); 5.4, per-port sizes; 5.5, bench images and
+measurements on the three boards; 5.6, the feature on in the board crates.
 
 **What item 5 owes because of W5**, from its review:
 
