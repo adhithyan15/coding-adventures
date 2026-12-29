@@ -21,6 +21,7 @@ the script as unresolved.
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from functools import lru_cache
 
@@ -78,6 +79,55 @@ def logical_lines(script: str) -> tuple[str, ...] | None:
         done.append(_join(parts).strip(_BLANK))
         parts = []
     return None if parts else tuple(done)
+
+
+# One token at a time.  Quoting beyond a plain double-quoted string, expansion,
+# redirection, grouping and every operator but `;` and `&&` match nothing.
+_PART = r'"[^"`$\\]*"'
+_PLAIN = r""" \t;&|<>()$`"'\\"""
+_TOKEN = re.compile(
+    rf"""(?P<blank>[ \t]+)
+    |(?P<operator>;|&&)
+    |(?P<comment>\#.*)
+    |(?P<word>(?:[^{_PLAIN}\#]|{_PART})(?:[^{_PLAIN}]|{_PART})*)""",
+    re.VERBOSE,
+)
+
+
+def simple_commands(script: str) -> list[list[str]] | None:
+    """The script as commands of words, for scripts made of nothing else.
+
+    Words keep their quotes.  A ``#`` starts a comment only where a word could
+    start, as in bash: ``a#`` is a word, ``a #`` is a word and a comment.
+    ``None`` for anything more than words joined by newlines, ``;`` and ``&&``.
+    """
+    lines = logical_lines(script)
+    if lines is None:
+        return None
+    commands: list[list[str]] = []
+    for line in lines:
+        words: list[str] = []
+        position, operator = 0, ""
+        while position < len(line):
+            token = _TOKEN.match(line, position)
+            if token is None:
+                return None
+            position = token.end()
+            if token["comment"]:
+                break
+            if token["word"]:
+                words.append(token["word"])
+                operator = ""
+            elif token["operator"]:
+                if not words:
+                    return None  # bash: a syntax error
+                commands.append(words)
+                words, operator = [], token["operator"]
+        if words:
+            commands.append(words)
+        elif operator != ";":
+            return None  # nothing but a comment, or `&&` left hanging
+    return commands
 
 
 def _join(parts: list[str]) -> str:

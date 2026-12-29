@@ -76,10 +76,15 @@ UNRESOLVED (the trace says so when one matters):
 
 Re-running one chosen job is documented but not modelled.
 
-Three guard shapes are recognised rather than executed: a script of `echo`
-lines ending in `exit N` always fails; the one-line
-`if [ "${{ github.run_attempt }}" != "1" ]; then ...; exit N; fi` fails from
-attempt 2; and the "Refuse a stale re-run" script (`set -euo pipefail`,
+Three guard shapes are recognised rather than executed. A script of `echo`
+commands ending in `exit N`, with N from 1 to 255, always fails (bash takes the
+status modulo 256, so `exit 256` succeeds). It is read as shell tokens, never
+as text, so a `#` that comments out the `exit` is seen; only words, plain
+double-quoted strings, newlines, `;` and `&&` are accepted. A script of lines
+that start with `echo` or `exit`, mentions `exit`, and is not of that shape is
+UNRESOLVED. The one-line
+`if [ "${{ github.run_attempt }}" != "1" ]; then ...; fi` around such a script
+fails from attempt 2. The "Refuse a stale re-run" script (`set -euo pipefail`,
 `git ls-remote` of main, compare with `RUN_SHA`, `exit 1`) fails when main's
 tip, injected as `MainBranch`, is not the run's commit. The repository form asks
 `origin` and so needs the publisher checkout; the generator's form asks
@@ -154,6 +159,11 @@ ends at `\n`, only spaces and tabs are blank, and comment lines are dropped
 before continuations are joined. A `run:` script with a control character other
 than tab and newline, an unusual separator, a blank or comment line after a
 backslash, or a `#` on a continued line is UNRESOLVED.
+
+Action `with:` inputs are read as the action reads them: names ignore case, a
+YAML null is the empty string, values are trimmed as JavaScript trims, and an
+empty value is unset. A name given twice or a value that is not a scalar is
+UNRESOLVED.
 
 In a job that publishes, these are UNRESOLVED too:
 

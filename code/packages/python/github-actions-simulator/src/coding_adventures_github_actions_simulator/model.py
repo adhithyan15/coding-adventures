@@ -31,7 +31,7 @@ from .recognise import (
     looks_like_publisher,
     script_publisher,
 )
-from .shell import logical_lines
+from .shell import logical_lines, simple_commands
 
 MAX_TEXT = 200_000
 MAX_JOBS = 64
@@ -139,32 +139,87 @@ def unrecognised_build_or_check(script: str) -> bool:
     return not all(_INSTALL_LINE.fullmatch(line) for line in lines)
 
 
-# Guard scripts are recognised by shape, not interpreted.  An `echo` may hold
-# a plain or double-quoted message with nothing the shell would expand.
-_ECHO = r'echo(?: "[^"`$\\]*"| [^;&|<>`$"\'\\()]*)?'
-_EXIT = r"exit [1-9][0-9]{0,2}"
-_RERUN_GUARD = (
-    r'if \[ "\$\{\{ github\.run_attempt \}\}" != "1" \]; then '
-    rf"(?:{_ECHO}; )?{_EXIT}; fi"
-)
-
-
-def _script_lines(script: str) -> list[str]:
-    return list(logical_lines(script) or ())
+# Guard scripts are recognised by shape, not interpreted.  The shape is read
+# from shell tokens, never from the raw text: `echo #; exit 1` succeeds, and a
+# pattern over the text cannot tell.
+_EXIT_STATUS = re.compile(r"[1-9][0-9]{0,2}")
+_RERUN_HEAD = 'if [ "${{ github.run_attempt }}" != "1" ]; then '
+_RERUN_TAIL = "; fi"
 
 
 def only_exits_non_zero(script: str) -> bool:
-    """Comments and echoes, ending in ``exit N``: the script always fails."""
-    lines = _script_lines(script)
-    if not lines or not re.fullmatch(rf"(?:{_ECHO} ?(?:&&|;) ?)?{_EXIT}", lines[-1]):
+    """``echo`` commands and then ``exit N``: the script always fails.
+
+    ``N`` is 1 to 255.  bash takes the status modulo 256, so ``exit 256``
+    succeeds.
+    """
+    commands = simple_commands(script)
+    if not commands or any(words[0] != "echo" for words in commands[:-1]):
         return False
-    return all(re.fullmatch(_ECHO, line) for line in lines[:-1])
+    last = commands[-1]
+    return (
+        len(last) == 2
+        and last[0] == "exit"
+        and _EXIT_STATUS.fullmatch(last[1]) is not None
+        and int(last[1]) <= 255
+    )
 
 
 def exits_on_rerun(script: str) -> bool:
     """The one-line shell test that fails when ``run_attempt`` is not 1."""
-    lines = _script_lines(script)
-    return len(lines) == 1 and re.fullmatch(_RERUN_GUARD, lines[0]) is not None
+    lines = logical_lines(script)
+    if lines is None or len(lines) != 1:
+        return False
+    line = lines[0]
+    if not (line.startswith(_RERUN_HEAD) and line.endswith(_RERUN_TAIL)):
+        return False
+    return only_exits_non_zero(line[len(_RERUN_HEAD) : -len(_RERUN_TAIL)])
+
+
+def unrecognised_guard(script: str) -> bool:
+    """It reads like a guard, ``echo`` and ``exit``, but may not fail."""
+    lines = logical_lines(script) or ()
+    return (
+        bool(lines)
+        and all(re.match(r"(?:echo|exit)(?![A-Za-z0-9_-])", line) for line in lines)
+        and any(re.search(r"\bexit\b", line) for line in lines)
+        and not only_exits_non_zero(script)
+    )
+
+
+# `String.prototype.trim`, which is what `@actions/core` getInput applies.
+_JS_BLANKS = (
+    "\t\n\v\f\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006"
+    "\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+)
+
+
+def _text(value: object) -> str:
+    """A YAML scalar as the runner passes it on: ``null`` is the empty string."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def _inputs(raw: object, what: str, notes: list[str]) -> tuple[tuple[str, str], ...]:
+    """``with:`` as the action will read it.
+
+    Names ignore case (the runner passes ``INPUT_<NAME>``), and values are
+    trimmed, so ``"code/scripts "`` and ``Path:`` mean what they will mean.
+    """
+    found: dict[str, str] = {}
+    for key, value in _mapping(raw or {}, f"{what} `with`").items():
+        name = str(key).lower()
+        if name in found:
+            notes.append(f"{what}: input `{name}` is given twice")
+        if isinstance(value, (dict, list)):
+            notes.append(f"{what}: input `{name}` is not a scalar")
+        found[name] = _text(value).strip(_JS_BLANKS)
+    return tuple(found.items())
 
 
 class _StrictLoader(yaml.SafeLoader):
@@ -226,7 +281,8 @@ class Step:
     custom_shell: bool = False  # then the script's meaning is unknown
 
     def input(self, key: str, default: str = "") -> str:
-        return dict(self.inputs).get(key, default)
+        # An empty input is an unset one: the action applies its default.
+        return dict(self.inputs).get(key) or default
 
     # A `run:` step can do several things at once, so these are flags.
     @property
@@ -450,7 +506,7 @@ def _step(
     if bool(uses) == bool(run):
         raise WorkflowError(f"{what}: a step needs exactly one of `uses` and `run`")
     env = _mapping(mapping.get("env") or {}, f"{what} `env`")
-    env_pairs = tuple((str(k), str(v)) for k, v in env.items())
+    env_pairs = tuple((str(k), _text(v)) for k, v in env.items())
     kind = "run"
     custom_shell = bool(run) and (inherited or "shell" in mapping)
     publisher = None
@@ -475,11 +531,7 @@ def _step(
             kind = "setup"
         if kind == "unknown":
             notes.append(f"{what}: action `{action}` is not modelled")
-    inputs = _mapping(mapping.get("with") or {}, f"{what} `with`")
-    pairs = tuple(
-        (str(k), str(v).lower() if isinstance(v, bool) else str(v))
-        for k, v in inputs.items()
-    )
+    pairs = _inputs(mapping.get("with"), what, notes)
     for key, value in pairs:
         token = value.replace(" ", "") == "${{secrets.GITHUB_TOKEN}}"
         if "${{" in value and not (key == "token" and token):
@@ -487,6 +539,8 @@ def _step(
     recognised = only_exits_non_zero(run) or exits_on_rerun(run) or rerun_check
     if "run_attempt" in run.lower() and not recognised:
         notes.append(f"{what}: what a script does with run_attempt")
+    if unrecognised_guard(run):
+        notes.append(f"{what}: a guard that may not fail")
     if custom_shell:
         notes.append(f"{what}: what a script does under a custom shell or defaults")
     if unrecognised_build_or_check(run):
