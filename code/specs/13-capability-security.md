@@ -971,6 +971,13 @@ Each language gets its own analyzer implemented using the language's native AST 
 | Go | `go/ast` + `go/parser` (stdlib) | `code/packages/go/ca-capability-analyzer/` |
 | TypeScript | `typescript` compiler API | `code/packages/typescript/ca-capability-analyzer/` |
 
+The device detectors (see "Device categories") are a best-effort friction layer
+under rule 19. Static analysis of dynamic languages cannot be complete.
+UNRESOLVED is the fail-closed answer for shapes they cannot prove, and the
+Coverage gaps list below records the known silent cases. Before S5 makes device
+findings blocking, a dedicated adversarial review of the analyzers must be run,
+and its residual gaps recorded in that list.
+
 ### What the Analyzer Detects
 
 **Python:**
@@ -1133,7 +1140,14 @@ program names to their semantic pair, in addition to `proc:exec`:
 - Rust does not follow a dependency renamed in the workspace manifest.
 - `sudo` and other wrappers hide the helper program they run.
 - TypeScript does not follow `setTimeout` or `setInterval` held under another
-  name.
+  name or called indirectly, as in `setTimeout.call(null, "...")`.
+- TypeScript does not follow `const { constructor: F } = fn` or
+  `fn["construct" + "or"]`.
+- These contrived TypeScript shapes pass: `[f] = ["..."]; setTimeout(f)`,
+  `setTimeout(h.bind())` where `h` has its own `bind`, and a generic
+  `<W>(window: W)` beside a top-level `type W = number`.
+- Python does not follow `globals()` or `locals()` other than by subscript, or a
+  subscript whose literal key is not an imported process or device module.
 
 ### Integration with Build System
 
@@ -1571,7 +1585,7 @@ another layer silently drops.
 | S2 | One change: the schema, the fixture, every validator, generator and matcher move to 36 pairs together, with the target grammars and `web-storage:` rules enforced. `1050:*` and `service:*` are negative tests. |
 | S3 | The analyzer escape tables above, with their negative controls. Starts report-only. |
 | S4 | The first declarations: the audio packages. |
-| S5 | The existing serial, GPU, HID, Bluetooth, clipboard and notification users declare; S3 becomes blocking. |
+| S5 | The existing serial, GPU, HID, Bluetooth, clipboard and notification users declare; S3 becomes blocking, only after a dedicated adversarial review of the analyzers whose residual gaps are recorded in the coverage gaps. |
 
 **S2** also closed drift that predated this amendment:
 

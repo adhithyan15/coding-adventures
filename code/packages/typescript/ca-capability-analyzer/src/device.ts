@@ -192,6 +192,8 @@ const SPAWN_NAMES: ReadonlySet<string> = new Set([
   "exec",
   "execSync",
 ]);
+/** Ways to call a function without naming its arguments at the call. */
+const INDIRECT: ReadonlySet<string> = new Set(["call", "apply", "bind"]);
 const SHELL_SPAWNS: ReadonlySet<string> = new Set(["exec", "execSync"]);
 
 function isProcessSpecifier(node: ts.Node | undefined): boolean {
@@ -249,6 +251,10 @@ function chainRoot(node: ts.Expression): ts.Expression {
     current = unwrap(current.expression);
   }
   return current;
+}
+
+function isExported(node: ts.VariableStatement | ts.ImportEqualsDeclaration): boolean {
+  return ts.getModifiers(node)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ?? false;
 }
 
 // ── Small syntax helpers ───────────────────────────────────────────────────
@@ -687,6 +693,7 @@ class DeviceScan {
 
   /** Learn the loaders and reassigned names before anything relies on them. */
   private collectLoader(node: ts.Node): void {
+    this.takenFactory(node);
     if (ts.isImportSpecifier(node) && node.propertyName?.text === "createRequire") {
       this.factories.add(node.name.text);
     }
@@ -708,6 +715,34 @@ class DeviceScan {
         this.loaders.add(target.text);
       }
     }
+  }
+
+  /**
+   * `createRequire` is followed only from an import. Taken as a property,
+   * destructured or re-exported, the loaders it makes are lost to us.
+   */
+  private takenFactory(node: ts.Node): void {
+    let key: ts.Node | undefined;
+    if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+      if (memberName(node) === "createRequire") this.add(node, null);
+    } else if (ts.isBindingElement(node)) {
+      key = node.propertyName ?? node.name;
+    } else if (ts.isExportSpecifier(node)) {
+      key = node.propertyName ?? node.name;
+    } else if ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) &&
+        ts.isBinaryExpression(node.parent.parent) && node.parent.parent.left === node.parent) {
+      key = node.name;
+    }
+    if (key !== undefined && (ts.isIdentifier(key) || isLiteral(key)) && key.text === "createRequire") {
+      this.add(node, null);
+    }
+  }
+
+  /** Is this the callee of a call, however it is wrapped? */
+  private isCalled(node: ts.Node): boolean {
+    let current = node;
+    while (isWrapper(current.parent)) current = current.parent;
+    return ts.isCallExpression(current.parent) && current.parent.expression === current;
   }
 
   /** Bind the names a pattern or identifier takes from child_process. */
@@ -750,6 +785,8 @@ class DeviceScan {
     if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) &&
         isProcessSpecifier(node.moduleReference.expression)) {
       this.processModules.add(node.name.text);
+      // `export import cp = require(..)` hands the module to other files.
+      if (isExported(node)) this.add(node, null);
     }
     // `export * from "child_process"`: other files get it under our name.
     if (ts.isExportDeclaration(node) && isProcessSpecifier(node.moduleSpecifier)) {
@@ -814,6 +851,11 @@ class DeviceScan {
     // Any use of `Function` too; `x instanceof Function` only tests it.
     if (name === "Function" && !isProbe(node) && !this.shadowed(node, name)) this.add(node.parent, null);
     if (name === "require" || this.loaders.has(name)) this.loaderReference(node);
+    // `const mk = createRequire`, `createRequire.call(..)`.
+    if (this.factories.has(name) && !this.isCalled(node) && !isProbe(node) &&
+        !ts.isImportSpecifier(node.parent)) {
+      this.add(node, null);
+    }
     if (this.processModules.has(name) || this.processFunctions.has(name)) {
       this.processReference(node);
       return;
@@ -842,9 +884,15 @@ class DeviceScan {
   private access(node: ts.PropertyAccessExpression | ts.ElementAccessExpression): void {
     const member = memberName(node);
     this.processAccess(node, member);
+    // `require.call(null, name)` hides what is being loaded.
+    if ((member === null || INDIRECT.has(member)) && this.isLoader(unwrap(node.expression))) {
+      this.add(node, null);
+    }
     if (member === "constructor") {
       const parent = node.parent;
-      const used = ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent) ||
+      const reached = (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
+        !INDIRECT.has(memberName(parent) ?? "");
+      const used = reached ||
         ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression === node);
       // Aliased, the constructor of a function is `Function`.
       if (!used && !isProbe(node)) this.add(node, null);
@@ -870,6 +918,8 @@ class DeviceScan {
     node: ts.PropertyAccessExpression | ts.ElementAccessExpression,
     member: string | null,
   ): void {
+    // No load anywhere in the file: nothing to walk a chain looking for.
+    if (!this.usesProcess) return;
     const root = chainRoot(node);
     const loaded = this.loadsProcess(root);
     if (!loaded && !(ts.isIdentifier(root) && this.processModules.has(root.text))) return;
@@ -884,7 +934,13 @@ class DeviceScan {
     let current: ts.Node = node;
     while (isWrapper(current.parent) || ts.isAwaitExpression(current.parent)) current = current.parent;
     const parent = current.parent;
-    if (ts.isVariableDeclaration(parent) || ts.isExpressionStatement(parent)) return;
+    if (ts.isExpressionStatement(parent)) return;
+    if (ts.isVariableDeclaration(parent)) {
+      // `export const cp = require(..)`: the importing file cannot tell.
+      const statement = parent.parent.parent;
+      if (ts.isVariableStatement(statement) && isExported(statement)) this.add(node, null);
+      return;
+    }
     if (ts.isBinaryExpression(parent) && parent.right === current &&
         parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(unwrap(parent.left))) {
       return;

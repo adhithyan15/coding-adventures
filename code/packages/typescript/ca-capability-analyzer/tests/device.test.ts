@@ -449,6 +449,53 @@ describe("device detectors (Spec 13 S3)", () => {
     check([["type A = B; type A = C; function f(window: A) { window[k]; }", ["?"]]]);
   });
 
+  it("reports an exported child_process load at the exporting file (R1)", () => {
+    check([
+      ["export const cp = require('child_process');", ["?"]],
+      ["export const { exec } = require('node:child_process');", ["?"]],
+      ["export var cp = await import('child_process');", ["?"]],
+      ["export import cp = require('child_process');", ["?"]],
+      ["export const fs = require('fs'); const cp = require('child_process');", []],
+    ]);
+    const exporter = found("export const cp = require('child_process');", "a.ts");
+    const user = found("import { cp } from './a.js'; cp.exec('pbcopy');", "b.ts");
+    expect([exporter, user]).toEqual([["?"], []]);
+  });
+
+  it("reports indirect calls of loaders and constructors (R2)", () => {
+    const made = "import { createRequire } from 'module';\nconst req = createRequire(u);\n";
+    const unresolved = [
+      "require.call(null, name)",
+      "require.apply(null, args)",
+      "const load = require.bind(null);",
+      "module.require.call(module, name)",
+      "require[k](name)",
+      `${made}req.call(null, name)`,
+      "createRequire(u).apply(null, a)",
+      "fn.constructor.call(null, body)",
+      "fn.constructor.apply(null, a)",
+      "const F = fn.constructor.bind(null);",
+      "const mk = mod.createRequire;",
+      "mod['createRequire'](u)",
+      "const { createRequire: cr } = require('module');",
+      "const { createRequire } = await import('module');",
+      "({ createRequire: cr } = mod);",
+      "export { createRequire as mk } from 'module';",
+      "import { createRequire } from 'module'; const mk = createRequire;",
+    ];
+    check(unresolved.map((source): [string, string[]] => [source, ["?"]]));
+    check([
+      [`${made}req('./data.json'); require.resolve('x'); fn.call(null); a.constructor.name;`, []],
+    ]);
+  });
+
+  it("does not walk long chains in a file without child_process", () => {
+    const source = Array.from({ length: 100 }, () => `a${".b".repeat(1000)};`).join("\n");
+    const started = Date.now();
+    expect(found(source)).toEqual([]);
+    expect(Date.now() - started < 20_000).toBe(true);
+  });
+
   it("parses program paths and argument lists", () => {
     expect(helperProgram("C:\\bin\\say.EXE", null)).toEqual({ pairs: ["audio:write"], opaque: false });
     expect(helperProgram("xsel", null)).toEqual({ pairs: BOTH_CLIP, opaque: false });
