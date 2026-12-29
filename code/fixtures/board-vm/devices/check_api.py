@@ -16,9 +16,10 @@ It checks three things, in order, like three sieves of finer mesh:
    right and every value the right type?
 2. **Meaning** - the rules a schema cannot say.  "Every number has a unit",
    "every actuator must be told its load, and there is no default", and so on.
-   Each rule is one small function below, named ``I01`` to ``I14``.
-3. **The spec** - do the error kinds, operators, kinds, drivers and tick fields
-   agree with the tables in ``code/specs/BVM26-device-abstractions.md``?
+   Each rule is one small function below, named ``I01`` to ``I20``.
+3. **The spec** - do the error kinds, operators, kinds, drivers, tick fields,
+   channels, options, units, state shapes and requirements agree with the
+   tables in ``code/specs/BVM26-device-abstractions.md``?
 
 Failing closed
 ==============
@@ -185,13 +186,32 @@ NUMERIC = {"integer", "decimal", "count", "periods"}
 SUFFIX_UNITS = {
     "_ms": "ms", "_mv": "mV", "_c": "degC", "_g": "g",
     "_permille": "permille", "_dps": "dps", "_hz": "Hz",
+    "_pa": "Pa", "_rh": "percentRH", "_raw": "raw",
 }  # fmt: skip
 
 # Keys whose value is the name of an error kind.
 ERROR_REFS = {
     "error", "refusal", "poll_gave_up", "over_cap", "too_long", "disallowed",
     "over_limit", "bound_refused", "other_transaction",
-    "refused_when_actuator_claimed",
+    "refused_when_actuator_claimed", "on_gpio_handle", "on_actuator",
+    "count_omitted", "no_names", "unknown_name", "actuator_scheduled",
+    "missing_channel", "same_names", "wrong_suffix", "bool_channel",
+    "unlisted_channel", "other_unit_or_scale", "forever_in_foreground",
+    "before_open", "after_close", "then",
+}  # fmt: skip
+
+# Keys whose value is a *list* of error kinds.
+ERROR_LISTS = {"raises", "retried"}
+
+# The kinds of the session protocol, from BVM04h section 7.  Lua and AWK read
+# these words off a session line, so each must mean exactly one thing here,
+# and no kind of ours may borrow one of their names.
+BVM04H_KINDS = {
+    "usage", "connect", "empty_request", "line_too_long", "invalid_utf8",
+    "unknown_request", "bad_arguments", "bad_number", "out_of_range",
+    "bad_hex", "too_many_words", "unknown_op", "unknown_capability",
+    "bad_label", "duplicate_label", "unknown_label", "branch_out_of_range",
+    "module_too_large", "invalid_module", "board", "transport", "protocol",
 }  # fmt: skip
 
 
@@ -278,14 +298,20 @@ def i05_scales(doc: dict) -> Iterator[str]:
 
 
 def i06_ranges(doc: dict) -> Iterator[str]:
-    """Every numeric input has a range: out of range is refused, not clamped."""
+    """Every input has limits: out of range is refused, not clamped.
+
+    A number has a ``range``; a run of bytes has a ``length``.
+    """
     for path, obj in walk(doc):
-        is_input = "required" in obj or ".args[" in path or ".pwm_only[" in path
+        is_input = "required" in obj or ".args[" in path
         if is_input and obj.get("type") in NUMERIC and "range" not in obj:
             yield f"{path}: a numeric input without a range"
-        limits = obj.get("range", {})
-        if "min" in limits and limits["min"] > limits["max"]:
-            yield f"{path}: range is empty"
+        if is_input and obj.get("type") == "bytes" and "length" not in obj:
+            yield f"{path}: a bytes input without a length"
+        for key in ("range", "length"):
+            limits = obj.get(key, {})
+            if "min" in limits and limits["min"] > limits["max"]:
+                yield f"{path}: {key} is empty"
 
 
 def i07_load(doc: dict) -> Iterator[str]:
@@ -335,33 +361,50 @@ def i09_defaults_and_safe(doc: dict) -> Iterator[str]:
         if "default" in obj:
             if obj.get("required") is not False:
                 yield f"{path}: a default on an input that is not optional"
-            values = obj.get("range", {}).get("values")
+            limits = obj.get("range", {})
+            values = limits.get("values", limits.get("one_of"))
             if values is not None and obj["default"] not in values:
                 yield f"{path}: the default is not an allowed value"
+            if "min" in limits and not (
+                limits["min"] <= obj["default"] <= limits["max"]
+            ):
+                yield f"{path}: the default is outside the range"
     for device in doc["devices"]:
         if device["role"] == "actuator":
             safe = _named(device["options"], "safe")
             if safe is None or safe.get("required") is not True:
                 yield f"device {device['name']}: safe state must be required"
+            elif safe.get("range") != {"values": ["off", "on"]}:
+                yield f"device {device['name']}: safe must be off or on"
+
+
+STATE_FIELDS = {
+    "driven": ["value", "confirmed_ms", "age_ms"],
+    "unknown": ["confirmed_ms", "age_ms"],
+    "not_driven": ["confirmed_ms", "age_ms"],
+}
 
 
 def i10_state_shape(doc: dict) -> Iterator[str]:
-    """``driven(value, confirmed_ms, age_ms)``, ``unknown(...)``, ``not_driven``."""
+    """State is never a bare value: every variant says when it was confirmed.
+
+    ``driven(value, confirmed_ms, age_ms)``, ``unknown(confirmed_ms, age_ms)``
+    and ``not_driven(confirmed_ms, age_ms)``.  Only ``driven`` has a value, and
+    it is a boolean for every actuator, a dimmed one included.
+    """
     variants = {
         v["name"]: [f["name"] for f in v["fields"]]
         for v in doc["actuator"]["state"]["variants"]
     }
-    wanted = {
-        "driven": ["value", "confirmed_ms", "age_ms"],
-        "unknown": ["confirmed_ms", "age_ms"],
-    }
-    if set(variants) != {*wanted, "not_driven"}:
+    if set(variants) != set(STATE_FIELDS):
         yield "$.actuator.state: variants must be driven, unknown, not_driven"
-    for name, fields in wanted.items():
+    for name, fields in STATE_FIELDS.items():
         if variants.get(name) != fields:
             yield f"$.actuator.state.{name}: fields must be {fields}"
-    if "value" in variants.get("not_driven", []):
-        yield "$.actuator.state.not_driven: must not claim a value"
+    for variant in doc["actuator"]["state"]["variants"]:
+        for field in variant["fields"]:
+            if field["name"] == "value" and field["type"] != "boolean":
+                yield "$.actuator.state: a state value must be a boolean"
     for device in doc["devices"]:
         if device["role"] == "actuator":
             properties = {p["name"]: p["type"] for p in device.get("properties", [])}
@@ -375,6 +418,8 @@ def i11_references(doc: dict) -> Iterator[str]:
     """Handles, kinds, channels and rule devices all point at real things."""
     handles = {h["name"] for h in doc["handles"]}
     kinds = {k["name"]: k["channels"] for k in doc["kinds"]}
+    if doc["bus"]["transaction"]["on"] not in handles:
+        yield "$.bus.transaction.on: unknown handle"
     units: dict[str, set[str]] = {}
     for device in doc["devices"]:
         channels = {c["name"]: c for c in device["channels"]}
@@ -401,8 +446,11 @@ def i11_references(doc: dict) -> Iterator[str]:
             device = _named(doc["devices"], obj["device"])
             if device is None:
                 yield f"{path}: unknown device {obj['device']!r}"
-            elif obj["name"] == "output" and device["role"] != "actuator":
+                continue
+            if obj["name"] == "output" and device["role"] != "actuator":
                 yield f"{path}: a rule output must be an actuator"
+            if obj.get("handle", device["handles"][0]) not in device["handles"]:
+                yield f"{path}: {obj['device']} has no handle {obj['handle']!r}"
 
 
 def i12_errors(doc: dict) -> Iterator[str]:
@@ -412,6 +460,8 @@ def i12_errors(doc: dict) -> Iterator[str]:
     owners: dict[str, str] = {}
     codes: set[int] = set()
     for kind in kinds:
+        if kind["name"] in BVM04H_KINDS:
+            yield f"kind {kind['name']!r} has the name of a session kind"
         for source in kind["session_kinds"]:
             # ``board`` is the one session kind split further, by board code.
             if source != "board" and source in owners:
@@ -421,9 +471,20 @@ def i12_errors(doc: dict) -> Iterator[str]:
             if kind["board_code"] in codes:
                 yield f"board code {kind['board_code']} is used twice"
             codes.add(kind["board_code"])
+    for source in sorted(BVM04H_KINDS - set(owners)):
+        yield f"session kind {source!r} maps to no kind"
+    for source in sorted(set(owners) - BVM04H_KINDS):
+        yield f"session kind {source!r} is not in BVM04h"
+    internal = _named(kinds, "internal")
+    if internal is None or internal["effect"] != "unknown":
+        yield "internal must exist with effect unknown: a defect proves nothing"
+    fields = {field["name"] for field in doc["errors"]["fields"]}
+    for name in doc["errors"]["always_present"]:
+        if name not in fields:
+            yield f"$.errors.always_present: {name!r} is not a field"
     for path, obj in walk(doc):
         for key, value in obj.items():
-            if key == "raises":
+            if key in ERROR_LISTS:
                 refs = value
             elif key in ERROR_REFS and isinstance(value, str):
                 refs = [value]
@@ -466,6 +527,196 @@ def i14_schedule(doc: dict) -> Iterator[str]:
             yield f"$.system.methods.{name}: every argument is required"
 
 
+def _span(obj: dict) -> tuple[int, int] | None:
+    limits = obj.get("range", {})
+    return (limits["min"], limits["max"]) if "min" in limits else None
+
+
+def i15_channels(doc: dict) -> Iterator[str]:
+    """Every channel declares its scale and range, and means one thing.
+
+    A Reading is ``(integer, unit, scale)``.  The same channel name must give
+    the same unit *and* scale from every part, or swapping a part would move a
+    decimal point silently.  The integer must fit 32 signed bits, so it is
+    exact in Lua and AWK.  Each channel has exactly one typed accessor, named
+    by the unit's suffix.
+    """
+    suffixes: dict[str, str | None] = {}
+    seen_suffixes: set[str] = set()
+    for unit in doc["units"]:
+        suffix = unit["suffix"]
+        suffixes[unit["name"]] = suffix
+        if suffix is None:
+            continue
+        if suffix in seen_suffixes:
+            yield f"$.units: suffix {suffix!r} is used twice"
+        seen_suffixes.add(suffix)
+        if SUFFIX_UNITS.get(suffix) != unit["name"]:
+            yield f"$.units: suffix {suffix!r} is not {unit['name']}'s in the checker"
+    limit = 2 ** (doc["reading"]["integer_bits"] - 1)
+    scales: dict[str, set[object]] = {}
+    wanted: dict[str, str] = {}
+    for device in doc["devices"]:
+        for channel in device["channels"]:
+            where = f"device {device['name']}: channel {channel['name']!r}"
+            unit, scale, span = channel["unit"], channel["scale"], _span(channel)
+            if isinstance(scale, int):
+                scales.setdefault(channel["name"], set()).add(scale)
+            if not isinstance(unit, str):
+                continue
+            if unit == "bool":
+                if scale != 1 or span != (0, 1):
+                    yield f"{where}: a bool channel has scale 1 and range 0..1"
+                wanted[channel["name"]] = channel["name"]
+            elif suffixes.get(unit) is None:
+                yield f"{where}: unit {unit!r} has no suffix, so no accessor or bound"
+            else:
+                wanted[channel["name"]] = channel["name"] + suffixes[unit]
+            if span is not None and not (-limit <= span[0] <= span[1] < limit):
+                yield f"{where}: the range does not fit a signed 32-bit integer"
+    for name, found in scales.items():
+        if len(found) > 1:
+            yield f"channel {name!r} has two scales: {sorted(found, key=str)}"
+    accessors = {a["channel"]: a["name"] for a in doc["reading"]["accessors"]}
+    if len(accessors) != len(doc["reading"]["accessors"]):
+        yield "$.reading.accessors: one channel has two accessors"
+    for channel, accessor in wanted.items():
+        if accessors.get(channel) != accessor:
+            yield f"channel {channel!r} needs the accessor {accessor!r}"
+    for channel in sorted(set(accessors) - set(wanted)):
+        yield f"accessor {accessors[channel]!r} names no channel"
+
+
+def i16_pwm(doc: dict) -> Iterator[str]:
+    """A dimmable actuator fixes its brightness when it is built.
+
+    The brightness is an option, required exactly on a PWM handle, and never
+    zero (on would equal off).  The PWM handle must be one a board can refuse:
+    it carries the ``pwm`` feature.
+    """
+    pwm = doc["actuator"]["pwm"]
+    handle = _named(doc["handles"], pwm["handle"])
+    if handle is None or handle["feature"] != "pwm":
+        yield "$.actuator.pwm.handle: must be a handle with the pwm feature"
+    for device in doc["devices"]:
+        option = _named(device["options"], pwm["option"])
+        takes_pwm = pwm["handle"] in device["handles"]
+        where = f"device {device['name']}"
+        if option is not None and not takes_pwm:
+            yield f"{where}: {pwm['option']} without a PWM handle"
+        if device["role"] != "actuator" or not takes_pwm:
+            continue
+        if option is None or option.get("required") != "on_pwm_handle":
+            yield f"{where}: {pwm['option']} must be required on a PWM handle"
+            continue
+        span = _span(option)
+        if span is None or span[0] < 1 or span[1] != 1000:
+            yield f"{where}: {pwm['option']} must be 1..1000"
+        if "default" in option:
+            yield f"{where}: {pwm['option']} must have no default"
+
+
+def i17_clock_and_schedule(doc: dict) -> Iterator[str]:
+    """The clock is injected whole, and "forever" is said out loud.
+
+    One clock object both tells the time and sleeps.  A schedule's count is
+    required; forever has a spelling in every language; ticks count from 1.
+    """
+    clock = _named(doc["system"]["options"], "clock")
+    if clock is None or clock.get("required") is not True or "default" in clock:
+        yield "$.system.options: clock must be required, with no default"
+    if [op["name"] for op in doc["system"]["clock"]] != ["now_ms", "sleep_ms"]:
+        yield "$.system.clock: the clock's operations are now_ms and sleep_ms"
+    schedule = doc["schedule"]
+    spelled = [entry["language"] for entry in schedule["forever_spelling"]]
+    if sorted(spelled) != sorted(doc["languages"]):
+        yield "$.schedule.forever_spelling: one spelling for each language"
+    for name in ("schedule", "every"):
+        method = _named(doc["system"]["methods"], name) or {"args": []}
+        count = _named(method["args"], "count") or {}
+        if count.get("also") != [schedule["count_forever"]]:
+            yield f"$.system.methods.{name}: count must also accept forever"
+        if (_span(count) or (0, 0))[0] < 1:
+            yield f"$.system.methods.{name}: count starts at 1"
+    number = _named(doc["tick"]["fields"], "number") or {}
+    if (_span(number) or (None,))[0] != schedule["tick_number_starts_at"]:
+        yield "$.tick.fields: number must start where the schedule says"
+
+
+def i18_operators(doc: dict) -> Iterator[str]:
+    """One ``push``, one input.  Pairing operators take a tick.
+
+    An operator that combined two streams would need two pushes.  Instead it
+    takes a tick, which already holds several devices' readings, and is built
+    with the two device names.
+    """
+    for operator in doc["operators"]["list"]:
+        where = f"operator {operator['name']}"
+        pairs = operator["output"] == "reading_pair"
+        names = [a["name"] for a in operator["args"] if a["type"] == "string"]
+        if pairs and (operator["input"] != "tick" or len(names) != 2):
+            yield f"{where}: a pairing operator takes a tick and two names"
+        if not pairs and operator["input"] == "tick":
+            yield f"{where}: only a pairing operator takes a tick"
+        if operator["input"] == "reading" and "channel" not in names:
+            yield f"{where}: an operator on a Reading names its channel"
+        takes_function = any(a["type"] == "function" for a in operator["args"])
+        if takes_function and "awk" not in operator.get("not_in", []):
+            yield f"{where}: AWK cannot pass a function"
+        if operator["output"] == "boolean" and "bounds" not in operator:
+            yield f"{where}: a boolean operator declares its bounds"
+
+
+def i19_requirements(doc: dict) -> Iterator[str]:
+    """Each driver's features are exactly what its handles need (plus time)."""
+    features = {h["name"]: h["feature"] for h in doc["handles"]}
+    requirements = doc["driver_requirements"]
+    listed = [entry["device"] for entry in requirements["drivers"]]
+    if sorted(listed) != sorted(device["name"] for device in doc["devices"]):
+        yield "$.driver_requirements: one entry for each device, no more"
+    for entry in requirements["drivers"]:
+        device = _named(doc["devices"], entry["device"])
+        if device is None:
+            continue
+        where = f"requirements of {entry['device']}"
+        needed = {features.get(handle) for handle in device["handles"]}
+        if set(entry["features"]) - {"time"} != needed:
+            yield f"{where}: features must be those of its handles"
+        if entry.get("one_feature_per_handle", False) != (len(needed) > 1):
+            yield f"{where}: say one_feature_per_handle exactly when handles differ"
+        if entry["max_read_bytes"] > requirements["max_bytes"]:
+            yield f"{where}: a read longer than a bytes value"
+
+
+def i20_handles_and_bus(doc: dict) -> Iterator[str]:
+    """Handle arguments are bounded, and the board's table narrows them.
+
+    An address a handle accepts is one ``scan`` would probe.  A pull is named,
+    never assumed.  A transaction can raise what its own limits name.
+    """
+    scan = doc["bus"]["scan"]
+    for handle in doc["handles"]:
+        where = f"handle {handle['name']}"
+        for arg in handle["args"]:
+            if arg["name"] in ("bus", "pin") and arg.get("limited_by") != "board_table":
+                yield f"{where}: {arg['name']} must be limited by the board's table"
+            if arg["name"] == "address" and _span(arg) != (
+                scan["first_address"],
+                scan["last_address"],
+            ):
+                yield f"{where}: address range must be the scan's"
+            if arg.get("required") is not True or "default" in arg:
+                yield f"{where}: {arg['name']} must be required, with no default"
+        if handle["name"] == "gpio_input":
+            pull = _named(handle["args"], "pull") or {}
+            if pull.get("range") != {"values": ["up", "down", "none"]}:
+                yield f"{where}: pull must be up, down or none"
+    transaction = doc["bus"]["transaction"]
+    for key in ("poll_gave_up", "over_cap", "too_long"):
+        if transaction[key] not in transaction["raises"]:
+            yield f"$.bus.transaction: {key} is not in raises"
+
+
 INVARIANTS: dict[str, Callable[[dict], Iterator[str]]] = {
     "I01": i01_unique_names,
     "I02": i02_open_items,
@@ -481,6 +732,12 @@ INVARIANTS: dict[str, Callable[[dict], Iterator[str]]] = {
     "I12": i12_errors,
     "I13": i13_policies,
     "I14": i14_schedule,
+    "I15": i15_channels,
+    "I16": i16_pwm,
+    "I17": i17_clock_and_schedule,
+    "I18": i18_operators,
+    "I19": i19_requirements,
+    "I20": i20_handles_and_bus,
 }
 
 
@@ -546,13 +803,19 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
     errors = table(spec, "| Kind | When | Effect |")
     # One row may name two kinds (``wrong_chip``, ``calibration``), and
     # ``internal`` is named in the prose under the table, not in it.
-    rows = [(name, row[2]) for row in errors or [] for name in _ticked(row[0])]
-    wanted = {name for name, _ in rows} | {"internal"} if rows else None
+    rows = [
+        (name, row[2], set(_ticked(row[3])))
+        for row in errors or []
+        for name in _ticked(row[0])
+    ]
+    wanted = {name for name, _, _ in rows} | {"internal"} if rows else None
     compare("error", {k["name"] for k in doc["errors"]["kinds"]}, wanted)
-    for name, effect in rows:
+    for name, effect, sources in rows:
         kind = _named(doc["errors"]["kinds"], name)
         if kind is not None and kind["effect"] != effect:
             problems.append(f"spec: {name} has effect {effect}")
+        if kind is not None and set(kind["session_kinds"]) != sources:
+            problems.append(f"spec: {name} comes from {sorted(sources)}")
 
     operators = table(spec, "| Operator | Meaning |")
     # ``zip(a, b)`` / ``latest(a, b)`` share one cell.
@@ -574,6 +837,78 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
     compare("device", {d["name"] for d in doc["devices"]}, wanted)
 
     compare("tick field", {f["name"] for f in doc["tick"]["fields"]}, tick_keys(spec))
+
+    # Section 10: one row per channel, with its unit, scale and range.
+    rows = table(spec, "| Device | Channel | Unit | Scale | Range |")
+    wanted_rows = rows and {
+        " ".join(tick for cell in row[:5] for tick in _ticked(cell)) for row in rows
+    }
+    found_rows = {
+        f"{d['name']} {c['name']} {c['unit']} {c['scale']} "
+        f"{c['range'].get('min')} {c['range'].get('max')}"
+        for d in doc["devices"]
+        for c in d["channels"]
+    }
+    compare("channel", found_rows, wanted_rows)
+
+    # Section 10: one row per option, with its allowed values.
+    rows = table(spec, "| Device | Option | Unit | Values | Required |")
+    wanted_rows = rows and {
+        " ".join(_ticked(row[0]) + _ticked(row[1]) + _ticked(row[3])) for row in rows
+    }
+    found_rows = set()
+    for device in doc["devices"]:
+        for option in device["options"]:
+            limits = option["range"]
+            values = limits.get("values", limits.get("one_of"))
+            if values is None:
+                values = [limits.get("min"), limits.get("max")]
+            words = [device["name"], option["name"], *map(str, values)]
+            found_rows.add(" ".join(words))
+    compare("option", found_rows, wanted_rows)
+
+    rows = table(spec, "| Unit | Suffix | Meaning |")
+    wanted_rows = rows and {" ".join(_ticked(r[0]) + _ticked(r[1])) for r in rows}
+    found_rows = {
+        " ".join(filter(None, [unit["name"], unit["suffix"]]))
+        for unit in doc["units"]
+        if any(a["unit"] == unit["name"] for a in doc["reading"]["accessors"])
+    }
+    compare("channel unit", found_rows, wanted_rows)
+
+    rows = table(spec, "| State | Fields |")
+    wanted_rows = rows and {" ".join(_ticked(r[0]) + _ticked(r[1])) for r in rows}
+    found_rows = {
+        " ".join([v["name"], *(f["name"] for f in v["fields"])])
+        for v in doc["actuator"]["state"]["variants"]
+    }
+    compare("state", found_rows, wanted_rows)
+
+    rows = table(spec, "| Driver | Features |")
+    wanted_rows = rows and {
+        " ".join(_ticked(r[0]) + sorted(_ticked(r[1]))) for r in rows
+    }
+    found_rows = {
+        " ".join([entry["device"], *sorted(entry["features"])])
+        for entry in doc["driver_requirements"]["drivers"]
+    }
+    compare("requirement", found_rows, wanted_rows)
+
+    rows = table(spec, "| Operator | Input | Output |")
+    words = {"anything": "any", "a Reading": "reading", "a tick": "tick"}
+    wanted_rows = rows and {
+        f"{_ticked(r[0])[0]} {words.get(' '.join(r[1].split()[:2]), r[1])}"
+        for r in rows
+    }
+    found_rows = {f"{o['name']} {o['input']}" for o in doc["operators"]["list"]}
+    compare("operator input", found_rows, wanted_rows)
+
+    rows = table(spec, "| Rule | Each iteration |")
+    # ``when(analog).above_raw(code).set(led)`` names three builders.
+    wanted_rows = rows and {
+        name for r in rows for name in re.findall(r"(\w+)\(", _ticked(r[0])[0])
+    }
+    compare("rule", {b["name"] for b in doc["rules"]["builders"]}, wanted_rows)
     return problems
 
 

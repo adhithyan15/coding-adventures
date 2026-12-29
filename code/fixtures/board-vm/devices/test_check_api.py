@@ -44,6 +44,24 @@ def add_state_value(doc: dict) -> None:
     pick(variants, "not_driven")["fields"] = [{"name": "value", "type": "boolean"}]
 
 
+def channel(doc: dict, device: str, name: str) -> dict:
+    return pick(pick(doc["devices"], device)["channels"], name)
+
+
+def operator(doc: dict, name: str) -> dict:
+    return pick(doc["operators"]["list"], name)
+
+
+def rename_driver_kind(doc: dict) -> None:
+    """Put back the defect: a driver kind called like a session kind."""
+    pick(doc["errors"]["kinds"], "reading_out_of_range")["name"] = "out_of_range"
+    pick(doc["errors"]["kinds"], "config")["session_kinds"].remove("out_of_range")
+
+
+def brightness_on_a_gpio_only_device(doc: dict) -> None:
+    pick(doc["devices"], "led")["handles"].remove("pwm_output")
+
+
 def second_actuator_without_load(doc: dict) -> None:
     device = json.loads(json.dumps(pick(doc["devices"], "led")))
     device["name"] = "buzzer"
@@ -59,6 +77,7 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
      lambda d: d["devices"].append(d["devices"][0])),
     ("I02", "an open mark with no question",
      lambda d: pick(d["handles"], "pwm_output").update(open="OQ-nowhere")),
+    ("I02", "a proposal that hides its question", lambda d: d["open_items"].clear()),
     ("I02", "a question nothing refers to",
      lambda d: d["open_items"].append({"id": "OQ-orphan", "question": "?"})),
     ("I03", "a number without a unit",
@@ -70,11 +89,14 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
     ("I03", "a name and unit that disagree",
      lambda d: pick(d["rules"]["loop"]["args"], "pause_ms").update(unit="count")),
     ("I04", "a unit nothing uses",
-     lambda d: d["units"].append({"name": "furlong", "meaning": "unused"})),
+     lambda d: d["units"].append(
+         {"name": "furlong", "meaning": "unused", "suffix": None})),
     ("I05", "a scale that is not a power of ten",
      lambda d: d["devices"][0]["channels"][0].update(scale=256)),
     ("I06", "a numeric argument without a range",
      lambda d: pick(d["rules"]["loop"]["args"], "times").pop("range")),
+    ("I06", "bytes of any length", lambda d: d["bus"]["transaction"]["steps"][0][
+        "args"][0].pop("length")),
     ("I06", "an empty range",
      lambda d: pick(d["rules"]["loop"]["args"], "pause_ms").update(
          range={"min": 9, "max": 1})),
@@ -98,15 +120,29 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
      lambda d: led_option(d, "safe").update(default="off")),
     ("I09", "a default outside the values", lambda d: pick(
         d["system"]["options"], "on_error").update(default="retry")),
+    ("I09", "a default outside its range", lambda d: pick(
+        d["system"]["options"], "clock_check_ms").update(default=5)),
+    ("I09", "safe that may only be off",
+     lambda d: led_option(d, "safe").update(range={"values": ["off"]})),
     ("I09", "an actuator with no safe state",
      lambda d: drop(pick(d["devices"], "led")["options"], "safe")),
     ("I10", "state without an age", lambda d: pick(
         d["actuator"]["state"]["variants"], "driven")["fields"].pop()),
     ("I10", "not_driven claiming a value", add_state_value),
+    ("I10", "not_driven as a bare value", lambda d: pick(
+        d["actuator"]["state"]["variants"], "not_driven")["fields"].clear()),
+    ("I10", "a state value that is a number", lambda d: pick(
+        d["actuator"]["state"]["variants"], "driven")["fields"][0].update(
+            type="integer", unit="permille")),
     ("I10", "no last_commanded",
      lambda d: pick(d["devices"], "led")["properties"].pop()),
     ("I11", "a kind without its channel",
-     lambda d: pick(d["devices"], "lsm6dsox")["channels"].pop()),
+     lambda d: drop(pick(d["devices"], "lsm6dsox")["channels"], "accel_z")),
+    ("I11", "a transaction on no handle",
+     lambda d: d["bus"]["transaction"].update(on="spi_device")),
+    ("I11", "a rule needing a handle its device lacks", lambda d: pick(
+        pick(d["rules"]["builders"], "follow")["args"], "output"
+    ).update(handle="analog_input")),
     ("I11", "an unknown handle",
      lambda d: pick(d["devices"], "bme280")["handles"].append("spi_device")),
     ("I11", "a rule driving a sensor", lambda d: pick(
@@ -118,6 +154,17 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
      lambda d: d["refusals"][0].update(error="oops")),
     ("I12", "one session kind with two meanings", lambda d: pick(
         d["errors"]["kinds"], "link")["session_kinds"].append("usage")),
+    ("I12", "a driver kind named like a session kind", rename_driver_kind),
+    ("I12", "a session kind that maps nowhere", lambda d: pick(
+        d["errors"]["kinds"], "internal")["session_kinds"].remove("unknown_label")),
+    ("I12", "a session kind BVM04h does not have", lambda d: pick(
+        d["errors"]["kinds"], "link")["session_kinds"].append("unplugged")),
+    ("I12", "internal claiming nothing was sent", lambda d: pick(
+        d["errors"]["kinds"], "internal").update(effect="not_sent")),
+    ("I12", "a retried error that does not exist",
+     lambda d: d["system"]["retry"]["retried"].append("oops")),
+    ("I12", "an error field promised but not listed",
+     lambda d: d["errors"]["always_present"].append("stack")),
     ("I13", "plain skip with an actuator",
      lambda d: d["system"]["on_error"]["with_actuator"].append("skip")),
     ("I13", "another on_error default", lambda d: pick(
@@ -136,7 +183,8 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
     ("I11", "an unknown device kind",
      lambda d: pick(d["devices"], "bme280")["kinds"].append("Barometer")),
     ("I11", "one channel with two units", lambda d: d["devices"][1]["channels"].append(
-        {"name": "temperature", "unit": "g", "scale": 100})),
+        {"name": "temperature", "unit": "g", "scale": 100,
+         "range": {"min": 0, "max": 1}})),
     ("I11", "a rule naming no device", lambda d: pick(
         pick(d["rules"]["builders"], "when")["args"], "source"
     ).update(device="ghost")),
@@ -149,6 +197,86 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
     ("I14", "schedule arguments renamed", lambda d: pick(
         pick(d["system"]["methods"], "schedule")["args"], "count"
     ).update(name="ticks")),
+    ("I15", "one channel with two scales", lambda d: pick(
+        d["devices"], "analog")["channels"].append(
+            {"name": "temperature", "unit": "degC", "scale": 10,
+             "range": {"min": -400, "max": 850}})),
+    ("I15", "a channel too wide for 32 bits", lambda d: channel(
+        d, "lsm6dsox", "gyro_x")["range"].update(max=2**31)),
+    ("I15", "a bool channel with a scale",
+     lambda d: channel(d, "button", "pressed").update(scale=10)),
+    ("I15", "a channel whose unit has no suffix",
+     lambda d: channel(d, "analog", "sample").update(unit="count")),
+    ("I15", "a channel without its accessor",
+     lambda d: drop(d["reading"]["accessors"], "humidity_rh")),
+    ("I15", "an accessor with the wrong suffix", lambda d: pick(
+        d["reading"]["accessors"], "pressure_pa").update(name="pressure_mv")),
+    ("I15", "an accessor for no channel", lambda d: d["reading"]["accessors"].append(
+        {"name": "altitude_pa", "channel": "altitude", "unit": "Pa"})),
+    ("I15", "two units with one suffix",
+     lambda d: pick(d["units"], "Pa").update(suffix="_c")),
+    ("I16", "brightness that is optional",
+     lambda d: led_option(d, "brightness_permille").update(required=False)),
+    ("I16", "brightness of zero",
+     lambda d: led_option(d, "brightness_permille")["range"].update(min=0)),
+    ("I16", "brightness with a default", lambda d: led_option(
+        d, "brightness_permille").update(default=1000)),
+    ("I16", "brightness without a PWM handle", brightness_on_a_gpio_only_device),
+    ("I16", "a PWM led without brightness", lambda d: drop(
+        pick(d["devices"], "led")["options"], "brightness_permille")),
+    ("I16", "a PWM handle no board can refuse",
+     lambda d: pick(d["handles"], "pwm_output").update(feature="gpio")),
+    ("I17", "an optional clock",
+     lambda d: pick(d["system"]["options"], "clock").update(required=False)),
+    ("I17", "a clock that cannot sleep", lambda d: d["system"]["clock"].pop()),
+    ("I17", "a language with no forever",
+     lambda d: d["schedule"]["forever_spelling"].pop()),
+    ("I17", "a count that cannot be forever", lambda d: pick(
+        pick(d["system"]["methods"], "schedule")["args"], "count").pop("also")),
+    ("I17", "a count of zero", lambda d: pick(
+        pick(d["system"]["methods"], "every")["args"], "count"
+    )["range"].update(min=0)),
+    ("I17", "ticks numbered from zero", lambda d: pick(
+        d["tick"]["fields"], "number")["range"].update(min=0)),
+    ("I18", "zip with a second input", lambda d: operator(d, "zip").update(
+        input="reading")),
+    ("I18", "latest with one name", lambda d: operator(d, "latest")["args"].pop()),
+    ("I18", "a tick into a plain operator",
+     lambda d: operator(d, "changes").update(input="tick")),
+    ("I18", "map offered to AWK", lambda d: operator(d, "map").pop("not_in")),
+    ("I18", "threshold without bounds", lambda d: operator(d, "threshold").pop(
+        "bounds")),
+    ("I18", "an average of no channel",
+     lambda d: operator(d, "moving_average")["args"].pop(0)),
+    ("I19", "a driver with no requirements",
+     lambda d: d["driver_requirements"]["drivers"].pop()),
+    ("I19", "a sensor that asks for pwm", lambda d: d["driver_requirements"][
+        "drivers"][0]["features"].append("pwm")),
+    ("I19", "a read longer than a bytes value", lambda d: d["driver_requirements"][
+        "drivers"][0].update(max_read_bytes=33)),
+    ("I19", "led hiding that its feature depends on the handle", lambda d: d[
+        "driver_requirements"]["drivers"][3].pop("one_feature_per_handle")),
+    ("I20", "a bus the board's table does not narrow",
+     lambda d: d["handles"][0]["args"][0].pop("limited_by")),
+    ("I20", "an address scan would not probe",
+     lambda d: d["handles"][0]["args"][1]["range"].update(max=127)),
+    ("I20", "a pull that is assumed", lambda d: pick(
+        pick(d["handles"], "gpio_input")["args"], "pull").update(required=False)),
+    ("I20", "only pull-up", lambda d: pick(
+        pick(d["handles"], "gpio_input")["args"], "pull"
+    ).update(range={"values": ["up"]})),
+    ("I20", "a transaction that cannot raise its own refusal",
+     lambda d: d["bus"]["transaction"]["raises"].remove("not_ready")),
+    ("schema", "a channel with no scale",
+     lambda d: channel(d, "bme280", "pressure").pop("scale")),
+    ("schema", "a channel with no range",
+     lambda d: channel(d, "bme280", "pressure").pop("range")),
+    ("schema", "a sleeper beside the clock", lambda d: d["system"]["options"].append(
+        {"name": "sleeper", "type": "sleeper", "required": True})),
+    ("schema", "a duty set from the host",
+     lambda d: d["actuator"]["pwm"].update(host_set_duty=True)),
+    ("schema", "a second input per operator",
+     lambda d: d["operators"].update(inputs_per_operator=2)),
     ("schema", "a misspelled key",
      lambda d: d["devices"][0].update(chanels=[])),
     ("schema", "a missing section", lambda d: d.pop("tick")),
@@ -169,6 +297,28 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
     ("spec", "a missing driver", lambda d: drop(d["devices"], "bme280")),
     ("spec", "a missing tick field",
      lambda d: drop(d["tick"]["fields"], "missed")),
+    ("spec", "a session kind moved to another error", lambda d: (
+        pick(d["errors"]["kinds"], "config")["session_kinds"].remove("bad_hex"),
+        pick(d["errors"]["kinds"], "internal")["session_kinds"].append("bad_hex"))),
+    ("spec", "humidity at the wrong scale", lambda d: (
+        channel(d, "bme280", "humidity").update(scale=100))),
+    ("spec", "a channel range moved",
+     lambda d: channel(d, "bme280", "temperature")["range"].update(max=12500)),
+    ("spec", "a channel the spec does not list", lambda d: (
+        pick(d["devices"], "analog")["channels"].pop(),
+        drop(d["reading"]["accessors"], "voltage_mv"))),
+    ("spec", "an option value the spec does not allow", lambda d: pick(
+        pick(d["devices"], "lsm6dsox")["options"], "rate_hz"
+    )["range"]["one_of"].append(416)),
+    ("spec", "an option range moved", lambda d: pick(
+        pick(d["devices"], "analog")["options"], "reference_mv"
+    )["range"].update(max=3300)),
+    ("spec", "an operator fed something else",
+     lambda d: operator(d, "changes").update(input="reading")),
+    ("spec", "a missing rule",
+     lambda d: drop(d["rules"]["builders"], "blink")),
+    ("spec", "a requirement the spec does not list", lambda d: d[
+        "driver_requirements"]["drivers"][2]["features"].append("time")),
 ]  # fmt: skip
 
 
@@ -228,7 +378,11 @@ class FailsClosed(unittest.TestCase):
 
     def test_an_emptied_spec(self) -> None:
         found = check_api.check(API, SCHEMA, "")
-        for what in ("error", "operator", "kind", "device", "tick field"):
+        for what in (
+            "error", "operator", "kind", "device", "tick field", "channel",
+            "option", "channel unit", "state", "requirement", "operator input",
+            "rule",
+        ):  # fmt: skip
             self.assertIn(f"spec: cannot find the {what} list", found)
 
     def test_an_unclosed_tick_sketch(self) -> None:

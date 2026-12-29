@@ -9,90 +9,148 @@
     "$schema": {"const": "./api.schema.json"},
     "version": {"const": 1},
     "spec": {"const": "code/specs/BVM26-device-abstractions.md"},
-    "languages": {"type": "array", "items": {"enum": ["python", "ruby", "elixir", "lua", "awk"]}, "minItems": 5},
+    "languages": {"type": "array", "items": {"$ref": "#/$defs/language"}, "minItems": 5},
     "units": {"type": "array", "minItems": 1, "items": {
-      "type": "object", "required": ["name", "meaning"], "additionalProperties": false,
-      "properties": {"name": {"$ref": "#/$defs/word"}, "meaning": {"$ref": "#/$defs/text"}}}},
+      "type": "object", "required": ["name", "meaning", "suffix"], "additionalProperties": false,
+      "properties": {"name": {"$ref": "#/$defs/word"}, "meaning": {"$ref": "#/$defs/text"},
+        "suffix": {"anyOf": [{"type": "string", "pattern": "^_[a-z]+$"}, {"type": "null"}]}}}},
     "handles": {"type": "array", "minItems": 1, "items": {
-      "type": "object", "required": ["name", "make", "claims", "args"], "additionalProperties": false,
+      "type": "object", "required": ["name", "make", "claims", "feature", "args"], "additionalProperties": false,
       "properties": {
-        "name": {"$ref": "#/$defs/name"}, "make": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]},
-        "claims": {"const": "once"}, "args": {"$ref": "#/$defs/params"}, "open": {"$ref": "#/$defs/oq"}}}},
+        "name": {"$ref": "#/$defs/name"}, "make": {"$ref": "#/$defs/text"},
+        "claims": {"const": "once"}, "feature": {"enum": ["i2c", "gpio", "adc", "pwm"]},
+        "args": {"$ref": "#/$defs/params"}, "open": {"$ref": "#/$defs/oq"}}}},
     "bus": {"type": "object", "required": ["transaction", "scan"], "additionalProperties": false, "properties": {
-      "transaction": {"type": "object", "required": ["steps", "results", "poll_gave_up", "over_cap", "max_link_timeout_ms", "too_long"], "additionalProperties": false, "properties": {
-        "steps": {"$ref": "#/$defs/callables"}, "results": {"$ref": "#/$defs/callables"},
-        "poll_gave_up": {"$ref": "#/$defs/name"}, "over_cap": {"$ref": "#/$defs/name"},
-        "max_link_timeout_ms": {"const": 60000}, "too_long": {"$ref": "#/$defs/name"}, "open": {"$ref": "#/$defs/oq"}}},
+      "transaction": {"type": "object", "additionalProperties": false,
+        "required": ["method", "on", "steps", "results", "raises", "poll_pause_ms", "i2c_operation_bound_ms", "pin_operation_bound_ms", "poll_gave_up", "over_cap", "max_link_timeout_ms", "too_long"],
+        "properties": {
+          "method": {"const": "transact"}, "on": {"$ref": "#/$defs/name"},
+          "steps": {"$ref": "#/$defs/callables"}, "results": {"$ref": "#/$defs/callables"},
+          "raises": {"$ref": "#/$defs/names"},
+          "poll_pause_ms": {"const": 1},
+          "i2c_operation_bound_ms": {"anyOf": [{"type": "integer", "minimum": 1}, {"$ref": "#/$defs/proposal"}]},
+          "pin_operation_bound_ms": {"const": 1},
+          "poll_gave_up": {"$ref": "#/$defs/name"}, "over_cap": {"$ref": "#/$defs/name"},
+          "max_link_timeout_ms": {"const": 60000}, "too_long": {"$ref": "#/$defs/name"}, "open": {"$ref": "#/$defs/oq"}}},
       "scan": {"type": "object", "required": ["name", "make", "first_address", "last_address", "refused_when_actuator_claimed"], "additionalProperties": false, "properties": {
         "name": {"const": "scan"}, "make": {"$ref": "#/$defs/text"}, "first_address": {"const": 8}, "last_address": {"const": 119},
         "refused_when_actuator_claimed": {"$ref": "#/$defs/name"}}}}},
-    "reading": {"type": "object", "required": ["fields", "accessors"], "additionalProperties": false, "properties": {
-      "fields": {"$ref": "#/$defs/fields"}, "open": {"$ref": "#/$defs/oq"},
+    "reading": {"type": "object", "required": ["fields", "methods", "integer_bits", "accessor_name", "accessors"], "additionalProperties": false, "properties": {
+      "fields": {"$ref": "#/$defs/fields"}, "methods": {"$ref": "#/$defs/callables"},
+      "integer_bits": {"const": 32}, "accessor_name": {"$ref": "#/$defs/text"}, "open": {"$ref": "#/$defs/oq"},
       "accessors": {"type": "array", "items": {"type": "object", "required": ["name", "channel", "unit"], "additionalProperties": false,
         "properties": {"name": {"$ref": "#/$defs/name"}, "channel": {"$ref": "#/$defs/name"}, "unit": {"$ref": "#/$defs/unit"}}}}}},
     "kinds": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["name", "channels"], "additionalProperties": false,
       "properties": {"name": {"$ref": "#/$defs/word"}, "channels": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/name"}}}}},
     "devices": {"type": "array", "minItems": 1, "items": {
-      "type": "object", "required": ["name", "role", "handles", "kinds", "options", "channels", "unnamed_channels", "methods"], "additionalProperties": false,
+      "type": "object", "required": ["name", "role", "handles", "kinds", "options", "channels", "methods"], "additionalProperties": false,
       "properties": {
         "name": {"$ref": "#/$defs/name"}, "role": {"enum": ["sensor", "actuator"]},
         "handles": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/name"}},
         "kinds": {"type": "array", "items": {"$ref": "#/$defs/word"}},
         "options": {"$ref": "#/$defs/params"},
-        "channels": {"type": "array", "items": {"type": "object", "required": ["name", "unit", "scale"], "additionalProperties": false,
-          "properties": {"name": {"$ref": "#/$defs/name"}, "unit": {"$ref": "#/$defs/unit"}, "scale": {"anyOf": [{"type": "integer", "minimum": 1}, {"$ref": "#/$defs/open"}]}}}},
-        "unnamed_channels": {"type": "array", "items": {"type": "object", "required": ["quantity", "open"], "additionalProperties": false,
-          "properties": {"quantity": {"$ref": "#/$defs/text"}, "open": {"$ref": "#/$defs/oq"}}}},
+        "channels": {"type": "array", "items": {"type": "object", "required": ["name", "unit", "scale", "range"], "additionalProperties": false,
+          "properties": {"name": {"$ref": "#/$defs/name"}, "unit": {"$ref": "#/$defs/unit"},
+            "scale": {"anyOf": [{"type": "integer", "minimum": 1}, {"$ref": "#/$defs/open"}]},
+            "range": {"anyOf": [{"$ref": "#/$defs/span"}, {"$ref": "#/$defs/open"}]}}}},
         "methods": {"$ref": "#/$defs/callables"},
-        "properties": {"$ref": "#/$defs/fields"},
-        "pwm_only": {"$ref": "#/$defs/params"}}}},
-    "actuator": {"type": "object", "required": ["load_classes", "state", "without_held_resources"], "additionalProperties": false, "properties": {
+        "properties": {"$ref": "#/$defs/fields"}}}},
+    "actuator": {"type": "object", "required": ["load_classes", "state", "pwm", "without_held_resources"], "additionalProperties": false, "properties": {
       "load_classes": {"type": "array", "items": {"type": "object", "required": ["name", "requires_feature"], "additionalProperties": false,
         "properties": {"name": {"enum": ["indicator", "power"]}, "requires_feature": {"anyOf": [{"$ref": "#/$defs/name"}, {"type": "null"}]}}}},
-      "state": {"type": "object", "required": ["variants", "set_returns", "later_reads_clock_check_off", "later_reads_clock_check_on", "after_fault", "after_failed_reset", "before_first_set"], "additionalProperties": false, "properties": {
-        "variants": {"type": "array", "items": {"type": "object", "required": ["name", "fields"], "additionalProperties": false,
-          "properties": {"name": {"$ref": "#/$defs/name"}, "fields": {"$ref": "#/$defs/fields"}, "open": {"$ref": "#/$defs/oq"}}}},
-        "set_returns": {"const": "driven"}, "later_reads_clock_check_off": {"const": "unknown"}, "later_reads_clock_check_on": {"const": "driven"},
-        "after_fault": {"const": "not_driven"}, "after_failed_reset": {"const": "unknown"}, "before_first_set": {"$ref": "#/$defs/open"}}},
+      "state": {"type": "object", "additionalProperties": false,
+        "required": ["variants", "before_open", "open_drives", "open_returns", "set_returns", "later_reads_clock_check_off", "later_reads_clock_check_on", "after_fault", "after_failed_reset", "after_close"],
+        "properties": {
+          "variants": {"type": "array", "items": {"type": "object", "required": ["name", "fields"], "additionalProperties": false,
+            "properties": {"name": {"$ref": "#/$defs/name"}, "fields": {"$ref": "#/$defs/fields"}, "open": {"$ref": "#/$defs/oq"}}}},
+          "before_open": {"const": "closed"}, "open_drives": {"const": "safe"}, "open_returns": {"const": "driven"},
+          "set_returns": {"const": "driven"}, "later_reads_clock_check_off": {"const": "unknown"}, "later_reads_clock_check_on": {"const": "driven"},
+          "after_fault": {"const": "not_driven"}, "after_failed_reset": {"const": "unknown"}, "after_close": {"const": "closed"}}},
+      "pwm": {"type": "object", "additionalProperties": false,
+        "required": ["handle", "option", "on_gpio_handle", "max_duty", "on_duty", "off_duty", "active_low", "close_writes", "frequency_option", "host_set_duty"],
+        "properties": {
+          "handle": {"$ref": "#/$defs/name"}, "option": {"$ref": "#/$defs/name"}, "on_gpio_handle": {"$ref": "#/$defs/name"},
+          "max_duty": {"const": 65535}, "on_duty": {"$ref": "#/$defs/text"}, "off_duty": {"const": 0}, "active_low": {"$ref": "#/$defs/text"},
+          "close_writes": {"const": "off"}, "frequency_option": {"const": false}, "host_set_duty": {"const": false}}},
       "without_held_resources": {"type": "object", "required": ["keep_handles_after_run", "other_transaction", "clock_check"], "additionalProperties": false, "properties": {
         "keep_handles_after_run": {"const": true}, "other_transaction": {"$ref": "#/$defs/name"}, "clock_check": {"const": "off"}}}}},
-    "system": {"type": "object", "required": ["options", "on_error", "methods", "retry"], "additionalProperties": false, "properties": {
+    "system": {"type": "object", "required": ["options", "clock", "device_name", "on_error", "methods", "retry"], "additionalProperties": false, "properties": {
       "options": {"$ref": "#/$defs/params"},
+      "clock": {"$ref": "#/$defs/callables"},
+      "device_name": {"const": "^[a-z][a-z0-9_]{0,31}$"},
       "on_error": {"type": "object", "required": ["without_actuator", "with_actuator", "disallowed"], "additionalProperties": false, "properties": {
         "without_actuator": {"$ref": "#/$defs/policies"}, "with_actuator": {"$ref": "#/$defs/policies"}, "disallowed": {"$ref": "#/$defs/name"}}},
       "methods": {"$ref": "#/$defs/callables"},
-      "retry": {"type": "object", "required": ["fields", "max_total_ms", "over_limit"], "additionalProperties": false, "properties": {
-        "fields": {"$ref": "#/$defs/params"}, "max_total_ms": {"const": 10000}, "over_limit": {"$ref": "#/$defs/name"}}}}},
-    "schedule": {"type": "object", "required": ["count_forever", "host_wall_clock_limit", "periods_start_together", "simultaneous_order", "catch_up"], "additionalProperties": false, "properties": {
-      "count_forever": {"const": "forever"}, "host_wall_clock_limit": {"const": false}, "periods_start_together": {"const": true},
-      "simultaneous_order": {"const": "order added"}, "catch_up": {"const": false}, "open": {"$ref": "#/$defs/oq"}}},
+      "retry": {"type": "object", "required": ["fields", "retried", "max_total_ms", "over_limit", "on_actuator"], "additionalProperties": false, "properties": {
+        "fields": {"$ref": "#/$defs/params"}, "retried": {"$ref": "#/$defs/names"}, "max_total_ms": {"const": 10000},
+        "over_limit": {"$ref": "#/$defs/name"}, "on_actuator": {"$ref": "#/$defs/name"}}}}},
+    "schedule": {"type": "object", "additionalProperties": false,
+      "required": ["count_forever", "forever_spelling", "count_omitted", "names", "no_names", "unknown_name", "actuator_scheduled", "tick_number_starts_at", "first_slot", "host_wall_clock_limit", "periods_start_together", "simultaneous_order", "catch_up"],
+      "properties": {
+        "count_forever": {"const": "forever"},
+        "forever_spelling": {"type": "array", "items": {"type": "object", "required": ["language", "text"], "additionalProperties": false,
+          "properties": {"language": {"$ref": "#/$defs/language"}, "text": {"$ref": "#/$defs/text"}}}},
+        "count_omitted": {"$ref": "#/$defs/name"}, "names": {"const": "sensors"}, "no_names": {"$ref": "#/$defs/name"},
+        "unknown_name": {"$ref": "#/$defs/name"}, "actuator_scheduled": {"$ref": "#/$defs/name"},
+        "tick_number_starts_at": {"const": 1}, "first_slot": {"const": "the start"},
+        "host_wall_clock_limit": {"const": false}, "periods_start_together": {"const": true},
+        "simultaneous_order": {"const": "order added"}, "catch_up": {"const": false}, "open": {"$ref": "#/$defs/oq"}}},
     "tick": {"type": "object", "required": ["yielded_when", "fields"], "additionalProperties": false, "properties": {
       "yielded_when": {"const": "any device is due"}, "fields": {"$ref": "#/$defs/fields"}}},
-    "operators": {"type": "object", "required": ["method", "list", "bound_suffixes", "bound_text", "bound_refused"], "additionalProperties": false, "properties": {
+    "operators": {"type": "object", "required": ["method", "inputs_per_operator", "list", "bound_text", "bound_refused"], "additionalProperties": false, "properties": {
       "method": {"const": "push"},
-      "list": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["name", "args"], "additionalProperties": false, "properties": {
-        "name": {"$ref": "#/$defs/name"}, "args": {"$ref": "#/$defs/params"}, "rounding": {"const": "toward minus infinity"}, "emits_after": {"$ref": "#/$defs/text"}, "open": {"$ref": "#/$defs/oq"}}}},
-      "bound_suffixes": {"type": "array", "items": {"type": "object", "required": ["suffix", "unit"], "additionalProperties": false,
-        "properties": {"suffix": {"$ref": "#/$defs/text"}, "unit": {"$ref": "#/$defs/unit"}}}},
+      "inputs_per_operator": {"const": 1},
+      "list": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["name", "input", "output", "args"], "additionalProperties": false, "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "input": {"enum": ["any", "reading", "tick"]},
+        "output": {"enum": ["any", "reading", "boolean", "reading_pair"]},
+        "args": {"$ref": "#/$defs/params"},
+        "not_in": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/language"}},
+        "rounding": {"const": "toward minus infinity"}, "emits_after": {"$ref": "#/$defs/text"}, "emits_when": {"$ref": "#/$defs/text"},
+        "missing_channel": {"$ref": "#/$defs/name"}, "same_names": {"$ref": "#/$defs/name"},
+        "first_input": {"const": "passes"}, "compares": {"$ref": "#/$defs/text"},
+        "bounds": {"type": "object", "additionalProperties": false,
+          "required": ["prefixes", "suffix", "required", "comparison", "initial", "below_may_exceed_above", "limited_by", "wrong_suffix", "bool_channel", "unlisted_channel", "other_unit_or_scale"],
+          "properties": {
+            "prefixes": {"type": "array", "minItems": 2, "items": {"enum": ["above", "below"]}},
+            "suffix": {"$ref": "#/$defs/text"}, "required": {"const": true}, "comparison": {"const": "strict"},
+            "initial": {"const": false}, "below_may_exceed_above": {"const": false}, "limited_by": {"const": "channel_range"},
+            "wrong_suffix": {"$ref": "#/$defs/name"}, "bool_channel": {"$ref": "#/$defs/name"},
+            "unlisted_channel": {"$ref": "#/$defs/name"}, "other_unit_or_scale": {"$ref": "#/$defs/name"}}},
+        "open": {"$ref": "#/$defs/oq"}}}},
       "bound_text": {"$ref": "#/$defs/text"}, "bound_refused": {"$ref": "#/$defs/name"}}},
-    "rules": {"type": "object", "required": ["builders", "v1_rules", "loop", "deploy", "modes", "rule_methods"], "additionalProperties": false, "properties": {
-      "builders": {"$ref": "#/$defs/callables"},
-      "v1_rules": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}},
-      "loop": {"$ref": "#/$defs/callable"}, "deploy": {"type": "object", "required": ["name", "make"], "additionalProperties": false,
-        "properties": {"name": {"const": "deploy"}, "make": {"$ref": "#/$defs/text"}, "open": {"$ref": "#/$defs/oq"}}},
-      "modes": {"type": "array", "minItems": 3, "items": {"type": "object", "required": ["name", "supported", "refusal"], "additionalProperties": false,
-        "properties": {"name": {"enum": ["foreground", "background", "stored"]}, "supported": {"type": "boolean"}, "refusal": {"anyOf": [{"$ref": "#/$defs/name"}, {"type": "null"}]}}}},
-      "rule_methods": {"$ref": "#/$defs/callables"}, "open": {"$ref": "#/$defs/oq"}}},
+    "rules": {"type": "object", "additionalProperties": false,
+      "required": ["builders", "comparison", "v1_rules", "loop", "forever_in_foreground", "devices_opened", "at_end", "deploy", "result", "modes", "rule_methods", "plan"],
+      "properties": {
+        "builders": {"$ref": "#/$defs/callables"},
+        "comparison": {"const": "strict"},
+        "v1_rules": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}},
+        "loop": {"$ref": "#/$defs/callable"},
+        "forever_in_foreground": {"$ref": "#/$defs/name"}, "devices_opened": {"const": false}, "at_end": {"$ref": "#/$defs/text"},
+        "deploy": {"type": "object", "required": ["name", "make", "args", "returns", "raises"], "additionalProperties": false,
+          "properties": {"name": {"const": "deploy"}, "make": {"$ref": "#/$defs/text"}, "args": {"$ref": "#/$defs/params"},
+            "returns": {"const": "rule_result"}, "raises": {"$ref": "#/$defs/names"}, "open": {"$ref": "#/$defs/oq"}}},
+        "result": {"$ref": "#/$defs/fields"},
+        "modes": {"type": "array", "minItems": 3, "items": {"type": "object", "required": ["name", "supported", "refusal"], "additionalProperties": false,
+          "properties": {"name": {"enum": ["foreground", "background", "stored"]}, "supported": {"type": "boolean"}, "refusal": {"anyOf": [{"$ref": "#/$defs/name"}, {"type": "null"}]}}}},
+        "rule_methods": {"$ref": "#/$defs/callables"},
+        "plan": {"$ref": "#/$defs/fields"},
+        "open": {"$ref": "#/$defs/oq"}}},
     "features": {"type": "array", "items": {"type": "object", "required": ["name", "status"], "additionalProperties": false,
       "properties": {"name": {"$ref": "#/$defs/name"}, "status": {"const": "pending_owner_approval"}}}},
-    "driver_requirements": {"$ref": "#/$defs/open"},
-    "errors": {"type": "object", "required": ["effects", "fields", "kinds"], "additionalProperties": false, "properties": {
+    "driver_requirements": {"type": "object", "required": ["rule_adds", "max_handles", "max_bytes", "drivers"], "additionalProperties": false, "properties": {
+      "rule_adds": {"$ref": "#/$defs/names"}, "max_handles": {"const": 1}, "max_bytes": {"const": 32},
+      "drivers": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["device", "features", "max_read_bytes"], "additionalProperties": false,
+        "properties": {"device": {"$ref": "#/$defs/name"}, "features": {"type": "array", "minItems": 1, "items": {"enum": ["i2c", "gpio", "adc", "pwm", "time"]}},
+          "one_feature_per_handle": {"const": true}, "max_read_bytes": {"type": "integer", "minimum": 0}}}}}},
+    "errors": {"type": "object", "required": ["effects", "always_present", "absent_when_not_applicable", "fields", "kinds"], "additionalProperties": false, "properties": {
       "effects": {"type": "array", "items": {"enum": ["not_sent", "unknown"]}, "minItems": 2},
+      "always_present": {"$ref": "#/$defs/names"}, "absent_when_not_applicable": {"const": true},
       "fields": {"$ref": "#/$defs/fields"}, "open": {"$ref": "#/$defs/oq"},
       "kinds": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["name", "effect", "source", "session_kinds"], "additionalProperties": false, "properties": {
         "name": {"$ref": "#/$defs/name"}, "effect": {"anyOf": [{"enum": ["not_sent", "unknown"]}, {"$ref": "#/$defs/open"}]},
         "source": {"enum": ["session", "driver", "client", "new"]},
-        "session_kinds": {"type": "array", "items": {"$ref": "#/$defs/name"}},
+        "session_kinds": {"$ref": "#/$defs/names"}, "then": {"$ref": "#/$defs/name"},
         "board_code": {"type": "integer", "minimum": 0}, "open": {"$ref": "#/$defs/oq"}}}}}},
     "refusals": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["case", "error"], "additionalProperties": false,
       "properties": {"case": {"$ref": "#/$defs/text"}, "error": {"$ref": "#/$defs/name"}}}},
@@ -101,24 +159,32 @@
   },
   "$defs": {
     "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "names": {"type": "array", "items": {"$ref": "#/$defs/name"}},
     "word": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$"},
     "text": {"type": "string", "minLength": 1},
+    "language": {"enum": ["python", "ruby", "elixir", "lua", "awk"]},
     "oq": {"type": "string", "pattern": "^OQ-[a-z][a-z0-9-]*$"},
     "open": {"type": "object", "required": ["open"], "additionalProperties": false, "properties": {"open": {"$ref": "#/$defs/oq"}}},
+    "proposal": {"type": "object", "required": ["open", "proposed"], "additionalProperties": false,
+      "properties": {"open": {"$ref": "#/$defs/oq"}, "proposed": {"type": "integer", "minimum": 1}}},
     "unit": {"anyOf": [{"$ref": "#/$defs/word"}, {"$ref": "#/$defs/open"}]},
-    "type": {"enum": ["integer", "decimal", "count", "periods", "boolean", "enum", "string", "bytes", "pin", "device", "function", "names", "stream", "retry", "clock", "sleeper", "reading", "tick", "actuator_state", "channel_map", "reading_map", "error_map", "state_map"]},
+    "type": {"enum": ["integer", "decimal", "count", "periods", "boolean", "enum", "string", "bytes", "pin", "device", "function", "names", "retry", "clock", "rule", "codes", "reading", "tick", "actuator_state", "rule_result", "plan", "reading_map", "error_map", "state_map", "error_list"]},
+    "span": {"type": "object", "required": ["min", "max"], "additionalProperties": false, "properties": {"min": {"type": "integer"}, "max": {"type": "integer"}}},
     "range": {"anyOf": [
       {"$ref": "#/$defs/open"},
       {"type": "object", "required": ["values"], "additionalProperties": false, "properties": {"values": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}}}},
-      {"type": "object", "required": ["min", "max"], "additionalProperties": false, "properties": {"min": {"type": "integer"}, "max": {"type": "integer"}}},
-      {"type": "object", "required": ["max"], "additionalProperties": false, "properties": {"max": {"type": "integer"}}}
+      {"type": "object", "required": ["one_of"], "additionalProperties": false, "properties": {"one_of": {"type": "array", "minItems": 1, "items": {"type": "integer"}}}},
+      {"$ref": "#/$defs/span"}
     ]},
     "param": {"type": "object", "required": ["name", "type"], "additionalProperties": false, "properties": {
       "name": {"$ref": "#/$defs/name"}, "type": {"$ref": "#/$defs/type"}, "unit": {"$ref": "#/$defs/unit"},
-      "required": {"anyOf": [{"type": "boolean"}, {"const": "unless_board_table"}, {"$ref": "#/$defs/open"}]},
+      "required": {"anyOf": [{"type": "boolean"}, {"enum": ["unless_board_table", "on_pwm_handle"]}, {"$ref": "#/$defs/open"}]},
       "default": {"anyOf": [{"type": "string"}, {"type": "integer"}, {"type": "boolean"}]},
       "also": {"type": "array", "items": {"$ref": "#/$defs/text"}},
-      "range": {"$ref": "#/$defs/range"}, "example": {"type": "integer"}, "device": {"$ref": "#/$defs/name"}, "open": {"$ref": "#/$defs/oq"}}},
+      "range": {"$ref": "#/$defs/range"}, "length": {"$ref": "#/$defs/span"},
+      "limited_by": {"enum": ["board_table", "mask"]},
+      "device": {"$ref": "#/$defs/name"}, "handle": {"$ref": "#/$defs/name"}, "active": {"enum": ["high", "low"]},
+      "open": {"$ref": "#/$defs/oq"}}},
     "params": {"type": "array", "items": {"$ref": "#/$defs/param"}},
     "field": {"type": "object", "required": ["name", "type"], "additionalProperties": false, "properties": {
       "name": {"$ref": "#/$defs/name"}, "type": {"$ref": "#/$defs/type"}, "unit": {"$ref": "#/$defs/unit"},
@@ -126,7 +192,8 @@
     "fields": {"type": "array", "items": {"$ref": "#/$defs/field"}},
     "callable": {"type": "object", "required": ["name", "args"], "additionalProperties": false, "properties": {
       "name": {"$ref": "#/$defs/name"}, "args": {"$ref": "#/$defs/params"}, "returns": {"$ref": "#/$defs/type"},
-      "raises": {"type": "array", "items": {"$ref": "#/$defs/name"}}, "open": {"$ref": "#/$defs/oq"}}},
+      "raises": {"$ref": "#/$defs/names"}, "halts_with": {"enum": ["none", "pressed"]},
+      "built_in_only": {"const": true}, "open": {"$ref": "#/$defs/oq"}}},
     "callables": {"type": "array", "items": {"$ref": "#/$defs/callable"}},
     "policies": {"type": "array", "minItems": 1, "items": {"enum": ["stop", "skip", "skip_and_restore", "skip_and_safe"]}}
   }
