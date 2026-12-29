@@ -27,3 +27,7 @@ sh tools/run_two_edge_connected_components.sh
 sh tools/public_two_edge_components_consumer.sh
 sh tools/negative_two_edge_components_controls.sh
 sh tools/fuzz_two_edge_components_gcc.sh
+sh tools/run_eulerian_trail.sh
+sh tools/public_eulerian_consumer.sh
+sh tools/negative_eulerian_controls.sh
+sh tools/fuzz_eulerian_gcc.sh

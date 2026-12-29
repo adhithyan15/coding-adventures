@@ -24,7 +24,8 @@ graph algorithms.
   `biconnected_components.hpp` header adds vertex-biconnected edge blocks.
   The standalone `bridges.hpp` header adds an iterative bridge query.
   The standalone `two_edge_connected_components.hpp` header adds the sorted
-  partition that survives every individual edge deletion.
+  partition that survives every individual edge deletion. The standalone
+  `eulerian_trail.hpp` header adds a deterministic edge-once walk.
 
 Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 (carrying an `ErrorKind`). Edge sorting uses a faithful `total_cmp` (Rust
@@ -39,6 +40,7 @@ Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 #include "biconnected_components.hpp"
 #include "bridges.hpp"
 #include "two_edge_connected_components.hpp"
+#include "eulerian_trail.hpp"
 namespace g = ca::graph;
 
 g::Graph gr(g::Repr::AdjacencyList);
@@ -53,6 +55,7 @@ auto edge_cut = g::edge_connectivity(gr);
 auto blocks = g::biconnected_components(gr);
 auto cut_edges = g::bridges(gr);
 auto durable_edge_components = g::two_edge_connected_components(gr);
+auto trail = g::eulerian_trail(gr); // optional<vector<string>>
 // forest.edges, forest.components, forest.total_weight
 ```
 
@@ -103,6 +106,16 @@ connected after every individual edge deletion. It removes the bridge edges
 and traverses the remaining graph. Isolates, including loop-only nodes, are
 singletons; loops and weights do not join nodes, and this Graph has no
 parallel-edge representation.
+
+`eulerian_trail(gr)` returns a deterministic node sequence consuming every
+undirected edge exactly once, or `std::nullopt` when no trail exists. An
+edge-free graph returns an engaged empty sequence, including with isolates.
+Otherwise it ignores isolates, requires connected edge-bearing support and
+zero or two odd-degree nodes, counts loops twice in degree and once in the
+route, and ignores weights. This Graph does not represent parallel edges.
+Sorted edge IDs and incidences determine the route. The iterative walk uses
+O(V+E) auxiliary state after `Graph::edges()`; endpoint indexing and sorting
+add logarithmic costs, and matrix edge enumeration scans O(V²) cells.
 
 `minimum_spanning_tree` keeps its connected-only behavior and throws
 `ErrorKind::NotConnected` when the graph is disconnected. The additive forest

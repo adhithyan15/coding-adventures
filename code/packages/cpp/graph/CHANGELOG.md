@@ -6,6 +6,9 @@ All notable changes to this package will be documented in this file.
 
 ### Added
 
+- Add deterministic iterative `eulerian_trail(const Graph&)` with edge-ID
+  traversal, loop/isolate semantics, and an optional node route.
+
 - Add standalone `two_edge_connected_components(const Graph&)` returning
   sorted components after filtering all bridges, including isolates.
 
