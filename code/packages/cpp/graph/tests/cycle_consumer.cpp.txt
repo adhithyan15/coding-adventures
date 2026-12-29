@@ -1,0 +1,21 @@
+#include "graph.hpp"
+
+#include <stdexcept>
+#include <string>
+
+int main() {
+    using ca::graph::Graph;
+    using ca::graph::Repr;
+    for (Repr repr : {Repr::AdjacencyList, Repr::AdjacencyMatrix}) {
+        Graph graph(repr);
+        graph.add_edge("A", "B", 0.0);
+        graph.add_edge("B", "C", 1.0);
+        if (ca::graph::has_cycle(graph)) throw std::runtime_error("path cycle");
+        graph.add_edge("A", "C", 1.0);
+        if (!ca::graph::has_cycle(graph)) throw std::runtime_error("triangle missed");
+        graph.remove_edge("A", "C");
+        if (ca::graph::has_cycle(graph)) throw std::runtime_error("stale cycle");
+        graph.add_edge("C", "C", 0.0);
+        if (!ca::graph::has_cycle(graph)) throw std::runtime_error("loop missed");
+    }
+}

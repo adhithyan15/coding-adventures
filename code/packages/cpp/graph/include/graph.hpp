@@ -688,16 +688,29 @@ inline std::vector<std::vector<std::string>> connected_components(
 }
 
 namespace detail {
-inline bool cycle_visit(const Graph& graph, const std::string& node,
-                        const std::string* parent,
+inline bool cycle_visit(const Graph& graph, const std::string& start,
                         std::set<std::string>& visited) {
-    visited.insert(node);
-    for (const auto& neighbor : graph.neighbors(node)) {
+    struct Frame {
+        std::string node;
+        std::optional<std::string> parent;
+        std::vector<std::string> neighbors;
+        std::size_t next_neighbor;
+    };
+    std::vector<Frame> stack;
+    visited.insert(start);
+    stack.push_back({start, std::nullopt, graph.neighbors(start), 0});
+    while (!stack.empty()) {
+        Frame& frame = stack.back();
+        if (frame.next_neighbor == frame.neighbors.size()) {
+            stack.pop_back();
+            continue;
+        }
+        const std::string neighbor = frame.neighbors[frame.next_neighbor++];
         if (visited.find(neighbor) == visited.end()) {
-            if (cycle_visit(graph, neighbor, &node, visited)) {
-                return true;
-            }
-        } else if (parent == nullptr || neighbor != *parent) {
+            const std::string parent = frame.node;
+            visited.insert(neighbor);
+            stack.push_back({neighbor, parent, graph.neighbors(neighbor), 0});
+        } else if (!frame.parent || neighbor != *frame.parent) {
             return true;
         }
     }
@@ -709,7 +722,7 @@ inline bool has_cycle(const Graph& graph) {
     std::set<std::string> visited;
     for (const auto& node : graph.nodes()) {
         if (visited.find(node) == visited.end() &&
-            detail::cycle_visit(graph, node, nullptr, visited)) {
+            detail::cycle_visit(graph, node, visited)) {
             return true;
         }
     }

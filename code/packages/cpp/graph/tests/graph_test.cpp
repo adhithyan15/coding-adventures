@@ -3,6 +3,7 @@
 #include "iso_test.h"
 
 #include <cstdint>
+#include <array>
 #include <limits>
 #include <string>
 #include <vector>
@@ -33,6 +34,121 @@ static g::Graph make_path(g::Repr repr) {
     gr.add_edge("A", "B", 1.0);
     gr.add_edge("B", "C", 1.0);
     return gr;
+}
+
+// A separate edge-set/union-find oracle: it never calls Graph traversal or
+// reads Graph::edges(), so a cycle walker error cannot teach the oracle.
+static bool oracle_cycle(const std::array<bool, 10>& edges) {
+    static const unsigned pairs[10][2] = {
+        {0, 0}, {0, 1}, {0, 2}, {0, 3}, {1, 1},
+        {1, 2}, {1, 3}, {2, 2}, {2, 3}, {3, 3}};
+    unsigned parent[4] = {0, 1, 2, 3};
+    for (unsigned i = 0; i < 10; ++i) {
+        if (!edges[i]) continue;
+        unsigned left = pairs[i][0], right = pairs[i][1];
+        while (parent[left] != left) left = parent[left];
+        while (parent[right] != right) right = parent[right];
+        if (left == right) return true;
+        parent[right] = left;
+    }
+    return false;
+}
+
+static bool accepts_cycle(const std::array<bool, 10>& edges, bool observed) {
+    return oracle_cycle(edges) == observed;
+}
+
+static void test_iterative_cycle() {
+    static const char* names[4] = {"A", "B", "C", "D"};
+    static const unsigned pairs[10][2] = {
+        {0, 0}, {0, 1}, {0, 2}, {0, 3}, {1, 1},
+        {1, 2}, {1, 3}, {2, 2}, {2, 3}, {3, 3}};
+    const g::Repr reprs[2] = {g::Repr::AdjacencyList, g::Repr::AdjacencyMatrix};
+    for (g::Repr repr : reprs) {
+        ISO_CHECK(!g::has_cycle(g::Graph(repr)));
+        g::Graph isolate(repr);
+        isolate.add_node("A");
+        ISO_CHECK(!g::has_cycle(isolate));
+        for (unsigned order = 0; order < 2; ++order) {
+            for (unsigned mask = 0; mask < 1024; ++mask) {
+                std::array<bool, 10> edges{};
+                g::Graph graph(repr);
+                for (unsigned i = 0; i < 4; ++i) {
+                    graph.add_node(names[order == 0 ? i : 3 - i]);
+                }
+                for (unsigned i = 0; i < 10; ++i) {
+                    edges[i] = (mask & (1u << i)) != 0;
+                    if (edges[i]) graph.add_edge(names[pairs[i][0]],
+                                                 names[pairs[i][1]], 0.0);
+                }
+                ISO_CHECK(accepts_cycle(edges, g::has_cycle(graph)));
+            }
+        }
+
+        // Replayable mutation histories, including removal and re-addition.
+        for (std::uint32_t seed = 1; seed <= 64; ++seed) {
+            std::array<bool, 10> edges{};
+            g::Graph graph(repr);
+            for (const char* name : names) graph.add_node(name);
+            std::uint32_t state = seed;
+            for (unsigned step = 0; step < 32; ++step) {
+                state = state * 1664525u + 1013904223u;
+                unsigned i = (state >> 8) % 10u;
+                unsigned left = pairs[i][0], right = pairs[i][1];
+                if (edges[i]) graph.remove_edge(names[left], names[right]);
+                else graph.add_edge(names[left], names[right], 0.0);
+                edges[i] = !edges[i];
+                ISO_CHECK(accepts_cycle(edges, g::has_cycle(graph)));
+            }
+        }
+
+        // Replayable byte corpus: seed byte selects a fixed 16-action stream.
+        for (unsigned byte = 0; byte < 256; ++byte) {
+            std::array<bool, 10> edges{};
+            g::Graph graph(repr);
+            for (const char* name : names) graph.add_node(name);
+            std::uint32_t state = byte;
+            for (unsigned step = 0; step < 16; ++step) {
+                state = state * 1103515245u + 12345u;
+                unsigned i = (state >> 16) % 10u;
+                unsigned left = pairs[i][0], right = pairs[i][1];
+                if (edges[i]) graph.remove_edge(names[left], names[right]);
+                else graph.add_edge(names[left], names[right], 0.0);
+                edges[i] = !edges[i];
+                ISO_CHECK(accepts_cycle(edges, g::has_cycle(graph)));
+            }
+        }
+    }
+
+    std::array<bool, 10> acyclic{};
+    ISO_CHECK(!accepts_cycle(acyclic, true));  // fabricated false positive
+    acyclic[1] = acyclic[5] = acyclic[8] = true;
+    ISO_CHECK(!accepts_cycle(acyclic, true));  // a tree is still acyclic
+    acyclic[2] = true;
+    ISO_CHECK(!accepts_cycle(acyclic, false)); // skipped cycle / stale read
+
+    for (g::Repr repr : reprs) {
+        g::Graph disconnected(repr);
+        disconnected.add_node("isolated");
+        disconnected.add_edge("A", "B", 1.0);
+        disconnected.add_edge("B", "C", 1.0);
+        disconnected.add_edge("A", "C", 1.0);
+        ISO_CHECK(g::has_cycle(disconnected));
+        disconnected.remove_edge("A", "C");
+        ISO_CHECK(!g::has_cycle(disconnected));
+        disconnected.add_edge("A", "C", 1.0);
+        ISO_CHECK(g::has_cycle(disconnected));
+    }
+
+    // Matrix growth is quadratic; exercise stack depth on list only.
+    g::Graph deep(g::Repr::AdjacencyList);
+    constexpr unsigned depth = 12000;
+    for (unsigned i = 0; i < depth; ++i) {
+        deep.add_edge(std::to_string(i), std::to_string(i + 1), 1.0);
+    }
+    ISO_CHECK(!g::has_cycle(deep));
+    deep.add_edge("0", std::to_string(depth), 1.0);
+    ISO_CHECK(g::has_cycle(deep));
 }
 
 struct OracleForest {
@@ -436,6 +552,7 @@ int main() {
     }
 
     test_minimum_spanning_forest();
+    test_iterative_cycle();
 
     return ISO_TEST_RESULT();
 }
