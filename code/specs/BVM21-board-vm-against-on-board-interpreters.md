@@ -1,6 +1,7 @@
 # BVM21 — Board VM against on-board language interpreters
 
-**Status:** draft protocol, not yet run. Harness design added 2026-12-28. Extends
+**Status:** fair tier run on all three boards (2026-12-28; see Status).
+Harness design added 2026-12-28; WebAssembly contenders added 2026-12-28. Extends
 [BVM20](BVM20-interactive-to-native-benchmark.md) with two more ways to run
 the same three workloads on the same boards.
 
@@ -31,8 +32,14 @@ For the same program, written in the same language, this experiment asks:
 | --- | --- | --- |
 | Python | MicroPython: bytecode, `@micropython.native`, `@micropython.viper` | Python SDK (`board-vm-native`) → BVM1 → live, embedded, ejected C |
 | JavaScript / TypeScript | Espruino | TypeScript client (`board-vm-client`) → BVM1 → live, embedded, ejected C |
+| C, compiled to WebAssembly | wasm3 (interpreter); WAMR (classic and fast interpreters) | Board VM live, embedded, ejected C |
 
-Hand-written C from BVM20 remains the yardstick.
+Hand-written C from BVM20 remains the yardstick. WebAssembly is not a
+language on the board but a portable bytecode: the program is compiled on
+the host, as with Board VM, and the board runs a general-purpose bytecode
+interpreter instead of Board VM's. It is the nearest existing alternative
+to Board VM's own design, so it is measured beside it (owner's request,
+2026-12-28). See [WebAssembly](#webassembly) below.
 
 Boards:
 
@@ -41,6 +48,12 @@ Boards:
 | ESP32 DevKit V1 | official port (`ESP32_GENERIC`, ESP-IDF v5.5.2) | official build (`ESP32_IDF4`, ESP-IDF v4.4.8) |
 | Raspberry Pi Pico | official port (`RPI_PICO`) | none (Espruino's `PICO_R1_3` is an STM32 board) |
 | Arduino Uno R4 WiFi | no official board; a board definition of ours (below) | none |
+
+| Board | wasm3 v0.9.0 | WAMR 2.4.6 |
+| --- | --- | --- |
+| ESP32 DevKit V1 | yes | classic and fast interpreters (ESP-IDF platform) |
+| Raspberry Pi Pico | yes | none: no platform layer for a bare-metal port |
+| Arduino Uno R4 WiFi | yes | none: no platform layer for a bare-metal port |
 
 The Uno R4 WiFi is included at the owner's request (2026-12-28) although
 MicroPython has no board for it. Its `renesas-ra` port supports the same
@@ -142,11 +155,21 @@ one that builds with ESP-IDF 4.4.8 (the older `ESP32` board needs IDF 3).
   240 MHz instead of 160 MHz (three `sdkconfig` lines, replaced exactly),
   and the four bench files are compiled `-O2`. The interpreter keeps the
   build's own settings. So this image is not the official one: it is faster
-  clocked and carries the library.
+  clocked and carries the library. One line of Espruino's ESP32 start-up is
+  replaced, exactly and fail-closed: it sizes the variable store from the
+  total free heap, and once both radios are off that exceeds the largest
+  free block, so the stock image (the official `espruino_2v29_esp32.bin`
+  too) crash-loops at boot. The store is capped at the largest free block
+  less 8 KiB (7,314 variables in the runs). Source paths are mapped to fixed
+  prefixes, as in BVM20's builds, and the image is refused if one remains.
 * The port reads CCOUNT, drives pins with `gpio_set_level` (as the
   MicroPython port does), and reads and writes through Espruino's console.
   Its delay sleeps whole FreeRTOS ticks (the tick is 100 Hz) and spins the
-  rest, so `sleep_ms` is not rounded to 10 ms.
+  rest, so `sleep_ms` is not rounded to 10 ms; a delay of a tick or more
+  yields at least one tick, so the idle task runs between trials (without
+  that, the task watchdog's report landed inside a trace). ESP-IDF's
+  `gpio` log is set to errors only: its INFO line at each `gpio_config`
+  otherwise landed inside the trace chunks.
 * Bluetooth and Wi-Fi are on by default in Espruino. No other contender has
   a radio running, so the sweep switches both off (a setting stored on the
   board), every boot chunk reports them, and a cell with either on fails.
@@ -169,6 +192,48 @@ one that builds with ESP-IDF 4.4.8 (the older `ESP32` board needs IDF 3).
   `test_espruino_linux.py` runs all nine cells through the host tool's own
   upload and collect code and checks them against the oracle. That checks
   the harness, not the ESP32 port, and is never a measurement.
+
+### WebAssembly
+
+Each workload is written once in C (`interp/wasm/workloads/`) and compiled
+with the WASI SDK 35 (clang 23.1.6) to a freestanding wasm32 module: MVP
+features, no WASI, no C library, no stack and no linear memory (every value
+is a local). Its only imports are five effects in module `bvm`
+(`gpio_open`, `gpio_write`, `gpio_read`, `gpio_close`, `sleep_ms`), and
+`wasm_module.py` refuses any module with more. The modules are 174, 265
+and 346 bytes.
+
+A runtime is built into the board's own BVM20 firmware, not into an
+interpreter's: `build.sh` has a `hosted` mode that compiles the BVM20 core
+and port with a `bench_workload()` that runs the module under the runtime.
+So every effect is recorded by the very code that records Board VM's, on
+the same port (Arduino core on the ESP32 and Uno R4, the Rust port on the
+Pico). Each runtime import checks its arguments against the hook's C types
+and turns a refused hook into a trap (a faulted trial). The module is
+loaded on the first trial, before its first effect, so loading is outside
+every reported measure, as Board VM's upload is. One image per workload.
+
+* wasm3 v0.9.0 with its own embedded configuration (1 KiB code pages, no
+  cascaded opcodes; operations in IRAM on the ESP32), sources at `-O3` as
+  its ESP32 example builds them, a 1 KiB wasm stack. On the Pico, which has
+  no `malloc` in the bench port, wasm3's 48 KiB fixed heap.
+* WAMR 2.4.6, classic and fast interpreters, ESP32 only: WAMR's own source
+  list and definitions for an ESP-IDF Xtensa build, at `-O3`. WAMR's
+  ESP-IDF platform calls `pthread_self()`, which ESP-IDF answers only on a
+  thread `pthread_create` made, so WAMR runs on one thread of its own,
+  pinned to the bench's core (the cycle counter is per core) at the same
+  priority; each trial is handed to it. The hand-off is inside the call
+  region, outside the effect region and every gap.
+* Not run: WAMR's AOT mode (`wamrc`), the WebAssembly analogue of ejection
+  to C. WAMR 2.4.6 ships `wamrc` for macOS only as an x86_64 build whose
+  LLVM has no Xtensa backend; WAMR's Xtensa route builds Espressif's LLVM
+  fork from source, beyond this experiment's download limit. Not run:
+  WAMR on the Pico and the Uno R4, which would need a new WAMR platform
+  port.
+
+On the Uno R4 the sweep reads the board's facts again after each cell's
+trials, without a reset, and fails a cell whose stack ran out (wasm3 uses
+the 2 KiB bench stack and 4.2 KB of the heap there).
 
 Iteration latency in the interpreters is measured as in BVM20's live mode,
 from saving the edit to the first correct trace: `#X`, upload the edited
@@ -203,17 +268,44 @@ versions"), and pinned:
 * Arm GNU Toolchain 14.3.rel1 (arm-none-eabi GCC 14.3.1), checked against
   Arm's published SHA-256.
 * Espruino `RELEASE_2V29` source.
+* WASI SDK 35 (`wasi-sdk-35.0-arm64-macos.tar.gz`, SHA-256 checked against
+  the release's published digest), wasm3 `v0.9.0` and WAMR `WAMR-2.4.6`
+  source from their GitHub tags (approved 2026-12-28, "Download what you
+  need").
 * For the quick tier, the official images `ESP32_GENERIC-20260824-v1.29.0.bin`,
   `RPI_PICO-20260824-v1.29.0.uf2` and `espruino_2v29_esp32.bin`, with their
   SHA-256 recorded in the run's provenance.
 
 ## Status (2026-12-28)
 
-Done: the MicroPython fair tier on all three boards (effect region, call
-region and effect gap). The Espruino fair tier is built and tested on the
-host, and not yet run on a board. Not yet: the quick tier, iteration
-latency and footprint for the interpreters, and the Python and TypeScript
-SDK paths producing the BVM1 modules (the BVM20 modules are the ones run).
+Done: the fair tier for MicroPython on all three boards, Espruino on the
+ESP32, wasm3 on all three boards and WAMR's two interpreters on the ESP32
+(effect region, call region and effect gap; 30 trials per cell, every
+trial matching the oracle, clean trees). Not yet: the quick tier,
+iteration latency and footprint for the interpreters, and the Python and
+TypeScript SDK paths producing the BVM1 modules (the BVM20 modules are the
+ones run).
+
+Effect gap, CPU cycles between one effect's end and the next one's start,
+median of 30 trials (`toggle` / `mix`):
+
+| Contender | ESP32 (240 MHz) | Pico (125 MHz) | Uno R4 (48 MHz) |
+| --- | --- | --- | --- |
+| Board VM live | 1,380 / 1,471 | 1,349 / 1,455 | 1,254 / 1,338 |
+| Board VM ejected C (`native`) | 61 / 62 | 106 / 101 | 76 / 78 |
+| MicroPython bytecode | 1,262 / 3,285 | 1,393 / 1,858 | 1,258 / 971 |
+| MicroPython `viper` | 420 / 456 | 559 / 586 | 514 / 492 |
+| Espruino (fastest variant, `ram`) | 347,568 / 357,458 | — | — |
+| wasm3 | 584 / 454 | 587 / 468 | 392 / 382 |
+| WAMR classic | 1,100 / 1,602 | — | — |
+| WAMR fast | 941 / 925 | — | — |
+
+On every board wasm3's general-purpose interpreter spends less than half
+of Board VM's live cycles between effects, and is close to MicroPython's
+`viper` (which gives up Python semantics). `mix`'s gap is smaller than
+`toggle`'s for wasm3 because `mix` alternates reads and writes, so each
+gap holds half an iteration. Run directories, environments and per-cell
+ranges are in the evidence (`bvm21-runs/<board>-<contender>-<run>`).
 
 ## Risks
 

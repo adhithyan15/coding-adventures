@@ -19,6 +19,10 @@
 //!     BVM21: put files in an Espruino board's Storage and reboot it; switch
 //!     its radios off.
 //!
+//! bvm-bench info <board> <port> <out>
+//!     BVM21: save the board's boot chunk ("#I") without resetting it, to
+//!     read its facts after a run (the Uno R4's stack high-water marks).
+//!
 //! bvm-bench touch <port>       open at 1200 baud and drop DTR (Pico: enter
 //!                              the USB bootloader)
 //! bvm-bench resolve <port> [s] print the device path, waiting up to s seconds
@@ -235,6 +239,11 @@ fn main() -> Fallible<()> {
             espruino::disable_radios(&mut *link, &clock, Duration::from_secs(20))?;
             Ok(())
         }
+        Some("info") if args.len() == 4 => {
+            let target = target(&args[1])?;
+            let boot = link::ask_boot(&ports, &clock, &args[2], target.line)?;
+            Ok(fs::write(&args[3], boot)?)
+        }
         Some("touch") if args.len() == 2 => {
             let path = resolve(&ports, &clock, &args[1], Duration::from_secs(5))?;
             drop(ports.open(
@@ -257,6 +266,7 @@ fn main() -> Fallible<()> {
         }
         _ => Err("usage: bvm-bench emit <dir> [wl...] \
                   | collect <board> <port> <mode> <wl> <trials> <out> \
+                  | info <board> <port> <out> \
                   | live-iterate <board> <port> <edits> <out> \
                   | mpy-put <board>-mpy <port> <name>=<file>... \
                   | mpy-bootloader <board>-mpy <port> \

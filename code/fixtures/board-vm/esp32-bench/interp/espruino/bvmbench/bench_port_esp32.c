@@ -26,12 +26,14 @@
  *
  * Nothing here identifies the unit: no MAC address or serial number.
  */
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "driver/gpio.h"
 #include "esp_heap_caps.h"
 #include "esp_idf_version.h"
+#include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -56,8 +58,20 @@ uint32_t port_cycles(void) {
 uint32_t port_cpu_hz(void) { return (uint32_t)esp_clk_cpu_freq(); }
 
 /* mode: 0 input, 1 output, 2 input with pull-up, 3 input with pull-down,
-   as Arduino's pinMode configures them. */
+   as Arduino's pinMode configures them.
+
+   ESP-IDF 4.4's gpio_config logs every call at INFO level to UART0, which
+   carries the bench protocol here: the line landed inside the trace chunk
+   of every trial, so the host could not read one (measured on the board,
+   2026-12-28). The Arduino ESP32 core BVM20 runs on builds its IDF with
+   CONFIG_LOG_DEFAULT_LEVEL=1 (errors only), so its pinMode prints nothing;
+   this sets the gpio driver to the same level before its first call. */
 int port_pin_mode(uint8_t pin, uint8_t mode) {
+  static bool gpio_log_quiet;
+  if (!gpio_log_quiet) {
+    esp_log_level_set("gpio", ESP_LOG_ERROR);
+    gpio_log_quiet = true;
+  }
   if (mode > 3 || !GPIO_IS_VALID_GPIO(pin)) return -1;
   gpio_config_t config = {
       .pin_bit_mask = 1ULL << pin,
@@ -77,6 +91,15 @@ void port_delay_ms(uint16_t ms) {
   int64_t left;
   while ((left = end - esp_timer_get_time()) > 2 * tick_us)
     vTaskDelay((TickType_t)(left / tick_us - 1));
+  /* Every delay longer than a tick blocks at least once, until the next
+     tick (at most one tick, so never past the end), so the 20 ms pause
+     between trials lets core 0's idle task run. Without it a run of trials
+     never blocked (a 20 ms delay was all busy-wait), and ESP-IDF's task
+     watchdog (5 s) printed its report into the trace of the trial it fired
+     in (measured, 2026-12-28: one toggle and one mix trial in five
+     corrupt). vTaskDelay(0) would not do: it yields only to tasks of the
+     same or higher priority, and the idle task's is the lowest. */
+  if (left > tick_us) vTaskDelay(1);
   while ((left = end - esp_timer_get_time()) > 0) ets_delay_us((uint32_t)left);
 }
 uint32_t port_millis(void) { return (uint32_t)(esp_timer_get_time() / 1000); }

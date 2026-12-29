@@ -1,5 +1,6 @@
 #!/bin/bash
-# Record everything a reader needs to reproduce a run: record_env.sh <run-dir>
+# Record everything a reader needs to reproduce a run:
+#   record_env.sh <run-dir> [<bvm21-image-dir>]
 #
 # Writes <run-dir>/environment.txt: source commit and tree state, the
 # toolchain versions for the run's board (from meta.json), the board's
@@ -9,15 +10,18 @@
 set -uo pipefail
 # No -e: a missing toolchain is recorded as "missing", not fatal. So the
 # steps that must work are checked one by one.
-run=$(cd "${1:?usage: record_env.sh <run-dir>}" && pwd) || exit 1
+run=$(cd "${1:?usage: record_env.sh <run-dir> [<image-dir>]}" && pwd) || exit 1
+# BVM21 only: the directory the interpreter's build script wrote the image
+# to, whose build records are copied in (see "## interpreter" below).
+image_dir=${2:-}
 here=$(cd "$(dirname "$0")" && pwd) || exit 1
 [[ -f "$run/meta.json" ]] || { echo "$run has no meta.json: not a bench.py run" >&2; exit 1; }
-board=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["board"])' "$run/meta.json") || exit 1
+board=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["board"])' "$run/meta.json") || exit 1
 # The source section below describes this checkout, so it must be the one
 # the run was built from. Recorded later, from a checkout that has moved on,
 # it would name the wrong commit and fixture tree: refuse, and say where to
 # run it from instead.
-run_commit=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["commit"])' "$run/meta.json") || exit 1
+run_commit=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["commit"])' "$run/meta.json") || exit 1
 head_commit=$(git -C "$here" rev-parse HEAD) || exit 1
 if [[ "$run_commit" != "$head_commit" ]]; then
     echo "$run was built from $run_commit but this checkout is at $head_commit;" >&2
@@ -77,6 +81,38 @@ version() { # <label> <command...>: first line of its version output
     esac
     echo "firmware_lock_sha256=$(shasum -a 256 "$here/firmware/Cargo.lock" | cut -c1-64)"
     echo
+    # A BVM21 run (its meta.json names an interpreter) was built with that
+    # interpreter's own SDK, not only the Arduino core above: record the
+    # source it was built from and the SDK, from the same variables its
+    # build script reads.
+    interp=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("interpreter", ""))' "$run/meta.json")
+    if [[ -n "$interp" ]]; then
+        echo "## interpreter ($interp)"
+        idf_version() { # <idf-path>: the release ESP-IDF states in version.cmake
+            sed -nE 's/^set\(IDF_VERSION_(MAJOR|MINOR|PATCH) ([0-9]+)\)$/\2/p' \
+                "$1/tools/cmake/version.cmake" 2>/dev/null | paste -sd. -
+        }
+        case "$interp" in
+        espruino)
+            echo "espruino_commit=$(git -C "${BVM_ESPRUINO_DIR:-/nonexistent}" rev-parse HEAD 2>/dev/null || echo missing)"
+            echo "esp_idf=$(idf_version "${IDF_PATH:-/nonexistent}")"
+            echo "xtensa_esp32_elf=$(ls "${IDF_TOOLS_PATH:-/nonexistent}/tools/xtensa-esp32-elf/" 2>/dev/null | paste -sd' ' - || echo missing)"
+            ;;
+        micropython)
+            echo "micropython=$(git -C "${BVM_MPY_DIR:-/nonexistent}" describe --tags 2>/dev/null || echo missing)"
+            ;;
+        esac
+        # The image directory, when given, holds the build's own record of
+        # its sources and SDKs (build.txt, written by the wasm runtimes'
+        # build script) and its size report (size.txt).
+        for record in build.txt size.txt; do
+            if [[ -n "$image_dir" && -f "$image_dir/$record" ]]; then
+                echo "### $record"
+                cat "$image_dir/$record"
+            fi
+        done
+        echo
+    fi
     echo "## board"
     # Boot chunks, minus what changes per build (mode, workload, heap).
     grep -h "^#BVMBOOT" "$run"/raw/*.txt 2>/dev/null \

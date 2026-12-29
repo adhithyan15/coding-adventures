@@ -292,6 +292,32 @@ pub fn reset_and_sync<'c>(
     }
 }
 
+/// BVM21: ask a running board for its boot chunk ("#I") without resetting
+/// it. A board's facts then describe the run that just ended: on the Uno R4,
+/// the deepest stack use since it booted, which a reset would repaint. Asks
+/// up to 10 times, 700 ms apart, within 10 s; text that is not an intact
+/// boot chunk (a late trace, noise) is skipped, as `wait_boot` does.
+pub fn ask_boot(
+    ports: &dyn SerialPorts,
+    clock: &dyn Clock,
+    spec: &str,
+    settings: LineSettings,
+) -> Fallible<Vec<u8>> {
+    let path = resolve(ports, clock, spec, Duration::from_secs(5))?;
+    let mut link = Link::new(ports.open(&path, settings)?, clock);
+    link.timeout = Duration::from_millis(700);
+    let deadline = clock.now() + Duration::from_secs(10);
+    for _ in 0..10 {
+        link.send_line("#I\n")?;
+        match link.wait_boot(deadline) {
+            Ok(boot) => return Ok(boot),
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Err("board did not answer #I within 10 s".into())
+}
+
 impl RawFrameTransport for Link<'_> {
     fn exchange_raw_frame(
         &mut self,

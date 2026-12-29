@@ -9,7 +9,8 @@ use std::time::Duration;
 use crate::bench::{collect, live_iterate, Target};
 use crate::fake::{FakeBoard, FakeClock, Faults, FAKE_PATH};
 use crate::link::{
-    chunk_intact, fnv1a, reset_and_sync, resolve, seal, Clock, LineSettings, Link, SerialPorts,
+    ask_boot, chunk_intact, fnv1a, reset_and_sync, resolve, seal, Clock, LineSettings, Link,
+    SerialPorts,
 };
 use crate::recording::{run_reference, Event};
 use crate::workloads;
@@ -499,4 +500,39 @@ fn resolve_waits_for_a_usb_port_to_appear() {
         resolve(&board, &*clock, "/dev/anything", Duration::ZERO).unwrap(),
         "/dev/anything"
     );
+}
+
+// BVM21: `info` reads a running board's boot chunk without resetting it.
+#[test]
+fn ask_boot_reads_the_facts_without_a_reset() {
+    let (clock, board) = board("native", "toggle", Faults::default());
+    // Run trials first: the facts asked for afterwards come from the same
+    // boot, and no #BVMRESET chunk appears (no reset was sent).
+    collect(&board, &*clock, &target(), FAKE_PATH, "native", "toggle", 2).unwrap();
+    let boot = ask_boot(&board, &*clock, FAKE_PATH, target().line).unwrap();
+    assert!(boot.starts_with(b"#BVMBOOT") && chunk_intact(&boot));
+    assert!(String::from_utf8_lossy(&boot).contains("mode=native "));
+}
+
+#[test]
+fn ask_boot_asks_again_while_the_board_ignores_it() {
+    let faults = Faults {
+        ignore_info: 3,
+        ..Faults::default()
+    };
+    let (clock, board) = board("native", "toggle", faults);
+    let boot = ask_boot(&board, &*clock, FAKE_PATH, target().line).unwrap();
+    assert!(boot.starts_with(b"#BVMBOOT"));
+}
+
+#[test]
+fn ask_boot_fails_on_a_silent_board() {
+    let faults = Faults {
+        mute: true,
+        ..Faults::default()
+    };
+    let (clock, board) = board("native", "toggle", faults);
+    let err = ask_boot(&board, &*clock, FAKE_PATH, target().line).unwrap_err();
+    assert!(err.to_string().contains("#I"), "{err}");
+    assert!(clock.now() < Duration::from_secs(20), "{:?}", clock.now());
 }
