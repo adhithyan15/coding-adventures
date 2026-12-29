@@ -141,11 +141,16 @@ class SerialTransportOnAPtyTest < Minitest::Test
     boards&.each(&:close)
   end
 
+  # The link skips a late reply to an earlier request and keeps waiting; here
+  # no other answer comes, so the exchange times out and says what it skipped.
   def test_a_stale_answer_is_refused_and_the_next_exchange_is_clean
     @session.capabilities
     @board.inject(:stale)
     error = assert_raises(BoardVM::TransportError) { @session.capabilities }
-    assert_match(/answers request \d+, not \d+/, error.message)
+    assert_match(/timed out waiting for Board VM response/, error.message)
+    skip = error.message.match(/request (\d+); skipped 1 stale reply to request (\d+)/)
+    refute_nil skip, error.message
+    refute_equal skip[1], skip[2]
     refute @transport.open?
     assert_equal "caps_report", @session.capabilities.kind
   end

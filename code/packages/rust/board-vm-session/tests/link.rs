@@ -55,6 +55,7 @@ struct Shared {
     timeouts: RefCell<Vec<Duration>>,
     refuse_open: Cell<bool>,
     refuse_timeout: Cell<bool>,
+    skipped: Cell<Option<(usize, u16)>>,
 }
 
 struct Fake {
@@ -118,6 +119,10 @@ impl RawFrameTransport for Fake {
 }
 
 impl LinkTransport for Fake {
+    fn skipped_stale_replies(&self) -> Option<(usize, u16)> {
+        self.shared.skipped.get()
+    }
+
     fn set_timeout(&mut self, timeout: Duration) -> io::Result<()> {
         if self.shared.refuse_timeout.get() {
             return Err(io::Error::other("no"));
@@ -768,4 +773,26 @@ fn close_now_closes_a_link_with_nothing_to_abandon_and_may_be_repeated() {
     // The next exchange opens again.
     link.exchange(&hello(2), None).unwrap();
     assert_eq!(shared.opens.get(), 2);
+}
+
+/// Control: drop the `Some` arm, or swap the two ids.
+#[test]
+fn a_timeout_after_skipped_replies_says_what_was_skipped() {
+    for (count, words) in [(1, "1 stale reply"), (3, "3 stale replies")] {
+        let (mut link, shared) = link(&[Fault::Silent]);
+        shared.skipped.set(Some((count, 7)));
+        let error = link.exchange(&hello(2), None).unwrap_err();
+        assert_eq!(
+            error,
+            LinkError::TimedOutAfterStale {
+                request: 2,
+                skipped: count,
+                last: 7,
+            }
+        );
+        assert_eq!(
+            error.to_string(),
+            format!("{TIMED_OUT} (request 2; skipped {words} to request 7)")
+        );
+    }
 }

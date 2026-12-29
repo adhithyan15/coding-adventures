@@ -169,6 +169,23 @@ fn a_duplicated_reply_is_discarded_by_the_next_exchange() {
     assert_eq!(exchange(&mut transport, 2), Ok(response(2)));
 }
 
+/// A skip is recorded, so a caller whose answer never comes can say why.
+///
+/// Control: do not reset `skipped` at the start of an exchange.
+#[test]
+fn what_was_skipped_is_reported_for_that_exchange_only() {
+    let mut transport = transport();
+    feed(&mut transport, Step::Data(wire(&response(1))));
+    assert_eq!(exchange(&mut transport, 1), Ok(response(1)));
+    assert_eq!(transport.skipped_stale(), None);
+    feed(&mut transport, Step::Data(wire(&response(1))));
+    assert_eq!(exchange(&mut transport, 2), Err(StreamTransportError::Io));
+    assert_eq!(transport.skipped_stale(), Some((1, 1)));
+    feed(&mut transport, Step::Data(wire(&response(3))));
+    assert_eq!(exchange(&mut transport, 3), Ok(response(3)));
+    assert_eq!(transport.skipped_stale(), None);
+}
+
 /// Skipping must not hide a peer that is simply wrong: an id this host never
 /// sent is handed to the caller, which reports `RequestIdMismatch`.
 ///

@@ -1,6 +1,7 @@
 """The serial transport (over the real native link and a pseudo-terminal
 board) and the program builder."""
 
+import re
 import threading
 import time
 
@@ -95,10 +96,17 @@ def test_console_text_between_frames_is_dropped():
 
 
 def test_a_stale_answer_is_refused_and_the_next_exchange_is_clean():
+    # The link skips a late reply to an earlier request and keeps waiting; here
+    # no other answer comes, so the exchange times out and says what it skipped.
     with _Rig() as rig:
         rig.caps()
         rig.board.inject("stale")
-        with raises(SerialTransportError, match="answers request"):
+        with raises(
+            SerialTransportError,
+            match=re.compile(
+                r"request (\d+); skipped 1 stale reply to request (?!\1\))\d+"
+            ),
+        ):
             rig.caps()
         assert not rig.transport.is_open()
         assert rig.caps() == "caps_report"

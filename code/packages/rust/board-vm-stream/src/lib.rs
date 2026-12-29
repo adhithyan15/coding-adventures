@@ -69,6 +69,9 @@ pub struct StreamTransport<S, const WIRE_BYTES: usize = 1024> {
     /// Ids of recent requests; `0` is never a request id.
     sent_ids: [u16; REMEMBERED_REQUESTS],
     next_sent: usize,
+    /// Replies to other requests that the last exchange skipped: how many,
+    /// and the id the last of them answered.
+    skipped: Option<(usize, u16)>,
 }
 
 impl<S, const WIRE_BYTES: usize> StreamTransport<S, WIRE_BYTES> {
@@ -81,7 +84,15 @@ impl<S, const WIRE_BYTES: usize> StreamTransport<S, WIRE_BYTES> {
             out_of_step: false,
             sent_ids: [0; REMEMBERED_REQUESTS],
             next_sent: 0,
+            skipped: None,
         }
+    }
+
+    /// What the last checked exchange skipped as stale: `(how many replies,
+    /// the request id the last one answered)`. Skipping is how the link
+    /// recovers; a caller whose exchange then fails can say that it happened.
+    pub fn skipped_stale(&self) -> Option<(usize, u16)> {
+        self.skipped
     }
 
     pub fn into_inner(self) -> S {
@@ -144,6 +155,7 @@ impl<S, const WIRE_BYTES: usize> StreamTransport<S, WIRE_BYTES> {
     where
         S: Read + Write,
     {
+        self.skipped = None;
         self.send_raw_frame(raw_request)?;
         // A request this transport cannot parse gets no matching at all.
         let Ok(expected) = decode_frame(raw_request).map(|frame| frame.request_id) else {
@@ -176,6 +188,10 @@ impl<S, const WIRE_BYTES: usize> StreamTransport<S, WIRE_BYTES> {
             };
             if stale && skipped < MAX_STALE_FRAMES {
                 skipped += 1;
+                if let Some(frame) = &reply {
+                    let count = self.skipped.map_or(0, |(count, _)| count);
+                    self.skipped = Some((count + 1, frame.request_id));
+                }
                 continue;
             }
             if reply.is_some_and(|frame| frame.request_id == expected) {

@@ -90,6 +90,12 @@ pub trait LinkTransport: RawFrameTransport {
 
     /// The transport is about to be dropped by an owner that must not block.
     fn abandon(&mut self) {}
+
+    /// Replies to other requests that the last exchange skipped: how many,
+    /// and the id the last of them answered.
+    fn skipped_stale_replies(&self) -> Option<(usize, u16)> {
+        None
+    }
 }
 
 /// A serial port that is in step, filtered, bounded and quiet-closing.
@@ -142,6 +148,10 @@ impl<P: TimedPort> LinkTransport for SerialLink<P> {
     fn abandon(&mut self) {
         self.transport.inner_mut().stream_mut().abandon();
     }
+
+    fn skipped_stale_replies(&self) -> Option<(usize, u16)> {
+        self.transport.skipped_stale()
+    }
 }
 
 /// A serial port opened by the operating system, as [`SerialLink`] uses it.
@@ -164,6 +174,10 @@ impl LinkTransport for OsSerialLink {
 
     fn abandon(&mut self) {
         self.0.abandon();
+    }
+
+    fn skipped_stale_replies(&self) -> Option<(usize, u16)> {
+        self.0.skipped_stale_replies()
     }
 }
 
@@ -217,6 +231,13 @@ pub enum LinkError {
     BadRequest(&'static str),
     /// The board said nothing, or not all of it, in time.
     TimedOut,
+    /// As [`Self::TimedOut`], after skipping replies to earlier requests: the
+    /// answer to this one never came.
+    TimedOutAfterStale {
+        request: u16,
+        skipped: usize,
+        last: u16,
+    },
     /// The link failed: a read or write error, or bytes that are no frame.
     Broken(&'static str),
     /// The response answers some other request.
@@ -229,6 +250,17 @@ impl fmt::Display for LinkError {
             Self::Open(message) => write!(f, "cannot open the board's port: {message}"),
             Self::BadRequest(why) => write!(f, "not a request frame: {why}"),
             Self::TimedOut => f.write_str(TIMED_OUT),
+            Self::TimedOutAfterStale {
+                request,
+                skipped,
+                last,
+            } => {
+                let replies = if *skipped == 1 { "reply" } else { "replies" };
+                write!(
+                    f,
+                    "{TIMED_OUT} (request {request}; skipped {skipped} stale {replies} to request {last})"
+                )
+            }
             Self::Broken(why) => write!(f, "the board link failed: {why}"),
             Self::OutOfStep { expected, got } => write!(
                 f,
@@ -393,7 +425,16 @@ impl<T: LinkTransport> WireLink<T> {
                     TransportError::ResponseTooLarge => {
                         LinkError::Broken("the response is too large")
                     }
-                    TransportError::Io if waited >= limit => LinkError::TimedOut,
+                    TransportError::Io if waited >= limit => {
+                        match transport.skipped_stale_replies() {
+                            Some((skipped, last)) => LinkError::TimedOutAfterStale {
+                                request: expected,
+                                skipped,
+                                last,
+                            },
+                            None => LinkError::TimedOut,
+                        }
+                    }
                     TransportError::Io => LinkError::Broken("read or write failed"),
                 });
             }
