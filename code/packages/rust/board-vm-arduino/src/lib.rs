@@ -158,9 +158,9 @@ pub trait ArduinoBackend {
 }
 
 /// Whether the board's host link is the USB-to-serial bridge on D0 and D1
-/// (the classic AVR boards without native USB). The fault-stop hook leaves
-/// those two pins alone there, so a board that stopped itself can still
-/// answer the host.
+/// (the classic AVR boards without native USB). Those boards' tables give
+/// D0 and D1 no mode (checked by this crate's tests), so no program opens
+/// them and the fault-stop hook leaves them alone.
 pub fn serial_transport_on_d0_d1(target: &ArduinoTargetDescriptor) -> bool {
     matches!(
         target.board_id,
@@ -247,9 +247,14 @@ where
     }
 
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
-        // Closing needs only that the token is a pin, whatever its modes.
+        // Closing needs only that the token is a pin, whatever its modes. A
+        // pin with no mode (the serial link's D0 and D1) was never opened:
+        // `Ok`, and nothing touched, since touching would cut the host off.
         let pin = u16::try_from(token).map_err(|_| HalError::InvalidPin)?;
-        digital_pin(self.target(), pin).ok_or(HalError::InvalidPin)?;
+        let descriptor = digital_pin(self.target(), pin).ok_or(HalError::InvalidPin)?;
+        if !descriptor.supports_input && !descriptor.supports_output {
+            return Ok(());
+        }
         self.backend.gpio_close(token)
     }
 
@@ -299,16 +304,14 @@ where
         Ok(())
     }
 
-    /// Undrive every pin of this board with a mode, except D0 and D1 where
-    /// they carry the host link. It cannot fail: a pin whose release fails
-    /// is skipped and the rest are still released.
+    /// Undrive every pin of this board with a mode. D0 and D1, where they
+    /// carry the host link, have none, so they are left alone. It cannot
+    /// fail: a pin whose release fails is skipped and the rest are still
+    /// released.
     fn fault_stop(&mut self) {
-        let target = self.target();
-        let spare_serial = serial_transport_on_d0_d1(target);
-        for descriptor in target.digital_pins.iter() {
+        for descriptor in self.target().digital_pins.iter() {
             let has_mode = descriptor.supports_input || descriptor.supports_output;
-            let transport = spare_serial && descriptor.pin <= 1;
-            if has_mode && !transport {
+            if has_mode {
                 let _ = self.backend.gpio_close(u32::from(descriptor.pin));
             }
         }
@@ -455,7 +458,35 @@ pub const ARDUINO_STANDARD_DIGITAL_PINS: [DigitalPinDescriptor; 20] = [
     pin(19, "A5/D19/SCL", true, false),
 ];
 
-pub const ARDUINO_MEGA_2560_DIGITAL_PINS: [DigitalPinDescriptor; 70] = generated_pins::<70>(54, 16);
+/// The standard header on a board whose host link is the USB-to-serial
+/// bridge on D0 and D1 (the Uno R3, the classic Nano, the Pro Mini). D0 and
+/// D1 have no mode there (BVM22, "Transport pins have no mode"): a program
+/// that drove them would cut the host off, and the fault-stop hook, which
+/// undrives only pins with a mode, leaves them alone.
+pub const ARDUINO_SERIAL_LINK_DIGITAL_PINS: [DigitalPinDescriptor; 20] =
+    serial_link_on_d0_d1(ARDUINO_STANDARD_DIGITAL_PINS);
+
+/// `pins` with D0 and D1 given no mode: the host link's serial pins.
+const fn serial_link_on_d0_d1<const N: usize>(
+    mut pins: [DigitalPinDescriptor; N],
+) -> [DigitalPinDescriptor; N] {
+    let mut index = 0;
+    while index < N {
+        if pins[index].pin <= 1 {
+            pins[index].supports_input = false;
+            pins[index].supports_output = false;
+            pins[index].supports_pullup = false;
+            pins[index].supports_pulldown = false;
+            pins[index].supports_pwm = false;
+            pins[index].notes = "the Board VM host link's serial pin; reserved";
+        }
+        index += 1;
+    }
+    pins
+}
+
+pub const ARDUINO_MEGA_2560_DIGITAL_PINS: [DigitalPinDescriptor; 70] =
+    serial_link_on_d0_d1(generated_pins::<70>(54, 16));
 pub const ARDUINO_LEONARDO_DIGITAL_PINS: [DigitalPinDescriptor; 24] = generated_pins::<24>(18, 6);
 pub const ARDUINO_DUE_DIGITAL_PINS: [DigitalPinDescriptor; 76] = generated_pins::<76>(54, 12);
 pub const ARDUINO_NANO_EVERY_DIGITAL_PINS: [DigitalPinDescriptor; 22] = generated_pins::<22>(14, 8);
@@ -633,7 +664,7 @@ pub const ARDUINO_UNO_R3: ArduinoTargetDescriptor = ArduinoTargetDescriptor {
     operating_voltage_mv: 5000,
     onboard_led_pin: Some(13),
     capabilities: blink_capabilities(),
-    digital_pins: &ARDUINO_STANDARD_DIGITAL_PINS,
+    digital_pins: &ARDUINO_SERIAL_LINK_DIGITAL_PINS,
     notes: "Classic Arduino Uno backend contract; tiny profile starts with GPIO/time over the shared Arduino HAL shape.",
 };
 
@@ -657,7 +688,7 @@ pub const ARDUINO_NANO_CLASSIC: ArduinoTargetDescriptor = ArduinoTargetDescripto
     operating_voltage_mv: 5000,
     onboard_led_pin: Some(13),
     capabilities: blink_capabilities(),
-    digital_pins: &ARDUINO_STANDARD_DIGITAL_PINS,
+    digital_pins: &ARDUINO_SERIAL_LINK_DIGITAL_PINS,
     notes: "Classic Nano backend contract; shares the ATmega328P tiny-profile backend with Uno R3.",
 };
 
@@ -681,7 +712,7 @@ pub const ARDUINO_PRO_MINI: ArduinoTargetDescriptor = ArduinoTargetDescriptor {
     operating_voltage_mv: 5000,
     onboard_led_pin: Some(13),
     capabilities: blink_capabilities(),
-    digital_pins: &ARDUINO_STANDARD_DIGITAL_PINS,
+    digital_pins: &ARDUINO_SERIAL_LINK_DIGITAL_PINS,
     notes: "External serial adapter expected; backend contract is still the same tiny-profile AVR GPIO/time path.",
 };
 

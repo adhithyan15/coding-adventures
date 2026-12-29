@@ -695,13 +695,15 @@ pub const ESP32_DIGITAL_PINS: [DigitalPinInfo; 30] =
 
 pub const PICO_DIGITAL_PINS: [DigitalPinInfo; 29] =
     map_pico_digital_pins(board_vm_pico::PICO_DIGITAL_PINS);
+pub const PICO_W_DIGITAL_PINS: [DigitalPinInfo; 29] =
+    map_pico_digital_pins(board_vm_pico::PICO_W_DIGITAL_PINS);
 
 pub const ARDUINO_UNO_R3_DIGITAL_PINS: [DigitalPinInfo; 20] =
-    map_arduino_digital_pins(board_vm_arduino::ARDUINO_STANDARD_DIGITAL_PINS);
+    map_arduino_digital_pins(board_vm_arduino::ARDUINO_SERIAL_LINK_DIGITAL_PINS);
 pub const ARDUINO_NANO_CLASSIC_DIGITAL_PINS: [DigitalPinInfo; 20] =
-    map_arduino_digital_pins(board_vm_arduino::ARDUINO_STANDARD_DIGITAL_PINS);
+    map_arduino_digital_pins(board_vm_arduino::ARDUINO_SERIAL_LINK_DIGITAL_PINS);
 pub const ARDUINO_PRO_MINI_DIGITAL_PINS: [DigitalPinInfo; 20] =
-    map_arduino_digital_pins(board_vm_arduino::ARDUINO_STANDARD_DIGITAL_PINS);
+    map_arduino_digital_pins(board_vm_arduino::ARDUINO_SERIAL_LINK_DIGITAL_PINS);
 pub const ARDUINO_MEGA_2560_DIGITAL_PINS: [DigitalPinInfo; 70] =
     map_arduino_digital_pins(board_vm_arduino::ARDUINO_MEGA_2560_DIGITAL_PINS);
 pub const ARDUINO_LEONARDO_DIGITAL_PINS: [DigitalPinInfo; 24] =
@@ -1689,8 +1691,8 @@ pub const BOARD_TARGETS: [BoardTargetInfo; 31] = [
             None => None,
         },
         led_matrix: None,
-        digital_pin_count: PICO_DIGITAL_PINS.len(),
-        digital_pins: &PICO_DIGITAL_PINS,
+        digital_pin_count: PICO_W_DIGITAL_PINS.len(),
+        digital_pins: &PICO_W_DIGITAL_PINS,
         i2c_buses: &[],
         i2c_connectors: &[],
         spi_buses: &[],

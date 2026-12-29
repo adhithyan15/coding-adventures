@@ -88,17 +88,19 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
         true,
         "boot strap; avoid changing during reset",
     ),
+    // No mode: UART0 carries the live image's link (BVM22, "Transport
+    // pins have no mode"). A program that drove it would cut the host off.
     pin(
         1,
         "GPIO1/TX0",
-        true,
-        true,
-        true,
-        true,
         false,
         false,
         false,
-        "UART0 transmit; shared with flashing console",
+        false,
+        false,
+        false,
+        false,
+        "UART0 transmit; the Board VM host link and flashing console; reserved",
     ),
     pin(
         2,
@@ -112,17 +114,19 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
         true,
         "common onboard LED; boot strap on many modules",
     ),
+    // No mode: UART0 carries the live image's link (BVM22, "Transport
+    // pins have no mode"). A program that drove it would cut the host off.
     pin(
         3,
         "GPIO3/RX0",
-        true,
-        true,
-        true,
-        true,
         false,
         false,
         false,
-        "UART0 receive; shared with flashing console",
+        false,
+        false,
+        false,
+        false,
+        "UART0 receive; the Board VM host link and flashing console; reserved",
     ),
     pin(
         4,
@@ -487,10 +491,29 @@ pub trait Esp32Backend {
 }
 
 /// The pins the live image's link uses: UART0, the DevKit's USB-to-serial
-/// console. The fault-stop hook leaves them alone, so a board that stopped
-/// itself can still answer the host (BVM22, "When a release fails with no
-/// host to retry").
+/// console. The table gives them no mode, so no program can open them and
+/// the fault-stop hook (which undrives only pins with a mode) leaves them
+/// alone: a board that stopped itself can still answer the host (BVM22,
+/// "Transport pins have no mode"). Checked when the crate compiles.
 pub const ESP32_DEVKIT_V1_TRANSPORT_PINS: [u8; 2] = [1, 3];
+
+const _: () = {
+    let mut index = 0;
+    while index < ESP32_DEVKIT_V1_DIGITAL_PINS.len() {
+        let pin = ESP32_DEVKIT_V1_DIGITAL_PINS[index];
+        let mut transport = 0;
+        while transport < ESP32_DEVKIT_V1_TRANSPORT_PINS.len() {
+            if ESP32_DEVKIT_V1_TRANSPORT_PINS[transport] == pin.gpio {
+                assert!(
+                    !pin.supports_input && !pin.supports_output,
+                    "a transport pin has a mode"
+                );
+            }
+            transport += 1;
+        }
+        index += 1;
+    }
+};
 
 /// The Board VM HAL for an ESP32 DevKit V1, over a backend that owns the
 /// chip's registers.
@@ -587,9 +610,15 @@ where
     }
 
     /// Undrive the pin. It was once a no-op, which left a closed output
-    /// driving its last level through `STOP` and `RESET_VM`.
+    /// driving its last level through `STOP` and `RESET_VM`. A pin with no
+    /// mode (a flash pin, a transport pin) was never opened: closing it is
+    /// `Ok` and touches nothing, since touching would disturb the flash or
+    /// the host link.
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
         let descriptor = token_pin(token)?;
+        if !descriptor.supports_input && !descriptor.supports_output {
+            return Ok(());
+        }
         self.backend.release_gpio(descriptor.gpio)
     }
 
@@ -645,13 +674,13 @@ where
     }
 
     /// Undrive every pin a program could drive: each pin in the table that
-    /// has a mode, except the transport's. Reserved pins (the flash pins,
-    /// which have no mode) are never touched. It cannot fail: a pin whose
-    /// release fails is left, and the rest are still released.
+    /// has a mode. Reserved pins (the flash pins and the transport's, which
+    /// have no mode) are never touched. It cannot fail: a pin whose release
+    /// fails is left, and the rest are still released.
     fn fault_stop(&mut self) {
         for descriptor in ESP32_DEVKIT_V1_DIGITAL_PINS.iter() {
             let has_mode = descriptor.supports_input || descriptor.supports_output;
-            if has_mode && !ESP32_DEVKIT_V1_TRANSPORT_PINS.contains(&descriptor.gpio) {
+            if has_mode {
                 let _ = self.backend.release_gpio(descriptor.gpio);
             }
         }

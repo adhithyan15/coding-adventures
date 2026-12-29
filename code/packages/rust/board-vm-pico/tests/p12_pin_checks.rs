@@ -14,12 +14,16 @@
 //!   anything else         ->  the expected error, and no backend call
 //! ```
 //!
-//! The Pico and Pico W share one table, GP0 to GP28; both boards are checked.
+//! The Pico and Pico W tables both span GP0 to GP28; on the Pico W the lines
+//! to the wireless chip (GP23 to GP25) have no mode. Both boards are
+//! checked, each against its own table. Closing a pin with no mode is `Ok`
+//! and touches nothing (it was never opened).
 //! The calls this port does not implement (PWM, ADC, DAC, every bus) are
 //! refused for every pin and bus without a backend call.
 
 use board_vm_pico::{
     DigitalPinDescriptor, PicoBackend, PicoBoard, PICO_DIGITAL_PINS, PICO_PIN_COUNT,
+    PICO_W_DIGITAL_PINS, PICO_W_WIRELESS_PINS,
 };
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
 
@@ -68,15 +72,19 @@ const MODES: [GpioMode; 4] = [
     GpioMode::InputPulldown,
 ];
 
-fn table_pin(pin: u32) -> Option<DigitalPinDescriptor> {
-    PICO_DIGITAL_PINS
+fn table_pin(table: &[DigitalPinDescriptor], pin: u32) -> Option<DigitalPinDescriptor> {
+    table
         .iter()
         .copied()
         .find(|descriptor| u32::from(descriptor.gpio) == pin)
 }
 
-fn pin_answer(pin: u32, offered: impl Fn(DigitalPinDescriptor) -> bool) -> Result<u8, HalError> {
-    match table_pin(pin) {
+fn pin_answer(
+    table: &[DigitalPinDescriptor],
+    pin: u32,
+    offered: impl Fn(DigitalPinDescriptor) -> bool,
+) -> Result<u8, HalError> {
+    match table_pin(table, pin) {
         None => Err(HalError::InvalidPin),
         Some(descriptor) if offered(descriptor) => Ok(descriptor.gpio),
         Some(_) => Err(HalError::UnsupportedMode),
@@ -114,16 +122,16 @@ fn pin_count_is_the_highest_pin_plus_one() {
 
 #[test]
 fn p12_every_gpio_call_answers_from_the_pin_table() {
-    for mut board in [
-        PicoBoard::pico(Recorder::default()),
-        PicoBoard::pico_w(Recorder::default()),
+    for (mut board, table) in [
+        (PicoBoard::pico(Recorder::default()), &PICO_DIGITAL_PINS),
+        (PicoBoard::pico_w(Recorder::default()), &PICO_W_DIGITAL_PINS),
     ] {
         let mut allowed = 0usize;
         let mut refused = 0usize;
         for value in tokens() {
             if let Ok(pin) = u16::try_from(value) {
                 for mode in MODES {
-                    let expected = pin_answer(value, |d| offers(d, mode));
+                    let expected = pin_answer(table, value, |d| offers(d, mode));
                     board.backend_mut().touches.clear();
                     let answer = board.gpio_open(pin, mode);
                     let touched = core::mem::take(&mut board.backend_mut().touches);
@@ -149,7 +157,7 @@ fn p12_every_gpio_call_answers_from_the_pin_table() {
                 }
             }
             for (what, offered) in [("gpio_write", true), ("gpio_read", false)] {
-                let expected = pin_answer(value, |d| {
+                let expected = pin_answer(table, value, |d| {
                     if offered {
                         d.supports_output
                     } else {
@@ -181,12 +189,22 @@ fn p12_every_gpio_call_answers_from_the_pin_table() {
                 }
             }
             // gpio_close undrives the pin the token names, and refuses a
-            // token that names no pin without touching anything.
-            let expected = pin_answer(value, |_| true);
+            // token that names no pin without touching anything. A pin with
+            // no mode was never opened: Ok, nothing touched.
+            let expected = pin_answer(table, value, |_| true);
+            let modeless =
+                table_pin(table, value).is_some_and(|d| !d.supports_input && !d.supports_output);
             board.backend_mut().touches.clear();
             let answer = board.gpio_close(value);
             let touched = core::mem::take(&mut board.backend_mut().touches);
             match expected {
+                Ok(_) if modeless => {
+                    assert_eq!(answer, Ok(()), "gpio_close({value:#x})");
+                    assert!(
+                        touched.is_empty(),
+                        "gpio_close({value:#x}) touched {touched:?}"
+                    );
+                }
                 Ok(p) => {
                     assert_eq!(answer, Ok(()), "gpio_close({value:#x})");
                     assert_eq!(touched, vec![Touch::Release(p)], "gpio_close({value:#x})");
@@ -214,5 +232,24 @@ fn p12_every_gpio_call_answers_from_the_pin_table() {
         }
         assert!(allowed > 40, "only {allowed} allowed opens");
         assert!(refused > 200_000, "only {refused} refused opens");
+    }
+}
+
+/// BVM22, "Transport pins have no mode": on a Pico W the wireless chip's
+/// lines have none (the Pico's GP25, its LED, keeps every mode).
+#[test]
+fn the_pico_w_wireless_lines_have_no_mode() {
+    for gpio in PICO_W_WIRELESS_PINS {
+        let w = table_pin(&PICO_W_DIGITAL_PINS, u32::from(gpio)).unwrap();
+        assert!(!w.supports_input && !w.supports_output, "GP{gpio}");
+        assert!(!w.supports_pwm && !w.supports_adc, "GP{gpio}");
+        let pico = table_pin(&PICO_DIGITAL_PINS, u32::from(gpio)).unwrap();
+        assert!(pico.supports_input && pico.supports_output, "GP{gpio}");
+    }
+    // Every other pin is the same in both tables.
+    for (pico, w) in PICO_DIGITAL_PINS.iter().zip(PICO_W_DIGITAL_PINS.iter()) {
+        if !PICO_W_WIRELESS_PINS.contains(&pico.gpio) {
+            assert_eq!(pico, w);
+        }
     }
 }

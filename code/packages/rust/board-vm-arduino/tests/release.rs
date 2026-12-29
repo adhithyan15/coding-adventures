@@ -3,7 +3,9 @@
 //! | situation                    | what the backend must see                       |
 //! |------------------------------|-------------------------------------------------|
 //! | `gpio_open` that fails       | the pin closed (undriven), then the error       |
-//! | `fault_stop()`               | every pin with a mode closed, except D0 and D1 on a board whose host link is the serial bridge there |
+//! | `fault_stop()`               | every pin with a mode closed; D0 and D1 on a board whose host link is the serial bridge there have none |
+//! | `gpio_open` of D0/D1 there   | refused, the backend never told                 |
+//! | any release of what was never opened | `Ok`                                    |
 
 use board_vm_arduino::{serial_transport_on_d0_d1, ArduinoBackend, ArduinoBoard, ARDUINO_TARGETS};
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
@@ -70,11 +72,66 @@ fn fault_stop_undrives_every_pin_but_a_serial_link() {
             .digital_pins
             .iter()
             .filter(|d| d.supports_input || d.supports_output)
-            .filter(|d| !(spare && d.pin <= 1))
             .map(|d| u32::from(d.pin))
             .collect();
         assert_eq!(board.backend().closed, expected, "{}", target.board_id);
+        if spare {
+            assert!(!expected.contains(&0) && !expected.contains(&1));
+        }
         assert!(!expected.is_empty(), "{}", target.board_id);
     }
     assert_eq!(spared, 4, "the four boards whose link is on D0/D1");
+}
+
+const MODES: [GpioMode; 4] = [
+    GpioMode::Input,
+    GpioMode::Output,
+    GpioMode::InputPullup,
+    GpioMode::InputPulldown,
+];
+
+/// BVM22, "Transport pins have no mode": where the host link is the serial
+/// bridge on D0 and D1, the table gives them no mode, so no program opens
+/// them; where it is not, they are ordinary pins.
+#[test]
+fn the_serial_link_pins_cannot_be_opened() {
+    for target in ARDUINO_TARGETS.iter() {
+        let link = serial_transport_on_d0_d1(target);
+        for pin in [0u8, 1] {
+            let descriptor = target.digital_pins.iter().find(|d| d.pin == pin).unwrap();
+            let has_mode = descriptor.supports_input || descriptor.supports_output;
+            assert_eq!(has_mode, !link, "{} D{pin}", target.board_id);
+            for mode in MODES {
+                let mut board = ArduinoBoard::new(target, Recorder::default()).unwrap();
+                let answer = board.gpio_open(u16::from(pin), mode);
+                if link {
+                    assert_eq!(answer, Err(HalError::UnsupportedMode));
+                    assert!(board.backend().opened.is_empty());
+                }
+            }
+        }
+    }
+}
+
+/// The release contract (`BoardHal`'s docs): releasing what this board never
+/// opened or drove is `Ok`.
+#[test]
+fn releasing_what_was_never_opened_succeeds() {
+    for target in ARDUINO_TARGETS.iter() {
+        let mut board = ArduinoBoard::new(target, Recorder::default()).unwrap();
+        for pin in 0..=u16::from(u8::MAX) {
+            assert_eq!(board.pwm_release(pin), Ok(()), "{}", target.board_id);
+            assert_eq!(board.dac_release(pin), Ok(()), "{}", target.board_id);
+        }
+        assert_eq!(board.led_matrix_release(), Ok(()));
+        for token in [0, 1, u32::MAX] {
+            assert_eq!(board.i2c_close(token), Ok(()));
+            assert_eq!(board.spi_close(token), Ok(()));
+            assert_eq!(board.uart_close(token), Ok(()));
+            assert_eq!(board.can_close(token), Ok(()));
+        }
+        for descriptor in target.digital_pins {
+            assert_eq!(board.gpio_close(u32::from(descriptor.pin)), Ok(()));
+        }
+    }
 }

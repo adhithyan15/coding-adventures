@@ -438,6 +438,19 @@ a level for the board to be safe (an enable line, say) is listed with no mode
 program can take it. Port qualification (BVM14) checks the released state of
 every pin a port lets a program drive.
 
+**Transport pins have no mode.** The pins that carry the live image's host
+link are reserved the same way: a program that drove them would cut the
+host off, and the fault-stop hook, which undrives only pins with a mode,
+must leave them alone. On the ESP32 DevKit V1 that is GPIO1 and GPIO3
+(UART0, the USB bridge); on the classic AVR Arduinos (Uno R3, classic Nano,
+Pro Mini, Mega 2560), D0 and D1 (the USB bridge). Lines owned by something
+else on the board are reserved for the same reason: the Pico W's GPIO23 to
+GPIO25 go to the wireless chip, so the Pico W has its own table (the Pico's,
+with those three reserved; on a Pico, GPIO25 is the LED and keeps its
+modes). The Uno R4 and the Pico use native USB, on no header pin. A
+`gpio_close` of a reserved pin is `Ok` and touches nothing: it was never
+opened, and touching it would disturb what owns it.
+
 **What the runtime records.** Besides the handle table and the pending DNS
 socket:
 

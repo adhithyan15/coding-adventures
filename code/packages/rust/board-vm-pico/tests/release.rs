@@ -88,6 +88,8 @@ fn fault_stop_undrives_every_pin_but_the_pico_w_wireless_lines() {
 
     let mut pico_w = PicoBoard::pico_w(Recorder::default());
     pico_w.fault_stop();
+    // The Pico W's table gives the wireless lines no mode; the fault-stop
+    // hook undrives only pins with one.
     let expected: Vec<Touch> = PICO_DIGITAL_PINS
         .iter()
         .filter(|d| !PICO_W_WIRELESS_PINS.contains(&d.gpio))
@@ -134,5 +136,30 @@ fn a_run_that_halts_or_faults_leaves_no_pin_driven() {
             [Touch::Configure(25), Touch::Write(25), Touch::Release(25)],
             "fail_write {fail_write}"
         );
+    }
+}
+
+/// The release contract (`BoardHal`'s docs): releasing what this board never
+/// opened or drove is `Ok`.
+#[test]
+fn releasing_what_was_never_opened_succeeds() {
+    for mut board in [
+        PicoBoard::pico(Recorder::default()),
+        PicoBoard::pico_w(Recorder::default()),
+    ] {
+        for pin in 0..=u16::from(u8::MAX) {
+            assert_eq!(board.pwm_release(pin), Ok(()), "pwm {pin}");
+            assert_eq!(board.dac_release(pin), Ok(()), "dac {pin}");
+        }
+        assert_eq!(board.led_matrix_release(), Ok(()));
+        for token in [0, 1, u32::MAX] {
+            assert_eq!(board.i2c_close(token), Ok(()));
+            assert_eq!(board.spi_close(token), Ok(()));
+            assert_eq!(board.uart_close(token), Ok(()));
+            assert_eq!(board.can_close(token), Ok(()));
+        }
+        for gpio in 0..29u32 {
+            assert_eq!(board.gpio_close(gpio), Ok(()), "GP{gpio}");
+        }
     }
 }

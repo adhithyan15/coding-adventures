@@ -71,6 +71,11 @@ pub struct DigitalPinDescriptor {
 }
 
 impl DigitalPinDescriptor {
+    /// Whether a program can open this pin at all.
+    pub const fn has_mode(self) -> bool {
+        self.supports_input || self.supports_output
+    }
+
     pub const fn supports_mode(self, mode: GpioMode) -> bool {
         match mode {
             GpioMode::Input => self.supports_input,
@@ -117,6 +122,39 @@ pub const PICO_DIGITAL_PINS: [DigitalPinDescriptor; 29] = [
     pin(27, "GP27/ADC1", true, "ADC1 capable"),
     pin(28, "GP28/ADC2", true, "ADC2 capable"),
 ];
+
+/// The Pico W's table: the Pico's, with the lines to the wireless chip
+/// (GP23 to GP25, [`PICO_W_WIRELESS_PINS`]) given no mode. They are
+/// board-internal there: a program that drove GP23 would power the radio
+/// off, and GP25 is its chip select, not an LED (BVM22, "Transport pins have
+/// no mode"). No program can open them, and the fault-stop hook, which
+/// undrives only pins with a mode, leaves them alone.
+pub const PICO_W_DIGITAL_PINS: [DigitalPinDescriptor; 29] =
+    wireless_lines_reserved(PICO_DIGITAL_PINS);
+
+/// `pins` with the Pico W's wireless lines given no mode.
+const fn wireless_lines_reserved(
+    mut pins: [DigitalPinDescriptor; 29],
+) -> [DigitalPinDescriptor; 29] {
+    let mut index = 0;
+    while index < pins.len() {
+        let mut wireless = 0;
+        while wireless < PICO_W_WIRELESS_PINS.len() {
+            if pins[index].gpio == PICO_W_WIRELESS_PINS[wireless] {
+                pins[index].supports_input = false;
+                pins[index].supports_output = false;
+                pins[index].supports_pullup = false;
+                pins[index].supports_pulldown = false;
+                pins[index].supports_adc = false;
+                pins[index].supports_pwm = false;
+                pins[index].notes = "Pico W line to the wireless chip; reserved";
+            }
+            wireless += 1;
+        }
+        index += 1;
+    }
+    pins
+}
 
 /// How many pin numbers the Pico's pin table spans: its highest GPIO number
 /// plus one (GP28, so 29). BVM22 calls this `PIN_COUNT`. The Pico and the
@@ -179,7 +217,7 @@ pub const PICO_W: TargetDescriptor = TargetDescriptor {
     supports_wifi: true,
     supports_bluetooth: true,
     capabilities: CapabilitySet::blink_mvp(),
-    digital_pins: &PICO_DIGITAL_PINS,
+    digital_pins: &PICO_W_DIGITAL_PINS,
 };
 
 pub trait PicoBackend {
@@ -203,10 +241,7 @@ pub trait PicoBackend {
 }
 
 /// The Pico W's lines to its wireless chip: GP23 (power on), GP24 (data)
-/// and GP25 (chip select). They are board-internal there, so the fault-stop
-/// hook leaves them alone on a Pico W. (The pin table does not mark them
-/// reserved yet, so a program can still open them; the host-table step of
-/// BVM22 takes that up.)
+/// and GP25 (chip select). [`PICO_W_DIGITAL_PINS`] gives them no mode.
 pub const PICO_W_WIRELESS_PINS: [u8; 3] = [23, 24, 25];
 
 /// The Board VM HAL for a Pico or Pico W, over a backend that owns the
@@ -250,6 +285,11 @@ where
         }
     }
 
+    /// This board's pin table: the Pico's, or the Pico W's.
+    fn pins(&self) -> &'static [DigitalPinDescriptor] {
+        self.target().digital_pins
+    }
+
     pub fn backend(&self) -> &B {
         &self.backend
     }
@@ -287,7 +327,7 @@ where
     // trait's defaults refuse them with `UnsupportedMode` without touching
     // anything.
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
-        let pin = normalize_digital_pin(pin, mode)?;
+        let pin = normalize_digital_pin(self.pins(), pin, mode)?;
         if let Err(error) = self.backend.configure_gpio(pin, mode) {
             // An open that fails returns no token, so the runtime can never
             // close it: the HAL must leave the pin as it found it (BVM22,
@@ -299,7 +339,7 @@ where
     }
 
     fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError> {
-        let descriptor = token_pin(token)?;
+        let descriptor = token_pin(self.pins(), token)?;
         if !descriptor.supports_output {
             return Err(HalError::UnsupportedMode);
         }
@@ -307,7 +347,7 @@ where
     }
 
     fn gpio_read(&mut self, token: u32) -> Result<Level, HalError> {
-        let descriptor = token_pin(token)?;
+        let descriptor = token_pin(self.pins(), token)?;
         if !descriptor.supports_input {
             return Err(HalError::UnsupportedMode);
         }
@@ -315,9 +355,14 @@ where
     }
 
     /// Undrive the pin. It was once a no-op, which left a closed output
-    /// driving its last level through `STOP` and `RESET_VM`.
+    /// driving its last level through `STOP` and `RESET_VM`. A pin with no
+    /// mode (a Pico W wireless line) was never opened: closing it is `Ok`
+    /// and touches nothing, since touching would disturb the radio.
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
-        let descriptor = token_pin(token)?;
+        let descriptor = token_pin(self.pins(), token)?;
+        if !descriptor.has_mode() {
+            return Ok(());
+        }
         self.backend.release_gpio(descriptor.gpio)
     }
 
@@ -370,16 +415,13 @@ where
         Ok(())
     }
 
-    /// Undrive every pin a program could drive: each pin in the table (all
-    /// have a mode), except, on a Pico W, the lines to the wireless chip.
-    /// The transport is the RP2040's own USB, which has no GPIO. It cannot
-    /// fail: a pin whose release fails is left, and the rest are released.
+    /// Undrive every pin a program could drive: each pin in the board's
+    /// table with a mode (on a Pico W, the wireless lines have none). The
+    /// transport is the RP2040's own USB, which has no GPIO. It cannot fail:
+    /// a pin whose release fails is left, and the rest are released.
     fn fault_stop(&mut self) {
-        for descriptor in PICO_DIGITAL_PINS.iter() {
-            let internal = self.variant == PicoVariant::PicoW
-                && PICO_W_WIRELESS_PINS.contains(&descriptor.gpio);
-            let has_mode = descriptor.supports_input || descriptor.supports_output;
-            if has_mode && !internal {
+        for descriptor in self.pins().iter() {
+            if descriptor.has_mode() {
                 let _ = self.backend.release_gpio(descriptor.gpio);
             }
         }
@@ -389,16 +431,26 @@ where
 /// The pin a GPIO token stands for. The token is the pin number
 /// `gpio_open` returned; it is narrowed with a checked conversion (a token
 /// above `u16::MAX` is no pin, not pin `token % 65536`) and looked up again.
-fn token_pin(token: u32) -> Result<&'static DigitalPinDescriptor, HalError> {
+fn token_pin(
+    pins: &'static [DigitalPinDescriptor],
+    token: u32,
+) -> Result<&'static DigitalPinDescriptor, HalError> {
     let pin = u16::try_from(token).map_err(|_| HalError::InvalidPin)?;
-    digital_pin(pin).ok_or(HalError::InvalidPin)
+    table_pin(pins, pin).ok_or(HalError::InvalidPin)
 }
 
-/// The Pico pin numbered `pin`, from the compile-time table.
+/// The pin numbered `pin` in `pins`.
+fn table_pin(
+    pins: &'static [DigitalPinDescriptor],
+    pin: u16,
+) -> Option<&'static DigitalPinDescriptor> {
+    pins.iter().find(|descriptor| descriptor.gpio as u16 == pin)
+}
+
+/// The Pico pin numbered `pin`, from the compile-time table. (The Pico
+/// W's is [`PICO_W_DIGITAL_PINS`].)
 pub fn digital_pin(pin: u16) -> Option<&'static DigitalPinDescriptor> {
-    PICO_DIGITAL_PINS
-        .iter()
-        .find(|descriptor| descriptor.gpio as u16 == pin)
+    table_pin(&PICO_DIGITAL_PINS, pin)
 }
 
 pub fn is_valid_digital_pin(pin: u16, mode: GpioMode) -> bool {
@@ -454,8 +506,12 @@ const fn pin(
     }
 }
 
-fn normalize_digital_pin(pin: u16, mode: GpioMode) -> Result<u8, HalError> {
-    let descriptor = digital_pin(pin).ok_or(HalError::InvalidPin)?;
+fn normalize_digital_pin(
+    pins: &'static [DigitalPinDescriptor],
+    pin: u16,
+    mode: GpioMode,
+) -> Result<u8, HalError> {
+    let descriptor = table_pin(pins, pin).ok_or(HalError::InvalidPin)?;
     if descriptor.supports_mode(mode) {
         Ok(descriptor.gpio)
     } else {
@@ -559,7 +615,7 @@ mod tests {
     #[test]
     fn rejects_non_pico_gpio() {
         assert_eq!(
-            normalize_digital_pin(29, GpioMode::Input),
+            normalize_digital_pin(&PICO_DIGITAL_PINS, 29, GpioMode::Input),
             Err(HalError::InvalidPin)
         );
     }

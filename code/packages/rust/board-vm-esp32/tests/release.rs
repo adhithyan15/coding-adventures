@@ -4,8 +4,10 @@
 //! |------------------------------|--------------------------------------------------|
 //! | `gpio_close(token)`          | the pin released (covered for every token by P12) |
 //! | `gpio_open` whose configure fails | the pin released, then the error             |
-//! | `fault_stop()`               | every pin with a mode released, except UART0's   |
-//! |                              | transport pins; the flash pins (no mode) untouched |
+//! | `fault_stop()`               | every pin with a mode released; UART0's transport |
+//! |                              | pins and the flash pins (no mode) untouched      |
+//! | `gpio_open` of a transport pin | refused, the backend never told                |
+//! | any release of what was never opened | `Ok`                                     |
 //! | a run that ends              | every pin it opened released before the report   |
 
 use board_vm_esp32::{
@@ -13,6 +15,13 @@ use board_vm_esp32::{
 };
 use board_vm_ir::{encode_op, Op, CAP_GPIO_OPEN, CAP_GPIO_WRITE};
 use board_vm_runtime::{BoardHal, GpioMode, HalError, Level, Runtime, RuntimeErrorKind};
+
+const MODES: [GpioMode; 4] = [
+    GpioMode::Input,
+    GpioMode::Output,
+    GpioMode::InputPullup,
+    GpioMode::InputPulldown,
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Touch {
@@ -133,5 +142,45 @@ fn a_run_that_halts_or_faults_leaves_no_pin_driven() {
             [Touch::Configure(2), Touch::Write(2), Touch::Release(2)],
             "fail_write {fail_write}"
         );
+    }
+}
+
+/// BVM22, "Transport pins have no mode": UART0 is the live image's link, so
+/// no program may open its pins in any mode.
+#[test]
+fn the_transport_pins_cannot_be_opened() {
+    for pin in ESP32_DEVKIT_V1_TRANSPORT_PINS {
+        for mode in MODES {
+            let mut board = Esp32Board::devkit_v1(Recorder::default());
+            assert_eq!(
+                board.gpio_open(u16::from(pin), mode),
+                Err(HalError::UnsupportedMode),
+                "GPIO{pin} {mode:?}"
+            );
+            assert!(board.backend().touches.is_empty(), "GPIO{pin} {mode:?}");
+        }
+    }
+}
+
+/// The release contract (`BoardHal`'s docs): releasing what this board never
+/// opened or drove is `Ok`. A release that failed instead would leave the
+/// runtime refusing runs until a power cycle.
+#[test]
+fn releasing_what_was_never_opened_succeeds() {
+    let mut board = Esp32Board::devkit_v1(Recorder::default());
+    for pin in 0..=u16::from(u8::MAX) {
+        assert_eq!(board.pwm_release(pin), Ok(()), "pwm {pin}");
+        assert_eq!(board.dac_release(pin), Ok(()), "dac {pin}");
+    }
+    assert_eq!(board.led_matrix_release(), Ok(()));
+    for token in [0, 1, 2, u32::from(u16::MAX), u32::MAX] {
+        assert_eq!(board.i2c_close(token), Ok(()), "i2c {token}");
+        assert_eq!(board.spi_close(token), Ok(()), "spi {token}");
+        assert_eq!(board.uart_close(token), Ok(()), "uart {token}");
+        assert_eq!(board.can_close(token), Ok(()), "can {token}");
+    }
+    // A GPIO token is a pin: closing one never opened undrives it, Ok.
+    for descriptor in ESP32_DEVKIT_V1_DIGITAL_PINS {
+        assert_eq!(board.gpio_close(u32::from(descriptor.gpio)), Ok(()));
     }
 }

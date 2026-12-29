@@ -151,8 +151,18 @@ fn p12_every_gpio_call_answers_from_the_target_pin_table() {
             check(&mut board, id, value, read, |b| {
                 b.gpio_read(value).map(|_| ())
             });
-            let close = pin_answer(target, value, |_| true).map(|_| Touch::Close(value));
-            check(&mut board, id, value, close, |b| b.gpio_close(value));
+            // A pin with no mode (a serial link's D0/D1) was never opened:
+            // closing it is Ok and touches nothing.
+            let modeless = pin_answer(target, value, |_| true).is_ok()
+                && pin_answer(target, value, |d| d.supports_input || d.supports_output).is_err();
+            if modeless {
+                board.backend_mut().touches.clear();
+                assert_eq!(board.gpio_close(value), Ok(()), "{id} close {value}");
+                assert!(board.backend().touches.is_empty(), "{id} close {value}");
+            } else {
+                let close = pin_answer(target, value, |_| true).map(|_| Touch::Close(value));
+                check(&mut board, id, value, close, |b| b.gpio_close(value));
+            }
         }
     }
 }

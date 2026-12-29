@@ -181,12 +181,22 @@ fn p12_every_gpio_call_answers_from_the_pin_table() {
                 }
             }
             // gpio_close undrives the pin the token names, and refuses a
-            // token that names no pin without touching anything.
+            // token that names no pin without touching anything. A pin with
+            // no mode (flash, transport) was never opened: Ok, untouched.
             let expected = pin_answer(value, |_| true);
+            let modeless =
+                table_pin(value).is_some_and(|d| !d.supports_input && !d.supports_output);
             board.backend_mut().touches.clear();
             let answer = board.gpio_close(value);
             let touched = core::mem::take(&mut board.backend_mut().touches);
             match expected {
+                Ok(_) if modeless => {
+                    assert_eq!(answer, Ok(()), "gpio_close({value:#x})");
+                    assert!(
+                        touched.is_empty(),
+                        "gpio_close({value:#x}) touched {touched:?}"
+                    );
+                }
                 Ok(p) => {
                     assert_eq!(answer, Ok(()), "gpio_close({value:#x})");
                     assert_eq!(touched, vec![Touch::Release(p)], "gpio_close({value:#x})");
