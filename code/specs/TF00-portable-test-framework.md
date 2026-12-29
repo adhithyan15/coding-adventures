@@ -78,7 +78,7 @@ of scope.
 
 DOM matchers (`toBeInTheDocument` 224, `toHaveTextContent` 27) come from
 `@testing-library/jest-dom` and are confined to the 29 packages with a DOM
-dependency. They are deferred to TF-DOM, below.
+dependency. They are deferred to TF-DOM (TF07), below.
 
 ### Python (1,620 test files)
 
@@ -374,9 +374,14 @@ runners stay.
 **TF06 — Go lane.** Conformance test proving the corpus passes against
 plain `testing`. No implementation — Go is the control.
 
-**TF07 — DOM.** The 29 DOM packages. Node has no DOM; a CDP client over
-Node 22's global `WebSocket` replaces jsdom *and* Playwright with better
-fidelity. Largest remaining item.
+**TF07 — DOM.** The 29 DOM packages. Node has no DOM. *Revised 2026-12-25
+(owner decision "BR04 DomPort"):* for unit tests, `jsdom` is replaced by the
+`DomPort` recording and hostile fakes of [BR04](BR04-repo-owned-dom.md): code
+under test takes the port as a parameter. This spec used to say that a CDP
+client over Node 22's global `WebSocket` would replace jsdom. A real-browser
+tier ([VER00](VER00-verified-shipping-program.md) E6) is separate and is not a
+jsdom replacement; whether it drives the browser with such a client instead of
+Playwright is a question for that tier. Largest remaining item.
 
 **TF08 — Remaining lanes.** Java, C#, Swift, Haskell, Dart, Lua, Perl,
 OCaml, F#. Audit each for what its ecosystem already provides.

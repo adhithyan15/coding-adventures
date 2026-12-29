@@ -70,13 +70,13 @@ func TestValidateBuildFrontInvocationsUsesTheIndex(t *testing.T) {
 	})
 	git("add", ".")
 	packages := frontPackages(root, "a", "b")
-	if err := ValidateBuildFrontInvocations(root, packages); err != nil {
+	if err := ValidateBuildFrontInvocations(hostGit(t, root), root, packages); err != nil {
 		t.Fatalf("a BUILD that names its target package was rejected: %v", err)
 	}
 
 	// A line that runs a BUILD but names no other package is refused.
 	writeTree(t, root, map[string]string{"code/packages/lua/a/BUILD": "for d in ../*/; do (cd $d && sh BUILD); done\n"})
-	err := ValidateBuildFrontInvocations(root, packages)
+	err := ValidateBuildFrontInvocations(hostGit(t, root), root, packages)
 	if err == nil || !strings.Contains(err.Error(), "lua/a/BUILD:1") {
 		t.Fatalf("unresolved invocation: err = %v", err)
 	}
@@ -86,18 +86,19 @@ func TestValidateBuildFrontInvocationsUsesTheIndex(t *testing.T) {
 		"code/packages/lua/a/BUILD":       "luarocks make\n",
 		"code/packages/lua/b/tools/go.sh": "cd ../a && sh BUILD\n",
 	})
-	if err := ValidateBuildFrontInvocations(root, packages); err != nil {
+	if err := ValidateBuildFrontInvocations(hostGit(t, root), root, packages); err != nil {
 		t.Fatalf("an untracked script is not part of the repository: %v", err)
 	}
 	git("add", ".")
-	err = ValidateBuildFrontInvocations(root, packages)
+	err = ValidateBuildFrontInvocations(hostGit(t, root), root, packages)
 	if err == nil || !strings.Contains(err.Error(), "code/packages/lua/b/tools/go.sh:1") {
 		t.Fatalf("script invocation: err = %v", err)
 	}
 }
 
 func TestValidateBuildFrontInvocationsReportsGitFailure(t *testing.T) {
-	if err := ValidateBuildFrontInvocations(filepath.Join(t.TempDir(), "missing"), nil); err == nil {
+	missing := filepath.Join(t.TempDir(), "missing")
+	if err := ValidateBuildFrontInvocations(hostGit(t, missing), missing, nil); err == nil {
 		t.Fatal("a repository Git cannot list must fail the validation")
 	}
 }
@@ -124,7 +125,7 @@ func TestRepositoryBuildFrontInvocationsResolve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ValidateBuildFrontInvocations(root, packages); err != nil {
+	if err := ValidateBuildFrontInvocations(hostGit(t, root), root, packages); err != nil {
 		t.Fatal(err)
 	}
 }

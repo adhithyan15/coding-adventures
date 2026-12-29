@@ -17,8 +17,8 @@
 //! "will be to measure mass in grams (g)" -- the word "used" is missing. The
 //! library header used to repair that silently and mark it with brackets; a
 //! repaired citation is a paraphrase wearing quotation marks, and the repaired
-//! form occurs zero times on the page. Same discipline as cloud-types, which
-//! reproduces its page's singular slip rather than correcting it.
+//! form occurs zero times on the page. A source's own slip is
+//! reproduced, not corrected.
 
 #[path = "common/scratch.rs"]
 mod scratch;

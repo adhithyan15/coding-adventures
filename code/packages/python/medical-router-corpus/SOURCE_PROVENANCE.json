@@ -1,0 +1,34 @@
+{
+  "scope": "Pure controlled finished-source checker; native generator/source-isolation application not bundled",
+  "issue": 23885,
+  "source_module_sha256": "ddc67a1b7759f66b6241f8714e56afa63d730f206dc8687e50f20fdae8e5227c",
+  "data_qualification_sha256": "f1ec826ab30e228b2b5f2ae1e5d4d5d2e299b472b18a7ecec2cc653269731dfe",
+  "data_manifest_sha256": "8171b5a24effceeaf8b4ffbde2e4d926cc9096c25d8e16757d68c5652e68e457",
+  "counts": {
+    "new_train": 4096,
+    "fresh_dev": 1024,
+    "fresh_test": 1024
+  },
+  "coverage": {
+    "positive_and_complete_negative_groups_per_expert_per_holdout": 512,
+    "mixed_and_metadata_groups_per_holdout": 128,
+    "concepts_per_partition": 68
+  },
+  "historical_source_audit": {
+    "payloads": 59,
+    "unique_records": 1500278,
+    "reconstructed_original_router_documents": 9188
+  },
+  "unqualified_draft_preserved": true,
+  "draft_correction": "One selected mixed TRAIN meaning matched older router TRAINdocument303; reselected before gradients. FreshDEV/TEST are byte-identical to draft.",
+  "training_launched": false,
+  "TEST_performance_evaluated": false,
+  "model_predictions_as_gold": false,
+  "clinical_validation": false,
+  "limits": [
+    "Complete labels are valid only within this explicitly controlled grammar/catalog, not a medical truth oracle.",
+    "Shared finite vocabulary, exposed source primitives and unreviewed synthetic labels.",
+    "Unspecified time is not part of new three-time-value authoring; retain earlier regression coverage.",
+    "Full resource-injected trainer/finisher, lifecycle and model acceptance remain separate."
+  ]
+}

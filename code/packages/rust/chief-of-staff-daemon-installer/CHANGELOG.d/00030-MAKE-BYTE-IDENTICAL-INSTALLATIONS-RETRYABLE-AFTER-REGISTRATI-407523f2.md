@@ -1,0 +1,1 @@
+- Make byte-identical installations retryable after registration failure.

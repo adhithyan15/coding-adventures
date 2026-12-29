@@ -1,0 +1,1 @@
+- Kill and reap the owned child after protocol, framing, or process-I/O failure.

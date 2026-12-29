@@ -465,12 +465,25 @@ impl Error for PackageVerificationError {}
 mod tests {
     use super::*;
     use coding_adventures_ed25519::{generate_keypair, sign};
+    use std::collections::HashSet;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    /// A per-process counter for temporary names. Tests run in parallel, and
+    /// the clock is coarse (microseconds on macOS, 100 ns on Windows), so two
+    /// of them can read the same time: process id and clock alone can name one
+    /// path twice. The counter makes every name in this process distinct; the
+    /// time keeps names distinct across runs that reuse a pid.
+    fn unique_suffix() -> u64 {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    }
 
     fn package_dir(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
-            "chief-agent-package-{label}-{}-{}",
+            "chief-agent-package-{label}-{}-{}-{}",
             std::process::id(),
+            unique_suffix(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
@@ -479,7 +492,8 @@ mod tests {
     }
 
     fn write_signed_package(path: &Path, key_id: &str, secret_key: &[u8; 64]) {
-        fs::create_dir_all(path.join("code")).unwrap();
+        fs::create_dir(path).unwrap();
+        fs::create_dir(path.join("code")).unwrap();
         fs::write(path.join("manifest.json"), b"{\"runtime\":\"typescript\"}").unwrap();
         DenoLaunchPlan::write_launch_script(path).unwrap();
         fs::write(
@@ -493,7 +507,7 @@ mod tests {
     }
 
     fn write_signed_skill_package(path: &Path, key_id: &str, secret_key: &[u8; 64]) {
-        fs::create_dir_all(path).unwrap();
+        fs::create_dir(path).unwrap();
         fs::write(path.join("manifest.json"), b"{\"runtime\":\"skill\"}").unwrap();
         fs::write(
             path.join(SKILL_ENTRYPOINT),
@@ -501,6 +515,14 @@ mod tests {
         )
         .unwrap();
         sign_agent_package(path, key_id, secret_key).unwrap();
+    }
+
+    /// A thousand names taken back to back, far faster than a coarse clock
+    /// ticks, must still all differ. A clock-only name fails this on macOS.
+    #[test]
+    fn package_directory_names_never_repeat() {
+        let names: HashSet<PathBuf> = (0..1000).map(|_| package_dir("distinct")).collect();
+        assert_eq!(names.len(), 1000);
     }
 
     #[test]
@@ -569,7 +591,8 @@ mod tests {
     #[test]
     fn skill_package_rejects_any_executable_file() {
         let path = package_dir("skill-extra-code");
-        fs::create_dir_all(path.join("code")).unwrap();
+        fs::create_dir(&path).unwrap();
+        fs::create_dir(path.join("code")).unwrap();
         fs::write(path.join("manifest.json"), b"{}").unwrap();
         fs::write(path.join(SKILL_ENTRYPOINT), b"# Skill\n").unwrap();
         fs::write(path.join(DENO_ENTRYPOINT), b"console.log('no');\n").unwrap();
@@ -656,7 +679,8 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         let path = package_dir("symlink");
-        fs::create_dir_all(path.join("code")).unwrap();
+        fs::create_dir(&path).unwrap();
+        fs::create_dir(path.join("code")).unwrap();
         fs::write(path.join("outside.ts"), b"secret").unwrap();
         symlink(path.join("outside.ts"), path.join("code/agent.ts")).unwrap();
         assert!(matches!(

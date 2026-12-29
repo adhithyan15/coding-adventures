@@ -44,13 +44,17 @@
 pub mod acc_spec;
 pub mod alu_spec;
 pub mod blocks;
+pub mod boundary;
 pub mod cli;
 pub mod cpu;
 pub mod cpu_dbg;
+pub mod cpu_frame;
 pub mod cpu_spec;
 pub mod decoder_spec;
 pub mod evidence;
+pub mod flatcheck;
 pub mod jcn_spec;
+pub mod mutation;
 pub mod pc_spec;
 pub mod regs_spec;
 pub mod reset_spec;

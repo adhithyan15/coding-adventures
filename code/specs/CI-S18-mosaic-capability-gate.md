@@ -1,0 +1,286 @@
+# CI-S18: Mosaic crates run the Rust capability analyzer
+
+Status: phase 1 (T3a, #22274). Mechanism: `code/scripts/mosaic_capability_policy.py`.
+Data: `code/specs/data/mosaic-capability/allowlist.json`.
+
+## Why
+
+`ca-capability-analyzer-rs` (VER08a) failed on many Mosaic crates and no
+workflow ran it, so nothing noticed. A manifest that could not even be loaded
+(exit `2`) survived a whole pull request (#22274).
+
+## The set of crates
+
+1. **Named.** Every tracked `Cargo.toml` whose directory or package name,
+   case-folded, contains `mosaic` or starts with `mos` (moslayout, mosmodel,
+   mosstyle). A new such crate is in the gate unless it is excluded with a
+   reason. The exclusions are the MOS-transistor and MOS 6502 hardware crates.
+2. **Dependents.** Every crate with a normal or build path dependency on a
+   named crate.
+3. **Closure.** Every in-repository path dependency of those, transitively:
+   normal, build and per-target tables and optional ones. Dev-dependencies are
+   left out, because they are not shipped. A crate reached this way cannot be
+   excluded.
+
+**Cargo is the authority on the closure.** Cargo can send a dependency into the
+repository in many ways, so in the `setcheck`, `full` and `reconcile` modes
+`check` asks it: `cargo metadata` (nothing is
+built) over every workspace that holds a gated crate, run in the crate's own
+directory so that the same `.cargo` configuration applies, with all features.
+Every package on a normal or build edge whose files are inside the repository
+joins the set. This covers `[patch]` in a manifest, for direct and transitive
+dependencies, `[replace]` and `package.workspace`. Redirections in cargo
+configuration are refused outright (see below). A path dependency that
+leaves the repository is an error, and so is one `cargo metadata` cannot
+resolve. The script's own reading of manifests only picks the named crates and
+dependents, and gives `select` a first view; its result is added to cargo's,
+never used to remove from it. `--locked` is used where there is a
+`Cargo.lock`. A fresh machine needs one `cargo fetch`.
+
+**Harness crates** under `code/packages/mosaic/` and `code/programs/mosaic/`
+are component sources with a `Cargo.toml` that only hosts tests. They have no
+data file. The analyzer must report no finding on them, and a harness
+manifest, if there is one, declares nothing.
+
+## The data
+
+`code/specs/data/mosaic-capability/`:
+
+- `crates/<path under code/>.json`, one per crate in the set, with the keys
+  `findings` (kind to count), `capabilities` (`category:action:target`),
+  `exceptions` (banned constructs) and, for a moved crate only, `moved_from`;
+- `exclusions.json`, crate directory to reason.
+
+One file per crate, so two changes that fix different crates do not conflict.
+
+## Rules for a checked crate
+
+A check fails when:
+
+- the crate has no data file or no `required_capabilities.json`, or its
+  manifest's `package` is not `<rust|wasm>/<directory name>`;
+- the analyzer cannot load or analyse it (exit `2`), cannot be built, crashes,
+  times out, or prints anything this script does not fully understand. A run
+  has one 15-minute deadline, output is capped in bytes and report lines in
+  length;
+- it has a source path with characters outside `[A-Za-z0-9_./-]`, because a
+  file name could then imitate the report's punctuation;
+- it is in the base data, still has a `Cargo.toml`, and is no longer in the
+  set (a package rename, say);
+- it has more findings of a kind than its data file records, or fewer (fixing
+  a finding lowers the entry in the same change);
+- its manifest's capabilities or exceptions differ from the recorded ones;
+- it says `moved_from` a crate that still has a data file or a `Cargo.toml`,
+  or that another crate also claims.
+
+With `--base-ref`, comparing its data file with the data at that ref:
+
+- a crate that had a data file may not raise any kind;
+- a crate new to the data starts at zero, unless `moved_from` names a crate
+  the base had and this change removes; it then carries at most that much;
+- no new exclusion.
+
+A finding's **kind** is its code plus what was found: `CAP001:fs:read:*`,
+`CAP002:unsafe_code`, `CAP003:$..::..`. Counting by kind, not by crate, means
+a `net:connect` cannot be swapped in for a removed `fs:read`. A manifest
+declaration silences a finding, so it is recorded in the data file, where
+review sees it.
+
+## When it runs
+
+No check runs on every pull request. In `detect`,
+`mosaic_capability_policy.py select` turns the list of changed files into one
+verdict:
+
+| mode | when | what runs, in the `contracts` job |
+| --- | --- | --- |
+| `none` | no gated crate changed | nothing; the step shows as skipped and the selector prints `not run` |
+| `crates` | a changed file is inside a gated crate, or a changed data file is its own, or there is drift | those crates. No `cargo metadata`: the recorded set stands |
+| `setcheck` | a file changed that can move the set (below) | cargo recomputes the set; only crates that disagree with the data, and any changed ones, are analyzed (none: no analyzer build) |
+| `full` | the analyzer, the gate, its tests, `cargo_lockfiles.py`, the exclusions, `mise.toml` or the root `.cargo/config[.toml]` changed, or the question cannot be answered | every crate, the totals against the base ref, and the unit tests |
+| `reconcile` | a full build of `main` (the schedules, or a manual full build) | every crate, the history rule below, and the unit tests |
+
+The build plan is not used: its affected packages include a changed package's
+dependencies and dependents, whose findings cannot have changed (below).
+
+The analyzer is built once per run. A step keyed on the changed files was
+chosen over a line in each crate's `BUILD`: a `BUILD` line runs on every
+platform, would rebuild or locate the analyzer 99 times, and a new crate could
+forget it.
+
+`select` also does these, on every run, at no cargo cost:
+
+- **Drift.** Crates that are in the set, by the script's reading of the
+  manifests, without a data file, and data files whose crate has no
+  `Cargo.toml` any more, are added to the crates to check. A file in the data
+  directory that is no crate's data file means `full`.
+- **Names.** A pull request chooses directory names. Only
+  `code/(packages|programs)/[a-z0-9_-]+/[A-Za-z0-9_.-]+` is written out; any
+  other chosen crate means `full`. The workflow accepts exactly two verdict
+  lines, and passes the crate list as one quoted argument. `check` fails on a
+  crate that is neither in the set nor in the data at head or base.
+- **Wiring.** When `ci.yml` changed, its two steps and two job outputs are
+  compared with the text pinned in the script, and `select` fails if they
+  differ, or if the `contracts` job sets `if`, `continue-on-error`, `defaults`
+  or `env` for all its steps. This runs in `detect`, so removing the gate's
+  step does not remove the check on it. It is a tripwire against accidents,
+  not a control: a pull request controls the workflow that judges it.
+
+## Nothing may stand between cargo and what it reads
+
+A later redirection is only seen if the file that makes it is one of those
+above. So:
+
+- **Links and submodules.** No tracked symbolic link (mode 120000) or
+  submodule (160000) is allowed anywhere in the repository. It has neither.
+- **Configuration is an allowlist.** Every `.cargo/config[.toml]` at or above a
+  gated crate, and the root's, may set only what the tree's files use:
+  `target.<triple>.linker` (`rust-lld`, `lld-link`) and `rustflags`
+  (`-C link-arg=--...`). Everything else is refused, `patch`, `source` and
+  `paths` included. Allowing one of those later must also extend
+  `can_redirect` to the paths it names, or a change there goes unseen.
+- **Scripts.** Both CI steps run `python3 -I`, the gate appends (never
+  prepends) its directory to the import path, and `select` answers `full` for a
+  changed file or package under `code/scripts` named like a standard-library
+  module.
+- **Programs.** `cargo metadata`, `cargo fetch` and the analyzer build get
+  `RUSTC` set to the pinned compiler and empty wrapper variables, which beat
+  any configuration. The analyzer is built from a private directory, so the
+  repository's configuration does not apply to it.
+- **The tree.** `check` fails if `git status --untracked-files=all` or
+  `git diff HEAD` differs after it ran. When `CI` is set and the tree was
+  already changed before it started, it prints a note and goes on: earlier
+  steps in the same job (the docs rebuild, dependency installs) may leave
+  files, and failing on them would make the gate red for another step's
+  reason. The before-and-after comparison still sees every change the gate
+  itself makes, including a further edit to an already-modified file.
+
+Each of these makes `select` answer `full` and `check` exit 2.
+
+## What can change a finding
+
+Only a crate's own files, so a crate is checked when they change. The analyzer
+(`code/packages/rust/ca-capability-analyzer/src`) is given the crate directory
+and reads three things, all inside it (`lib.rs`):
+
+```rust
+let manifest = load_manifest(package_dir)?;
+let sources = discover_sources(package_dir)?;
+let cargo = analyze_cargo_toml(package_dir).map_err(AnalyzerError::Parse)?;
+```
+
+- `manifest.rs`: `package_dir.join("required_capabilities.json")`, refused if
+  it is a symbolic link.
+- `cargo.rs`: `package_dir.join("Cargo.toml")`, refused if a symbolic link. No
+  other manifest: for an inherited `edition.workspace = true` "the value lives
+  in another file", and the edition is then treated as unknown.
+- `scanner.rs`: `collect_rs_files(package_dir, package_dir, 0, &mut files)?;`,
+  which walks downwards and returns `ScanError::SymlinkDetected` for a link.
+
+It follows nothing that points elsewhere. It does not expand macros, and it
+records the two ways source can name another file as findings (CAP003) without
+opening it:
+
+```rust
+// rules.rs
+reason: "code pulled in by include! is not scanned",
+// parser.rs
+"#[path] module redirection is not tracked",
+```
+
+A `Cargo.toml` target path outside the scanned files is likewise reported
+(`"{key} points outside the scanned source set"`), not read. `include_str!`
+and `include_bytes!` embed data, which the analyzer never reads. So no change
+outside a crate's directory can change its findings. What else decides them is
+the analyzer itself, and a change to it means `full`. **A change that makes the
+analyzer read outside the crate directory must widen `full` to whatever it
+reads.**
+
+## What can move the set
+
+`setcheck` is chosen when a changed file is one of these, for the crates that
+are recorded or that the manifests put in the set at head:
+
+- a `Cargo.toml` inside such a crate's directory;
+- a `Cargo.toml` or `Cargo.lock` in a directory at or above one (its
+  workspace root is there), or in a root it names with `package.workspace`;
+- a `.cargo/config` or `config.toml` at or above one.
+
+Any other `Cargo.toml` or lockfile runs nothing. This is enough because of what
+Cargo reads to resolve a crate:
+
+| to move the set by | something here must change |
+| --- | --- |
+| a new or removed path dependency | the depending crate's manifest; it is in the set, or the manifests now put it there |
+| `[workspace.dependencies]`, `[patch]`, `[replace]` in a manifest | the workspace root's manifest, or the crate's own |
+| `[patch]` or source replacement in cargo configuration (refused) | a `.cargo` file at or above the crate |
+| `package.workspace` | the crate's manifest, then the named root's |
+| another workspace member enabling a feature of a shared dependency | the workspace lockfile, which records each package's edges |
+
+A registry crate cannot carry a path dependency of its own; only the
+redirections above can give it one. A vendored crate inside the repository is
+itself in the set, so its manifest counts. A new Mosaic-named crate is in the
+set by its name. A lockfile of a workspace that holds gated crates (the large
+one at `code/packages/rust`, say) does count, so a dependency bump there runs
+`setcheck`.
+
+`setcheck` needs the registry crates' manifests. No job caches
+`~/.cargo/registry`, so a fresh runner downloads them (under 100 MB
+compressed). `cargo metadata --filter-platform` would roughly halve that, but
+drops the dependencies of other platforms from the answer, so it is not used.
+
+## Reconciliation
+
+Two pull requests can each pass and still drift together, because neither was
+checked against the other. A full build of `main` therefore judges the whole
+set: missing and orphan data files, stale entries, the closure, and the
+totals. No kind's total may exceed **the lowest it has been** at any
+first-parent commit that changed the data. No ceiling file is needed, and the
+run turns green again once the total is back down.
+
+## Limits
+
+- The baseline records findings; it does not judge them.
+- The analyzer does not look at `tests/`, `benches/`, `examples/` or
+  third-party dependencies (VER08a G-1, G-5).
+- Two findings of one kind in one crate are interchangeable.
+- An analyzer change that detects more cannot raise the data; the same change
+  has to fix what it found. A deliberate new baseline means changing the gate.
+- Renaming a crate's directory so that it leaves the set removes it from the
+  gate, and another crate in the same change can claim its counts with
+  `moved_from`: the gate cannot tell where the code went.
+- A crate with a Mosaic name outside `code/packages` and `code/programs` is not
+  a seed.
+- The closure is what `cargo metadata` says when run in a gated crate's
+  directory. A build given other configuration (`--config`, environment
+  variables, `CARGO_HOME`, another working directory) is not seen.
+- A pull request that adds a redirection without updating the lockfile Cargo
+  would need, in a file not listed above, is left to reconciliation.
+
+- A base data file may disappear with its crate's directory (a deletion, or a
+  rename out of the gate). Requiring `moved_from` or an exclusion there would
+  leave a real deletion no way through, so it is not required.
+- The workspace `Cargo.toml` and `Cargo.lock` are not gate paths: adding any
+  crate would then be a full run. The analyzer has no dependencies and no build
+  script, so only `[profile]` could reach it.
+- The allowlist covers configuration inside the repository. `CARGO_HOME` and
+  files above the checkout belong to the machine and are trusted.
+- Dependents are found by reading manifests only. A crate that reaches a seed
+  only through a cargo redirection (`[replace]`, a `[patch]`, and so on)
+  is not pulled in, even in `full`, because `cargo_reached` starts from the
+  manifest-read set. Follow-up: take reverse edges (normal and build) from the
+  `cargo metadata` resolve graph. That is cheap for other members of a
+  workspace already resolved; covering the rest means resolving every
+  workspace in the repository, not only those that hold a gated crate.
+- A `git =` dependency on this repository's own URL counts as external, like a
+  registry crate, so in-repository code reached that way is not in the set.
+  The configuration allowlist refuses `source` replacement altogether, but a
+  plain `git =` dependency in a manifest is not refused. Follow-up: refuse
+  every git dependency in every tracked manifest under `code/packages` and
+  `code/programs`. There are none today, and refusing all of them avoids
+  matching the many spellings of one URL.
+
+## Later phases
+
+T3b and T3c separate test-only findings from production ones and drive the
+baseline to zero.

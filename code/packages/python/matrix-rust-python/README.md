@@ -12,7 +12,7 @@ This is **Phase 4** of [MX09](../../../specs/MX09-matrix-rust-python.md).
 | 2 ✅ | `run_graph_on_cpu(envelope_json: str) -> str` |
 | 2b ✅ | `m.Graph(json_str)` + `.to_json()` / `.describe()`; `m.Runtime()` + `.run(graph, [bytes]) -> [bytes]` |
 | 3 ✅ | `pyproject.toml` + cargo+cp+smoke CI workflow (ubuntu + macos) |
-| 4 ✅ | This package — Python wrapper with type hints + pytest smoke |
+| 4 ✅ | This package — Python wrapper with type hints + smoke test |
 | 5   | PyPI publish |
 
 ## Quick start
@@ -89,12 +89,12 @@ import coding_adventures_matrix_rust_python as m
 
 ```
 cd code/packages/python/matrix-rust-python
-uv pip install -e ".[dev]"
-python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_smoke.py
 ```
 
-The pytest suite skips cleanly if the C extension isn't installed —
-so this package is import-safe even on a fresh checkout.
+The smoke tests return early (skip) if the C extension isn't installed —
+so this package is import-safe even on a fresh checkout. Every test body
+runs in full once the extension imports.
 
 ## Related
 

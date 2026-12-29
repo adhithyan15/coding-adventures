@@ -11,7 +11,7 @@ import (
 // successful EOF before treating the full run as verified. Close may be used
 // early to release the one reader slot.
 type RunReader struct {
-	store      *Store
+	owner      *storeState
 	id         ID
 	record     *runRecord
 	file       ReadAtCloser
@@ -107,8 +107,8 @@ func (reader *RunReader) closeFile() error {
 	}
 	reader.closed = true
 	reader.codec = nil
-	if reader.store != nil {
-		delete(reader.store.readers, reader.id)
+	if reader.owner != nil {
+		delete(reader.owner.readers, reader.id)
 	}
 	if reader.file == nil {
 		return nil
