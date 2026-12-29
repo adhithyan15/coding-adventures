@@ -1,4 +1,10 @@
-/* Host test of the range rule (core/bench_result.h). */
+/* Host test of the range rule (core/bench_result.h).
+ *
+ * It must mean the same compiled with a port's flags, so no case is a decimal
+ * literal: under -fsingle-precision-constant (MicroPython's renesas-ra port)
+ * 4294967295.0 is the float 4294967296.0. Each double is built from
+ * integers, and NAN and INFINITY, which are floats, are cast explicitly
+ * (-Wdouble-promotion). */
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -36,17 +42,19 @@ int main(void) {
   u32_i64(INT64_MIN, 0, 0);
   u32_i64(INT64_MAX, 0, 0);
 
-  u32_double(0.0, 1, 0);
-  u32_double(-0.0, 1, 0);
-  u32_double(991168396.0, 1, 991168396u);
-  u32_double(4294967295.0, 1, 0xFFFFFFFFu);
-  u32_double(4294967296.0, 0, 0);
-  u32_double(-1.0, 0, 0);
-  u32_double(2.5, 0, 0);
-  u32_double(4294967294.5, 0, 0);
-  u32_double(NAN, 0, 0);
-  u32_double(INFINITY, 0, 0);
-  u32_double(-INFINITY, 0, 0);
+  const double one = (double)1, two = (double)2;
+  const double max = (double)UINT32_MAX; /* exact in a double */
+  u32_double((double)0, 1, 0);
+  u32_double(-(double)0, 1, 0);
+  u32_double((double)991168396, 1, 991168396u);
+  u32_double(max, 1, 0xFFFFFFFFu);
+  u32_double(max + one, 0, 0);
+  u32_double(-one, 0, 0);
+  u32_double((double)5 / two, 0, 0);       /* 2.5 */
+  u32_double(max - one / two, 0, 0);       /* 4294967294.5 */
+  u32_double((double)NAN, 0, 0);
+  u32_double((double)INFINITY, 0, 0);
+  u32_double(-(double)INFINITY, 0, 0);
 
   i32_range(-1, 1, 0xFFFFFFFFu);
   i32_range(INT32_MIN, 1, 0x80000000u);
