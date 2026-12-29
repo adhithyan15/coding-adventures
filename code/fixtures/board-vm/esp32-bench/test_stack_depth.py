@@ -62,8 +62,10 @@ INDIRECT = {
 
 
 class IndirectTransfers(unittest.TestCase):
-    def unknown(self, *lines):
-        return parse(function("a", *lines))["a"].unknown
+    def unknown(self, *lines, table_at="40"):
+        """A function with some words of table after its code."""
+        listing = function("a", *lines) + f"      {table_at}:      \t.word\t0x00000000\n"
+        return parse(listing)["a"].unknown
 
     def test_each_form_is_refused(self):
         for why, line in INDIRECT.items():
@@ -110,6 +112,17 @@ class IndirectTransfers(unittest.TestCase):
         # The last line, the jump, sits at offset 4 and is branched to.
         lines = self.ABSOLUTE[1:] + ("beq\t0x2 <a+0x2>",)
         self.assertEqual(len(self.unknown(*lines)), 1)
+
+    def test_a_table_outside_the_function_is_no_table(self):
+        # Each table starts at 0x8 or later: past the end of a function whose
+        # last address is 0x6, inside one that reaches 0x80.
+        for lines in (
+            ("adr\tr1, #64", "ldr\tr0, [r1, r0]", "mov\tpc, r0"),
+            ("add\tr1, pc", "ldrh\tr1, [r1, #0x4]", "lsls\tr1, r1, #0x1", "add\tpc, r1"),
+        ):
+            with self.subTest(lines):
+                self.assertEqual(len(self.unknown(*lines, table_at="6")), 1)
+                self.assertEqual(self.unknown(*lines, table_at="80"), [])
 
     def test_a_load_that_is_not_from_a_table_is_refused(self):
         self.assertEqual(len(self.unknown("ldr\tr0, [r1, r0]", "mov\tpc, r0")), 1)

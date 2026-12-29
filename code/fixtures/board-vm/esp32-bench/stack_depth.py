@@ -29,8 +29,9 @@ Pico's code writes ``pc`` from a table in one of two ways::
 The second also reads its table through an ``adr`` register. A walk along the
 function keeps what each register holds (a table's base, an entry read from
 it) and forgets it at any other write, at a call, after a jump and at every
-branch target. ``pc`` may be written only from a register so filled; every
-other write to it, every ``blx`` and every ``bx`` but ``bx lr``, under any
+branch target. A table is taken for one only when the address the ``adr`` or
+the ``add rI, pc`` names lies inside the function being walked. ``pc`` may be
+written only from a register so filled; every other write to it, every ``blx`` and every ``bx`` but ``bx lr``, under any
 condition, is refused.
 """
 
@@ -72,19 +73,26 @@ INSTRUCTION = re.compile(r"^\s+([0-9a-f]+):\s+([a-z][a-z0-9.]*)\s*([^@<]*)")
 class Tables:
     """What the registers hold of a jump table, along straight-line code."""
 
-    def __init__(self) -> None:
+    def __init__(self, end: int) -> None:
         self.held: dict[str, str] = {}
+        # The function's last address: a table lies at or before it.
+        self.end = end
 
     def forget(self) -> None:
         self.held.clear()
 
-    def follow(self, mnemonic: str, operands: str) -> None:
-        """One instruction that does not itself jump."""
+    def follow(self, mnemonic: str, operands: str, address: int) -> None:
+        """One instruction, at ``address``, that does not itself jump."""
         first = operands.partition(",")[0]
         if mnemonic == "adr":
-            self.held[first] = "base"
+            self.held.pop(first, None)
+            # ``pc`` reads four ahead, and ``adr`` rounds it down to a word.
+            named = re.match(r"^r\d+, #(0x[0-9a-f]+|\d+)$", operands)
+            if named and ((address + 4) & ~3) + int(named[1], 0) <= self.end:
+                self.held[first] = "base"
         elif mnemonic == "add" and re.match(r"^r\d+, pc$", operands):
-            self.held[first] = "from pc"
+            # The pc it adds, kept until the load gives the table's offset.
+            self.held[first] = f"from pc {address + 4}"
         elif mnemonic == "mov" and (copy := re.match(r"^(r\d+), (r\d+)$", operands)):
             state = self.held.pop(copy[2], None)
             self.held.pop(copy[1], None)
@@ -94,7 +102,12 @@ class Tables:
             load := re.match(r"^(r\d+), \[(r\d+), (r\d+|#0x4|#4)\]$", operands)
         ):
             target, base, index = load.groups()
-            relative = self.held.get(base) == "from pc" and index.startswith("#")
+            anchor = self.held.get(base, "")
+            relative = (
+                anchor.startswith("from pc ")
+                and index.startswith("#")
+                and int(anchor.split()[-1]) + int(index[1:], 0) <= self.end
+            )
             absolute = self.held.get(base) == "base" and index.startswith("r")
             self.held.pop(target, None)
             if mnemonic == "ldr" and absolute:
@@ -168,7 +181,8 @@ def parse(listing: str) -> dict[str, Function]:
 
 def walk_function(current: Function, lines: list[str]) -> None:
     targets = branch_targets(lines)
-    tables = Tables()
+    addresses = (re.match(r"^\s+([0-9a-f]+):", line) for line in lines)
+    tables = Tables(max((int(found[1], 16) for found in addresses if found), default=0))
     # ``mov sp, rN`` is an epilogue when a pop follows it at once; anything
     # else it could be (realigning, a frame sized in a register) is not read.
     restoring = None
@@ -214,7 +228,7 @@ def walk_function(current: Function, lines: list[str]) -> None:
         if ends or mnemonic in ("bl", "blx"):
             tables.forget()
         else:
-            tables.follow(mnemonic, operands)
+            tables.follow(mnemonic, operands, int(instruction[1], 16))
 
 
 def deepest(functions: dict[str, Function], root: str) -> tuple[int, list[str], set[str]]:
