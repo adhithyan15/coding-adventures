@@ -671,7 +671,29 @@ def _dependency_tables(package_doc: dict) -> list[tuple[str, str | None, dict]]:
     return tables
 
 
-def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tuple[str, str, str | None]], list[dict], dict[str, list[str]], dict]:
+# The features a crate of the closure may DECLARE, each with why the gate still
+# bounds the same code with it there.  Declared is not enabled: every edge of
+# the closure is refused an explicit feature, the variants are compiled with no
+# --features, and isolated_metadata requires every package's enabled set to be
+# empty.  So a listed feature's code is never in the measured build.  A feature
+# must also enable nothing (``name = []``), or declaring it could bring in a
+# dependency.  `default` is deliberately not listable: it is on unless an edge
+# says otherwise.
+ALLOWED_DECLARED_FEATURES = {
+    ("board-vm-runtime", "hot-path-in-ram"): "moves the dispatch loop to RAM, for a board crate's linker script",
+    ("board-vm-runtime", "meter-in-memory"): "compiles the budget meter the other way; board-vm-runtime's BUILD tests it",
+}
+
+
+def require_listed_features(package_name: str, package_doc: dict, allowed: dict) -> None:
+    for feature, enables in package_doc.get("features", {}).items():
+        if feature == "default" or (package_name, feature) not in allowed:
+            raise RuntimeError(f"bounded RESET gate does not admit the Cargo feature {package_name}/{feature}")
+        if enables:
+            raise RuntimeError(f"bounded RESET gate requires the feature {package_name}/{feature} to enable nothing")
+
+
+def selected_manifest_projection(allowed_features: dict = ALLOWED_DECLARED_FEATURES) -> tuple[str, list[tuple[str, str]], list[tuple[str, str, str | None]], list[dict], dict[str, list[str]], dict]:
     """Derive the RESET client's bounded local dependency graph from real manifests and Cargo.lock."""
     metadata = load_verified_metadata_module()
     workspace_manifest_path = "code/packages/rust/Cargo.toml"
@@ -721,8 +743,7 @@ def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tup
             continue
         visited[package_name] = (manifest, package_doc, manifest_bytes)
         visited_identities[package_name] = manifest_identity
-        if package_doc.get("features"):
-            raise RuntimeError("bounded RESET gate requires selected crates to declare no Cargo features")
+        require_listed_features(package_name, package_doc, allowed_features)
         for kind, target, table in _dependency_tables(package_doc):
             alias, spec = next(iter(table.items()))
             if isinstance(spec, str):

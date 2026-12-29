@@ -230,6 +230,33 @@ class ResetControlSourceTests(unittest.TestCase):
         self.assertEqual(sanitized["effective_environment"], {"CARGO_NET_OFFLINE": "true"})
         self.assertEqual(sanitized["qualification_status"], "SUPERSEDED_BY_PRIVACY_REMEDIATION")
 
+    def test_an_unlisted_feature_fails_the_gate(self):
+        listed = {("crate", "known"): "why"}
+        MODULE.require_listed_features("crate", {"features": {"known": []}}, listed)
+        MODULE.require_listed_features("crate", {}, listed)
+        for features, message in (
+            ({"known": [], "added": []}, "does not admit the Cargo feature crate/added"),
+            ({"known": ["dep:extra"]}, "crate/known to enable nothing"),
+        ):
+            with self.subTest(features=features), self.assertRaisesRegex(RuntimeError, message):
+                MODULE.require_listed_features("crate", {"features": features}, listed)
+        with self.assertRaisesRegex(RuntimeError, "crate/default"):
+            MODULE.require_listed_features(
+                "crate", {"features": {"default": []}}, {("crate", "default"): "not listable"}
+            )
+        with self.assertRaisesRegex(RuntimeError, "other/known"):
+            MODULE.require_listed_features("other", {"features": {"known": []}}, listed)
+
+    def test_the_live_closure_fails_without_any_one_listed_feature(self):
+        # Against the committed manifests: each entry is needed, and the gate
+        # reads the list it is given.
+        MODULE.SOURCE_COMMIT = MODULE.git_command(["rev-parse", "HEAD"]).decode("ascii").strip()
+        self.assertTrue(MODULE.ALLOWED_DECLARED_FEATURES)
+        for missing in MODULE.ALLOWED_DECLARED_FEATURES:
+            allowed = {key: why for key, why in MODULE.ALLOWED_DECLARED_FEATURES.items() if key != missing}
+            with self.subTest(missing=missing), self.assertRaisesRegex(RuntimeError, "/".join(missing)):
+                MODULE.selected_manifest_projection(allowed)
+
     def test_selected_projection_is_bounded_to_actual_locked_local_closure(self):
         MODULE.SOURCE_COMMIT = MODULE.git_command(["rev-parse", "HEAD"]).decode("ascii").strip()
         resolver, local, resolved, edges, features, projection = MODULE.selected_manifest_projection()
