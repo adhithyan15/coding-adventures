@@ -23,23 +23,36 @@ def sealed(text: str) -> str:
     return f"{text}#SUM {analyze.fnv1a(text.encode())}\n"
 
 
-BOOT = sealed("#BVMBOOT board=esp32 mode=w0 cpu_hz=240000000\n")
+def boot(mode: str, features: str | None = "none", board: str = "esp32") -> str:
+    field = "" if features is None else f" extra_features={features}"
+    return sealed(f"#BVMBOOT board={board} mode={mode} cpu_hz=240000000{field}\n")
 CLOCK = sealed("#BVMW0 clock\nt n=1000 empty=11000 millis=235000 hook=307000\n")
 IPS = "#HOSTW0 ips program=spin trial=0 budget=5 insns=2000 elapsed_ms=1000 host_us=1 status=x\n"
 
 
-def log(body: str) -> str:
-    return f"#HOSTW0 part=x board=esp32\n{BOOT}{body}#HOSTW0 done\n"
+def log(body: str, mode: str = "w0", **kwargs) -> str:
+    return f"#HOSTW0 part=x board=esp32\n{boot(mode, **kwargs)}{body}#HOSTW0 done\n"
 
 
-def write_run(root: Path, logs: dict[str, str] | None = None, feet=("none", "small-endpoint")):
+FEET = {"w0": "none", "live": "none", "live-small": "small-endpoint"}
+
+
+def write_run(root: Path, logs: dict[str, str] | None = None, feet: dict | None = None,
+              recorded: bool = True):
     raw = root / "raw" / "esp32"
     raw.mkdir(parents=True)
-    files = {"w0-stack": log(""), "w0-clock": log(CLOCK), "live-ips": log(IPS)}
+    kwargs = {} if recorded else {"features": None}
+    files = {
+        "w0-stack": log("", **kwargs),
+        "w0-clock": log(CLOCK, **kwargs),
+        "live-ips": log(IPS, "live", **kwargs),
+    }
     files.update(logs or {})
     for name, text in files.items():
         (raw / f"{name}.log").write_bytes(text.encode())
-    for variant, features in zip(("live", "live-small"), feet):
+    every = {k: (v if recorded else None) for k, v in FEET.items()}
+    every.update(feet or {})
+    for variant, features in every.items():
         build = root / "build" / f"esp32-{variant}"
         build.mkdir(parents=True)
         line = f"extra_features={features}\n" if features else ""
@@ -96,17 +109,53 @@ class W0Summary(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("ZeroDivisionError", err)
 
-    def test_footprints_must_be_the_pair_being_compared(self):
-        code, _, err = self.summarise(feet=("small-endpoint", "small-endpoint"))
+    def test_every_footprint_must_be_the_intended_image(self):
+        for feet in ({"w0": "small-endpoint"}, {"live": "small-endpoint"}, {"live-small": "none"}):
+            code, out, err = self.summarise(feet=feet)
+            self.assertEqual((code, out), (1, ""), feet)
+            self.assertIn("expected", err, feet)
+
+    def test_every_boot_line_must_be_from_a_plain_image(self):
+        # A small-endpoint w0 image must not size anything, whatever its
+        # footprint claims, and the flag for old runs does not excuse it.
+        for name, text in (
+            ("w0-clock", log(CLOCK, features="small-endpoint")),
+            ("live-ips", log(IPS, "live", features="small-endpoint")),
+        ):
+            for flags in ((), ("--allow-unrecorded-features",)):
+                code, out, err = self.summarise(*flags, logs={name: text})
+                self.assertEqual((code, out), (1, ""), name)
+                self.assertIn("extra_features=small-endpoint", err)
+
+    def test_a_log_from_the_wrong_image_or_with_none_is_refused(self):
+        code, _, err = self.summarise(logs={"w0-clock": log(CLOCK, "live")})
         self.assertEqual(code, 1)
-        self.assertIn("not comparable", err)
-        code, _, err = self.summarise(feet=(None, None))
+        self.assertIn("not the esp32 w0 image", err)
+        bare = "#HOSTW0 part=x board=esp32\n#HOSTW0 done\n"
+        code, _, err = self.summarise(logs={"w0-tick": bare})
+        self.assertEqual(code, 1)
+        self.assertIn("image is unknown", err)
+
+    def test_an_unrecorded_field_needs_the_flag_and_labels_every_row(self):
+        code, _, err = self.summarise(recorded=False)
         self.assertEqual(code, 1)
         self.assertIn("records no extra_features", err)
-        code, out, _ = self.summarise("--allow-unrecorded-features", feet=(None, None))
+        code, out, _ = self.summarise("--allow-unrecorded-features", recorded=False)
         self.assertEqual(code, 0)
-        self.assertIn("extra_features not recorded", out)
+        rows = [line for line in out.split("\n") if line.startswith("| ")
+                and not line.startswith(("| quantity", "| ---", "| chunks"))]
+        self.assertTrue(rows)
+        for row in rows:
+            if "not measured" not in row and "not reported" not in row:
+                self.assertIn("extra_features not recorded", row)
 
+    def test_only_the_rows_resting_on_an_unrecorded_log_are_labelled(self):
+        old = log(CLOCK, features=None)
+        code, out, _ = self.summarise("--allow-unrecorded-features", logs={"w0-clock": old})
+        self.assertEqual(code, 0)
+        self.assertIn("port_millis, cycles (pair cost removed) (extra_features not recorded)", out)
+        self.assertIn("| instructions/s, spin |", out)
+        self.assertIn("| cpu_hz |", out)
 
 if __name__ == "__main__":
     unittest.main()
