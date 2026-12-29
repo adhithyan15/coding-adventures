@@ -2475,6 +2475,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/sql-parser",
           "code/packages/typescript/sql-planner",
           "code/packages/typescript/sql-vm",
+          "code/packages/typescript/stack-queue",
           "code/packages/typescript/starlark-ast-to-bytecode-compiler",
           "code/packages/typescript/starlark-compiler",
           "code/packages/typescript/starlark-interpreter",
