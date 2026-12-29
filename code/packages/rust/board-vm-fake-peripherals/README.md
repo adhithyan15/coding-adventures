@@ -69,7 +69,17 @@ assert_eq!(bus.took_effect(1, 0x76, 0), 1); // rule 0 changed something once
 ```
 
 `pin_took_effect` is the same for a pin. A NACK rule overtaken by a stuck bus
-or a board reset on the same transaction counts zero.
+or a board reset on the same transaction counts zero. `NeverReady` counts only
+when a status or data register is read while it is hiding a result: ask for a
+measurement first.
+
+Also refused: a rule that could not change anything (`Times(0)`, a clock
+stretch of 0 us, a "wrong" chip id equal to the real one) as `EmptyRule`, and,
+by panicking, an unplug window that ends no later than it starts.
+
+`connect` never overwrites a pin's plan. With an empty plan it keeps the one
+already there; with a non-empty one it returns `PinHasFaults`. Use
+`set_pin_faults` to replace or clear.
 
 ### A part that goes away in the middle
 

@@ -14,3 +14,10 @@
 - `pin_events` and `dropped_events` take `&mut self` and run a due reset.
 - Clock arithmetic saturates; an empty replay and `h4`/`h5` outside 12 bits
   are refused; `BUILD` says when coverage is not measured.
+- Every failed transaction leaves its read buffer 0xFF, including ones that
+  reach no part.
+- Also refused: an unplug window of no length (panic), a zero clock stretch
+  and the real chip id (`EmptyRule`). `I2cTarget` gains `chip_id`.
+- `connect` keeps a pin's existing plan, or returns `PinHasFaults`.
+- `NeverReady` counts only when a status or data read saw a result held back;
+  an idle BME280 no longer reads "measuring" under it.
