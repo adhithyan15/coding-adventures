@@ -23,3 +23,7 @@ sh tools/run_bridges.sh
 sh tools/public_bridges_consumer.sh
 sh tools/negative_bridges_controls.sh
 sh tools/fuzz_bridges_gcc.sh
+sh tools/run_two_edge_connected_components.sh
+sh tools/public_two_edge_components_consumer.sh
+sh tools/negative_two_edge_components_controls.sh
+sh tools/fuzz_two_edge_components_gcc.sh

@@ -23,6 +23,8 @@ graph algorithms.
   global unit-vertex and unit-edge cut queries. The standalone
   `biconnected_components.hpp` header adds vertex-biconnected edge blocks.
   The standalone `bridges.hpp` header adds an iterative bridge query.
+  The standalone `two_edge_connected_components.hpp` header adds the sorted
+  partition that survives every individual edge deletion.
 
 Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 (carrying an `ErrorKind`). Edge sorting uses a faithful `total_cmp` (Rust
@@ -36,6 +38,7 @@ Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 #include "edge_connectivity.hpp"
 #include "biconnected_components.hpp"
 #include "bridges.hpp"
+#include "two_edge_connected_components.hpp"
 namespace g = ca::graph;
 
 g::Graph gr(g::Repr::AdjacencyList);
@@ -49,6 +52,7 @@ auto vertex_cut = g::vertex_connectivity(gr);
 auto edge_cut = g::edge_connectivity(gr);
 auto blocks = g::biconnected_components(gr);
 auto cut_edges = g::bridges(gr);
+auto durable_edge_components = g::two_edge_connected_components(gr);
 // forest.edges, forest.components, forest.total_weight
 ```
 
@@ -92,6 +96,13 @@ Its explicit low-link frames avoid recursive stack depth on long paths.
 Ordered discovery/low-link maps give an adjacency-list bound of
 O((V+E) log V); matrix neighbor scans give O(V² log V) worst-case time.
 Auxiliary traversal storage is O(V+E).
+
+`two_edge_connected_components(gr)` returns a sorted partition: two nodes
+share a component exactly when they are connected originally and remain
+connected after every individual edge deletion. It removes the bridge edges
+and traverses the remaining graph. Isolates, including loop-only nodes, are
+singletons; loops and weights do not join nodes, and this Graph has no
+parallel-edge representation.
 
 `minimum_spanning_tree` keeps its connected-only behavior and throws
 `ErrorKind::NotConnected` when the graph is disconnected. The additive forest
