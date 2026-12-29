@@ -1570,6 +1570,7 @@ def installed_controller(
     context_provider=None,
     source_identity_provider=None,
     git_observer=None,
+    source_reader=None,
 ):
     """Observe final physical records and reuse all three existing oracle bodies.
 
@@ -2018,6 +2019,23 @@ class InstalledPlanPreflightTests(unittest.TestCase):
             self.assertFalse(spawn.called, "unsupported host created a runtime probe process")
             self.assertEqual(refusal, "installed runtime probing is supported only on Linux")
 
+def _inert_source_binding(revision, tree=None):
+    roles = tuple(("context", "", p, 262144) for p in CONTEXT_SOURCE_PATHS) + tuple(
+        ("test", test_id, p, 262144) for test_id, p in TEST_SOURCE_ROWS)
+    tree = "b" * len(revision) if tree is None else tree
+    rows = {p: (f"synthetic-source-{i}:{p}".encode(), "100644") for i, (_r, _n, p, _l) in enumerate(roles)}
+    entries = {p: (_git_blob_id(raw, len(revision)), mode) for p, (raw, mode) in rows.items()}
+    class Observer:
+        def current_commit_tree(self): return revision, tree
+        def selected_tree_entries(self, selected_tree, paths):
+            if selected_tree != tree or tuple(paths) != tuple(rows): raise AssertionError("synthetic selection changed")
+            return {p: entries[p] for p in paths}
+    def read(_root, path, limit):
+        if path not in rows or limit != 262144: raise AssertionError("unselected synthetic source read")
+        return rows[path]
+    return Observer(), read, tuple(rows)
+
+
 class InstalledPostProbeInputGateTests(unittest.TestCase):
     """Test the post-probe gate before case setup or ROOT-backed plan reads."""
 
@@ -2048,6 +2066,7 @@ class InstalledPostProbeInputGateTests(unittest.TestCase):
     def test_changed_selected_bytes_after_probe_do_not_reach_case_factory(self):
         with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="nn59-return-input-") as temporary:
             profile = self._profile(Path(temporary))
+            source_binding = _inert_source_binding(profile.source_revision)
             factory_calls = []
 
             def probe(_executable, _cwd):
@@ -2065,12 +2084,14 @@ class InstalledPostProbeInputGateTests(unittest.TestCase):
                     source_revision=profile.source_revision,
                     probe_observer=probe,
                     case_factory=case_factory,
+                    git_observer=source_binding[0], source_reader=source_binding[1],
                 )
             self.assertEqual(factory_calls, [])
 
     def test_unchanged_selected_bytes_reach_case_factory_once(self):
         with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="nn59-return-input-") as temporary:
             profile = self._profile(Path(temporary))
+            source_binding = _inert_source_binding(profile.source_revision)
             factory_calls = []
 
             def case_factory(name):
@@ -2084,6 +2105,7 @@ class InstalledPostProbeInputGateTests(unittest.TestCase):
                     source_revision=profile.source_revision,
                     probe_observer=self._runtime,
                     case_factory=case_factory,
+                    git_observer=source_binding[0], source_reader=source_binding[1],
                 )
             self.assertEqual(factory_calls, [TESTS[0].split(".")[-1]])
 
@@ -2102,6 +2124,7 @@ class InstalledFinalInputHandoffTests(unittest.TestCase):
                 root / "python", root / "cwd", inputs, "a" * 40,
                 "Python 3.13.17", root / "captures",
             )
+            source_binding = _inert_source_binding(profile.source_revision)
             calls = []
             owned_root = root / "owned-case"
 
@@ -2158,6 +2181,7 @@ class InstalledFinalInputHandoffTests(unittest.TestCase):
                     case_factory=lambda _name: InertOwnedCase(),
                     context_provider=context,
                     source_identity_provider=source_identities,
+                    git_observer=source_binding[0], source_reader=source_binding[1],
                 )
                 observed["returned"] = True
                 observed["capture_callable"] = callable(result[1])
@@ -2228,6 +2252,7 @@ class InstalledReturnedRevisionTreeTests(unittest.TestCase):
                 root / "opaque-python", root, inputs, "a" * 40,
                 "Python 3.13.17", root / "captures",
             )
+            source_binding = _inert_source_binding(profile.source_revision, "b" * 40)
             events = []
             case_calls = []
             owned_root = root / "owned-case"
@@ -2254,6 +2279,9 @@ class InstalledReturnedRevisionTreeTests(unittest.TestCase):
             class InertObserver:
                 def __init__(self):
                     self.calls = 0
+
+                def selected_tree_entries(self, tree, paths):
+                    return source_binding[0].selected_tree_entries(tree, paths)
 
                 def current_commit_tree(self):
                     self.calls += 1
@@ -2293,7 +2321,7 @@ class InstalledReturnedRevisionTreeTests(unittest.TestCase):
                     case_factory=lambda _name: InertOwnedCase(),
                     context_provider=context_provider,
                     source_identity_provider=source_identities,
-                    git_observer=InertObserver(),
+                    git_observer=InertObserver(), source_reader=source_binding[1],
                 )
                 observed["returned"] = True
                 observed["capture_callable"] = callable(result[1])
@@ -2345,9 +2373,13 @@ class InstalledPreProbeRevisionTreeTests(unittest.TestCase):
                 root / "opaque-python", root, inputs, "a" * 40,
                 "Python 3.13.17", root / "captures",
             )
+            source_binding = _inert_source_binding(profile.source_revision, pair[1] if len(pair) == 2 else "b" * 40)
             events = []
 
             class InertObserver:
+                def selected_tree_entries(self, tree, paths):
+                    return source_binding[0].selected_tree_entries(tree, paths)
+
                 def current_commit_tree(self):
                     events.append("metadata")
                     return pair
@@ -2369,7 +2401,7 @@ class InstalledPreProbeRevisionTreeTests(unittest.TestCase):
                     source_revision=profile.source_revision,
                     probe_observer=probe,
                     case_factory=case_factory,
-                    git_observer=InertObserver(),
+                    git_observer=InertObserver(), source_reader=source_binding[1],
                 )
             finally:
                 observed["events"] = list(events)
@@ -2425,6 +2457,7 @@ class InstalledCommandContextBindingTests(unittest.TestCase):
                 "packages": [{"name": "synthetic-package", "version": "1.0"}],
                 "platform": "linux-synthetic",
             }
+            source_binding = _inert_source_binding(profile.source_revision)
             provider_rows = []
             if scenario == "limit_edge":
                 longest_context = {**base, "run_id": "checkpoint-137"}
@@ -2497,6 +2530,7 @@ class InstalledCommandContextBindingTests(unittest.TestCase):
                     case_factory=lambda _name: InertOwnedCase(),
                     context_provider=context_provider,
                     source_identity_provider=source_identities,
+                    git_observer=source_binding[0], source_reader=source_binding[1],
                 )
                 observed["returned"] = True
                 observed["plan"] = result[0]
