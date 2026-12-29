@@ -169,7 +169,7 @@ func TestLinkedOrOversizedBuildFilesAreRefused(t *testing.T) {
 			link(t, target, front)
 		},
 		"oversized": func(t *testing.T, front string) {
-			if err := os.WriteFile(front, []byte(strings.Repeat("#", maxBuildFrontBytes+1)), 0o644); err != nil {
+			if err := os.WriteFile(front, []byte(strings.Repeat("#", discovery.MaxBuildFileBytes+1)), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		},

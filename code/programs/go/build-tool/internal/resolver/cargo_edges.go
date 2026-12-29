@@ -42,7 +42,6 @@ package resolver
 
 import (
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -242,12 +241,12 @@ func buildLines(pkg discovery.Package) ([]string, error) {
 		return lines, nil
 	}
 	for _, front := range pkgmeta.BuildFrontNames {
-		data, found, err := readBuildFront(filepath.Join(pkg.Path, front))
+		data, err := discovery.ReadBuildFile(filepath.Join(pkg.Path, front))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return nil, err
-		}
-		if !found {
-			continue
 		}
 		for _, line := range strings.Split(string(data), "\n") {
 			if line = strings.TrimSpace(line); line != "" {
@@ -256,48 +255,6 @@ func buildLines(pkg discovery.Package) ([]string, error) {
 		}
 	}
 	return lines, nil
-}
-
-// maxBuildFrontBytes caps a BUILD read. Real ones are a few kilobytes.
-const maxBuildFrontBytes = 1 << 20
-
-// readBuildFront reads one BUILD file. A symbolic link could name anything on
-// the machine, so only a regular file is read, and only up to the cap.
-func readBuildFront(path string) ([]byte, bool, error) {
-	refuse := func(reason string) ([]byte, bool, error) {
-		return nil, false, &os.PathError{Op: "read", Path: path, Err: errors.New(reason)}
-	}
-	info, err := os.Lstat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	if !info.Mode().IsRegular() {
-		return refuse("is not a regular file")
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, false, err
-	}
-	defer file.Close()
-	// As for Cargo.toml: the name could be swapped between Lstat and Open.
-	opened, err := file.Stat()
-	if err != nil {
-		return nil, false, err
-	}
-	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
-		return refuse("changed while it was being opened")
-	}
-	data, err := io.ReadAll(io.LimitReader(file, maxBuildFrontBytes+1))
-	if err != nil {
-		return nil, false, err
-	}
-	if len(data) > maxBuildFrontBytes {
-		return refuse("is too large")
-	}
-	return data, true, nil
 }
 
 // workspaceOf returns the Rust workspace root that is dir or holds it.
@@ -897,12 +854,12 @@ func CheckBuildToolDeps(packages []discovery.Package) error {
 	for _, pkg := range packages {
 		contents := map[string]string{"BUILD": pkg.BuildContent}
 		for _, front := range pkgmeta.BuildFrontNames {
-			data, found, err := readBuildFront(filepath.Join(pkg.Path, front))
+			data, err := discovery.ReadBuildFile(filepath.Join(pkg.Path, front))
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
 			if err != nil {
 				return err
-			}
-			if !found {
-				continue
 			}
 			contents[front] = string(data)
 		}
