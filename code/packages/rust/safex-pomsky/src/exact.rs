@@ -359,6 +359,8 @@ fn parse_with_storage(
     if let Some((i, _)) = &defect {
         tokens.get_mut(*i).ok_or_else(broken)?.value.clear();
     }
+    #[cfg(test)]
+    storage.parser_input(&tokens);
     let parsed = GrammarParser::new(tokens, crate::_exact_grammar::parser_grammar())
         .with_max_depth(options.source.max_parser_depth.min(8))
         .parse();
@@ -512,6 +514,9 @@ trait CandidateStorage {
     fn fault(&self) -> Fault {
         Fault::Sound
     }
+    /// Sees exactly the tokens about to be moved into the parser.
+    #[cfg(test)]
+    fn parser_input(&mut self, _tokens: &[Token]) {}
     /// Room for one more decoded byte, asked for only after it is admitted.
     fn decoded(&mut self, value: &mut String) -> Result<(), ()>;
     fn nodes(&mut self, value: &mut Vec<Node>, count: usize) -> Result<(), ()>;
@@ -791,6 +796,51 @@ mod storage_tests {
         .unwrap_err();
         assert!(matches!(error, ExactLiteralCompileError::Core(_)));
         assert!(!error.to_string().is_empty());
+    }
+
+    /// Keeps what the parser was given for each `COUNT` token.
+    #[derive(Default)]
+    struct ParserInput(Vec<String>);
+    impl CandidateStorage for ParserInput {
+        fn parser_input(&mut self, tokens: &[Token]) {
+            let counts = tokens
+                .iter()
+                .filter(|t| t.type_name.as_deref() == Some("COUNT"));
+            self.0.extend(counts.map(|t| t.value.clone()));
+        }
+        fn decoded(&mut self, value: &mut String) -> Result<(), ()> {
+            FallibleStorage.decoded(value)
+        }
+        fn nodes(&mut self, value: &mut Vec<Node>, count: usize) -> Result<(), ()> {
+            FallibleStorage.nodes(value, count)
+        }
+        fn text(&mut self, value: &mut String, count: usize) -> Result<(), ()> {
+            FallibleStorage.text(value, count)
+        }
+    }
+
+    /// A refused count may be as long as the source, and the parser copies token
+    /// values into its tree. It must receive such a count with no text at all,
+    /// whether it then accepts the source or rejects it.
+    #[test]
+    fn a_refused_count_reaches_the_parser_without_its_text() {
+        let seen = |source: &str| {
+            let mut input = ParserInput::default();
+            let result = parse_with_storage(source, &ExactLiteralOptions::default(), &mut input);
+            (input.0, result.is_ok())
+        };
+        // Positive control: an admitted count keeps its digits.
+        assert_eq!(seen("'ab'{2}"), (vec!["2".to_string()], true));
+        let long = "9".repeat(4096);
+        for source in [
+            format!("'a'{{{long}}}"),
+            format!(".{{{long}}}"),
+            "'a'{257}".to_string(),
+            "'a'{0}".to_string(),
+            "'a'{02}".to_string(),
+        ] {
+            assert_eq!(seen(&source), (vec![String::new()], false), "{source:.20}");
+        }
     }
 
     impl CandidateStorage for OwnedStorage {
