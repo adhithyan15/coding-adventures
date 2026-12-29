@@ -84,7 +84,8 @@ pub const fn polls_for(limit_us: u32, clock_hz: u32) -> u32 {
 pub enum Wait {
     /// Until one arrives. Only for the host transport: a board waiting for
     /// its host is idle, and `STOP` and `RESET_VM` are among the bytes it
-    /// waits for, so nothing is held hostage.
+    /// waits for, so nothing is held hostage. The wait calls [`receive`]'s
+    /// idle hook on every poll.
     Forever,
     /// At most this many status polls, then [`UnoR4UartError::Timeout`].
     /// Every wait a program can cause uses this.
@@ -116,6 +117,14 @@ pub const SSR_TDRE: u8 = 1 << 7;
 /// Wait for a received byte. A line error is reported (and its flag
 /// cleared) before a byte is taken:
 ///
+/// A wait with no limit can outlast anything that needs attention now and
+/// then: the firmware's clock extends a 32-bit cycle counter only when it is
+/// read, and loses 89.5 s for each wrap nobody saw. So a [`Wait::Forever`]
+/// calls `idle` before every look at the status, the first included: a host
+/// that sends without a pause must not starve it either. A [`Wait::Polls`]
+/// never calls it, since work between polls would stretch its limit (which
+/// is at most a few seconds).
+///
 /// | status seen      | answer                        |
 /// |------------------|-------------------------------|
 /// | ORER             | `Overrun`                     |
@@ -124,13 +133,20 @@ pub const SSR_TDRE: u8 = 1 << 7;
 /// | RDRF             | the byte                      |
 /// | none, polls left | poll again                    |
 /// | none, none left  | `Timeout`                     |
-pub fn receive<R: SciRegisters>(registers: &mut R, wait: Wait) -> Result<u8, UnoR4UartError> {
+pub fn receive<R: SciRegisters>(
+    registers: &mut R,
+    wait: Wait,
+    idle: &mut impl FnMut(),
+) -> Result<u8, UnoR4UartError> {
     let mut polls_left = match wait {
         Wait::Forever => None,
         // At least one look: zero polls would refuse a byte already waiting.
         Wait::Polls(polls) => Some(polls.max(1)),
     };
     loop {
+        if polls_left.is_none() {
+            idle();
+        }
         let status = registers.status();
         if status & SSR_ORER != 0 {
             registers.clear_errors(status);
@@ -192,20 +208,30 @@ pub fn drain<R: SciRegisters>(registers: &mut R, polls: u32) -> Result<(), UnoR4
 }
 
 pub struct UnoR4WifiSerialUart {
-    _private: (),
+    /// Run on every poll of a wait with no limit; see [`receive`].
+    #[cfg_attr(not(target_arch = "arm"), allow(dead_code))]
+    idle: fn(),
 }
 
 impl UnoR4WifiSerialUart {
     /// `write_pfs(port, bit, value)` writes a pin function register, lifting
     /// and restoring its write protection. The firmware owns that sequence
     /// (and masks interrupts around it); this crate only says what to write.
-    pub fn new(write_pfs: impl FnMut(u8, u8, u32)) -> Result<Self, UnoR4UartError> {
-        Self::with_config(UartConfig::new(UNO_R4_WIFI_SERIAL_BAUD_RATE), write_pfs)
+    ///
+    /// `idle` is called while the host transport waits for a byte, for as
+    /// long as it waits. The firmware passes a read of its clock.
+    pub fn new(write_pfs: impl FnMut(u8, u8, u32), idle: fn()) -> Result<Self, UnoR4UartError> {
+        Self::with_config(
+            UartConfig::new(UNO_R4_WIFI_SERIAL_BAUD_RATE),
+            write_pfs,
+            idle,
+        )
     }
 
     pub fn with_config(
         config: UartConfig,
         write_pfs: impl FnMut(u8, u8, u32),
+        idle: fn(),
     ) -> Result<Self, UnoR4UartError> {
         if !is_supported_config(config) {
             return Err(UnoR4UartError::UnsupportedConfig);
@@ -213,12 +239,12 @@ impl UnoR4WifiSerialUart {
         #[cfg(target_arch = "arm")]
         unsafe {
             registers::configure_sci9_115200_8n1(write_pfs);
-            Ok(Self { _private: () })
+            Ok(Self { idle })
         }
 
         #[cfg(not(target_arch = "arm"))]
         {
-            let _ = write_pfs;
+            let _ = (write_pfs, idle);
             Err(UnoR4UartError::UnsupportedTarget)
         }
     }
@@ -235,7 +261,8 @@ impl UnoR4WifiSerialUart {
     fn receive(&mut self, wait: Wait) -> Result<u8, UnoR4UartError> {
         #[cfg(target_arch = "arm")]
         {
-            receive(&mut registers::Sci9, wait)
+            let idle = self.idle;
+            receive(&mut registers::Sci9, wait, &mut || idle())
         }
 
         #[cfg(not(target_arch = "arm"))]
@@ -399,6 +426,8 @@ mod registers {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use board_vm_uno_r4::cycle_clock::{CycleClock, CYCLES_PER_MILLISECOND};
+    use core::cell::Cell;
 
     #[test]
     fn accepts_only_the_first_uno_r4_wifi_profile() {
@@ -485,7 +514,7 @@ mod tests {
         for polls in [1, 2, 1000, UNO_R4_UART_WAIT_POLLS] {
             let mut sci = FakeSci::never_ready();
             assert_eq!(
-                receive(&mut sci, Wait::Polls(polls)),
+                receive(&mut sci, Wait::Polls(polls), &mut || ()),
                 Err(UnoR4UartError::Timeout)
             );
             assert_eq!(sci.polls, polls);
@@ -493,7 +522,7 @@ mod tests {
         // Zero polls still looks once.
         let mut sci = FakeSci::never_ready();
         assert_eq!(
-            receive(&mut sci, Wait::Polls(0)),
+            receive(&mut sci, Wait::Polls(0), &mut || ()),
             Err(UnoR4UartError::Timeout)
         );
         assert_eq!(sci.polls, 1);
@@ -520,10 +549,10 @@ mod tests {
     #[test]
     fn readiness_on_the_last_poll_counts() {
         let mut sci = FakeSci::ready_after(Some(4), SSR_RDRF);
-        assert_eq!(receive(&mut sci, Wait::Polls(5)), Ok(0x5A));
+        assert_eq!(receive(&mut sci, Wait::Polls(5), &mut || ()), Ok(0x5A));
         let mut sci = FakeSci::ready_after(Some(5), SSR_RDRF);
         assert_eq!(
-            receive(&mut sci, Wait::Polls(5)),
+            receive(&mut sci, Wait::Polls(5), &mut || ()),
             Err(UnoR4UartError::Timeout)
         );
         let mut sci = FakeSci::ready_after(Some(4), SSR_TDRE);
@@ -540,8 +569,87 @@ mod tests {
     #[test]
     fn the_transport_waits_for_ever() {
         let mut sci = FakeSci::ready_after(Some(UNO_R4_UART_WAIT_POLLS + 10), SSR_RDRF);
-        assert_eq!(receive(&mut sci, Wait::Forever), Ok(0x5A));
+        assert_eq!(receive(&mut sci, Wait::Forever, &mut || ()), Ok(0x5A));
         assert_eq!(sci.polls, UNO_R4_UART_WAIT_POLLS + 11);
+    }
+
+    /// Every look at the status of a wait with no limit is preceded by one
+    /// call of the hook, the look that finds a waiting byte included. A
+    /// bounded wait never calls it.
+    #[test]
+    fn a_wait_with_no_limit_calls_the_hook_on_every_poll() {
+        for not_ready in [0, 1, 1000] {
+            let mut sci = FakeSci::ready_after(Some(not_ready), SSR_RDRF);
+            let mut calls = 0;
+            assert_eq!(
+                receive(&mut sci, Wait::Forever, &mut || calls += 1),
+                Ok(0x5A)
+            );
+            assert_eq!((calls, sci.polls), (not_ready + 1, not_ready + 1));
+        }
+        let mut sci = FakeSci::never_ready();
+        assert_eq!(
+            receive(&mut sci, Wait::Polls(10), &mut || panic!("bounded")),
+            Err(UnoR4UartError::Timeout)
+        );
+    }
+
+    /// An SCI on a board where time passes: each poll moves the cycle
+    /// counter on by `step`, and a byte arrives after `ready_after` polls.
+    struct SlowSci<'a> {
+        counter: &'a Cell<u32>,
+        step: u32,
+        ready_after: u32,
+        polls: u32,
+    }
+
+    impl SciRegisters for SlowSci<'_> {
+        fn status(&mut self) -> u8 {
+            self.counter.set(self.counter.get().wrapping_add(self.step));
+            self.polls += 1;
+            if self.polls > self.ready_after {
+                SSR_RDRF
+            } else {
+                0
+            }
+        }
+        fn clear_errors(&mut self, _status: u8) {}
+        fn read_data(&mut self) -> u8 {
+            0x5A
+        }
+        fn write_data(&mut self, _byte: u8) {}
+    }
+
+    /// Wait 9 quarter-wraps of the counter (about 201 s) and return the
+    /// milliseconds the clock then says have passed.
+    fn milliseconds_across_a_long_wait(read_while_waiting: bool) -> u32 {
+        let counter = Cell::new(0);
+        let mut clock = CycleClock::new();
+        clock.advance(counter.get());
+        let mut sci = SlowSci {
+            counter: &counter,
+            step: 1 << 30,
+            ready_after: 8,
+            polls: 0,
+        };
+        let byte = receive(&mut sci, Wait::Forever, &mut || {
+            if read_while_waiting {
+                clock.advance(counter.get());
+            }
+        });
+        assert_eq!(byte, Ok(0x5A));
+        clock.advance(counter.get()).millis()
+    }
+
+    /// #24261: with the clock read as the hook, no wrap is lost. Without
+    /// it (the control) two whole wraps of 89.5 s are, and nothing says so.
+    #[test]
+    fn a_clock_read_as_the_hook_loses_no_time_across_a_long_wait() {
+        let waited = (9u64 << 30) / u64::from(CYCLES_PER_MILLISECOND);
+        assert_eq!(u64::from(milliseconds_across_a_long_wait(true)), waited);
+        let two_wraps = (8u64 << 30) / u64::from(CYCLES_PER_MILLISECOND);
+        let lost = waited - u64::from(milliseconds_across_a_long_wait(false));
+        assert!(lost.abs_diff(two_wraps) <= 1, "lost {lost} ms");
     }
 
     /// Line errors come before the byte, in a fixed order, and are cleared.
@@ -553,7 +661,7 @@ mod tests {
             (SSR_PER | SSR_RDRF, UnoR4UartError::Parity),
         ] {
             let mut sci = FakeSci::ready_after(Some(0), status);
-            assert_eq!(receive(&mut sci, Wait::Polls(1)), Err(error));
+            assert_eq!(receive(&mut sci, Wait::Polls(1), &mut || ()), Err(error));
             assert_eq!(sci.cleared, Some(status));
         }
     }
@@ -562,11 +670,12 @@ mod tests {
     #[test]
     fn off_the_board_the_uart_is_refused() {
         assert_eq!(
-            UnoR4WifiSerialUart::new(|_, _, _| panic!()).err(),
+            UnoR4WifiSerialUart::new(|_, _, _| panic!(), || ()).err(),
             Some(UnoR4UartError::UnsupportedTarget)
         );
         assert_eq!(
-            UnoR4WifiSerialUart::with_config(UartConfig::new(9600), |_, _, _| panic!()).err(),
+            UnoR4WifiSerialUart::with_config(UartConfig::new(9600), |_, _, _| panic!(), || ())
+                .err(),
             Some(UnoR4UartError::UnsupportedConfig)
         );
     }

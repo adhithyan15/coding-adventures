@@ -208,7 +208,7 @@ impl UnoR4WifiPwmBackend {
         uno_r4_wifi_release::open_uart(bus)?;
         if self.uart.is_none() {
             self.uart = Some(
-                board_vm_uno_r4_uart::UnoR4WifiSerialUart::new(pfs_write)
+                board_vm_uno_r4_uart::UnoR4WifiSerialUart::new(pfs_write, clock::idle_read)
                     .map_err(|_| HalError::UnsupportedMode)?,
             );
         }

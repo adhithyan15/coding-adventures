@@ -4,9 +4,9 @@
 //! `micros()` and `millis()` all come from here.
 //!
 //! `now_ms` is exact while something reads the clock at least every 89 s. A
-//! sleep does, and so does the serial-USB server's idle loop. The plain UART
-//! server and the stream probes block waiting for their host and read nothing
-//! meanwhile, so a longer wait loses whole wraps from their `now_ms`.
+//! sleep does, so does the serial-USB server's idle loop, and the plain UART
+//! server, which blocks in its receive, reads it from that wait
+//! ([`idle_read`]).
 
 use core::cell::UnsafeCell;
 use core::ptr::{read_volatile, write_volatile};
@@ -43,6 +43,13 @@ pub fn read() -> Reading {
         // SAFETY: interrupts are masked, so this is the only reference.
         unsafe { (*CLOCK.0.get()).advance(count) }
     })
+}
+
+/// Keep the running total whole while something else waits: a read with
+/// nowhere to report. A dead counter still latches as lost, so the next
+/// program sleep or `time.now_ms` faults.
+pub fn idle_read() {
+    let _ = read();
 }
 
 /// Wait `ms` milliseconds where there is nobody to tell (blinks, probes).

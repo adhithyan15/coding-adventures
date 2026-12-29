@@ -7,5 +7,9 @@ description = "Uno R4 WiFi SCI UART backend for Board VM firmware transports"
 [dependencies]
 board-vm-uart = { path = "../board-vm-uart" }
 
+[dev-dependencies]
+# The clock arithmetic, to test that the idle hook keeps it whole.
+board-vm-uno-r4 = { path = "../board-vm-uno-r4" }
+
 [lib]
 path = "src/lib.rs"

@@ -1605,9 +1605,11 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   (`BoardHal::read_clock_ms`) and the runtime's own `now_ms` stops instead of
   advancing with reads. Status blinks and fault loops ignore it, having nobody
   to tell. `now_ms` is time since boot while something reads the clock every
-  89 s (the counter's wrap): sleeps and the SerialUSB server's idle loop do;
-  the Serial1 UART server and the stream probes, blocked waiting for their
-  host, do not. So `Wire`'s 100 ms transfer timeout is 100 ms; **unverified on
+  89 s (the counter's wrap): sleeps, the SerialUSB server's idle loop and the
+  Serial1 UART server's receive wait do (#24261: that wait has no limit, so
+  the UART driver takes an idle hook and calls it on every poll; the server
+  passes a clock read). The stream probes replay scripted bytes and then
+  blink, which sleeps; neither waits on a line. So `Wire`'s 100 ms transfer timeout is 100 ms; **unverified on
   a board**, as is what a stuck bus does after it.
   `wifi_firmware::I2C_BOUND_MS` stays `None` until it is measured.
 - **After a clock loss**, a run report's `elapsed_ms` stops growing while its

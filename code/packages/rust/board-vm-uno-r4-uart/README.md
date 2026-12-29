@@ -28,6 +28,11 @@ hardware measurement (BVM27's W13).
 | `write_byte()`, `flush()`              | at least 100 ms, at most about 1 s (about 4 instructions a poll) |
 | `BlockingUart::read_byte()` (the host transport) | never: the board is idle, waiting for its host |
 
+A wait with no limit calls the `idle` hook given to `new` before every look
+at the status (`receive` with `Wait::Forever`). The firmware passes a read of
+its clock, which would otherwise miss counter wraps while the line is silent.
+Bounded waits never call it.
+
 The wait logic (`receive`, `transmit`, `drain`) is generic over
 `SciRegisters`, so it is tested on the host with a fake SCI that never
 becomes ready:
@@ -43,5 +48,8 @@ impl SciRegisters for Silent {
     fn write_data(&mut self, _byte: u8) {}
 }
 
-assert_eq!(receive(&mut Silent, Wait::Polls(10)), Err(UnoR4UartError::Timeout));
+assert_eq!(
+    receive(&mut Silent, Wait::Polls(10), &mut || ()),
+    Err(UnoR4UartError::Timeout)
+);
 ```

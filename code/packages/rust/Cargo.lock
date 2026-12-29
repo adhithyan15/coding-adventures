@@ -1377,6 +1377,7 @@ name = "board-vm-uno-r4-uart"
 version = "0.1.0"
 dependencies = [
  "board-vm-uart",
+ "board-vm-uno-r4",
 ]
 
 [[package]]

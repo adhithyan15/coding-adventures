@@ -9,6 +9,7 @@ mod firmware {
     use board_vm_uno_r4::wifi_gpio::PfsRegisters;
     use board_vm_uno_r4::{wifi_firmware, UnoR4Board};
     use board_vm_uno_r4_firmware::uno_r4_wifi_backend::UnoR4WifiLedBackend;
+    use board_vm_uno_r4_firmware::uno_r4_wifi_clock as clock;
     use board_vm_uno_r4_firmware::uno_r4_wifi_gpio::UnoR4WifiPfs;
     use board_vm_uno_r4_uart::UnoR4WifiSerialUart;
     use panic_halt as _;
@@ -18,9 +19,13 @@ mod firmware {
     #[cortex_m_rt::entry]
     fn main() -> ! {
         let mut backend = UnoR4WifiLedBackend::new();
-        let uart = match UnoR4WifiSerialUart::new(|port, bit, value| {
-            UnoR4WifiPfs.write_pfs(port, bit, value)
-        }) {
+        // The server blocks in the UART receive for as long as its host is
+        // silent, and nothing else runs: the clock is read from in there, or
+        // `time.now_ms` loses 89.5 s per counter wrap (#24261).
+        let uart = match UnoR4WifiSerialUart::new(
+            |port, bit, value| UnoR4WifiPfs.write_pfs(port, bit, value),
+            clock::idle_read,
+        ) {
             Ok(uart) => uart,
             Err(_) => fault_loop(backend),
         };

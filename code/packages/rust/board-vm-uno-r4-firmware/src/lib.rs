@@ -1721,3 +1721,14 @@ mod tests {
         assert!(runtime.hal().events.is_empty());
     }
 }
+
+/// The UART server is target-only code with no host seam at its top, so this
+/// reads its source: its one blocking wait must be handed the clock (#24261).
+#[cfg(test)]
+mod uart_server_source {
+    #[test]
+    fn the_uart_server_reads_the_clock_while_it_waits() {
+        let source = include_str!("bin/uno_r4_wifi_uart_server.rs");
+        assert!(source.contains("clock::idle_read,"));
+    }
+}
