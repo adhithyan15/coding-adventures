@@ -927,3 +927,16 @@ this validation into `_installed_inputs(binding)`, returning the validated
 list; reuse it at the same consumer location and after the final selected-source
 checks before plan/capture handoff. Add no I/O, normalization, or role change.
 A refusal returns no plan/capture and uses the existing owned-case cleanup path.
+
+### Installed plan tool record before handoff
+
+After the final ordinary-input identity check, matching handoff `(HEAD, tree)`
+pair, and final 17-source match, validate the assembled installed plan's tool
+record before returning plan/capture. Extract the ordered existing checks for
+installed paths, external references, and input files into `_installed_handoff`
+and call them in the existing order, then call the unchanged `_tool` checker
+on the plan's tool record. Preserve `_tool` exactly: its record shape, Python
+name, text fields, and lowercase SHA-256 syntax remain the complete contract;
+all-zero SHA-256 text remains accepted. This adds no authenticity claim,
+digest-to-runtime correspondence, file reads, normalization, or execution. A
+refusal returns no plan/capture through the existing owned-case cleanup.
