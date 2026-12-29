@@ -3,8 +3,8 @@ package cigates
 import "testing"
 
 // A fixture or validator can change without mapping to any native package.
-// Conversely, affected-package closure can select a lane without a direct
-// source change. Exercise both inputs through the production evaluator.
+// Only direct paths select this optional lane; affected-package closure alone
+// must not turn a C++ graph change into six-language neural conformance.
 func TestNeuralFrameworkConformanceSelection(t *testing.T) {
 	reg := loadRealRegistry(t)
 	const gate = "neural-framework-conformance"
@@ -66,8 +66,8 @@ func TestNeuralFrameworkConformanceSelection(t *testing.T) {
 		"ruby/neural-framework", "ruby/matrix", "c/neural-framework", "c/matrix", "c/float-math",
 		"c/bounded-json", "c/iso-harness",
 	} {
-		if !mustEvaluate(t, reg, map[string]bool{pkg: true}, []string{}, false)[gate] {
-			t.Fatalf("affected package %s omitted conformance", pkg)
+		if mustEvaluate(t, reg, map[string]bool{pkg: true}, []string{}, false)[gate] {
+			t.Fatalf("affected package %s selected conformance without direct input", pkg)
 		}
 	}
 	if !mustEvaluate(t, reg, map[string]bool{}, []string{}, true)[gate] {

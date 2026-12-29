@@ -1357,18 +1357,45 @@ func TestADJStdlibNearMissDoesNotFire(t *testing.T) {
 	}
 }
 
-func TestRealRegistryDeclaresBothClausesForEveryJobGate(t *testing.T) {
+func TestRealRegistryDeclaresRequiredClausesForEveryJobGate(t *testing.T) {
 	// A job gate with no path clause cannot see fixture, grammar, spec or script
 	// edits, because those map to zero packages. Enforce the invariant rather
 	// than trusting review to catch it.
 	reg := loadRealRegistry(t)
 	for _, id := range jobGates(reg) {
 		gate := reg.Gates[id]
-		if len(gate.Packages) == 0 {
+		// NN49 has a path-only job gate on purpose: an unrelated C++ graph
+		// package can affect c/iso-harness through dependency closure without
+		// editing any neural framework or harness source.
+		if len(gate.Packages) == 0 && id != "neural-framework-conformance" {
 			t.Errorf("job gate %q declares no packages", id)
 		}
 		if len(gate.Paths) == 0 {
 			t.Errorf("job gate %q declares no paths; it cannot see fixture or script edits", id)
+		}
+	}
+}
+
+func TestNeuralFrameworkConformanceUsesDirectInputs(t *testing.T) {
+	reg := loadRealRegistry(t)
+	const gate = "neural-framework-conformance"
+	affected := map[string]bool{"c/iso-harness": true, "cpp/graph": true}
+	for _, path := range []string{
+		"code/packages/cpp/graph/include/graph.hpp",
+		"code/packages/cpp/graph/BUILD",
+	} {
+		if mustEvaluate(t, reg, affected, []string{path}, false)[gate] {
+			t.Errorf("unrelated graph path %q selected NN49", path)
+		}
+	}
+	for _, path := range []string{
+		"code/packages/c/iso-harness/src/harness.c",
+		"code/packages/c/matrix/src/matrix.c",
+		"code/packages/python/neural-framework/src/model.py",
+		"code/specs/fixtures/neural-framework-v1/sample.json",
+	} {
+		if !mustEvaluate(t, reg, map[string]bool{}, []string{path}, false)[gate] {
+			t.Errorf("direct NN49 input %q did not select conformance", path)
 		}
 	}
 }
