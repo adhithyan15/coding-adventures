@@ -1180,10 +1180,9 @@ jobs:
           package-manager-cache: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          enable-cache: false
 
       - name: Install Python contract dependencies
         run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0
@@ -1481,7 +1480,7 @@ jobs:
           fi
       # `python_pins.py check` shells out to `uv pip compile`, so this job needs uv.
       - name: Install uv for the Python pin check
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
 
@@ -2042,10 +2041,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -2108,10 +2106,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -2174,10 +2171,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -2247,10 +2243,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -2829,20 +2824,14 @@ jobs:
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64
 
-      # setup-chrome's install-dependencies runs its own apt index update,
-      # outside apt-install.sh, so a preinstalled vendor source that 403s
-      # (packages.microsoft.com, 2026-12-16) failed this job although Chrome's
-      # libraries come from the Ubuntu archive. Prune the unused sources first
-      # with the same allowlist the wrapper uses; prune-only stops before apt.
-      - name: Prune unused apt sources before Chrome dependencies
-        if: runner.os == 'Linux'
-        timeout-minutes: 2
-        shell: bash
-        run: APT_PRUNE_ONLY=1 bash code/scripts/ci/apt-install.sh
-
+      # Chrome for Testing, downloaded by our own code and checked against a
+      # SHA-256 in .github/actions/setup-chrome/checksums.json. On Linux its
+      # shared libraries come through apt-install.sh, which prunes vendor apt
+      # sources first (a packages.microsoft.com 403 once failed this job).
       - name: Install reviewed Chrome for Testing
         id: chrome
-        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        timeout-minutes: 20  # apt can stall on a mirror; fail fast, not at 6h (#12163)
+        uses: ./.github/actions/setup-chrome
         with:
           chrome-version: 154.0.8037.92
           install-dependencies: true
@@ -4998,10 +4987,9 @@ jobs:
 
       - name: Install uv
         if: needs.detect.outputs.needs_python == 'true'
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       # ── Lua must be set up BEFORE Ruby on Windows ──────────────
       #
