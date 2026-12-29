@@ -113,7 +113,8 @@
 - Commits follow the pattern: `type(scope): description` (e.g., `feat(logic-gates): add AND gate implementation`)
 - After implementation, verify: tests pass, coverage high, README exists, CHANGELOG updated, spec still accurate
 - If implementation diverged from spec, update spec and note divergence in commit message
-- Push early and often — create PRs as soon as a branch has meaningful work, keep pushing commits into the same PR as work progresses
+- Push early and often, each push after its review: a branch is pushed as soon as it has meaningful reviewed work. PRs are opened by the release coordinator through the queue in [CI-S19](code/specs/CI-S19-warehouse-pattern.md), not by the agent that wrote the branch.
+- **CI is scarce, so never wait on it: use the warehouse pattern.** Commit everything a PR needs, push each branch once its security review passes (a branch with no PR runs no CI), stack on top, and queue it for release instead of opening its PR yourself. See [CI-S19](code/specs/CI-S19-warehouse-pattern.md).
 - Keep the todo list updated — check off items as they're completed, add new items as they're discovered
 - **Before pushing code, always run `/security-review` to have a sub-agent perform a security code review. Do not push until the review passes.**
 - **For changes that touch `twig-vm` or its deps**, also run `code/scripts/miri-twig-vm.sh` locally before pushing.  Per-PR CI runs Miri on `lang-runtime-core` + `dynval-runtime` (where the unsafe lives) as a blocking check; twig-vm Miri is informational on PRs and runs nightly, so the local script is the canonical verification.  Wallclock ~30-90 min; run in a separate terminal during code review.

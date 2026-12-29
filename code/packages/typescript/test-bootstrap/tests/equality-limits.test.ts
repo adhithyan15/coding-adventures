@@ -4,6 +4,8 @@
  * or threw a `RangeError`.
  */
 import { describe, it } from "node:test";
+import { spawnSync } from "node:child_process";
+import process from "node:process";
 import { expect } from "../dist/matchers.js";
 import {
   AsymmetricMatcher,
@@ -11,6 +13,7 @@ import {
   ComparisonLimitError,
   equalsDeep,
   holdsMatcher,
+  MAX_COMPARE_DEPTH,
   MAX_COMPARISONS,
   pairUp,
   sameElements,
@@ -210,11 +213,13 @@ describe("every comparison is bounded", () => {
   });
 
   it("a matcher spends the depth of the assertion that holds it", () => {
-    const inner = () => expect.objectContaining({ node: chain(600) });
-    const actual = chain(600, chain(601));
-    expect(chain(601)).toEqual(inner());
-    givesUp((not) => (not ? expect(actual).not : expect(actual)).toEqual(chain(600, inner())));
-    givesUp((not) => (not ? expect(actual).not : expect(actual)).toStrictEqual(chain(600, inner())));
+    // Each half fits under the cap on its own; together they do not.
+    const half = Math.ceil(MAX_COMPARE_DEPTH * 0.6);
+    const inner = () => expect.objectContaining({ node: chain(half) });
+    const actual = chain(half, chain(half + 1));
+    expect(chain(half + 1)).toEqual(inner());
+    givesUp((not) => (not ? expect(actual).not : expect(actual)).toEqual(chain(half, inner())));
+    givesUp((not) => (not ? expect(actual).not : expect(actual)).toStrictEqual(chain(half, inner())));
   });
 
   it("a matcher spends the budget of the assertion that holds it", () => {
@@ -261,13 +266,17 @@ describe("every comparison is bounded", () => {
       for (let i = 0; i < levels; i++) node = new Map([[1, node]]);
       return node;
     };
-    expect(sets(499)).toStrictEqual(sets(499));
-    expect(maps(499)).toStrictEqual(maps(499));
+    // A Set or Map level counts as two: half the cap fits, the whole cap does not.
+    const fits = MAX_COMPARE_DEPTH / 2 - 1;
+    const over = MAX_COMPARE_DEPTH - 1;
+    const limit = `nested more than ${MAX_COMPARE_DEPTH} levels`;
+    expect(sets(fits)).toStrictEqual(sets(fits));
+    expect(maps(fits)).toStrictEqual(maps(fits));
     for (const nest of [sets, maps]) {
-      expect(() => expect(nest(999)).toStrictEqual(nest(999))).toThrow("nested more than 1000 levels");
-      expect(() => expect(nest(999)).not.toStrictEqual(nest(999))).toThrow("nested more than 1000 levels");
+      expect(() => expect(nest(over)).toStrictEqual(nest(over))).toThrow(limit);
+      expect(() => expect(nest(over)).not.toStrictEqual(nest(over))).toThrow(limit);
     }
-    expect(() => expect(maps(999)).toEqual(maps(999, expect.any(Number)))).toThrow("nested more than 1000 levels");
+    expect(() => expect(maps(over)).toEqual(maps(over, expect.any(Number)))).toThrow(limit);
   });
 
   it("running out of stack is reported as a limit, not as a RangeError", () => {
@@ -294,5 +303,63 @@ describe("every comparison is bounded", () => {
     expect(graph(0)).not.toStrictEqual(graph(1));
     expect(graph(0)).toEqual(expect.objectContaining(graph(0)));
     expect(graph(0)).not.toEqual(expect.objectContaining(graph(1)));
+  });
+});
+
+/**
+ * The depth cap is only honest if it is reached before the native stack runs
+ * out.  On macOS arm64 a cold `toStrictEqual` level costs ~1 KB of stack, so the
+ * old cap of 1,000 levels overflowed V8's ~984 KB stack first: a value just
+ * UNDER the cap threw "nested too deeply ... for the call stack".
+ *
+ * Each path runs in a fresh process, so the comparison code is cold (the
+ * interpreter's frames are the largest), and with HALF of V8's default stack,
+ * so the other half is left for whatever sits above the assertion.  If frames
+ * grow (a new Node, another CPU) this fails, and the cap must come down.
+ */
+describe("the depth cap is reached before the native stack", () => {
+  const HALF_STACK_KB = 492; // V8's default --stack-size is 984 KB on 64-bit.
+  const CHILD = `
+    const [path, dist, depth] = [process.argv[1], process.argv[2], Number(process.argv[3])];
+    const { strictEquals } = await import(dist + "strict_equal.js");
+    const { equalsDeep, asymmetric } = await import(dist + "equality.js");
+    const chain = (n, end = null) => { let x = end; for (let i = 0; i < n; i++) x = { node: x }; return x; };
+    const sets = (n, end = 1) => { let x = end; for (let i = 0; i < n; i++) x = new Set([x]); return x; };
+    const maps = (n, end = 1) => { let x = end; for (let i = 0; i < n; i++) x = new Map([[1, x]]); return x; };
+    const compare = {
+      strict: (n) => strictEquals(chain(n), chain(n)),
+      loose: (n) => equalsDeep(chain(n, 1), chain(n, asymmetric.any(Number)), false),
+      subset: (n) => equalsDeep(chain(n, 1), chain(n, 1), true),
+      strictSet: (n) => strictEquals(sets(Math.floor(n / 2)), sets(Math.floor(n / 2))),
+      looseMap: (n) => equalsDeep(maps(Math.floor(n / 2)), maps(Math.floor(n / 2), asymmetric.any(Number)), false),
+    }[path];
+    const outcome = (n) => { try { return String(compare(n)); } catch (e) { return e.message; } };
+    // The first call is the cold one: just under the cap.  Then just over it.
+    process.stdout.write(JSON.stringify([outcome(depth - 1), outcome(depth + 2)]));
+  `;
+  const run = (path: string, stackKb: number): [string, string] => {
+    const dist = new URL("../dist/", import.meta.url).href;
+    const child = spawnSync(
+      process.execPath,
+      [`--stack-size=${stackKb}`, "--input-type=module", "-e", CHILD, path, dist, String(MAX_COMPARE_DEPTH)],
+      { encoding: "utf-8" },
+    );
+    expect([path, child.status, child.stderr]).toEqual([path, 0, ""]);
+    return JSON.parse(child.stdout) as [string, string];
+  };
+
+  for (const path of ["strict", "loose", "subset", "strictSet", "looseMap"]) {
+    it(`${path}: just under the cap passes, just over it hits the cap, cold with half the stack`, () => {
+      const [under, over] = run(path, HALF_STACK_KB);
+      expect([path, under]).toEqual([path, "true"]);
+      expect([path, over]).toEqual([path, expect.stringContaining(`nested more than ${MAX_COMPARE_DEPTH} levels`)]);
+    });
+  }
+
+  it("negative control: with too little stack the same check sees the overflow", () => {
+    // Proves the child really recurses and that its outcome would show a
+    // stack overflow, so the passes above are not vacuous.
+    const [under] = run("strict", 64);
+    expect(under).toContain("for the call stack");
   });
 });
