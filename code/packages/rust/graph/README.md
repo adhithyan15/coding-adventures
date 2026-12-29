@@ -9,6 +9,7 @@ Weighted undirected graph for Rust with both adjacency-list and adjacency-matrix
 - `bfs`, `dfs`, `is_connected`, `connected_components`, `has_cycle`
 - `shortest_path` and `minimum_spanning_tree`
 - `TraversalGraph` for reusing BFS/DFS helpers from other graph-shaped crates
+- Opt-in `ConcurrentGraph` with one synchronized owner and detached snapshots
 
 ## Usage
 
@@ -40,6 +41,30 @@ assert!(!mst.is_empty());
 
 Graph, node, and edge property bags are cloned on read. The canonical edge
 property `weight` is kept in sync with `edge_weight` and weighted algorithms.
+
+## Shared owner for threads
+
+`ConcurrentGraph` wraps one private `Arc<RwLock<Graph>>`. Cloning the handle
+shares mutations, while `snapshot()` returns an independent `Graph` suitable
+for multi-step algorithms and iteration:
+
+```rust
+use graph::{bfs, ConcurrentGraph, GraphRepr};
+
+let owner = ConcurrentGraph::new(GraphRepr::AdjacencyMatrix);
+let writer = owner.clone();
+writer.add_edge("A", "B", 0.0)?;
+let snapshot = owner.snapshot()?;
+assert_eq!(bfs(&snapshot, "A")?, vec!["A", "B"]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Each owner method is one lock-protected action. A sequence of calls is not a
+transaction. All returned nodes, edges, neighbors, and property bags are owned
+copies. The wrapper converts `Into<String>` inputs before locking, accepts no
+caller callback under the guard, and reports lock poisoning as
+`ConcurrentGraphError::Poisoned` instead of silently recovering. The sequential
+`Graph` and its algorithm APIs remain available as before.
 
 ## Checked shortest paths
 
