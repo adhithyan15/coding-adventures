@@ -325,9 +325,10 @@ impl Walk {
 
     fn insert_record(&mut self, record: Record) -> Result<(), NoImage> {
         let ip = self.ip;
-        let free = self.records.iter().position(|r| {
-            r.is_none_or(|r| r.walked && usize::from(r.offset) + REACH < ip)
-        });
+        let free = self
+            .records
+            .iter()
+            .position(|r| r.is_none_or(|r| r.walked && usize::from(r.offset) + REACH < ip));
         let index = free.ok_or(NoImage::TranslatorLimit)?;
         self.records[index] = Some(record);
         let used = self
@@ -580,13 +581,12 @@ impl Walk {
                 self.jump_edge(target)?;
                 falls_through = !matches!(op, Op::JumpS8(_));
             }
-            Op::Dup | Op::Over => {
+            Op::Dup | Op::Over
                 if self.state.stack[..usize::from(self.state.depth)]
                     .last()
-                    .is_some_and(|top| top.has(Set::BYTES))
-                {
-                    return Err(NoImage::UsesByteValues);
-                }
+                    .is_some_and(|top| top.has(Set::BYTES)) =>
+            {
+                return Err(NoImage::UsesByteValues);
             }
             _ => {}
         }

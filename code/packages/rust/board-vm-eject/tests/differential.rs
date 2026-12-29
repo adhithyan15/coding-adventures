@@ -1396,7 +1396,10 @@ fn mutated_modules_never_panic_and_are_refused_cleanly_or_agree_with_the_vm() {
     );
     assert!(cases.len() >= 100, "too few mutants reached the compiler");
     let fast_ran = compare_native("mutants", &programs, &cases);
-    println!("the fast form ran {fast_ran} of {} mutant cases", cases.len());
+    println!(
+        "the fast form ran {fast_ran} of {} mutant cases",
+        cases.len()
+    );
     assert!(fast_ran > 0, "no mutant ran on the fast form");
 }
 

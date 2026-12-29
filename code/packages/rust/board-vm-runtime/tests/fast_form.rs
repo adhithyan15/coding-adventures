@@ -13,9 +13,7 @@ use board_vm_runtime::fast::model::{FastBoard, FastCursor, Refusal, Slice};
 use board_vm_runtime::fast::{
     form_of, next_counter, op, ImageInfo, ImageKey, ImageSlot, NoImage, Port, Workspace,
 };
-use board_vm_runtime::{
-    RunEnd, RunStatus, Runtime, RuntimeError, RuntimeErrorKind,
-};
+use board_vm_runtime::{RunEnd, RunStatus, Runtime, RuntimeError, RuntimeErrorKind};
 use fast_common::*;
 
 // ---------------------------------------------------------------------------
@@ -91,7 +89,16 @@ fn a_local_read_on_a_path_that_skips_its_store_has_no_image() {
         asm.op(Op::PushTrue).jump_if_true(later);
         ops(asm, &[Op::PushU8(1), Op::LocalSet(0)]);
         asm.bind(head);
-        ops(asm, &[Op::LocalGet(0), Op::PushU8(1), Op::AddU32, Op::Drop, Op::Halt]);
+        ops(
+            asm,
+            &[
+                Op::LocalGet(0),
+                Op::PushU8(1),
+                Op::AddU32,
+                Op::Drop,
+                Op::Halt,
+            ],
+        );
         asm.bind(later).jump(head);
     });
     assert_eq!(reason(&bytes), NoImage::TypeMismatchPossible);
@@ -114,7 +121,10 @@ fn a_type_that_can_be_wrong_has_no_image() {
     assert_eq!(reason(&bytes), NoImage::TypeMismatchPossible);
     // A constant argument outside its range.
     let bytes = looped(|asm| {
-        ops(asm, &[Op::PushU8(2), Op::PushU8(4), call(CAP_GPIO_OPEN), Op::Drop]);
+        ops(
+            asm,
+            &[Op::PushU8(2), Op::PushU8(4), call(CAP_GPIO_OPEN), Op::Drop],
+        );
     });
     assert_eq!(reason(&bytes), NoImage::TypeMismatchPossible);
 }
@@ -207,7 +217,15 @@ fn bytes_kept_as_a_value_have_no_image() {
     assert_eq!(reason(&bytes), NoImage::UsesByteValues);
     // A call that returns bytes.
     let bytes = looped(|asm| {
-        ops(asm, &[Op::PushU8(0), call(CAP_I2C_OPEN), Op::PushU8(64), Op::PushU8(4)]);
+        ops(
+            asm,
+            &[
+                Op::PushU8(0),
+                call(CAP_I2C_OPEN),
+                Op::PushU8(64),
+                Op::PushU8(4),
+            ],
+        );
         ops(asm, &[call(CAP_I2C_READ), Op::Drop]);
     });
     assert_eq!(reason(&bytes), NoImage::UsesByteValues);
@@ -343,7 +361,10 @@ fn a_bridged_call_in_unreachable_code_still_has_an_image() {
         asm.op(Op::PushTrue).jump_if_false(past);
         asm.op(Op::Halt);
         ops(asm, &[Op::PushU32(9), Op::PushU8(80)]);
-        ops(asm, &[call(CAP_NETWORK_TCP_OPEN), call(CAP_NETWORK_TCP_CLOSE)]);
+        ops(
+            asm,
+            &[call(CAP_NETWORK_TCP_OPEN), call(CAP_NETWORK_TCP_CLOSE)],
+        );
         asm.op(Op::PushU8(0));
         asm.bind(past).op(Op::Drop);
     });
@@ -355,7 +376,10 @@ fn a_bridged_call_in_unreachable_code_still_has_an_image() {
 // ---------------------------------------------------------------------------
 
 fn count_of(words: &[u32], code: u8) -> usize {
-    operations(words).iter().filter(|(_, f)| f[0] == code).count()
+    operations(words)
+        .iter()
+        .filter(|(_, f)| f[0] == code)
+        .count()
 }
 
 #[test]
@@ -382,11 +406,22 @@ fn nez_and_its_jump_fuse_and_count_two() {
 #[test]
 fn a_result_goes_straight_to_the_local_that_takes_it() {
     let bytes = looped(|asm| {
-        ops(asm, &[Op::LocalGet(5), Op::PushU8(3), Op::AddU32, Op::LocalSet(0)]);
+        ops(
+            asm,
+            &[Op::LocalGet(5), Op::PushU8(3), Op::AddU32, Op::LocalSet(0)],
+        );
         asm.op(Op::LocalGet(0));
         observe_int(asm);
         // The result reads the local it is about to replace.
-        ops(asm, &[Op::LocalGet(0), Op::LocalGet(0), Op::AddU32, Op::LocalSet(0)]);
+        ops(
+            asm,
+            &[
+                Op::LocalGet(0),
+                Op::LocalGet(0),
+                Op::AddU32,
+                Op::LocalSet(0),
+            ],
+        );
         asm.op(Op::LocalGet(0));
         observe_int(asm);
     });
@@ -406,7 +441,10 @@ fn a_waiting_call_is_not_retargeted() {
     let bytes = looped(|asm| {
         ops(asm, &[Op::PushU8(0), Op::PushU32(9), Op::PushU8(80)]);
         ops(asm, &[call(CAP_NETWORK_TCP_OPEN), Op::LocalSet(6)]);
-        ops(asm, &[Op::LocalGet(6), call(CAP_NETWORK_TCP_READ), Op::LocalSet(0)]);
+        ops(
+            asm,
+            &[Op::LocalGet(6), call(CAP_NETWORK_TCP_READ), Op::LocalSet(0)],
+        );
         asm.op(Op::LocalGet(0));
         observe_int(asm);
         ops(asm, &[Op::LocalGet(6), call(CAP_NETWORK_TCP_CLOSE)]);
@@ -465,7 +503,10 @@ fn a_join_keeps_the_count_of_the_path_that_falls_into_it() {
 
 #[test]
 fn the_image_ends_with_a_halt_and_traps() {
-    for bytes in [looped(|_| {}), module_of(0, |asm| repeat(asm, 5, 2, |_| {}))] {
+    for bytes in [
+        looped(|_| {}),
+        module_of(0, |asm| repeat(asm, 5, 2, |_| {})),
+    ] {
         let (info, words) = translated(&bytes);
         let used = usize::from(info.words);
         let [code, count, ..] = words[used - 1].to_le_bytes();
@@ -585,7 +626,9 @@ fn shuffles_agree_over_every_pair_of_entry_kinds() {
                             must_agree(&bytes);
                             programs += 1;
                         }
-                        Err(reason) => panic!("{under:?} {over:?} {shuffle:?} {follower}: {reason:?}"),
+                        Err(reason) => {
+                            panic!("{under:?} {over:?} {shuffle:?} {follower}: {reason:?}")
+                        }
                     }
                 }
             }
@@ -602,7 +645,15 @@ fn a_copied_literal_survives_its_slot_being_reused() {
         ops(asm, &[Op::LocalGet(5), Op::PushU8(1), Op::AddU32, Op::Swap]);
         observe_int(asm);
         observe_int(asm);
-        ops(asm, &[Op::LocalGet(5), Op::PushU8(9), Op::AddU32, Op::PushU32(70_000)]);
+        ops(
+            asm,
+            &[
+                Op::LocalGet(5),
+                Op::PushU8(9),
+                Op::AddU32,
+                Op::PushU32(70_000),
+            ],
+        );
         ops(asm, &[Op::Over, Op::Swap]);
         observe_int(asm);
         observe_int(asm);
@@ -655,6 +706,44 @@ fn computed_values_are_really_exchanged_and_copied() {
     must_agree(&bytes);
 }
 
+/// An integer and a `bool` exchanged and copied, each then used where only
+/// its own type is accepted.
+#[test]
+fn integers_and_bools_change_places() {
+    for shuffle in [Op::Swap, Op::Over, Op::Dup] {
+        for int in [
+            &[Op::PushU8(7)][..],
+            &[Op::LocalGet(5)],
+            &[Op::PushU32(70_000)],
+        ] {
+            let bytes = module_of(0, |asm| {
+                open(asm, 2);
+                asm.op(Op::LocalSet(6));
+                repeat(asm, 5, 2, |asm| {
+                    ops(asm, int);
+                    ops(asm, &[Op::LocalGet(5), Op::PushU8(1), Op::EqU32]);
+                    asm.op(shuffle);
+                    // Top first: what the shuffle left.
+                    let bools: &[bool] = match shuffle {
+                        Op::Swap => &[false, true],
+                        Op::Over => &[false, true, false],
+                        _ => &[true, true, false],
+                    };
+                    for &is_bool in bools {
+                        if is_bool {
+                            ops(asm, &[Op::LocalSet(3), Op::LocalGet(6)]);
+                            ops(asm, &[Op::LocalGet(3), call(CAP_GPIO_WRITE)]);
+                        } else {
+                            observe_int(asm);
+                        }
+                    }
+                });
+            });
+            must_agree(&bytes);
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Handles
 // ---------------------------------------------------------------------------
@@ -671,7 +760,10 @@ fn a_full_handle_table_is_busy_in_both() {
             asm.op(Op::Drop);
         }
     });
-    assert_eq!(kind_of(&must_agree(&bytes)), Some(RuntimeErrorKind::ResourceBusy));
+    assert_eq!(
+        kind_of(&must_agree(&bytes)),
+        Some(RuntimeErrorKind::ResourceBusy)
+    );
 }
 
 #[test]
@@ -679,16 +771,25 @@ fn a_stale_or_wrong_kind_handle_is_not_found_in_both() {
     // Used after close, from a local.
     let bytes = looped(|asm| {
         open(asm, 2);
-        ops(asm, &[Op::LocalSet(6), Op::LocalGet(6), call(CAP_GPIO_CLOSE)]);
+        ops(
+            asm,
+            &[Op::LocalSet(6), Op::LocalGet(6), call(CAP_GPIO_CLOSE)],
+        );
         ops(asm, &[Op::LocalGet(6), Op::PushTrue, call(CAP_GPIO_WRITE)]);
     });
-    assert_eq!(kind_of(&must_agree(&bytes)), Some(RuntimeErrorKind::HandleNotFound));
+    assert_eq!(
+        kind_of(&must_agree(&bytes)),
+        Some(RuntimeErrorKind::HandleNotFound)
+    );
     // A UART handle written as a GPIO one.
     let bytes = looped(|asm| {
         ops(asm, &[Op::PushU8(1), call(CAP_UART_OPEN), Op::PushTrue]);
         asm.op(call(CAP_GPIO_WRITE));
     });
-    assert_eq!(kind_of(&must_agree(&bytes)), Some(RuntimeErrorKind::HandleNotFound));
+    assert_eq!(
+        kind_of(&must_agree(&bytes)),
+        Some(RuntimeErrorKind::HandleNotFound)
+    );
 }
 
 /// After 255 reopens of one handle-table entry the generation repeats. A copy
@@ -866,7 +967,10 @@ fn runs_that_are_not_the_fast_forms_are_refused() {
     };
     let mut words = vec![0; WORDS];
     let mut empty = FastBoard::new(&mut words);
-    assert_eq!(run(&mut empty, &mut vm(), &module, 10), Err(Refusal::NoImage));
+    assert_eq!(
+        run(&mut empty, &mut vm(), &module, 10),
+        Err(Refusal::NoImage)
+    );
 
     let mut words = vec![0; WORDS];
     let mut board = board_with(&mut words, &bytes);
@@ -1019,7 +1123,9 @@ fn anything_that_changes_the_cache_or_the_board_ends_the_paused_run() {
     type Change = fn(&mut FastBoard<'_>, &Module<'_>);
     let changes: [(&str, Change); 7] = [
         ("retranslation", |board, module| {
-            board.translate(request(module), &mut Workspace::new()).unwrap();
+            board
+                .translate(request(module), &mut Workspace::new())
+                .unwrap();
         }),
         ("a failed translation", |board, module| {
             let mut other = request(module);
@@ -1163,7 +1269,10 @@ fn a_slice_ends_within_its_limit_and_the_headroom() {
             .unwrap();
         assert_eq!(report.status, RunStatus::BudgetExceeded);
         let done = report.instructions_executed;
-        assert!(done >= limit && done <= limit + 255 * WORDS as u32, "{done}");
+        assert!(
+            done >= limit && done <= limit + 255 * WORDS as u32,
+            "{done}"
+        );
     }
 }
 
@@ -1215,6 +1324,7 @@ fn any_words_at_all_are_memory_safe() {
     let module = parse(&bytes);
     let mut rng = Rng::new(7);
     let mut outcomes = [0u32; 3];
+    let mut workspace = CheckWorkspace::new();
     for round in 0..3000 {
         let size = 8 << (round % 5);
         let words: Vec<u32> = (0..size)
@@ -1223,13 +1333,19 @@ fn any_words_at_all_are_memory_safe() {
                 if rng.chance(85) {
                     let code = (rng.below(53)) as u32;
                     // Small fields more often than not.
-                    let small = if rng.chance(50) { 0x0F1F_1F00 } else { u32::MAX };
+                    let small = if rng.chance(50) {
+                        0x0F1F_1F00
+                    } else {
+                        u32::MAX
+                    };
                     (word & small & !0xFF) | code
                 } else {
                     word
                 }
             })
             .collect();
+        // None of them is well formed, and the check says so.
+        assert!(check(&module, caps(), port(), &words, &mut workspace).is_err());
         let end = if round % 2 == 0 {
             RunEnd::BACKGROUND
         } else {
@@ -1272,6 +1388,34 @@ fn a_cache_with_no_end_stops_at_the_guard() {
     }
 }
 
+/// The replay finds nothing for a word the translator never emitted. The run
+/// ends with a board fault, everything released, no partial stack, and an
+/// offset that is not a real instruction's.
+#[test]
+fn a_replay_that_fails_ends_the_run_with_a_board_fault() {
+    let bytes = looped(|_| {});
+    let module = parse(&bytes);
+    // Jump far past the image, then fault, halt or pause there.
+    let jump = |offset: u8| op::word(op::JMP, 0, 1, offset);
+    let kept = RunEnd {
+        background: false,
+        keep: true,
+    };
+    for (at_the_target, end) in [
+        (u32::from(op::TRAP), RunEnd::FOREGROUND),
+        (op::word(op::HALT, 1, 0, 0), kept),
+        (jump(0xFF), RunEnd::BACKGROUND),
+    ] {
+        let mut words = vec![u32::from(op::TRAP); 256];
+        words[0] = jump(100);
+        words[101] = at_the_target;
+        let (outcome, _) = run_unchecked(&words, &module, end);
+        let error = outcome.unwrap().unwrap_err();
+        assert_eq!(error.kind, RuntimeErrorKind::BoardFault, "{end:?}");
+        assert_eq!(error.ip, module.code.len());
+    }
+}
+
 /// A run starts from a zeroed frame, so even an image the check never saw
 /// cannot read what the last run computed.
 #[test]
@@ -1283,7 +1427,13 @@ fn a_run_cannot_read_the_last_runs_frame() {
     let mut workspace = Workspace::new();
     let limit = Slice::instructions(1000);
     board
-        .run(&mut vm(), &module, &mut workspace, limit, RunEnd::FOREGROUND)
+        .run(
+            &mut vm(),
+            &module,
+            &mut workspace,
+            limit,
+            RunEnd::FOREGROUND,
+        )
         .unwrap()
         .unwrap();
     // RETURN slot 0 as a u32.
@@ -1417,8 +1567,14 @@ fn each_rule_of_the_image_check_refuses_its_own_break() {
     let (mov, [_, _, b, _]) = at(op::MOV);
     assert_eq!(patch(mov, op::word(53, 0, 0, 0)), Err(CheckError::OpCode));
     assert_eq!(patch(mov, u32::from(op::TRAP)), Err(CheckError::OpCode));
-    assert_eq!(patch(mov, op::word(op::MOV, 0, b, 1)), Err(CheckError::Field));
-    assert_eq!(patch(mov, op::word(op::MOV, 63, b, 0)), Err(CheckError::Slot));
+    assert_eq!(
+        patch(mov, op::word(op::MOV, 0, b, 1)),
+        Err(CheckError::Field)
+    );
+    assert_eq!(
+        patch(mov, op::word(op::MOV, 63, b, 0)),
+        Err(CheckError::Slot)
+    );
     let constant = port().constant_base();
     assert_eq!(
         patch(mov, op::word(op::MOV, constant, b, 0)),
@@ -1454,7 +1610,10 @@ fn each_rule_of_the_image_check_refuses_its_own_break() {
     let header = words[bridge + 1];
     let other = (header & 0xFFFF_0000) | u32::from(CAP_WATCHDOG_KICK);
     assert_eq!(patch(bridge + 1, other), Err(CheckError::Call));
-    assert_eq!(patch(bridge + 1, header + 0x0001_0000), Err(CheckError::Call));
+    assert_eq!(
+        patch(bridge + 1, header + 0x0001_0000),
+        Err(CheckError::Call)
+    );
     assert_eq!(
         patch(bridge + 2, u32::from(op::TAG_BYTES)),
         Err(CheckError::Field)

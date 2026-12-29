@@ -362,7 +362,14 @@ impl Translator<'_, '_> {
         Ok(u32::from(offset as u8) << 24)
     }
 
-    fn jump(&mut self, opcode: u8, slot: u8, n: u8, target: usize, from: usize) -> Result<(), NoImage> {
+    fn jump(
+        &mut self,
+        opcode: u8,
+        slot: u8,
+        n: u8,
+        target: usize,
+        from: usize,
+    ) -> Result<(), NoImage> {
         let at = self.sink.len;
         self.emit(opcode, slot, n, 0)?;
         if target > from {
@@ -727,7 +734,9 @@ impl Translator<'_, '_> {
                 // type at all. The word must still say something the image
                 // check accepts, so it takes a type the call accepts. A byte
                 // argument there is the empty string.
-                _ if step.operands[i] == Set::EMPTY && row.operands[i] == board_vm_ir::signature::TypeSet::BYTES => {
+                _ if step.operands[i] == Set::EMPTY
+                    && row.operands[i] == board_vm_ir::signature::TypeSet::BYTES =>
+                {
                     u32::from(op::TAG_BYTES)
                 }
                 _ => {
@@ -825,7 +834,7 @@ impl Translator<'_, '_> {
         self.keepable &= self.all_single(depth);
         let halt = self.sink.len;
         self.emit(op::HALT, 0, depth as u8, 0)?;
-        if let Some(probe) = probe.as_deref_mut() {
+        if let Some(probe) = probe {
             self.note(probe, halt, code.len(), code.len());
         }
         let mut ip = 0;

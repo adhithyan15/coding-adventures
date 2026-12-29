@@ -80,3 +80,42 @@ branch. `run_module` and `run_module_slice` validate branch targets, including
 instruction boundaries, before execution. Raw `run_code` and `run_code_slice`
 reject executed targets outside the slice, but leave complete instruction
 boundary validation to the module APIs.
+
+## The fast form (BVM25), host only so far
+
+[BVM25](../../../specs/BVM25-fast-form-for-the-live-interpreter.md) gives a
+loop a second form: a validated module is translated once into 32-bit words
+that run without tags, stack pointer or operand decoding. The module `fast`
+holds the parts that can be proved on a host before any board runs them. The
+runtime's run path does not use them yet.
+
+| Feature | Adds |
+| --- | --- |
+| `fast-form` | type pass, translator, image check, replay |
+| `fast-model` | a model of the fast loop, for differential tests and tools |
+
+```rust,ignore
+use board_vm_runtime::fast::{form_of, Port, Workspace, MAX_CODE_WORDS};
+
+let mut words = [0u32; MAX_CODE_WORDS];
+let mut workspace = Workspace::new();
+match form_of(&module, capabilities, Port::for_max_stack(16, 20), &mut words, &mut workspace) {
+    Ok(info) => println!("{} words", info.words),
+    Err(reason) => println!("stack interpreter: {reason:?}"),
+}
+```
+
+Checks, from `code/packages/rust`:
+
+```text
+cargo test -p board-vm-runtime --features fast-model
+cargo test -p board-vm-eject                      # the same cases against ejected C
+python3 ../../scripts/check_board_vm_fast_mutants.py --check
+CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER="node $PWD/../../scripts/run_board_vm_wasm_test.cjs" \
+  cargo test --release --target wasm32-unknown-unknown -p board-vm-runtime \
+    --features fast-model --test fast_differential --test fast_form
+```
+
+Not covered: Miri, any board, and timing. The mutant script and the wasm32 run
+are run by hand; only the `cargo test` lines are in a `BUILD` file.
+

@@ -123,14 +123,22 @@ impl BoardHal for Rec {
         Ok(2000 + u32::from(bus))
     }
     fn i2c_write_u8(&mut self, token: u32, address: u16, byte: u8) -> Result<(), HalError> {
-        self.call("i2c.write_u8", token, u32::from(address) << 8 | u32::from(byte))
+        self.call(
+            "i2c.write_u8",
+            token,
+            u32::from(address) << 8 | u32::from(byte),
+        )
     }
     fn i2c_read_u8(&mut self, token: u32, address: u16) -> Result<u8, HalError> {
         self.call("i2c.read_u8", token, address.into())?;
         Ok(self.read_byte())
     }
     fn i2c_write(&mut self, token: u32, address: u16, bytes: &[u8]) -> Result<(), HalError> {
-        self.call("i2c.write", token, u32::from(address) << 8 | checksum(bytes))
+        self.call(
+            "i2c.write",
+            token,
+            u32::from(address) << 8 | checksum(bytes),
+        )
     }
     fn i2c_read(&mut self, _: u32, _: u16, _: u8) -> Result<ByteBuffer, HalError> {
         Ok(ByteBuffer::empty())
@@ -255,9 +263,9 @@ impl BoardHal for Rec {
 }
 
 fn checksum(bytes: &[u8]) -> u32 {
-    bytes
-        .iter()
-        .fold(bytes.len() as u32, |sum, &b| sum.wrapping_mul(31).wrapping_add(b.into()))
+    bytes.iter().fold(bytes.len() as u32, |sum, &b| {
+        sum.wrapping_mul(31).wrapping_add(b.into())
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -467,7 +475,8 @@ impl Bench {
         };
         let stack = run_stack(&module, plan);
         assert_eq!(
-            fast, stack,
+            fast,
+            stack,
             "left: fast, right: stack; plan {plan:?}\nmodule {bytes:02X?}\nimage {}",
             listing(board.image().words())
         );
@@ -558,8 +567,7 @@ pub fn must_agree(bytes: &[u8]) -> Observed {
     let module = parse(bytes);
     let full = Plan::budget(100_000);
     let reference = run_stack(&module, full);
-    let length = reference.reports[0]
-        .map_or(200, |report| report.instructions_executed);
+    let length = reference.reports[0].map_or(200, |report| report.instructions_executed);
     let mut plans = vec![full, Plan::kept(100_000)];
     plans.extend(sweep_plans(length, reference.events.len() as u32));
     let mut ran = 0;

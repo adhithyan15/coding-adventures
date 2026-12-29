@@ -39,3 +39,13 @@ revisits native ejection. The differential test (`tests/differential.rs`)
 injects hook failures, compares the program's part of the two traces, and
 checks the interpreter's release on its own: exactly one close for each pin
 open at the failure.
+
+## The fast form in the differential test
+
+The differential test also runs each case on BVM25's fast-form host model
+(`board-vm-runtime`, feature `fast-model`) and requires the same trace as the
+interpreter and the C. `cargo run -p board-vm-eject --example bvm25_corpus`
+reports which known programs get a fast image and why the others do not; the
+last report is
+[`bvm25-corpus.txt`](../../../fixtures/board-vm/bvm25-corpus.txt).
+

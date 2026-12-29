@@ -41,8 +41,8 @@ use super::op;
 use super::translate::{replay, Entry, Hit, Workspace};
 use super::{ImageInfo, ImageKey, ImageSlot, NoImage, Port, Request, FRAME_SLOTS};
 use crate::{
-    hal_error_kind, BoardHal, ByteBuffer, Handle, HandleKind, Level, RunEnd, RunReport,
-    RunStatus, Runtime, RuntimeError, RuntimeErrorKind, Slot, Value,
+    hal_error_kind, BoardHal, ByteBuffer, Handle, HandleKind, Level, RunEnd, RunReport, RunStatus,
+    Runtime, RuntimeError, RuntimeErrorKind, Slot, Value,
 };
 
 /// The offset a bridged arm is given. It never leaves this module: a fault's
@@ -400,7 +400,11 @@ impl<'a> FastBoard<'a> {
         } else if let Err(error) = runtime.release_all() {
             return Ok(Err(cleanup_failed(0, error)));
         }
-        Ok(Ok(runtime.report(RunStatus::BudgetExceeded, 0, Value::Unit)))
+        Ok(Ok(runtime.report(
+            RunStatus::BudgetExceeded,
+            0,
+            Value::Unit,
+        )))
     }
 
     /// The loop. Returns how it stopped, where to go on, and the instructions
@@ -712,11 +716,7 @@ impl<'a> FastBoard<'a> {
                         return Ok(Err(release_after(runtime, lost.ip).err().unwrap_or(lost)));
                     }
                 }
-                Ok(Ok(runtime.report(
-                    RunStatus::Halted,
-                    self.executed,
-                    value,
-                )))
+                Ok(Ok(runtime.report(RunStatus::Halted, self.executed, value)))
             }
         }
     }

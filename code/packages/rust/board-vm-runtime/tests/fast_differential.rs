@@ -205,7 +205,10 @@ fn generated_programs_agree_and_the_corpus_covers_what_it_claims() {
         CAP_NETWORK_WIFI_DISCONNECT,
         CAP_NETWORK_DNS_RESOLVE,
     ] {
-        assert!(coverage.bridged.contains(&id), "capability {id} never bridged");
+        assert!(
+            coverage.bridged.contains(&id),
+            "capability {id} never bridged"
+        );
     }
     for fault in ["TypeMismatch", "ResourceBusy", "HandleNotFound"] {
         assert!(coverage.faults.contains(fault), "no program faults {fault}");

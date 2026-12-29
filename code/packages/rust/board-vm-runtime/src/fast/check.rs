@@ -348,7 +348,8 @@ impl Checker<'_> {
                 }
                 continue;
             }
-            if tag >= op::TAG_BYTES || !super::walk::Set(1 << tag).within(super::walk::Set::of(accepted))
+            if tag >= op::TAG_BYTES
+                || !super::walk::Set(1 << tag).within(super::walk::Set::of(accepted))
             {
                 return Err(CheckError::Field);
             }
@@ -384,8 +385,8 @@ pub fn check(
         calls: [0; 64],
         call_count: 0,
     };
-    checker.call_count = collect_required_capabilities(module, &mut checker.calls)
-        .map_err(|_| CheckError::Call)?;
+    checker.call_count =
+        collect_required_capabilities(module, &mut checker.calls).map_err(|_| CheckError::Call)?;
     if checker.calls[..checker.call_count]
         .iter()
         .any(|&id| !capabilities.supports(id))
