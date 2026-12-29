@@ -1,6 +1,8 @@
 # BVM26 — Device abstractions: sensors, drivers and composed systems
 
-**Status:** proposed design, 2026-12-28, revised after two reviews. Docs
+**Status:** proposed design, 2026-12-28, revised after two reviews, and again
+when the API fixture (K1) showed what was left unsaid: the state shape, the
+operator contract, PWM LEDs, the error names and §10. Docs
 only; nothing here is implemented. The owner asked for the feature (issue
 #24180). Parts marked **pending owner approval** are proposals;
 [Open questions](#open-questions-for-the-owner) lists them all.
@@ -13,8 +15,9 @@ release rules, on branch `claude/board-vm-static-capabilities`) and
 additions D1–D9, on branch `claude/board-vm-sensor-workloads`; **D1–D9 are not
 approved**). Both links resolve once those branches merge. Also on BVM27
 (live control: chunked upload with atomic replace, `STOP` at budget check
-points, background runs on every port). BVM27 is being written; no text of it
-was on any branch when this was revised.
+points, background runs on every port). BVM27 is written (branch
+`claude/bvm-spec-amend`); this document was brought into line with it and
+with the BVM01 and BVM04h amendments it makes, which are on this branch.
 
 **Scope.** Python, Ruby, Elixir, Lua and AWK. The TypeScript, Go, Java, C# and
 C clients are out of scope. So are displays: a 128×64 OLED frame is 1,024
@@ -46,9 +49,15 @@ Think of four floors in a building. Each floor talks only to the one below:
 ```
 
 Floors 1 and 2 are written once, in Rust. Floors 3 and 4 are written in each
-language, so that they feel native there. This is the rule the clients already
-follow: their READMEs say that framing, bytecode and validation live in Rust
-and the language is sugar over it.
+language, so that they feel native there, as thin layers over that one
+implementation. This is the rule the clients already follow: their READMEs
+say that framing, bytecode and validation live in Rust and the language is
+sugar over it.
+
+**This is decided, not recommended.** The owner, 2026-12-28: "We should
+definitely do one implementation for sensors and then expose it via idiomatic
+implementations in each language." [§1](#1-layers) states what follows from
+it.
 
 ## What exists today
 
@@ -118,7 +127,7 @@ PWM on the ESP32 and Pico are port work (items PT1 and PT2).
 
 | # | Question | Decision |
 | --- | --- | --- |
-| 1 | Where drivers live | One Rust crate, `board-vm-drivers`; languages do not copy register maps or compensation arithmetic |
+| 1 | Where drivers live | **Decided by the owner, 2026-12-28.** One Rust crate, `board-vm-drivers`; languages must not copy register maps, compensation arithmetic or the transactions a driver sends ([§1](#1-layers)) |
 | 2 | How a driver talks to a board | Sans-I/O: it returns the next bus transaction and is handed the result; each client's transport carries the module |
 | 3 | User-written drivers | The same bus transaction is exposed in all five languages, with a scripted fake part to test against |
 | 4 | Where conversion runs | On the host in V1; nothing in V1 needs an unapproved VM instruction |
@@ -138,23 +147,28 @@ PWM on the ESP32 and Pico are port work (items PT1 and PT2).
 stays on **by accident**: `PROGRAM_BEGIN` resets the VM, but `gpio_close` is a
 no-op on all three ports and PWM is never released. BVM22 step 1 (issue
 #24175) fixes both: its
-release table releases everything on `STOP`, `RESET_VM`, `PROGRAM_BEGIN`, a
-reset-flagged `RUN` and a halt without keep, and a closed pin must return to
-undriven. The read then turns the LED off. The Elixir `SimHal` already removes
+release table releases everything on `STOP`, `RESET_VM`, a change of program,
+a reset-flagged `RUN` and a halt without keep, and a closed pin must return to
+undriven. (Step 1 releases at `PROGRAM_BEGIN`; BVM27 moves that release to
+the **commit** at `PROGRAM_END`, so a failed or abandoned upload disturbs
+nothing. The rest of this document says "commit".) The read then turns the LED off. The Elixir `SimHal` already removes
 a pin on close.
 
 **Proposed, pending owner approval:**
 
 - **(a) Session-held resources.** A resource class that survives
-  `PROGRAM_BEGIN` and a reset-flagged `RUN`. Only `STOP`, `RESET_VM`, a new
+  a commit (a change of program) and a reset-flagged `RUN`. Only `STOP`, `RESET_VM`, a new
   session (`HELLO`) or a fault releases it, so a failed sensor read still turns
   outputs off. A new BVM22 feature bit, `held_resources`, says a board has it.
   The encoding belongs to a BVM22/BVM03 change. **A precondition for approving
   it with any actuator that can cause harm** (a motor, heater, valve, relay or
   lock) is a board-side release on link loss (open question 8).
-- **(b) A RAM program cache.** Several program slots keyed by program id and
-  CRC: upload once, then `RUN` by id, one exchange per operation. It overlaps
-  BVM27's atomic replace, so it is specified there.
+- **(b) A RAM program cache.** Several program slots keyed by program id:
+  upload once, then `RUN` by id, one exchange per operation. The CRC is not
+  part of the key; it only detects disagreement (the board compares length
+  and CRC at `PROGRAM_BEGIN` to answer "already loaded", and a CRC-32 match
+  is not proof that two modules are the same). It overlaps BVM27's atomic
+  replace, so it is specified there (BVM27 1.7).
 
 #### One actuator, without (a)
 
@@ -168,18 +182,81 @@ Until (a) exists, V1 allows an actuator only on its own:
   device's read or write, a rule, and the library's own clock check (`scan()`
   is refused as [`config`](#bus) whenever an actuator is claimed). So a `System` with an actuator and any other device is refused.
 - The clock check (§5) is therefore **off** in a system that has an actuator. A
-  silent reset is noticed only when the next `set` re-runs the cached module
-  and is answered "invalid program". A `set` with a **changed** value uploads
-  fresh, succeeds, and notices nothing.
+  silent reset is noticed when the next request is answered `NoSession`
+  (`0x0007`: the board has seen no `HELLO` since it booted), or, for a slot
+  that is gone for another reason, when the next `set` re-runs the cached
+  module and is answered `ProgramNotLoaded` (`0x0218`). Both are
+  `board_reset` (§5). Because `NoSession` answers an upload too, a `set` with
+  a **changed** value notices the reset as well.
 - Every `set` still passes the pin through undriven, because the run is
   reset-flagged. Re-running the same value takes microseconds; a **changed**
-  value needs an upload, and `PROGRAM_BEGIN` releases the pin until the new
-  module runs, which is visible on a lamp. (b) removes this.
+  value needs an upload, and its commit releases the pin until the new
+  module runs, which is visible on a lamp. (b) does not remove this: a
+  module with another constant is another program, and only (a) keeps an
+  output across its commit (BVM27 1.7).
 
 #### What an actuator's state means
 
-`led.state` is never a bare value: it carries `confirmed_ms`, when the board
-last answered for this pin, and `age_ms`, how long ago that was.
+`led.state` is never a bare value. It is one of three variants, and **every
+variant** carries `confirmed_ms`, the host-clock time of the board answer that
+established it, and `age_ms`, how long ago that was:
+
+| State | Fields | `confirmed_ms` is the time of |
+| --- | --- | --- |
+| `driven` | `value`, `confirmed_ms`, `age_ms` | the answer to the `set` (or `open`) that drove the pin |
+| `unknown` | `confirmed_ms`, `age_ms` | the last answer about this pin, whatever it said |
+| `not_driven` | `confirmed_ms`, `age_ms` | the answer that released the pin: the fault report, or the successful `RESET_VM` |
+
+`not_driven` has no `value`: nothing is driven. `value` is a boolean, on or
+off, for a GPIO and a PWM LED alike ([PWM LEDs](#pwm-leds)).
+
+**Before the first `set`.** Construction is inert, so an actuator that has not
+been opened has no state: reading `state` or `last_commanded` before `open()`
+or after `close()` is the error `closed`, like any other use. `open()` runs
+one module that opens the pin and **drives the safe state**, with keep. An
+open output pin must be at some level, and undriven is not a safe state (§5),
+so the declared safe state is the only level the library may choose by itself.
+`open()` therefore returns what a `set` of the safe value returns,
+`last_commanded` is the safe value, and from then on the rules below apply.
+There is no state the board has not answered for.
+
+**Opening must not glitch.** `gpio.open` makes the pin an output and
+`gpio.write` sets its level, as two calls. A port that drives the pin low in
+between turns an active-low load on for a moment. So every port must **latch
+before direction**: `gpio.open` in output mode records the claim and leaves
+the pin undriven, and the first `gpio.write` sets the output latch and only
+then enables the driver. This needs no new instruction. It is part of the port
+contract, the virtual board models it (the output history of an active-low
+LED shows no on level before the first commanded one; items F1 and I1 test
+it), and a port that has not been qualified for it is a second reason,
+besides the link-loss release, to refuse `load="power"`.
+
+The rule is about the **first drive of a pin**, whatever drives it:
+
+| Latch before direction covers | How |
+| --- | --- |
+| `gpio.write` | the first write sets the output latch, then enables the driver |
+| `pwm.write` | there is no `pwm.open`: `pwm.write` takes a pin number, and the pin is undriven until the first write. The first write loads the duty, then connects the timer to the pin. An active-low PWM LED is off at duty 65535, so a pin that started at duty 0 would flash at full brightness |
+| `board-vm-eject` | native code ejected from a rule (§4) makes the same calls in the same order: the generated C sets the latch or the duty before the direction. An ejected rule that glitches where the interpreted one does not is a defect of the ejector |
+
+AWK and Lua have no properties. In Lua, `led:state()` returns a table
+`{ name, value, confirmed_ms, age_ms }` and `led:last_commanded()` a boolean.
+When the LED is not open each **raises**, like every other call of the Lua
+client: an error table whose `kind` is `closed`. There is no second
+convention of returning `nil` and an error.
+In AWK, `bvm_state("led")` returns the variant's name and sets
+`bvm_field("led.state.value")`, `.confirmed_ms` and `.age_ms`, and
+`bvm_field("led.last_commanded")`. **For `unknown` and `not_driven` it clears
+`led.state.value`** (the empty string), so a value left by an earlier
+`driven` is never read as the present one. When the LED is not open it
+returns `""`, clears all four and sets `BVM_ERROR_KIND` to `closed`. Both use
+the session verb `output_state`; the name keeps it apart from BVM01's
+`READ_STATE`, which reads a VM's state and has nothing to do with a pin.
+
+| Language | Actuator state |
+| --- | --- |
+| Lua | `led:state()`, `led:last_commanded()` |
+| AWK | `bvm_state("led")`, `bvm_field("led.state.value")`, `bvm_field("led.last_commanded")` |
 
 With the clock check off (always so for an actuator without (a)), nothing tells
 the host that the board still holds the pin. So a successful `set` **returns**
@@ -200,16 +277,74 @@ motor, heater, valve, relay or lock). **No actuator has a default, `led`
 included**: an LED pin can drive a relay, so an omitted `load` is `config`,
 for a device and for a rule's output alike. A `power` load is refused
 as `config` unless the board advertises a link-loss release, a further BVM22
-feature bit (`link_loss_release`) that no board has today. The class is the
+feature bit (`link_loss_release`) that no board has today, **and** its port is
+qualified to open an output without a glitch
+([latch before direction](#what-an-actuators-state-means)). The class is the
 user's statement: the library cannot tell an LED from a relay, so do not
 declare `indicator` for a load that can cause harm.
+
+#### PWM LEDs
+
+`board.pin(9).pwm()` returns the sealed PWM handle, beside `.output()`,
+`.input(pull)` and `.analog()`. The pin must be a PWM pin in the board's table
+and the board must advertise `pwm`. No call sets the PWM frequency, so there
+is no frequency option: the board's own is used.
+
+`brightness_permille` is a **constructor option**, not a method and not an
+argument of `set`. It is the brightness of "on", from `1` to `1000`; `0` is
+refused, because on would equal off. It is **required on a PWM handle**
+(construction names every option that changes a number) and `config` on a GPIO
+handle. So every LED has one shape:
+
+| | GPIO handle | PWM handle |
+| --- | --- | --- |
+| `set(true)` | the active level | duty `floor(brightness_permille × 65535 / 1000)` |
+| `set(false)` | the inactive level | duty `0` |
+| `active="low"` | levels swapped | the duty sent is `65535 − duty`, with the duty above |
+| `state` value, `last_commanded` | boolean | boolean |
+| `safe` | `off` or `on` | `off` (duty for off) or `on` (the declared brightness) |
+
+The duty is computed on the host and sent as a constant, so nothing here needs
+a new instruction. A board's PWM has fewer than 16 bits; its table gives the
+number. A brightness whose duty would round to **zero steps** there
+(`duty >> (16 − bits)` is 0) is `config`, not a dark LED that claims to be on.
+
+`close()` writes the **off** duty before releasing a PWM pin (0 when active
+high, 65535 when active low). The reason is the timer: on some ports it can
+keep running after the pin is released, and a later claim of the pin would
+inherit the old duty. Writing off first makes that leftover harmless. Whatever
+`close()` wrote, the pin ends **undriven**: off is a level on the way out, not
+the final state.
+
+A brightness changed from the host while the program runs is **not in V1**:
+every changed duty is a fresh upload, and the pin passes through undriven on
+the way, which is visible on a lamp. To change it, close the LED and construct
+another. On the board, the `follow` rule (§3) passes an ADC sample to the
+duty. Whether the host should set a duty at run time is open question 14; it
+does not decide the servo question (3), and nothing here depends on
+`pwm.write_us`.
+
+**`safe`** is required, has no default, and is `off` or `on`. It is the level
+the library **drives while the device is open** and something has gone wrong
+or is ending: at `open()`, when a system stops, under `skip_and_safe`. It is
+not BVM22's safe state. That one is *undriven*, and it is what every release
+gives: a close, a fault, a `RESET_VM`. So `safe` can never promise more than
+"while the board and the link are both working".
+
+`safe="on"` is therefore allowed **only with `load="indicator"`** (a lamp
+that should stay lit while the program is alive). With `load="power"` it is
+`config`: a load that can cause harm must not be one whose chosen fallback is
+energised, when every release then drops it anyway. This is a proposal (open
+question 16).
 
 #### After a fault
 
 A fault releases everything on the board, held or kept, and so does the
 `RESET_VM` the library sends after `board_refused`. The object must not go on
 believing its LED is on. After either, the library marks every actuator on that
-board **not driven** (`led.state` is `not_driven`, not the last value), and:
+board **not driven** (`led.state` is `not_driven(confirmed_ms, age_ms)`, not the
+last value; the time is that of the fault report or of the `RESET_VM`
+answer), and:
 
 | `on_error` (system with an actuator) | Then |
 | --- | --- |
@@ -264,13 +399,49 @@ transport, and BVM27 changes the byte counts.
 
 ## 1. Layers
 
+**One implementation.** The four floors of [the idea](#the-idea) are a rule,
+decided by the owner on 2026-12-28:
+
+- **Floors 1 and 2, the bus and the drivers, are written once, in Rust**
+  (`board-vm-drivers`): each part's register map, its arithmetic, the
+  transactions it sends, and the typing of its faults.
+- **Floors 3 and 4, device objects and composition, are written in each
+  language**, idiomatically, as thin layers over that one implementation.
+- **No language package may re-implement a driver's register map, its
+  arithmetic or the transaction it sends.** A register address, a scale
+  factor or a compensation formula in a language package is a defect, however
+  small.
+- A language reaches the Rust drivers in one of two ways, drawn in
+  [§6](#one-implementation): Python, Ruby and Elixir through their native
+  extension; Lua and AWK through `board-vm-session`. There is no third.
+- **A user's own driver is the only driver code written in a language**
+  ([Bus](#bus), and the worked MCP9808-class example of §8). It is written
+  against the same Rust transaction builder, through `transact` or the
+  session's `i2c` verb: it chooses the steps, and Rust builds, checks and
+  sends the module. So the bus layer is still single, even there.
+
+[§8](#8-testing-bar) says how each package proves it.
+
 ### Handles: authority is per part
 
 ```text
 board.i2c(1).device(0x76)          one address on one bus
 board.pin(13).output()             one pin, one mode
+board.pin(2).input(pull="up")
 board.pin("A0").analog()
+board.pin(9).pwm()
 ```
+
+| Argument | Accepted | Otherwise |
+| --- | --- | --- |
+| `bus` | an integer `0`..`255` that the board's table lists as an I²C bus | `config` |
+| `address` | `0x08`..`0x77` (8..119), the 7-bit addresses the I²C specification does not reserve, which is also what `scan()` probes. No 10-bit addresses | `config` |
+| `pin` | an integer `0`..`255`, or a name from the board's table such as `"A0"`; it must be in the table, not reserved, and able to do what the handle asks | `config` |
+| `pull` | `"up"`, `"down"` or `"none"`: the three input modes `gpio.open` has. **Required**, no default | `config`; a board whose HAL lacks that mode refuses the upload |
+
+The numeric bounds are the widest any board can have (the call takes the
+value in one byte). The board's table always narrows them: on the Uno R4 WiFi
+bus 7 is refused because the table has no bus 7.
 
 Each call returns a sealed handle that can be claimed **once**. A device
 accepts only handles, never the board (CLAUDE.md rules 16 and 18). The
@@ -293,6 +464,33 @@ The one I²C primitive is a **transaction**, the same in all five languages:
 BusTransaction = { steps: [write(bytes) | sleep_ms(n) | poll(reg, mask, want, tries)]
                    result: none | read(write_bytes, n) | level | sample }
 ```
+
+A user's driver runs one with **`transact`**, a method of the I²C device
+handle and the only one it has: `device.transact(steps, result)`. In AWK and
+Lua's session it is the `i2c` verb of §7. It returns nothing for `none` and
+exactly `n` bytes for `read`. `level` (0 or 1) and `sample` (0..65535) are the
+results of GPIO and ADC handles; the built-in drivers use them, and V1 gives a
+user's driver no `transact` on a pin.
+
+| Part | Range | Why |
+| --- | --- | --- |
+| `write` `bytes` | `1`..`32` bytes | a `bytes` value holds at most 32 |
+| `sleep_ms` `ms` | `1`..`65535` | `time.sleep_ms` takes a `u16` |
+| `poll` `reg` | `0`..`255` | one register byte |
+| `poll` `mask` | `1`..`255` | a mask of 0 matches anything |
+| `poll` `want` | `0`..`255`, and no bit outside the mask | otherwise it can never match |
+| `poll` `tries` | `1`..`100` | bounded, and small enough to count in the module |
+| `read` `write_bytes` | `0`..`32` bytes | empty means a plain read |
+| `read` `n` | `1`..`32` | as `write` |
+
+A value outside its range is `config`. `poll` reads `reg`, and succeeds when
+`value & mask == want`; otherwise it sleeps **1 ms** and tries again, `tries`
+reads in all. For the timing rule below, the builder plans
+**30 ms for each I²C transfer** (one write, one read, or one write-then-read)
+and 1 ms for each GPIO, ADC or PWM call, so one try of a `poll` counts 31 ms.
+The 30 ms is a proposal: it is the 25 ms bus timeout proposed for item BT's
+firmware, per transfer, plus 5 ms for the call around it. Neither figure is
+set until the owner answers open question 15.
 
 It compiles to one BVM1 module: open the bus, run the steps, `return_top`, run
 with the reset flag (there is no `i2c.close` call). `n` is at most 32; the
@@ -332,9 +530,9 @@ Step = Run(BusTransaction) | Done(Reading) | Fail(DeviceError)
 | Driver | Part | Notes |
 | --- | --- | --- |
 | `bme280` | temperature, pressure, humidity | Sequence and the data sheet's 32-bit integer formulas as BVM24 `sensor-log`. A BMP280 (chip id 0x56–0x58) is `wrong_chip` |
-| `lsm6dsox` | accelerometer, gyroscope, temperature | Sets block data update and address auto-increment. In one module: check the configuration registers it wrote (`CTRL1_XL`, `CTRL2_G`, `CTRL3_C`, each a `poll` with one try, giving `config_lost`), then read 0x20–0x2D (temperature, gyroscope, acceleration). 0x1A–0x1D are **not read**: they are interrupt-source registers, and this spec has not confirmed in the data sheet that reading them has no clear-on-read effect |
+| `lsm6dsox` | accelerometer, gyroscope, temperature | Sets block data update and address auto-increment. In one module: check the configuration registers it wrote (`CTRL1_XL`, `CTRL2_G`, `CTRL3_C`, each a `poll` with one try, giving `config_lost`), then read 16 bytes from 0x1E: `STATUS_REG`, the reserved 0x1F, and 0x20–0x2D (temperature, gyroscope, acceleration). The host requires `XLDA` (bit 0) and `GDA` (bit 1) of the status byte, else `not_ready`: with block data update on, a read faster than `rate_hz` returns `not_ready`, never a repeated sample. Reading through the reserved 0x1F is **[N]**: not confirmed on hardware until H1. 0x1A–0x1D are **not read**: they are interrupt-source registers, and this spec has not confirmed in the data sheet that reading them has no clear-on-read effect |
 | `button` | switch on a GPIO | Polarity and pull required. **A polled button misses a press shorter than the poll period** |
-| `led` | LED on a GPIO or PWM pin | Polarity required; `brightness_permille` only on a PWM handle |
+| `led` | LED on a GPIO or PWM pin | Polarity, `safe` and `load` required; `brightness_permille` required on a PWM handle and refused on a GPIO one ([PWM LEDs](#pwm-leds)) |
 | `analog` | divider on an ADC pin | `reference_mv` required unless the board table gives it |
 
 Registers, scale factors and timing are checked against the recorded data
@@ -352,15 +550,75 @@ A device is one driver, one handle and its options.
 - Construction names every option that changes a number. An unknown name is an
   error that lists the known ones. There is no default address.
 - Units are in names (`period_ms`, `above_c`, `reference_mv`). A value outside
-  its range is refused, not clamped.
+  its range is refused, not clamped. An integer option takes an integer: a
+  boolean, a string, or a number with a fraction part is `config`, and so is
+  a float that happens to be whole where the language can tell (`2.0`). In
+  AWK the text must match `-?[0-9]+`.
 - Construction is inert; `open()` reads the chip id and calibration.
-- Clock and sleeper are injected.
+- Clock and sleeper are injected, as **one object**: the `clock` has two
+  operations, `now_ms()` and `sleep_ms(n)`. They are one object so that a fake
+  clock's sleep advances the time it reports (§6, one timebase). There is no
+  default clock. A `System` takes it as its required `clock` option; a device
+  used outside a `System` uses the clock its board was opened with.
 
 A **Reading** is uniform: `channel -> (integer, unit, scale)`, for example
 `temperature -> (2345, "degC", 100)`, plus `requested_ms` and `received_ms`
-from the injected host clock, and the raw bytes. Typed accessors such as
-`temperature_c` or `accel_z_g` are sugar computed in each language and held to
-shared vectors.
+from the injected host clock, and the raw bytes. The value is
+`integer / scale`. Every integer fits in a signed 32-bit word, so it is exact
+in a Lua or AWK number. **A channel name has one unit and one scale
+everywhere**, whichever part reports it; that is what lets a kind be swapped.
+
+Times from the host clock (`now_ms()`, `requested_ms`, `received_ms`,
+`scheduled_ms`, `confirmed_ms`) are **non-negative integers up to 2^53 − 1**,
+the largest every one of the five languages holds exactly. A clock that
+returns anything else (negative, a fraction, a larger number, a time earlier
+than its last) is `config`. `age_ms` is a difference of two of them.
+`clock.sleep_ms(n)` is asked for 0 to 86,400,000 ms.
+
+**Floor division.** Every division in this spec rounds toward minus infinity.
+That is not what every language's `/` does, so each package uses one named
+helper and nothing else:
+
+| Language | Floor division |
+| --- | --- |
+| Python | `a // b` |
+| Ruby | `a.div(b)` |
+| Elixir | `Integer.floor_div(a, b)` |
+| Lua | `a // b` |
+| AWK | `bvm_floor_div(a, b)` |
+
+Elixir's `div/2` truncates, so it is not the helper. Lua's `//` is why the
+Lua package needs **Lua 5.3 or later**. AWK needs a function because `int()`
+truncates. The shared operator vectors must include negative sums that do not
+divide evenly (−7 over 2 is −4), or a truncating implementation would pass.
+
+| On a Reading | Gives |
+| --- | --- |
+| `channels` | the channel names, in the order of the table in §10 |
+| `value(channel)`, `unit(channel)`, `scale(channel)` | the three parts; an unknown channel is `config` |
+| `raw` | the bytes the board returned for this reading, unchanged: the data block of an I²C part, one byte (0 or 1) for a level, two bytes, high byte first, for an ADC sample |
+| `requested_ms`, `received_ms` | host clock, before the first exchange and after the last |
+| `<channel><suffix>`, such as `temperature_c` or `accel_z_g` | sugar: `integer / scale` as the language's number. The suffix is the unit's, from the table below. A `bool` channel has no suffix and gives a boolean (`pressed`) |
+
+Each language spells these its own way (a method, a function taking the
+reading, a field). AWK has no objects: `bvm_field("env.temperature")` is the
+integer, `bvm_field("env.temperature.scale")` and `.unit` the other two, and
+`bvm_field("env.raw")` the bytes in hex; it does the division itself, as §2
+shows.
+
+| Unit | Suffix | Meaning |
+| --- | --- | --- |
+| `degC` | `_c` | degrees Celsius |
+| `Pa` | `_pa` | pascals |
+| `percentRH` | `_rh` | percent relative humidity |
+| `g` | `_g` | standard gravity |
+| `dps` | `_dps` | degrees per second |
+| `mV` | `_mv` | millivolts |
+| `raw` | `_raw` | a raw code; ADC samples are scaled to 16 bits |
+| `bool` | none | 0 (false) or 1 (true) |
+
+The channels, their scales and how each integer is derived are in
+[§10](#10-channels-and-options).
 
 **Kind interfaces** let a part be swapped without changing a pipeline:
 
@@ -369,6 +627,11 @@ shared vectors.
 | `Thermometer` | `temperature` |
 | `Accelerometer` | `accel_x`, `accel_y`, `accel_z` |
 | `Switch` | `pressed` |
+
+`bme280` is a `Thermometer`, `lsm6dsox` an `Accelerometer`, `button` a
+`Switch`. **`lsm6dsox` is not a `Thermometer`**: its temperature is the die's,
+with an offset of up to ±15 °C in the data sheet, so it is reported as
+`die_temperature` and cannot stand in for an air temperature by accident.
 
 ### Composition
 
@@ -390,6 +653,16 @@ in the order they were added. A slot that has already passed is listed in the
 next tick's `missed`; there is no catch-up burst. `count` counts ticks and may
 be an explicit "forever".
 
+| | Rule |
+| --- | --- |
+| `period_ms` | `1`..`86400000` (one day). A period the link cannot keep is not refused; it shows up as `missed` |
+| `count` | `1`..`2147483647`, or forever. **Required**: an omitted, zero or negative count is `config`, never forever |
+| forever | Python `count="forever"`, Ruby `count: :forever`, Elixir `count: :forever`, Lua `count = "forever"`, AWK `bvm_tick(periods, "forever")` |
+| names | each must be a **sensor** added to this system, and there must be at least one; anything else is `config`. A device that is added but not scheduled is simply not read |
+| actuators | **cannot be scheduled**: an actuator has no `read`, so its name in a schedule is `config`. It is driven by `set`, and appears in `tick.outputs` only when the failure policy re-drove it or made it safe |
+| `tick.number` | `1`..`2147483647`: starts at 1 and goes up by one for each tick yielded, so the last tick of a counted schedule has `number == count`. A forever schedule that reaches the last number (24.8 days at 1 ms) yields that tick, then stops through the ordinary close path and raises `schedule_exhausted`: it does not wrap or repeat a number, and it does not end as if it had been counted |
+| `tick.scheduled_ms` | the slot's time on the host clock: the start plus a whole number of periods, not the time the read happened. The first slot is the start itself, so tick 1 carries every scheduled device |
+
 The host puts **no wall-clock limit** on a forever schedule. The user stops it:
 `break` or `s.stop()` from the loop, or the language's interrupt or shutdown
 (Ctrl-C, stopping the Elixir process). Each of those runs the ordinary close
@@ -400,6 +673,11 @@ Operators are small state machines with one method, `push(input) -> output or
 nothing`, so the same names work inside any loop; languages may add stream
 forms as sugar. Their vectors live in `code/fixtures/board-vm/devices/`.
 
+**Every operator has exactly one input**, and the table says what it is. The
+two that combine devices take a **tick**, which already holds the readings of
+several devices, and are built with the two device names to look for. There is
+no second `push`.
+
 | Operator | Meaning |
 | --- | --- |
 | `map(f)` | convert or pick a channel |
@@ -408,10 +686,84 @@ forms as sugar. Their vectors live in `code/fixtures/board-vm/devices/`.
 | `changes()` | pass a value only when it differs from the previous one |
 | `zip(a, b)` / `latest(a, b)` | pair values tick by tick, or by the newest of each |
 
+| Operator | Input | Output | Details |
+| --- | --- | --- | --- |
+| `map` | anything | `f(input)`; nothing when `f` returns nothing | `f` is a function of the language. **AWK has no `map`**: it cannot pass a function, and does the arithmetic in its loop |
+| `moving_average` | a Reading with `channel` | a Reading with that one channel, same unit and scale, and the times and raw bytes of the newest input | `n` is 1..64. The sum of 64 values fits a Lua or AWK number exactly. A Reading without the channel is `config` |
+| `threshold` | a Reading with `channel` | a boolean, on every push | see below |
+| `changes` | anything | the input, when it differs from the last input pushed; the first input always passes | Readings are compared by their channels' integers, not by their times or raw bytes |
+| `zip` | a tick | the pair (reading of `a`, reading of `b`) when **this tick** carries both; otherwise nothing | holds no state, so it cannot grow |
+| `latest` | a tick | the pair of the newest reading of each, on every tick that carries `a` or `b`, once both have been seen; otherwise nothing | holds one reading of each |
+
+For `zip` and `latest`, `a` and `b` are device names and must differ. A
+reading that failed is not in `tick.readings`, so it is never paired.
+
+**`threshold`.** The bounds are named `above_<suffix>` and `below_<suffix>`
+with the suffix of the channel's unit ([Device, reading and
+kinds](#device-reading-and-kinds)); both are required, and a suffix that is
+not the channel's is `config`. The comparison is **strict**: the output
+becomes true when the value is greater than `above`, becomes false when it is
+less than `below`, and otherwise stays as it was. It starts **false**. `below`
+must not exceed `above`. Each bound must lie inside the channel's range in
+§10, so `above_c=3000` is `config` when it is built. A channel that §10 does
+not list (a user driver's own) and a `bool` channel cannot be thresholded in
+V1: with no declared scale and range there is nothing to check a bound
+against, so it is `config`. A user's driver that reports a §10 channel with
+its unit and scale, as a `Thermometer` does, works. A pushed Reading whose
+channel has another unit or scale is `config`.
+
 Re-reading a failed device is a device option, not an operator:
 `add(name, device, retry={count, backoff_ms})`. The time it takes counts
-against the schedule. `count` is at most 5, and the worst-case total (every
-backoff and every [transaction](#bus)) at most 10,000 ms; more is `config`.
+against the schedule. `count` is the number of **re-reads**, 1 to 5 (for
+none, leave `retry` out). `backoff_ms` is 0 to 9,999, the same pause before
+each re-read: below the total, because a re-read takes time too. The
+worst-case total (every backoff and every
+[transaction](#bus)) is at most 10,000 ms; more is `config`. Only an error a
+second read can cure is retried: `board_refused`, `not_ready`,
+`malformed_reading` and `reading_out_of_range` (open question 19). Every
+other kind ends the read at once. `retry` on an actuator is `config`.
+
+A retried read must be **idempotent**: running it twice must leave the part
+as running it once would. That **includes a re-run after a partial read**: the
+failed attempt may have stopped after any of its steps, so the read must be
+safe to start again from each of them, not only after a complete one. The built-in sensors' reads are (a forced
+measurement, or a plain register read with nothing that clears on read). A
+user's driver is retried only if it declares its read idempotent; otherwise
+`retry` on it is `config`. The declaration is a property of the driver named
+**`idempotent`**. It has no default that helps: a driver that does not say
+`true` is not retried.
+
+| Language | Idempotent read |
+| --- | --- |
+| Python | `idempotent = True` |
+| Ruby | `def idempotent? = true` |
+| Elixir | `def idempotent?, do: true` |
+| Lua | `idempotent = true` |
+
+These are a class attribute, a method, a callback and a field of the driver
+table.
+
+- **Only the boolean `true` declares it.** The boolean `false`, or no
+  declaration, means not retried. **An absent field is undeclared**, and in
+  Lua that includes a field set to `nil`, which Lua cannot tell from one that
+  was never set. **Any other value is `config`** when the device is added,
+  with or without `retry`: the string `"false"`, the number `0` and (outside
+  Lua) an explicit null are truthy or falsy in different ways in different
+  languages, and a declaration about what may be done twice to hardware must
+  not depend on that.
+- **A driver that overrides `read` does not inherit the declaration.** It
+  belongs to the code of one `read`. A subclass (or a Lua table that inherits
+  through a metatable) that defines its own `read` is undeclared until it
+  says `true` itself; one that keeps the parent's `read` keeps the parent's
+  declaration.
+- Each language package tests the values `"false"` and `0` (both `config`)
+  and the subclass that overrides `read` (`retry` on it is `config`).
+
+**AWK has no declaration**: an AWK program's own driver is a function
+its loop calls, the session schedules only the built-in drivers, and so
+`retry` never applies to it. The order after a failed read is fixed: first the
+`RESET_VM` and the [after-a-fault](#after-a-fault) handling of §5, then the
+backoff, then the re-read.
 
 **Threshold bounds agree in all five languages.** A channel's scale is a power
 of ten. A bound is read as decimal text (`-?digits[.digits]`; a number is first
@@ -425,13 +777,17 @@ exponent, is `config`.
 
 A `System` opens and closes its devices together.
 
-- `on_error` is explicit: `stop` (default) or, without actuators, `skip` (the
+- `on_error` **defaults to `stop`**; every other policy is chosen by name.
+  `stop` is the one policy that is valid with and without actuators and that
+  fails safe, which is why it may be a default when `load` and `safe` may not.
+  Without actuators the other choice is `skip` (the
   tick carries the error for that device and the schedule continues). With an
   actuator the choices are those of [After a fault](#after-a-fault). No cached
   reading ever replaces a failed one.
 - Each actuator declares a **safe state**. When a system stops for any reason
   it drives every actuator to it, if the link is alive, then closes. `close()`
-  writes 0 to a PWM output explicitly before releasing it.
+  writes the off duty to a PWM output explicitly before releasing it
+  ([PWM LEDs](#pwm-leds)).
 - Errors during close are collected and reported with the original error,
   never instead of it. If one device fails to open, those already open are
   closed.
@@ -691,6 +1047,30 @@ bound; compare an ADC sample with a constant raw code and drive a GPIO; pass an
 ADC sample to a PWM duty; blink. Physical units are converted to raw codes by
 the host when the rule is built, and `plan()` shows the code chosen.
 
+| Rule | Each iteration | Value at halt |
+| --- | --- | --- |
+| `mirror(button, led)` | the LED is on while the button reads pressed | none |
+| `debounce(button, led, samples)` | the LED changes only after the button has read the same for `samples` iterations in a row; `samples` is 2..255 | none |
+| `wait_press(button)` | drives nothing; halts at the first iteration that reads pressed | 1 if pressed, 0 if `times` iterations passed |
+| `when(analog).above_raw(code).set(led)` | the LED is on when the sample is greater than `code`, off otherwise (strict); `code` is 0..65535 | none |
+| `when(analog).below_raw(code).set(led)` | the LED is on when the sample is less than `code`, off otherwise | none |
+| `follow(analog, led)` | the PWM duty is the sample. The LED must be on a PWM handle and `active="high"`: an inverted duty is a computed value, which needs BVM24 D2. During the loop the duty is the sample; the LED's `brightness_permille` is used only for `safe="on"` at the end | none |
+| `blink(led)` | the LED changes state, starting on | none |
+
+Every rule is finished with `.loop(pause_ms, times)`: `pause_ms` is 0..65535
+(a `u16`), `times` is 1..65535. `times="forever"` is `config` in
+`foreground`. A rule's devices are constructed and
+**not opened**, and belong to no `System`; `deploy` claims their handles for
+the run. When the loop ends, the module drives each output's safe state and
+halts; the halt releases the pin.
+
+`board.deploy(rule, mode)`: `mode` is required. In `foreground` it returns a
+**rule result** with one field, `value`: the integer the module halted with,
+or nothing for a rule whose value is "none" above. `rule.plan()` sends nothing
+and returns `module_bytes`, `exchanges`, `worst_case_ms`, the raw codes chosen,
+and `ejects` (true, or the first reason it does not). `rule.stop()` is for a
+background run; with none running it is `config`.
+
 | Wanted on the board | Needs (**not approved**) |
 | --- | --- |
 | Sensor conversion, a threshold in °C | BVM24 D1, D3, D4 |
@@ -714,7 +1094,9 @@ module, which today means: only `gpio.*`, `time.sleep_ms` and `time.now_ms`
 (**button and LED rules; not ADC, PWM or I²C until D7**), constant pins proven
 under BVM22 `Shipping`, no `push_bytes`, no persistent handles, every handle
 closed. `plan()` says "ejects" or gives the first reason it does not. Ejection
-uses `board-vm-eject`; drivers add no second code generator.
+uses `board-vm-eject`; drivers add no second code generator. Ejected code is
+held to the same [latch-before-direction](#what-an-actuators-state-means) rule
+as the interpreted rule it came from.
 
 ## 5. Errors
 
@@ -723,28 +1105,251 @@ One taxonomy: exceptions (Python, Ruby), tagged tuples (Elixir), error tables
 pin, operation, any board code, message and offset, and
 **`effect: not_sent | unknown`** (whether the board may have acted).
 
+| Field | Holds |
+| --- | --- |
+| `kind` | a name from the table below |
+| `effect` | `not_sent` or `unknown` |
+| `message` | a sentence for a person |
+| `device` | the name the device was added under |
+| `part` | the driver: `bme280`, `led`, ... |
+| `bus`, `address` | for an I²C part |
+| `pin` | for a pin |
+| `operation` | `open`, `read`, `set`, `close`, `transact`, `scan`, `deploy`, `schedule` |
+| `step` | the failing step of the transaction, in words ("reading register 0xD0") |
+| `board_code` | the board's error code |
+| `offset` | the bytecode offset the board reported |
+| `raw` | the bytes read, for `reading_out_of_range` and `malformed_reading` |
+| `reset` | after `board_fault` and `internal`: `ok` when the `RESET_VM` the library then sent succeeded, `failed` when it did not |
+| `close_errors` | the errors collected while closing, attached to the original error |
+
+`kind`, `effect` and `message` are always present. A field that does not apply
+is **absent**, never zero or empty.
+
+**No BVM26 kind has the name of a BVM04h kind.** BVM04h's `out_of_range` means
+a request argument out of range and maps to `config`. The driver's kind for a
+converted value outside the part's range is therefore
+`reading_out_of_range`. On a session line `kind=out_of_range` is always
+BVM04h's, so Lua and AWK cannot confuse the two. Every BVM04h kind **except
+`board`** maps to exactly one kind here. `board` is not one thing: it carries
+the board's code, and the [board code table](#board-codes) maps every code.
+
 | Kind | When | Effect | Comes from (BVM04h kinds) |
 | --- | --- | --- | --- |
-| `config` | bad option, value, pin, bus, address, a double claim, `scan()` with an actuator claimed, a transaction too long for the transport, a `power` load without a link-loss release, an unclaimed address, or `asm` without raw authority | not_sent | `usage`, `bad_arguments`, `bad_number`, `out_of_range`, `bad_hex` |
+| `config` | bad option, value, pin, bus, address, a double claim, `scan()` with an actuator claimed, a transaction too long for the transport, a `power` load without a link-loss release, an unclaimed address, or `asm` or a hex upload without raw authority | not_sent | `usage`, `bad_arguments`, `bad_number`, `out_of_range`, `bad_hex`, `raw_authority` |
 | `unsupported_board` | unknown board, missing feature, outputs not held | not_sent | `unknown_capability` |
 | `rule_too_large` | jump range, module size, locals | not_sent | `branch_out_of_range`, `too_many_words`, `module_too_large` |
-| `busy` | a rule occupies the board | not_sent | new |
+| `busy` | a rule or a foreground run occupies the board | not_sent | `run_in_progress`, or a board code |
 | `closed` | use after `close()` or after a link error | not_sent | the client's own |
-| `board_refused` | the board answered a run with error `0x0200`. NACK, timeout and bad pin cannot be told apart until D6; the failing step is attached | unknown | `board` |
-| `board_fault` | error `0x0400`, a fault of the board itself, including "resource cleanup failed": an output may still be driven | unknown | `board` |
-| `board_feature_disagreement` | the board refused at upload what its own `HELLO_ACK` promised: a tooling fault, not the user's | not_sent | `board` |
+| `schedule_exhausted` | a forever schedule yielded tick 2,147,483,647, its last number, and stopped | not_sent | the client's own |
+| `board_refused` | the board answered a run with error `0x0200`, `0x0204` or `0x0101`, or with the status `budget_exceeded` or `faulted`. NACK, timeout and bad pin cannot be told apart until D6; the failing step is attached | unknown | a board code |
+| `board_fault` | error `0x0400`, a fault of the board itself, including "resource cleanup failed": an output may still be driven | unknown | a board code |
+| `board_feature_disagreement` | the board refused at upload what its own `HELLO_ACK` promised: a tooling fault, not the user's | not_sent | a board code |
 | `wrong_chip`, `calibration` | chip id or calibration block | unknown | driver |
 | `not_ready` | a bounded poll gave up, or "no measurement" | unknown | driver |
-| `out_of_range` | a converted value outside the part's range; raw bytes attached | unknown | driver |
+| `reading_out_of_range` | a converted value outside the part's range, or a step of the conversion that does not fit its type (§10); raw bytes attached | unknown | driver |
 | `config_lost` | the part's configuration no longer matches | unknown | driver |
 | `malformed_reading` | wrong type or length | unknown | driver |
-| `link` | cannot connect, timeout, closed, bad frame | unknown | `connect`, `transport`, `protocol` |
-| `board_reset` | see below | unknown | new |
-| `board_unsafe` | `RESET_VM` failed after a `board_fault`; power cycle needed | not_sent | new |
+| `link` | cannot connect, timeout, closed, bad frame, or a board that stopped answering | unknown | `connect`, `transport`, `protocol`, `unresponsive` |
+| `board_reset` | see below | unknown | `reset_detected`, `session_lost`, or a board code |
+| `board_unsafe` | `RESET_VM` failed after a `board_fault` or an `internal`; power cycle needed | not_sent | new |
 
-Assembly errors only the library's builder can cause (`unknown_op`,
-`bad_label`, `invalid_module` and the like) are defects and surface as
-`internal`.
+#### Board codes
+
+A board answers with one of BVM01's error codes. The kind depends on the code
+and on the request that was being answered:
+
+| Answer to | Requests |
+| --- | --- |
+| `upload` | `PROGRAM_BEGIN`, `PROGRAM_CHUNK`, `PROGRAM_END` |
+| `run` | `RUN` |
+| `any` | every request BVM01 lets a host send: those four, and `HELLO`, `CAPS_QUERY`, `STOP`, `RESET_VM`, `STORE_PROGRAM`, `RUN_STORED`, `READ_STATE`, `SUBSCRIBE`, `PING`, `BOOTLOADER_REBOOT`, `RUN_STATUS` and `PROGRAM_DROP` |
+
+V1 sends no `STORE_PROGRAM`, `RUN_STORED`, `SUBSCRIBE`, `BOOTLOADER_REBOOT`
+or `PROGRAM_DROP` (the last is reserved in BVM01); they are listed so
+that "any" means every request and stays so when one of them is first used.
+**A row for `upload` or `run` overrides the `any` row of the same code** for
+that request.
+
+| Code | BVM01 name | Answer to | Kind |
+| --- | --- | --- | --- |
+| `0x0001` | `InvalidFrame` | any | `link` |
+| `0x0002` | `UnsupportedVersion` | any | `unsupported_board` |
+| `0x0003` | `UnsupportedMessage` | any | `unsupported_board` |
+| `0x0004` | `PayloadTooLarge` | any | `internal` |
+| `0x0005` | `BadCrc` | any | `link` |
+| `0x0006` | `Busy` | any | `busy` |
+| `0x0007` | `NoSession` | any | `board_reset` |
+| `0x0008` | `StaleSession` | any | `board_reset` |
+| `0x0100` | `UnsupportedCapability` | upload | `board_feature_disagreement` |
+| `0x0101` | `ResourceBusy` | any | `busy` |
+| `0x0101` | `ResourceBusy` | run | `board_refused` |
+| `0x0102` | `HandleNotFound` | any | `internal` |
+| `0x0200` | `InvalidProgram` | upload | `internal` |
+| `0x0200` | `InvalidProgram` | run | `board_refused` |
+| `0x0201` | `InvalidBytecode` | any | `internal` |
+| `0x0202` | `StackOverflow` | any | `internal` |
+| `0x0203` | `StackUnderflow` | any | `internal` |
+| `0x0204` | `BudgetExceeded` | run | `board_refused` |
+| `0x0210` | `ProgramTooLarge` | upload | `internal` |
+| `0x0211` | `ProgramSpaceUnavailable` | upload | `busy` |
+| `0x0212` | `NoUploadInProgress` | upload | `board_reset` |
+| `0x0213` | `ChunkOutOfOrder` | upload | `link` |
+| `0x0214` | `ChunkOutOfRange` | upload | `internal` |
+| `0x0215` | `ChunkConflict` | upload | `link` |
+| `0x0216` | `UploadIncomplete` | upload | `internal` |
+| `0x0217` | `ProgramCrcMismatch` | upload | `link` |
+| `0x0218` | `ProgramNotLoaded` | run | `board_reset` |
+| `0x0219` | `UploadDiscardedByRun` | upload | `busy` |
+| `0x021A` | `UploadsUnavailableDuringRun` | upload | `busy` |
+| `0x0221` | `BudgetNotAllowed` | run | `internal` |
+| `0x0300` | `StorageUnavailable` | any | `board_fault` |
+| `0x0301` | `StorageFull` | any | `board_fault` |
+| `0x0400` | `BoardFault` | any | `board_fault` |
+
+`0x0101` has two meanings, and the request tells them apart. Before anything
+runs it is an admission refusal: something occupies the board (`busy`). As the
+answer to a `RUN` it is the module's own call that was refused, because a pin,
+bus or timer it opened is already owned (BVM22), so it is `board_refused`,
+with the reset and the [after-a-fault](#after-a-fault) handling that kind
+brings.
+
+**The codes BVM27 adds** (BVM01, from `0x0006`), each with its reason. The
+upload rows are what is left after the client's own recovery (BVM27 1.6) has
+run and failed; a first occurrence the client recovers from is not an error
+at all.
+
+| Code | Why that kind |
+| --- | --- |
+| `Busy` | a foreground run in flight occupies the board, and the request was not served. Nothing changed |
+| `NoSession` | the board has seen no `HELLO` since it booted: it reset under this session. Everything this session held is gone, so the caller must reopen |
+| `StaleSession` | another `HELLO` has happened since this session's (another host, or a reset followed by a greeting). The board refused the `RUN` before anything started, but what this session held (its program, its claims' state, its outputs) can no longer be assumed, so it is treated as a reset and the caller must reopen. **A decision made in this revision, for the owner to review** |
+| `ProgramTooLarge`, `ChunkOutOfRange`, `UploadIncomplete`, `BudgetNotAllowed` | the builder checked the module against the board's limits, the splitter cannot build such a chunk or stop early, and the library takes its budgets from the host table. Seeing one is the library's own defect |
+| `ProgramSpaceUnavailable` | the loaded program occupies the room and the upload was not allowed to drop it. Nothing changed; the caller stops the rule or frees the program |
+| `NoUploadInProgress` | the board lost the staging upload in the middle of this upload, which only another `HELLO` or a reset does |
+| `ChunkOutOfOrder`, `ChunkConflict`, `ProgramCrcMismatch` | the bytes or their order did not survive the link, twice. A CRC-16 frame check passed and the module's CRC-32 did not, or a delayed duplicate arrived |
+| `ProgramNotLoaded` | a `RUN` named a program the board does not hold. The library ran a module it had uploaded, so the slot was lost: a reset, or another host's commit |
+| `UploadDiscardedByRun`, `UploadsUnavailableDuringRun` | a run on the board took the upload's room or its turn. V1's library starts no background run, so the run is someone else's; the board is occupied |
+
+**Anything else is `board_fault`**: a code with no row for that answer
+(`0x0100` to a run, `0x0204` to an upload) and a code BVM01 does not list.
+`board_fault` is the default because it is the kind that assumes the least:
+the library resets the VM and marks every actuator not driven. The table is
+total over BVM01's codes, and the fixture's checker reads BVM01 to hold it
+there. One answer is refined by another rule: an error
+answer to the `RESET_VM` that follows a `board_fault` is `board_unsafe`.
+(An earlier revision also read a re-run of a cached module answered `0x0200`
+with no offset as `board_reset`. BVM27 gives that case typed answers,
+`NoSession` and `ProgramNotLoaded`, which are rows of the table.)
+The codes the library should never see (`0x0004`, `0x0102`, `0x0201` to
+`0x0203`, and `0x0200` at upload) are `internal`: the builder checked those
+things before sending.
+
+**A run that is answered with a report, not an error, has a status**
+(BVM01's `RunReport`), and every status has an outcome too. V1 runs only in
+the foreground, so a report that says the program is still running, or was
+stopped by a host that sent no `STOP`, is a defect.
+
+| Run status | Outcome | Then |
+| --- | --- | --- |
+| `halted` | `ok` | the results are read |
+| `running` | `internal` | a foreground run cannot return while it runs |
+| `stopped` | `internal` | nothing in V1 stops a foreground run |
+| `budget_exceeded` | `board_refused` | [after a fault](#after-a-fault): BVM22 released everything, held or kept |
+| `faulted` | `board_refused` | the same |
+
+**The session kinds BVM27 and this document add to BVM04h** map as the
+kind table says, for these reasons:
+
+| Session kind | Kind | Why |
+| --- | --- | --- |
+| `reset_detected` | `board_reset` | it is the same finding: the boot nonce changed, or the board answered `NoSession` |
+| `session_lost` | `board_reset` | another `HELLO` has happened, so another host or a reset invalidated what this session held and the caller must reopen. **A decision made in this revision, for the owner to review** |
+| `unresponsive` | `link` | no answer after the retries: the caller cannot tell a dead board from a dead cable, and `link` closes every handle |
+| `run_in_progress` | `busy` | a foreground run occupies the session and the line never reached the board. **A decision made in this revision, for the owner to review** |
+| `raw_authority` | `config` | the caller asked for a raw upload or `raw on` without the grant; nothing was sent |
+
+**Under raw authority the user writes the module** (§7's `asm`), so what would
+be the library's own defect is the user's mistake. For a module assembled from
+the user's `asm` words, and only for that:
+
+| Under raw authority | Kind |
+| --- | --- |
+| the session kinds `unknown_op`, `bad_label`, `duplicate_label`, `unknown_label`, `invalid_module` | `config`: nothing was sent |
+| the board codes `0x0200` (at upload too), `0x0201`, `0x0202`, `0x0203` | `board_refused`: the board refused the user's module |
+
+#### What an operation may raise
+
+Each operation has its **own** kinds, listed here. An operation that
+**exchanges** frames with the board may also raise any of the exchange set:
+`busy`, `unsupported_board`, `board_feature_disagreement`, `board_fault`,
+`board_reset`, `board_unsafe`, `link`, `internal`. They are not repeated in each row.
+
+| Operation | Own kinds | Exchanges |
+| --- | --- | --- |
+| `bme280` `open` | `closed`, `config`, `wrong_chip`, `calibration`, `not_ready`, `malformed_reading`, `board_refused` | yes |
+| `bme280` `read` | `config`, `closed`, `not_ready`, `reading_out_of_range`, `malformed_reading`, `board_refused` | yes |
+| `bme280` `close` | none | no |
+| `lsm6dsox` `open` | `closed`, `config`, `wrong_chip`, `malformed_reading`, `board_refused` | yes |
+| `lsm6dsox` `read` | `config`, `closed`, `config_lost`, `not_ready`, `malformed_reading`, `board_refused` | yes |
+| `lsm6dsox` `close` | none | no |
+| `button` `open` | `closed`, `config`, `board_refused` | yes |
+| `button` `read` | `config`, `closed`, `malformed_reading`, `board_refused` | yes |
+| `button` `close` | none | no |
+| `led` `open` | `board_refused` | yes |
+| `led` `set` | `closed`, `board_refused` | yes |
+| `led` `close` | `board_refused` | yes |
+| `analog` `open` | `closed`, `config`, `board_refused` | yes |
+| `analog` `read` | `config`, `closed`, `malformed_reading`, `board_refused` | yes |
+| `analog` `close` | none | no |
+| `bus` `transact` | `config`, `rule_too_large`, `closed`, `not_ready`, `board_refused` | yes |
+| `board` `deploy` | `config`, `rule_too_large`, `closed`, `board_refused` | yes |
+| `rule` `plan` | `config`, `rule_too_large`, `unsupported_board` | no |
+| `rule` `stop` | `config` | yes |
+| `system` `add` | `config` | no |
+| `system` `schedule` | `config`, `closed`, `schedule_exhausted` | yes |
+| `system` `every` | `config`, `closed`, `schedule_exhausted` | yes |
+| `system` `stop` | none | yes |
+| `system` `close` | none | yes |
+| `reading` `value` | `config` | no |
+| `reading` `unit` | `config` | no |
+| `reading` `scale` | `config` | no |
+
+A sensor's `close()` sends nothing: nothing of a sensor's is held on the board
+between transactions, so there is nothing to release (the part itself is left
+as configured). **An actuator's `close()` can fail**, because it drives the
+off level and releases the pin. When it does, it reports the error (`link`,
+`board_fault` or another of the exchange set), the device is closed all the
+same, and its last state is `unknown`: the library does not claim the pin was
+released. A schedule under `stop` also raises whatever the failing read
+raised. Every kind that `retry` re-reads is raised by some sensor's `read`.
+
+Session errors only the library itself can cause are defects and surface as
+`internal` (a user's own `asm` under raw authority is the exception, in the
+table above): the line it wrote (`empty_request`, `line_too_long`,
+`invalid_utf8`, `unknown_request`), its assembly (`unknown_op`, `bad_label`,
+`duplicate_label`, `unknown_label`) and its module (`invalid_module`). So that
+a user's value can never cause one, a device name is checked first: 1 to 32
+characters, `[a-z][a-z0-9_]*`, else `config`. The effect of `internal` is
+**`unknown`**: a defect can show itself at any point, so the library does not
+claim that nothing was sent.
+
+**A defect in the library is not a reason to leave an output on.** After
+`internal` every handle on that board is `closed`, and a user who sees
+`closed` reads it as "nothing of mine is driven". Without (a) that is already
+true. With a kept or held output it is true only if the board is told, so the
+library **first sends one best-effort `RESET_VM`**, exactly as after
+`board_fault`, and only then closes the handles. The error reports both
+outcomes: the defect, and in its `reset` field whether the reset succeeded. If
+the reset fails, the board is `unsafe` as below, and `board_unsafe` wins over
+`closed` for every later operation, because its message is the one the user
+must read. What each of the three kinds that end a session's work is followed
+by:
+
+| After | Sent first | Handles then | If that reset fails |
+| --- | --- | --- | --- |
+| `board_fault` | `RESET_VM`, once | `open` | `board_unsafe` |
+| `internal` | `RESET_VM`, once, best effort | `closed` | `board_unsafe` |
+| `link` | `nothing`: there is no link to send on | `closed` | `nothing` |
 
 - After `board_refused` the library resets the VM before the next operation,
   and applies [After a fault](#after-a-fault) to any actuator.
@@ -776,10 +1381,12 @@ Assembly errors only the library's builder can cause (`unknown_op`,
 - **Unplugged** is not a kind: the library reports what failed, not a physical
   cause (BVM18).
 - **Silent reset.** A board can reset without the host's port failing (for
-  example behind a USB bridge). Two checks work today: a `RUN` of a cached
-  module answered "invalid program" with no offset means the slot is gone; and
-  at a configurable interval (`clock_check_ms`, default 10,000, or `off`) the
-  scheduler reads `time.now_ms` and raises `board_reset` when board time
+  example behind a USB bridge). Two checks detect it. The board says so: after
+  a reset it answers `NoSession` to an upload or a `RUN` until it has seen a
+  `HELLO`, and a `RUN` of a cached module whose slot is gone is answered
+  `ProgramNotLoaded` (BVM27 1.7 and 2.3; both are `board_reset`). And
+  at a configurable interval (`clock_check_ms`, an option of the `System`:
+  1,000 to 3,600,000, default 10,000, or `off`) the scheduler reads `time.now_ms` and raises `board_reset` when board time
   advanced by less than host time since the last check, beyond a stated
   tolerance (modulo the clock's wrap). Not every tick: the check doubles the
   traffic of a one-sensor loop and evicts the single program slot. A reset can
@@ -815,6 +1422,37 @@ and register. A GPIO or PWM output has **three states**, high (or a duty), low
 and undriven, and every release is recorded with the output's history, so the
 fakes serve whichever way held outputs is decided; the trait therefore has
 release operations as well as writes. No firmware image links these crates.
+
+**As built (F1).** Choices this section did not fix:
+
+- A `FaultPlan` belongs to one part or one pin. A rule counts the transactions
+  its selector matches (any, or a first register), from 0, so the any-register
+  selector gives the plain transaction index. A transaction attempted while the
+  part is unplugged or the bus is stuck is not counted, and a `DataNack` rule
+  counts only writes long enough to take it.
+- A fault the part or pin cannot act out is refused when the plan is handed
+  over, and `took_effect` reports how often each rule changed something.
+  `NeverReady` holds back new results (the data registers keep the old ones);
+  an idle part still reads idle. `connect` does not overwrite a pin's fault plan.
+- A part that goes away inside a transaction (unplug or power blink) looks as
+  it does to a real controller: `AddressNack` during an address byte,
+  `DataNack` during a written byte, and during a read **success with 0xFF**
+  for that byte and the rest. So a library or driver must validate data itself
+  (chip id re-check, plausibility, all-0xFF detection); the bus will not tell
+  it. A write-then-read has a second address byte after the repeated start.
+  A board reset inside a transaction is a `BoardReset`. H1 should confirm the
+  read-phase behaviour on real controllers.
+- A stuck bus is the error `NoResponse`, which a virtual board must turn into
+  silence. It stays stuck until bus recovery or an explicit clear.
+- A forced BME280 measurement takes the data sheet's maximum time.
+- Known answers: temperature and pressure compensation use the BMP280 data
+  sheet's worked example (BST-BMP280-DS001-26, section 3.12). **Humidity has
+  none**: the BME280 data sheet gives no example and `oracle.py` is not on this
+  branch, so it rests on agreement between the integer formulas (inside the
+  fake) and the floating-point formulas (in the tests), with invented
+  `h1`–`h6` calibration values.
+- Property tests use the crate's own seeded generator; `proptest` is not in the
+  workspace lock file.
 
 `board-vm-virtual` is the only virtual board: it takes the Elixir NIF's virtual
 board out of that crate (the old `SimHal` is deleted), `sim://` uses it, so
@@ -865,13 +1503,25 @@ fault i2c 1 0x76 nack register=0xF7 at=5 count=1
 | From above (user code) | Expected |
 | --- | --- |
 | Misspelled option; `period=` for `period_ms=` | `config`, lists valid names; nothing sent |
-| `above_c=3000` | `config`: outside the part's range |
+| `above_c=3000` | `config`: outside the channel's range (§10) |
+| An input pin with no `pull`; a PWM LED with no `brightness_permille`, or with 0; `brightness_permille` on a GPIO handle | `config`; nothing sent |
+| An actuator's name, an unknown name or no name in a schedule; no `count`, or a count of 0 | `config`; nothing sent |
+| `retry` on an actuator; a retry count of 0 or 6; a backoff of 10,000 | `config`; nothing sent |
+| `threshold` on a `bool` channel or one §10 does not list; a `poll` whose `want` has a bit outside `mask` | `config`; nothing sent |
+| A rule looped forever in the foreground | `config`; nothing sent |
 | Bus 7, address 0x80, reserved pin, A4 as analog with I²C bus 0 claimed, one handle claimed twice | `config`; nothing sent |
 | Sensor read or rule while an actuator is open, no `held_resources` | `unsupported_board` ("outputs are not held"); nothing sent |
 | `scan()` while an actuator is claimed | `config`; nothing sent |
 | `load="power"` on a board with no link-loss release | `config`; nothing sent |
+| `safe="on"` with `load="power"` | `config`; nothing sent |
+| Plain `skip` in a system with an actuator | `config`; nothing sent |
+| A boolean, a string or a fraction for an integer option | `config`; nothing sent |
+| A PWM brightness whose duty rounds to zero at the board's PWM resolution | `config`; nothing sent |
+| `retry` on a user driver that has not declared its read idempotent | `config`; nothing sent |
+| A user driver whose `idempotent` is `"false"`, `0` or anything but a boolean; `retry` on a subclass that overrides `read` and does not declare again | `config`; nothing sent |
 | `led` (device or rule output) with no `load` | `config`, naming `indicator` and `power`; nothing sent |
-| `i2c` on an unclaimed name; `raw on` or `asm` without raw authority; raw authority on a network or shared endpoint | `config`; nothing sent |
+| `i2c` on an unclaimed name; `raw on`, `asm` or a hex upload (`upload .. hex`, `upload_hex`) without raw authority; raw authority on any endpoint but a serial port or the private `sim://` | `config`; nothing sent |
+| An unknown word or label in the user's own `asm`, under raw authority | `config`, never reported as a library defect; nothing sent |
 | A module over the upload cap; `background` or `stored` | `rule_too_large`; `unsupported_board`; nothing sent |
 | `read` before `open`, after `close` | `closed` |
 | Sensor on an ESP32 | `unsupported_board` naming `i2c`; nothing sent |
@@ -882,11 +1532,15 @@ fault i2c 1 0x76 nack register=0xF7 at=5 count=1
 | The same with an actuator, under each policy (**needs (a)**) | output recorded released, state `not_driven`, then safe or restored and reported in `tick.outputs` |
 | A fault in a lone actuator's own module | state `not_driven`; nothing re-driven outside a system; next `set` works |
 | A board fault (`0x0400`), including failed cleanup | `board_fault`; `RESET_VM` sent; actuators `not_driven` |
+| A library defect (`internal`) with an output kept or held | `RESET_VM` sent before the handles close; the output history shows the pin released; `reset` is `ok` |
+| The same, and `RESET_VM` fails | `internal` with `reset` `failed`; then `board_unsafe` for every operation, nothing sent |
 | The same, and `RESET_VM` fails too | then `board_unsafe` for every operation, nothing sent; outputs `unknown`; message says power-cycle |
 | BMP280, 0x00 or 0xFF chip id | `wrong_chip` |
-| Blank calibration | `calibration`; no division by zero |
+| Blank calibration (all 0x00 or all 0xFF), or `dig_P1` of 0 | `calibration` at `open`; nothing read |
+| A calibration that passed `open` and makes a pressure step wrap or the divisor zero | `reading_out_of_range` at `read`; no division by zero; no wrapped value returned; re-reads bounded by `retry` |
+| An actuator's `close()` when the link has gone | the error reported; the device closed; last state `unknown` |
 | `measuring` never clears | `not_ready` after exactly the bound |
-| Out-of-range raw values; "no measurement" code | `out_of_range`; `not_ready`; next sample normal |
+| Out-of-range raw values; "no measurement" code | `reading_out_of_range`; `not_ready`; next sample normal |
 | LSM6DSOX power-cycled | `config_lost`; reopen works |
 | Stuck bus | `link`, then `closed`; clear and reconnect |
 | Dropped, corrupted or late frame; board gone | `link`; `effect: unknown` |
@@ -901,6 +1555,17 @@ per language.
 ## 7. Capabilities
 
 Each driver declares `requirements()`, for example `features: [i2c, time]`.
+
+| Driver | Features | Claims | Largest read |
+| --- | --- | --- | --- |
+| `bme280` | `i2c`, `time` | one I²C address | `26` bytes (calibration 0x88–0xA1) |
+| `lsm6dsox` | `i2c`, `time` | one I²C address | `16` bytes (0x1E–0x2D) |
+| `button` | `gpio` | one input pin | `0` |
+| `led` | `gpio` on a GPIO handle, `pwm` on a PWM handle | one output pin | `0` |
+| `analog` | `adc` | one analog pin | `0` |
+
+A rule needs its devices' features and `time`. Every driver's limits are one
+handle and a `bytes` value of at most 32.
 The check is one Rust function used by every client: the needed bits are a
 subset of the `HELLO_ACK` set (BVM22), pins and buses come from BVM22's host
 tables, and constant pins are proven (never the computed-pin opt-in). The board
@@ -916,7 +1581,7 @@ Session protocol additions for Lua and AWK: a `push_bytes:<hex>` word; the
 bytecode offset on error lines; a trace option that echoes each module's CRC;
 `claim i2c <name> <bus> <addr>` and then
 `i2c <name> write <hex> read <n> [poll <reg> <mask> <want> <tries>]`;
-verbs `device`, `read`, `set`, `system`, `tick`, `deploy` that run the Rust
+verbs `device`, `read`, `set`, `output_state`, `system`, `tick`, `deploy` that run the Rust
 drivers inside the session program; and `sim` verbs refused on other endpoints.
 Python, Ruby and Elixir bind `board-vm-drivers` in their native extensions and
 use their own transports.
@@ -927,16 +1592,41 @@ use their own transports.
   handle for one bus and address that a device holds (rule 18). The line names
   a claim made earlier in the session, and the host refuses an address that is
   not claimed. An address a device holds cannot be claimed again.
-- `asm` words, `push_bytes` among them, have **whole-board authority**: they
-  can address any pin or bus part, whatever has been claimed. They need an
-  explicit board-level grant: the session program is opened with raw authority
-  by whoever starts it, and the session then says `raw on`. The host refuses
-  `raw on` in a session opened without it, and refuses `asm` before `raw on`.
-  Raw authority is refused outright on any network or shared endpoint: TCP
-  (localhost included), a virtual board served to more than one client, and the
-  like. `raw on` is an explicit choice made again in each session, and it is
-  recorded in the session log.
-  This changes today's BVM04h `asm`, so DOC1 covers it.
+- **Every verb that sends module bytes the caller supplied has whole-board
+  authority**: such a module can address any pin or bus part, whatever has
+  been claimed. That is `asm` (its words, `push_bytes` among them), and
+  equally **`upload .. hex`**, the Lua client's `upload_hex`, and any verb
+  added later that takes bytes or assembly from the caller. A hex module is
+  the same authority as assembly with the assembler skipped. They all need
+  an explicit board-level grant: the session program is opened with raw
+  authority by whoever starts it, and the session then says `raw on`. The
+  host refuses `raw on` in a session opened without it, and refuses each of
+  those verbs before `raw on`.
+  **Raw authority is granted only on a named list of endpoints**: a serial
+  port (`serial://`, or `--port`), and `sim://`, the in-process board that is
+  private to one session program and has one client. Every other endpoint is
+  refused: TCP (localhost included), `ble://`, the Bluetooth classic endpoint
+  scheme, a virtual board served to more than one client, an endpoint written
+  with no scheme (today's parser reads a bare string as TCP), and any
+  endpoint added later until it is added to the list. An endpoint the list
+  does not name therefore fails closed.
+  **The serial grant rests on an assumption the session cannot check.** A
+  scheme says nothing about what is behind a serial path: a paired Bluetooth
+  serial port (`/dev/cu.<name>`, `/dev/rfcomm0`, a COM port), a `socat` or
+  `ser2net` pty and a shared bridge all open as serial ports, and the session
+  does not try to detect them. Raw authority on `--port` or `serial://`
+  assumes a locally attached, wired device used by this program alone.
+  Whoever grants it asserts that, and must not grant it on a Bluetooth serial
+  port, a network-backed pty or a shared bridge, although the session cannot
+  tell. `raw on` is an explicit choice made again in each session, and it
+  is recorded in the session log.
+  This changes today's BVM04h `asm` and `upload .. hex`, so DOC1 covers it.
+- **What the gate is, and is not.** The board protocol is unauthenticated
+  (BVM01's trust model; BVM27, owner question 9): whoever can write to the
+  board's link has full control of it. Claims and raw authority are checks
+  inside one session program. They prevent accidents and are a second layer
+  in front of the board. They are not an isolation boundary against anyone
+  who can reach the endpoint, who can speak BVM01 to the board directly.
 - Every module the session builds, raw or not, passes the same shared `admit`
   and upload cap before it is sent. **These check the module, not its target:**
   they say a board can run it, not that the user was granted the address or pin
@@ -961,7 +1651,10 @@ waits for (a)); both fault tables of §6, except rows marked (a).
 **API contract fixture.** `code/fixtures/board-vm/devices/api.json` lists, as
 data, every device's option names and ranges, channels, kinds, operator names
 and error kinds. Each package tests its public surface against it. It lands
-before the first language package.
+before the first language package. Its schema (`api.schema.json`) and checker
+(`check_api.py`) sit beside it. Where this spec gives no name, unit or range,
+the fixture does not invent one: it marks the value `open` and lists the
+question in `open_items`, and no package may promise a value so marked.
 
 **Conformance transcripts** cover what the language user sees, not only the
 wire: constructor options → modules sent; fault scenario → error kind and
@@ -971,13 +1664,94 @@ independent of the fake: the data sheet's worked example, `oracle.py`, and
 hardware captures. One command regenerates them. Negative controls: a changed
 calibration byte, a dropped transaction and a reordered one must fail.
 
+**No second implementation.** Each language package's tests prove that it
+adds none ([§1](#1-layers)). The conformance transcripts above are the means:
+the same transcript, run through every language, must send **byte-identical
+bus transactions** (the same modules, compared as bytes, or by the CRC trace
+for Lua and AWK) and return **identical integers** from the Rust driver, for
+every channel of every reading and for every error kind. A package that
+computed a value itself, or built a transaction itself, would have to match
+the Rust driver bit for bit on every vector to pass, and the negative
+controls above (a changed calibration byte, a dropped or reordered
+transaction) must fail in every language alike.
+
 **User drivers.** Each language ships one worked driver for an MCP9808-class
 temperature sensor, written only on the bus layer and tested against the
-scripted part, to the same transcripts. It is the tutorial for writing one.
+scripted part, to the same transcripts. It is the tutorial for writing one,
+and it is the only kind of driver code a language package contains. It uses
+the same Rust transaction builder as the built-in drivers, so its modules
+are byte-identical across languages too.
+
+**As built (D1).** `rust/board-vm-drivers`. Where it differs from the text
+above, or fixes a choice the text left open:
+
+- **A poll is two I²C transfers a try** (`i2c.write_u8` of the register, then
+  `i2c.read_u8`), because the VM cannot take a byte out of a `bytes` value.
+  The builder therefore plans 61 ms a try, not 31. Without a repeated start
+  another controller could move the register pointer between the two. This is
+  accepted for V2; the long-term fix is a register-read or byte-extract
+  operation in the IR.
+- **A transaction carries no bus or address.** The grant supplies them, so a
+  driver cannot name a part it was not given. A grant is a host convention
+  and not an isolation boundary (§7).
+- A driver's `open` ends in its own `Opened` step, not `Done(Reading)`.
+- A module that gives up returns the step's index as a `u8`.
+- **What the executor raises is listed.** `board_reset` is in the exchange
+  set, since any request can be answered `NoSession` or `StaleSession`;
+  `closed` (a session that already ended) is in each sensor's `open`. A board
+  whose upload cap is smaller than the driver's largest module is refused at
+  `open` as `unsupported_board`, with nothing sent, so a driver operation
+  never raises `rule_too_large`.
+- **For the owner: a clock that goes wrong is `config`.** A negative,
+  backwards or too-large time from the injected clock is a defect of a host
+  service rather than a configuration mistake; it is listed as `config` on
+  each sensor's `open` and `read` until the owner decides otherwise.
+- **`STATUS_REG` bits 7:3 of the LSM6DSOX are always 0**; a byte with any set
+  is `malformed_reading`.
+- **`bme280` `open` can be `not_ready`**: a part still copying its
+  non-volatile memory (`im_update`) after five tries. Trying again is safe.
+- **LSM6DSOX `open`** resets the part (`SW_RESET`, 2 ms) before writing
+  `CTRL3_C` = 0x44, `CTRL1_XL` and `CTRL2_G`, then sleeps 100 ms. The wait is
+  kept although `read` now checks `STATUS_REG`: the status bits say that a
+  sample exists, not that it has settled after turn-on (35 ms for the
+  gyroscope, then a period of up to 38.5 ms). H1 confirms the figure.
+- **A part lost in the middle of a burst reads as 0xFF from that byte on,
+  with no error. This is detected only in part, and is a V2 limit.**
+  - BME280: `malformed_reading` if the block is all 0xFF, if 0xF9 or 0xFC has
+    a set bit in its low half (which covers a loss starting at or before
+    0xFC), or if `adc_T`, `adc_P` or `adc_H` is all ones (a loss starting at
+    0xFD). **A loss starting at 0xFE, the low byte of humidity, passes.** The
+    all-ones rule also refuses a genuine `adc_H` of 0xFFFF, which the
+    arithmetic alone would clamp to 100 %RH (one of the K1 vectors): it is a
+    rule about the wire, not about the arithmetic.
+  - LSM6DSOX: `malformed_reading` only if all fourteen output bytes are 0xFF.
+    **A loss starting anywhere after 0x20 passes**, the lost words reading
+    -1 (or a high byte of 0xFF).
+- A BME280 that lost power has `ctrl_hum` back at 0: reads are `not_ready`
+  until it is opened again.
+- **`Sensor::close` keeps the address claimed** for the life of the session.
+  The sensor owns its grant and opens again with it; there is no release, so
+  a closed sensor's address cannot be handed to a second driver.
+- `ResourcePlan` keeps its own copy of the board table, so a `Session` borrows
+  nothing. On targets without atomic compare-and-swap (thumbv6m) the grant's
+  brand is an `Rc`; the drivers are not meant to run there (§1).
+- **Module sizes** (cap 248), pinned by a test: BME280 30, 92, 30, 40
+  (`open`) and 92 (`read`); LSM6DSOX 30, 72 (`open`) and 96 (`read`).
+- **What the tests are independent of.** The BME280 arithmetic is checked
+  against an independent oracle (K1's `bme280_reference.py`) and the data
+  sheet's floating-point formulas. `d1_transcripts.json` is a regression
+  record made by this crate, **not an oracle**. Register addresses, bit
+  positions and sensitivities are checked only against the F1 fake, which
+  reads the same data sheets, until H1 runs on hardware.
+- Not in D1: `scan`, the `level` and `sample` results and the pin devices
+  (D2), retry, and `admit` (I1).
 
 ## 9. Work breakdown
 
-A plan in dependency order, one pull request each; live status belongs in
+**This breakdown is the plan, not a suggestion**: drivers are D1 and D2a–c,
+in Rust, once; the language items (P1a–c, R1, E1, L1, A1) build only floors 3
+and 4 over them and contain no driver ([§1](#1-layers)). In dependency order,
+one pull request each; live status belongs in
 GitHub issues. "Done" always includes §8's bar for the code touched. "BVM22
 1–3" are its migration steps: language packages wait for them, because step 3
 rewrites the same clients and deletes what they would otherwise have used.
@@ -985,17 +1759,17 @@ rewrites the same clients and deletes what they would otherwise have used.
 | # | Item | Needs | Done when |
 | --- | --- | --- | --- |
 | BT | Bounded I²C bus timeout or watchdog recovery in the Uno R4 firmware (**V1 gate**, not D6) | BVM22 1 | On a board with SDA or SCL held low, the board answers or resets within a stated bound, releases its outputs, and serves again |
-| H0 | Chip-id read on the Uno R4 by `upload .. hex` | BT; board; a sensor for the positive case | The id, or the missing-device error, recorded as evidence |
+| H0 | Chip-id read on the Uno R4 by `upload .. hex` (a raw upload: once F3 lands it needs raw authority) | BT; board; a sensor for the positive case | The id, or the missing-device error, recorded as evidence |
 | K1 | API contract fixture, including `schedule`, the tick, the actuator state shape and `load` (required on every actuator, `led` included; no default) | — | Fixture and its schema checked in |
-| F1 | Fake peripherals: `FakeBus`, parts, scripted part, `FaultPlan`, three-state outputs and release record | — | Register-level tests; seeds repeat; each fault fires and clears; each release is recorded |
+| F1 | Fake peripherals: `FakeBus`, parts, scripted part, `FaultPlan`, three-state outputs and release record | — | Register-level tests; seeds repeat; each fault fires and clears; each release is recorded; an output opened and not yet written is undriven, so an active-low load shows no on level before its first write, on a GPIO and on a PWM pin alike |
 | D1 | Drivers: transaction builder, grants, BVM18 resource plan, upload cap, `bme280`, `lsm6dsox` (parallel with F1) | K1, BVM22 2 | Known answers pass; sensor failures typed; every module's size asserted within the cap |
 | D2a | `button`, `led` (actuator modules run with keep) | D1 | Unit and fault tests; size asserted |
 | D2b | `analog` | D1 | Unit and fault tests; size asserted |
 | D2c | Rule compiler and foreground `deploy` | D2a, D2b, BVM22 3 | Each V1 rule builds, validates and is within the cap; oversize, unsupported, background and stored refused; ejectable rules proven under `Shipping` |
 | F2 | Virtual board: backend adapters, scenario parser, `sim://`, Elixir NIF | F1, BVM22 1 merged, including its security round (both change the Uno firmware crates) | Elixir tests keep their meaning; values return; old `SimHal` gone; error mapping shared with firmware; stuck bus is silent; a 249-byte module fails as on a board |
 | I1 | Integration: drivers and rules against the virtual board; `admit` wired in | F2, D1, D2c | D1's transcripts and each V1 rule run end to end; an actuator stays on after its module halts |
-| DOC1 | Update BVM04h, BVM04, BVM18, BVM22 (the `held_resources` bit), BVM24 (it still says `FakeBus` implements BVM22's HAL traits), BVM27 (the program cache; no text yet, being written as BVM27-live-control on branch `claude/board-vm-live-control`) | — | Specs agree before code |
-| F3 | Session: `push_bytes`, offset, CRC trace, `i2c` verb | DOC1, F2, BVM22 3 | A transfer runs from AWK and Lua against `sim://`; every session-built module passes `admit` and the cap, with a refused case for each path; an unclaimed `i2c` name, `asm` without raw authority, and raw authority on a TCP or shared endpoint are refused; `raw on` is logged |
+| DOC1 | Update BVM04h (also the `output_state` verb), BVM04, BVM14 (latch before direction in the port contract, for `gpio.write` and `pwm.write`), BVM18, BVM20 (ejected native code latches before direction), BVM22 (the `held_resources` bit), BVM24 (it still says `FakeBus` implements BVM22's HAL traits), BVM27 (the program cache: BVM27 1.7, on branch `claude/bvm-spec-amend`) | — | Specs agree before code |
+| F3 | Session: `push_bytes`, offset, CRC trace, `i2c` verb | DOC1, F2, BVM22 3 | A transfer runs from AWK and Lua against `sim://`; every session-built module passes `admit` and the cap, with a refused case for each path; an unclaimed `i2c` name, `asm` without raw authority, **`upload .. hex` and `upload_hex` without raw authority**, and raw authority on every endpoint but a serial port and the private `sim://` (TCP, `ble://`, the Bluetooth classic scheme, a shared virtual board, an unrecognised scheme, and **an endpoint with no scheme**) are refused; `raw on` is logged |
 | PT1 | Pico I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification, including BT's stuck-bus check |
 | PT2 | ESP32 I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification, including BT's stuck-bus check |
 | S1 | Session device, system and deploy verbs | F3, I1 | Each verb and error kind over the line protocol; end of input drives safe states and closes |
@@ -1016,15 +1790,167 @@ Not scheduled until approved: (a) and HR, the program cache (BVM27), typed
 errors (D6), D1–D5, D7, `pwm.write_us`, reset detection in firmware, running a
 stored program.
 
+## 10. Channels and options
+
+Data sheets read for this section: Bosch **BST-BME280-DS001-23**, revision
+1.23; ST **DS12814 Rev 4** (LSM6DSOX). The drivers check them again when they
+are written (§1).
+
+Every division rounds **toward minus infinity**, for negative values too, like
+`moving_average` ([floor division](#device-reading-and-kinds)). Where the
+integer is not exact, the raw bytes in the Reading are.
+
+| Device | Channel | Unit | Scale | Range | The integer is |
+| --- | --- | --- | --- | --- | --- |
+| `bme280` | `temperature` | `degC` | `100` | `-4000`..`8500` | the data sheet's `T`, which is already in 0.01 °C |
+| `bme280` | `pressure` | `Pa` | `1` | `30000`..`110000` | the 32-bit form's `P`, which is already in Pa |
+| `bme280` | `humidity` | `percentRH` | `1000` | `0`..`100000` | `floor(H × 1000 / 1024)`. `H` is the data sheet's Q22.10 value (1024 per %RH). The data sheet's own formula clamps it to 0..102,400, so the product fits 32 bits and humidity is never out of range |
+| `lsm6dsox` | `accel_x` | `g` | `1000` | `-15991`..`15990` | `floor(raw × 61 × k / 1000)`, `k = accel_range_g / 2`: 0.061 mg per LSB at ±2 g, doubling with the range |
+| `lsm6dsox` | `accel_y` | `g` | `1000` | `-15991`..`15990` | as `accel_x` |
+| `lsm6dsox` | `accel_z` | `g` | `1000` | `-15991`..`15990` | as `accel_x` |
+| `lsm6dsox` | `gyro_x` | `dps` | `1000` | `-2293760`..`2293690` | `floor(raw × 35 × m / 8)`, `m = gyro_range_dps / 125`: 4.375 mdps per LSB at ±125 dps, doubling with the range |
+| `lsm6dsox` | `gyro_y` | `dps` | `1000` | `-2293760`..`2293690` | as `gyro_x` |
+| `lsm6dsox` | `gyro_z` | `dps` | `1000` | `-2293760`..`2293690` | as `gyro_x` |
+| `lsm6dsox` | `die_temperature` | `degC` | `100` | `-10300`..`15299` | `2500 + floor(raw × 100 / 256)`: 256 LSB per °C, zero at 25 °C |
+| `button` | `pressed` | `bool` | `1` | `0`..`1` | 1 when the level read is the `active` one |
+| `analog` | `sample` | `raw` | `1` | `0`..`65535` | what `adc.read` returns, scaled to 16 bits by the board |
+| `analog` | `voltage` | `mV` | `1` | `0`..`5500` | `floor(sample × reference_mv / 65535)`, so the top code reads the reference |
+
+`raw` above is the part's signed 16-bit word, low byte first. The BME280
+ranges are its operating range (−40 to 85 °C, 300 to 1100 hPa, 0 to 100 %RH):
+a temperature or pressure outside it is `reading_out_of_range`, not clamped.
+Humidity is the exception, because the data sheet's formula clamps it to 0
+and 100 %RH itself; the driver keeps that clamp and so never reports a
+humidity out of range. The other ranges are the arithmetic's extremes at the
+widest setting, and those drivers never raise `reading_out_of_range`.
+
+The pressure is the data sheet's **32-bit form**, for two reasons: it is the
+form BVM24's `sensor-log` and its oracle use, so a host reading and a
+benchmark reading of the same bytes are the same integer; and it is the form
+that can later run on the board, whose VM has no 64-bit values (BVM24 D1 to
+D4). Its cost is accuracy, about 1 Pa in the data sheet's words. Open
+question 20 asks whether that is the right trade.
+
+### BME280 arithmetic
+
+The data sheet's code is C with 32-bit variables. With a real part's
+calibration nothing in it overflows. With a blank or corrupted calibration, or
+an absurd raw count, a signed step would overflow (undefined in C) and an
+unsigned step would **wrap silently into a believable pressure**. So:
+
+- **Compute exactly, in integers of at least 64 bits.** No step below can
+  exceed 64 bits. `>>` is floor division by a power of two, `<<` is
+  multiplication.
+- **`open` checks the calibration block, and `calibration` is raised only
+  there.** It is `calibration` when a value does not fit its register, when
+  the block is blank (every byte 0x00, or every byte 0xFF), or when `dig_P1`
+  is 0, which makes the pressure divisor zero for every reading. **Each of the
+  two calibration reads (0x88 and 0xE1) is a block of its own** and is checked
+  for blankness on its own: a part that loses power between them answers
+  zeros for the second while it starts up, and with a good first block every
+  later humidity would be 0 with no error. A driver
+  that is handed a calibration instead of reading one makes the same check
+  first.
+- **After every operation of a `read`, the value must fit the type the data
+  sheet's code gives it there**: signed 32-bit everywhere, except the pressure
+  steps marked *unsigned* below, which must lie in 0..2^32 − 1. A value that
+  does not fit is **`reading_out_of_range`**, like a result outside the
+  table's range: the calibration passed its check at `open`, so what cannot
+  be computed is this reading. The raw bytes are attached. An extreme raw
+  count from a healthy part trips it too, and a second read can cure that,
+  which is why the kind is one `retry` re-reads. A calibration that passed
+  `open` and still makes every reading wrap fails every re-read the same
+  way, within the retry bound.
+- **Then the range**: a temperature or pressure that was computed but lies
+  outside the table's range is also `reading_out_of_range`.
+- Order: a skipped measurement first (raw 0x80000 for temperature or pressure,
+  0x8000 for humidity: `not_ready`); then temperature, pressure, humidity,
+  each with its arithmetic and then its range.
+
+The 32-bit pressure form, with `var1` and `var2` as the data sheet computes
+them from `t_fine` and the `dig_P` values (all signed steps):
+
+```text
+d = var1                       must be > 0, else reading_out_of_range
+                               (0 is the data sheet's "avoid division by zero")
+p = (1048576 − adc_P) − (var2 >> 12)       unsigned: 0 <= p <= 2^32 − 1
+p = p × 3125                               unsigned
+p = (p × 2) / d   if p < 2^31              unsigned; / floors
+    (p / d) × 2   otherwise                unsigned
+var1 = (dig_P9 × (((p >> 3) × (p >> 3)) >> 13)) >> 12
+                               (p >> 3)² is unsigned; the rest signed
+var2 = ((p >> 2) × dig_P8) >> 13           signed
+P = p + ((var1 + var2 + dig_P7) >> 4)      p must fit signed here;
+                                           P is unsigned
+```
+
+`bme280_reference.py`, beside the API fixture, is these rules in Python, and
+`bme280_vectors.json` holds its vectors: the data sheet's worked example,
+readings a real part gives (cross-checked against the data sheet's
+floating-point formulas), the range and skip cases, and **hostile
+calibrations**: blank (`calibration`, as `open` would say), every value at
+its extreme, a zero divisor, and inputs that make each unsigned step wrap in
+C (`reading_out_of_range`). The Rust driver and BVM24's oracle
+must give the same integers and the same error kinds.
+
+**`bme280_reference.py` is a test oracle, never an implementation.** It
+exists to check the one Rust driver against the data sheet's arithmetic. It
+is not shipped, and no language package may import it, copy it or compute a
+reading with it: the Python package gets its readings from the Rust driver
+like every other ([§1](#1-layers)).
+
+| Device | Option | Unit | Values | Required |
+| --- | --- | --- | --- | --- |
+| `lsm6dsox` | `accel_range_g` | `g` | `2`, `4`, `8`, `16` | yes |
+| `lsm6dsox` | `gyro_range_dps` | `dps` | `125`, `250`, `500`, `1000`, `2000` | yes |
+| `lsm6dsox` | `rate_hz` | `Hz` | `26`, `52`, `104`, `208` | yes |
+| `button` | `active` | none | `high`, `low` | yes |
+| `led` | `active` | none | `high`, `low` | yes |
+| `led` | `load` | none | `indicator`, `power` | yes |
+| `led` | `safe` | none | `off`, `on` | yes |
+| `led` | `brightness_permille` | `permille` | `1`..`1000` | on a PWM handle |
+| `analog` | `reference_mv` | `mV` | `1`..`5500` | unless the board's table gives it |
+
+`bme280` has no options: V1 runs it one way (forced mode, oversampling ×1, as
+BVM24's `sensor-log`). The three `lsm6dsox` options have no defaults, because
+each changes a number. `rate_hz` sets the accelerometer and the gyroscope
+alike. It offers only the rates the data sheet names the same way throughout:
+12.5 Hz is not an integer, and the faster ones appear both as 416 and 417,
+1666 and 1667, and so on. The link reads far fewer than 208 samples a second,
+so nothing is lost (open question 21). 5,500 mV is the most a 5 V board's
+analog supply may be.
+
+The other numeric limits, gathered so that one table can be checked:
+
+| Limit | Range | Where |
+| --- | --- | --- |
+| `handle` `bus` | `0`..`255` | §1, narrowed by the board's table |
+| `handle` `pin` | `0`..`255` | §1, narrowed by the board's table |
+| `handle` `address` | `8`..`119` | §1 |
+| `retry` `count` | `1`..`5` | §1 |
+| `retry` `backoff_ms` | `0`..`9999` | §1 |
+| `system` `clock_check_ms` | `1000`..`3600000` | §5; default `10000` |
+| `clock` `sleep_ms` | `0`..`86400000` | §1 |
+| `moving_average` `n` | `1`..`64` | §1 |
+| `debounce` `samples` | `2`..`255` | §3 |
+| `above_raw` `raw` | `0`..`65535` | §3 |
+| `below_raw` `raw` | `0`..`65535` | §3 |
+| `loop` `pause_ms` | `0`..`65535` | §3 |
+| `loop` `times` | `1`..`65535` | §3 |
+
 ## Open questions for the owner
 
-Each has a recommendation where there is one; none is decided.
+Each has a recommendation where there is one. Question 1 is decided; the
+rest are open.
 
-1. **Drivers written once in Rust?** The alternative, five implementations,
-   reads more like "built in high-level languages" and costs five copies of
-   every formula and fix. Recommendation: Rust, provided the bus transaction is
-   identical in all five languages, there is a scripted fake part, and each
-   language has a worked driver of its own.
+1. **Drivers written once in Rust? Decided, 2026-12-28: yes.** The owner:
+   "We should definitely do one implementation for sensors and then expose it
+   via idiomatic implementations in each language." Floors 1 and 2 are
+   written once, in Rust; floors 3 and 4 are idiomatic in each language, as
+   thin layers over that one implementation ([§1](#1-layers)). The
+   conditions the recommendation named stand as requirements: the bus
+   transaction is identical in all five languages, there is a scripted fake
+   part, and each language has a worked driver of its own.
 2. **BVM24 D6 first?** Typed bus errors, with the runtime error kind in the
    error payload and a real Uno bus timeout. Recommendation: yes; then D5
    before D1–D4.
@@ -1032,6 +1958,9 @@ Each has a recommendation where there is one; none is decided.
    period_us)` as its own BVM02/BVM22 change, which depends on question 6.
 4. **Reset detection.** Recommendation: yes; the board refuses `PROGRAM_BEGIN`
    and `RUN` until it has seen a `HELLO` since boot, with a distinct error.
+   BVM27 specifies exactly this (`NoSession`, `0x0007`, and a boot nonce in
+   `RUN_STATUS`), and §5 maps it; the question is answered if BVM27 is
+   approved.
 5. **ESP32 and Pico bus ports?** Recommendation: yes, in parallel after F2.
 6. **Held outputs.** Approve session-held resources (a)? Recommendation: yes;
    without it an actuator cannot share a board with a sensor once BVM22 lands.
@@ -1053,3 +1982,50 @@ Each has a recommendation where there is one; none is decided.
     safe, with the library restoring only if the user's policy says so.
 13. **Stored programs.** Should something run them (at boot or on command)? Not
     needed for V1; standalone use today is ejection.
+14. **A duty set from the host.** Should `set` take a brightness while the
+    program runs? Today `brightness_permille` is fixed at construction
+    ([PWM LEDs](#pwm-leds)). Recommendation: not in V1; decide it together
+    with question 3, since a servo is the same question with a pulse width,
+    and after the program cache (7), which removes the undriven gap between
+    two duties.
+15. **The I²C operation bound.** Two figures, both **per transfer** (one
+    write, one read, or one write-then-read), not per transaction.
+    Recommendation: item BT gives the firmware a bus timeout of **25 ms**,
+    and the builder plans **30 ms**, the timeout plus 5 ms for the call
+    around it. H1's measurements confirm or change both. Until this is
+    answered the fixture carries 30 as a proposal only.
+16. **`safe="on"`.** Should a safe state of "on" exist at all? Recommendation:
+    yes, but only with `load="indicator"`; with `load="power"` it is
+    `config`. `safe` is the level driven while the device is open; a release
+    always ends undriven, so "on" could not be kept for a load that matters.
+17. **`on_error` defaulting to `stop`.** `load` and `safe` have no default;
+    should `on_error`? Recommendation: keep the default. `stop` is the one
+    policy valid with and without actuators, it drives the safe states, and
+    every other policy still has to be named.
+18. **`internal` resets the board before it closes every handle: confirm or
+    revert.** §5 now has the library send one best-effort `RESET_VM` after a
+    library defect, as after `board_fault`, report both outcomes, and treat a
+    failed reset as `board_unsafe`. It was adopted without waiting because it
+    is the safe direction: the alternative leaves a kept output driven while
+    the user sees `closed`. The cost is one frame sent by a library that has
+    just found a defect in itself. Confirm, or revert to "send nothing".
+19. **What `retry` re-reads.** `board_refused`, `not_ready`,
+    `malformed_reading`, `reading_out_of_range`. `board_refused` covers a
+    NACK, a timeout and a bad pin alike until D6, so retrying it also retries
+    causes a retry cannot cure, each at the cost of a `RESET_VM`.
+    Recommendation: keep it in the set (a NACK is the commonest transient),
+    bounded as now by `count` and the 10,000 ms total, and narrow it to the
+    transient causes when D6 can tell them apart.
+20. **The 32-bit pressure form.** About 1 Pa less accurate than the 64-bit
+    form, in exchange for the same integers as BVM24 and a form the VM can
+    run later. Recommendation: keep it for V1; the raw bytes are in every
+    Reading for anyone who wants the 64-bit result.
+21. **`rate_hz` limited to 26, 52, 104, 208.** The faster rates are left out
+    because the data sheet names them two ways and the link cannot read them.
+    Recommendation: keep the four; add the rest, under the names of the
+    `CTRL1_XL` table, when D5 (on-board sampling) gives them a use.
+
+Also open, with no decision needed yet: **`ProgramNotLoaded` has no `store`
+row in the board code table.** BVM27 lets `STORE_PROGRAM` answer it too, but
+nothing in this design sends `STORE_PROGRAM` in V1. The row is added, with
+its kind, by the first change that uses `STORE_PROGRAM` (stored deploy).

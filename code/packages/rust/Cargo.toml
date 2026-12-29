@@ -110,6 +110,7 @@ members = [
     "bootloader",
     "board-vm-arduino",
     "board-vm-eject",
+    "board-vm-fake-peripherals",
     "board-vm-asm",
     "board-vm-protocol",
     "board-vm-host",
