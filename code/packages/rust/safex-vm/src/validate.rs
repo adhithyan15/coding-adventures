@@ -41,7 +41,7 @@ use crate::ir::{
 use crate::limits::Limits;
 use crate::program::Inst;
 use crate::scan::{table_cost, StopError, Stops};
-use crate::trie::{construction_cost, partition};
+use crate::trie::construction_cost;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What validation learned, for lowering.
@@ -480,13 +480,20 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
                     return fail(Id::MalformedIr, "a choice needs a branch");
                 }
                 let jumps = 2 * (c.len() as u64 - 1);
-                if let Some((words, _)) = partition(pattern, c) {
-                    let cost = construction_cost(&words);
-                    let Some(total) = cost.and_then(|n| trie_steps.checked_add(n)) else {
-                        return fail(Id::CompileLimit, "lowering would take too many steps");
-                    };
-                    trie_steps = total;
-                }
+                // tree_shape already checked every index. Count only the
+                // immediate literal arms, without allocating words/others
+                // vectors or looking through an opaque sequence/capture.
+                let words = c
+                    .iter()
+                    .filter_map(|child| match &pattern.nodes[child.0].kind {
+                        NodeKind::Literal { text, .. } => Some(text.as_str()),
+                        _ => None,
+                    });
+                let Some(total) = construction_cost(words).and_then(|n| trie_steps.checked_add(n))
+                else {
+                    return fail(Id::CompileLimit, "lowering would take too many steps");
+                };
+                trie_steps = total;
                 (sum(&size).and_then(|n| n.checked_add(jumps)), sum(&work))
             }
             NodeKind::Repeat {
@@ -739,6 +746,81 @@ pub(crate) fn validate(pattern: &Pattern, limits: &Limits) -> Result<Validated, 
 mod tests {
     use super::*;
     use crate::ir::{Extent, Ir};
+
+    /// Independent small prices: literal work is scalar count plus one, a
+    /// set pays one, each sequence/choice adds one, and only two or more direct
+    /// literal arms
+    /// add the legacy byte/count trie fee. Opaque arms still cost ordinary
+    /// lowering work but cannot turn their children into keyword words.
+    #[test]
+    fn direct_choice_prices_keep_the_exact_validation_step_edge() {
+        let cases: &[(&[&str], u8, u64)] = &[
+            (&["a", "b"], 0, 13),
+            (&["é", "😀"], 0, 17),
+            (&["a", "a"], 0, 13),
+            (&["a"], 0, 3),
+            (&["a", "b"], 1, 14),
+            (&["b"], 2, 6),
+            (&[], 2, 4),
+        ];
+        for &(words, opaque, need) in cases {
+            let mut ir = Ir::new();
+            let mut arms: Vec<_> = words.iter().map(|text| ir.literal(text)).collect();
+            match opaque {
+                0 => {}
+                1 => arms.push(ir.set(&[('x', 'x')])),
+                2 => {
+                    let child = ir.literal("z");
+                    arms.push(ir.seq(&[child]));
+                }
+                _ => unreachable!("owned finite case"),
+            }
+            let root = ir.choice(&arms);
+            let pattern = ir.finish(root, Extent::WholeText);
+            let limits = Limits {
+                max_compile_steps: need,
+                ..Limits::default()
+            };
+            assert!(validate(&pattern, &limits).is_ok());
+            let short = Limits {
+                max_compile_steps: need - 1,
+                ..limits
+            };
+            let error = validate(&pattern, &short).unwrap_err();
+            assert_eq!(error.id, DiagnosticId::CompileLimit);
+            // A charged trie fails at the final aggregate check; a single
+            // word/opaque arm fails at its original node work check.
+            assert_eq!(error.span.is_none(), words.len() >= 2);
+            assert_eq!(
+                crate::CheckedPattern::compile(&pattern, short).unwrap_err(),
+                error
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_choices_fail_before_the_pricing_stream() {
+        let mut ir = Ir::new();
+        let empty = ir.literal("");
+        let other = ir.literal("a");
+        let root = ir.choice(&[empty, other]);
+        let pattern = ir.finish(root, Extent::Search);
+        let error = validate(&pattern, &Limits::default()).unwrap_err();
+        assert_eq!(error.id, DiagnosticId::MalformedIr);
+        assert_eq!(error.explanation, "a literal must not be empty");
+
+        let mut ir = Ir::new();
+        let root = ir.choice(&[NodeId(99)]);
+        let pattern = ir.finish(root, Extent::Search);
+        let limits = Limits {
+            max_compile_steps: 0,
+            ..Limits::default()
+        };
+        let error = validate(&pattern, &limits).unwrap_err();
+        assert_eq!(error.id, DiagnosticId::MalformedIr);
+        assert!(error.span.is_none());
+        assert_eq!(error.explanation, "a child must come before its parent");
+    }
 
     /// The price of a program's memory is checked before any of it exists. A
     /// whole-text `a` is four instructions: the two anchors, the character and

@@ -695,6 +695,52 @@ describe("grammarTokenize — indentation mode", () => {
     expect(betweenParens).not.toContain("NEWLINE");
   });
 
+  const layoutGrammar = parseTokenGrammar([
+    "mode: indentation",
+    "NAME = /[a-z]+/",
+    'COLON = ":"',
+    'LPAREN = "("',
+    'RPAREN = ")"',
+    'LBRACKET = "["',
+    'RBRACKET = "]"',
+    'PLUS = "+"',
+    "skip:",
+    "  WS = /[ \\t]+/",
+  ].join("\n"));
+
+  it("keeps the rest of a bracket continuation on the same logical line", () => {
+    const source = "outer:\n  call([\n       name]) + tail\n  next\n";
+    expect(types(grammarTokenize(source, layoutGrammar))).toEqual([
+      "NAME", "COLON", "NEWLINE", "INDENT",
+      "NAME", "LPAREN", "LBRACKET", "NAME", "RBRACKET", "RPAREN", "PLUS", "NAME", "NEWLINE",
+      "NAME", "NEWLINE", "DEDENT", "EOF",
+    ]);
+
+    const inconsistentDedent = source.replace("  next", " next");
+    expect(() => grammarTokenize(inconsistentDedent, layoutGrammar))
+      .toThrow(/4:2: Inconsistent dedent/);
+  });
+
+  it("terminates the last logical line before EOF dedents", () => {
+    const block = "outer:\n  inner:\n    name";
+    for (const ending of ["", "\n"]) {
+      const source = block + ending;
+      const tokens = grammarTokenize(source, layoutGrammar, { preserveSourceInfo: true });
+      expect(types(tokens)).toEqual([
+        "NAME", "COLON", "NEWLINE", "INDENT",
+        "NAME", "COLON", "NEWLINE", "INDENT",
+        "NAME", "NEWLINE", "DEDENT", "DEDENT", "EOF",
+      ]);
+      expect(tokens.slice(-4).map(({ startOffset, endOffset }) => [startOffset, endOffset]))
+        .toEqual([
+          [block.length, source.length],
+          [source.length, source.length],
+          [source.length, source.length],
+          [source.length, source.length],
+        ]);
+    }
+  });
+
   it("should skip blank lines without emitting tokens", () => {
     const grammar: TokenGrammar = {
       mode: "indentation",

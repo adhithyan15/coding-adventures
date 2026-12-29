@@ -31,10 +31,9 @@ use crate::stack_scan::{
     __gc_collect, __gc_collect_incremental_step,
 };
 use crate::{
-    __gc_alloc, __gc_alloc_kind, __gc_collection_count, __gc_kind_of, __gc_live_bytes,
-    __gc_register_kind, __gc_register_ref_array_kind, __gc_set_auto_minor, __gc_write_barrier,
+    __gc_alloc, __gc_collection_count, __gc_kind_of, __gc_live_bytes,
+    __gc_register_ref_array_kind, __gc_set_auto_minor, __gc_write_barrier,
 };
-use core::sync::atomic::{AtomicI64, Ordering};
 
 /// `__twig_gc_alloc(n)` → [`__gc_alloc`]. Called by the emitted code and by
 /// `dynval_runtime.c` for every heap allocation. Allocates `n` bytes under
@@ -76,21 +75,11 @@ pub extern "C" fn __twig_gc_alloc(n: i64) -> i64 {
 /// `end_to_end_gc_raw_discriminant_word_not_relocated`, which relocates a cell whose
 /// word 0 is the heap-tag-looking `0b10111`).
 ///
-/// The pair kind is registered once and memoized in `PAIR_KIND`. The AOT runtime
-/// is single-threaded, so the relaxed load/store carries no ordering hazard; a
-/// (theoretical) racing double-init would only register the identical `{0,8}`
-/// layout twice, and either id is a correct movable pair kind.
+/// The pair kind is registered once per heap. The payload is identified as a
+/// cell independently of its tracing layout.
 #[no_mangle]
 pub extern "C" fn __twig_gc_alloc_pair() -> i64 {
-    static PAIR_KIND: AtomicI64 = AtomicI64::new(0); // 0 = not yet registered
-    let mut kind = PAIR_KIND.load(Ordering::Relaxed);
-    if kind == 0 {
-        let offsets: [i64; 2] = [0, 8];
-        // SAFETY: `offsets` points to exactly `2` readable `i64` words.
-        kind = unsafe { __gc_register_kind(offsets.as_ptr(), 2) };
-        PAIR_KIND.store(kind, Ordering::Relaxed);
-    }
-    __gc_alloc_kind(2 * core::mem::size_of::<i64>() as i64, kind as u16)
+    crate::cell_access::alloc_pair()
 }
 
 /// `__twig_gc_register_ref_array_kind(fixed, fixed_count, tail_from)` →
