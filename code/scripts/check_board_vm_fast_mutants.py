@@ -21,6 +21,7 @@ Run: ``python3 code/scripts/check_board_vm_fast_mutants.py --check``
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -31,6 +32,8 @@ from pathlib import Path
 WALK = "src/fast/walk.rs"
 TRANSLATE = "src/fast/translate.rs"
 MODEL = "src/fast/model.rs"
+CHECK = "src/fast/check.rs"
+MOD = "src/fast/mod.rs"
 LIB = "src/lib.rs"
 
 # (name, what is weakened, [(file, anchor, replacement), ...])
@@ -186,6 +189,321 @@ MUTANTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
         "a run starts with the last run's frame",
         [(MODEL, "self.frame = [0; FRAME_SLOTS];", "")],
     ),
+    (
+        'join-fall-through-not-made-home',
+        'the operands of a path that falls into a target stay where they are',
+        [(TRANSLATE, 'if is_target && fell {', 'if false {')],
+    ),
+    (
+        'picture-kept-after-dead-code',
+        'code reached only by a jump believes the picture of the code before it',
+        [(TRANSLATE, 'if !fell {\n            self.ws.picture = [Entry::Home; STACK];', 'if false {\n            self.ws.picture = [Entry::Home; STACK];')],
+    ),
+    (
+        'epoch-never-bumped',
+        'a rewritten cache has the key of the old one',
+        [(MOD, 'self.key = None;\n        self.epoch = next_counter(self.epoch);', 'self.key = None;\n        self.epoch = self.epoch.max(1);')],
+    ),
+    (
+        'halt-depth-unfiltered',
+        "a halt whose depth is not the replay's still keeps a stack",
+        [(MODEL, 'replayed(workspace, word).filter(|hit| hit.depth == depth)', 'replayed(workspace, word)')],
+    ),
+    (
+        'bridge-run-time-capability-untested',
+        'the bridge calls what the board does not have',
+        [(MODEL, '.filter(|_| runtime.hal.capabilities().supports(id))', '')],
+    ),
+    (
+        'check-size',
+        'a cache of any length is taken',
+        [(CHECK, '!size.is_power_of_two() || size > MAX_CODE_WORDS ||', 'size > MAX_CODE_WORDS ||')],
+    ),
+    (
+        'check-port',
+        'an unsupported port is taken',
+        [(CHECK, '|| !port.is_supported() {\n        return Err(CheckError::Shape);', '{\n        return Err(CheckError::Shape);')],
+    ),
+    (
+        'check-board-capabilities',
+        'a call the board cannot make is taken',
+        [(CHECK, 'if checker.calls.iter().any(|&id| !capabilities.supports(id)) {', 'if false {')],
+    ),
+    (
+        'check-slot-limit',
+        'a slot past the limit is taken',
+        [(CHECK, 'if slot >= self.port.slot_limit() {', 'if false {')],
+    ),
+    (
+        'check-read-temporary',
+        'the temporary is read',
+        [(CHECK, 'if slot == self.port.temporary() {', 'if false {')],
+    ),
+    (
+        'check-constant-write',
+        'a constant slot is written',
+        [(CHECK, 'if slot >= self.port.constant_base() {', 'if false {')],
+    ),
+    (
+        'check-swap-shape',
+        'a torn swap is taken',
+        [(CHECK, '|| third != op::word(op::MOV, y, t, 0)', '')],
+    ),
+    (
+        'check-swap-fields',
+        'a swap with used spare fields is taken',
+        [(CHECK, 'Self::zero(u32::from(c) | u32::from(c2))?;', '')],
+    ),
+    (
+        'check-swap-writes',
+        'a swap moves a constant',
+        [(CHECK, 'self.write(x)?;\n        self.write(y)?;', '')],
+    ),
+    (
+        'check-count-fields',
+        'spare COUNT fields',
+        [(CHECK, 'op::COUNT => {\n                Self::zero(u32::from(b) | u32::from(c))?;', 'op::COUNT => {')],
+    ),
+    (
+        'check-mov-field',
+        'spare MOV field',
+        [(CHECK, 'op::MOV | op::NEZ => {\n                Self::zero(u32::from(c))?;', 'op::MOV | op::NEZ => {')],
+    ),
+    (
+        'check-loadk32-fields',
+        'spare LOADK32 fields',
+        [(CHECK, 'op::LOADK32 => {\n                Self::zero(u32::from(b) | u32::from(c))?;', 'op::LOADK32 => {')],
+    ),
+    (
+        'check-literal-field',
+        'spare literal-form field',
+        [(CHECK, 'contains(&code) => {\n                Self::zero(u32::from(c))?;', 'contains(&code) => {')],
+    ),
+    (
+        'check-jmp-field',
+        'spare JMP field',
+        [(CHECK, 'Self::zero(u32::from(a))?;\n                count', 'count')],
+    ),
+    (
+        'check-sleep-field',
+        'spare SLEEP field',
+        [(CHECK, 'self.calls_capability(CAP_TIME_SLEEP_MS)?;\n                Self::zero(u32::from(c))?;', 'self.calls_capability(CAP_TIME_SLEEP_MS)?;')],
+    ),
+    (
+        'check-now-field',
+        'spare NOW field',
+        [(CHECK, 'self.calls_capability(CAP_TIME_NOW_MS)?;\n                Self::zero(u32::from(c))?;', 'self.calls_capability(CAP_TIME_NOW_MS)?;')],
+    ),
+    (
+        'check-halt-field',
+        'spare HALT field',
+        [(CHECK, 'count = Self::counted(a)?;\n                Self::zero(u32::from(c))?;', 'count = Self::counted(a)?;')],
+    ),
+    (
+        'check-halt-depth',
+        'a HALT deeper than the stack',
+        [(CHECK, 'if b > self.port.max_stack {', 'if false {')],
+    ),
+    (
+        'check-final-halt',
+        "the final HALT's fields",
+        [(CHECK, 'if b > port.max_stack || c != 0 {', 'if false {')],
+    ),
+    (
+        'check-prologue-fields',
+        'spare prologue fields',
+        [(CHECK, 'Checker::zero(u32::from(b) | u32::from(c))?;', '')],
+    ),
+    (
+        'check-zero-count',
+        'a counted word may count nothing',
+        [(CHECK, 'if n == 0 {\n            return Err(CheckError::ZeroCount);', 'if false {\n            return Err(CheckError::ZeroCount);')],
+    ),
+    (
+        'check-jmp-zero-count',
+        'a JMP may count nothing',
+        [(CHECK, 'Self::zero(u32::from(a))?;\n                count = Self::counted(b)?;', 'Self::zero(u32::from(a))?;\n                count = u32::from(b);')],
+    ),
+    (
+        'check-gpio-open-capability',
+        'gpio-open without the module calling it',
+        [(CHECK, 'self.calls_capability(CAP_GPIO_OPEN)?;', '')],
+    ),
+    (
+        'check-gpio-write-capability',
+        'gpio-write without the module calling it',
+        [(CHECK, 'self.calls_capability(CAP_GPIO_WRITE)?;', '')],
+    ),
+    (
+        'check-gpio-read-capability',
+        'gpio-read without the module calling it',
+        [(CHECK, 'self.calls_capability(CAP_GPIO_READ)?;', '')],
+    ),
+    (
+        'check-gpio-close-capability',
+        'gpio-close without the module calling it',
+        [(CHECK, 'self.calls_capability(CAP_GPIO_CLOSE)?;', '')],
+    ),
+    (
+        'check-sleep-capability',
+        'sleep without the module calling it',
+        [(CHECK, 'self.calls_capability(CAP_TIME_SLEEP_MS)?;', '')],
+    ),
+    (
+        'check-now-capability',
+        'now without the module calling it',
+        [(CHECK, 'self.calls_capability(CAP_TIME_NOW_MS)?;', '')],
+    ),
+    (
+        'check-bridge-capability',
+        'a bridged call the module does not make',
+        [(CHECK, 'self.calls_capability(id)?;\n        let dedicated', 'let dedicated')],
+    ),
+    (
+        'check-mode-word',
+        'spare bits of the mode word',
+        [(CHECK, 'Self::zero(mode >> 8)?;', '')],
+    ),
+    (
+        'check-mode-slot',
+        'the mode slot is unchecked',
+        [(CHECK, 'self.read(mode as u8)?;', '')],
+    ),
+    (
+        'check-close-stack-mask',
+        'a mask names no stack position',
+        [(CHECK, 'if self.port.max_stack < 32 && mask >> self.port.max_stack != 0 {', 'if false {')],
+    ),
+    (
+        'check-bridge-dedicated',
+        'the bridge takes a dedicated id',
+        [(CHECK, 'if dedicated.contains(&id) || arguments', 'if arguments')],
+    ),
+    (
+        'check-bridge-arity',
+        'the bridge takes any arity',
+        [(CHECK, '|| arguments != row.operands.len() {\n            return Err', '{\n            return Err')],
+    ),
+    (
+        'check-bridge-bytes-result',
+        'the bridge takes a bytes result',
+        [(CHECK, 'if matches!(row.result, Some(CallResult::Value(set)) if set == TypeSet::BYTES) {', 'if false {')],
+    ),
+    (
+        'check-bridge-flags',
+        'the bridge takes any flags',
+        [(CHECK, 'if flags & !allowed != 0 || flags & required != required {', 'if false {')],
+    ),
+    (
+        'check-bridge-result-slot',
+        'a result is written anywhere',
+        [(CHECK, 'self.write(dest)?;\n        } else', '} else')],
+    ),
+    (
+        'check-bridge-depth-slot',
+        'a result-less destination is anything',
+        [(CHECK, '} else if !(Port::STACK_BASE..=self.port.constant_base()).contains(&dest) {', '} else if false {')],
+    ),
+    (
+        'check-bridge-tag-range',
+        'any tag code',
+        [(CHECK, 'if tag >= op::TAG_BYTES\n                ||', 'if tag > 31 ||')],
+    ),
+    (
+        'check-bridge-tag-accepted',
+        'any tag the call refuses',
+        [(CHECK, '|| !super::walk::Set(1 << tag).within(super::walk::Set::of(accepted))', '')],
+    ),
+    (
+        'check-bytes-operand',
+        'bytes for any operand',
+        [(CHECK, 'if accepted != TypeSet::BYTES\n                    ||', 'if')],
+    ),
+    (
+        'check-bytes-length',
+        'bytes longer than a buffer',
+        [(CHECK, '|| len > MAX_BYTE_BUFFER_LEN', '')],
+    ),
+    (
+        'check-bytes-bounds',
+        'bytes outside the pool',
+        [(CHECK, '|| offset + len > self.module.const_pool.len()', '')],
+    ),
+    (
+        'check-argument-field',
+        'spare argument bits',
+        [(CHECK, 'Self::zero(argument >> 16)?;', '')],
+    ),
+    (
+        'check-argument-slot',
+        'an argument slot is unchecked',
+        [(CHECK, 'self.read((argument >> 8) as u8)?;', '')],
+    ),
+    (
+        'check-close-local-mask',
+        'spare local-mask bits',
+        [(CHECK, 'Self::zero(self.word(index + length)? >> 8)?;', '')],
+    ),
+    (
+        'check-bridge-stack-mask',
+        'a bridged close mask names no position',
+        [(CHECK, 'self.stack_mask(self.word(index + length + 1)?)?;', '')],
+    ),
+    (
+        'check-return-depth',
+        'RETURN at any depth',
+        [(CHECK, 'if c >= self.port.max_stack || tag', 'if tag')],
+    ),
+    (
+        'check-return-tag',
+        'RETURN with any tag',
+        [(CHECK, '|| tag >= u32::from(op::TAG_BYTES) {', '{')],
+    ),
+    (
+        'check-check-point',
+        'work follows a call with no check point',
+        [(CHECK, 'if after_last_call && !matches!', 'if false && !matches!')],
+    ),
+    (
+        'check-sleep-last',
+        'a last sleep is not a last call',
+        [(CHECK, 'code == op::SLEEP_LAST || (', '(')],
+    ),
+    (
+        'check-bridge-last',
+        'a bridged call with no check point is not a last call',
+        [(CHECK, '|| (code == op::BRIDGE && flags & op::BRIDGE_CHECK_POINT == 0)', '|| (flags == 255)')],
+    ),
+    (
+        'check-count-sum',
+        'counts need not sum',
+        [(CHECK, 'if counted != instructions {', 'if false {')],
+    ),
+    (
+        'check-trap-margin',
+        'the image may fill the cache',
+        [(CHECK, 'halt + 2 >= size ||', '')],
+    ),
+    (
+        'check-trailing-words',
+        'anything may follow the HALT',
+        [(CHECK, '|| words[halt + 1..].iter().any(|&w| w != u32::from(op::TRAP))', '')],
+    ),
+    (
+        'check-jump-prologue',
+        'a jump into the prologue',
+        [(CHECK, 't >= prologue && t <= halt && marks.marked(t)', 't <= halt && marks.marked(t)')],
+    ),
+    (
+        'check-jump-start',
+        'a jump into literal words',
+        [(CHECK, 't >= prologue && t <= halt && marks.marked(t)', 't >= prologue && t <= halt')],
+    ),
+    (
+        'check-jump-swap',
+        'a jump into a swap',
+        [(CHECK, 'marks.unmark(index + 1);\n            marks.unmark(index + 2);', '')],
+    ),
 ]
 
 # A helper only the frame-scan mutants call: the wrong design, written out.
@@ -205,7 +523,15 @@ SCAN_ANCHOR = """
     /// "Closing rewrites the copies":"""
 
 CRATES = ("board-vm-ir", "board-vm-asm", "board-vm-runtime")
-TESTS = ("fast_differential", "fast_form")
+# The suite at both ports' stack depths.
+TESTS = ("fast16", "fast32")
+
+
+CHECKED_ENV = {
+    **os.environ,
+    "CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS": "true",
+    "CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS": "true",
+}
 
 
 def copy_crates(rust_root: Path, scratch: Path) -> Path:
@@ -240,14 +566,14 @@ def run_tests(crate: Path, toolchain: str | None) -> tuple[int, str]:
     if toolchain:
         argv.append(f"+{toolchain}")
     argv += ["test", "--offline", "--release", "--no-fail-fast",
-             "--features", "fast-model",
+             "--features", "fast-test-hooks",
              "--manifest-path", str(crate / "Cargo.toml"),
              "--target-dir", str(crate.parent / "target")]
     for test in TESTS:
         argv += ["--test", test]
     try:
         done = subprocess.run(argv, cwd=crate, capture_output=True, text=True,
-                              timeout=600, check=False)
+                              timeout=600, check=False, env=CHECKED_ENV)
     except subprocess.TimeoutExpired:
         # A mutant that hangs the tests is noticed, but it is not evidence of
         # a named failing test.
