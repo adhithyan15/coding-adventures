@@ -13,15 +13,21 @@
   list or quantifier in a reached model is an error.
 - Receipt format `ingot4-step-mutation 2`: total and well-typed counts, rungs, `inv=isa_inv` on equivalences that lean on
   the invariant. Totals: 5,730 edits of the catalogue, 56 ill-typed, 5,599 caught by the claim, 60 by the netlist, 15
-  equivalent, no survivor. The sweep takes about 4 minutes on one core. This supersedes the figures in the entry below.
-- API: `Discharge`, `FullDischarge`, `Engines`, `Outcome::Netlist`.
+  equivalent, no survivor. The sweep takes about 4 minutes on one core.
+- **Fixed: a tool fault or a spent budget could be recorded as a netlist catch.** The netlist is now asked only when the
+  discharge of the edited document answers `ok` or `W0820`; any other code is a survivor. The receipt does not change.
+- A catalogue form with no edit (another binary operator, unary `-`, a projection, a non-literal or over-wide constant) is
+  an error, not a skip. The builtin swaps (`bit_xor`, the `zext` width) are listed as not covered.
+- The committed receipt is compared byte for byte by `check-step-mutation` only; the test of it is now structural, so the
+  whole sweep runs once per build.
+- API: `Discharge`, `FullDischarge`, `Engines`, `Outcome::Netlist`, `judge_witness`, `run_strided`.
 
 ## Unreleased (VER04y slice 9, #21625: mutation sweep of the Warrant `step` model)
 
 - `gen-step-mutation` and `check-step-mutation` verbs, `src/step_sweep.rs` and `receipts/step-mutation.txt`: every edit of this catalogue
-  of the Ingot-4 ISA machine (`code/specs/hardware/ingot4-isa.warrant`), 1,950 edits, 56 refused by the checker, 1,838 refuted by
-  the document's own claim, 47 refuted by the CPU netlist (edits of helpers both machines share), 9 shown equivalent with a
-  DRAT-checked certificate (8 `sat-equal`, 1 `inv-equal`), no survivor. A budget that runs out is a survivor. Every 64th
+  of the Ingot-4 ISA machine (`code/specs/hardware/ingot4-isa.warrant`), 5,730 edits, 56 refused by the checker, 5,599 refuted by
+  the document's own claim, 60 refuted by the CPU netlist (edits of helpers both machines share), 15 shown equivalent with a
+  DRAT-checked certificate (13 `sat-equal`, 2 `inv-equal`), no survivor (figures of the catalogue as reviewed, the entry above). A budget that runs out is a survivor. Every 64th
   claim-refuted edit is also run through `warrant_machine::discharge_document` and must be refused.
 - BUILD and BUILD_windows run `check-step-mutation`. New path dependencies: the Warrant front end, `warrant-bitblast`,
   `warrant-machine`; `bit-blaster`, `cdcl-sat` and `hnl-aig` move from dev-dependencies. No new third-party dependency is used in the repository; `regex` enters

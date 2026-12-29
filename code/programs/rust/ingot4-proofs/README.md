@@ -677,6 +677,9 @@ model of the same signature. It is a catalogue, not every possible specification
 | caught by the netlist, rung `tested` | no claim refutation; at the witness, one point, the CPU netlist (`hnl-aig` `step64`) does not do what the edited `step` says. This is not the Warrant engine. The line records what the discharge said |
 | **survivor** | none of the above, including a solver budget that ran out. The sweep fails |
 
+The netlist is asked only after the discharge of the edited document answered `ok` or W0820. Any other code (a budget, a
+fault of the engine, an unknown code) is no verdict, and the edit is a survivor.
+
 The full discharge matters on both sides. Equivalence is judged on `isa_step` alone, and helpers such as `two_byte` also
 feed the micro-architecture (`done1`, `fetch_only`), so an edit can leave `step` unchanged and break the claim. And an
 edit of a helper both machines call can pass at the solver's one witness and still be refuted by the whole claim.
@@ -686,7 +689,8 @@ discharge (every 64th catch at a point, each exactly W0818) and every line that 
 5,730 edits, 5,674 well-typed (56 ill-typed), 5,599 caught by the claim (57 of them only by the full discharge), 60 by the
 netlist (59 the claim accepts; one the discharge refuses with W0820, not a counterexample), 13 `sat-equal`, 2 `inv-equal`,
 no survivor. Bounds: 8,192 edits, 10,000 conflicts per solve, 200,000 AND nodes per miter. The whole sweep takes about
-4 minutes on one core; BUILD runs it in `check-step-mutation` and once more in the release tests.
+4 minutes on one core; BUILD runs it once, in `check-step-mutation`. The tests check the committed receipt's document
+digest, edit count, survivor count and ids without sweeping again.
 
 ## The physical boundary: one clock, reset from `rst` (A5, #22228)
 

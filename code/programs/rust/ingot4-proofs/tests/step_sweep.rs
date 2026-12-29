@@ -1,17 +1,19 @@
 //! VER04y slice 9: the mutation sweep of the Warrant `step` model, and tests of the test.
 //!
-//! The full sweep is the BUILD's `check-step-mutation` line. Here: the catalogue, one edit of
-//! each outcome, and the negative controls that show a survivor is reported and never passed.
+//! The full sweep is the BUILD's `check-step-mutation` line, which holds the receipt byte for
+//! byte. Here: the catalogue, one edit of each outcome, the negative controls that show a
+//! survivor is reported and never passed, and the parts of the committed receipt that can be
+//! checked without running the sweep again.
 
 use coding_adventures_warrant_grammar::checker::CheckedWarrantModule;
 use coding_adventures_warrant_grammar::parser::WarrantFile;
-use ingot4_proofs::cli::{parse, run, run_step_mutation, Cmd};
+use ingot4_proofs::cli::{parse, run_step_mutation, Cmd};
 use ingot4_proofs::cpu;
 use ingot4_proofs::cpu_spec::TopLayout;
 use ingot4_proofs::step_sweep::{
-    apply, edits, judge_edit, sweep, Budget, Certificate, ClaimRefuter, Discharge, Edit,
-    EditResult, Engines, FullDischarge, NetlistRefuter, Outcome, Refuter, Report, Witness,
-    DEFAULT_RECEIPT, DOCUMENT,
+    apply, edits, judge_edit, judge_witness, run_strided, sweep, Budget, Certificate, ClaimRefuter,
+    Discharge, Edit, EditResult, Engines, FullDischarge, NetlistRefuter, Outcome, Refuter, Report,
+    Witness, DEFAULT_RECEIPT, DOCUMENT, MAX_EDITS,
 };
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -285,6 +287,36 @@ fn without_the_netlist_a_shared_helper_edit_survives() {
 /// A discharge that gives neither `ok` nor `W0818` settles nothing, whatever the miter said.
 #[test]
 fn any_other_discharge_code_is_a_survivor() {
+    // With the REAL netlist. `jcn_any/0/dual` passes the claim at the witness point and the
+    // netlist refutes it, so the only thing between these codes and a netlist catch is the
+    // rule that the netlist is asked after `ok` or `W0820` and nothing else.
+    let (cut, layout) = netlist();
+    let net = NetlistRefuter { cut, layout };
+    let nets: [&dyn Refuter; 1] = [&net];
+    for code in ["W0813", "W0819", "W0821", "W0001", "garbage"] {
+        let odd = Engines {
+            replay: &[&ClaimRefuter],
+            discharge: &Gives(code),
+            netlist: &nets,
+        };
+        let got = judged("jcn_any/0/dual", &odd);
+        assert!(
+            matches!(&got, Outcome::Survivor(w) if w.contains(code)),
+            "{code}: {got:?}"
+        );
+    }
+    // The two verdicts do reach it.
+    for code in ["ok", "W0820"] {
+        let verdict = Engines {
+            replay: &[&ClaimRefuter],
+            discharge: &Gives(code),
+            netlist: &nets,
+        };
+        assert_eq!(
+            judged("jcn_any/0/dual", &verdict),
+            Outcome::Netlist(code.to_string())
+        );
+    }
     for code in ["W0819", "W0821"] {
         let odd = Engines {
             replay: &[],
@@ -510,12 +542,244 @@ fn the_commands_parse_write_compare_and_fail_closed() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// The committed receipt is what the whole sweep, run through the command, produces.
+/// The parts of the committed receipt that need no sweep: it names this document, it counts
+/// this catalogue, it records no survivor, and every edit it lists is one of the catalogue.
+/// That the whole file is what the sweep produces, byte for byte, is the BUILD's
+/// `check-step-mutation` line; running it a second time here would only cost the same minutes.
 #[test]
-fn the_committed_receipt_is_current() {
-    let (code, out, errors) = run(&Cmd::CheckStepMutation(PathBuf::from(DEFAULT_RECEIPT)));
-    assert_eq!(code, 0, "{errors:?}");
-    assert!(out.iter().any(|l| l.ends_with("is current")), "{out:?}");
+fn the_committed_receipt_names_this_document_and_catalogue() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(DEFAULT_RECEIPT);
+    let text = std::fs::read_to_string(path).expect("the committed receipt");
+    let sha = coding_adventures_sha256::sha256_hex(DOCUMENT.as_bytes());
+    let mut lines = text.lines();
+    assert_eq!(lines.next(), Some("ingot4-step-mutation 2"));
+    assert_eq!(
+        lines.next(),
+        Some(format!("document warrant:{sha}").as_str())
+    );
+    let totals = text
+        .lines()
+        .find(|l| l.starts_with("edits "))
+        .expect("the totals");
+    let count = format!("edits {} ", all_edits().len());
+    assert!(totals.starts_with(&count), "{totals}");
+    assert!(totals.ends_with(" survivors 0"), "{totals}");
+    // Every line that names an edit: `engine <id> ..` and `<id> <outcome> ..`.
+    let ids: BTreeSet<&str> = all_edits().iter().map(|e| e.id.as_str()).collect();
+    let mut listed = 0;
+    for line in text.lines() {
+        let mut words = line.split(' ');
+        let id = match words.next() {
+            Some("engine") => words.next().unwrap_or(""),
+            Some(w) if w.matches('/').count() == 2 && w.starts_with(char::is_alphabetic) => w,
+            _ => continue,
+        };
+        // The `mutation` header line names the netlist, not an edit.
+        if id == "mutation" {
+            continue;
+        }
+        assert!(ids.contains(id), "{line}");
+        assert!(!line.contains(" survivor "), "{line}");
+        listed += 1;
+    }
+    assert!(listed > 100, "{listed}");
+}
+
+/// The wiring of the committed sweep (the document, the netlist, the three engines), over a
+/// few edits of it.
+#[test]
+fn a_far_strided_run_uses_the_committed_engines() {
+    let r = run_strided(1_000).expect("runs");
+    assert_eq!(r.results.len(), all_edits().len().div_ceil(1_000));
+    assert_eq!(r.failures(), Vec::<String>::new());
+    assert_eq!(
+        r.document,
+        coding_adventures_sha256::sha256_hex(DOCUMENT.as_bytes())
+    );
+    assert!(r.netlist.starts_with("module ingot4_top_w12 netlist "));
+}
+
+/// An edit of `isa_acc` that replaces `from`, which the document holds once in that model,
+/// by `to`. It is written by hand: no operator of the catalogue reads the second byte where
+/// the original did not.
+fn in_isa_acc(from: &str, to: &str) -> Edit {
+    let model = DOCUMENT.find("model isa_acc(").expect("isa_acc");
+    let at = model + DOCUMENT[model..].find(from).expect(from);
+    Edit {
+        id: "isa_acc/0/by-hand".to_string(),
+        operator: "by-hand",
+        replace: vec![(at, at + from.len(), to.to_string())],
+    }
+}
+
+/// `ext-equal`, and only where it is due. `LDM` (`hi` 13) is one byte long, so it has no
+/// second byte: an edit that reads `b2` there differs from the original as a function (at
+/// `b2 != 0`) yet not on any instruction `ext` produces. The same reading of `b2` in the
+/// ladder's last arm is a different matter, because `FIM`, `JCN`, `JUN` and `JMS` reach it
+/// and their second byte is real.
+#[test]
+fn an_edit_of_the_second_byte_of_a_one_byte_instruction_is_ext_equal() {
+    let engines = engines(&[]);
+    let ignored = in_isa_acc(
+        "then lo(e.b1)\n",
+        "then bit_xor(lo(e.b1), extract<3,0>(e.b2))\n",
+    );
+    assert_eq!(
+        judge_edit(DOCUMENT, &ignored, &engines, Budget::default()),
+        Ok(Outcome::Equivalent(Certificate::ExtEqual))
+    );
+    let read = in_isa_acc("else s.acc)", "else bit_xor(s.acc, extract<3,0>(e.b2)))");
+    assert_eq!(
+        judge_edit(DOCUMENT, &read, &engines, Budget::default()),
+        Ok(Outcome::Caught("claim"))
+    );
+}
+
+/// The guard before the refuters: if the evaluator gives the same next state for both
+/// documents at the solver's point, the solver's model is not borne out. No refuter is asked,
+/// and the edit is a survivor. The point is built by hand, since a sound solver and
+/// evaluator do not produce one.
+#[test]
+fn an_unconfirmed_witness_is_a_survivor() {
+    let yes = Says("yes", true);
+    let replay: [&dyn Refuter; 1] = [&yes];
+    let eager = Engines {
+        replay: &replay,
+        discharge: &Gives("W0818"),
+        netlist: &replay,
+    };
+    let same = Witness {
+        state: vec![false; 120],
+        b1: 0,
+        b2: 0,
+        test: false,
+        original: vec![true],
+        edited: vec![true],
+    };
+    let got = warrant_machine::load::with_document(DOCUMENT.as_bytes(), |file, checked| {
+        judge_witness((file, checked), DOCUMENT, &same, &eager)
+    })
+    .expect("the document loads");
+    assert!(
+        matches!(&got, Ok(Outcome::Survivor(w)) if w.contains("does not confirm")),
+        "{got:?}"
+    );
+}
+
+/// The edited `step` may not fit where the original does. That is no verdict, so the edit is
+/// a survivor. The budget is found, not written down: the least number of AND nodes that
+/// holds an unchanged document, which a much larger edited `step` then exceeds.
+#[test]
+fn an_edited_step_over_the_node_budget_is_a_survivor() {
+    let same = Edit {
+        id: "x/0/nothing".to_string(),
+        operator: "nothing",
+        replace: Vec::new(),
+    };
+    let blind = Engines {
+        replay: &[],
+        discharge: &Gives("ok"),
+        netlist: &[],
+    };
+    let with = |edit: &Edit, ands| {
+        let budget = Budget {
+            ands,
+            ..Budget::default()
+        };
+        judge_edit(DOCUMENT, edit, &blind, budget)
+    };
+    let (mut low, mut high) = (0, Budget::default().ands);
+    while low + 1 < high {
+        let mid = (low + high) / 2;
+        match with(&same, mid) {
+            Ok(Outcome::Equivalent(_)) => high = mid,
+            _ => low = mid,
+        }
+    }
+    let term = " + concat(extract<7,0>(s.pc), s.acc)".repeat(24);
+    let sum = format!("then s.pc + bits<12>(2){term}");
+    let at = DOCUMENT
+        .find("else if two_byte(e.b1) then s.pc + bits<12>(2)")
+        .expect("the arm of isa_pc")
+        + "else if two_byte(e.b1) ".len();
+    let big = Edit {
+        id: "x/0/big".to_string(),
+        operator: "big",
+        replace: vec![(at, at + "then s.pc + bits<12>(2)".len(), sum)],
+    };
+    let got = with(&big, high);
+    assert!(
+        matches!(&got, Ok(Outcome::Survivor(w)) if w.contains("AND")),
+        "{got:?}"
+    );
+}
+
+/// A document with more edits than the sweep takes is an error, not a shorter sweep.
+#[test]
+fn a_catalogue_over_its_bound_is_an_error() {
+    let mut doc = String::from("warrant t v1 profile machine\n");
+    let sum = vec!["bits<16>(1)"; 32].join(" + ");
+    let per_model = 32 * 16;
+    let models = MAX_EDITS / per_model + 1;
+    for k in 0..models {
+        let call = if k == 0 {
+            "a".to_string()
+        } else {
+            format!("m{}(a)", k - 1)
+        };
+        doc.push_str(&format!(
+            "  model m{k}(a: Bits<16>) -> Bits<16> = {call} + {sum}\n"
+        ));
+    }
+    let got = edits(&doc, &format!("m{}", models - 1));
+    assert!(
+        got.as_ref().is_err_and(|e| e.contains("more than")),
+        "{:?}",
+        got.map(|e| e.len())
+    );
+}
+
+/// The claim is replayed from a state of the micro-architecture built from the witness. An
+/// edit of `uarch_abs` that no longer maps it back is a fault of that construction, so it is
+/// an error and not a catch.
+#[test]
+fn a_wiring_that_does_not_map_the_witness_back_is_an_error() {
+    let from = "s.r15, s.e1, s.e2, s.e0, s.sp, s.halted))";
+    let at = DOCUMENT.find(from).expect("uarch_abs");
+    let text = apply(
+        DOCUMENT,
+        &Edit {
+            id: "x/0/abs".to_string(),
+            operator: "abs",
+            replace: vec![(
+                at,
+                at + from.len(),
+                "s.r15, s.e2, s.e1, s.e0, s.sp, s.halted))".to_string(),
+            )],
+        },
+    )
+    .expect("applies");
+    // `stack0` alone is not zero, so exchanging `e1` and `e2` shows. The ISA state is 120
+    // bits, and `stack0` follows `pc`, `acc`, `cy` and the sixteen registers.
+    let mut state = vec![false; 120];
+    state[12 + 4 + 1 + 64] = true;
+    let w = Witness {
+        state,
+        b1: 0,
+        b2: 0,
+        test: false,
+        original: Vec::new(),
+        edited: Vec::new(),
+    };
+    let got = warrant_machine::load::with_document(text.as_bytes(), |file, checked| {
+        ClaimRefuter.refutes(file, checked, &w)
+    })
+    .expect("the edited document loads");
+    assert!(
+        got.as_ref()
+            .is_err_and(|e| e.contains("does not map to itself")),
+        "{got:?}"
+    );
 }
 
 /// A miter too small for the unedited `step` is a harness error, not an outcome.

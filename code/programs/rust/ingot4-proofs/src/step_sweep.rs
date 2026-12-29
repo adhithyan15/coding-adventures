@@ -25,8 +25,15 @@
 //!
 //! Three rules keep the catalogue honest. An exchange of the branches of an `if` is the same
 //! function as negating its condition, so only `negate` is an edit. A `callee` replacement that
-//! would make a model call itself is not a model, so it is not an edit. A `match`, a list or a
-//! quantifier in a reached model is an **error**, not a subtree silently left unedited.
+//! would make a model call itself is not a model, so it is not an edit. And nothing is skipped
+//! in silence: a form the catalogue has no edit for is an **error**. That is a `match`, a list,
+//! a quantifier, unary `-`, a projection, any binary operator the `dual` row does not name
+//! (`<`, `>`, `<=`, `>=`, `*`, `=>`), a constant that is not a number, a `bits`, `bit` or
+//! `extract` whose width or index is not a literal, and a constant wider than 64 bits.
+//!
+//! **Not covered.** The builtin operators are left as they are: `bit_xor` is never exchanged for
+//! `bit_and` or `bit_or`, the width of `zext` is never moved, and `concat` is edited only by
+//! exchanging its arguments (`swap-args`). The sweep says nothing about a fault of that kind.
 //!
 //! The `dual` edit is made on the tree, not on the text: `((a) or (b))` cannot re-associate
 //! with its neighbours as a bare `or` in the middle of `x and y or z` would.
@@ -43,18 +50,27 @@
 //!              |        |-- W0818 ---------> caught: claim  (the claim sees more than `step`)
 //!              |        `-- any other code --> SURVIVOR
 //!              |-- budget ran out ----------------------------------> SURVIVOR
-//!              `-- SAT: a witness (s, e), confirmed by the evaluator
+//!              `-- SAT: a witness (s, e)
+//!                      |-- the evaluator does not confirm it -------> SURVIVOR
 //!                      |-- the edited claim fails at that point ----> caught: claim
 //!                      `-- otherwise discharge the edited document IN FULL
 //!                               |-- W0818 -------------------------> caught: claim
-//!                               |-- else, the CPU netlist run from s disagrees
-//!                               |         (the line records what the discharge said)
-//!                               |                                    -> caught: netlist
-//!                               `-- anything else -----------------> SURVIVOR
+//!                               |-- `ok` or W0820: ask the CPU netlist, run from s
+//!                               |        |-- it disagrees ---------> caught: netlist
+//!                               |        |                (the line records `ok` or W0820)
+//!                               |        `-- it agrees -----------> SURVIVOR
+//!                               `-- any other code ---------------> SURVIVOR
 //! ```
 //!
 //! A **survivor** is a failure of the sweep: an edit that is neither caught nor shown
 //! equivalent. A budget that runs out is a survivor, never a catch.
+//!
+//! **The netlist is asked only after a verdict.** `ok` says the claim accepts the edit and
+//! `W0820` says the claim is vacuous under it (a clock count no input selects): both are
+//! answers about the edited document. Every other code, a budget (`W0813`, `W0819`), an engine
+//! fault (`W0821`), a parse error or a code nobody knows, says that the discharge did not get as
+//! far as an answer. Recording such a run as a netlist catch would let a broken or starved tool
+//! count as evidence, so it is a survivor and the netlist is not consulted.
 //!
 //! ### Why the discharge is consulted for equivalent edits
 //!
@@ -136,6 +152,12 @@ const CLAIM: &str = "step";
 const ILL_TYPED: &str = "W0301";
 /// The discharge code of a refuted claim.
 const REFUTED: &str = "W0818";
+/// The discharge code of a vacuous claim: a verdict about the document, not a counterexample.
+const VACUOUS: &str = "W0820";
+/// What [`FullDischarge`] answers when the claim is accepted.
+const ACCEPTED: &str = "ok";
+/// The widest constant whose bits the `literal` edit can flip (it is held in a `u64`).
+const MAX_LITERAL_BITS: u64 = 64;
 /// The receipt's name of a catch the full discharge made.
 const FULL_DISCHARGE: &str = "full-discharge";
 
@@ -296,8 +318,14 @@ impl Catalogue<'_> {
             BinaryOp::Or => "and",
             BinaryOp::Add => "-",
             BinaryOp::Sub => "+",
-            // No other operator exists on hardware values.
-            _ => return Ok(()),
+            // No other operator has a dual here. One that turned up would be a rule of the
+            // instruction set with no edit, so the sweep stops and says so.
+            other => {
+                return Err(format!(
+                    "`{}` uses `{other:?}`, which the catalogue does not edit",
+                    self.model
+                ));
+            }
         };
         let (l, r) = (self.text(span(left))?, self.text(span(right))?);
         self.one("dual", whole, format!("(({l}) {to} ({r}))"));
@@ -396,22 +424,20 @@ impl Catalogue<'_> {
             _ => None,
         };
         match (called.as_str(), widths, args.unwrap_or(&[])) {
-            // `bits<W>(n)`: each bit of the constant flipped on its own.
-            ("bits", [Width::Literal(w)], [a]) => {
-                if let Some(v) = number(a) {
-                    for k in 0..(*w).min(16) {
-                        self.one("literal", span(a), (v ^ (1 << k)).to_string());
-                    }
+            // `bits<W>(n)`: each bit of the constant flipped on its own, every one of the `W`.
+            ("bits", [Width::Literal(w)], [a]) if *w <= MAX_LITERAL_BITS => {
+                let v = number(a).ok_or_else(|| self.uneditable("bits"))?;
+                for k in 0..*w {
+                    self.one("literal", span(a), (v ^ (1u64 << k)).to_string());
                 }
             }
             // `bit(x, k)`: the index moved by one each way (the checker refuses a bad one).
             ("bit", [], [_, k]) => {
-                if let Some(v) = number(k) {
-                    if v > 0 {
-                        self.one("index", span(k), (v - 1).to_string());
-                    }
-                    self.one("index", span(k), (v + 1).to_string());
+                let v = number(k).ok_or_else(|| self.uneditable("bit"))?;
+                if v > 0 {
+                    self.one("index", span(k), (v - 1).to_string());
                 }
+                self.one("index", span(k), (v + 1).to_string());
             }
             // `extract<h,l>(x)`: the window moved by one each way.
             ("extract", [Width::Literal(h), Width::Literal(l)], _) => {
@@ -424,6 +450,8 @@ impl Catalogue<'_> {
                 }
                 self.one("window", head, format!("extract<{},{}>", h + 1, l + 1));
             }
+            // The same three builtins in any other shape would be left unedited.
+            ("bits" | "bit" | "extract", _, _) => return Err(self.uneditable(&called)),
             (_, _, list) => {
                 if args.is_none() {
                     self.replaced(segments, s);
@@ -436,6 +464,14 @@ impl Catalogue<'_> {
             }
         }
         Ok(())
+    }
+
+    /// The error for a builtin written in a form that has no edit.
+    fn uneditable(&self, builtin: &str) -> String {
+        format!(
+            "`{}` writes `{builtin}` in a form the catalogue does not edit",
+            self.model
+        )
     }
 
     fn walk(&mut self, e: &Expression<'_>) -> Result<(), String> {
@@ -490,7 +526,28 @@ impl Catalogue<'_> {
                     self.model
                 ));
             }
-            _ => {}
+            Expression::Unary {
+                op: UnaryOp::Neg, ..
+            }
+            | Expression::Project { .. } => {
+                return Err(format!(
+                    "`{}` has a unary `-` or a projection, which the catalogue does not edit",
+                    self.model
+                ));
+            }
+            // A number is edited by the `bits`, `bit` or `extract` that holds it.
+            Expression::Literal {
+                lit: Literal::U64(_) | Literal::U8(_) | Literal::Int(_),
+                ..
+            } => {}
+            Expression::Literal { .. } => {
+                return Err(format!(
+                    "`{}` has a constant the catalogue does not edit",
+                    self.model
+                ));
+            }
+            // No edit of the bracket itself: its contents are walked below.
+            Expression::Grouped { .. } | Expression::Tuple { .. } => {}
         }
         for child in children(e) {
             self.walk(child)?;
@@ -958,7 +1015,7 @@ pub struct FullDischarge;
 impl Discharge for FullDischarge {
     fn code(&self, document: &str) -> String {
         match discharge_document(document.as_bytes(), CLAIM, &DischargeLimits::default()) {
-            Ok(_) => "ok".to_string(),
+            Ok(_) => ACCEPTED.to_string(),
             Err(d) => d.code,
         }
     }
@@ -987,7 +1044,8 @@ pub enum Outcome {
     /// `full-discharge` (the claim solved in full), or the name of a replay refuter.
     Caught(&'static str),
     /// Refuted at one point by the CPU netlist, and by no claim refutation; holds what the
-    /// full discharge of the edited document said (`ok`: the claim accepts the edit).
+    /// full discharge of the edited document said: `ok` (the claim accepts the edit) or
+    /// `W0820` (the claim is vacuous under it). No other code reaches the netlist.
     Netlist(String),
     /// Neither caught nor shown equivalent: a failure.
     Survivor(String),
@@ -1044,13 +1102,60 @@ fn witness_of(model: &[bool]) -> Result<Witness, String> {
 /// (`done1`, `fetch_only`) that the miter of `isa_step` does not see.
 fn equivalent(certificate: Certificate, discharge: &str) -> Outcome {
     match discharge {
-        "ok" => Outcome::Equivalent(certificate),
+        ACCEPTED => Outcome::Equivalent(certificate),
         REFUTED => Outcome::Caught(FULL_DISCHARGE),
         code => Outcome::Survivor(format!(
             "{} by the miter, and the discharge gives {code}",
             certificate.form()
         )),
     }
+}
+
+/// Classify an edit whose miter found the two `step`s different at `w`.
+///
+/// `edited` is the parsed and checked edited document and `text` its source (the discharge
+/// takes bytes). `w.original` and `w.edited` are the **evaluator's** next states of the two
+/// documents at the solver's point; this is where they are held against each other, so a
+/// solver model the evaluator does not bear out is never handed to a refuter.
+pub fn judge_witness(
+    edited: (&WarrantFile<'_>, &CheckedWarrantModule),
+    text: &str,
+    w: &Witness,
+    engines: &Engines<'_>,
+) -> Result<Outcome, String> {
+    let (file, checked) = edited;
+    if w.original == w.edited {
+        return Ok(Outcome::Survivor(
+            "the evaluator does not confirm the solver's witness".to_string(),
+        ));
+    }
+    for r in engines.replay {
+        if r.refutes(file, checked, w)? {
+            return Ok(Outcome::Caught(r.name()));
+        }
+    }
+    let code = engines.discharge.code(text);
+    let at = format!("differs at b1={:#04x} b2={:#04x}", w.b1, w.b2);
+    match code.as_str() {
+        REFUTED => return Ok(Outcome::Caught(FULL_DISCHARGE)),
+        // A verdict about the document: the netlist may now be asked.
+        ACCEPTED | VACUOUS => {}
+        // A budget, a fault or an unknown code is no verdict, and no netlist run turns it
+        // into one.
+        other => {
+            return Ok(Outcome::Survivor(format!(
+                "{at}, the discharge gives {other}, which is no verdict"
+            )));
+        }
+    }
+    for r in engines.netlist {
+        if r.refutes(file, checked, w)? {
+            return Ok(Outcome::Netlist(code));
+        }
+    }
+    Ok(Outcome::Survivor(format!(
+        "{at}, the discharge gives {code} and nothing refutes it"
+    )))
 }
 
 /// Classify one edit of `source`.
@@ -1071,29 +1176,7 @@ pub fn judge_edit(
             let mut w = witness_of(&found)?;
             w.original = step_of(file, checked, &w)?;
             w.edited = step_of(edited, echecked, &w)?;
-            if w.original == w.edited {
-                return Ok(Outcome::Survivor(
-                    "the evaluator does not confirm the solver's witness".to_string(),
-                ));
-            }
-            for r in engines.replay {
-                if r.refutes(edited, echecked, &w)? {
-                    return Ok(Outcome::Caught(r.name()));
-                }
-            }
-            let code = engines.discharge.code(&text);
-            if code == REFUTED {
-                return Ok(Outcome::Caught(FULL_DISCHARGE));
-            }
-            for r in engines.netlist {
-                if r.refutes(edited, echecked, &w)? {
-                    return Ok(Outcome::Netlist(code));
-                }
-            }
-            Ok(Outcome::Survivor(format!(
-                "differs at b1={:#04x} b2={:#04x}, the discharge gives {code} and nothing refutes it",
-                w.b1, w.b2
-            )))
+            judge_witness((edited, echecked), &text, &w, engines)
         });
         match inner {
             Ok(r) => r,
@@ -1250,6 +1333,12 @@ pub fn sweep(
 /// The committed sweep: [`DOCUMENT`], every edit of the catalogue, the claim at a point and in
 /// full, and the CPU netlist at `W = 12`.
 pub fn run() -> Result<Report, String> {
+    run_strided(1)
+}
+
+/// [`run`] over every `stride`-th edit only, with the same engines and budgets. The committed
+/// receipt is the sweep at stride 1; a larger stride lets a test drive this wiring quickly.
+pub fn run_strided(stride: usize) -> Result<Report, String> {
     let net = crate::cpu::flat_top(12)?;
     let bytes = hnl_flat::write(&net).map_err(|e| format!("cannot write the netlist: {e:?}"))?;
     let layout = TopLayout::of(&net)?;
@@ -1266,7 +1355,7 @@ pub fn run() -> Result<Report, String> {
             discharge: &FullDischarge,
             netlist: &[&netlist],
         },
-        1,
+        stride,
         Budget::default(),
     )
 }
@@ -1274,6 +1363,7 @@ pub fn run() -> Result<Report, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use coding_adventures_warrant_grammar::parser::ProjKey;
 
     /// A `match`, a list or a quantifier in a reached model is an error of the catalogue.
     /// A machine document cannot hold one that checks, so the trees are built by hand.
@@ -1314,6 +1404,114 @@ mod tests {
             assert!(got.is_err_and(|w| w.contains("does not edit")));
             assert!(c.out.is_empty());
         }
+    }
+
+    /// A catalogue over the text `source`, with nothing walked yet.
+    fn empty(source: &str) -> Catalogue<'_> {
+        Catalogue {
+            source,
+            records: Records::new(),
+            signatures: Vec::new(),
+            atoms: Vec::new(),
+            model: "m".to_string(),
+            n: 0,
+            out: Vec::new(),
+        }
+    }
+
+    /// Every other form with no edit is an error too: an operator without a dual, unary `-`,
+    /// a projection, a constant that is not a number, and a `bits`, `bit` or `extract` whose
+    /// width or index is not a literal (or a constant too wide to flip bit by bit).
+    #[test]
+    fn a_form_with_no_edit_is_never_skipped_in_silence() {
+        let yes = || Expression::Literal {
+            lit: Literal::Bool(true),
+            span: (0, 4),
+        };
+        let number = |v| Expression::Literal {
+            lit: Literal::Int(v),
+            span: (0, 1),
+        };
+        let call = |name, widths, args| Expression::Reference {
+            name: QualifiedName {
+                segments: vec![name],
+                span: (0, 0),
+            },
+            widths,
+            args: Some(args),
+            span: (0, 0),
+        };
+        let mut forms: Vec<Expression<'_>> = [
+            BinaryOp::Implies,
+            BinaryOp::Lt,
+            BinaryOp::Gt,
+            BinaryOp::Le,
+            BinaryOp::Ge,
+            BinaryOp::Mul,
+        ]
+        .into_iter()
+        .map(|op| Expression::Binary {
+            op,
+            left: Box::new(yes()),
+            right: Box::new(yes()),
+            span: (0, 4),
+        })
+        .collect();
+        forms.push(Expression::Unary {
+            op: UnaryOp::Neg,
+            operand: Box::new(yes()),
+            span: (0, 4),
+        });
+        forms.push(Expression::Project {
+            base: Box::new(yes()),
+            key: ProjKey::Index(0),
+            span: (0, 4),
+        });
+        forms.push(Expression::Literal {
+            lit: Literal::Bytes("00"),
+            span: (0, 4),
+        });
+        let width = Width::Literal;
+        forms.push(call("bits", vec![width(65)], vec![number(0)]));
+        forms.push(call("bits", vec![width(4)], vec![yes()]));
+        forms.push(call("bits", Vec::new(), vec![number(0)]));
+        forms.push(call("bit", Vec::new(), vec![yes(), yes()]));
+        forms.push(call("extract", vec![width(3)], vec![yes()]));
+        for e in &forms {
+            let got = empty("true").walk(e);
+            assert!(
+                got.as_ref().is_err_and(|w| w.contains("does not edit")),
+                "{e:?}: {got:?}"
+            );
+        }
+        // Every bit of a constant is flipped, past the sixteenth too.
+        let mut c = empty("0");
+        c.walk(&call("bits", vec![width(64)], vec![number(0)]))
+            .expect("a 64-bit constant");
+        assert_eq!(c.out.len(), 64);
+        assert_eq!(c.out[63].replace[0].2, (1u64 << 63).to_string());
+    }
+
+    /// A leaf the netlist has no flops for is an error of the harness, whatever its shape.
+    #[test]
+    fn the_netlist_refuter_refuses_a_leaf_it_does_not_know() {
+        let net = crate::cpu::flat_top(12).expect("netlist");
+        let layout = TopLayout::of(&net).expect("layout");
+        let cut = hnl_aig::import(&net).expect("import");
+        let refuter = NetlistRefuter {
+            cut: &cut,
+            layout: &layout,
+        };
+        for (name, why) in [
+            ("r16", "no such register"),
+            ("stack3", "no such stack slot"),
+            ("zz", "no flop for `zz`"),
+            ("rx", "no flop for `rx`"),
+        ] {
+            let got = refuter.flops(name);
+            assert!(got.as_ref().is_err_and(|e| e.contains(why)), "{got:?}");
+        }
+        assert_eq!(refuter.flops("cy"), Ok(vec![layout.cy]));
     }
 
     /// Field types resolve through aliases; a type that is not a hardware one is refused.

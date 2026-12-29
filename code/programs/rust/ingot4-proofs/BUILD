@@ -68,6 +68,8 @@ cargo run --locked --release -q -- check-adequacy-evidence
 # src/step_sweep.rs, on the ISA machine of code/specs/hardware/ingot4-isa.warrant, is refused by the
 # checker, refuted (by the document's own claim, at a point or discharged in full, or else by the CPU
 # netlist at one point) or shown equivalent with a DRAT-checked certificate; a survivor fails the
-# build.  The whole catalogue, no sample (about 4 minutes on one core; the release test line above
-# runs it once too).  Regenerate with `cargo run --release -- gen-step-mutation`.
+# build.  The whole catalogue, no sample (about 4 minutes on one core), compared byte for byte.  This is
+# the only place the whole sweep runs: tests/step_sweep.rs checks the committed receipt's document
+# digest, edit count, survivor count and ids, and drives a few edits.  Regenerate with
+# `cargo run --release -- gen-step-mutation`.
 cargo run --locked --release -q -- check-step-mutation
