@@ -461,6 +461,10 @@ class TestCommonFiles:
     def test_changelog_has_version(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             generate_common_files(tmp, "test-pkg", "A test", "python", 0, [])
-            with open(os.path.join(tmp, "CHANGELOG.md")) as f:
-                content = f.read()
-            assert "0.1.0" in content
+            assert not os.path.exists(os.path.join(tmp, "CHANGELOG.md"))
+            shards = os.path.join(tmp, "CHANGELOG.d")
+            assert sorted(os.listdir(shards)) == ["00010-0-1-0-3ba7e5b6.md", "_meta.md"]
+            with open(os.path.join(shards, "_meta.md")) as f:
+                assert f.read().startswith("# Changelog\n")
+            with open(os.path.join(shards, "00010-0-1-0-3ba7e5b6.md")) as f:
+                assert f.read().startswith("## [0.1.0]\n")
