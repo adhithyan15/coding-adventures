@@ -564,7 +564,7 @@ pub(crate) enum AfterCall {
 mod tests {
     extern crate std;
 
-    use super::{Dispatch, DISPATCH_FORM, DISPATCH_SOURCE_HASH, FAST_SOURCE_HASH};
+    use super::{DISPATCH_SOURCE_HASH, FAST_SOURCE_HASH};
     use std::vec::Vec;
 
     /// The code between each pair of markers, hashed with 64-bit FNV-1a:
@@ -619,16 +619,6 @@ mod tests {
         ]);
         assert_eq!(regions, 5);
         assert_eq!(hash, FAST_SOURCE_HASH, "{hash:#x}; see FAST_SOURCE_HASH");
-    }
-
-    #[test]
-    fn a_build_with_the_fast_form_says_so() {
-        let expected = if cfg!(feature = "fast-form") {
-            Dispatch::FastLoop1
-        } else {
-            Dispatch::Interpreter1
-        };
-        assert_eq!(DISPATCH_FORM.dispatch, expected);
     }
 
     #[test]

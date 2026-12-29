@@ -709,6 +709,11 @@ MUTANTS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
         [(LIB, "            self.ran_in = None;\n        }\n    }\n",
           "        }\n    }\n")],
     ),
+    (
+        "timed-entry-keeps-record",
+        "a timed fast entry that refuses keeps the last record",
+        [(RUN, "self.ran_in = None;\n        let flagged", "let flagged")],
+    ),
 ]
 
 # A helper only the frame-scan mutants call: the wrong design, written out.

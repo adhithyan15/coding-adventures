@@ -16,9 +16,10 @@ use std::collections::BTreeMap;
 
 use board_vm_asm::Assembler;
 use board_vm_ir::{Op, *};
-use board_vm_runtime::fast::{FastRunError, ProgramId, Workspace};
+use board_vm_runtime::fast::{FastRunError, ProgramId, RanIn, Workspace};
 use board_vm_runtime::{
-    HalError, RunCursor, RunEnd, RunStatus, Runtime, RuntimeErrorKind, SliceLimits,
+    Dispatch, HalError, RunCursor, RunEnd, RunStatus, Runtime, RuntimeErrorKind, SliceLimits,
+    DISPATCH_FORM,
 };
 
 use super::common::*;
@@ -507,6 +508,87 @@ fn a_timed_entry_falls_back_cuts_and_invalidates() {
         Err(FastRunError::CursorInvalidated)
     );
     assert_eq!(cursor, RunCursor::new());
+}
+
+/// A timed entry clears the record before anything can turn it away. Each way
+/// of leaving early follows a run that was fast, and must not look like one.
+#[test]
+fn a_timed_entry_that_refuses_keeps_no_record() {
+    let bytes = module_of(0, |asm| {
+        asm.op(Op::PushU8(2))
+            .op(Op::PushU8(1))
+            .op(call(CAP_GPIO_OPEN));
+        asm.op(Op::LocalSet(6));
+        laps(asm, 100, |asm| {
+            asm.op(Op::Nop);
+        });
+    });
+    let module = parse(&bytes);
+    let mut words = vec![0; WORDS];
+    let mut board = FastBoard::new(&mut words);
+    let mut workspace = Workspace::new();
+    board
+        .translate(request(&module), &mut workspace)
+        .expect("an image");
+    let mut run = |vm: &mut Vm, form: &mut _, cursor: &mut RunCursor, limits: &SliceLimits| {
+        vm.run_module_fast_timed_slice(
+            form,
+            PROGRAM,
+            &module,
+            &mut workspace,
+            cursor,
+            limits,
+            false,
+        )
+    };
+    let short = timing(8, u32::MAX).limits;
+    for exit in [
+        "the pause is gone",
+        "cleanup is pending",
+        "the clock stopped",
+    ] {
+        let mut vm = new_vm(timing(1, 1));
+        let mut cursor = RunCursor::new();
+        let report = run(&mut vm, &mut board.form, &mut cursor, &short).unwrap();
+        assert_eq!(report.status, RunStatus::BudgetExceeded, "{exit}");
+        assert_eq!(vm.ran_in(), Some(RanIn::Fast), "{exit}");
+
+        let mut limits = short;
+        let expected = match exit {
+            "the pause is gone" => {
+                vm.release_all().unwrap();
+                None
+            }
+            "cleanup is pending" => {
+                // A release failed, and must succeed before anything new
+                // starts.
+                vm.hal_mut().fail_close = true;
+                assert!(vm.release_all().is_err());
+                cursor = RunCursor::new();
+                Some(RuntimeErrorKind::CleanupPending)
+            }
+            _ => {
+                // By the time the resume reads it.
+                vm.hal_mut().stops_after = Some(0);
+                limits.stuck_clock_instructions = 0;
+                Some(RuntimeErrorKind::ClockStuck)
+            }
+        };
+        let refused = run(&mut vm, &mut board.form, &mut cursor, &limits);
+        let kind = refused.map_err(|error| match error {
+            FastRunError::Run(error) => Some(error.kind),
+            FastRunError::CursorInvalidated => None,
+        });
+        assert_eq!(kind, Err(expected), "{exit}");
+        assert_eq!(vm.ran_in(), None, "{exit}");
+    }
+}
+
+/// A build with the fast form names it: this suite only builds with the
+/// feature, so the answer is written out rather than worked out.
+#[test]
+fn a_build_with_the_fast_form_says_so() {
+    assert_eq!(DISPATCH_FORM.dispatch, Dispatch::FastLoop1);
 }
 
 #[test]
