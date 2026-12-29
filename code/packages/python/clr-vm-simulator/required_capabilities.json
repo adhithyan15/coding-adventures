@@ -1,5 +1,7 @@
 {
-  "capabilities": [
-    "filesystem"
-  ]
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "python/clr-vm-simulator",
+  "capabilities": [],
+  "justification": "Pure computation. Decodes and interprets caller-supplied assembly bytes in memory with no filesystem, network, process, or environment access."
 }

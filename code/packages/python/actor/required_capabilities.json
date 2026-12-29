@@ -6,15 +6,39 @@
     {
       "category": "time",
       "action": "read",
-      "target": "monotonic",
+      "target": "*",
       "justification": "Uses time.monotonic_ns() for message ordering and channel creation timestamps."
     },
     {
-      "category": "fs",
-      "action": "read_write",
+      "category": "rand",
+      "action": "read",
       "target": "*",
-      "justification": "Opens log files for writing and reading channel message history."
+      "justification": "Mints message ids with uuid.uuid4()."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "caller-named-channel-log-directory",
+      "justification": "Channel.persist creates the caller's log directory and any missing parents."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "caller-named-channel-log-directory/*.log",
+      "justification": "Channel.persist writes and fsyncs the channel's {name}.log file."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "caller-named-channel-log-directory/*.log",
+      "justification": "Channel.recover replays the channel's {name}.log file."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "ActorSystem logs dead letters and handler failures; with no handler configured, Python logging writes them to stderr."
     }
   ],
-  "justification": "Actor message ordering requires monotonic time, and channel logging writes to files."
+  "justification": "Actor message ordering needs monotonic time and random ids, channel persistence writes and replays one log file per channel, and failures are logged."
 }
