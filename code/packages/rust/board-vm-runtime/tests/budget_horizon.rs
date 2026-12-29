@@ -43,10 +43,20 @@
 //!   than any correct run could (each lap of those programs makes one call),
 //!   "watchdog: 3 board calls, more than any budgeted run can make".
 //!
-//! The other tests contain loops that make no calls, so on that broken
-//! runtime they do not fail: they never return (`the_bound_is_reached_exactly`
-//! was observed to spin). A test that hangs reports nothing, which is why the
-//! two tests above build their loops around a call and a watchdog.
+//! * `the_bound_is_reached_exactly`, `the_runtime_stops_where_...` and
+//!   `random_bytes_...` contain loops that make no board call, which the
+//!   board's watchdog cannot see: on the broken runtime they spin. They run
+//!   under [`must_finish`], a second watchdog that fails the test when its
+//!   body is still running after [`PATIENCE`], "watchdog: still running
+//!   after 120s". (Before that watchdog existed, `the_bound_is_reached_exactly`
+//!   hung the whole test run.)
+//!
+//! * `a_budget_stop_inside_a_loop_...` fails on the board's watchdog and
+//!   `the_largest_budget_...` on its expected stop.
+//!
+//! So all seven tests fail on the broken runtime and none hangs. A test that
+//! hangs reports nothing, which is why every test here whose programs can
+//! loop has one of the two watchdogs.
 
 use board_vm_ir::{
     decode_next, encode_op, CapabilitySet, Op, CAP_GPIO_OPEN, CAP_TIME_SLEEP_MS, MAX_LOCALS,
@@ -116,6 +126,44 @@ impl BoardHal for CountingHal {
         7
     }
 }
+
+/// The second watchdog, for loops that make no board call.
+///
+/// [`CountingHal`] can only stop a runaway program that calls the board. A
+/// lap of nothing but `NOP`s and a jump is invisible to it, and some tests
+/// need exactly such laps (the tightest case of the bound has only one-byte
+/// instructions). Nothing outside the runtime can count those instructions,
+/// so the only independent limit left is time: the body runs on its own
+/// thread, and if it has not finished in [`PATIENCE`] the test fails. The
+/// limit is hundreds of times what the body takes, so a slow machine does not
+/// trip it. A panic in the body is passed on unchanged.
+///
+/// The runaway thread is not stopped (a thread cannot be); it ends with the
+/// test process, which exits once every test has reported.
+fn must_finish(body: fn()) {
+    let (done, finished) = std::sync::mpsc::channel::<()>();
+    let worker = std::thread::spawn(move || {
+        body();
+        let _ = done.send(());
+    });
+    match finished.recv_timeout(PATIENCE) {
+        Ok(()) => worker.join().expect("the body already finished"),
+        // The sender was dropped without sending: the body panicked.
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            if let Err(panic) = worker.join() {
+                std::panic::resume_unwind(panic);
+            }
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => panic!(
+            "watchdog: still running after {PATIENCE:?}; \
+             the instruction budget is not being enforced"
+        ),
+    }
+}
+
+/// How long [`must_finish`] waits. The slowest body takes well under a
+/// second in a release build and a few seconds unoptimised.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(120);
 
 type Vm = Runtime<CountingHal, STACK, 2>;
 
@@ -523,6 +571,10 @@ fn random_program(rng: &mut Rng) -> Vec<u8> {
 
 #[test]
 fn the_runtime_stops_where_a_reference_interpreter_stops() {
+    must_finish(the_runtime_stops_where_a_reference_interpreter_stops_body);
+}
+
+fn the_runtime_stops_where_a_reference_interpreter_stops_body() {
     const SEED: u64 = 0x00B0_D6E7_0000_0001;
     let mut rng = Rng(SEED);
     // (halted, stopped by budget, failed, slices that ran past their budget)
@@ -748,6 +800,10 @@ fn a_program_that_loops_for_ever_always_ends_in_budget_exceeded() {
 
 #[test]
 fn the_bound_is_reached_exactly() {
+    must_finish(the_bound_is_reached_exactly_body);
+}
+
+fn the_bound_is_reached_exactly_body() {
     // Straight-line code reaches the bound for a run that halts: L one-byte
     // instructions on a budget of 1 all run, and 1 - 1 + L = L.
     for len in 1..=40usize {
@@ -872,6 +928,10 @@ fn random_bytes(rng: &mut Rng) -> Vec<u8> {
 
 #[test]
 fn random_bytes_never_panic_and_never_pass_the_bound() {
+    must_finish(random_bytes_never_panic_and_never_pass_the_bound_body);
+}
+
+fn random_bytes_never_panic_and_never_pass_the_bound_body() {
     const SEED: u64 = 0x00F0_22ED_B17E_0001;
     let mut rng = Rng(SEED);
     // Slices that (halted, were stopped by their budget, failed).

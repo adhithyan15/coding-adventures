@@ -19,14 +19,20 @@ assert anything.
 own bound on the work done: the fake board counts its calls and panics past
 a limit no correct run can reach, so a run-away program becomes a failed
 assertion with a message ("watchdog: 3 board calls...") instead of a hang.
-The test file's header says which tests fail under the mutant and which
-would hang.
+A loop that makes no board call is invisible to that counter, and the
+tightest case of the bound needs exactly such a loop. Nothing outside the
+interpreter can count its instructions, so those tests run their body on a
+thread and fail when it has not finished in two minutes, hundreds of times
+what it needs. With both, every test in the file fails under the mutant and
+none hangs.
 
 **Do differently.**
 
 - Give every test of a termination or liveness guarantee an independent
-  stop: a step counter in the fake collaborator, not a wall-clock timeout
-  in the harness. It must not depend on the mechanism under test.
+  stop inside the test: a step counter in the fake collaborator where the
+  program touches one, and a generous time limit on a worker thread where it
+  does not. It must not depend on the mechanism under test, and it must not
+  be a timeout in the harness.
 - Run the negative control before believing the test, and record which
   tests it turns red. A mutant that hangs the suite is a finding about the
   suite.

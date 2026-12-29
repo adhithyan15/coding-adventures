@@ -841,8 +841,11 @@ The package-level validation record includes these concrete domains:
   ("budget 1, code length 24, executed 47: past the bound"), and the
   endless-loop test fails at its first case on its board watchdog (each lap
   makes one board call, and the test board panics after more calls than a
-  budgeted run can make). The tests whose loops make no calls do not fail on
-  that broken runtime; they never return.
+  budgeted run can make). A loop that makes no board call is invisible to
+  that watchdog, so the tests that contain such loops run their body on a
+  thread and fail when it is still running after two minutes (hundreds of
+  times what it needs). With both watchdogs all seven tests of the file fail
+  on that broken runtime and none hangs.
 - **Instruction decoding:** independently enumerate the declared opcode-byte
   set and the reserved bytes. For each instruction form with operands, check
   every strict truncated prefix and the complete encoding; exercise signed
