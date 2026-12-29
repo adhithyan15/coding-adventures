@@ -522,18 +522,7 @@ fn validate_capability(op: Op, board_caps: FeatureSet) -> Result<(), ValidateErr
     let Some(capability_id) = called_capability(op) else {
         return Ok(());
     };
-    // The `dns.exchange_udp*` calls send over a UDP socket. A set made by the
-    // rules that has `dns` has `udp` too (`FeatureRule::DnsRequiresUdp`), but
-    // until step 3.2 computes each set and checks the rules there, a
-    // hand-stated one might not, so ask for both here.
-    let needs_udp = matches!(
-        capability_id,
-        CAP_NETWORK_DNS_EXCHANGE_UDP
-            | CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY
-            | CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK
-    );
-    if board_caps.supports_call(capability_id) && (!needs_udp || board_caps.contains(Feature::Udp))
-    {
+    if board_caps.runs_call(capability_id) {
         Ok(())
     } else {
         Err(ValidateError::UnsupportedCapability(capability_id))

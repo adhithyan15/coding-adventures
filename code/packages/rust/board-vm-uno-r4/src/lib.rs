@@ -1691,7 +1691,7 @@ pub const fn uno_r4_device_descriptor_for_capabilities(
         max_frame_payload: DEFAULT_MAX_FRAME_PAYLOAD,
         supports_store_program: capabilities.contains(Feature::Storage),
         capabilities: if target.supports_wifi_module
-            && target.supports_led_matrix
+            && capabilities.contains(Feature::LedMatrix)
             && capabilities.contains(Feature::Pwm)
             && capabilities.contains(Feature::Adc)
             && capabilities.contains(Feature::Dac)
@@ -1709,7 +1709,7 @@ pub const fn uno_r4_device_descriptor_for_capabilities(
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_STORAGE_NETWORK_TCP_UDP_WIFI_DNS_AND_LED_MATRIX_CAPABILITIES
         } else if target.supports_wifi_module
-            && target.supports_led_matrix
+            && capabilities.contains(Feature::LedMatrix)
             && capabilities.contains(Feature::Pwm)
             && capabilities.contains(Feature::Adc)
             && capabilities.contains(Feature::Dac)
@@ -1725,7 +1725,7 @@ pub const fn uno_r4_device_descriptor_for_capabilities(
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_STORAGE_NETWORK_TCP_UDP_AND_LED_MATRIX_CAPABILITIES
         } else if target.supports_wifi_module
-            && target.supports_led_matrix
+            && capabilities.contains(Feature::LedMatrix)
             && capabilities.contains(Feature::Pwm)
             && capabilities.contains(Feature::Adc)
             && capabilities.contains(Feature::Dac)
@@ -1739,7 +1739,7 @@ pub const fn uno_r4_device_descriptor_for_capabilities(
             && capabilities.contains(Feature::Tcp)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_STORAGE_NETWORK_TCP_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
+        } else if capabilities.contains(Feature::LedMatrix)
             && capabilities.contains(Feature::Pwm)
             && capabilities.contains(Feature::Adc)
             && capabilities.contains(Feature::Dac)
@@ -1752,7 +1752,7 @@ pub const fn uno_r4_device_descriptor_for_capabilities(
             && capabilities.contains(Feature::Storage)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_STORAGE_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
+        } else if capabilities.contains(Feature::LedMatrix)
             && capabilities.contains(Feature::Pwm)
             && capabilities.contains(Feature::Adc)
             && capabilities.contains(Feature::Dac)
@@ -1764,7 +1764,7 @@ pub const fn uno_r4_device_descriptor_for_capabilities(
             && capabilities.contains(Feature::Watchdog)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
+        } else if capabilities.contains(Feature::LedMatrix)
             && capabilities.contains(Feature::Pwm)
             && capabilities.contains(Feature::Adc)
             && capabilities.contains(Feature::Dac)
@@ -1775,7 +1775,7 @@ pub const fn uno_r4_device_descriptor_for_capabilities(
             && capabilities.contains(Feature::Rtc)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
+        } else if capabilities.contains(Feature::LedMatrix)
             && capabilities.contains(Feature::Pwm)
             && capabilities.contains(Feature::Adc)
             && capabilities.contains(Feature::Dac)
@@ -1785,7 +1785,7 @@ pub const fn uno_r4_device_descriptor_for_capabilities(
             && capabilities.contains(Feature::Can)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
+        } else if capabilities.contains(Feature::LedMatrix)
             && capabilities.contains(Feature::Pwm)
             && capabilities.contains(Feature::Adc)
             && capabilities.contains(Feature::Dac)
@@ -1795,7 +1795,7 @@ pub const fn uno_r4_device_descriptor_for_capabilities(
             && capabilities.contains(Feature::Rtc)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_RTC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
+        } else if capabilities.contains(Feature::LedMatrix)
             && capabilities.contains(Feature::Pwm)
             && capabilities.contains(Feature::Adc)
             && capabilities.contains(Feature::Dac)
@@ -1804,7 +1804,7 @@ pub const fn uno_r4_device_descriptor_for_capabilities(
             && capabilities.contains(Feature::Uart)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
+        } else if capabilities.contains(Feature::LedMatrix)
             && capabilities.contains(Feature::Pwm)
             && capabilities.contains(Feature::Adc)
             && capabilities.contains(Feature::Dac)
@@ -1812,41 +1812,41 @@ pub const fn uno_r4_device_descriptor_for_capabilities(
             && capabilities.contains(Feature::Spi)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
+        } else if capabilities.contains(Feature::LedMatrix)
             && capabilities.contains(Feature::Pwm)
             && capabilities.contains(Feature::Adc)
             && capabilities.contains(Feature::Dac)
             && capabilities.contains(Feature::I2c)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_I2C_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
+        } else if capabilities.contains(Feature::LedMatrix)
             && capabilities.contains(Feature::Pwm)
             && capabilities.contains(Feature::Adc)
             && capabilities.contains(Feature::Dac)
         {
             &BLINK_MVP_WITH_PWM_ADC_DAC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
+        } else if capabilities.contains(Feature::LedMatrix)
             && capabilities.contains(Feature::Pwm)
             && capabilities.contains(Feature::Dac)
         {
             &BLINK_MVP_WITH_PWM_DAC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
+        } else if capabilities.contains(Feature::LedMatrix)
             && capabilities.contains(Feature::Adc)
             && capabilities.contains(Feature::Dac)
         {
             &BLINK_MVP_WITH_ADC_DAC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix && capabilities.contains(Feature::Dac) {
+        } else if capabilities.contains(Feature::LedMatrix) && capabilities.contains(Feature::Dac) {
             &BLINK_MVP_WITH_DAC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix
+        } else if capabilities.contains(Feature::LedMatrix)
             && capabilities.contains(Feature::Pwm)
             && capabilities.contains(Feature::Adc)
         {
             &BLINK_MVP_WITH_PWM_ADC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix && capabilities.contains(Feature::Pwm) {
+        } else if capabilities.contains(Feature::LedMatrix) && capabilities.contains(Feature::Pwm) {
             &BLINK_MVP_WITH_PWM_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix && capabilities.contains(Feature::Adc) {
+        } else if capabilities.contains(Feature::LedMatrix) && capabilities.contains(Feature::Adc) {
             &BLINK_MVP_WITH_ADC_AND_LED_MATRIX_CAPABILITIES
-        } else if target.supports_led_matrix {
+        } else if capabilities.contains(Feature::LedMatrix) {
             &BLINK_MVP_WITH_LED_MATRIX_CAPABILITIES
         } else if capabilities.contains(Feature::Pwm)
             && capabilities.contains(Feature::Adc)
@@ -2480,6 +2480,47 @@ mod tests {
         }
     }
 
+    /// Whatever set a board in this tree has, the table chosen for it lists
+    /// exactly those calls: the firmware's two backends (the LED one has
+    /// nothing but its matrix, the PWM one drives peripherals), the bench
+    /// image's GPIO and time, and each whole target.
+    #[test]
+    fn the_descriptor_table_lists_exactly_the_calls_the_set_has() {
+        let blink = FeatureSet::blink_mvp();
+        let peripherals = blink
+            .with(Feature::Pwm)
+            .with(Feature::Adc)
+            .with(Feature::Dac)
+            .with(Feature::I2c)
+            .with(Feature::Spi)
+            .with(Feature::Uart);
+        for (target, set) in [
+            (&UNO_R4_MINIMA, blink),
+            (&UNO_R4_WIFI, blink),
+            (&UNO_R4_WIFI, blink.with(Feature::LedMatrix)),
+            (&UNO_R4_MINIMA, peripherals),
+            (&UNO_R4_WIFI, peripherals.with(Feature::LedMatrix)),
+            (&UNO_R4_MINIMA, UNO_R4_MINIMA.features),
+            (&UNO_R4_WIFI, UNO_R4_WIFI.features),
+            (
+                &UNO_R4_WIFI,
+                <UnoR4Board<Wifi, FakeBackend> as BoardHal>::FEATURES,
+            ),
+            (
+                &UNO_R4_MINIMA,
+                <UnoR4Board<Minima, FakeBackend> as BoardHal>::FEATURES,
+            ),
+        ] {
+            let descriptor = uno_r4_device_descriptor_for_capabilities(target, 0, set);
+            assert!(
+                board_vm_device::table_lists_exactly(descriptor.capabilities, set),
+                "{} {:?}",
+                target.board_id,
+                set.features().collect::<std::vec::Vec<_>>()
+            );
+        }
+    }
+
     #[test]
     fn descriptor_targets_cortex_m4f() {
         assert_eq!(UNO_R4_MINIMA.core, "Arm Cortex-M4F");
@@ -2658,19 +2699,12 @@ mod tests {
     fn a_descriptor_for_what_the_hal_runs_fits_one_caps_report() {
         let descriptor =
             uno_r4_device_descriptor_for_capabilities(&UNO_R4_WIFI, 7, FeatureSet::blink_mvp());
-        // GPIO, sleep and clock, plus `led_matrix.frame`, which the
-        // constructor adds for any target with a matrix. A HAL without one
-        // still never runs it: admission needs the HAL's support as well as
-        // the advertisement. Tightening that is a change to production
-        // descriptors, left to its own change.
-        assert_eq!(
-            descriptor.capabilities,
-            &BLINK_MVP_WITH_LED_MATRIX_CAPABILITIES
-        );
-        assert_eq!(
-            caps_answer(descriptor),
-            Ok(BLINK_MVP_WITH_LED_MATRIX_CAPABILITIES.len())
-        );
+        // GPIO, sleep and clock. The target has an LED matrix, but the set
+        // has no `led_matrix`, so the table does not offer the call: the
+        // device admits by the HAL's set alone, and a table that listed more
+        // would promise a call that is then refused.
+        assert_eq!(descriptor.capabilities, &BLINK_MVP_CAPABILITIES);
+        assert_eq!(caps_answer(descriptor), Ok(BLINK_MVP_CAPABILITIES.len()));
     }
 
     /// The whole Uno R4 WiFi table does not fit a 256-byte frame. Until the

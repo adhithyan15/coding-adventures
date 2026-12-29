@@ -919,6 +919,25 @@ mod tests {
     type Board = LoopbackBoard<256, 8, 8>;
     const HALT: &[u8] = b"BVM1\x01\0\x01\0\x01\0\0";
 
+    /// The loopback's `CAPS_REPORT` offers no call its HAL does not run, and
+    /// leaves out one it does: `time.now_ms`, which shares the `time` bit
+    /// with `time.sleep_ms`. The list is older than the bit, its bytes are
+    /// part of what the host clients are tested against, and step 3.4 deletes
+    /// it, so it is pinned here as it is rather than changed.
+    #[test]
+    fn the_descriptor_table_offers_no_call_the_hal_does_not_run() {
+        let table = capability_descriptors();
+        for call in board_vm_ir::features::CALL_FEATURES {
+            let listed = table.iter().any(|entry| {
+                entry.id == call.id
+                    && entry.flags & board_vm_protocol::CAP_FLAG_BYTECODE_CALLABLE != 0
+            });
+            let runs = <FakeHal as BoardHal>::FEATURES.supports_call(call.id);
+            let left_out = call.id == board_vm_ir::CAP_TIME_NOW_MS;
+            assert_eq!(listed, runs && !left_out, "{}", call.name);
+        }
+    }
+
     #[test]
     fn observer_capacity_preserves_first_events_and_drops_newest() {
         let mut observer = EventObserver::<FAKE_HAL_EVENT_CAPACITY>::new();

@@ -558,6 +558,22 @@ impl FeatureSet {
         }
     }
 
+    /// Whether [`validate`](crate::validate) admits the call for this set:
+    /// [`supports_call`](Self::supports_call), and `udp` too for the
+    /// `dns.exchange_udp*` calls, which send over a UDP socket. A set made by
+    /// the rules that has `dns` has `udp` anyway
+    /// ([`FeatureRule::DnsRequiresUdp`]), but until step 3.2 computes each set
+    /// and checks the rules there, a hand-stated one might not.
+    pub const fn runs_call(self, capability_id: u16) -> bool {
+        let needs_udp = matches!(
+            capability_id,
+            crate::CAP_NETWORK_DNS_EXCHANGE_UDP
+                | crate::CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY
+                | crate::CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK
+        );
+        self.supports_call(capability_id) && (!needs_udp || self.contains(Feature::Udp))
+    }
+
     /// The wire form: a word count of 1, then the word, least significant
     /// byte first.
     pub const fn encode(self) -> [u8; ENCODED_FEATURE_SET_LEN] {

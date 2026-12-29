@@ -593,6 +593,15 @@ mod tests {
         }
     }
 
+    /// The table the board sends lists exactly the calls its HAL runs.
+    #[test]
+    fn the_descriptor_table_lists_exactly_the_calls_the_hal_runs() {
+        assert!(board_vm_device::table_lists_exactly(
+            pico_device_descriptor(&PICO, 0).capabilities,
+            <PicoBoard<FakeBackend> as BoardHal>::FEATURES,
+        ));
+    }
+
     #[test]
     fn descriptor_targets_rp2040() {
         assert_eq!(PICO.mcu, "RP2040");

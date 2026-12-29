@@ -2,15 +2,17 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use board_vm_client::{BoardVmClient, ClientError, RunReportInfo, RunValue};
-use board_vm_device::{DeviceDescriptor, BLINK_MVP_CAPABILITIES};
+use board_vm_device::{table_lists_exactly, DeviceDescriptor, BLINK_MVP_CAPABILITIES};
 use board_vm_host::{
     write_network_dns_resolve_module, write_network_wifi_associate_module,
     write_network_wifi_disconnect_module, write_network_wifi_status_module,
     NetworkDnsResolveProgram, NetworkWifiAssociateProgram, NetworkWifiDisconnectProgram,
     NetworkWifiStatusProgram,
 };
+use board_vm_ir::features::{call_feature, CALL_FEATURES};
 use board_vm_ir::{
-    Feature, FeatureSet, CAP_NETWORK_DNS_RESOLVE, CAP_NETWORK_WIFI_ASSOCIATE,
+    Feature, FeatureSet, CAP_NETWORK_DNS_QUERY, CAP_NETWORK_DNS_RESOLVE,
+    CAP_NETWORK_DNS_RESPONSE_IPV4, CAP_NETWORK_DNS_SET_SERVER, CAP_NETWORK_WIFI_ASSOCIATE,
     CAP_NETWORK_WIFI_DISCONNECT, CAP_NETWORK_WIFI_STATUS,
 };
 use board_vm_loopback::FakeHal;
@@ -415,6 +417,47 @@ fn rejects_unadvertised_wifi_and_invalid_interfaces_before_join() {
     ));
     assert_eq!(present.radio.attempts.get(), 0);
     present.expect_status(Status::Offline);
+}
+
+/// The table a station with a radio sends offers no call it does not run.
+/// It leaves out three calls that the `dns` bit covers, because this model
+/// does not implement them: a bit stands for every call of its feature, and
+/// the station refuses these when they are made. Step 3.2 computes the
+/// set from the traits a backend implements, so a partial feature will not be
+/// expressible.
+#[test]
+fn the_station_table_offers_no_call_the_station_does_not_run() {
+    let features = <FakeStation as BoardHal>::FEATURES;
+    let unlisted: Vec<u16> = CALL_FEATURES
+        .iter()
+        .map(|call| call.id)
+        .filter(|&id| features.runs_call(id))
+        .filter(|&id| !STATION_CAPS.iter().any(|entry| entry.id == id))
+        .collect();
+    assert_eq!(
+        unlisted,
+        [
+            CAP_NETWORK_DNS_SET_SERVER,
+            CAP_NETWORK_DNS_QUERY,
+            CAP_NETWORK_DNS_RESPONSE_IPV4
+        ]
+    );
+    assert!(unlisted
+        .iter()
+        .all(|&id| call_feature(id) == Some(Feature::Dns)));
+    assert!(STATION_CAPS
+        .iter()
+        .filter(|entry| entry.flags & CAP_FLAG_BYTECODE_CALLABLE != 0)
+        .all(|entry| features.runs_call(entry.id)));
+}
+
+/// Without the radio, the table is exactly the station's calls.
+#[test]
+fn a_station_without_a_radio_lists_exactly_its_calls() {
+    assert!(table_lists_exactly(
+        &BLINK_MVP_CAPABILITIES,
+        <FakeStation<WITHOUT_RADIO> as BoardHal>::FEATURES
+    ));
 }
 
 #[test]

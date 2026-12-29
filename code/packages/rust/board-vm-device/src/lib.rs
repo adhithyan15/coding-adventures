@@ -3,6 +3,7 @@
 #[cfg(test)]
 extern crate std;
 
+use board_vm_ir::features::{call_feature, CALL_FEATURES};
 use board_vm_ir::{
     called_capability, decode_next, parse_module, validate, FeatureSet, CAP_ADC_READ, CAP_CAN_OPEN,
     CAP_CAN_READ, CAP_CAN_WRITE, CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ,
@@ -2910,6 +2911,25 @@ enum BoardFault {
     Abandoned(Abandoned),
 }
 
+/// Whether `table` offers bytecode exactly the calls a HAL with `features`
+/// runs: what a board advertises in `CAPS_REPORT` and what it admits are two
+/// statements of one fact, and each board crate's tests hold them together.
+/// Entries that are not bytecode-callable (protocol features) are ignored.
+/// BVM22a, step 3.4 deletes the tables, and this with them.
+#[doc(hidden)]
+pub fn table_lists_exactly(table: &[CapabilityDescriptor<'_>], features: FeatureSet) -> bool {
+    let callable =
+        |capability: &&CapabilityDescriptor<'_>| capability.flags & CAP_FLAG_BYTECODE_CALLABLE != 0;
+    let listed = |id| table.iter().filter(callable).any(|entry| entry.id == id);
+    CALL_FEATURES
+        .iter()
+        .all(|call| listed(call.id) == features.runs_call(call.id))
+        && table
+            .iter()
+            .filter(callable)
+            .all(|entry| call_feature(entry.id).is_some())
+}
+
 /// Whether a board with `features` may run `program`.
 ///
 /// Every `CALL` in the code is checked, reachable or not, before anything
@@ -2925,7 +2945,7 @@ fn check_program(program: &[u8], features: FeatureSet, max_stack: u8) -> Result<
         let (op, next_ip) =
             decode_next(module.code, ip).map_err(|_| BoardFault::InvalidBytecode)?;
         if let Some(id) = called_capability(op) {
-            if !features.supports_call(id) {
+            if !features.runs_call(id) {
                 return Err(BoardFault::UnsupportedCapability { ip });
             }
         }
@@ -4619,6 +4639,24 @@ mod tests {
         assert_eq!(run_report(&mut device, &request[..stop.len]).elapsed_ms, 0);
     }
 
+    /// The check the board crates rely on can fail both ways.
+    #[test]
+    fn a_table_that_lists_more_or_fewer_calls_is_reported() {
+        let blink = FeatureSet::blink_mvp();
+        assert!(table_lists_exactly(&BLINK_MVP_CAPABILITIES, blink));
+        // Lists a call the set lacks.
+        assert!(!table_lists_exactly(
+            &BLINK_MVP_WITH_PWM_CAPABILITIES,
+            blink
+        ));
+        // Lacks a call the set has.
+        assert!(!table_lists_exactly(
+            &BLINK_MVP_CAPABILITIES,
+            blink.with(Feature::Pwm)
+        ));
+        assert!(!table_lists_exactly(&[], blink));
+    }
+
     #[test]
     fn a_program_is_validated_once_per_upload_and_not_at_run() {
         let mut device = new_device();
@@ -4649,6 +4687,17 @@ mod tests {
                 .unwrap();
             run_report(&mut device, &request[..run.len]);
         }
+        let store = session
+            .store_program_frame(DEFAULT_PROGRAM_ID, 0, &mut host_payload, &mut request)
+            .unwrap();
+        let mut payload = [0u8; 256];
+        let mut response = [0u8; 320];
+        handle(
+            &mut device,
+            &request[..store.len],
+            &mut payload,
+            &mut response,
+        );
         assert_eq!(device.validations, 1);
         // A second upload is validated once too.
         start_background_blink(&mut device, &mut HostSession::new());

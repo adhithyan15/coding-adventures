@@ -1379,6 +1379,15 @@ mod tests {
         }
     }
 
+    /// The table the board sends lists exactly the calls its HAL runs.
+    #[test]
+    fn the_descriptor_table_lists_exactly_the_calls_the_hal_runs() {
+        assert!(board_vm_device::table_lists_exactly(
+            arduino_device_descriptor(&ARDUINO_UNO_R3, 0).capabilities,
+            <ArduinoBoard<FakeBackend> as BoardHal>::FEATURES,
+        ));
+    }
+
     #[test]
     fn target_list_includes_multiple_arduino_backend_families() {
         assert!(ARDUINO_TARGETS
