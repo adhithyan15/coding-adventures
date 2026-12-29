@@ -45,6 +45,8 @@ enum Clock {
     Stopped,
     /// It ticks on every `per`th read and on sleeps, until read `until`.
     Ticks { per: u32, until: u32 },
+    /// It ticks once, on the read of this number.
+    Once { read: u32 },
 }
 
 struct Board {
@@ -145,6 +147,7 @@ impl BoardHal for Board {
             Clock::Stopped => 0,
             Clock::Ticks { until, .. } if self.reads.get() >= until => 0,
             Clock::Ticks { .. } => duration_ms.into(),
+            Clock::Once { .. } => 0,
             Clock::Sleeps { percent } => {
                 (u32::from(duration_ms) * percent / 100).max(u32::from(duration_ms.min(1)))
             }
@@ -159,6 +162,9 @@ impl BoardHal for Board {
             if read <= until && read.is_multiple_of(per) {
                 self.now.set(self.now.get().wrapping_add(1));
             }
+        }
+        if matches!(self.clock, Clock::Once { read: at } if at == read) {
+            self.now.set(self.now.get().wrapping_add(1));
         }
         self.now.get()
     }
@@ -479,15 +485,17 @@ fn a_clock_that_stops_part_way_is_found_in_bounded_time() {
 
 #[test]
 fn a_sleep_at_any_offset_of_a_block_is_no_false_fault() {
-    // Forty instructions of straight code, a long sleep somewhere in them,
-    // and a limit only just above what runs between two ticks.
+    // Forty instructions of straight code with a long sleep somewhere in
+    // them, and a limit far below what ran before the sleep. The clock moves
+    // during the sleep, so the count starts again at the sleep's call: from
+    // the exact count, not from the count at the slice's start.
     for offset in 0..40 {
         let mut ops = vec![Op::Nop; offset];
         ops.extend(sleep(35));
         ops.extend(vec![Op::Nop; 40 - offset]);
         ops.push(Op::Halt);
         let mut vm = Vm::new(Board::new(Clock::Sleeps { percent: 100 }));
-        let (outcome, _) = drive(&mut vm, &code(&ops), 1_000, 1_000, NO_WALL, 43);
+        let (outcome, _) = drive(&mut vm, &code(&ops), 1_000, 1_000, NO_WALL, 5);
         assert_eq!(outcome.unwrap().status, RunStatus::Halted, "{offset}");
     }
 }
@@ -682,4 +690,42 @@ fn a_poll_interval_of_zero_still_makes_progress() {
             .unwrap();
     }
     assert_eq!(vm.hal().sleeps, [1; 5]);
+}
+
+#[test]
+fn a_tick_the_program_saw_counts_from_where_it_saw_it() {
+    // now_ms; DROP; loop { NOP; NOP; NOP; jump }. The only tick is the one
+    // the program's own reading sees (the first read is the slice entry's).
+    let program = code(&[
+        Op::CallU8(CAP_TIME_NOW_MS as u8),
+        Op::Drop,
+        Op::Nop,
+        Op::Nop,
+        Op::Nop,
+        Op::JumpS8(-5),
+    ]);
+    let mut vm = Vm::new(Board::new(Clock::Once { read: 2 }));
+    let mut cursor = RunCursor::new();
+    let limits = limits(40, NO_WALL, 100);
+    let mut last = 0;
+    while let Ok(report) = vm.run_code_timed_slice(&program, &mut cursor, &limits, false) {
+        last = report.instructions_executed;
+        assert!(last < 1_000, "no fault");
+    }
+    // 101 instructions after the reading, at the next check point. Counted
+    // from the following slice instead it would be past 140.
+    assert!((98..=110).contains(&last), "{last}");
+}
+
+#[test]
+fn a_sleep_that_ends_past_the_wall_limit_ends_the_slice() {
+    let mut ops = sleep(35).to_vec();
+    ops.push(Op::Halt);
+    // The sleep ends 5 ms into the fourth slice.
+    for (wall, expected) in [(1, 5), (5, 5), (6, 4)] {
+        let mut vm = Vm::new(Board::new(Clock::Sleeps { percent: 100 }));
+        let (outcome, slices) = drive(&mut vm, &code(&ops), 100, 100, wall, NO_STUCK);
+        assert_eq!(outcome.unwrap().status, RunStatus::Halted);
+        assert_eq!(slices, expected, "wall {wall}");
+    }
 }

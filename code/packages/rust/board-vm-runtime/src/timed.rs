@@ -325,8 +325,10 @@ where
             .min((limits.stuck_clock_instructions - since).saturating_add(1));
 
         // A sleep that just ended is a call that just returned: check point 3.
+        // Its instruction half is the interpreter's own slice-entry check,
+        // which stops a zero budget, so only the wall half is made here.
         if let Some(t) = woke_at {
-            if cursor.ip < code.len() && (budget == 0 || t.wrapping_sub(now) >= limits.wall_ms) {
+            if cursor.ip < code.len() && t.wrapping_sub(now) >= limits.wall_ms {
                 return Ok(self.paused(cursor));
             }
         }
