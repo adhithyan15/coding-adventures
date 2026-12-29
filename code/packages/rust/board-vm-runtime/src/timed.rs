@@ -98,7 +98,9 @@ pub const DISPATCH_FORM: DispatchForm = DispatchForm {
 ///
 /// `after_timed_call`, `read_clock` and `hal_sleep` sit outside the markers.
 /// That is acceptable because they never run per instruction: only on waiting
-/// calls, and (the clock read) once a slice.
+/// calls, and (the clock read) once a slice. So do the fast form's
+/// `finish_fast` and the `rebuild` it calls (`fast/run.rs`): they run once per
+/// kept halt, after the loop has stopped counting.
 #[cfg(test)]
 const DISPATCH_SOURCE_HASH: u64 = 0xb965_4f58_64ad_4955;
 

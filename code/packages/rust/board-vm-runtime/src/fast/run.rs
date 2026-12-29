@@ -1199,9 +1199,14 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
     }
 }
 
-/// Push `value_at(0..depth)`, or nothing: every value is asked for once before
-/// the first is pushed. `value_at` must answer the same both times, which it
-/// does when what it reads is borrowed for the whole call.
+/// Push `value_at(0..depth)`. **All or none, as far as the values go**: every
+/// one is asked for before the first is pushed, so a value that cannot be kept
+/// pushes nothing. `value_at` must answer the same both times, which it does
+/// when what it reads is borrowed for the whole call.
+///
+/// A push that itself fails (a full stack) is not covered: what was pushed
+/// before it stays. The caller treats `None` of either kind as a lost run and
+/// releases everything (`release_after`), and `release_all` empties the stack.
 fn push_all_or_none(
     depth: usize,
     value_at: impl Fn(usize) -> Option<Value>,
