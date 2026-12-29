@@ -134,19 +134,23 @@ rewrite the top slot where it is when it has the operand type, and for
 `GPIO_WRITE`, which takes a handle under a bool with one check; any other
 operands are popped one at a time (level first, then handle), as before.
 
-The dispatch loop keeps the instruction offset and the remaining budget in
+The dispatch loop keeps the instruction offset and the budget meter in
 locals and writes them back to the `RunCursor` once, when the slice ends; the
-executed count is the budget used, added (saturating) to the cursor's count.
-What a caller observes is unchanged, and `tests/cursor_exits.rs` pins it
-down for every ending:
+executed count is the number of instructions the slice decoded and ran, added
+(saturating) to the cursor's count. `tests/cursor_exits.rs` pins down what a
+caller observes for every ending:
 
 | Ending | `cursor.ip` | `instructions_executed` |
 | --- | --- | --- |
 | `HALT`, `RETURN_TOP`, end of code | after the last instruction | includes it |
-| budget exhausted | the next instruction | adds the whole budget |
+| budget exhausted at slice entry (zero budget) | unchanged | unchanged |
+| budget exhausted after a backward jump | the jump's target | includes the jump |
 | undecodable instruction | that instruction | excludes it |
 | any other error | after the failing instruction | includes it |
 | failed jump | after the jump, not its target | includes it |
+
+The budget is checked only at check points, not before every instruction; see
+[Instruction Budget](#instruction-budget) for the rule and the bound it gives.
 
 With the cargo feature `hot-path-in-ram`, which a board crate enables, the
 dispatch loop and the GPIO/time capability dispatch are placed in RAM on
@@ -159,6 +163,12 @@ read-only data share its cache sets, which changes with anything else linked
 into the image: on the ESP32 (32 KB two-way cache, 32-byte lines) identical
 interpreter code measured 2,485 and 3,052 cycles per `toggle` write in two
 images. The feature is off by default.
+
+The cargo feature `meter-in-memory`, also off by default and also chosen by a
+board crate, changes how the budget meter is compiled and nothing a program
+or a caller can observe. It exists because the same source measured in
+opposite directions on two CPUs; see
+[Two compilations of one meter](#two-compilations-of-one-meter).
 
 Side-table hygiene: a side-table entry is part of the VM's state only while
 its slot is `Bytes`. When a `Bytes` slot is popped (taken, dropped, or
@@ -527,19 +537,143 @@ accepted. A zero-capacity wire buffer rejects input without indexing it.
 
 ## Instruction Budget
 
-Every run has an instruction budget. Each invocation of a slice starts with an
-independent remaining-budget counter; the counter is decremented after each
-decoded instruction and is never derived from the cumulative cursor total. This
-keeps a caller-seeded or long-lived cursor from changing the amount of work
-allowed in the current slice. A zero budget executes no instructions. When the
-remaining budget reaches zero while code remains, the slice returns
-`BudgetExceeded` and can be resumed with a new slice budget.
+Every run has an instruction budget, so that no program can keep the board
+from its host for ever. The budget is enforced at **check points**, not before
+every instruction.
 
-`RunCursor.instructions_executed` and the corresponding report field are
-cumulative diagnostic counts. They saturate at `u32::MAX` rather than wrapping
-or panicking; saturation does not replenish or reduce the independent current
-slice budget. Thus every slice executes at most its requested number of decoded
-instructions, including when the cumulative count is already `u32::MAX`.
+### Why not every instruction
+
+Comparing and decrementing a counter before each instruction is the obvious
+design, and the runtime used it. Measured on the ESP32 DevKit V1 (embedded
+build, median CPU cycles between two pin writes of the `toggle` loop) it cost
+about 46 of 1,380 cycles per lap. A loop is the only thing that can run for
+ever, so the check only has to happen where a loop closes.
+
+### Check points
+
+BVM02 has exactly one way to move to a lower code offset: a taken `JUMP_S8`,
+`JUMP_IF_FALSE_S8` or `JUMP_IF_TRUE_S8` with a negative offset. There are no
+bytecode subroutines (`CALL` invokes a board capability and returns to the
+next instruction), no indirect jumps and no exception handlers. A slice has
+two kinds of check point:
+
+1. **Slice entry**, before the first instruction.
+2. **Immediately after a taken jump whose offset is negative.** The jump has
+   executed: its condition is popped, the instruction is counted and the
+   instruction offset is its target.
+
+The test is the sign of the offset, not the target. Offset `-1` targets the
+jump's own operand byte, which is ahead of where the jump started, but it is
+treated as backward like every other negative offset: one comparison against
+zero, erring on the side of checking. A conditional jump that is not taken is
+not a check point, whatever its offset.
+
+At a check point the slice stops with `BudgetExceeded` when both hold:
+
+- the instructions this slice has executed are at least its budget, and
+- code remains (the instruction offset is below the code length).
+
+At slice entry nothing has executed, so only a zero budget stops there: a zero
+budget still executes no instructions. A slice that starts at or past the end
+of its code is `Halted`, as before.
+
+### The bound
+
+Let `L` be the length of the code in bytes and `b` the slice budget. Then the
+number of instructions `E` the slice executes satisfies:
+
+| budget | bound |
+| --- | --- |
+| `b = 0` | `E = 0` |
+| `b >= 1` | `E <= b - 1 + L` |
+
+Proof. Call the instructions executed between two consecutive check points a
+*block*. Inside a block no taken jump has a negative offset, so each
+instruction continues at a higher offset than its own: a fall-through goes to
+`next_ip`, and a taken jump with offset `>= 0` goes to `next_ip` or beyond.
+The instructions of a block therefore start at strictly increasing offsets,
+all below `L`, so a block has at most `L` instructions. The last check point
+that did not stop the slice saw fewer than `b` instructions executed, at most
+`b - 1`; at most one block of at most `L` instructions follows it. ∎
+
+A block that ends in a backward jump is shorter than `L` by at least one
+(the jump is two bytes), so a slice that ends in `BudgetExceeded` has executed
+at most `b + L - 2`. The table's bound is the one that holds for every ending.
+
+Consequences a caller can rely on:
+
+- **Termination.** Every slice ends within `b - 1 + L` instructions. A
+  program that loops for ever passes a backward jump on every lap, so it
+  always ends in `BudgetExceeded`, having executed at least `b` instructions.
+- **`BudgetExceeded` means the budget was reached.** It is never reported
+  with fewer than `b` executed instructions, and it is the same status and
+  the same protocol mapping as before.
+- **Determinism.** Where a slice stops depends only on the code, the budget,
+  the starting cursor and what the board returns. Two runs of the same program
+  on the same inputs stop at the same instruction.
+- **Straight-line code is not interrupted.** A program, or the rest of one,
+  with no backward jump left to take runs to its end even if that is more
+  than `b` instructions, and reports `Halted` with its exact count. This is
+  the one behaviour that differs from the per-instruction check, which
+  stopped such a program at exactly `b`.
+- **Background slices.** `run_module_slice` and `run_admitted_module_slice`
+  yield within `b - 1 + L` instructions of their slice budget `b`. `L` is at
+  most the board's program capacity. A slice no longer yields part-way through
+  straight-line code, so a straight-line stretch of capability calls
+  (for example `time.sleep_ms`) is one uninterrupted stretch of wall time;
+  the instruction budget never bounded wall time, and a program that needs to
+  stay responsive between sleeps must loop.
+
+### The count stays exact
+
+`RunCursor.instructions_executed` and the report field are the exact number
+of instructions decoded and executed, cumulative across slices. Checking less
+often does not make the count approximate: the meter adds one for every
+decoded instruction (one register add, no branch) and charges the budget a
+block at a time at the check points.
+
+The count cannot be derived from instruction offsets instead. Instructions
+are one to five bytes long, so the number of instructions between two offsets
+is only known by decoding them again; and a table from offset to instruction
+index needs memory in proportion to the program, which a board with no heap
+and a 1 KB stack does not have.
+
+Each slice starts with an independent budget; it is never derived from the
+cumulative cursor total. This keeps a caller-seeded or long-lived cursor from
+changing the amount of work allowed in the current slice. The cumulative
+count saturates at `u32::MAX` rather than wrapping or panicking; saturation
+does not replenish or reduce the current slice's budget, and the bound above
+holds when the cumulative count is already `u32::MAX`. The block counter is a
+`usize` holding at most `L`, so it cannot overflow either.
+
+### Two compilations of one meter
+
+The meter has two equivalent formulations, selected by the cargo feature
+`meter-in-memory`. They compute the same counts and stop at the same
+instructions; the tests run under both.
+
+| | default | `meter-in-memory` |
+| --- | --- | --- |
+| instruction is counted | after it decodes | before it decodes, and uncounted if it does not decode |
+| end-of-slice accounting | inlined | one out-of-line call, so the meter lives in memory |
+
+The feature exists because the code generator, not the algorithm, decides
+what this loop costs, and it decided differently per CPU. Exploratory
+measurements at the commit that introduced the meter (embedded build,
+median CPU cycles per gap, `toggle` / `mix`):
+
+| Formulation | ESP32 (Xtensa LX6) | Pico (Cortex-M0+) | Uno R4 (Cortex-M4) |
+| --- | --- | --- | --- |
+| per-instruction check (before) | 1,380 / 1,471 | 1,349 / 1,415 | 1,318 / 1,426 |
+| default | 1,414 / 1,494 | 1,346 / 1,406 | 1,282 / 1,368 |
+| `meter-in-memory` | 1,319 / 1,372 | 1,429 / 1,485 | 1,302 / 1,380 |
+
+On the Xtensa the default formulation is slower than the code it replaces,
+although it does strictly less work per instruction; on the Cortex-M0+ the
+in-memory one costs a load and a store per instruction. So the ESP32 board
+crates enable the feature and the Arm ones do not. These numbers belong to
+one compiler version and one image layout: a board port must measure both
+before choosing, and re-measure when the interpreter changes.
 
 Stored programs that are intended to run forever must either:
 
@@ -662,12 +796,28 @@ The package-level validation record includes these concrete domains:
 
 - **Slice fuel and cursors:** the finite matrix of budgets `0..=5`, NOP-stream
   lengths `0..=6`, and starting cumulative totals `{0, 1, u32::MAX - 1,
-  u32::MAX}`. For each case, an expected result is computed from
-  `min(budget, code_len)`, not by copying the runtime counter algorithm. Check
-  the cursor position, saturated cumulative count, report count, and status.
-  Separate cases exercise zero-budget behavior, backward and forward jumps,
-  exact-budget termination, a loop stopped by one slice's budget, and pause /
-  resume after the diagnostic total saturates.
+  u32::MAX}`. For each case, an expected result is stated independently of the
+  runtime's meter: a NOP stream has no backward jump, so a zero budget
+  executes nothing (`BudgetExceeded` if any code remains) and any other budget
+  executes all `code_len` instructions and halts. Check the cursor position,
+  saturated cumulative count, report count, and status. Separate cases
+  exercise zero-budget behavior, backward and forward jumps, a loop stopped by
+  one slice's budget at the lap that reaches it, and pause / resume after the
+  diagnostic total saturates.
+- **The budget bound (`tests/budget_horizon.rs`):** seeded random programs,
+  run on a board where every operation succeeds, against an independent
+  reference interpreter that checks its budget at check points and counts
+  one per instruction in the plainest way. Three properties:
+  the runtime and the reference agree on the status, the exact count and the
+  cursor for every program and budget, including when a run is cut into
+  slices of random budgets; no slice executes more than `b - 1 + L`
+  instructions, and none reports `BudgetExceeded` below `b`; and a program
+  built to loop for ever always ends in `BudgetExceeded`. A second generator
+  feeds uniformly random bytes (not valid programs) and requires no panic and
+  the same bound. These are seeded pseudo-random tests, repeatable from the
+  seed; they are not coverage-guided fuzzing.
+  Negative control: with the check at the backward jump removed from the
+  runtime, the bound test fails at its first looping program.
 - **Instruction decoding:** independently enumerate the declared opcode-byte
   set and the reserved bytes. For each instruction form with operands, check
   every strict truncated prefix and the complete encoding; exercise signed
@@ -680,7 +830,8 @@ The package-level validation record includes these concrete domains:
   `next_ip` 65,520 and offset +127 as out of bounds. The valid module must
   execute one instruction from that branch and return `BudgetExceeded` with
   its cursor at 39,998; the invalid module must be rejected by module-slice
-  execution as `ValidationFailed` before execution. Use `NOP` bytes for filler
+  execution as `ValidationFailed` before execution. (The self-branch is a
+  taken backward jump, so the slice's budget of one stops it there.) Use `NOP` bytes for filler
   so each specified branch location is an instruction boundary. Keep the
   encoded instruction offsets and expected targets as literal fixture values.
 - **Finite branch-arithmetic oracle:** independently enumerate every unsigned

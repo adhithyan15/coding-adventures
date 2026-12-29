@@ -156,6 +156,13 @@ The current MVP implements the listed scalar values, `handle`, and bounded
 | `0x41` | `CALL_U16` | `capability_id: u16_le` | capability-defined |
 | `0x50` | `RETURN_TOP` | none | return top stack value to host, then halt |
 
+Control only ever moves to a lower code offset through one of the three
+jumps, taken, with a negative offset. `CALL` runs a board capability and
+continues at the next instruction; there are no bytecode subroutines, indirect
+jumps or handlers. Any instruction that could move control backwards in some
+other way must be added to the runtime's budget check points (BVM03,
+"Instruction Budget"), which rely on this.
+
 ### Locals and unsigned integer operations
 
 These instructions let a module keep loop state in named slots and compute
