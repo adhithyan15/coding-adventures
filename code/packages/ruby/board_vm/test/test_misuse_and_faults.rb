@@ -273,6 +273,14 @@ module CodingAdventures
         assert_equal 1, transport.frames.length
       end
 
+      def test_a_failed_upload_tool_is_not_a_flash
+        failed = CommandResult.new(["board-vm"], nil, "New upload port: /dev/elsewhere", "no", 2)
+        connection = BoardVM.connect(board: :uno_r4_wifi, port: "/dev/fake", runner: FakeRunner.new([failed]))
+
+        assert_raises(CommandError) { connection.flash! }
+        assert_equal "/dev/fake", connection.port
+      end
+
       def test_an_echoed_store_program_is_not_the_boards_reply
         transport = FaultyTransport.new(fault: {1 => ->(frame, _board) { frame.dup }})
         error = assert_raises(ProtocolError) { connect(transport).session.store_program }

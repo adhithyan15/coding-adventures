@@ -8,6 +8,8 @@ send nothing further.
 
 from __future__ import annotations
 
+import subprocess
+
 from checks import check
 from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
 from fake_board import AnsweringBoard, error, hello_ack, parse
@@ -175,6 +177,17 @@ def test_a_write_only_transport_is_refused_before_anything_is_written():
     with raises(TypeError, match="transact"):
         Session(transport=board).blink()
     check(board.written == 0)
+
+
+def test_a_failed_upload_tool_is_not_a_flash():
+    def failed(command, *, cwd=None):
+        return subprocess.CompletedProcess(command, 2, stdout="", stderr="no")
+
+    connection = connect(
+        "esp32", port="/dev/never-opened", runner=failed, firmware_image="never-read.bin"
+    )
+    with raises(subprocess.CalledProcessError, match="exit status 2"):
+        connection.flash()
 
 
 class SerialPorts:

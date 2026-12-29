@@ -948,15 +948,14 @@ module CodingAdventures
         slot: DEFAULT_EJECT_SLOT,
         boot_policy: DEFAULT_BOOT_POLICY
       )
-        runner.call(
+        run_tool(
           board_vm_cli_command(
             "eject", "blink",
             "--out", output,
             "--program-id", program_id.to_s,
             "--slot", slot.to_s,
             "--boot-policy", boot_policy_name(boot_policy)
-          ),
-          chdir: cargo_workspace
+          )
         )
       end
 
@@ -1013,8 +1012,17 @@ module CodingAdventures
 
       private
 
+      # A tool that failed did nothing to the board.  CommandRunner raises for
+      # that; a runner passed in may hand the failed result back instead.
+      def run_tool(argv)
+        result = runner.call(argv, chdir: cargo_workspace)
+        raise CommandError.new(result) if result.respond_to?(:success?) && !result.success?
+
+        result
+      end
+
       def flash_uno_r4_wifi!
-        result = runner.call(serial_usb_artifact_command(upload: true), chdir: cargo_workspace)
+        result = run_tool(serial_usb_artifact_command(upload: true))
         handoff_port = self.class.parse_new_upload_port(result.output)
         self.port = handoff_port if handoff_port
         result
@@ -1025,7 +1033,7 @@ module CodingAdventures
           raise ArgumentError, "ESP flash requires firmware_image: or esp_image:"
         end
 
-        result = runner.call(
+        result = run_tool(
           board_vm_cli_command(
             *BoardVM.esp_upload_command(
               board,
@@ -1033,8 +1041,7 @@ module CodingAdventures
               image: @firmware_image,
               **esp_upload_overrides
             )
-          ),
-          chdir: cargo_workspace
+          )
         )
         result
       end
@@ -1044,7 +1051,7 @@ module CodingAdventures
           raise ArgumentError, "Pico UF2 flash requires firmware_image:"
         end
 
-        result = runner.call(
+        result = run_tool(
           board_vm_cli_command(
             *BoardVM.pico_uf2_upload_command(
               board,
@@ -1053,8 +1060,7 @@ module CodingAdventures
               roots: @pico_uf2_mount_roots,
               **pico_uf2_upload_overrides
             )
-          ),
-          chdir: cargo_workspace
+          )
         )
         rediscover_pico_runtime_port! if @pico_runtime_port
         result

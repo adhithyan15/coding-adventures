@@ -1998,7 +1998,18 @@ class Connection:
 
     def _run_board_vm(self, args: list[str]) -> Any:
         command = ["cargo", "run", "-p", "board-vm-cli", "--bin", "board-vm", "--", *args]
-        return self.runner(command, cwd=str(self.cargo_workspace))
+        result = self.runner(command, cwd=str(self.cargo_workspace))
+        # A tool that failed did nothing to the board.  The default runner
+        # raises for that; one passed in may hand the failed result back.
+        returncode = getattr(result, "returncode", 0)
+        if returncode != 0:
+            raise subprocess.CalledProcessError(
+                returncode,
+                command,
+                output=getattr(result, "stdout", None),
+                stderr=getattr(result, "stderr", None),
+            )
+        return result
 
 
 def _default_runner(command: list[str], *, cwd: str | None = None) -> subprocess.CompletedProcess[str]:
