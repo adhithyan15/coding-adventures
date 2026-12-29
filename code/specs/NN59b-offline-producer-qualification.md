@@ -1019,3 +1019,13 @@ consumer's exact `{test_id, path, sha256}` row-shape loop as `_origin_records(ro
 the consumer retains its exact cardinality and full equality checks in their
 existing order. This handoff check adds no value, path, digest, or authority
 validation, and continues to allow fewer or empty injected origin rows.
+
+### Bind installed test origins to the completed source inventory
+
+After the installed test-origin record shape check, each origin's `path` and
+`sha256` must be exact built-in strings matching a pair in the already
+validated completed `source_files` inventory. Use plain equality only; this
+adds no file access, test-ID check, exact-coverage or count rule, or digest
+authentication. Refuse a path absent from the inventory or a digest that
+differs for a listed path with `planned test origins`, preserving existing
+handoff cleanup and all earlier checks.
