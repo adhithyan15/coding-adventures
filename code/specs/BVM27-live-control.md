@@ -1,7 +1,8 @@
 # BVM27 — Live control: uploads of any advertised size, and stopping a run
 
 **Status:** proposed design, revision 3, 2026-12-28 (after review rounds 1
-and 2, on `2670533ee3` and `01a46b7f1d`). No implementation. Scope: V1.
+and 2, on `2670533ee3` and `01a46b7f1d`). No implementation; W0's baseline is
+measured ([4.5](#w0-baseline-measured-2026-12-28)). Scope: V1.
 **Issues:** #24181 (uploads), #24182 (stop).
 **Base:** written on `f79f0916ad` of `claude/bvm22-step1`. That branch has
 since gained fixes (`094d45e395`, `2b06ba60aa`) that this document already
@@ -217,9 +218,50 @@ A port whose second value would be below 16 sets it to 0 and answers
 `PROGRAM_BEGIN` with `UploadsUnavailableDuringRun` (`0x021A`) while a run
 exists.
 
-V1 keeps today's buffers (wire 1,024, raw 512, payload 256). The assertions
-would allow wire 271 and raw 265, which is 1,248 bytes less static RAM per
-endpoint; that reduction is measured and decided in step W0, not assumed.
+**Endpoint buffers, decided in W0.** Today's buffers are wire 1,024, raw 512
+and payload 256. The assertions allow wire 271 and raw 265 with the same
+payload. W0 built both and measured the difference: exactly 1,248 bytes of
+static RAM on each of the three live images. **V1 takes wire 271, raw 265,
+payload 256 on every port.** No frame a host may send is longer, and on the
+Uno R4 the saving is about an eighth of the RAM left after static data.
+
+#### `PORT_LIMITS` values chosen in W0
+
+From the measurements of [4.5](#w0-baseline-measured-2026-12-28). "Not
+measured" is not a pass; the field stays open until a step measures it.
+
+| Field | ESP32 DevKit V1 | Pico | Uno R4 WiFi (UART bridge) | From |
+| --- | ---: | ---: | ---: | --- |
+| `max_frame_payload` / `wire_bytes` / `raw_bytes` | 256 / 271 / 265 | 256 / 271 / 265 | 256 / 271 / 265 | above |
+| `rx_buffer_bytes` | 4,096 | 4,096 | 512 | receive test; see the note |
+| `rx_overflow` | Drops | Blocks | Drops | receive test |
+| `tx_bytes_per_second` | 89,000 | 500,000 | 11,100 | measured 89,244 / 885,622 / 11,176; the Pico's depends on the host, so it is set below the measurement |
+| `write_deadline_ms` | 20 | 20 | 100 | assertion needs at least 7 / 2 / 49 |
+| `slice_instructions` | 2,048 | 1,024 | 1,024 | [2.5](#25-cost-and-bounds) |
+| `poll_interval_ms` | 10 | 10 | 10 | |
+| `clock_tick_ms` | 1 | 1 | 1 | largest step seen, 30 windows of 100 ms |
+| `max_foreground_ms` | 10,000 | 10,000 | 10,000 | a choice, not a measurement |
+| `max_foreground_instructions` | 124,000,000 | 91,000,000 | 45,000,000 | [2.6](#26-budgets) |
+| `max_chunk_bytes`, idle / a run exists | 248 / 248 | 248 / 248 | 248 / 237 | the formulas above |
+| `stop_latency_ms`, `end_timeout_ms`, `store_timeout_ms` | not measured | not measured | not measured | W13; the engine does not exist, and no port here stores programs |
+
+**Note on the receive figures.** They are those of the BVM20 bench's
+transports, the only live transports run on these boards.
+
+- ESP32: the bench calls `Serial.setRxBufferSize(4096)`. `board-vm-esp32-firmware`
+  takes an injected byte stream, so a firmware's own capacity is whatever its
+  driver provides, and it must state it. 4,288 bytes survived 31 of 31 tries
+  and 4,608 lost 396.
+- Pico: USB CDC does block (the host's write of 4,096 bytes or more did not
+  return until the board read again). The bench port's 4,096-byte ring,
+  however, **drops** what does not fit while it is being drained: nothing lost
+  up to 4,608, 2,668 lost of 8,192. A `Blocks` port must not do that; the bench
+  port does, and a production driver must be tested for it.
+- Uno R4: 512 bytes survive, everything after is lost. 2 · `frame(256)` = 536
+  exceeds 512, so **this port's two chunk sizes differ** (248 and 237) and
+  the `UploadDiscardedByRun` rule applies to it.
+- The Uno R4's SerialUSB and UART servers (`board-vm-uno-r4-firmware`) were
+  not run: not measured.
 
 ### 1.2 Messages
 
@@ -443,13 +485,14 @@ defines. The proposal is stated in terms of it:
 
 | Board | Static RAM of the live bench image today | `A` today | `M` | Proposed `A` | `atomic_replace_bytes` |
 | --- | ---: | ---: | ---: | --- | ---: |
-| ESP32 DevKit V1 | 40,972 | 8,192 | 8,192 | `2 · arena_need(8,192)`; 16,384 with today's identity | 8,192 |
-| Raspberry Pi Pico | 24,024 | 8,192 | 8,192 | `2 · arena_need(8,192)`; 16,384 today | 8,192 |
-| Arduino Uno R4 WiFi (32 KB RAM, 1 KB main stack) | 22,728 | 4,096 | largest `n` with `arena_need(n) <= 4,096`; 4,096 today | 4,096 (+0) | 0 |
+| ESP32 DevKit V1 | 41,180 | 8,192 | 8,192 | `2 · arena_need(8,192)`; 16,384 with today's identity | 8,192 |
+| Raspberry Pi Pico | 29,260 | 8,192 | 8,192 | `2 · arena_need(8,192)`; 16,384 today | 8,192 |
+| Arduino Uno R4 WiFi (32 KB RAM, 1 KB main stack) | 22,852 | 4,096 | largest `n` with `arena_need(n) <= 4,096`; 4,096 today | 4,096 (+0) | 0 |
 | TCP virtual board | host | 4,096 | as the board it models | | |
 
-The static RAM column is each board's own toolchain report for BVM20's live
-image (run `compare-final-c`); W0 measures the full firmware images. The
+The static RAM column is each board's own toolchain report for the BVM20
+live image as W0 built it (commit `c2c857daab`); those are the only full live
+images that run on these boards. The
 Uno R4 has about 10 KB between its static RAM and the end of memory for
 every stack and the core's heap, so it keeps one arena's worth. If BVM25's
 image is larger than its source, the Uno R4's `M` falls below 4,096 and the
@@ -1105,22 +1148,34 @@ again). It happens once per `slice_instructions` instructions or
 and `n` the instructions of one lap, the cost per lap is
 `T · n / slice_instructions`.
 
-| | ESP32 | Pico | Uno R4 |
-| --- | ---: | ---: | ---: |
-| Cycles per `toggle` lap today (BVM03) | 1,319 | 1,344 | 1,282 |
-| Proposed `slice_instructions` | 1,024 | 1,024 | 1,024 |
-| Proposed `poll_interval_ms` | 10 | 10 | 10 |
-| Turn, cycles | not measured | not measured | not measured; includes `tud_task_ext` |
-| Cost per 5-instruction lap if a turn is 1,000 cycles | 5 (0.4%) | 5 | 5 |
-| Cost per 5-instruction lap if a turn is 10,000 cycles | 49 (3.7%) | 49 | 49 |
+W0 measured today's proxy for a turn on the three boards: one
+`serve_available` that finds no byte, then one `poll_background(1)` of a
+program whose lap is a bare backward jump (so the lap itself is negligible).
+The proxy includes what the new turn will not (parsing the module header, a
+traced clock hook) and lacks what it will (the budget and deadline tests), so
+W5 and W13 measure the real one. Medians of 30 trials of 1,000 turns; the
+spread between trials was under 0.1%.
 
-**No turn has been measured.** On the Uno R4 every `try_read_byte` runs the
-USB stack (`poll` calls `tud_task_ext`), so its turn is certainly more than
-the bare loop's. W0 measures the turn and the clock read on the three boards
-before anything is built, and `slice_instructions` is then chosen per port
-so that the cost per lap is under a stated share. BVM03's rule applies: the
-change alters the loop's machine code, so BVM20's tables are measured again
-and none is quoted across this change.
+| | ESP32 (240 MHz) | Pico (125 MHz) | Uno R4 (48 MHz) |
+| --- | ---: | ---: | ---: |
+| Turn, cycles (12-byte / 248-byte module) | 7,862 / 7,884 | 4,069 / 4,106 | 3,002 / 3,020 |
+| of which the transport look that finds nothing | 2,175 | 334 | 223 |
+| Worst single turn seen (interrupts included) | 16,925 | 15,370 | 3,288 |
+| One clock read (`millis`), cycles | 224 | 192 | 20 |
+| Cycles per instruction: arithmetic loop | 88.2 | 81.2 | 73.8 |
+| Cycles per instruction: pin loop | 164 | 139.7 | 134.4 |
+| Cycles per instruction: straight-line `Nop`s, the peak | 38.7 | 27.5 | 21.5 |
+| Chosen `slice_instructions` | 2,048 | 1,024 | 1,024 |
+| Turn as a share of a slice, arithmetic / pin loop | 4.4% / 2.3% | 4.9% / 2.8% | 4.0% / 2.2% |
+| Chosen `poll_interval_ms` | 10 | 10 | 10 |
+
+The share is `T / (slice_instructions · c)`, independent of the lap's length.
+`slice_instructions` is the smallest power of two that keeps it at or under 5%
+for the arithmetic loop. A slice of the pin loop then lasts 1.4 ms, 1.1 ms and
+2.9 ms, well inside `poll_interval_ms`. The Uno R4 figure is for the UART
+bridge; its SerialUSB server's turn also runs `tud_task_ext` and was **not
+measured**. BVM03's rule applies: the change alters the loop's machine code,
+so BVM20's tables are measured again and none is quoted across this change.
 
 **Why the work is bounded.** One `poll` reads at most `wire_bytes` bytes,
 dispatches at most one frame, writes at most two responses each within
@@ -1147,11 +1202,11 @@ R = the time of release_all
 
 | | ESP32 (240 MHz, `L` 8,192) | Pico (125 MHz, 8,192) | Uno R4 (48 MHz, 4,096) |
 | --- | ---: | ---: | ---: |
-| `D`, worst case at `c` = 1,000 cycles | 38 ms | 74 ms | 107 ms |
-| `D`, a pin loop (about 300 cycles per instruction) | 1.3 ms | 2.5 ms | 6.4 ms |
+| `D`, worst case at `c` = 1,000 cycles | 43 ms | 74 ms | 107 ms |
+| `D`, every instruction as dear as one `gpio.write` lap (656 / 559 / 538 cycles) | 28 ms | 41 ms | 57 ms |
 
-These rows are arithmetic on the proposed constants and BVM03's cycle
-counts, not measurements.
+These rows are arithmetic on the chosen constants and W0's cycle counts, not
+measurements of stop latency, which was **not measured**.
 
 `W` is what dominates on a board with buses or sockets: BVM03's wall-time
 bound gives `32 · T` for the DNS exchange. A waiting call also starves
@@ -1200,14 +1255,25 @@ every V1 port. The instruction cap exists so that a run ends even where the
 clock does not advance; it must not end a run before the time cap does. So:
 
 ```text
-max_foreground_instructions = 2 · (instructions per second of the fastest loop) · max_foreground_ms / 1000
+max_foreground_instructions = 2 · (peak instructions per second) · max_foreground_ms / 1000
 ```
 
-A single figure for every board would be wrong by a factor of five:
-1,000,000 instructions is about 1.1 s on the ESP32 and about 5.6 s on the
-Uno R4. With those rates the formula gives about 18,000,000 for the ESP32
-and 3,600,000 for the Uno R4; W0 measures the rate on each board and the
-constants are set from it. The TCP server's `MAX_FOREGROUND_INSTRUCTIONS`
+The peak is not the shortest loop: W0 found a long straight-line lap of `Nop`
+runs 2.3 to 3.4 times as many instructions a second as an arithmetic loop,
+because the meter is charged a block at a time.
+
+| Instructions per second, 30 runs of about 1 s | ESP32 | Pico | Uno R4 |
+| --- | ---: | ---: | ---: |
+| Bare backward jump | 2,567,000 | 1,667,000 | 725,000 |
+| Arithmetic lap | 2,721,000 | 1,540,000 | 651,000 |
+| Pin loop | 1,463,000 | 895,000 | 357,000 |
+| 100 `Nop`s and a jump (peak) | 6,194,000 | 4,550,000 | 2,229,000 |
+| `max_foreground_instructions` (rounded up) | 124,000,000 | 91,000,000 | 45,000,000 |
+
+The price is that on a board whose clock has stopped, a loop that never sleeps
+runs much longer than 10 s before the cap ends it: a pin loop for about 85 s,
+102 s and 126 s. A single figure for every board would still be wrong by a
+factor of nearly three. The TCP server's `MAX_FOREGROUND_INSTRUCTIONS`
 and its `admit_run` cap are deleted in favour of the same two constants in
 its `PORT_LIMITS`.
 
@@ -1566,7 +1632,7 @@ everything the board sent kept (BVM20's rules).
 | Board reset during a foreground run | The host reports `BoardReset` and does not run the program again |
 | Boot nonce over 1,000 resets (power, pin and software resets) | No two consecutive boots give the same value; the port's stated source is the one in use |
 | Sleep accuracy, 1 ms to 60 s | Within the bound of L7, measured on a pin |
-| Slice turn and clock read, cycles | Recorded; `slice_instructions` is set from them |
+| Slice turn and clock read, cycles | Recorded; `slice_instructions` is set from them (W0 baseline below) |
 | Instructions per second of the fastest loop; the board's clock against the host's | Recorded; `max_foreground_instructions` and the deadline allowance are set from them |
 | Stack high-water of the main stack during a slice under `poll` | Below the stack's size with a stated margin; on the Uno R4, of 1 KB |
 | Longest gap between housekeeping rounds, including a `PROGRAM_END` of `max_program_bytes` | Inside the port's watchdog period and USB service need |
@@ -1578,6 +1644,56 @@ everything the board sent kept (BVM20's rules).
 `PORT_LIMITS` are the measured maxima with a stated margin. A port whose
 values were not measured on hardware is not qualified, and a missing
 measurement is not a pass.
+
+### W0 baseline, measured 2026-12-28
+
+One ESP32 DevKit V1, one Raspberry Pi Pico and one Arduino Uno R4 WiFi,
+running the BVM20 bench's images built from commit `c2c857daab` (the only live
+firmware that runs on them; the port firmware crates are libraries with
+injected transports). Timings on the board are by its cycle counter; host
+times are the host's clock. Raw logs and `summary.md` are kept outside the
+repository (`bvm27-w0-c2c857daab`). The turn, instruction-rate and clock
+figures are in [2.5](#25-cost-and-bounds) and [2.6](#26-budgets), the receive
+figures in [1.1](#11-sizes-and-one-place-they-are-stated).
+
+| Median of 30 (IQR shown where wide) | ESP32 | Pico | Uno R4 |
+| --- | ---: | ---: | ---: |
+| Upload, 12-byte module | 4.3 ms (IQR 4.2 to 9.5) | 0.8 ms | 13.1 ms |
+| Upload, 128 bytes | 8.8 ms (IQR 8.8 to 15.1) | 1.8 ms | 35.3 ms |
+| Upload, 248 bytes (the largest today) | 13.1 ms (IQR 13.0 to 16.4) | 2.9 ms | 58.0 ms |
+| Upload, 249 bytes | refused, "response too large for the board" | the same | the same |
+| `PING` round trip | 1.3 ms | 0.2 ms | 2.3 ms |
+| Transmit rate, 4,096 bytes, bytes/s | 89,244 | 885,622 | 11,176 |
+| Board clock against host, 3 runs of 10 s | -3 ppm | -47 ppm | +1,232 ppm |
+| Static RAM of the live image, bytes | 41,180 | 29,260 | 22,852 |
+| Flash of the live image, bytes | 344,953 | 58,256 | 99,664 |
+| Static RAM with 271/265 buffers | 39,932 | 28,012 | 21,604 |
+| Stack used after a largest upload, runs, a background run and `STOP` | 1,904 of 8,192 (loop task) | 1,256 of 232,860 (main) | **1,548 of 2,048** (the bench's own stack) |
+
+Uploads longer than 248 bytes do not work today (#24181), so chunked upload
+time is not measured. The clock differences are well inside the 2% of
+[2.8](#28-host-timeouts).
+
+What this changes or contradicts:
+
+- **The Uno R4's 1 KB main stack is too small for this pass condition.** The
+  VM's paths used 1,548 bytes (frames of the bench core and interrupts
+  included). The bench already runs the VM on its own 2,048-byte stack for
+  this reason. A V1 Uno R4 firmware must do the same and budget the RAM, or
+  show on hardware that it fits in 1 KB. `board-vm-uno-r4-firmware`'s own
+  servers were not measured.
+- **Today a foreground run that ends at its budget keeps the handles it
+  opened**: a pin loop run 17 times without `RESET_VM` fails on the ESP32 and
+  Pico with "runtime rejected program" at its `gpio.open`. The release rows of
+  2.4 are what fixes it.
+- The receive findings of [1.1](#11-sizes-and-one-place-they-are-stated): the
+  Uno R4's two chunk sizes differ, and the bench's Pico port drops although
+  USB blocks.
+
+Not measured: stop latency, `end_timeout_ms`, `store_timeout_ms`, the time of
+`release_all`, lap-time jitter, the Uno R4's SerialUSB and UART servers (turn,
+receive buffer, stack), production ESP32 and Pico transports, and the TCP
+server.
 
 ## 5. What is deleted
 
