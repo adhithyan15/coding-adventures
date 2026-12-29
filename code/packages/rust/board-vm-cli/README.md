@@ -150,3 +150,14 @@ happened.
 A background run is answered `Running` after one slice. The simulated board
 then goes on: four slices before each later request, and one every 500 ms
 while the REPL waits for you, so a blink keeps printing until you `stop` it.
+
+## `board-vm-session`
+
+This package also builds `board-vm-session`, the line protocol for languages
+that cannot bind to Rust (BVM04h). The session is the `board-vm-session`
+library; this package gives it arguments, standard streams and the hardware
+transports.
+
+```sh
+cargo build -p board-vm-cli --bin board-vm-session
+```

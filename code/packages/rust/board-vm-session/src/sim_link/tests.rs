@@ -240,7 +240,7 @@ fn a_closed_log_changes_nothing() {
 
 /// The schedule shared with the Elixir SDK's `Transport.Fake` (#24258).
 const BACKGROUND_BLINK: &str =
-    include_str!("../../../../fixtures/board-vm/sim-background-blink.txt");
+    include_str!("../../../../../fixtures/board-vm/sim-background-blink.txt");
 
 #[test]
 fn a_background_blink_follows_the_schedule_the_elixir_sdk_follows() {

@@ -1629,8 +1629,8 @@ virtual board.
 native extensions.
 
 - The extensions bind `board_vm_session::sim::SimSession`, which wraps the
-  `sim://` link (`SimLink`, still in `board-vm-cli`; moving it into
-  `board-vm-session` is #24260): one wire frame in, one out. The SDK's own session builds and
+  `sim://` link (`board_vm_session::sim_link::SimLink`, which `board-vm` uses
+  too): one wire frame in, one out. The SDK's own session builds and
   reads the frames, so it is the SDK's ordinary path that is exercised.
 - The endpoint is at most the scheme plus the largest scenario, is checked
   before it is read, and is never a path. A `sim://` connection is decided

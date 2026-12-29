@@ -41,23 +41,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-vm-cli"
-version = "0.1.0"
-dependencies = [
- "board-vm-client",
- "board-vm-eject",
- "board-vm-esp-rom",
- "board-vm-host",
- "board-vm-language-core",
- "board-vm-protocol",
- "board-vm-runtime",
- "board-vm-serial",
- "board-vm-targets",
- "board-vm-tcp",
- "board-vm-virtual",
-]
-
-[[package]]
 name = "board-vm-client"
 version = "0.1.0"
 dependencies = [
@@ -79,15 +62,6 @@ name = "board-vm-drivers"
 version = "0.1.0"
 dependencies = [
  "board-vm-ir",
-]
-
-[[package]]
-name = "board-vm-eject"
-version = "0.1.0"
-dependencies = [
- "board-vm-host",
- "board-vm-ir",
- "board-vm-protocol",
 ]
 
 [[package]]
@@ -181,7 +155,6 @@ name = "board-vm-session"
 version = "0.1.0"
 dependencies = [
  "board-vm-asm",
- "board-vm-cli",
  "board-vm-client",
  "board-vm-drivers",
  "board-vm-ir",
@@ -209,14 +182,6 @@ dependencies = [
  "board-vm-esp32",
  "board-vm-pico",
  "board-vm-uno-r4",
-]
-
-[[package]]
-name = "board-vm-tcp"
-version = "0.1.0"
-dependencies = [
- "board-vm-client",
- "board-vm-stream",
 ]
 
 [[package]]

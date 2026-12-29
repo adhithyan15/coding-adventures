@@ -19,7 +19,7 @@ writes and reads the text lines of
 ## Try it
 
 ```sh
-cargo build -p board-vm-session            # in code/packages/rust
+cargo build -p board-vm-cli --bin board-vm-session   # in code/packages/rust
 awk -v bvm_command=/path/to/board-vm-session -v bvm_tmpdir=/tmp \
     -v bvm_endpoint=sim:// -f src/bvm.awk -f examples/blink.awk
 ```

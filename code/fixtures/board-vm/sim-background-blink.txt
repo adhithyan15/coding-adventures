@@ -1,7 +1,7 @@
 # What a background blink does between requests, on a virtual esp32.
 #
 # Two tests read this file and must see the same thing: the sim:// link
-# (rust/board-vm-cli, sim_tests.rs) and the Elixir SDK's Transport.Fake
+# (rust/board-vm-session, sim_link/tests.rs) and the Elixir SDK's Transport.Fake
 # (elixir/board_vm, virtual_board_test.exs). Both sit on board-vm-virtual,
 # so a difference means one of them gives the board's loop a different
 # amount of time per request.

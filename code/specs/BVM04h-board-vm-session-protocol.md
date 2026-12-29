@@ -28,6 +28,12 @@ only job is to turn lines of text into Board VM protocol exchanges:
                       line
 ```
 
+The `board-vm-session` **library** holds the session, its transports'
+reconnection and `sim://`; the **program** of the same name is built from the
+`board-vm-cli` package, which knows how to open hardware
+(`cargo build -p board-vm-cli --bin board-vm-session`). The library does not
+depend on the command line, so an SDK that links it does not either (#24260).
+
 There is still exactly one VM (`board-vm-runtime`), one bytecode format
 (BVM02) and one wire protocol (BVM01). A client of this protocol implements
 none of them.

@@ -14,17 +14,22 @@ bytecode on a board. The protocol is specified in
 your program --lines--> board-vm-session --BVM01 frames--> board-vm-runtime
                         |  board-vm-asm / board-vm-ir   (assemble, validate)
                         |  board-vm-client              (protocol)
-                        |  board-vm-cli                 (serial, TCP, Bluetooth)
+                        |  board-vm-serial              (serial ports)
                         |  board-vm-virtual             (sim://)
 ```
 
 There is one VM, one bytecode format and one protocol; this crate only spells
 them as text.
 
+This crate is the library. The `board-vm-session` program is built from
+`board-vm-cli`, which opens TCP and Bluetooth as well as serial; this crate
+does not depend on it, so the SDKs that link this crate do not carry the
+command line.
+
 ## Try it
 
 ```sh
-cargo build -p board-vm-session
+cargo build -p board-vm-cli --bin board-vm-session
 printf '%s\n' \
   'upload 1 asm push_u16:13 push_u8:1 call:gpio_open local_set:0 local_get:0 push_true call:gpio_write halt' \
   'run 1 100' 'quit' | ./target/debug/board-vm-session --endpoint sim://
@@ -85,7 +90,7 @@ For a real board replace `--endpoint sim://` with `--port /dev/cu.usbmodem...`
 | `assembly` | words to a validated BVM1 module |
 | `session` | one request to one response |
 | `transport` | simulator events and reconnection |
-| `start` | arguments, and choosing what to connect to |
+| `sim_link` | the `sim://` board behind the raw-frame transport, shared with `board-vm` |
 | `link` | the same serial path as one call, for SDKs with a native extension |
 | `sim` | the virtual board for those SDKs: wire frames in and out, and a BME280 read through `board-vm-drivers` |
 
@@ -103,8 +108,8 @@ link.ping(None)?;
 # Ok::<(), board_vm_session::link::LinkError>(())
 ```
 
-`main.rs` is the only file that names the process's arguments and standard
-streams; everything else receives them.
+Nothing here names the process's arguments or standard streams; a session
+receives them.
 
 ## Tests
 
@@ -113,6 +118,7 @@ cargo test -p board-vm-session
 ```
 
 End to end over `sim://`, seeded random and mutated request lines, injected
-transport faults with recovery, a session over a faulty serial line, and a real
-TCP connection that goes silent. Start-up synchronisation, the console filter
+transport faults with recovery, and a session over a faulty serial line. The
+program's own tests, a real TCP connection that goes silent among them, are in
+`board-vm-cli`. Start-up synchronisation, the console filter
 and `SerialLine` are tested where they live, in `board-vm-serial`.
