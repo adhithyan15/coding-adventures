@@ -1,3 +1,5 @@
+#[macro_use]
+mod net;
 mod serial_link;
 mod sim_link;
 
@@ -48,7 +50,7 @@ extern "C" {
     fn PyObject_IsTrue(o: PyObjectPtr) -> c_int;
 }
 
-unsafe extern "C" fn py_hello_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_hello_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let next_request_id = match parse_arg_u16(args, 0, "next_request_id") {
         Some(value) => value,
         None => return ptr::null_mut(),
@@ -72,7 +74,7 @@ unsafe extern "C" fn py_hello_wire(_module: PyObjectPtr, args: PyObjectPtr) -> P
     })
 }
 
-unsafe extern "C" fn py_caps_query_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_caps_query_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let next_request_id = match parse_arg_u16(args, 0, "next_request_id") {
         Some(value) => value,
         None => return ptr::null_mut(),
@@ -85,7 +87,7 @@ unsafe extern "C" fn py_caps_query_wire(_module: PyObjectPtr, args: PyObjectPtr)
     })
 }
 
-unsafe extern "C" fn py_blink_module(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_blink_module(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let pin = match parse_arg_u8(args, 0, "pin") {
         Some(value) => value,
         None => return ptr::null_mut(),
@@ -110,7 +112,7 @@ unsafe extern "C" fn py_blink_module(_module: PyObjectPtr, args: PyObjectPtr) ->
     bytes_to_py(&module)
 }
 
-unsafe extern "C" fn py_gpio_read_module(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_gpio_read_module(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let pin = match parse_arg_u8(args, 0, "pin") {
         Some(value) => value,
         None => return ptr::null_mut(),
@@ -131,7 +133,7 @@ unsafe extern "C" fn py_gpio_read_module(_module: PyObjectPtr, args: PyObjectPtr
     bytes_to_py(&module)
 }
 
-unsafe extern "C" fn py_gpio_write_module(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_gpio_write_module(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let pin = match parse_arg_u8(args, 0, "pin") {
         Some(value) => value,
         None => return ptr::null_mut(),
@@ -152,7 +154,7 @@ unsafe extern "C" fn py_gpio_write_module(_module: PyObjectPtr, args: PyObjectPt
     bytes_to_py(&module)
 }
 
-unsafe extern "C" fn py_gpio_open_module(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_gpio_open_module(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let pin = match parse_arg_u8(args, 0, "pin") {
         Some(value) => value,
         None => return ptr::null_mut(),
@@ -173,7 +175,7 @@ unsafe extern "C" fn py_gpio_open_module(_module: PyObjectPtr, args: PyObjectPtr
     bytes_to_py(&module)
 }
 
-unsafe extern "C" fn py_gpio_handle_read_module(
+unsafe fn py_gpio_handle_read_module(
     _module: PyObjectPtr,
     args: PyObjectPtr,
 ) -> PyObjectPtr {
@@ -189,7 +191,7 @@ unsafe extern "C" fn py_gpio_handle_read_module(
     bytes_to_py(&module)
 }
 
-unsafe extern "C" fn py_gpio_handle_write_module(
+unsafe fn py_gpio_handle_write_module(
     _module: PyObjectPtr,
     args: PyObjectPtr,
 ) -> PyObjectPtr {
@@ -209,7 +211,7 @@ unsafe extern "C" fn py_gpio_handle_write_module(
     bytes_to_py(&module)
 }
 
-unsafe extern "C" fn py_gpio_handle_close_module(
+unsafe fn py_gpio_handle_close_module(
     _module: PyObjectPtr,
     args: PyObjectPtr,
 ) -> PyObjectPtr {
@@ -225,7 +227,7 @@ unsafe extern "C" fn py_gpio_handle_close_module(
     bytes_to_py(&module)
 }
 
-unsafe extern "C" fn py_time_now_module(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_time_now_module(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let max_stack = match parse_arg_u8(args, 0, "max_stack") {
         Some(value) => value,
         None => return ptr::null_mut(),
@@ -238,7 +240,7 @@ unsafe extern "C" fn py_time_now_module(_module: PyObjectPtr, args: PyObjectPtr)
     bytes_to_py(&module)
 }
 
-unsafe extern "C" fn py_time_sleep_ms_module(
+unsafe fn py_time_sleep_ms_module(
     _module: PyObjectPtr,
     args: PyObjectPtr,
 ) -> PyObjectPtr {
@@ -258,7 +260,7 @@ unsafe extern "C" fn py_time_sleep_ms_module(
     bytes_to_py(&module)
 }
 
-unsafe extern "C" fn py_raw_module(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_raw_module(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let flags = match parse_arg_u8(args, 0, "flags") {
         Some(value) => value,
         None => return ptr::null_mut(),
@@ -283,7 +285,7 @@ unsafe extern "C" fn py_raw_module(_module: PyObjectPtr, args: PyObjectPtr) -> P
     bytes_to_py(&module)
 }
 
-unsafe extern "C" fn py_program_begin_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_program_begin_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let next_request_id = match parse_arg_u16(args, 0, "next_request_id") {
         Some(value) => value,
         None => return ptr::null_mut(),
@@ -304,7 +306,7 @@ unsafe extern "C" fn py_program_begin_wire(_module: PyObjectPtr, args: PyObjectP
     })
 }
 
-unsafe extern "C" fn py_program_chunk_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_program_chunk_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let next_request_id = match parse_arg_u16(args, 0, "next_request_id") {
         Some(value) => value,
         None => return ptr::null_mut(),
@@ -330,7 +332,7 @@ unsafe extern "C" fn py_program_chunk_wire(_module: PyObjectPtr, args: PyObjectP
     })
 }
 
-unsafe extern "C" fn py_program_end_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_program_end_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let next_request_id = match parse_arg_u16(args, 0, "next_request_id") {
         Some(value) => value,
         None => return ptr::null_mut(),
@@ -347,7 +349,7 @@ unsafe extern "C" fn py_program_end_wire(_module: PyObjectPtr, args: PyObjectPtr
     })
 }
 
-unsafe extern "C" fn py_store_program_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_store_program_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let next_request_id = match parse_arg_u16(args, 0, "next_request_id") {
         Some(value) => value,
         None => return ptr::null_mut(),
@@ -373,7 +375,7 @@ unsafe extern "C" fn py_store_program_wire(_module: PyObjectPtr, args: PyObjectP
     })
 }
 
-unsafe extern "C" fn py_run_background_wire(
+unsafe fn py_run_background_wire(
     _module: PyObjectPtr,
     args: PyObjectPtr,
 ) -> PyObjectPtr {
@@ -398,7 +400,7 @@ unsafe extern "C" fn py_run_background_wire(
     })
 }
 
-unsafe extern "C" fn py_run_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_run_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let next_request_id = match parse_arg_u16(args, 0, "next_request_id") {
         Some(value) => value,
         None => return ptr::null_mut(),
@@ -434,7 +436,7 @@ unsafe extern "C" fn py_run_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyO
     })
 }
 
-unsafe extern "C" fn py_stop_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_stop_wire(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let next_request_id = match parse_arg_u16(args, 0, "next_request_id") {
         Some(value) => value,
         None => return ptr::null_mut(),
@@ -447,7 +449,7 @@ unsafe extern "C" fn py_stop_wire(_module: PyObjectPtr, args: PyObjectPtr) -> Py
     })
 }
 
-unsafe extern "C" fn py_decode_response(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_decode_response(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let wire = match parse_arg_bytes(args, 0, "wire response") {
         Some(value) => value,
         None => return ptr::null_mut(),
@@ -460,11 +462,11 @@ unsafe extern "C" fn py_decode_response(_module: PyObjectPtr, args: PyObjectPtr)
     decoded_response_to_py(&decoded)
 }
 
-unsafe extern "C" fn py_known_targets(_module: PyObjectPtr, _args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_known_targets(_module: PyObjectPtr, _args: PyObjectPtr) -> PyObjectPtr {
     language_targets_to_py(&known_targets())
 }
 
-unsafe extern "C" fn py_detect_target(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_detect_target(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let selector = match parse_arg_str(args, 0) {
         Some(value) => value,
         None => {
@@ -482,7 +484,7 @@ unsafe extern "C" fn py_detect_target(_module: PyObjectPtr, args: PyObjectPtr) -
     }
 }
 
-unsafe extern "C" fn py_bluetooth_endpoint(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_bluetooth_endpoint(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let endpoint = match parse_arg_str(args, 0) {
         Some(value) => value,
         None => {
@@ -500,7 +502,7 @@ unsafe extern "C" fn py_bluetooth_endpoint(_module: PyObjectPtr, args: PyObjectP
     }
 }
 
-unsafe extern "C" fn py_bluetooth_backend(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_bluetooth_backend(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let endpoint = match parse_arg_str(args, 0) {
         Some(value) => value,
         None => {
@@ -518,7 +520,7 @@ unsafe extern "C" fn py_bluetooth_backend(_module: PyObjectPtr, args: PyObjectPt
     }
 }
 
-unsafe extern "C" fn py_bluetooth_transact(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_bluetooth_transact(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let endpoint = match parse_arg_str(args, 0) {
         Some(value) => value,
         None => {
@@ -540,7 +542,7 @@ unsafe extern "C" fn py_bluetooth_transact(_module: PyObjectPtr, args: PyObjectP
     }
 }
 
-unsafe extern "C" fn py_bluetooth_endpoint_candidates(
+unsafe fn py_bluetooth_endpoint_candidates(
     _module: PyObjectPtr,
     args: PyObjectPtr,
 ) -> PyObjectPtr {
@@ -563,11 +565,11 @@ unsafe extern "C" fn py_bluetooth_endpoint_candidates(
     ))
 }
 
-unsafe extern "C" fn py_bluetooth_devices(_module: PyObjectPtr, _args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_bluetooth_devices(_module: PyObjectPtr, _args: PyObjectPtr) -> PyObjectPtr {
     language_bluetooth_devices_to_py(&core_discover_bluetooth_devices())
 }
 
-unsafe extern "C" fn py_esp_upload_options(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_esp_upload_options(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let selector = match parse_arg_str(args, 0) {
         Some(value) => value,
         None => {
@@ -585,7 +587,7 @@ unsafe extern "C" fn py_esp_upload_options(_module: PyObjectPtr, args: PyObjectP
     }
 }
 
-unsafe extern "C" fn py_pico_uf2_upload_options(
+unsafe fn py_pico_uf2_upload_options(
     _module: PyObjectPtr,
     args: PyObjectPtr,
 ) -> PyObjectPtr {
@@ -606,11 +608,11 @@ unsafe extern "C" fn py_pico_uf2_upload_options(
     }
 }
 
-unsafe extern "C" fn py_discover_devices(_module: PyObjectPtr, _args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_discover_devices(_module: PyObjectPtr, _args: PyObjectPtr) -> PyObjectPtr {
     host_devices_to_py(&core_discover_devices())
 }
 
-unsafe extern "C" fn py_classify_devices(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_classify_devices(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let paths_arg = PyTuple_GetItem(args, 0);
     if paths_arg.is_null() {
         PyErr_Clear();
@@ -633,7 +635,7 @@ unsafe extern "C" fn py_classify_devices(_module: PyObjectPtr, args: PyObjectPtr
     host_devices_to_py(&discover_devices_from_paths(paths))
 }
 
-unsafe extern "C" fn py_pico_uf2_mounts(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_pico_uf2_mounts(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let roots_arg = PyTuple_GetItem(args, 0);
     if roots_arg.is_null() {
         PyErr_Clear();
@@ -1758,218 +1760,84 @@ unsafe fn raise_core_error(context: &str, error: LanguageCoreError) -> PyObjectP
 
 #[no_mangle]
 pub unsafe extern "C" fn PyInit_board_vm_native() -> PyObjectPtr {
+    // The one `extern "C"` function outside `net`: it is netted here.
+    net::run("PyInit_board_vm_native", || unsafe { module() })
+}
+
+unsafe fn module() -> PyObjectPtr {
     let mut methods: Vec<PyMethodDef> = Vec::from([
-        PyMethodDef {
-            ml_name: b"hello_wire\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_hello_wire),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a Board VM HELLO wire frame in Rust.\0".as_ptr() as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"caps_query_wire\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_caps_query_wire),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a Board VM CAPS_QUERY wire frame in Rust.\0".as_ptr() as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"blink_module\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_blink_module),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a Board VM blink BVM module in Rust.\0".as_ptr() as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"gpio_read_module\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_gpio_read_module),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a Board VM GPIO read BVM module in Rust.\0".as_ptr() as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"gpio_write_module\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_gpio_write_module),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a Board VM GPIO write BVM module in Rust.\0".as_ptr() as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"gpio_open_module\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_gpio_open_module),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a Board VM GPIO open-handle BVM module in Rust.\0".as_ptr()
-                as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"gpio_handle_read_module\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_gpio_handle_read_module),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a Board VM GPIO read-top-handle BVM module in Rust.\0".as_ptr()
-                as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"gpio_handle_write_module\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_gpio_handle_write_module),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a Board VM GPIO write-top-handle BVM module in Rust.\0".as_ptr()
-                as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"gpio_handle_close_module\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_gpio_handle_close_module),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a Board VM GPIO close-top-handle BVM module in Rust.\0".as_ptr()
-                as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"time_now_module\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_time_now_module),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a Board VM time.now_ms BVM module in Rust.\0".as_ptr() as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"time_sleep_ms_module\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_time_sleep_ms_module),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a Board VM time.sleep_ms BVM module in Rust.\0".as_ptr()
-                as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"raw_module\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_raw_module),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a generic BVM module from raw bytecode in Rust.\0".as_ptr()
-                as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"program_begin_wire\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_program_begin_wire),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a Board VM PROGRAM_BEGIN wire frame in Rust.\0".as_ptr()
-                as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"program_chunk_wire\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_program_chunk_wire),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a Board VM PROGRAM_CHUNK wire frame in Rust.\0".as_ptr()
-                as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"program_end_wire\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_program_end_wire),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a Board VM PROGRAM_END wire frame in Rust.\0".as_ptr() as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"store_program_wire\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_store_program_wire),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a Board VM STORE_PROGRAM wire frame in Rust.\0".as_ptr()
-                as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"run_background_wire\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_run_background_wire),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a Board VM background RUN wire frame in Rust.\0".as_ptr()
-                as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"run_wire\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_run_wire),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a configurable Board VM RUN wire frame in Rust.\0".as_ptr()
-                as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"stop_wire\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_stop_wire),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Build a Board VM STOP wire frame in Rust.\0".as_ptr() as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"decode_response\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_decode_response),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Decode a Board VM wire response in Rust.\0".as_ptr() as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"known_targets\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_known_targets),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Return known Board VM targets from Rust.\0".as_ptr() as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"detect_target\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_detect_target),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Resolve a Board VM target selector using Rust-owned aliases.\0".as_ptr()
-                as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"bluetooth_endpoint\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_bluetooth_endpoint),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Parse a Board VM Bluetooth endpoint in Rust.\0".as_ptr() as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"bluetooth_backend\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_bluetooth_backend),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Plan Board VM Bluetooth backend opening in Rust.\0".as_ptr() as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"bluetooth_transact\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_bluetooth_transact),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Exchange one Board VM Bluetooth wire frame through Rust-owned transport.\0"
-                .as_ptr() as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"bluetooth_endpoint_candidates\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_bluetooth_endpoint_candidates),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Plan Board VM Bluetooth endpoint candidates in Rust.\0".as_ptr()
-                as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"bluetooth_devices\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_bluetooth_devices),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Discover host Bluetooth Board VM device metadata in Rust.\0".as_ptr()
-                as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"esp_upload_options\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_esp_upload_options),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Return Rust-owned ESP ROM upload defaults for a target.\0".as_ptr()
-                as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"pico_uf2_upload_options\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_pico_uf2_upload_options),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Return Rust-owned Pico UF2 upload defaults for a target.\0".as_ptr()
-                as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"discover_devices\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_discover_devices),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Discover host Board VM device candidates in Rust.\0".as_ptr()
-                as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"classify_devices\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_classify_devices),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Classify host Board VM device paths in Rust.\0".as_ptr() as *const c_char,
-        },
-        PyMethodDef {
-            ml_name: b"pico_uf2_mounts\0".as_ptr() as *const c_char,
-            ml_meth: Some(py_pico_uf2_mounts),
-            ml_flags: METH_VARARGS,
-            ml_doc: b"Discover Pico BOOTSEL UF2 mount candidates in Rust.\0".as_ptr()
-                as *const c_char,
-        },
+        method!("hello_wire", py_hello_wire, "Build a Board VM HELLO wire frame in Rust."),
+        method!("caps_query_wire", py_caps_query_wire, "Build a Board VM CAPS_QUERY wire frame in Rust."),
+        method!("blink_module", py_blink_module, "Build a Board VM blink BVM module in Rust."),
+        method!("gpio_read_module", py_gpio_read_module, "Build a Board VM GPIO read BVM module in Rust."),
+        method!("gpio_write_module", py_gpio_write_module, "Build a Board VM GPIO write BVM module in Rust."),
+        method!("gpio_open_module", py_gpio_open_module, "Build a Board VM GPIO open-handle BVM module in Rust."),
+        method!(
+            "gpio_handle_read_module",
+            py_gpio_handle_read_module,
+            "Build a Board VM GPIO read-top-handle BVM module in Rust."
+        ),
+        method!(
+            "gpio_handle_write_module",
+            py_gpio_handle_write_module,
+            "Build a Board VM GPIO write-top-handle BVM module in Rust."
+        ),
+        method!(
+            "gpio_handle_close_module",
+            py_gpio_handle_close_module,
+            "Build a Board VM GPIO close-top-handle BVM module in Rust."
+        ),
+        method!("time_now_module", py_time_now_module, "Build a Board VM time.now_ms BVM module in Rust."),
+        method!(
+            "time_sleep_ms_module",
+            py_time_sleep_ms_module,
+            "Build a Board VM time.sleep_ms BVM module in Rust."
+        ),
+        method!("raw_module", py_raw_module, "Build a generic BVM module from raw bytecode in Rust."),
+        method!("program_begin_wire", py_program_begin_wire, "Build a Board VM PROGRAM_BEGIN wire frame in Rust."),
+        method!("program_chunk_wire", py_program_chunk_wire, "Build a Board VM PROGRAM_CHUNK wire frame in Rust."),
+        method!("program_end_wire", py_program_end_wire, "Build a Board VM PROGRAM_END wire frame in Rust."),
+        method!("store_program_wire", py_store_program_wire, "Build a Board VM STORE_PROGRAM wire frame in Rust."),
+        method!(
+            "run_background_wire",
+            py_run_background_wire,
+            "Build a Board VM background RUN wire frame in Rust."
+        ),
+        method!("run_wire", py_run_wire, "Build a configurable Board VM RUN wire frame in Rust."),
+        method!("stop_wire", py_stop_wire, "Build a Board VM STOP wire frame in Rust."),
+        method!("decode_response", py_decode_response, "Decode a Board VM wire response in Rust."),
+        method!("known_targets", py_known_targets, "Return known Board VM targets from Rust."),
+        method!("detect_target", py_detect_target, "Resolve a Board VM target selector using Rust-owned aliases."),
+        method!("bluetooth_endpoint", py_bluetooth_endpoint, "Parse a Board VM Bluetooth endpoint in Rust."),
+        method!("bluetooth_backend", py_bluetooth_backend, "Plan Board VM Bluetooth backend opening in Rust."),
+        method!(
+            "bluetooth_transact",
+            py_bluetooth_transact,
+            "Exchange one Board VM Bluetooth wire frame through Rust-owned transport."
+        ),
+        method!(
+            "bluetooth_endpoint_candidates",
+            py_bluetooth_endpoint_candidates,
+            "Plan Board VM Bluetooth endpoint candidates in Rust."
+        ),
+        method!(
+            "bluetooth_devices",
+            py_bluetooth_devices,
+            "Discover host Bluetooth Board VM device metadata in Rust."
+        ),
+        method!(
+            "esp_upload_options",
+            py_esp_upload_options,
+            "Return Rust-owned ESP ROM upload defaults for a target."
+        ),
+        method!(
+            "pico_uf2_upload_options",
+            py_pico_uf2_upload_options,
+            "Return Rust-owned Pico UF2 upload defaults for a target."
+        ),
+        method!("discover_devices", py_discover_devices, "Discover host Board VM device candidates in Rust."),
+        method!("classify_devices", py_classify_devices, "Classify host Board VM device paths in Rust."),
+        method!("pico_uf2_mounts", py_pico_uf2_mounts, "Discover Pico BOOTSEL UF2 mount candidates in Rust."),
     ]);
     methods.extend(serial_link::methods());
     methods.extend(sim_link::methods());

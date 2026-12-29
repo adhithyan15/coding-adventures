@@ -108,6 +108,12 @@ link.ping(None)?;
 # Ok::<(), board_vm_session::link::LinkError>(())
 ```
 
+An extension is entered through a C ABI, which a panic must not cross. The
+`shared` module holds both nets: `enter` runs each exported entry and turns a
+panic into an error, and `Shared<T>` holds a link or a board and discards it
+when work on it panics. Its lock is not reentrant: never call back into a
+holder from inside `with`.
+
 Nothing here names the process's arguments or standard streams; a session
 receives them.
 

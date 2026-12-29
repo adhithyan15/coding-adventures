@@ -10,13 +10,13 @@
 //!
 //! ## Panics
 //!
-//! A panic that unwinds into the C ABI aborts the interpreter. Every entry
-//! does its work inside a net ([`board_vm_session::shared`]): the panic is
-//! raised as `RuntimeError("native_panic: ...")`, and the link it was working
+//! A panic that unwinds into the C ABI aborts the interpreter. Every entry is
+//! netted where the method table is built (`net`), and work on a link also
+//! inside [`board_vm_session::shared`]: the panic is raised as `RuntimeError("native_panic: ...")`, and the link it was working
 //! on is thrown away, so that it reads as closed.
 
 use std::collections::HashMap;
-use std::ffi::{c_char, c_void};
+use std::ffi::c_void;
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -36,11 +36,20 @@ extern "C" {
 
 /// Run `work` with the interpreter lock released. `work` must not touch
 /// Python. Every wait in the link is bounded by the exchange deadline.
+///
+/// The lock is taken back by a destructor, so a panic in `work` takes it back
+/// too on its way to the net (`net`), which needs it to raise.
 pub(crate) unsafe fn without_gil<T>(work: impl FnOnce() -> T) -> T {
-    let state = PyEval_SaveThread();
-    let result = work();
-    PyEval_RestoreThread(state);
-    result
+    struct Released(*mut c_void);
+    impl Drop for Released {
+        fn drop(&mut self) {
+            // SAFETY: the state this thread saved, restored once.
+            unsafe { PyEval_RestoreThread(self.0) }
+        }
+    }
+    let _released = Released(PyEval_SaveThread());
+    probe::trip("without_gil");
+    work()
 }
 
 struct Entry(WireLink<OsSerialLink>);
@@ -124,7 +133,7 @@ pub(crate) unsafe fn parse_text(args: PyObjectPtr, index: isize, name: &str) -> 
 
 /// `serial_open(path, baud_rate, timeout_ms, console_prefix, settle_ms, pty)`
 /// opens the port, brings it into step and returns a handle.
-unsafe extern "C" fn py_serial_open(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_serial_open(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let Some(path) = parse_text(args, 0, "path") else {
         return ptr::null_mut();
@@ -168,7 +177,7 @@ unsafe extern "C" fn py_serial_open(_module: PyObjectPtr, args: PyObjectPtr) -> 
 }
 
 /// `serial_transact(handle, request_frame, timeout_ms)`: the response frame.
-unsafe extern "C" fn py_serial_transact(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_serial_transact(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let Some(handle) = parse_handle(args) else {
         return ptr::null_mut();
     };
@@ -191,7 +200,7 @@ unsafe extern "C" fn py_serial_transact(_module: PyObjectPtr, args: PyObjectPtr)
 }
 
 /// `serial_ping(handle, timeout_ms)`: returns once the board has answered.
-unsafe extern "C" fn py_serial_ping(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_serial_ping(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let Some(handle) = parse_handle(args) else {
         return ptr::null_mut();
     };
@@ -210,7 +219,7 @@ unsafe extern "C" fn py_serial_ping(_module: PyObjectPtr, args: PyObjectPtr) -> 
 }
 
 /// `serial_is_open(handle)`: whether the port is open (a failure closes it).
-unsafe extern "C" fn py_serial_is_open(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_serial_is_open(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let Some(handle) = parse_handle(args) else {
         return ptr::null_mut();
     };
@@ -232,7 +241,7 @@ unsafe extern "C" fn py_serial_is_open(_module: PyObjectPtr, args: PyObjectPtr) 
 }
 
 /// `serial_close(handle)`: close the port once the line is quiet.
-unsafe extern "C" fn py_serial_close(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_serial_close(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let Some(handle) = parse_handle(args) else {
         return ptr::null_mut();
     };
@@ -253,7 +262,7 @@ unsafe extern "C" fn py_serial_close(_module: PyObjectPtr, args: PyObjectPtr) ->
 
 /// `assemble(words, max_stack)`: a module from assembly words separated by
 /// spaces; `max_stack` 0 declares what the program needs.
-unsafe extern "C" fn py_assemble(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_assemble(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let Some(words) = parse_text(args, 0, "words") else {
         return ptr::null_mut();
     };
@@ -272,11 +281,13 @@ unsafe extern "C" fn py_assemble(_module: PyObjectPtr, args: PyObjectPtr) -> PyO
     }
 }
 
-/// `serial_panic_arm(entry)`: make the named entry (`open`, `transact`,
-/// `ping`, `is_open`, `close` or `assemble`) panic once, so the tests can
-/// prove the net. Built only for tests (the `panic-probe` feature).
+/// `serial_panic_arm(name)`: make the next probe of `name` panic, so the tests
+/// can prove the nets: `open`, `transact`, `ping`, `is_open`, `close` and
+/// `assemble` inside the serial work, `without_gil`, or the name of any
+/// exported function (the outer net). Built only for tests (the `panic-probe`
+/// feature).
 #[cfg(feature = "panic-probe")]
-unsafe extern "C" fn py_serial_panic_arm(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_serial_panic_arm(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let Some(entry) = parse_text(args, 0, "entry") else {
         return ptr::null_mut();
     };
@@ -284,28 +295,16 @@ unsafe extern "C" fn py_serial_panic_arm(_module: PyObjectPtr, args: PyObjectPtr
     py_none()
 }
 
-type Function = unsafe extern "C" fn(PyObjectPtr, PyObjectPtr) -> PyObjectPtr;
-
 /// The entries this module adds to the extension's method table.
 pub(crate) fn methods() -> Vec<PyMethodDef> {
-    #[cfg_attr(not(feature = "panic-probe"), allow(unused_mut))]
-    let mut table: Vec<(&'static [u8], Function)> = vec![
-        (b"serial_open\0", py_serial_open),
-        (b"serial_transact\0", py_serial_transact),
-        (b"serial_ping\0", py_serial_ping),
-        (b"serial_is_open\0", py_serial_is_open),
-        (b"serial_close\0", py_serial_close),
-        (b"assemble\0", py_assemble),
-    ];
-    #[cfg(feature = "panic-probe")]
-    table.push((b"serial_panic_arm\0", py_serial_panic_arm));
-    table
-        .into_iter()
-        .map(|(name, function)| PyMethodDef {
-            ml_name: name.as_ptr() as *const c_char,
-            ml_meth: Some(function),
-            ml_flags: METH_VARARGS,
-            ml_doc: ptr::null(),
-        })
-        .collect()
+    vec![
+        method!("serial_open", py_serial_open),
+        method!("serial_transact", py_serial_transact),
+        method!("serial_ping", py_serial_ping),
+        method!("serial_is_open", py_serial_is_open),
+        method!("serial_close", py_serial_close),
+        method!("assemble", py_assemble),
+        #[cfg(feature = "panic-probe")]
+        method!("serial_panic_arm", py_serial_panic_arm),
+    ]
 }

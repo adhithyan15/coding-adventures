@@ -1,12 +1,9 @@
 # build-tool: deps=python/test-bootstrap
-cargo build --release --features panic-probe
-if [ -f target/release/libboard_vm_native.so ]; then cp target/release/libboard_vm_native.so src/board_vm_native/board_vm_native.so; elif [ -f target/release/libboard_vm_native.dylib ]; then cp target/release/libboard_vm_native.dylib src/board_vm_native/board_vm_native.so; elif [ -f target/release/board_vm_native.dll ]; then cp target/release/board_vm_native.dll src/board_vm_native/board_vm_native.pyd; else echo "no release library to copy" >&2; exit 1; fi
-PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_board_vm_native.py
-PYTHONPATH="src:../test-bootstrap/src:tests" python3 tests/test_serial_and_program.py
-PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_sim.py
-PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_refusals.py
-PYTHONPATH="src:../test-bootstrap/src" python3 tests/check_controls.py
-PYTHONPATH="src:../test-bootstrap/src" python3 tests/check_release_control.py
+# The tests need a deliberate panic, so they run on a build with the
+# panic-probe feature. That library must not outlive them, passing or not: a
+# trap deletes it. (Each line here is its own shell, so it is all one line.)
+# Then the release build, and the check of what is left.
+trap 'rm -f src/board_vm_native/board_vm_native.so src/board_vm_native/board_vm_native.pyd target/release/libboard_vm_native.so target/release/libboard_vm_native.dylib target/release/board_vm_native.dll' EXIT; trap 'exit 130' INT TERM; cargo build --release --features panic-probe && if [ -f target/release/libboard_vm_native.so ]; then cp target/release/libboard_vm_native.so src/board_vm_native/board_vm_native.so; elif [ -f target/release/libboard_vm_native.dylib ]; then cp target/release/libboard_vm_native.dylib src/board_vm_native/board_vm_native.so; elif [ -f target/release/board_vm_native.dll ]; then cp target/release/board_vm_native.dll src/board_vm_native/board_vm_native.pyd; else echo "no release library to copy" >&2; exit 1; fi && PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_board_vm_native.py && PYTHONPATH="src:../test-bootstrap/src:tests" python3 tests/test_serial_and_program.py && PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_sim.py && PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_refusals.py && PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_net.py && PYTHONPATH="src:../test-bootstrap/src" python3 tests/check_controls.py && PYTHONPATH="src:../test-bootstrap/src" python3 tests/check_release_control.py
 cargo build --release
 if [ -f target/release/libboard_vm_native.so ]; then cp target/release/libboard_vm_native.so src/board_vm_native/board_vm_native.so; elif [ -f target/release/libboard_vm_native.dylib ]; then cp target/release/libboard_vm_native.dylib src/board_vm_native/board_vm_native.so; elif [ -f target/release/board_vm_native.dll ]; then cp target/release/board_vm_native.dll src/board_vm_native/board_vm_native.pyd; else echo "no release library to copy" >&2; exit 1; fi
 PYTHONPATH="src:../test-bootstrap/src" python3 tests/check_release.py

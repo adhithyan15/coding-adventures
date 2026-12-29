@@ -120,6 +120,18 @@ The native glue (the Rust under `src/`) has no coverage figure: it only runs
 inside Python, where the coverage tools here do not see it. Every entry point is
 exercised by the `sim://` tests.
 
+## A native failure is an exception
+
+A Rust panic that reached CPython would abort the interpreter. Every function
+of the extension is netted where the method table is built (`src/net.rs`), so
+it raises `RuntimeError("native_panic: <function> panicked: ...")` instead; a
+serial link or simulated board it may have left half changed is closed.
+
+To add a function, write it as a plain `unsafe fn` and list it with
+`method!("name", body)`. The tests need a `panic-probe` build (the `BUILD`
+makes one, and deletes it afterwards): `tests/test_net.py` makes every
+exported function panic.
+
 ## Frames
 
 Each frame is a Rust-produced Board VM wire frame ready for a transport to

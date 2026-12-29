@@ -1,11 +1,8 @@
 REM # build-tool: deps=python/test-bootstrap
-cargo build --release --features panic-probe
-copy /y target\release\board_vm_native.dll src\board_vm_native\board_vm_native.pyd
-set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_board_vm_native.py
-set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_sim.py
-set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_refusals.py
-set PYTHONPATH=src;..\test-bootstrap\src&& python tests\check_controls.py
-set PYTHONPATH=src;..\test-bootstrap\src&& python tests\check_release_control.py
+REM # The probe-enabled library must not outlive the tests, passing or not.
+REM # Each line is its own cmd /C, so the build, the tests and the deletion are
+REM # one line. Then the release build, and the check of what is left.
+(cargo build --release --features panic-probe && copy /y target\release\board_vm_native.dll src\board_vm_native\board_vm_native.pyd && set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_board_vm_native.py && python tests\test_sim.py && python tests\test_refusals.py && python tests\test_net.py && python tests\check_controls.py && python tests\check_release_control.py) && ((if exist src\board_vm_native\board_vm_native.pyd del /q src\board_vm_native\board_vm_native.pyd) & (if exist target\release\board_vm_native.dll del /q target\release\board_vm_native.dll)) || (((if exist src\board_vm_native\board_vm_native.pyd del /q src\board_vm_native\board_vm_native.pyd) & (if exist target\release\board_vm_native.dll del /q target\release\board_vm_native.dll)) & exit /b 1)
 cargo build --release
 copy /y target\release\board_vm_native.dll src\board_vm_native\board_vm_native.pyd
 set PYTHONPATH=src;..\test-bootstrap\src&& python tests\check_release.py

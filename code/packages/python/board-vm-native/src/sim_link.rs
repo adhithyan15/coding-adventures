@@ -10,7 +10,6 @@
 //! nothing here opens a file, a port or a socket.
 
 use std::collections::HashMap;
-use std::ffi::c_char;
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -54,7 +53,7 @@ unsafe fn with_board<T>(
 }
 
 /// `sim_open(endpoint)`: a new virtual board and its handle.
-unsafe extern "C" fn py_sim_open(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_sim_open(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let Some(endpoint) = parse_text(args, 0, "endpoint") else {
         return ptr::null_mut();
@@ -70,7 +69,7 @@ unsafe extern "C" fn py_sim_open(_module: PyObjectPtr, args: PyObjectPtr) -> PyO
 }
 
 /// `sim_describe(handle)`: `(profile, label, board_id)`.
-unsafe extern "C" fn py_sim_describe(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_sim_describe(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let Some(handle) = parse_handle(args) else {
         return ptr::null_mut();
     };
@@ -90,7 +89,7 @@ unsafe extern "C" fn py_sim_describe(_module: PyObjectPtr, args: PyObjectPtr) ->
 }
 
 /// `sim_transact(handle, request_frame)`: the response frame.
-unsafe extern "C" fn py_sim_transact(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_sim_transact(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let Some(handle) = parse_handle(args) else {
         return ptr::null_mut();
     };
@@ -105,7 +104,7 @@ unsafe extern "C" fn py_sim_transact(_module: PyObjectPtr, args: PyObjectPtr) ->
 
 /// `sim_events(handle)`: `(words, dropped)`, the pin activity since the last
 /// call.
-unsafe extern "C" fn py_sim_events(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_sim_events(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let Some(handle) = parse_handle(args) else {
         return ptr::null_mut();
     };
@@ -123,7 +122,7 @@ unsafe extern "C" fn py_sim_events(_module: PyObjectPtr, args: PyObjectPtr) -> P
 /// `sim_read_bme280(handle, bus, address)`, read by the Rust driver:
 /// `(None, [(channel, unit, scale, value), ...])`, or `(kind, message)` when
 /// the driver refuses, with its stable error name as its own value.
-unsafe extern "C" fn py_sim_read_bme280(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_sim_read_bme280(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let Some(handle) = parse_handle(args) else {
         return ptr::null_mut();
     };
@@ -165,7 +164,7 @@ unsafe extern "C" fn py_sim_read_bme280(_module: PyObjectPtr, args: PyObjectPtr)
 /// the tests can prove the net: it must raise, and the process must live.
 /// Built only for tests (the `panic-probe` feature).
 #[cfg(feature = "panic-probe")]
-unsafe extern "C" fn py_sim_panic_probe(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_sim_panic_probe(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let Some(handle) = parse_handle(args) else {
         return ptr::null_mut();
     };
@@ -178,7 +177,7 @@ unsafe extern "C" fn py_sim_panic_probe(_module: PyObjectPtr, args: PyObjectPtr)
 }
 
 /// `sim_close(handle)`: forget the board. Safe to call twice.
-unsafe extern "C" fn py_sim_close(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
+unsafe fn py_sim_close(_module: PyObjectPtr, args: PyObjectPtr) -> PyObjectPtr {
     let Some(handle) = parse_handle(args) else {
         return ptr::null_mut();
     };
@@ -193,28 +192,16 @@ unsafe extern "C" fn py_sim_close(_module: PyObjectPtr, args: PyObjectPtr) -> Py
     }
 }
 
-type Function = unsafe extern "C" fn(PyObjectPtr, PyObjectPtr) -> PyObjectPtr;
-
 /// The entries this module adds to the extension's method table.
 pub(crate) fn methods() -> Vec<PyMethodDef> {
-    #[cfg_attr(not(feature = "panic-probe"), allow(unused_mut))]
-    let mut table: Vec<(&'static [u8], Function)> = vec![
-        (b"sim_open\0", py_sim_open),
-        (b"sim_describe\0", py_sim_describe),
-        (b"sim_transact\0", py_sim_transact),
-        (b"sim_events\0", py_sim_events),
-        (b"sim_read_bme280\0", py_sim_read_bme280),
-        (b"sim_close\0", py_sim_close),
-    ];
-    #[cfg(feature = "panic-probe")]
-    table.push((b"sim_panic_probe\0", py_sim_panic_probe));
-    table
-        .into_iter()
-        .map(|(name, function)| PyMethodDef {
-            ml_name: name.as_ptr() as *const c_char,
-            ml_meth: Some(function),
-            ml_flags: METH_VARARGS,
-            ml_doc: ptr::null(),
-        })
-        .collect()
+    vec![
+        method!("sim_open", py_sim_open),
+        method!("sim_describe", py_sim_describe),
+        method!("sim_transact", py_sim_transact),
+        method!("sim_events", py_sim_events),
+        method!("sim_read_bme280", py_sim_read_bme280),
+        method!("sim_close", py_sim_close),
+        #[cfg(feature = "panic-probe")]
+        method!("sim_panic_probe", py_sim_panic_probe),
+    ]
 }
