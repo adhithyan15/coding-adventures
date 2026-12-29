@@ -527,6 +527,15 @@ the standalone checkpoint decode, checkpoint semantics, wire and error
 behavior, and public return shape unchanged. This change adds no authority,
 source, or replay capability.
 
+The outer-read change retained the separate selected-checkpoint decode. When
+replay completes the ordered triplet validation, all three embedded checkpoint
+documents have passed their shape, semantic, and canonical-byte digest checks.
+Replay can then pass the exact step-256 document from the authenticated outer
+parse to the native checkpoint restore without decoding its canonical bytes
+again. Standalone artifact reading and triplet validation retain their public
+contracts. Replay retains its wire format, digest checks, refusals, and returned
+values.
+
 ## Installed artifact replay command v1
 
 The installed command route is
