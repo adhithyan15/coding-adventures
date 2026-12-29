@@ -309,6 +309,32 @@ versions"), and pinned:
   `RPI_PICO-20260824-v1.29.0.uf2` and `espruino_2v29_esp32.bin`, with their
   SHA-256 recorded in the run's provenance.
 
+## The headline rows
+
+The row quoted for an engine is the engine as its project builds release
+images ([BVM21a, "The headline rule"](BVM21a-four-more-engines.md#the-headline-rule)).
+A different optimisation level is a different, labelled row, and is never
+quoted as "the engine". Core is the ESP32 core the bench runs on, which every
+image now reports on its boot line (the Pico and the Uno R4 run core 0). The
+values below are from source and are read back by the next runs.
+
+| Engine | Headline row: as the project ships | Variant rows | Core (ESP32) | Departures from the project's build, stated on the row |
+| --- | --- | --- | --- | --- |
+| Board VM | its release build | none | core 1 | none |
+| MicroPython | the port's own board configuration and flags (`ESP32_GENERIC`, `RPI_PICO`), bytecode | `native`, `viper` (forms, not flag variants) | core 1 | the Uno R4 board definition is ours |
+| Espruino | the `ESP32_IDF4` release build, interpreter compiled `-Og` | Espruino `-O2` | **core 0** (its source pins it; recorded, not gated) | radios switched off; variable store capped |
+| wasm3 | its embedded configuration at `-O3` | none | core 1 | none |
+| WAMR classic, fast | its ESP-IDF interpreter build at `-O3` | none | core 1 | runs on a thread of its own |
+
+Four things change for rows already published:
+
+1. Espruino's `-O2` image is a labelled variant; its headline stays `-Og`.
+2. The flash clock is made equal, so the MicroPython and Espruino ESP32
+   rows, measured with flash at 40 MHz, are to be run again.
+3. Espruino's row carries "core 0". No figure changes.
+4. Trial 1 is left out of wasm3's and WAMR's call regions (the engine is
+   loaded inside it). No published figure changes.
+
 ## Status (2026-12-28)
 
 Done: the fair tier for MicroPython on all three boards, Espruino on the

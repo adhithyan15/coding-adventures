@@ -156,6 +156,12 @@ python3 -I test_wasm.py /tmp/bvm-emit   # needs BVM_WASI_SDK, BVM_WASM3_DIR, BVM
 python3 -I test_sweep.py
 ```
 
+The parts that are not WebAssembly's are shared with the other hosted
+engines: `../hosted_sweep.py` (the sweep), `../hosted_build.sh` (taking in
+pinned sources), `../script_module.py` (a script as a C array) and
+`../controls.py` (the flashed controls). `build_wasm.sh` also builds
+`control-mix255/`, which the sweep flashes first.
+
 `test_wasm.py` builds each runtime for the host (WAMR on its own darwin or
 linux platform layer, with the ESP32 build's definitions otherwise), runs
 every workload through `../../host_check.c`'s recording hooks and compares

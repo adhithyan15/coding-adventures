@@ -211,6 +211,24 @@ board's BVM20 run:
 python3 compare_interp.py <bvm20-run-dir> <bvm21-run-dir>... [--out table.md]
 ```
 
+A mode's rows are printed only if, for all three workloads, the SHA-256 of
+what the board did (statuses, results and effects, no timestamps) equals that
+of the BVM20 run's live cell and of the oracle
+([BVM21a](../../../specs/BVM21a-four-more-engines.md)). The output names the
+BVM20 run it used by its `meta.json`'s SHA-256 and commit. Both runs need
+boot lines that name the core, and every sweep needs its flashed controls
+(`interp/controls.py`) refused.
+
+## Building with the network denied
+
+Every build script re-runs itself under `nonet.sh`, which puts it in a macOS
+`sandbox-exec` profile with `(deny network*)`, and exits (status 97) if the
+sandbox cannot be set up or does not refuse a connection. So a build never
+downloads: every toolchain, source and component must already be on disk.
+`test_nonet.py` shows the same commands connecting outside it. Limits:
+`sandbox-exec` is deprecated by Apple, a process can still ask a system
+service over Mach IPC to fetch for it, and on Linux it refuses to run.
+
 ## Wire format
 
 Everything the board sends is a chunk ending in one 0x00 byte: either a

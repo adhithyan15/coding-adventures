@@ -934,6 +934,50 @@ engines and their host tools.
   contains the home path apply to hosted images already. The AtomVM
   build scripts apply the same two steps to AtomVM's images.
 
+### As built: the shared scaffolding (N0)
+
+The harness is `code/fixtures/board-vm/esp32-bench`. Where it differs from
+the text above, or says something the text left open:
+
+* **The digest's "effects"** are the oracle's event kinds (open, write,
+  read, close, sleep). Clock reads are not effects. Each number is four
+  little-endian bytes under the tag `BVM21a-digest-v1`.
+* **The compared run** is recorded by its directory's name, not its path (a
+  path names a person's machine), with the SHA-256 of its `meta.json` and the
+  commit in it.
+* **Both runs** must carry the new boot fields. Runs made before N0 have no
+  core, controls or placement and are refused, so Board VM's must be run
+  again with each comparison.
+* **A refused result** is its own trial status, 100. The 32-bit builds'
+  range is in `core/bench_result.h`; their glue arrives with their items. The
+  bounds are integers cast to double: MicroPython's Uno R4 port compiles
+  with `-fsingle-precision-constant`, under which `4294967295.0` is
+  4294967296.
+* **Controls** run in each engine's first mode, before any cell; a control
+  not refused stops the sweep. N0 makes `mix255` and `plus32` for
+  MicroPython and Espruino and `mix255` for wasm3 and WAMR; each engine's
+  item makes its own.
+* **Board VM itself has no flashed control.** The host controls and the
+  oracle check of every trial are what admit its run.
+* **`boot2`**: the Pico's second-stage SHA-256 is recorded and no longer
+  gated; `ssi_baudr`, `ssi_ctrlr0` and `ssi_spi_ctrlr0` are.
+* **Placement** for engines with no single dispatch function: wasm3 records
+  `op_ContinueLoopIf` (every loop's back edge; each operation is its own
+  function), Espruino `jspeStatement` (it has no bytecode). A linker's veneer
+  is not the function.
+* **The wrapper** is `nonet.sh`. It refuses unless a connection to loopback
+  and one to a documentation address (192.0.2.1) both fail with "not
+  permitted". It does not stop a process asking a system service over Mach
+  IPC to fetch, and it refuses to run on Linux.
+* **ESP-IDF's component manager is off except for MicroPython's ESP32
+  build**, which cannot build without it (`mdns`, `lan867x`). The network
+  rule is the control: a component not already on disk fails the build.
+  Those components are pinned by the port's lockfile, not by our script.
+* **Call-region figures** are printed by `compare_interp.py`, with their
+  count.
+* **Variant modes** (`_iram`, `jerry` `_o2`) are not yet in the sweep's
+  table of modes; each engine's item adds them with its builds.
+
 ## Downloads
 
 Official sources only, each pinned. Nothing below was downloaded to write
