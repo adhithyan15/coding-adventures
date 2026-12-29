@@ -105,8 +105,11 @@ pub enum AttachError {
     UnsupportedPowerCycle,
     /// A pin has no registers to select by.
     UnsupportedSelector,
-    /// A rule with `Count::Times(0)` could never happen.
+    /// The rule could never change anything a test can see.
     EmptyRule,
+    /// The pin already has a fault plan, which [`FakeBus::connect`] will not
+    /// overwrite.
+    PinHasFaults,
 }
 
 /// Both error types print their variant; callers own any wording shown to a
@@ -498,16 +501,28 @@ impl<'p> FakeBus<'p> {
     }
 
     /// Connect a button or analog source to a pin.
+    ///
+    /// A plan the pin already has is never overwritten here. With an **empty**
+    /// `faults` that plan is **kept** (if the new input can act it out); with
+    /// a non-empty one the call fails with [`AttachError::PinHasFaults`]. To
+    /// replace or clear a plan, use [`FakeBus::set_pin_faults`].
     pub fn connect(
         &mut self,
         pin: u16,
         input: Input<'p>,
         faults: FaultPlan,
     ) -> Result<(), AttachError> {
-        check_pin_plan(&faults, matches!(input, Input::Analog(_)))?;
+        let analog = matches!(input, Input::Analog(_));
+        check_pin_plan(&faults, analog)?;
         let slot = self.pin_mut(pin).map_err(|_| AttachError::NoSuchPin)?;
+        if slot.faults.is_empty() {
+            slot.faults = faults;
+        } else if faults.is_empty() {
+            check_pin_plan(&slot.faults, analog)?;
+        } else {
+            return Err(AttachError::PinHasFaults);
+        }
         slot.input = Some(input);
-        slot.faults = faults;
         Ok(())
     }
 

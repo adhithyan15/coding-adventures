@@ -278,6 +278,11 @@ impl FaultPlan {
         self.rules.iter().flatten().copied()
     }
 
+    /// No rules and no timed events.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.rules().next().is_none() && self.unplug.is_none() && self.power_cycle_at.is_none()
+    }
+
     pub(crate) fn has_timed_power_cycle(&self) -> bool {
         self.power_cycle_at.is_some()
     }

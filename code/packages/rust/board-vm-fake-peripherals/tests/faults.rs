@@ -1042,3 +1042,35 @@ fn an_unplug_window_of_no_length_is_refused() {
 fn a_backwards_unplug_window_is_refused() {
     let _ = FaultPlan::new().unplugged(100, Some(99));
 }
+
+#[test]
+fn connecting_never_overwrites_a_pin_plan() {
+    let clock = VirtualClock::new();
+    let mut bus = FakeBus::new(&clock, BusConfig::default());
+    let button = Input::Button(Button::to_ground(0));
+    let analog = Input::Analog(AnalogSource::new(AnalogShape::Constant(7), 0));
+    let nack = || once(0, FaultKind::AddressNack);
+    bus.set_pin_faults(1, nack()).unwrap();
+    for plan in [nack(), FaultPlan::new().unplugged(5, None)] {
+        let refused = bus.connect(1, button, plan);
+        assert_eq!(refused, Err(AttachError::PinHasFaults));
+    }
+    // An empty plan keeps the one that is there.
+    bus.connect(1, button, FaultPlan::new()).unwrap();
+    assert_eq!(bus.gpio_read(1, Pull::Up), Err(BusError::PinFault));
+    assert_eq!(bus.pin_took_effect(1, 0), 1);
+
+    // The kept plan must suit the new input.
+    let high = once(0, FaultKind::OutOfRange(Extreme::High));
+    bus.connect(2, analog, high).unwrap();
+    assert_eq!(
+        bus.connect(2, button, FaultPlan::new()),
+        Err(AttachError::UnsupportedFault(FaultKind::OutOfRange(
+            Extreme::High
+        )))
+    );
+    assert_eq!(bus.adc_sample(2), Ok(u16::MAX));
+    // Clearing is explicit.
+    bus.set_pin_faults(2, FaultPlan::new()).unwrap();
+    bus.connect(2, button, nack()).unwrap();
+}
