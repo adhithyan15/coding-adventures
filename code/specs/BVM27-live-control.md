@@ -1,17 +1,21 @@
 # BVM27 — Live control: uploads of any advertised size, and stopping a run
 
-**Status:** proposed design, revision 4, 2026-12-28 (after review rounds 1
-and 2, on `2670533ee3` and `01a46b7f1d`, and amended to W0's measurements).
-No implementation; W0's baseline is measured
-([4.5](#w0-baseline-measured-2026-12-28)). Scope: V1.
+**Status:** proposed design, revision 5, 2026-12-28 (after seven review
+rounds, amended to W0's measurements, and brought up to date with BVM22
+step 1, which has landed on the base below). No implementation; W0's
+baseline is measured ([4.5](#w0-baseline-measured-2026-12-28)). The
+specification amendments of W0b are made, except for two documents that are
+not on this base ([Amendments](#7-amendments)). Scope: V1.
 **Issues:** #24181 (uploads), #24182 (stop).
-**Base:** written on `f79f0916ad` of `claude/bvm22-step1`. That branch has
-since gained fixes (`094d45e395`, `2b06ba60aa`) that this document already
-follows; see [Conflicts with BVM22 step 1](#conflicts-with-bvm22-step-1).
-The branch is rebased when that fix round lands.
+**Base:** `4a7b0ff99d`, the integration of BVM22 step 1 with the W0 branch.
+The document was written on `f79f0916ad` of `claude/bvm22-step1`, before
+that step's fix round ended; where it met those fixes it already followed
+them, and [Where BVM27 meets BVM22 step 1](#where-bvm27-meets-bvm22-step-1)
+is checked against the code that landed.
 **Changes:** [BVM01](BVM01-board-vm-protocol.md),
 [BVM03](BVM03-board-vm-rust-runtime.md),
-[BVM22](BVM22-static-capability-tables.md), BVM04 / BVM04e / BVM04h,
+[BVM04](BVM04-board-vm-host-sdks.md),
+[BVM22](BVM22-static-capability-tables.md), BVM04e / BVM04h,
 [BVM09](BVM09-board-vm-protocol-conformance-corpus.md),
 [BVM14](BVM14-board-port-contract-and-qualification.md) and
 [BVM20](BVM20-interactive-to-native-benchmark.md); see
@@ -113,6 +117,13 @@ BVM27 adds no security boundary, and nothing in it should be read as one.
   `ProgramNotLoaded` unless the loaded program has that id, length and CRC.
   This closes the accidental race. It does not stop a deliberate one, for
   the reason above.
+- **`RUN_STORED` is not yet under the session rule.** No port serves it
+  (every device answers `UnsupportedMessage`), so nothing is exposed today.
+  It starts a run, so before any port implements it, it must get the checks
+  `RUN` has: `NoSession` before the first `HELLO` since boot, and a
+  `session` field tested for `StaleSession` before anything starts. BVM01
+  says the same, and W14, or whichever change first serves `RUN_STORED`,
+  carries it.
 - **The TCP server binds the loopback address by default** and is for
   trusted networks only. Binding anything else is an explicit option whose
   documentation says that it gives the network full control of the board.
@@ -721,15 +732,19 @@ Discarded | AlreadyLoaded`.
 
 ### 1.7 Composition
 
-**Several loaded programs** (BVM26 review B1 (b), pending owner approval).
-The design above is that cache with `program_slots = 1`. Raising the constant
-is W14:
+**Several loaded programs: the program cache** (BVM26 review B1 (b),
+pending owner approval). BVM26 proposes it as "(b) A RAM program cache.
+Several program slots keyed by program id: upload once, then `RUN` by id,
+one exchange per operation", and says that because it overlaps this
+document's atomic replace it is specified here. This is that
+specification. The design above is that cache with `program_slots = 1`.
+Raising the constant is W14:
 
 - An upload replaces the program with the same id, or takes a free slot.
 - `RUN` selects a slot by `program_id`; an unknown id is `ProgramNotLoaded`.
 - `already_loaded` is the "upload once, run again" path: one exchange.
 - `PROGRAM_BEGIN` never chooses a victim among other ids. The host frees
-  room with a new message `PROGRAM_DROP { program_id }` (type `0x17`),
+  room with a new message `PROGRAM_DROP { program_id }` (type `0x18`),
   answered with the arena bytes free. A full slot table is
   `ProgramSpaceUnavailable` like a full arena.
 - `atomic_replace_bytes` is then a statement about one slot with the others
@@ -746,6 +761,15 @@ run bytes that differ from the host's module with the same length and CRC
 (an accidental chance of 2^-32 per comparison). A host that cannot accept
 that sets `force`, which always uploads. `STORE_PROGRAM` always stores the
 board's validated bytes, and a flow that ends in it uploads with `force`.
+
+What BVM26 needs from the cache, and where each part is:
+
+| BVM26 needs | Here |
+| --- | --- |
+| Upload once, then `RUN` by id, one exchange per operation | With one slot, today: `already_loaded` at `PROGRAM_BEGIN` makes a repeated upload one exchange, and a `RUN` of the loaded id needs no upload at all. With several slots (W14): the same for every id that is loaded |
+| A changed value without the pin passing through undriven | Not the cache's to give. A module with a different constant is a different program; its commit releases everything (1.9). Only session-held resources, BVM26's (a), keep an output across it |
+| To know a slot is gone after a silent reset | `NoSession` to the `RUN`, and the boot nonce in `RUN_STATUS` (2.3); `ProgramNotLoaded` for an id that is not loaded. BVM26 maps both to `board_reset` |
+| What a slot is keyed by | **The key is the id** (next paragraph), as BVM26 now says too. The CRC, with the length, is compared at `PROGRAM_BEGIN` to answer `already_loaded` and at `STORE_PROGRAM`; a `RUN` carries no CRC. Two modules with one id are never loaded together |
 
 Session-held resources (B1 (a), feature bit 22) are not designed here.
 
@@ -1362,7 +1386,7 @@ last-run record (88 bytes of RAM, cleared at boot):
   request_id: u16        # of the RUN that started the run
   session: u32           # the board's session number when it started
   program_id: u16
-  mode: u8               # foreground, background
+  mode: u8               # 0 = foreground, 1 = background
   state: u8              # in_flight, ended
   end_reason: u8         # below; valid when ended
   the RunReport the run ended with (status, count, elapsed, depth, handles,
@@ -1386,11 +1410,19 @@ rows 2.4 restates: a budget ends a run in both modes here, so reasons 2 and
 the base it ran (`c2c857daab`, without BVM22 step 1's change): a foreground
 run that ended at its budget **kept** its handles, and the 17th run of a
 pin loop without `RESET_VM` failed at its `gpio.open` with the handle table
-full. That is a defect, BVM22 step 1 is expected to have fixed it, and it
-is not taken on trust: after a run with `end_reason` 2 or 3, `handles` in
-the report and in `RUN_STATUS` is 0, nothing is driven, and the same
-program can be run again any number of times (L14, BVM22 P10, and the
-qualification row of 4.5).
+full. That was a defect and BVM22 step 1 fixed it for a foreground run: on
+this base `a_budget_exceeded_foreground_run_cannot_be_resumed`
+(`board-vm-port-tests`, `stop_running_program.rs`) runs the pin loop three
+times without `RESET_VM` and asserts `open_handles` is 0 after each and one
+pin release per run. That is a host test with a fake HAL. Two things are
+still to do: a **background** run that reaches its budget releases only
+when BVM27's W5 lands (step 1's `RunEnd { background: true, .. }` treats a
+budget stop as a pause, which was right when a background run had no
+budget of its own), and the hardware has not been measured again. So after
+a run with `end_reason` 2 or 3, `handles` in the report and in `RUN_STATUS`
+is 0, nothing is driven, and the same program can be run again any number
+of times (L14, BVM22 P10, and the qualification row of 4.5, which W13
+measures).
 
 **Sessions are numbered by the board.** At boot there is no session. The
 first `HELLO` of a boot starts session `board_nonce.wrapping_mul(0x9E37_79B1)`
@@ -1497,8 +1529,8 @@ A port with no qualified source does not build (`BootNonceSource` has no
 if two boots drew the same nonce; the nonce detects it without sending a
 request that could be refused.
 
-**`RUN_STATUS`** (type `0x16`, host to board, empty payload) is answered
-with:
+**`RUN_STATUS`** (type `0x17`, host to board, empty payload; `0x16` is
+`BOOTLOADER_REBOOT` in `board-vm-protocol`) is answered with:
 
 ```text
 board_nonce: u32          # as in HELLO_ACK; a new value means the board reset
@@ -1506,7 +1538,7 @@ state: u8                 # 0 = no run since boot, 1 = in flight, 2 = ended
 request_id: u16           # of that run's RUN
 session: u32              # the board's current session; 0 = no HELLO since boot
 run_session: u32          # the session the recorded run started in
-mode: u8
+mode: u8                  # 0 = foreground, 1 = background
 end_reason: u8
 dropped_responses: u16    # responses the board could not write (below); saturating
 report: RunReport         # the running counts if in flight, else the final report
@@ -1530,8 +1562,13 @@ that a background run ended on its own.
 The Uno R4's CDC write loop spins while `write_available() == 0` and the
 host is connected (`write_packet`, `board-vm-uno-r4-usb-cdc`), so a host
 that stops reading stalls the board and its program. That loop gets the
-deadline. A dropped response is never retried by the board: every request is
-now safe for the host to repeat, and `RUN_STATUS` recovers a run's report.
+deadline. A dropped response is never retried by the board. The host
+repeats instead, and the requests it may need to repeat are safe to repeat:
+the upload requests, a `RUN` with the same request id in the same session,
+`STOP`, `RUN_STATUS` and `PING`; `RUN_STATUS` recovers a run's report. That
+is not a promise about every request: a `RUN` with a new id runs again,
+`RESET_VM` and `HELLO` change state each time, `STORE_PROGRAM` writes flash
+each time, and `BOOTLOADER_REBOOT` reboots.
 
 ### 2.4 What `STOP` does
 
@@ -1542,7 +1579,7 @@ now safe for the host to repeat, and `RUN_STATUS` recovers a run's report.
 | Foreground run in flight | run discarded, everything released | `RUN_REPORT` for the `RUN` request: `stopped`, its instruction count and elapsed time. Then `RUN_REPORT` for the `STOP` request: `stopped`, the same count and time |
 | Background run | run discarded, everything released | `RUN_REPORT` for `STOP`: `stopped`, the run's count and time |
 | No run | everything released, **kept handles and outputs included**, as today | `RUN_REPORT` for `STOP`: `stopped`, zeros |
-| Release fails | BVM22: the release stays pending | `BoardFault`, "resource cleanup failed", for `STOP`; and for the `RUN` if one was waiting |
+| Release fails | BVM22: the port's fault-stop hook runs and the release stays pending. While it is pending `RUN` and the upload requests are refused with `BoardFault`. A later `STOP`, `RESET_VM` or reset-flagged `RUN` retries the release, and a retry that completes it ends the pending state (BVM22, "When release fails"); `PROGRAM_BEGIN` and `PROGRAM_END` do not retry it | `BoardFault`, "resource cleanup failed", for `STOP`; and for the `RUN` if one was waiting |
 
 Every admitted request gets exactly one response with its own id, with two
 exceptions: a `RUN` ended by `HELLO`, and a response dropped at the write
@@ -1562,7 +1599,7 @@ The other control requests in flight:
 | `RESET_VM` | as `STOP`; answered with its own empty response after the `RUN`'s report |
 | `BOOTLOADER_REBOOT` | as `STOP`; the `RUN`'s report, then its own response, then the reboot. It is served, not `Busy`: a board must be recoverable while a program runs |
 | `PING`, `RUN_STATUS` | answered between slices; change nothing |
-| `HELLO` | ends the run (stopped, released, `end_reason` 5) and sends no report for the old `RUN`. If the release fails, `HELLO` is still answered; the release stays pending and the new session's `RUN` is refused until `RESET_VM` |
+| `HELLO` | ends the run (stopped, released, `end_reason` 5) and sends no report for the old `RUN`. If the release fails, `HELLO` is still answered; the release stays pending and the new session's `RUN` is refused until a `STOP`, `RESET_VM` or reset-flagged `RUN` completes it |
 
 **Release** follows BVM22's table through `Runtime::release_all`, unchanged.
 Three rows are restated because this design moves them:
@@ -1987,7 +2024,7 @@ comparison extends through the release.
 
 ### 4.1 The reproduction tests flip
 
-`board-vm-port-tests` moves onto this branch. Every test that asserts a
+`board-vm-port-tests` is on this base. Every test that asserts a
 defect is rewritten to assert the fix, keeps its place, and loses the
 `defect_2418x_` prefix.
 
@@ -2076,7 +2113,7 @@ upload and run succeed), on every port profile, from a seeded plan.
 | The clock does not advance (the counted clock's `stop()`) | A run that sleeps faults with `ClockStuck` at the HAL sleep that takes the requested total past `2 · poll_interval_ms` (the third quantum of a long sleep; the third `sleep_ms(10)` of a loop at a 10 ms poll interval) and is released; a run that never sleeps, or only sleeps 0, faults with `ClockStuck` at the first check point after `STUCK_CLOCK_INSTRUCTIONS + 1` instructions and is released; the instruction cap is not reached. A later run on a working clock succeeds |
 | The clock stops for a while and restarts (`stall(ms)`) | At most `2 · poll_interval_ms` requested, and at most `STUCK_CLOCK_INSTRUCTIONS` instructions run since the last reading the engine saw change, in the stopped stretch: no fault, and owed sleeps still last at least `d` by the clock. More: `ClockStuck`, as above |
 | The VM stack overflows (the virtual board's deep-recursion call damages the modelled canary) | The check after that `poll` finds it: `fault_stop`, then nothing is served, no response to the request in progress. Recovery is a reset: a fresh board with the same profile works, and its boot nonce differs |
-| `release_all` fails on `STOP`; on a replacing commit; on `HELLO` during a foreground run | BVM22: `BoardFault`, release pending, `RUN` refused until `RESET_VM`. The commit is refused, the staging upload is discarded and a repeated `PROGRAM_END` commits nothing. `HELLO` is answered |
+| `release_all` fails on `STOP`; on a replacing commit; on `HELLO` during a foreground run | BVM22: `BoardFault`, release pending, `RUN` refused until a `STOP`, `RESET_VM` or reset-flagged `RUN` completes the release. The commit is refused, the staging upload is discarded and a repeated `PROGRAM_END` commits nothing. `HELLO` is answered |
 | Arena full; `discard_first` then a failed upload | The typed error for each; in the second, `RUN` is `ProgramNotLoaded` and a new upload succeeds |
 | `Busy` on an upload request (a second host starts a foreground run) | The upload fails with `BoardBusy`, unretried; the staging upload is intact; the caller's later retry continues or restarts |
 | `STORE_PROGRAM` during a background run | The run is discarded and released first (`end_reason` 6); the store completes within `store_timeout_ms` |
@@ -2430,8 +2467,9 @@ What this changes or contradicts:
   and Pico with "runtime rejected program" at its `gpio.open`. W0's images
   were built from `c2c857daab`, which does not have BVM22 step 1's change to
   how a run ends. The expected behaviour is in the `end_reason` table of
-  [2.3](#23-the-last-run-record-and-run_status): everything is released. It
-  is re-measured in W13.
+  [2.3](#23-the-last-run-record-and-run_status): everything is released.
+  Step 1 has since landed and its host test asserts it for a foreground run
+  (2.3); **no board has been measured with it**, so this stays a W13 row.
 - **The Pico is `Drops`, not `Blocks`**, on the only transport measured
   ([1.1](#11-sizes-and-one-place-they-are-stated)); the Uno R4's two chunk
   sizes differ (248 and 237).
@@ -2498,7 +2536,7 @@ exists) and would otherwise be written twice.
 | # | Depends on | Content | Flips or adds |
 | --- | --- | --- | --- |
 | W0 | — | **Done 2026-12-28** ([4.5](#w0-baseline-measured-2026-12-28)). **Measurement first.** On the three boards: cycles of one slice turn (today's `poll_background` with budget 1 is the proxy) and of `now_ms`; instructions per second; upload wall time; static RAM and flash of each live image; main-stack high-water; what each transport really holds unread and what it does when full. `board-vm-port-tests` moves here unchanged | Baseline numbers; the constants of 2.5 and 2.6 chosen |
-| W0b | W0 | **Specifications first.** BVM01, BVM03, BVM14 and BVM22 amended as in section 7, before any code | — |
+| W0b | W0 | **Specifications first.** BVM01, BVM03, BVM14 and BVM22 amended as in section 7, before any code. **Done** on `claude/bvm-spec-amend`, with BVM04 and BVM20; BVM04h and BVM09 remain (section 7) | — |
 | W1 | W0b | `PortLimits` and `PORT_LIMITS` in each port crate (`clock_tick_ms` and `peak_instructions_per_second` with its `cpu_hz` and `measured_on` tags included, with the two derived constants; `DISPATCH_FORM` in `board-vm-runtime`); the compile-time assertions; firmware and the TCP server read them. **A per-boot `board_nonce` on every port** from its named source (the RA4M1's source is settled here), replacing the constants. No other behaviour change | L12 for firmware; compile-fail tests, including a port with no nonce source and a port whose peak was measured on another dispatch form, with another runtime feature set, or at another clock speed |
 | W9a | W1, `claude/board-vm-transport-faults` (unmerged) | The fake wire (receive buffer, overflow policy, stalled writes, seeded faults), the shared **counted** fake clock (`executed(counter)` as a required method of the clock capability, each firmware clock with an explicit empty body; the runtime's wrapping counter and `read_clock()` as the only path to `now_ms`, the program's `time.now_ms` and the end-of-run read included; `stop`, `stall`, `resume`), and the virtual board on **today's** device. The TCP server moves onto the counted clock here. Clocks that advance only on HAL calls are deleted from the board tests. Everything after this is tested on it | L4, L12 for the simulator |
 | W2 | W0b | Protocol codecs, **in every codec in one pull request**: Rust `board-vm-protocol`, and the TypeScript, Go, C and C++, Java and C# codecs. New `PROGRAM_*` payloads, `RUN_STATUS`, `HELLO_ACK.session`, `RUN.session`, `STORE_PROGRAM` with `total_len` and `program_crc32`, the error codes (`StaleSession` included), `detail`; BVM09 frame rows. Every wire layout this specification changes is in this one pull request, so that an own-codec client keeps decoding and encoding from W2 on; the board gives the new fields their meaning later (W6c, and W3 for `STORE_PROGRAM`), sending 0 and accepting any value until then. The same pull request makes every client copy `HELLO_ACK.session` into its `RUN`s and fill `STORE_PROGRAM` from the module it uploaded, so no client starts being refused when the board begins to check. The chunk-echo codec is deleted everywhere at once, so no client is left unable to decode a board | Codec vectors in every language |
@@ -2527,29 +2565,54 @@ that, as today.
 #24181 closes with W4 for the Rust path and W11 for every client. #24182
 closes with W8 for the Rust path, and is qualified by W13.
 
-### Conflicts with BVM22 step 1
+### Where BVM27 meets BVM22 step 1
 
-This branch is based on `f79f0916ad`. `claude/bvm22-step1` has moved on
-(`094d45e395`, `2b06ba60aa`) and is still in a fix round, so this branch is
-not rebased yet. Where this document meets those fixes it follows them:
+BVM22 step 1 has landed on this document's base. Each row was checked
+against that code (`board-vm-device` and `board-vm-runtime` at
+`4a7b0ff99d`):
 
-| BVM22 step 1 now does | BVM27 |
+| BVM22 step 1 does | BVM27 |
 | --- | --- |
-| A failed release with no host calls the port's `fault_stop` hook | The embedded runner does the same after a stop (section 3). On a live image a failed release on `STOP`, `HELLO` or a commit stays pending for `RESET_VM`, as BVM22 says for a live image |
-| `BOOTLOADER_REBOOT` is a request the device serves | It is a control request: served during a foreground run, never `Busy` (2.4) |
+| A failed release with no host calls the port's `fault_stop` hook (`BoardHal::fault_stop`, `Runtime::fault_stop_and_abandon`) | The embedded runner does the same after a stop (section 3). On a live image a failed release on `STOP`, `HELLO` or a commit stays pending until a `STOP`, `RESET_VM` or reset-flagged `RUN` completes it, as BVM22 says for a live image |
+| `BOOTLOADER_REBOOT` is a request the device serves, message type `0x16` | It is a control request: served during a foreground run, never `Busy` (2.4). `RUN_STATUS` therefore takes `0x17` and `PROGRAM_DROP` `0x18`; earlier revisions of this document gave them `0x16` and `0x17` |
 | `HELLO` is answered whatever state a release is in | `HELLO` during a foreground run whose release fails is answered; the release stays pending (2.4) |
+| A foreground run that ends at its budget releases everything; a background budget stop is a pause (`RunEnd { background, keep }`) | The foreground half is what 2.3 requires. The background half changes in W5: a background run gets a budget for the whole run, and reaching it ends and releases the run; only a slice that ends on its quantum is a pause |
+| `PROGRAM_BEGIN` releases everything | Moves to the commit (1.9). BVM22's release table now carries both, each marked |
 | The Uno R4's Qwiic bus and `Serial1` no longer lock the board | Their bound is what W13 measures as `W` |
+| The device still has `serve_one`, `serve_available`, `poll_background`, a blocking `read_byte` and `DEFAULT_BACKGROUND_INSTRUCTION_SLICE = 1` | All deleted by W5 (2.1, section 5) |
 
 ## 7. Amendments
 
-These are made by W0b, before code.
+These are made by W0b, before code. **W0b is done** for BVM01, BVM03,
+BVM04, BVM14, BVM20 and BVM22, on `claude/bvm-spec-amend`, in one branch
+with BVM26's DOC1 so that one author owns each file. The tables below are
+the record of what was asked; the amended documents are the text.
+
+Three things came out differently from the tables:
+
+- **Message types.** `0x16` is `BOOTLOADER_REBOOT` in `board-vm-protocol`,
+  so `RUN_STATUS` is `0x17` and `PROGRAM_DROP` is `0x18`.
+- **The DNS retry calls.** BVM03 now records that this document makes only
+  `time.sleep_ms` yield. The backoff sleeps inside
+  `network.dns.exchange_udp_retry` and its fallback form are not split, so
+  on a port that advertises them one call can hold a slice for up to
+  65.535 s, and that is part of the port's `W`. The Uno R4 WiFi port can
+  advertise DNS when its backend supports it, so this is not hypothetical.
+  Making that backoff an owed sleep is an open item for W5; until it is
+  done, a port that offers those calls cannot be qualified for a
+  `stop_latency_ms` below that time.
+- **Not on this base: BVM04h. Not amended: BVM09.** BVM04h lives on the
+  session branches, so its amendment (sections 10 and 11 there: `status`,
+  the foreground deadline, raw authority for every caller-supplied module)
+  is on `claude/bvm-spec-amend-bvm04h`. BVM09's frame rows and fault scripts are generated
+  from the codecs and land with W2 and W9b.
 
 ### BVM01
 
 | Section | Change |
 | --- | --- |
 | Request ID | "At most one request may be in flight on boards that do not advertise `transport.pipelining`" becomes "at most one ordinary request", with the control-request rule of 2.4. The session accepts a response for either outstanding id and drops responses to ids it superseded |
-| Message Types | `0x16 RUN_STATUS` (host to board) and its response; `0x17 PROGRAM_DROP` reserved for W14. `BOOTLOADER_REBOOT`, which the device serves today, is entered in the table |
+| Message Types | `0x17 RUN_STATUS` (host to board) and its response; `0x18 PROGRAM_DROP` reserved for W14. `BOOTLOADER_REBOOT` (`0x16`), which the device serves today, is entered in the table |
 | `ProgramBegin` | Gains `flags` (`discard_first`, `restart`, `force`). "The board allocates or clears a temporary upload buffer" becomes the staging rules of 1.3. The response is `program_id`, `state`, `next_offset`, `max_chunk_bytes`, not an echo |
 | `ProgramChunk` | "A retransmit of identical bytes at the same offset" is narrowed to the last accepted chunk; chunks are in order. The response is the acknowledgement of 1.2 |
 | `ProgramEnd` | The response carries `total_len` and the board's CRC. "Ready to run" becomes "committed: the program is now these bytes; until this response the previous program was intact" |
@@ -2600,6 +2663,7 @@ it.
 | BVM04, BVM04h | `start_run` / `stop` / `wait` / `status`; upload policies and report; the `stop` and `status` session lines; error kinds for the new codes |
 | BVM09 | Frame rows for the new payloads and codes; session transcripts; **fault scripts** for own-codec clients |
 | BVM14 | The qualification table of 4.5; the transport contract of 2.3, both directions |
+| BVM18 | Nothing from this document. BVM26's DOC1 amends it on the same branch |
 | BVM20 | The live mode's call region now includes slice turns; results before and after are reported separately; jitter is reported beside the median |
 | BVM26 | Review B1: an upload no longer releases at `PROGRAM_BEGIN`, but a commit releases everything, so host-held outputs across a change of program remain B1 (a), gated on the owner's decision and on `link_loss_release`; when granted it changes one row of 1.9. `already_loaded` gives "upload once, run again with keep" without it. Reset detection (review question 4) is `NoSession` and the per-boot nonce of 2.3. `deploy` (review M5) maps to a background run, `RUN_STATUS` and `STOP`; a typed `Busy`; B1 (b) is W14 |
 

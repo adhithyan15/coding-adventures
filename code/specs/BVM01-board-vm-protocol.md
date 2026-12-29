@@ -16,6 +16,42 @@ The protocol has two layers:
 The payloads are intentionally small and schema-like. Language SDKs should be
 thin wrappers around the same messages, not bespoke remote-control APIs.
 
+**Amended for [BVM27](BVM27-live-control.md) (live control).** The upload
+messages, `RUN`, `STOP`, `RUN_STATUS`, the session number, the error codes
+from `0x0006` and the flow-control rules below are the protocol BVM27
+specifies. They are written here before the code, as the repository's rule
+requires: at the time of this amendment the Rust protocol crate and the
+device still implement the previous text for those parts (one echoed chunk,
+no session number, no `RUN_STATUS`). BVM27's work items W2 to W8 bring the
+code to this text, and no compatibility with the previous text is kept.
+
+### Trust model
+
+The protocol has **no security boundary**, and nothing in it should be read
+as one (BVM27, "Trust model").
+
+- **No request is authenticated.** Whoever can write to the link has full
+  control: of the program, of every output the board can drive, of stored
+  programs, and of the bootloader (`BOOTLOADER_REBOOT`). A second host on
+  the same link is as trusted as the first.
+- **CRCs, request ids, the session number and the nonces detect accidents
+  only.** They are not secret and must never be used as a security value.
+- **One host per session.** A session is what one `HELLO` started, and the
+  protocol assumes one host uses it. `RUN` names its session so that hosts
+  which each greet the board cannot run in, or be answered from, each
+  other's sessions. That is protection against accidents, not isolation.
+- **The separation holds only between hosts that each send `HELLO`.** The
+  session number is in every `RUN_STATUS` answer. A host that never sends
+  `HELLO` can read `session` there and act inside another host's session;
+  the board cannot tell the two apart.
+- **`already_loaded` is not a defence.** A CRC-32 collision is easy to make
+  on purpose. Someone with the link can preload a different module with the
+  same id, length and CRC, and an upload made without `force` then runs
+  theirs.
+- **The TCP server binds the loopback address by default.** Binding
+  anything else is an explicit option, and its documentation says that it
+  gives the network full control of the board.
+
 ## Layer Position
 
 ```
@@ -145,9 +181,20 @@ A host sets `response_required` when it expects a correlated command response.
 This bit is request-side expectation metadata; it is not authentication or
 authorization and does not change the board request-admission rules below.
 
-At most one request may be in flight on boards that do not advertise
-`transport.pipelining`. Hosts must assume no pipelining until the capability is
-reported.
+At most one **ordinary** request may be in flight on boards that do not
+advertise `transport.pipelining`. Hosts must assume no pipelining until the
+capability is reported.
+
+While a `RUN` is in flight, the host may also have **one control request**
+outstanding, and may have sent at most 64 bytes of control requests that the
+board has not answered. The control requests are a closed list: `STOP`,
+`RESET_VM`, `PING`, `HELLO`, `RUN_STATUS` and `BOOTLOADER_REBOOT`. This is
+not pipelining: the board serves them between slices of the run, in arrival
+order, and none of them starts work. `transport.pipelining` keeps its
+meaning, any requests in flight, and no V1 board sets it. A host session
+therefore accepts a response for either outstanding id while a `RUN` is in
+flight, and drops a response to an id it has superseded (a request it
+repeated under a new id during an upload, BVM27 1.6).
 
 At the high-level session boundary, a successful response has flags exactly
 `FLAG_IS_RESPONSE` (`0x02`), a nonzero outer request id equal to the outstanding
@@ -223,15 +270,32 @@ request admission is unchanged by the session response-flag rules above.
 | `0x13` | `ERROR` | board -> host | `ErrorPayload` |
 | `0x14` | `PING` | either | `Ping` |
 | `0x15` | `PONG` | either | `Pong` |
+| `0x16` | `BOOTLOADER_REBOOT` | host -> board | empty |
+| `0x17` | `RUN_STATUS` | host -> board | empty; answered with `RunStatus` |
+| `0x18` | `PROGRAM_DROP` | host -> board | reserved for several program slots (BVM27 W14) |
 
 Message types `0x80..0xFF` are board-vendor extensions. A portable host SDK
 must not require them for core behavior.
+
+`BOOTLOADER_REBOOT` is served by the device today (type `0x16` in
+`board-vm-protocol`) and was missing from this table. It is answered with an
+empty `BOOTLOADER_REBOOT` response and then the board enters its bootloader.
+It is a control request: served while a program runs, never refused as
+`Busy`, because a board must be recoverable while a program runs.
+
+`RUN_STORED` starts a run, and no port serves it yet (every device answers
+`UnsupportedMessage`). **Before any port implements it, it must get the
+session checks `RUN` has**: `NoSession` until the first `HELLO` since boot,
+and a `session` field checked for `StaleSession` before anything starts.
+Without them a stored program could be started in a session its sender
+never joined. Its payload gains `session: u32` in the change that
+implements it.
 
 `RESET_VM` has an empty request payload and a nonzero request id. A board must
 reject a response-flagged frame as a request so an echoed acknowledgement
 cannot reset the VM. A successful reset replies with an empty `RESET_VM`
 response carrying the request id; a cleanup failure replies with `ERROR` and
-the same request id, with `bytecode_offset` set to `0xFFFFFFFF`. The response
+the same request id, with `detail` set to `0xFFFFFFFF`. The response
 is sent only after the runtime has released all resources it can close.
 
 ## Payloads
@@ -261,7 +325,24 @@ runtime_name: string
 host_nonce: u32
 board_nonce: u32
 max_frame_payload: u16
+session: u32
 ```
+
+`session` is the number of the session this `HELLO` started. It is never 0,
+and a reset does not restart it at 1: the first `HELLO` of a boot starts
+session `board_nonce.wrapping_mul(0x9E37_79B1)` (1 if that is 0) and every
+later `HELLO` starts the next number, skipping 0 when it wraps (BVM27 2.3).
+The host keeps it and sends it in every `RUN`.
+
+`board_nonce` must differ from one boot to the next; each port names the
+source it takes it from (BVM27 2.3). It tells one boot from the next and is
+not a security value.
+
+A `HELLO` starts a session. Until the first `HELLO` since boot the board
+answers `NoSession` to `RUN`, `PROGRAM_BEGIN`, `PROGRAM_CHUNK`,
+`PROGRAM_END` and `STORE_PROGRAM`, so a host that gets `NoSession` in the
+middle of a session knows the board reset. `max_frame_payload` must be at
+least 96 on a live board, so that `HELLO_ACK` and `RunStatus` fit.
 
 ### `Ping` and `Pong`
 
@@ -289,7 +370,7 @@ the command-payload boundary and use the existing `InvalidFrame` error
 become an envelope rejection; it causes no program or board-state change. A
 board-facing error response uses flags `0x06`, the same outer request ID, and
 an `ERROR` payload whose inner request ID matches; its program-independent
-sentinels are `program_id = 0xFFFF` and `bytecode_offset = 0xFFFFFFFF`, even
+sentinels are `program_id = 0xFFFF` and `detail = 0xFFFFFFFF`, even
 when a program is loaded.
 
 A successful PONG uses flags `0x02`, the matching outer request ID, and either
@@ -358,22 +439,81 @@ Initial protocol feature ids:
 ```
 program_id: u16
 format: u8        # 0x01 = BVM bytecode module
+flags: u8         # bit 0: discard_first; bit 1: restart; bit 2: force;
+                  # bits 3..7 must be 0
 total_len: u32
-program_crc32: u32
+program_crc32: u32    # CRC-32 (IEEE) of the whole module
 ```
 
-The board allocates or clears a temporary upload buffer for `program_id`.
+The response is not an echo:
+
+```
+program_id: u16
+state: u8             # 0 = receiving, 1 = already_loaded
+next_offset: u32      # where the next chunk must start
+max_chunk_bytes: u16  # the most bytes one chunk of this upload may carry
+```
+
+The board keeps one **staging upload** beside the loaded program. It does
+not stop a run, release resources or clear the loaded program at
+`PROGRAM_BEGIN` (except under `discard_first`, below); the previous program
+stays intact and runnable until `PROGRAM_END` commits the new one. The
+rules, in order, are BVM27 1.3:
+
+- A foreground run in flight: `Busy`. A pending release: `BoardFault`.
+- A run exists, on a port that serves no uploads while one does (its
+  `run_time_max_chunk_bytes` is 0): `UploadsUnavailableDuringRun`.
+- Unknown format or reserved flag bits: `InvalidFrame`. `total_len` shorter
+  than a module header: `InvalidProgram`; above the board's
+  `max_program_bytes`: `ProgramTooLarge`.
+- A loaded program has the same id, length and CRC and `force` is clear:
+  `already_loaded`, with `next_offset = total_len`. The host sends no chunks
+  and no `PROGRAM_END`.
+- The staging upload has the same id, format, length and CRC and `restart`
+  is clear: `receiving`, with what it has received so far. This is how a
+  host continues an upload, and what makes a repeated `PROGRAM_BEGIN`
+  harmless.
+- Otherwise a new staging upload starts if there is room. If there is not:
+  `ProgramSpaceUnavailable`, or with `discard_first` the program this upload
+  replaces is dropped first.
+
+`max_chunk_bytes` is at most `max_frame_payload - 8`. It may be smaller
+while a run exists on a port whose receive buffer drops what does not fit,
+and the board states the value that applies to this upload; the host never
+guesses it.
 
 ### `ProgramChunk`
 
 ```
 program_id: u16
 offset: u32
-bytes: byte_array
+bytes: byte_array     # at most max_chunk_bytes
 ```
 
-Chunks may be retransmitted. The board must treat a retransmit of identical
-bytes at the same offset as success.
+The response is an acknowledgement, not an echo of the bytes:
+
+```
+program_id: u16
+offset: u32           # of the chunk acknowledged
+len: u16              # of the chunk acknowledged
+next_offset: u32      # offset + len
+```
+
+Chunks are **in order**: a chunk must start at the offset the board expects
+(`ChunkOutOfOrder`, with `detail` = that offset, otherwise). Only the **last
+accepted chunk** may be retransmitted: the same offset, length and bytes get
+the same acknowledgement again. The same offset and length with different
+bytes is `ChunkConflict`, and the staging upload is discarded. An empty
+chunk or one above `max_chunk_bytes` is `InvalidFrame`; one that runs past
+`total_len` is `ChunkOutOfRange`; with no staging upload for that id,
+`NoUploadInProgress`.
+
+`UploadDiscardedByRun` is the answer, once, to the next `PROGRAM_CHUNK` or
+`PROGRAM_END` after a background `RUN` discarded the staging upload. That
+happens only on a port whose chunk size is smaller while a run exists, when
+the upload was begun at the idle size. It has a code of its own so that it
+is not taken for a lost session; the host starts the upload again from
+`PROGRAM_BEGIN`, which states the smaller size.
 
 ### `ProgramEnd`
 
@@ -381,11 +521,29 @@ bytes at the same offset as success.
 program_id: u16
 ```
 
-The board validates length, CRC, and bytecode structure. It also refuses, with
-`InvalidBytecode`, a module that calls any capability id the board does
-not both advertise as `bytecode_callable` and support (BVM03, "Callable
-capabilities and admission"). A successful response means the program is ready
-to run from volatile storage.
+The response carries what the board holds:
+
+```
+program_id: u16
+total_len: u32
+program_crc32: u32    # computed by the board over the bytes it holds
+```
+
+The board checks that every byte arrived (`UploadIncomplete`, `detail` = the
+bytes received), then the CRC (`ProgramCrcMismatch`), then the bytecode
+structure. It also refuses, with `InvalidBytecode`, a module that calls any
+capability id the board does not both advertise as `bytecode_callable` and
+support (BVM03, "Callable capabilities and admission"), and with
+`InvalidProgram` a module flagged for persistent handles, which a live
+device does not load (BVM27 1.9).
+
+A successful response means the upload is **committed**: the program is now
+these bytes, and until this response the previous program was intact. The
+commit releases everything the VM holds before the new program takes its
+place (BVM22's release table); if that release fails the answer is
+`BoardFault`, the staging upload is discarded and the old program stays
+loaded. A repeated `PROGRAM_END` for a program that is already committed
+gets the same acknowledgement.
 
 ### `RunRequest`
 
@@ -394,6 +552,7 @@ program_id: u16
 flags: u8
 instruction_budget: u32
 time_budget_ms: u32
+session: u32
 ```
 
 Flags:
@@ -405,8 +564,40 @@ bit 2: background_run
 bits 3..7: reserved
 ```
 
-Interactive commands normally set `reset_vm_before_run`. Long-running stored
-programs normally use `background_run`.
+Interactive commands normally set `reset_vm_before_run`. Long-running
+programs normally use `background_run`, which a board accepts only if it
+advertises the `background_runs` feature (BVM22 bit 21);
+`UnsupportedCapability` otherwise.
+
+`session` is the number from the host's `HELLO_ACK`. A `RUN` is checked in
+this order, and the first that applies answers it: it does not decode
+(`InvalidFrame`); no `HELLO` since boot (`NoSession`); `session` is not the
+board's current session (`StaleSession`: nothing starts, nothing is
+released); its request id is that of the recorded run (below); then
+everything else (`Busy`, the budgets, `ProgramNotLoaded`, the entry-depth
+rule, a pending release).
+
+**Both budgets limit the whole run**, in both modes, and each value means
+the same thing in both:
+
+| Value | `instruction_budget` | `time_budget_ms` |
+| --- | --- | --- |
+| 0 | executes nothing (BVM03) | refused, `BudgetNotAllowed` |
+| `1 ..= cap` | that many, rounded up to a check point | that long, overshooting by at most one slice |
+| above the cap, below `0xFFFF_FFFF` | foreground: refused. Background: allowed | the same |
+| `0xFFFF_FFFF` | no limit. Background only; foreground: refused | the same |
+
+The caps are per port and are in the host's table. A refused request gets
+`BudgetNotAllowed` (`detail` = the cap it exceeded, or 0 for a zero time
+budget) before anything runs. It is not clamped.
+
+**A foreground `RUN` is answered when the run ends**, and the board serves
+control requests while it runs. **`RUN` is safe to repeat**: a `RUN` with
+the request id of the recorded run, in the session that started it and with
+the same payload, does not run the program again. It is answered with the
+one report when the run ends, the `running` report of a background run, or
+the recorded report of a run that has ended. The same id with another
+payload is `InvalidFrame`.
 
 ### `RunReport`
 
@@ -449,8 +640,43 @@ Status:
 | `0x00` | `halted` | Program reached `HALT` |
 | `0x01` | `running` | Program is still running in background |
 | `0x02` | `stopped` | Program stopped by host |
-| `0x03` | `budget_exceeded` | Instruction or time budget expired |
+| `0x03` | `budget_exceeded` | Instruction or time budget expired; the time budget is enforced (BVM27 2.6) |
 | `0x04` | `faulted` | Program halted with an error |
+
+A `STOP` report carries the stopped run's instruction count and elapsed
+time. A foreground `RUN` that is stopped by `STOP` is itself answered with a
+report whose status is `stopped`, before the `STOP` is answered.
+
+### `RunStatus`
+
+The response to `RUN_STATUS` (empty request). It changes nothing and is
+served in every state. It is how a host learns that a background run ended
+on its own, and how it finds out what became of a `RUN` whose report it did
+not receive, without sending `STOP`.
+
+```
+board_nonce: u32          # as in HELLO_ACK; a new value means the board reset
+state: u8                 # 0 = no run since boot, 1 = in flight, 2 = ended
+request_id: u16           # of that run's RUN
+session: u32              # the board's current session; 0 = no HELLO since boot
+run_session: u32          # the session the recorded run started in
+mode: u8                  # 0 = foreground, 1 = background
+end_reason: u8
+dropped_responses: u16    # responses the board could not write; saturating
+report: RunReport         # the running counts if in flight, else the final report
+error_code: u16           # 0 unless the run ended with an ERROR
+detail: u32
+```
+
+| `end_reason` | Meaning |
+| ---: | --- |
+| 0 | halted or returned a value |
+| 1 | faulted |
+| 2 | instruction budget (reported when both budgets are reached at one check point) |
+| 3 | time budget |
+| 4 | stopped by `STOP`, `RESET_VM` or `BOOTLOADER_REBOOT` |
+| 5 | ended by `HELLO` (a foreground run whose host went away) |
+| 6 | discarded by a new `RUN`, a replacing commit, `discard_first` or `STORE_PROGRAM` |
 
 ### `StoreProgram`
 
@@ -458,7 +684,16 @@ Status:
 program_id: u16
 slot: u8
 boot_policy: u8
+total_len: u32
+program_crc32: u32
 ```
+
+The request states what it expects to store. The board refuses with
+`ProgramNotLoaded` unless the loaded program has that id, that length and
+that CRC, and then writes nothing. This closes the accidental race in which
+another host commits a program between this host's `PROGRAM_END` and its
+`STORE_PROGRAM`; it is not a defence against a deliberate one (Trust
+model).
 
 Boot policy:
 
@@ -474,12 +709,15 @@ Boot policy:
 code: u16
 request_id: u16
 program_id: u16
-bytecode_offset: u32
+detail: u32
 message: string
 ```
 
-If no program or bytecode offset applies, `program_id` is `0xFFFF` and
-`bytecode_offset` is `0xFFFFFFFF`.
+`detail` was named `bytecode_offset`; its position and width are unchanged.
+For run-time and validation errors it is still the bytecode offset. The
+upload and run errors from `0x0210` give it the meaning listed with each
+code below. If no program or detail applies, `program_id` is `0xFFFF` and
+`detail` is `0xFFFFFFFF`.
 
 ## Value Encoding
 
@@ -513,6 +751,9 @@ The first MVP should only require `unit`, `bool`, `u8`, `u16`, and `handle`.
 | `0x0003` | `UnsupportedMessage` |
 | `0x0004` | `PayloadTooLarge` |
 | `0x0005` | `BadCrc` |
+| `0x0006` | `Busy` |
+| `0x0007` | `NoSession` |
+| `0x0008` | `StaleSession` |
 | `0x0100` | `UnsupportedCapability` |
 | `0x0101` | `ResourceBusy` |
 | `0x0102` | `HandleNotFound` |
@@ -521,26 +762,75 @@ The first MVP should only require `unit`, `bool`, `u8`, `u16`, and `handle`.
 | `0x0202` | `StackOverflow` |
 | `0x0203` | `StackUnderflow` |
 | `0x0204` | `BudgetExceeded` |
+| `0x0210` | `ProgramTooLarge` |
+| `0x0211` | `ProgramSpaceUnavailable` |
+| `0x0212` | `NoUploadInProgress` |
+| `0x0213` | `ChunkOutOfOrder` |
+| `0x0214` | `ChunkOutOfRange` |
+| `0x0215` | `ChunkConflict` |
+| `0x0216` | `UploadIncomplete` |
+| `0x0217` | `ProgramCrcMismatch` |
+| `0x0218` | `ProgramNotLoaded` |
+| `0x0219` | `UploadDiscardedByRun` |
+| `0x021A` | `UploadsUnavailableDuringRun` |
+| `0x0221` | `BudgetNotAllowed` |
 | `0x0300` | `StorageUnavailable` |
 | `0x0301` | `StorageFull` |
 | `0x0400` | `BoardFault` |
 
+What `detail` holds for the codes BVM27 adds:
+
+| Code | `detail` |
+| --- | --- |
+| `ProgramTooLarge` | the board's `max_program_bytes` |
+| `ProgramSpaceUnavailable` | arena bytes free now |
+| `ChunkOutOfOrder` | the offset the board expects |
+| `ChunkOutOfRange` | `total_len` |
+| `ChunkConflict` | the chunk's offset |
+| `UploadIncomplete` | the bytes received |
+| `ProgramCrcMismatch` | the CRC the board computed |
+| `ProgramNotLoaded` | the id that is loaded, or `0xFFFF` if none |
+| `BudgetNotAllowed` | the cap exceeded, or 0 for a zero time budget |
+
+`Busy` means the request was well formed and the board cannot serve it now
+because a foreground run is in flight. `PayloadTooLarge` is for a frame
+payload above `max_frame_payload`; it is no longer used for a module that is
+too long, which is `ProgramTooLarge`.
+
 ## Flow Control
 
 The board advertises `max_frame_payload` during `HELLO_ACK`. The host must keep
-encoded payloads at or below that value.
+encoded payloads at or below that value. Every port's buffers are sized so
+that a frame whose payload is at most `max_frame_payload` always fits, in
+both directions (the compile-time assertions of BVM27 1.1).
 
 The same bound holds for the board's responses. A board whose answer to an
 intact request does not fit its own payload buffer replies `BoardFault` with
 the message "response too large for the board", never `InvalidFrame`: the
 fault is the board's, and `InvalidFrame` would send the host looking at the
 wire. A `CAPS_REPORT` is one frame, so a board must advertise no more
-capabilities than fit one; there is no paging yet. For larger bytecode modules, the host
-uses `PROGRAM_CHUNK`.
+capabilities than fit one; there is no paging yet.
 
-If the board is busy running a foreground program, it may return `BoardBusy`.
-If the board is running a background program, it must still accept `STOP`,
-`PING`, and `READ_STATE` unless it has faulted.
+A module of any length up to the board's `max_program_bytes` is uploaded as
+chunks: the host splits it by the `max_chunk_bytes` the board stated in its
+`PROGRAM_BEGIN` response, one chunk in flight at a time, each acknowledged
+by offset and length. No upload response echoes module bytes, so "response
+too large for the board" cannot happen for an upload.
+
+While a foreground run is in flight the board answers `Busy` to every
+request except the control requests (`STOP`, `RESET_VM`, `PING`, `HELLO`,
+`RUN_STATUS`, `BOOTLOADER_REBOOT`), which it serves between slices. During a
+background run it serves every request.
+
+A response the board cannot write within its port's write deadline is
+dropped and counted (`dropped_responses` in `RunStatus`); the board does not
+block on a host that has stopped reading, and it never retries a response.
+The host repeats instead, and these requests are safe to repeat: the upload
+requests (`PROGRAM_BEGIN`, `PROGRAM_CHUNK`, `PROGRAM_END`), a `RUN` with the
+same request id in the same session, `STOP`, `RUN_STATUS` and `PING`. The
+others are not promised to be: a `RUN` with a new id runs again, `RESET_VM`
+and `HELLO` change state each time, `STORE_PROGRAM` writes flash each time,
+and `BOOTLOADER_REBOOT` reboots.
 
 ## Test Strategy
 
@@ -549,7 +839,10 @@ If the board is running a background program, it must still accept `STOP`,
 - COBS recovery test with garbage bytes before a valid frame.
 - Request id round-trip tests.
 - Max payload boundary tests.
-- Retransmitted `PROGRAM_CHUNK` tests.
+- Retransmitted `PROGRAM_CHUNK` tests: the last accepted chunk only.
+- The properties of BVM27 4.2 that are about this protocol: L1 to L4 and L15
+  (upload), L9, L16 and L17 (requests in flight, `RUN` repeated, the
+  record), L20 (a reboot is visible), L22 (`STORE_PROGRAM`).
 - Unknown message and unknown enum tests.
 - Cross-language conformance: every SDK encodes the same payload to identical
   bytes before COBS and CRC.
@@ -572,7 +865,10 @@ If the board is running a background program, it must still accept `STOP`,
 
 ## Future Extensions
 
-- Authenticated sessions for wireless transports.
+- Authenticated sessions for wireless transports. Until then the trust model
+  above holds: link access is full control. Wireless transports (BVM16) must
+  not ship without an answer to authenticated uploads (BVM27, owner
+  question 9).
 - Optional payload compression for large constant tables.
 - Multiplexed request streams for boards with RTOS support.
 - Binary trace streaming for instruction-level debugging.
@@ -590,16 +886,28 @@ with flags exactly `0x06`, type `ERROR`, matching outer ID, and matching inner
 | Request | Response | Required identity |
 |---|---|---|
 | `CAPS_QUERY` | `CAPS_REPORT` | Complete bounded header and declared descriptors, preserving order and duplicates. |
-| `PROGRAM_BEGIN` | `PROGRAM_BEGIN` | Program ID, format, total length, and CRC32 declaration echo. |
-| `PROGRAM_CHUNK` | `PROGRAM_CHUNK` | Program ID, offset, length, and exact bytes echo. |
-| `PROGRAM_END` | `PROGRAM_END` | Program ID echo and no trailing payload. |
+| `PROGRAM_BEGIN` | `PROGRAM_BEGIN` | Program ID; `state` is a known value; `next_offset <= total_len`; while receiving, `1 <= max_chunk_bytes <= max_frame_payload - 8`. |
+| `PROGRAM_CHUNK` | `PROGRAM_CHUNK` | Program ID, and the acknowledged offset and length are those sent; `next_offset == offset + len`. |
+| `PROGRAM_END` | `PROGRAM_END` | Program ID; `total_len` and `program_crc32` equal the host's. |
 | `RUN` | `RUN_REPORT` | Program ID equals the last successfully uploaded/requested ID; status and bounded returns are valid. |
 | `STOP` | `RUN_REPORT` | Status is `stopped`; reported program ID may be zero when no program is loaded. |
+| `RUN_STATUS` | `RUN_STATUS` | The `RunStatus` payload; `state`, `mode` and `end_reason` are known values. |
+
+A response that breaks one of these identities is a protocol error and the
+session is not reused: without the checks a board (or a corrupted response)
+could make the host index past its module.
 
 CAPS, RUN, and STOP board errors are recoverable when validly correlated.
-BEGIN, CHUNK, and END board errors are fatal because remote upload state is
-ambiguous. Transport, malformed-response, identity, cancellation, and
-deadline failures after dispatch are fatal under the host session contract.
+Upload errors are no longer all fatal: the remote upload state is not
+ambiguous, because the board states where it is. The host's recovery from
+each (`ChunkOutOfOrder`, `UploadIncomplete`, `NoUploadInProgress`,
+`UploadDiscardedByRun`, `Busy`, a lost response) is the table of BVM27 1.6.
+`RUN` is repeatable by request id, and a `RUN` whose report did not arrive is
+resolved with `RUN_STATUS` and the recovery of BVM27 2.8, which re-sends the
+`RUN` only when the board is still in the host's session and its record
+shows the request never started. Transport, malformed-response, identity,
+cancellation, and deadline failures after dispatch are otherwise fatal under
+the host session contract.
 This mapping does not define a compiler, software-blink module, transport,
 hardware behavior, or provider qualification.
 

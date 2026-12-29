@@ -43,6 +43,36 @@ among bits with `first_broken_rule`, and lists its features with `features()`.
 `CALL_FEATURES` is the call table as data. Anything that relays a board's set
 must pass the received bytes on: decoding drops any words after the first.
 
+| Bit | Feature |
+| ---: | --- |
+| 0 | `live_vm` |
+| 1 | `stored_programs` |
+| 2 | `pipelining` |
+| 3 | `gpio` |
+| 4 | `time` |
+| 5 | `pwm` |
+| 6 | `adc` |
+| 7 | `dac` |
+| 8 | `i2c` |
+| 9 | `spi` |
+| 10 | `uart` |
+| 11 | `can` |
+| 12 | `rtc` |
+| 13 | `watchdog` |
+| 14 | `storage` |
+| 15 | `led_matrix` |
+| 16 | `wifi` |
+| 17 | `tcp` |
+| 18 | `udp` |
+| 19 | `dns` |
+| 20 | `pin_interrupts` |
+| 21 | `background_runs` |
+| 22 | `held_resources` |
+| 23 | `link_loss_release` |
+
+`pin_interrupts`, `held_resources` and `link_loss_release` are reserved: no
+board sets them.
+
 The registry is append-only. To add a feature or a call, change the registry
 or the `call_table!` entries, the table in BVM22 and, for a feature,
 `tests/feature_registry.snapshot`; `tests/features.rs` fails until they agree.

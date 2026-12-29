@@ -10,7 +10,7 @@
 //! same feature on every board.
 //!
 //! ```text
-//!   bit    63 ......... 21   20 ... 6   5    4     3     2 1 0
+//!   bit    63 ......... 24   23 ... 6   5    4     3     2 1 0
 //!   means  free              ...        pwm  time  gpio  ...
 //! ```
 //!
@@ -126,6 +126,15 @@ feature_registry! {
     /// Runs pin interrupts. No call or HAL trait exists yet, so no board can
     /// set it.
     20 PinInterrupts "pin_interrupts";
+    /// Advances a run while no request is in flight (BVM27 2.7). Set from the
+    /// port's `PORT_LIMITS.background_runs`.
+    21 BackgroundRuns "background_runs";
+    /// Holds resources that outlive the program that opened them (BVM26).
+    /// Reserved: not specified yet, and no board sets it.
+    22 HeldResources "held_resources";
+    /// Releases its outputs when the link goes quiet (BVM26). Reserved: not
+    /// specified yet, and no board sets it.
+    23 LinkLossRelease "link_loss_release";
 }
 
 impl Feature {
@@ -242,7 +251,7 @@ pub const ENCODED_FEATURE_SET_LEN: usize = 1 + WORDS_SENT as usize * WORD_BYTES;
 ///
 /// | bit | decoding | decoding, then encoding |
 /// | --- | --- | --- |
-/// | 21 to 63 (first word) | kept in the set | kept |
+/// | 24 to 63 (first word) | kept in the set | kept |
 /// | 64 and up (later words, `n > 1`) | dropped | lost, and `n` becomes 1 |
 ///
 /// So anything that relays a `HELLO_ACK` (a bridge, a proxy, a recorder)
@@ -407,7 +416,7 @@ impl FeatureSet {
         Self(bits)
     }
 
-    /// All 64 bits of the set, unregistered bits 21 to 63 included.
+    /// All 64 bits of the set, unregistered bits 24 to 63 included.
     pub const fn bits(self) -> u64 {
         self.0
     }

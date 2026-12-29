@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 const SPEC: &str = include_str!("../../../../specs/BVM22-static-capability-tables.md");
 const IR_SOURCE: &str = include_str!("../src/lib.rs");
 const SNAPSHOT: &str = include_str!("feature_registry.snapshot");
+const README: &str = include_str!("../README.md");
 
 /// Every bit a registered feature occupies.
 fn known_mask() -> u64 {
@@ -174,6 +175,22 @@ fn registry_matches_the_specification_table() {
     }
 }
 
+/// The README's table is one more copy of the registry, so it is held to it.
+#[test]
+fn registry_matches_the_readme_table() {
+    let rows: Vec<&str> = README
+        .lines()
+        .skip_while(|line| *line != "| Bit | Feature |")
+        .skip(2)
+        .take_while(|line| line.starts_with('|'))
+        .collect();
+    let expected: Vec<String> = Feature::ALL
+        .iter()
+        .map(|&feature| format!("| {} | `{}` |", feature as u8, feature.name()))
+        .collect();
+    assert_eq!(rows, expected);
+}
+
 #[test]
 fn every_call_constant_is_in_exactly_one_specification_row() {
     let constants = call_constants();
@@ -203,7 +220,7 @@ fn every_id_has_the_specification_bit_or_none() {
 }
 
 #[test]
-fn only_the_four_protocol_and_future_features_have_no_call() {
+fn only_protocol_port_and_reserved_features_have_no_call() {
     let without: Vec<Feature> = Feature::ALL
         .iter()
         .copied()
@@ -215,7 +232,10 @@ fn only_the_four_protocol_and_future_features_have_no_call() {
             Feature::LiveVm,
             Feature::StoredPrograms,
             Feature::Pipelining,
-            Feature::PinInterrupts
+            Feature::PinInterrupts,
+            Feature::BackgroundRuns,
+            Feature::HeldResources,
+            Feature::LinkLossRelease
         ]
     );
 }

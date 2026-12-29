@@ -21,3 +21,6 @@
 18 udp
 19 dns
 20 pin_interrupts
+21 background_runs
+22 held_resources
+23 link_loss_release
