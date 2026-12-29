@@ -842,9 +842,6 @@ mod tests {
         }
     }
 
-    // This test deliberately pins fields of the compile-time `ESP32_DEVKIT_V1`
-    // descriptor constant, so `assert!` on a const-evaluable bool is intentional.
-    #[allow(clippy::assertions_on_constants)]
     /// The table the board sends lists exactly the calls its HAL runs.
     #[test]
     fn the_descriptor_table_lists_exactly_the_calls_the_hal_runs() {
@@ -854,6 +851,9 @@ mod tests {
         ));
     }
 
+    // This test deliberately pins fields of the compile-time `ESP32_DEVKIT_V1`
+    // descriptor constant, so `assert!` on a const-evaluable bool is intentional.
+    #[allow(clippy::assertions_on_constants)]
     #[test]
     fn descriptor_targets_xtensa_esp32() {
         assert_eq!(ESP32_DEVKIT_V1.core, "Dual-core Xtensa LX6");

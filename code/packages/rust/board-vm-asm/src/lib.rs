@@ -39,8 +39,8 @@
 //! ```
 
 use board_vm_ir::{
-    encode_op, encoded_len, parse_module, validate, FeatureSet, ModuleError, Op, ValidateError,
-    MODULE_MAGIC, MODULE_VERSION,
+    encode_op, encoded_len, parse_module, validate, FeatureSet, ModuleError, Op,
+    ValidateError, MODULE_MAGIC, MODULE_VERSION,
 };
 
 /// A position in the program that branches can target.
@@ -54,10 +54,7 @@ pub enum AsmError {
     /// A label was bound twice.
     LabelRebound(Label),
     /// A branch at this byte offset cannot reach its label in 8 signed bits.
-    BranchOutOfRange {
-        ip: usize,
-        distance: isize,
-    },
+    BranchOutOfRange { ip: usize, distance: isize },
     /// A branch passed to [`Assembler::op`] instead of a `jump*` method.
     RawBranch,
     Module(ModuleError),
@@ -93,10 +90,7 @@ impl Assembler {
 
     /// Append one non-branch instruction.
     pub fn op(&mut self, op: Op) -> &mut Self {
-        if matches!(
-            op,
-            Op::JumpS8(_) | Op::JumpIfFalseS8(_) | Op::JumpIfTrueS8(_)
-        ) {
+        if matches!(op, Op::JumpS8(_) | Op::JumpIfFalseS8(_) | Op::JumpIfTrueS8(_)) {
             self.error.get_or_insert(AsmError::RawBranch);
         } else {
             self.items.push(Item::Op(op));
@@ -112,11 +106,7 @@ impl Assembler {
 
     /// Bind `label` to the position of the next instruction.
     pub fn bind(&mut self, label: Label) -> &mut Self {
-        if self
-            .items
-            .iter()
-            .any(|item| matches!(item, Item::Bind(l) if *l == label))
-        {
+        if self.items.iter().any(|item| matches!(item, Item::Bind(l) if *l == label)) {
             self.error.get_or_insert(AsmError::LabelRebound(label));
         }
         self.items.push(Item::Bind(label));
@@ -164,11 +154,10 @@ impl Assembler {
                     let target = positions[label.0].ok_or(AsmError::UnboundLabel(label))?;
                     let branch_ip = code.len();
                     let distance = target as isize - (branch_ip as isize + 2);
-                    let offset =
-                        i8::try_from(distance).map_err(|_| AsmError::BranchOutOfRange {
-                            ip: branch_ip,
-                            distance,
-                        })?;
+                    let offset = i8::try_from(distance).map_err(|_| AsmError::BranchOutOfRange {
+                        ip: branch_ip,
+                        distance,
+                    })?;
                     match kind {
                         BranchKind::Always => Op::JumpS8(offset),
                         BranchKind::IfFalse => Op::JumpIfFalseS8(offset),
@@ -235,10 +224,7 @@ mod tests {
     fn forward_branch_to_the_end_of_code_is_allowed() {
         let mut asm = Assembler::new();
         let end = asm.label();
-        asm.op(Op::PushFalse)
-            .jump_if_false(end)
-            .op(Op::Nop)
-            .bind(end);
+        asm.op(Op::PushFalse).jump_if_false(end).op(Op::Nop).bind(end);
         assert_eq!(asm.assemble_code().unwrap(), vec![0x10, 0x31, 0x01, 0x01]);
     }
 
@@ -253,10 +239,7 @@ mod tests {
         asm.bind(end);
         assert_eq!(
             asm.assemble_code(),
-            Err(AsmError::BranchOutOfRange {
-                ip: 0,
-                distance: 128
-            })
+            Err(AsmError::BranchOutOfRange { ip: 0, distance: 128 })
         );
         // 127 bytes ahead still fits.
         let mut asm = Assembler::new();
