@@ -978,6 +978,13 @@ pub(crate) use incremental_scan::{
     collect_incremental_start_from,
 };
 
+// Keep the zero-argument foreign entry contract checked in non-test builds:
+// these trampolines capture their own roots and forward the private snapshot
+// arguments to their Rust bodies. Function-pointer assignments also make the
+// imports live ABI references and reject signature drift at compile time.
+const _: unsafe extern "C" fn() = __gc_collect_incremental_start;
+const _: unsafe extern "C" fn() -> i64 = __gc_collect_incremental_finish;
+
 /// A full **moving/compacting** collection rooted precisely at this thread's stack —
 /// the argument-less entry that turns the precise-root machinery into a *relocating*
 /// GC (spec `AOT00-T3-moving-collector.md` §5). It is to
