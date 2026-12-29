@@ -1599,8 +1599,21 @@ def installed_controller(
         original_teardown = case.tearDown
         case.tearDown = lambda: None
         make_context = (lambda run_id: cli_tests._context(run_id, profile)) if context_provider is None else context_provider
-        context = json.loads(make_context("full-run"))
-        assert context["source_revision"] == revision
+        def parse_provider_context(raw, expected_run_id, label):
+            if type(raw) is not str:
+                raise ValueError(f"{label} context provider must return text")
+            if len(raw.encode("utf-8")) > 4096:
+                raise ValueError("installed context exceeds 4096-byte context limit")
+            document = json.loads(raw)
+            if type(document) is not dict:
+                raise ValueError(f"{label} context must be a JSON object")
+            if document.get("run_id") != expected_run_id:
+                raise ValueError(f"{label} context run_id mismatch")
+            return document
+
+        context = parse_provider_context(make_context("full-run"), "full-run", "installed full-run")
+        if context.get("source_revision") != revision:
+            raise ValueError("installed full-run context source_revision mismatch")
         paths = (TEST_PATH, INSTRUMENT_PATH, CONTROLLER_PATH)
         origin_specs = [(test, TEST_PATH) for test in TESTS] + [("nn59-instrumented-cli", INSTRUMENT_PATH), ("nn59-local-output-controller", CONTROLLER_PATH)]
         def real_source_identities(selected_context, selected_paths, selected_origins):
@@ -1629,7 +1642,13 @@ def installed_controller(
             args = ["resume" if index == 3 else "train", "--run-root", str(case.run_root)]
             if index == 3:
                 args += ["--source-run-id", "checkpoint-137"]
-            args += ["--context-json", make_context(run_id)]
+            context_raw = make_context(run_id)
+            command_context = parse_provider_context(context_raw, run_id, "installed command")
+            expected_context = dict(context)
+            expected_context["run_id"] = run_id
+            if compact_bytes(command_context) != compact_bytes(expected_context):
+                raise ValueError("installed command context differs from admitted full-run context")
+            args += ["--context-json", context_raw]
             if index in (1, 2):
                 args += ["--checkpoint-at", "137"]
             argv_rows.append(prefix + args + input_flags)
