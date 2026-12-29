@@ -1576,7 +1576,9 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   and each change is read back, every bit but the input level.
 - The bridge's release and pin-function lookup reach D0 to D19, D26 and D27
   and nothing else.
-- `micros()` and `millis()` are the Cortex-M4 cycle counter at 48 MHz. So
+- `micros()` and `millis()` are the Cortex-M4 cycle counter at 48 MHz, and
+  move on every call even if the counter does not, so no loop on them is
+  unbounded. So
   `Wire`'s 100 ms transfer timeout is 100 ms; **unverified on a board**, as is
   what a stuck bus does after it. `wifi_firmware::I2C_BOUND_MS` stays `None`
   until it is measured.
@@ -1596,18 +1598,23 @@ SerialUSB server:
    neighbour's pull-up reads high).
 2. **Refusals.** A write to an input, and a pull-down, are refused, and the
    board answers the next request.
-3. **D13.** Opened as an output and then as an input: no status blink while it
+3. **Clock.** Time a ten-second sleep against the host. The sleep is not the
+   cycle counter but `arduino-uno-r4-hal`'s `Delay`, a busy loop that assumes
+   48 MHz and one cycle a pass and compiles to three instructions, so expect
+   well over 10 s. Record the figure: it checks the sleep, and checks 48 MHz
+   only once the loop's cycles a pass are known.
+4. **D13.** Opened as an output and then as an input: no status blink while it
    is held, and blinks resume after close.
-4. **No flash at open.** An active-low LED stays dark from open until the
+5. **No flash at open.** An active-low LED stays dark from open until the
    first write.
-5. **Release** after `STOP`, after `RESET_VM` and after a faulted run: each
+6. **Release** after `STOP`, after `RESET_VM` and after a faulted run: each
    leaves the pins undriven.
-6. **Reuse.** A4/A5 as GPIO and then I2C; A0 as GPIO and then ADC; D3 as GPIO
+7. **Reuse.** A4/A5 as GPIO and then I2C; A0 as GPIO and then ADC; D3 as GPIO
    and then PWM.
-7. **I2C.** A part on A4/A5 and one on the Qwiic connector each return their
+8. **I2C.** A part on A4/A5 and one on the Qwiic connector each return their
    identity register, both buses in one session. With no part, a transaction
    fails and the board answers the next request.
-8. **Stuck bus** (SDA held low, then SCL held low), on each bus: how long
+9. **Stuck bus** (SDA held low, then SCL held low), on each bus: how long
    until the board answers, and whether a transaction works once the line is
    let go. This is item BT's measurement.
 

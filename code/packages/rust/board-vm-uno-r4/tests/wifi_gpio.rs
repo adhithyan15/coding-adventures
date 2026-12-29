@@ -248,6 +248,27 @@ fn a_write_the_register_does_not_take_is_a_board_fault_and_recovers() {
     assert_eq!(board.close(2), Ok(()));
 }
 
+/// The claim is made only by an open that took. A write after a failed open
+/// reaches a register that would now accept it, and must not.
+#[test]
+fn a_failed_open_leaves_nothing_to_drive_with() {
+    for (pin, (port, bit)) in PINS {
+        let mut board = Board::default();
+        // The peripheral stays on the pin: the open cannot take.
+        board.fake.pfs[usize::from(port)][usize::from(bit)] = PMR;
+        board.fake.protected = true;
+        assert_eq!(board.open(pin, GpioMode::Output), Err(HalError::BoardFault));
+        board.fake.protected = false;
+        board.fake.writes.clear();
+        assert_eq!(
+            board.set(pin, Level::High),
+            Err(HalError::UnsupportedMode),
+            "D{pin}"
+        );
+        assert!(board.fake.writes.is_empty(), "D{pin}");
+    }
+}
+
 /// The check is of the whole register: a bit that stays set where 0 was
 /// written is a fault, even one that is neither direction nor pull.
 #[test]

@@ -231,6 +231,9 @@ mod tests {
             "constexpr unsigned int kQwiicSclPin = 26;",
             "constexpr unsigned int kQwiicSdaPin = 27;",
             "const uint32_t now = DWT->CYCCNT;",
+            "total += passed != 0 ? passed : kCyclesPerMicrosecond;",
+            "__disable_irq();",
+            "__set_PRIMASK(primask);",
         ] {
             assert!(BRIDGE_SOURCE.contains(line), "{line}");
         }

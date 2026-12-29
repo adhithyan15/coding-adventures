@@ -287,6 +287,8 @@ extern "C" int atexit(void (*)(void)) {
   return 0;
 }
 
+constexpr uint32_t kCyclesPerMicrosecond = 48;
+
 // The one clock here: the Cortex-M4's cycle counter, which needs no interrupt,
 // at the 48 MHz the firmware runs at. Wire.cpp times a transaction out against
 // micros() and SPI.cpp against millis().
@@ -294,9 +296,19 @@ extern "C" int atexit(void (*)(void)) {
 // The 32-bit counter wraps every 89 s, so each call adds what passed since the
 // last one. A gap longer than that is lost, which only a clock read once in 89 s
 // could notice: a timeout loop reads it continuously.
+//
+// The clock moves on every call, counter or no counter: if the core has none
+// (`DWT_CTRL.NOCYCCNT`) or it does not run, each call counts as a microsecond,
+// so a loop bounded by this clock still ends. A running counter has always
+// moved between two calls.
+//
+// Interrupts are masked across the update: `total` is two words, and a handler
+// that read the clock in the middle would corrupt it.
 static uint64_t cycles_now() {
   static uint64_t total = 0;
   static uint32_t last = 0;
+  const uint32_t primask = __get_PRIMASK();
+  __disable_irq();
   if ((DWT->CTRL & DWT_CTRL_CYCCNTENA_Msk) == 0) {
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
     DWT->CYCCNT = 0;
@@ -304,12 +316,13 @@ static uint64_t cycles_now() {
     last = 0;
   }
   const uint32_t now = DWT->CYCCNT;
-  total += static_cast<uint32_t>(now - last);
+  const uint32_t passed = static_cast<uint32_t>(now - last);
+  total += passed != 0 ? passed : kCyclesPerMicrosecond;
   last = now;
-  return total;
+  const uint64_t result = total;
+  __set_PRIMASK(primask);
+  return result;
 }
-
-constexpr uint32_t kCyclesPerMicrosecond = 48;
 
 unsigned long micros() {
   return static_cast<unsigned long>(cycles_now() / kCyclesPerMicrosecond);

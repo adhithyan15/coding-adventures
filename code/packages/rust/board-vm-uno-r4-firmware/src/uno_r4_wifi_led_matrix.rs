@@ -1,5 +1,9 @@
 use core::ptr::{read_volatile, write_volatile};
 
+use board_vm_uno_r4::wifi_gpio::{PfsRegisters, PFS_PDR, PFS_PODR};
+
+use crate::uno_r4_wifi_gpio::UnoR4WifiPfs;
+
 const NUM_LEDS: usize = 96;
 const FRAMEBUFFER_BYTES: usize = NUM_LEDS / 8;
 
@@ -118,18 +122,10 @@ const MATRIX_RA_PINS: [(u8, u8); 11] = [
 
 const PORT0_PCNTR1: *mut u32 = 0x4004_0000 as *mut u32;
 const PORT2_PCNTR1: *mut u32 = 0x4004_0040 as *mut u32;
-const PFS_BASE: usize = 0x4004_0800;
-const PMISC_PWPR: *mut u8 = 0x4004_0D03 as *mut u8;
 
 const LED_MATRIX_PORT0_MASK: u32 =
     (1 << 3) | (1 << 4) | (1 << 11) | (1 << 12) | (1 << 13) | (1 << 15);
 const LED_MATRIX_PORT2_MASK: u32 = (1 << 4) | (1 << 5) | (1 << 6) | (1 << 12) | (1 << 13);
-
-const PWPR_B0WI: u8 = 1 << 7;
-const PWPR_PFSWE: u8 = 1 << 6;
-const PFS_DIRECTION_OUTPUT: u32 = 1 << 2;
-const PFS_OUTPUT_HIGH: u32 = 1;
-const PFS_OUTPUT_LOW: u32 = 0;
 
 pub struct UnoR4WifiLedMatrix {
     framebuffer: [u8; FRAMEBUFFER_BYTES],
@@ -192,16 +188,8 @@ unsafe fn turn_led(index: usize, on: bool) {
         let (anode_port, anode_pin) = MATRIX_RA_PINS[anode];
         let (cathode_port, cathode_pin) = MATRIX_RA_PINS[cathode];
 
-        enable_pfs_writes();
-        write_volatile(
-            pfs(anode_port, anode_pin),
-            PFS_DIRECTION_OUTPUT | PFS_OUTPUT_HIGH,
-        );
-        write_volatile(
-            pfs(cathode_port, cathode_pin),
-            PFS_DIRECTION_OUTPUT | PFS_OUTPUT_LOW,
-        );
-        disable_pfs_writes();
+        UnoR4WifiPfs.write_pfs(anode_port, anode_pin, PFS_PDR | PFS_PODR);
+        UnoR4WifiPfs.write_pfs(cathode_port, cathode_pin, PFS_PDR);
     }
 }
 
@@ -214,22 +202,4 @@ unsafe fn clear_matrix_ports() {
         PORT2_PCNTR1,
         read_volatile(PORT2_PCNTR1) & !LED_MATRIX_PORT2_MASK,
     );
-}
-
-fn pfs(port: u8, pin: u8) -> *mut u32 {
-    (PFS_BASE + (port as usize * 0x40) + (pin as usize * 4)) as *mut u32
-}
-
-unsafe fn enable_pfs_writes() {
-    let mut pwpr = read_volatile(PMISC_PWPR);
-    pwpr &= !PWPR_B0WI;
-    write_volatile(PMISC_PWPR, pwpr);
-    write_volatile(PMISC_PWPR, pwpr | PWPR_PFSWE);
-}
-
-unsafe fn disable_pfs_writes() {
-    let mut pwpr = read_volatile(PMISC_PWPR);
-    pwpr &= !PWPR_B0WI;
-    write_volatile(PMISC_PWPR, pwpr);
-    write_volatile(PMISC_PWPR, pwpr & !PWPR_PFSWE);
 }
