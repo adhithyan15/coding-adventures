@@ -4828,6 +4828,54 @@ jobs:
           sparse-checkout-cone-mode: false
           filter: blob:none
 
+      - name: Download build plan
+        uses: actions/download-artifact@v8
+        with:
+          name: build-plan
+
+      - name: Select Forme host setup for this shard
+        id: forme-host-setup
+        if: runner.os == 'Linux' || runner.os == 'Windows'
+        shell: bash
+        env:
+          PLATFORM: ${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+          SHARD_INDEX: ${{ matrix.shard_index }}
+          PR_SHARD: ${{ matrix.pr_shard }}
+          FULL_SHARD: ${{ matrix.sharded }}
+        run: |
+          set -euo pipefail
+          python3 code/scripts/forme_ci_setup_selector.py build-plan.json \
+            --platform "$PLATFORM" \
+            --shard-index "$SHARD_INDEX" \
+            --pr-shard "$PR_SHARD" \
+            --full-shard "$FULL_SHARD" >> "$GITHUB_OUTPUT"
+
+      - name: Delegate Forme sandbox cgroup v2 root
+        if: runner.os == 'Linux' && (needs.detect.outputs.run_build_linux_os_suites == 'true' || steps.forme-host-setup.outputs.linux_cgroup_required == 'true')
+        run: |
+          test -f /sys/fs/cgroup/cgroup.controllers
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          sudo mkdir -p \
+            /sys/fs/cgroup/forme-sandbox \
+            /sys/fs/cgroup/forme-sandbox/runner
+          sudo chown "$(id -u):$(id -g)" \
+            /sys/fs/cgroup/forme-sandbox \
+            /sys/fs/cgroup/forme-sandbox/cgroup.procs \
+            /sys/fs/cgroup/forme-sandbox/cgroup.threads \
+            /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control \
+            /sys/fs/cgroup/forme-sandbox/runner \
+            /sys/fs/cgroup/forme-sandbox/runner/cgroup.procs \
+            /sys/fs/cgroup/forme-sandbox/runner/cgroup.threads
+          test -w /sys/fs/cgroup/forme-sandbox
+          test -w /sys/fs/cgroup/forme-sandbox/cgroup.procs
+          test -w /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
+          for controller in cpu memory pids; do
+            grep -qw "$controller" /sys/fs/cgroup/forme-sandbox/cgroup.controllers
+            echo "+$controller" >> /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
+          done
+
       - name: Diagnose tracked root Cargo config after checkout (Windows)
         if: runner.os == 'Windows' && needs.detect.outputs.full_build != 'true' && (needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
         shell: pwsh
@@ -5007,7 +5055,7 @@ jobs:
         run: python -m unittest discover -s code/scripts/tests -p 'test_setup_msvc_dev_cmd.py'
 
       - name: Set up MSVC (Lua + C/C++ + Venture + LANG)
-        if: (needs.detect.outputs.needs_lua == 'true' || needs.detect.outputs.needs_cpp == 'true' || needs.detect.outputs.needs_venture_windows == 'true' || needs.detect.outputs.needs_lang_windows == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.needs_c_bounded_json_windows == 'true' || needs.detect.outputs.needs_c_neural_framework_windows == 'true' || needs.detect.outputs.needs_cpp_bounded_json_windows == 'true' || needs.detect.outputs.needs_cpp_neural_framework_windows == 'true') && runner.os == 'Windows'
+        if: (needs.detect.outputs.needs_lua == 'true' || needs.detect.outputs.needs_cpp == 'true' || needs.detect.outputs.needs_venture_windows == 'true' || needs.detect.outputs.needs_lang_windows == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.needs_c_bounded_json_windows == 'true' || needs.detect.outputs.needs_c_neural_framework_windows == 'true' || needs.detect.outputs.needs_cpp_bounded_json_windows == 'true' || needs.detect.outputs.needs_cpp_neural_framework_windows == 'true' || steps.forme-host-setup.outputs.windows_msvc_required == 'true') && runner.os == 'Windows'
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64
 
@@ -5234,32 +5282,6 @@ jobs:
           node_dir="$(node -p 'require("path").dirname(process.execPath)')"
           npm install --global --prefix "$node_dir" npm@11.13.0
           test "$(node "$node_dir/node_modules/npm/bin/npm-cli.js" --version)" = 11.13.0
-
-      - name: Delegate Forme sandbox cgroup v2 root
-        if: runner.os == 'Linux' && needs.detect.outputs.run_build_linux_os_suites == 'true'
-        run: |
-          test -f /sys/fs/cgroup/cgroup.controllers
-          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-          sudo mkdir -p \
-            /sys/fs/cgroup/forme-sandbox \
-            /sys/fs/cgroup/forme-sandbox/runner
-          sudo chown "$(id -u):$(id -g)" \
-            /sys/fs/cgroup/forme-sandbox \
-            /sys/fs/cgroup/forme-sandbox/cgroup.procs \
-            /sys/fs/cgroup/forme-sandbox/cgroup.threads \
-            /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control \
-            /sys/fs/cgroup/forme-sandbox/runner \
-            /sys/fs/cgroup/forme-sandbox/runner/cgroup.procs \
-            /sys/fs/cgroup/forme-sandbox/runner/cgroup.threads
-          test -w /sys/fs/cgroup/forme-sandbox
-          test -w /sys/fs/cgroup/forme-sandbox/cgroup.procs
-          test -w /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
-          for controller in cpu memory pids; do
-            grep -qw "$controller" /sys/fs/cgroup/forme-sandbox/cgroup.controllers
-            echo "+$controller" >> /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
-          done
 
       # ── C/C++ compilers (pure-ISO multi-compiler lane) ──────────
       #
@@ -6164,12 +6186,6 @@ jobs:
           if [ "${{ needs.detect.outputs.needs_dotnet }}" = "true" ]; then
             echo ".NET: $(dotnet --version)"
           fi
-
-      # ── Download build plan (skip discovery in build job) ─────
-      - name: Download build plan
-        uses: actions/download-artifact@v8
-        with:
-          name: build-plan
 
       - name: Detect Board VM C# package SDK requirement
         id: board-vm-csharp-sdk
