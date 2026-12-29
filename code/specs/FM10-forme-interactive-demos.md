@@ -1,7 +1,8 @@
 # FM10 — Forme Interactive Demos
 
-> **Status:** Draft, 2026-12-26. Nothing in this file is implemented. The design
-> decisions D1–D9 are recorded in §12 (decision record D-FORME-FM10).
+> **Status:** Draft, 2026-12-26. No part of milestone 1 is implemented; only the
+> preparatory slice S0 has landed. The design decisions D1–D9 are recorded in §12
+> (decision record D-FORME-FM10).
 > **Scope:** What Forme needs so that an interactive demo (today a React app) can
 > be authored once as Forme content and rendered on the web and in a native
 > desktop application, with recorded degradation elsewhere. §11 limits the first
@@ -12,6 +13,20 @@
 > [UI38](UI38-mosaic-native-application-runtime.md) (native runtime),
 > [PF02](PF02-every-page-responsive-acceptance.md) (mobile acceptance).
 > **Adjacent:** issue #21128 migrates one learning page with Interactivity IR v1.
+
+## Implementation status
+
+| Surface | Status | Evidence / next step |
+|---|---|---|
+| S0: build-time Lattice in `code39-visualizer` and `cryptography-visualizer` | Implemented | Landed on `main` in #24065, after this draft was written. |
+| M1.1: dependency and engine proof, `code39-demo` crate | Not implemented | §11.1 is the first task. |
+| M1.2: `region` in TypeScript and Rust `document-ast` | Not implemented | §5.1. |
+| M1.3: IR v2 subset and shared trace suite | Not implemented | §5. |
+| M1.4: scene profile v0 and SVG | Not implemented | §7. |
+| M1.5: web build-time evaluation, TypeScript evaluator, one route | Not implemented | §8.1. |
+| M1.6: headless Rust evaluator implementing `MosaicApp` | Not implemented | §11. |
+| M1.7: prose spike, lowering, Qt application | Not implemented | §8.2. |
+| M1.8: cutover and removal of the React app | Not implemented | Requires M1.5 and M1.7. |
 
 ## 1. The goal, and one picture
 
@@ -153,6 +168,9 @@ would remove only about half of the overhead. The weight is not the CSS, which i
 a few kilobytes: it is the compiler (lexer, parser, grammar tools and
 transpiler) shipped so the browser can produce that CSS. Slice S0 removes it
 ahead of everything else.
+
+*Since drafting:* S0 has landed (#24065), so both apps now compile Lattice at
+build time. The second row above and this paragraph describe the earlier state.
 
 ## 4. Gap analysis
 
