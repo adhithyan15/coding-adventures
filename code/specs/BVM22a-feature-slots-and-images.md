@@ -584,8 +584,12 @@ compiles, and its release for that feature is then never called, by
   Arduino USB link cfg is type-checked**, which no `BUILD` or CI job does.
   The evidence for that image depends on someone having run that check.
 - The debug build of `uno-r4-wifi-uart-server`, which the firmware's `BUILD`
-  names, overflows flash from commit `a882e9654f` on this branch stack, before
-  this step. It links on `main` as of `4937595591`.
+  names, overflowed flash from commit `a882e9654f` on this branch stack,
+  before this step. It links again: forced inlining is now release-only
+  (BVM03).
+- `uno-r4-wifi-ejected-blink` links to an **empty** image: the firmware's
+  `build.rs` does not give it the linker script. This is so on `main` too, so
+  its place in the table above is no evidence about it.
 - `CAPS_QUERY` on the PWM set does not fit the SerialUSB endpoint's buffers:
   the board answers with an error instead of a report (`invalid frame` on
   `main` at `4937595591`, `response too large for the board` on this stack).

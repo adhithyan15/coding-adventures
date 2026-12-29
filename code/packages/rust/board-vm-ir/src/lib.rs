@@ -430,8 +430,8 @@ impl CapabilitySet {
 
 /// Decode the instruction at `ip`; returns it and the next instruction's ip.
 ///
-/// Always inlined. The interpreter calls this once per instruction and then
-/// matches on the `Op` it returns. Called out of line, that is two dispatches
+/// Always inlined in release builds (a debug build keeps one copy, to fit
+/// flash). The interpreter matches on the `Op`: out of line, two dispatches
 /// per instruction with an `Op` passed through memory in between; inlined,
 /// the compiler folds them into one jump on the opcode byte, with operands
 /// read directly by the code that uses them. That is how MicroPython's
@@ -441,7 +441,7 @@ impl CapabilitySet {
 /// inlining cut the bench's `toggle` loop from 2,429 to 1,709 CPU cycles per
 /// GPIO write. The decoder itself is unchanged, so every caller still gets
 /// exactly the same results and errors.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub fn decode_next(code: &[u8], ip: usize) -> Result<(Op, usize), DecodeError> {
     let opcode = *code.get(ip).ok_or(DecodeError::UnexpectedEof)?;
     let next = ip + 1;
@@ -988,24 +988,24 @@ pub fn stack_effect(op: Op) -> (i16, i16) {
     effect.unwrap_or((0, 0))
 }
 
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn read_u8(code: &[u8], offset: usize) -> Result<u8, DecodeError> {
     code.get(offset).copied().ok_or(DecodeError::UnexpectedEof)
 }
 
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn read_i8(code: &[u8], offset: usize) -> Result<i8, DecodeError> {
     read_u8(code, offset).map(|value| value as i8)
 }
 
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn read_u16(code: &[u8], offset: usize) -> Result<u16, DecodeError> {
     let low = *code.get(offset).ok_or(DecodeError::UnexpectedEof)? as u16;
     let high = *code.get(offset + 1).ok_or(DecodeError::UnexpectedEof)? as u16;
     Ok(low | (high << 8))
 }
 
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn read_u32(code: &[u8], offset: usize) -> Result<u32, DecodeError> {
     let b0 = *code.get(offset).ok_or(DecodeError::UnexpectedEof)? as u32;
     let b1 = *code.get(offset + 1).ok_or(DecodeError::UnexpectedEof)? as u32;

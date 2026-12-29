@@ -66,7 +66,7 @@ impl Default for ByteBuffer {
     // ESP32's size-optimised level, it was an out-of-line call that grew
     // the dispatch loop by 183 bytes and cost about 160 cycles per GPIO
     // write in the `toggle` workload (1,638 -> 1,794; see CHANGELOG.d).
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn default() -> Self {
         Self::empty()
     }
@@ -739,7 +739,7 @@ enum Slot {
 
 impl Slot {
     /// Split a [`Value`] into its slot and, for `Bytes`, its buffer.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn split(value: Value) -> (Slot, Option<ByteBuffer>) {
         match value {
             Value::Unit => (Slot::Unit, None),
@@ -754,7 +754,7 @@ impl Slot {
     }
 
     /// Rebuild the [`Value`]; `bytes` is read only for a `Bytes` slot.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn join(self, bytes: &ByteBuffer) -> Value {
         match self {
             Slot::Unit => Value::Unit,
@@ -1393,7 +1393,7 @@ where
         Ok(self.report(status, cursor.instructions_executed, cursor.return_value))
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn run_loop(
         &mut self,
         code: &[u8],
@@ -2276,7 +2276,7 @@ where
 
     /// Pop `b`, then `a`, and push `op(a, b)` as a `u32`. Operands are
     /// zero-extended `u8`/`u16`/`u32`; anything else is a `TypeMismatch`.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn binary_u32(&mut self, ip: usize, op: impl Fn(u32, u32) -> u32) -> Result<(), RuntimeError> {
         self.binary_to_slot(ip, |a, b| Slot::U32(op(a, b)))
     }
@@ -2288,7 +2288,7 @@ where
     /// few slots, a non-integer) takes [`Self::binary_slow`], the pop, pop,
     /// push sequence itself, so every error, its kind, its ip and the stack
     /// it leaves are unchanged.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn binary_to_slot(
         &mut self,
         ip: usize,
@@ -2318,7 +2318,7 @@ where
     /// whether it did. Used by unary operators: the slot is rewritten where
     /// it is instead of popped and pushed. `None` (wrong type) and an empty
     /// stack leave everything untouched for the caller's checked path.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn rewrite_top(&mut self, update: impl Fn(Slot) -> Option<Slot>) -> bool {
         let Some(top) = self
             .stack_len
@@ -2358,7 +2358,7 @@ where
     /// `LOCAL_GET`: push a copy of local `index`. Validation already rejects
     /// out-of-range indexes; the check keeps `run_code`, which executes
     /// unvalidated code, memory safe.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn local_get(&mut self, index: u8, ip: usize) -> Result<(), RuntimeError> {
         let index = index as usize;
         let Some(&slot) = self.locals.get(index) else {
@@ -2376,7 +2376,7 @@ where
 
     /// `LOCAL_SET`: pop into local `index`. The pop comes first, so an empty
     /// stack reports `StackUnderflow` before a bad index, as it always has.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn local_set(&mut self, index: u8, ip: usize) -> Result<(), RuntimeError> {
         let slot = self.pop_slot(ip)?;
         let index = index as usize;
@@ -2419,7 +2419,7 @@ where
 
     /// Push a slot that is not `Bytes`: the interpreter's hot path, which
     /// moves eight bytes and never touches the side table.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn push_slot(&mut self, slot: Slot, ip: usize) -> Result<(), RuntimeError> {
         debug_assert!(slot != Slot::Bytes, "bytes go through push");
         if self.stack_len >= MAX_STACK {
@@ -2436,7 +2436,7 @@ where
     /// Pop the top slot. For a `Bytes` slot the buffer is still in the side
     /// table at the new `stack_len`: the caller takes it with
     /// [`Self::take_popped_bytes`] or wipes it with [`Self::discard_popped`].
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn pop_slot(&mut self, ip: usize) -> Result<Slot, RuntimeError> {
         if self.stack_len == 0 {
             return Err(RuntimeError {
@@ -2457,7 +2457,7 @@ where
     }
 
     /// Drop a just-popped slot; a `Bytes` slot's buffer is wiped.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn discard_popped(&mut self, slot: Slot) {
         if slot == Slot::Bytes {
             self.take_popped_bytes();
@@ -2484,7 +2484,7 @@ where
 
     /// `DUP` (`depth` 1) and `OVER` (`depth` 2): push a copy of the slot
     /// `depth` places from the top, and of its bytes if it has any.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn copy_to_top(&mut self, depth: usize, ip: usize) -> Result<(), RuntimeError> {
         if self.stack_len < depth {
             return Err(RuntimeError {
@@ -2523,7 +2523,7 @@ where
         Ok(())
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn pop_bool(&mut self, ip: usize) -> Result<bool, RuntimeError> {
         match self.pop_slot(ip)? {
             Slot::Bool(value) => Ok(value),
@@ -2531,7 +2531,7 @@ where
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn pop_u16(&mut self, ip: usize) -> Result<u16, RuntimeError> {
         match self.pop_slot(ip)? {
             Slot::U8(value) | Slot::U16(value) => Ok(value as u16),
@@ -2546,7 +2546,7 @@ where
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn pop_u32(&mut self, ip: usize) -> Result<u32, RuntimeError> {
         match self.pop_slot(ip)? {
             Slot::U8(value) | Slot::U16(value) | Slot::U32(value) => Ok(value),
@@ -2577,7 +2577,7 @@ where
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn pop_handle(&mut self, ip: usize) -> Result<Handle, RuntimeError> {
         match self.pop_slot(ip)? {
             Slot::Handle(handle) => Ok(handle),
@@ -3267,7 +3267,7 @@ impl BudgetMeter {
     }
 
     /// Called once per instruction: the whole per-instruction cost.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn count_instruction(&mut self) {
         self.block = self.block.wrapping_add(1);
     }
@@ -3275,7 +3275,7 @@ impl BudgetMeter {
     /// Take back the count of an instruction that did not decode. Only used
     /// when instructions are counted before decoding, so `block` is at least
     /// one here and this never wraps.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn uncount_instruction(&mut self) {
         self.block = self.block.wrapping_sub(1);
     }
@@ -3289,7 +3289,7 @@ impl BudgetMeter {
     /// | block >= remaining | true   | nothing changes; slice stops    |
     ///
     /// At slice entry the block is empty, so only a zero budget stops there.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn budget_is_spent(&mut self) -> bool {
         let block = self.block_as_u32();
         if block >= self.remaining {
@@ -3304,7 +3304,7 @@ impl BudgetMeter {
     /// a 64-bit host a block could in principle exceed `u32::MAX` (a code
     /// slice over 4 GiB); such a block exceeds any budget and saturates any
     /// count, which `u32::MAX` does too.
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn block_as_u32(&self) -> u32 {
         u32::try_from(self.block).unwrap_or(u32::MAX)
     }
@@ -3359,7 +3359,7 @@ impl BudgetMeter {
 /// one on purpose. A capability added later is a check point until someone
 /// shows that it never waits, so forgetting to classify one costs a little
 /// time and never a bound.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 const fn returns_at_once(capability_id: u16) -> bool {
     matches!(
         capability_id,
@@ -3393,7 +3393,7 @@ const _: () = {
 ///
 /// The capability is tested first: for the five that return at once this
 /// function costs one comparison and never touches the meter.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn call_is_check_point(
     capability_id: u16,
     next_ip: usize,
@@ -3403,7 +3403,7 @@ fn call_is_check_point(
     !returns_at_once(capability_id) && next_ip < code_len && meter.budget_is_spent()
 }
 
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn jump(
     ip: &mut usize,
     offset: i8,
@@ -3415,7 +3415,7 @@ fn jump(
     Ok(offset < 0 && meter.budget_is_spent())
 }
 
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn jump_target(
     next_ip: usize,
     offset: i8,
@@ -3435,7 +3435,7 @@ fn jump_target(
     Ok(target)
 }
 
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn checked_branch_target(next_ip: usize, offset: i8) -> Option<usize> {
     next_ip.checked_add_signed(offset as isize)
 }
@@ -3456,7 +3456,7 @@ fn entry_depth(module: &Module<'_>) -> usize {
 }
 
 /// A cursor that has executed nothing: the start of a new run, not a resume.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn is_fresh(cursor: &RunCursor) -> bool {
     cursor.ip == 0 && cursor.instructions_executed == 0
 }
