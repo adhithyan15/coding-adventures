@@ -269,7 +269,7 @@ def make_controls(
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
 
-        def _default_plan_invoke(self, inventory_mismatch=None, runtime_value="__profile_runtime__", format_value="NN59-context-v1", platform_value="linux-synthetic", packages_value="__single_package__", artifact_reference=None, site_root_value="__safe_site_root__", input_dir_name=None, tool_sha256="b" * 64, run_root_name=None):
+        def _default_plan_invoke(self, inventory_mismatch=None, runtime_value="__profile_runtime__", format_value="NN59-context-v1", platform_value="linux-synthetic", packages_value="__single_package__", artifact_reference=None, site_root_value="__safe_site_root__", input_dir_name=None, tool_sha256="b" * 64, run_root_name=None, case_root_name=None):
             with tempfile.TemporaryDirectory(
                 dir="/dev/shm", prefix="nn59-plan-context-07c25b91-"
             ) as temporary:
@@ -355,11 +355,13 @@ def make_controls(
                         child.write_bytes(b"owned")
                         if run_root_name is not None:
                             self.run_root = root / run_root_name
+                        if case_root_name is not None:
+                            self.root = Path("/") / case_root_name
                     def doCleanups(self):
                         cleanup_calls.append("cleanup")
                         child.unlink(missing_ok=True)
                         safe_run_root.rmdir()
-                        self.root.rmdir()
+                        case_root.rmdir()
                     def tearDown(self):
                         pass
 
@@ -404,6 +406,7 @@ def make_controls(
                     "cleanup_calls": list(cleanup_calls), "child_exists": child.exists(),
                     "captured": captured, "capture": capture, "context_rows": context_rows,
                     "context_packages": plan["context"].get("packages"),
+                    "max_command_identity_size": max(len(compact_bytes(row)) for row in plan["commands"]),
                 }
 
         def test_default_plan_external_reference_values_refuse_and_clean(self):
@@ -838,6 +841,17 @@ def make_controls(
                     self.assertEqual(observed["source_reads"], 34)
                     self.assertEqual(observed["cleanup_calls"], ["cleanup"])
                     self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_oversize_command_identity_refuses_and_cleans(self):
+            observed = self._default_plan_invoke(case_root_name="r" * 2000)
+            if observed["handed_off"]:
+                self.assertGreater(observed["max_command_identity_size"], 8192)
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertIn("installed command identity cap", str(observed["error"]))
+            self.assertEqual(observed["source_reads"], 34)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
 
         def test_pure_installed_context_parser_entrypoint(self):
             self.assertIsNotNone(installed_context_parser, "pure parser entrypoint is absent")
