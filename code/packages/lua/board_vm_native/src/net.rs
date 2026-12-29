@@ -31,11 +31,7 @@ use lua_bridge::{lua_State, lua_error, push_str};
 const DETAIL_LIMIT: usize = 160;
 
 /// Run a function's body, raising a Lua error if it panics.
-pub(crate) unsafe fn run(
-    state: *mut lua_State,
-    name: &str,
-    body: impl FnOnce() -> c_int,
-) -> c_int {
+pub(crate) unsafe fn run(state: *mut lua_State, name: &str, body: impl FnOnce() -> c_int) -> c_int {
     let outcome = catch_unwind(AssertUnwindSafe(|| {
         probe::trip(name);
         body()
