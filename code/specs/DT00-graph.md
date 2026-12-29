@@ -783,6 +783,10 @@ The Graph class is the root of the DT hierarchy. All specializations build on it
   blocks. Articulation vertices may appear in multiple blocks; bridges are
   two-vertex blocks; vertices with no non-loop edges are singleton blocks.
   Ignore loops for block formation; parallel edges are unsupported.
+- two_edge_connected_components: return a sorted partition in which two nodes
+  share a component iff they are connected originally and remain connected
+  after every individual edge deletion. Include isolates as singletons; loops
+  do not join nodes, and parallel edges are unsupported.
 - vertex_connectivity: return zero for empty/singleton or disconnected graphs;
   otherwise return the minimum number of non-endpoint vertices whose removal
   separates a surviving pair. Complete graphs return V-1 (including K2=1).
