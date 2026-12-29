@@ -12,6 +12,7 @@ import json
 import math
 import re
 import struct
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
         ArtifactDevelopmentExample,
         ArtifactExportMetadata,
         ArtifactExportState,
+        CandidateAttempt,
         ScoreSummary,
         UciComparisonReport,
         UciPairedContrast,
@@ -595,7 +597,9 @@ def _pooled(records: tuple[object, ...]) -> float:
 
 
 def _family_eligible(
-    arm: str, family: str, attempts_by_key: dict[tuple[str, str, int], object]
+    arm: str,
+    family: str,
+    attempts_by_key: Mapping[tuple[str, str, int], CandidateAttempt],
 ) -> bool:
     return all(
         (attempt := attempts_by_key.get((arm, family, seed))) is not None

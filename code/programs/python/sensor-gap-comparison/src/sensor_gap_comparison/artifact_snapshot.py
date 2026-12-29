@@ -29,10 +29,15 @@ def _require_nonnegative(value: object, name: str) -> None:
     """Reject booleans, non-finite numbers, and negative validation metrics."""
     if type(value) not in (int, float):
         raise ValueError(f"{name} must be a finite nonnegative number")
-    try:
-        converted = float(value)
-    except OverflowError as error:
-        raise ValueError(f"{name} must be finite") from error
+    if type(value) is int:
+        try:
+            converted = float(value)
+        except OverflowError as error:
+            raise ValueError(f"{name} must be finite") from error
+    elif type(value) is float:
+        converted = value
+    else:
+        raise ValueError(f"{name} must be a finite nonnegative number")
     if not math.isfinite(converted) or converted < 0:
         raise ValueError(f"{name} must be finite and nonnegative")
 
