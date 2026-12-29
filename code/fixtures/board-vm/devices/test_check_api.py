@@ -17,12 +17,15 @@ from collections.abc import Callable
 
 import check_api
 
-API, SCHEMA, SPEC = (path.read_text(encoding="utf-8") for path in check_api.PATHS)
+API, SCHEMA, SPEC, BVM04H, BVM01 = (
+    path.read_text(encoding="utf-8") for path in check_api.PATHS
+)
 
 
-def pick(items: list, name: str) -> dict:
-    """The entry called ``name`` (by ``name`` or ``id``)."""
-    return next(i for i in items if name in (i.get("name"), i.get("id")))
+def pick(items: list, name: object, key: str | None = None) -> dict:
+    """The entry called ``name`` (by ``name`` or ``id``, or by ``key``)."""
+    keys = (key,) if key else ("name", "id")
+    return next(i for i in items if name in [i.get(k) for k in keys])
 
 
 def led_option(doc: dict, name: str) -> dict:
@@ -32,7 +35,7 @@ def led_option(doc: dict, name: str) -> dict:
 def problems_after(edit: Callable[[dict], object]) -> list[str]:
     doc = json.loads(API)
     edit(doc)
-    return check_api.check(json.dumps(doc), SCHEMA, SPEC)
+    return check_api.check(json.dumps(doc), SCHEMA, SPEC, BVM04H, BVM01)
 
 
 def drop(items: list, name: str) -> None:
@@ -112,6 +115,8 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
      lambda d: pick(d["actuator"]["load_classes"], "power").update(
          requires_feature=None)),
     ("I07", "a new actuator without load", second_actuator_without_load),
+    ("I07", "power without the glitch-free open", lambda d: pick(
+        d["actuator"]["load_classes"], "power").update(requires_port=None)),
     ("I08", "led demoted to a sensor",
      lambda d: pick(d["devices"], "led").update(role="sensor")),
     ("I08", "a sensor that can be set", lambda d: pick(
@@ -151,17 +156,30 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
     ("I12", "a raised error that does not exist", lambda d: pick(
         pick(d["devices"], "bme280")["methods"], "read")["raises"].append("oops")),
     ("I12", "a refusal naming no error",
-     lambda d: d["refusals"][0].update(error="oops")),
+     lambda d: d["refusals"][0]["errors"].append("oops")),
+    ("I12", "board treated as one session kind", lambda d: pick(
+        d["errors"]["kinds"], "board_fault")["session_kinds"].append("board")),
+    ("I12", "a board code mapped to no error",
+     lambda d: d["errors"]["board_codes"][0].update(kind="oops")),
+    ("I12", "an exchange error that does not exist",
+     lambda d: d["errors"]["kinds"].remove(pick(d["errors"]["kinds"], "busy"))),
     ("I12", "one session kind with two meanings", lambda d: pick(
         d["errors"]["kinds"], "link")["session_kinds"].append("usage")),
-    ("I12", "a driver kind named like a session kind", rename_driver_kind),
-    ("I12", "a session kind that maps nowhere", lambda d: pick(
+    ("protocol", "a driver kind named like a session kind", rename_driver_kind),
+    ("protocol", "a session kind that maps nowhere", lambda d: pick(
         d["errors"]["kinds"], "internal")["session_kinds"].remove("unknown_label")),
-    ("I12", "a session kind BVM04h does not have", lambda d: pick(
+    ("protocol", "a session kind BVM04h does not have", lambda d: pick(
         d["errors"]["kinds"], "link")["session_kinds"].append("unplugged")),
+    ("protocol", "a board code left out",
+     lambda d: d["errors"]["board_codes"].pop()),
+    ("protocol", "a board code BVM01 does not have", lambda d: d["errors"][
+        "board_codes"].append({"code": 0x0500, "bvm01_name": "Melted",
+                               "answer_to": "any", "kind": "board_fault"})),
+    ("protocol", "a board code under the wrong name",
+     lambda d: d["errors"]["board_codes"][0].update(bvm01_name="BadCrc")),
     ("I12", "internal claiming nothing was sent", lambda d: pick(
         d["errors"]["kinds"], "internal").update(effect="not_sent")),
-    ("I12", "a retried error that does not exist",
+    ("schema", "a retried error that does not exist",
      lambda d: d["system"]["retry"]["retried"].append("oops")),
     ("I12", "an error field promised but not listed",
      lambda d: d["errors"]["always_present"].append("stack")),
@@ -188,8 +206,9 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
     ("I11", "a rule naming no device", lambda d: pick(
         pick(d["rules"]["builders"], "when")["args"], "source"
     ).update(device="ghost")),
-    ("I12", "a board code used twice", lambda d: pick(
-        d["errors"]["kinds"], "board_fault").update(board_code=512)),
+    ("I12", "a board code with two answers", lambda d: d["errors"][
+        "board_codes"].append({"code": 1, "bvm01_name": "InvalidFrame",
+                               "answer_to": "run", "kind": "internal"})),
     ("I13", "skip lost without actuators",
      lambda d: d["system"]["on_error"]["without_actuator"].pop()),
     ("I13", "on_error values out of step", lambda d: pick(
@@ -267,6 +286,39 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
     ).update(range={"values": ["up"]})),
     ("I20", "a transaction that cannot raise its own refusal",
      lambda d: d["bus"]["transaction"]["raises"].remove("not_ready")),
+    ("I21", "an optional device option", lambda d: pick(
+        pick(d["devices"], "lsm6dsox")["options"], "rate_hz").update(required=False)),
+    ("I21", "a device option with a default", lambda d: pick(
+        pick(d["devices"], "lsm6dsox")["options"], "rate_hz").update(default=104)),
+    ("I22", "an operation that does not say whether it exchanges",
+     lambda d: pick(d["devices"], "bme280")["methods"][0].pop("exchanges")),
+    ("I22", "the exchange set repeated", lambda d: pick(
+        pick(d["devices"], "led")["methods"], "set")["raises"].append("link")),
+    ("I22", "an actuator close that cannot fail", lambda d: pick(
+        pick(d["devices"], "led")["methods"], "close").update(exchanges=False)),
+    ("I22", "a sensor close that talks to the board", lambda d: pick(
+        pick(d["devices"], "button")["methods"], "close").update(exchanges=True)),
+    ("I22", "a read that exchanges nothing", lambda d: pick(
+        pick(d["devices"], "analog")["methods"], "read").update(exchanges=False)),
+    ("I22", "a retried kind no read raises", lambda d: pick(
+        pick(d["devices"], "bme280")["methods"], "read")["raises"].remove(
+            "not_ready")),
+    ("I23", "an argument that became optional", lambda d: pick(
+        operator(d, "moving_average")["args"], "n").update(required=False)),
+    ("I23", "a retry that must be given", lambda d: pick(
+        pick(d["system"]["methods"], "add")["args"], "retry").update(required=True)),
+    ("schema", "background deploy called supported",
+     lambda d: pick(d["rules"]["modes"], "background").update(supported=True)),
+    ("schema", "safe on with a power load allowed",
+     lambda d: d["actuator"]["safe"].update(on_with_power="busy")),
+    ("schema", "a retried set that grew",
+     lambda d: d["system"]["retry"]["retried"].append("config_lost")),
+    ("schema", "a refusal with another error",
+     lambda d: d["schedule"].update(actuator_scheduled="busy")),
+    ("schema", "a clock time past 2^53",
+     lambda d: d["reading"]["time_range"].update(max=2**53)),
+    ("schema", "a non-idempotent read retried",
+     lambda d: d["system"]["retry"].update(read_must_be_idempotent=False)),
     ("schema", "a channel with no scale",
      lambda d: channel(d, "bme280", "pressure").pop("scale")),
     ("schema", "a channel with no range",
@@ -319,12 +371,55 @@ CONTROLS: list[tuple[str, str, Callable[[dict], object]]] = [
      lambda d: drop(d["rules"]["builders"], "blink")),
     ("spec", "a requirement the spec does not list", lambda d: d[
         "driver_requirements"]["drivers"][2]["features"].append("time")),
+    ("spec", "a longer read than the spec gives", lambda d: d[
+        "driver_requirements"]["drivers"][0].update(max_read_bytes=27)),
+    ("spec", "an option required on another condition", lambda d: pick(
+        pick(d["devices"], "analog")["options"], "reference_mv").update(required=True)),
+    ("spec", "an option in another unit", lambda d: (
+        pick(pick(d["devices"], "led")["options"], "active").update(unit="count"))),
+    ("spec", "more poll tries than the spec allows", lambda d: d["bus"][
+        "transaction"]["steps"][2]["args"][3]["range"].update(max=200)),
+    ("spec", "a longer write", lambda d: d["bus"]["transaction"]["steps"][0][
+        "args"][0]["length"].update(max=64)),
+    ("spec", "a longer period", lambda d: pick(
+        pick(d["system"]["methods"], "every")["args"], "period_ms"
+    )["range"].update(max=86400001)),
+    ("spec", "schedule and every disagreeing", lambda d: pick(
+        pick(d["system"]["methods"], "schedule")["args"], "periods"
+    )["range"].update(min=10)),
+    ("spec", "a sixth retry", lambda d: pick(
+        d["system"]["retry"]["fields"], "count")["range"].update(max=6)),
+    ("spec", "a backoff as long as the total", lambda d: pick(
+        d["system"]["retry"]["fields"], "backoff_ms")["range"].update(max=10000)),
+    ("spec", "a wider moving average", lambda d: pick(
+        operator(d, "moving_average")["args"], "n")["range"].update(max=65)),
+    ("spec", "a bus number past a byte",
+     lambda d: d["handles"][0]["args"][0]["range"].update(max=256)),
+    ("spec", "another clock check default", lambda d: pick(
+        d["system"]["options"], "clock_check_ms").update(default=5000)),
+    ("spec", "an own kind dropped", lambda d: pick(
+        pick(d["devices"], "bme280")["methods"], "open")["raises"].remove(
+            "calibration")),
+    ("spec", "a board code given another meaning", lambda d: pick(
+        d["errors"]["board_codes"], 0x0101, "code").update(kind="board_fault")),
+    ("schema", "another board code default",
+     lambda d: d["errors"].update(board_code_default="link")),
+    ("spec", "a refusal with another error",
+     lambda d: d["refusals"][0].update(errors=["closed"])),
+    ("spec", "a refusal dropped", lambda d: d["refusals"].pop()),
+    ("spec", "an error field renamed",
+     lambda d: pick(d["errors"]["fields"], "step").update(name="stage")),
+    ("spec", "the I2C bound decided without the owner", lambda d: (
+        d["bus"]["transaction"].update(i2c_operation_bound_ms=30),
+        d["open_items"].clear())),
+    ("spec", "another proposed I2C bound", lambda d: d["bus"]["transaction"][
+        "i2c_operation_bound_ms"].update(proposed=25)),
 ]  # fmt: skip
 
 
 class Fixture(unittest.TestCase):
     def test_the_real_fixture_passes(self) -> None:
-        self.assertEqual(check_api.check(API, SCHEMA, SPEC), [])
+        self.assertEqual(check_api.check(API, SCHEMA, SPEC, BVM04H, BVM01), [])
 
 
 class NegativeControls(unittest.TestCase):
@@ -344,27 +439,88 @@ class NegativeControls(unittest.TestCase):
         )
 
 
+def leaves(value: object, path: tuple = ()) -> list[tuple[tuple, object]]:
+    """Every scalar in the document, with the keys and indexes that reach it."""
+    if isinstance(value, dict):
+        return [x for k, v in value.items() for x in leaves(v, (*path, k))]
+    if isinstance(value, list):
+        return [x for i, v in enumerate(value) for x in leaves(v, (*path, i))]
+    return [(path, value)]
+
+
+def with_leaf(path: tuple, new: object) -> list[str]:
+    doc = json.loads(API)
+    holder = doc
+    for step in path[:-1]:
+        holder = holder[step]
+    holder[path[-1]] = new
+    return check_api.check(json.dumps(doc), SCHEMA, SPEC, BVM04H, BVM01)
+
+
+class EverySettledValueIsHeld(unittest.TestCase):
+    """A sweep: nudge each value, one at a time, and something must object.
+
+    The controls above are chosen by hand, so they cover what someone thought
+    of.  This covers the rest mechanically.  Every number in the contract is
+    moved by one, every true/false is flipped, and every error a refusal names
+    is swapped for another real error.  If the checker stays silent, that
+    value is not tied to the spec, the schema or a rule, and could drift.
+    """
+
+    def survivors(self, wanted: type, change) -> list[str]:
+        alive = []
+        for path, value in leaves(json.loads(API)):
+            if type(value) is wanted and not with_leaf(path, change(value)):
+                alive.append(".".join(map(str, path)))
+        return alive
+
+    def test_every_integer(self) -> None:
+        self.assertEqual(self.survivors(int, lambda n: n + 1), [])
+
+    def test_every_boolean(self) -> None:
+        self.assertEqual(self.survivors(bool, lambda b: not b), [])
+
+    def test_every_error_reference(self) -> None:
+        alive = []
+        lists = check_api.ERROR_LISTS
+        for path, value in leaves(json.loads(API)):
+            named = path[-1] in check_api.ERROR_REFS or (
+                len(path) > 1 and path[-2] in lists
+            )
+            if path[0] == "errors" and path[1] == "kinds":
+                continue  # the kinds' own names and effects: the spec table
+            swap = "board_reset" if value != "board_reset" else "busy"
+            if named and isinstance(value, str) and not with_leaf(path, swap):
+                alive.append(".".join(map(str, path)))
+        self.assertEqual(alive, [])
+
+
 class FailsClosed(unittest.TestCase):
     def test_duplicate_key(self) -> None:
         twice = API.replace('"version": 1,', '"version": 1, "version": 1,')
-        self.assertIn("duplicate key", check_api.check(twice, SCHEMA, SPEC)[0])
+        self.assertIn(
+            "duplicate key", check_api.check(twice, SCHEMA, SPEC, BVM04H, BVM01)[0]
+        )
 
     def test_not_json(self) -> None:
         for text in ("{", '{"a": NaN}'):
-            self.assertTrue(check_api.check(text, SCHEMA, SPEC)[0].startswith("json:"))
-            self.assertTrue(check_api.check(API, text, SPEC)[0].startswith("json:"))
+            for found in (
+                check_api.check(text, SCHEMA, SPEC, BVM04H, BVM01),
+                check_api.check(API, text, SPEC, BVM04H, BVM01),
+            ):
+                self.assertTrue(found[0].startswith("json:"))
 
     def test_unimplemented_schema_keyword(self) -> None:
         # Deep inside a branch the fixture may never reach.
         schema = json.loads(SCHEMA)
         schema["$defs"]["range"]["anyOf"][0]["maxProperties"] = 1
-        found = check_api.check(API, json.dumps(schema), SPEC)
+        found = check_api.check(API, json.dumps(schema), SPEC, BVM04H, BVM01)
         self.assertIn("unsupported keyword 'maxProperties'", found[0])
 
     def test_open_additional_properties(self) -> None:
         schema = json.loads(SCHEMA)
         schema["additionalProperties"] = True
-        found = check_api.check(API, json.dumps(schema), SPEC)
+        found = check_api.check(API, json.dumps(schema), SPEC, BVM04H, BVM01)
         self.assertIn("may only be false", found[0])
 
     def test_non_object_subschema(self) -> None:
@@ -372,18 +528,45 @@ class FailsClosed(unittest.TestCase):
 
     def test_a_rule_that_crashes_is_a_failure(self) -> None:
         # With the schema gutted, a shapeless document reaches the rules.
-        found = check_api.check("{}", "{}", "")
+        found = check_api.check("{}", "{}", "", "", "")
         self.assertIn("I01", check_api.INVARIANTS)
         self.assertTrue(any("could not run" in p for p in found), found)
 
     def test_an_emptied_spec(self) -> None:
-        found = check_api.check(API, SCHEMA, "")
+        found = check_api.check(API, SCHEMA, "", BVM04H, BVM01)
         for what in (
             "error", "operator", "kind", "device", "tick field", "channel",
             "option", "channel unit", "state", "requirement", "operator input",
-            "rule",
+            "rule", "bus limit", "schedule limit", "limit", "operation",
+            "board code", "refusal", "error field",
         ):  # fmt: skip
             self.assertIn(f"spec: cannot find the {what} list", found)
+        self.assertIn("spec: cannot find open question 15 (the I2C bound)", found)
+
+    def test_an_emptied_session_spec(self) -> None:
+        found = check_api.check(API, SCHEMA, SPEC, "", BVM01)
+        self.assertEqual(found, ["protocol: cannot find the session kinds in BVM04h"])
+
+    def test_an_emptied_protocol_spec(self) -> None:
+        found = check_api.check(API, SCHEMA, SPEC, BVM04H, "")
+        self.assertEqual(found, ["protocol: cannot find the error codes in BVM01"])
+
+    def test_a_new_session_kind_or_board_code_fails_until_it_is_mapped(self) -> None:
+        more = BVM04H.replace("| `usage` |", "| `usage`, `unplugged` |")
+        found = check_api.check(API, SCHEMA, SPEC, more, BVM01)
+        self.assertEqual(found, ["protocol: session kind 'unplugged' maps to no kind"])
+        more = BVM01.replace("| `0x0400` |", "| `0x0500` | `Melted` |\n| `0x0400` |")
+        found = check_api.check(API, SCHEMA, SPEC, BVM04H, more)
+        self.assertEqual(found, ["protocol: board code 0x0500 (Melted) is not mapped"])
+
+    def test_a_table_that_appears_twice(self) -> None:
+        # The second copy could say anything; reading only the first is a skip.
+        header = "| Kind | Channels |"
+        twice = SPEC + f"\n\n{header}\n| --- | --- |\n| `Barometer` | `pressure` |\n"
+        found = check_api.check(API, SCHEMA, twice, BVM04H, BVM01)
+        self.assertTrue(any("appears 2 times" in p for p in found), found)
+        with self.assertRaises(ValueError):
+            check_api.table(twice, header)
 
     def test_an_unclosed_tick_sketch(self) -> None:
         self.assertIsNone(check_api.tick_keys("tick = { number,\n"))

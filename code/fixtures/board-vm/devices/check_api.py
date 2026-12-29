@@ -16,10 +16,15 @@ It checks three things, in order, like three sieves of finer mesh:
    right and every value the right type?
 2. **Meaning** - the rules a schema cannot say.  "Every number has a unit",
    "every actuator must be told its load, and there is no default", and so on.
-   Each rule is one small function below, named ``I01`` to ``I20``.
+   Each rule is one small function below, named ``I01`` to ``I23``.
 3. **The spec** - do the error kinds, operators, kinds, drivers, tick fields,
-   channels, options, units, state shapes and requirements agree with the
-   tables in ``code/specs/BVM26-device-abstractions.md``?
+   channels, options, limits, units, state shapes, requirements, what each
+   operation raises and the refusals agree with the tables in
+   ``code/specs/BVM26-device-abstractions.md``?
+4. **The protocols underneath** - does every session error kind of BVM04h and
+   every board error code of BVM01 have a meaning here?  Those two lists are
+   read from their own specs, so a kind or code added there fails this check
+   until the contract says what it means.
 
 Failing closed
 ==============
@@ -201,18 +206,16 @@ ERROR_REFS = {
 }  # fmt: skip
 
 # Keys whose value is a *list* of error kinds.
-ERROR_LISTS = {"raises", "retried"}
+ERROR_LISTS = {"raises", "retried", "errors", "exchange_raises"}
 
-# The kinds of the session protocol, from BVM04h section 7.  Lua and AWK read
-# these words off a session line, so each must mean exactly one thing here,
-# and no kind of ours may borrow one of their names.
-BVM04H_KINDS = {
-    "usage", "connect", "empty_request", "line_too_long", "invalid_utf8",
-    "unknown_request", "bad_arguments", "bad_number", "out_of_range",
-    "bad_hex", "too_many_words", "unknown_op", "unknown_capability",
-    "bad_label", "duplicate_label", "unknown_label", "branch_out_of_range",
-    "module_too_large", "invalid_module", "board", "transport", "protocol",
-}  # fmt: skip
+# How a device option may be required: always, or on one of two named
+# conditions.  "Optional" is not on the list: an option changes a number, so
+# it is never left to a default.
+REQUIRED_WORDS = {
+    "yes": True,
+    "on a PWM handle": "on_pwm_handle",
+    "unless the board's table gives it": "unless_board_table",
+}
 
 
 def walk(value: object, path: str = "$") -> Iterator[tuple[str, dict]]:
@@ -317,10 +320,14 @@ def i06_ranges(doc: dict) -> Iterator[str]:
 def i07_load(doc: dict) -> Iterator[str]:
     """Every actuator declares ``load``; there is no default."""
     classes = {
-        c["name"]: c["requires_feature"] for c in doc["actuator"]["load_classes"]
+        c["name"]: (c["requires_feature"], c["requires_port"])
+        for c in doc["actuator"]["load_classes"]
     }
-    if classes != {"indicator": None, "power": "link_loss_release"}:
-        yield "$.actuator.load_classes: must be indicator, and power gated"
+    if classes != {
+        "indicator": (None, None),
+        "power": ("link_loss_release", doc["actuator"]["open_without_glitch"]),
+    }:
+        yield "$.actuator.load_classes: must be indicator, and power gated twice"
     for device in doc["devices"]:
         if device["role"] != "actuator":
             continue
@@ -458,23 +465,26 @@ def i12_errors(doc: dict) -> Iterator[str]:
     kinds = doc["errors"]["kinds"]
     names = {kind["name"] for kind in kinds}
     owners: dict[str, str] = {}
-    codes: set[int] = set()
     for kind in kinds:
-        if kind["name"] in BVM04H_KINDS:
-            yield f"kind {kind['name']!r} has the name of a session kind"
         for source in kind["session_kinds"]:
-            # ``board`` is the one session kind split further, by board code.
-            if source != "board" and source in owners:
+            if source in owners:
                 yield f"session kind {source!r}: {owners[source]} and {kind['name']}"
             owners[source] = kind["name"]
-        if "board_code" in kind:
-            if kind["board_code"] in codes:
-                yield f"board code {kind['board_code']} is used twice"
-            codes.add(kind["board_code"])
-    for source in sorted(BVM04H_KINDS - set(owners)):
-        yield f"session kind {source!r} maps to no kind"
-    for source in sorted(set(owners) - BVM04H_KINDS):
-        yield f"session kind {source!r} is not in BVM04h"
+    if "board" in owners:
+        # ``board`` is not one thing: it is split by code, in board_codes.
+        yield f"session kind 'board' belongs to the code table, not {owners['board']}"
+    seen: dict[int, set[str]] = {}
+    for row in doc["errors"]["board_codes"]:
+        # ``any`` covers both answers, so it must be a code's only row.
+        answers = seen.setdefault(row["code"], set())
+        clash = row["answer_to"] in answers or "any" in answers
+        if clash or (answers and row["answer_to"] == "any"):
+            yield f"board code {row['code']:#06x} has overlapping rows"
+        answers.add(row["answer_to"])
+        if row["kind"] not in names:
+            yield f"board code {row['code']:#06x}: unknown error {row['kind']!r}"
+    if doc["errors"]["board_code_default"] not in names:
+        yield "$.errors.board_code_default: unknown error"
     internal = _named(kinds, "internal")
     if internal is None or internal["effect"] != "unknown":
         yield "internal must exist with effect unknown: a defect proves nothing"
@@ -484,7 +494,7 @@ def i12_errors(doc: dict) -> Iterator[str]:
             yield f"$.errors.always_present: {name!r} is not a field"
     for path, obj in walk(doc):
         for key, value in obj.items():
-            if key in ERROR_LISTS:
+            if key in ERROR_LISTS and isinstance(value, list):
                 refs = value
             elif key in ERROR_REFS and isinstance(value, str):
                 refs = [value]
@@ -717,6 +727,74 @@ def i20_handles_and_bus(doc: dict) -> Iterator[str]:
             yield f"$.bus.transaction: {key} is not in raises"
 
 
+def i21_options(doc: dict) -> Iterator[str]:
+    """No device option is optional: each changes a number, so each is named.
+
+    ``required`` is ``true``, or one of the two conditions with a name.
+    """
+    allowed = list(REQUIRED_WORDS.values())
+    for device in doc["devices"]:
+        for option in device["options"]:
+            if not any(_same(option.get("required"), word) for word in allowed):
+                yield f"device {device['name']}: {option['name']} must be required"
+            if "default" in option:
+                yield f"device {device['name']}: {option['name']} has a default"
+
+
+def i22_raises(doc: dict) -> Iterator[str]:
+    """What an operation raises: its own kinds, plus the exchange set.
+
+    Every operation says whether it exchanges frames with the board.  If it
+    does, it may raise any of ``exchange_raises`` and must not repeat them.
+    An actuator's ``close`` exchanges (it can fail); a sensor's does not.
+    ``retry`` re-reads only kinds that some sensor's ``read`` really raises.
+    """
+    common = set(doc["errors"]["exchange_raises"])
+    for path, obj in walk(doc):
+        if "raises" not in obj:
+            continue
+        if not isinstance(obj.get("exchanges"), bool):
+            yield f"{path}: says what it raises but not whether it exchanges"
+        elif obj["exchanges"] and common & set(obj["raises"]):
+            yield f"{path}: repeats the exchange set in its own kinds"
+    read_kinds: set[str] = set()
+    for device in doc["devices"]:
+        close = _named(device["methods"], "close") or {}
+        drives = device["role"] == "actuator"
+        if close.get("exchanges") is not drives:
+            yield f"device {device['name']}: close exchanges only for an actuator"
+        for method in device["methods"]:
+            if method["name"] != "close" and method.get("exchanges") is not True:
+                yield f"device {device['name']}: {method['name']} exchanges frames"
+            if method["name"] == "read":
+                read_kinds |= set(method["raises"])
+    for kind in doc["system"]["retry"]["retried"]:
+        if kind not in read_kinds:
+            yield f"$.system.retry.retried: no read raises {kind!r}"
+
+
+# The only inputs a caller may leave out without a default taking their place.
+OPTIONAL_WITHOUT_DEFAULT = {"retry"}
+
+
+def i23_nothing_is_silently_optional(doc: dict) -> Iterator[str]:
+    """An input is required, or it has a default, or it is on a short list.
+
+    "Optional" with no default means the library picks a behaviour the caller
+    never saw.  The one such input is ``retry``: leaving it out means no
+    retries, which is the absence of a feature and not a hidden choice.
+    """
+    for path, obj in walk(doc):
+        required = obj.get("required")
+        if "type" not in obj or not isinstance(required, bool):
+            continue
+        free = obj["name"] in OPTIONAL_WITHOUT_DEFAULT
+        if free and required:
+            yield f"{path}: {obj['name']} is optional by design"
+        if not free and not required and "default" not in obj:
+            yield f"{path}: optional, with no default"
+
+
 INVARIANTS: dict[str, Callable[[dict], Iterator[str]]] = {
     "I01": i01_unique_names,
     "I02": i02_open_items,
@@ -738,6 +816,9 @@ INVARIANTS: dict[str, Callable[[dict], Iterator[str]]] = {
     "I18": i18_operators,
     "I19": i19_requirements,
     "I20": i20_handles_and_bus,
+    "I21": i21_options,
+    "I22": i22_raises,
+    "I23": i23_nothing_is_silently_optional,
 }
 
 
@@ -750,18 +831,25 @@ INVARIANTS: dict[str, Callable[[dict], Iterator[str]]] = {
 
 
 def table(spec: str, header: str) -> list[list[str]] | None:
-    """Rows (as cells) of the table whose header row starts with ``header``."""
+    """Rows (as cells) of the table whose header row starts with ``header``.
+
+    ``None`` when there is no such table.  Two tables with the same header are
+    an error: reading the first and ignoring the second would let the second
+    say anything.
+    """
     lines = spec.splitlines()
-    for index, line in enumerate(lines):
-        if line.startswith(header):
-            rows = []
-            for row in lines[index + 2 :]:
-                if not row.startswith("|"):
-                    break
-                # ``\|`` would split a cell; none of these tables uses it.
-                rows.append([cell.strip() for cell in row.strip("|").split("|")])
-            return rows
-    return None
+    starts = [index for index, line in enumerate(lines) if line.startswith(header)]
+    if len(starts) > 1:
+        raise ValueError(f"the table {header!r} appears {len(starts)} times")
+    if not starts:
+        return None
+    rows = []
+    for row in lines[starts[0] + 2 :]:
+        if not row.startswith("|"):
+            break
+        # ``\|`` would split a cell; none of these tables uses it.
+        rows.append([cell.strip() for cell in row.strip("|").split("|")])
+    return rows
 
 
 def _ticked(cell: str) -> list[str]:
@@ -854,7 +942,14 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
     # Section 10: one row per option, with its allowed values.
     rows = table(spec, "| Device | Option | Unit | Values | Required |")
     wanted_rows = rows and {
-        " ".join(_ticked(row[0]) + _ticked(row[1]) + _ticked(row[3])) for row in rows
+        " ".join(
+            _ticked(row[0])
+            + _ticked(row[1])
+            + (_ticked(row[2]) or [row[2]])
+            + _ticked(row[3])
+            + [f"required={REQUIRED_WORDS.get(row[4], row[4])}"]
+        )
+        for row in rows
     }
     found_rows = set()
     for device in doc["devices"]:
@@ -863,7 +958,8 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
             values = limits.get("values", limits.get("one_of"))
             if values is None:
                 values = [limits.get("min"), limits.get("max")]
-            words = [device["name"], option["name"], *map(str, values)]
+            words = [device["name"], option["name"], option.get("unit", "none")]
+            words += [*map(str, values), f"required={option.get('required')}"]
             found_rows.add(" ".join(words))
     compare("option", found_rows, wanted_rows)
 
@@ -886,10 +982,12 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
 
     rows = table(spec, "| Driver | Features |")
     wanted_rows = rows and {
-        " ".join(_ticked(r[0]) + sorted(_ticked(r[1]))) for r in rows
+        " ".join(_ticked(r[0]) + sorted(_ticked(r[1])) + _ticked(r[3])) for r in rows
     }
     found_rows = {
-        " ".join([entry["device"], *sorted(entry["features"])])
+        " ".join(
+            [entry["device"], *sorted(entry["features"]), str(entry["max_read_bytes"])]
+        )
         for entry in doc["driver_requirements"]["drivers"]
     }
     compare("requirement", found_rows, wanted_rows)
@@ -909,6 +1007,179 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
         name for r in rows for name in re.findall(r"(\w+)\(", _ticked(r[0])[0])
     }
     compare("rule", {b["name"] for b in doc["rules"]["builders"]}, wanted_rows)
+
+    def limit(owner: str, arg: dict) -> str:
+        span = arg.get("range", arg.get("length", {}))
+        return f"{owner} {arg['name']} {span.get('min')} {span.get('max')}"
+
+    # The bus transaction's parts: ``write`` ``bytes`` | ``1``..``32``.
+    transaction = doc["bus"]["transaction"]
+    rows = table(spec, "| Part | Range | Why |")
+    wanted_rows = rows and {" ".join(_ticked(r[0]) + _ticked(r[1])) for r in rows}
+    found_rows = {
+        limit(call["name"], arg)
+        for call in transaction["steps"] + transaction["results"]
+        for arg in call["args"]
+    }
+    compare("bus limit", found_rows, wanted_rows)
+
+    # The schedule's rules: the rows that give a range.
+    system = {m["name"]: m["args"] for m in doc["system"]["methods"]}
+    rows = table(spec, "| | Rule |")
+    wanted_rows = rows and {
+        " ".join(_ticked(r[0]) + _ticked(r[1])[:2])
+        for r in rows
+        if _ticked(r[0]) and _ticked(r[1])[:1] == ["1"]
+    }
+    found_rows = set()
+    for method, argument, called in (
+        ("every", "period_ms", "period_ms"),
+        ("schedule", "periods", "period_ms"),
+        ("every", "count", "count"),
+        ("schedule", "count", "count"),
+    ):
+        # A missing method or argument shows as a row of ``None``s, which the
+        # spec does not have, so it is reported and not skipped.
+        arg = _named(system.get(method, []), argument) or {}
+        found_rows.add(limit(called, {**arg, "name": ""}).replace("  ", " "))
+    number = _named(doc["tick"]["fields"], "number") or {}
+    found_rows.add(limit("tick.number", {**number, "name": ""}).replace("  ", " "))
+    compare("schedule limit", found_rows, wanted_rows)
+
+    # Section 10: every other numeric limit, gathered in one table.
+    rows = table(spec, "| Limit | Range | Where |")
+    wanted_rows = rows and {" ".join(_ticked(r[0]) + _ticked(r[1])) for r in rows}
+    operators = {o["name"]: o["args"] for o in doc["operators"]["list"]}
+    builders = {b["name"]: b["args"] for b in doc["rules"]["builders"]}
+    found_rows = {
+        limit("handle", arg)
+        for handle in doc["handles"]
+        for arg in handle["args"]
+        if "range" in arg and "values" not in arg["range"]
+    }
+    found_rows |= {limit("retry", f) for f in doc["system"]["retry"]["fields"]}
+    found_rows |= {
+        limit("system", o)
+        for o in doc["system"]["options"]
+        if "min" in o.get("range", {})
+    }
+    found_rows |= {
+        limit("clock", {**arg, "name": op["name"]})
+        for op in doc["system"]["clock"]
+        for arg in op["args"]
+    }
+    numeric = {"integer", "count"}
+    for owner, calls in (
+        *operators.items(),
+        *builders.items(),
+        ("loop", doc["rules"]["loop"]["args"]),
+    ):
+        found_rows |= {limit(owner, arg) for arg in calls if arg["type"] in numeric}
+    compare("limit", found_rows, wanted_rows)
+    check_ms = _named(doc["system"]["options"], "clock_check_ms") or {}
+    stated = [_ticked(r[2]) for r in rows or [] if "clock_check_ms" in r[0]]
+    if stated != [[str(check_ms.get("default"))]]:
+        problems.append("spec: the clock_check_ms default disagrees with section 10")
+
+    # Section 5: what each operation raises, and whether it exchanges frames.
+    rows = table(spec, "| Operation | Own kinds | Exchanges |")
+    wanted_rows = rows and {
+        " ".join(_ticked(r[0]) + sorted(_ticked(r[1])) + [r[2]]) for r in rows
+    }
+    calls = [(d["name"], m) for d in doc["devices"] for m in d["methods"]]
+    calls += [("system", m) for m in doc["system"]["methods"]]
+    calls += [("rule", m) for m in doc["rules"]["rule_methods"]]
+    calls += [("board", doc["rules"]["deploy"])]
+    calls += [("bus", {**transaction, "name": transaction["method"]})]
+    calls += [("reading", m) for m in doc["reading"]["methods"]]
+    found_rows = {
+        " ".join(
+            [owner, call["name"], *sorted(call.get("raises", ["?"]))]
+            + ["yes" if call.get("exchanges") else "no"]
+        )
+        for owner, call in calls
+    }
+    compare("operation", found_rows, wanted_rows)
+
+    rows = table(spec, "| Field | Holds |")
+    wanted = rows and {name for r in rows for name in _ticked(r[0])}
+    compare("error field", {f["name"] for f in doc["errors"]["fields"]}, wanted)
+
+    # Section 5: the board code table.
+    rows = table(spec, "| Code | BVM01 name | Answer to | Kind |")
+    wanted_rows = rows and {
+        f"{int(_ticked(r[0])[0], 16)} {_ticked(r[1])[0]} {r[2]} {_ticked(r[3])[0]}"
+        for r in rows
+    }
+    found_rows = {
+        f"{c['code']} {c['bvm01_name']} {c['answer_to']} {c['kind']}"
+        for c in doc["errors"]["board_codes"]
+    }
+    compare("board code", found_rows, wanted_rows)
+    default = doc["errors"]["board_code_default"]
+    if f"**Anything else is `{default}`**" not in spec:
+        problems.append("spec: the board code default disagrees with section 5")
+
+    # Section 6: every refusal that must send nothing.
+    names = {kind["name"] for kind in doc["errors"]["kinds"]}
+    rows = table(spec, "| From above (user code) | Expected |")
+    wanted_rows = rows and {
+        r[0].replace("`", "")
+        + " -> "
+        + " ".join(t for t in _ticked(r[1]) if t in names)
+        for r in rows
+    }
+    found_rows = {f"{r['case']} -> {' '.join(r['errors'])}" for r in doc["refusals"]}
+    compare("refusal", found_rows, wanted_rows)
+
+    # Open question 15: while it is open, the bound is only a proposal.
+    question = re.search(
+        r"\n15\. \*\*The I²C operation bound\.\*\*(.*?)\n16\. ", spec, re.DOTALL
+    )
+    bound = transaction["i2c_operation_bound_ms"]
+    if question is None:
+        problems.append("spec: cannot find open question 15 (the I2C bound)")
+    else:
+        planned = re.search(r"plans \*\*(\d+) ms\*\*", question.group(1))
+        if not isinstance(bound, dict):
+            problems.append("spec: question 15 is open, so the I2C bound is a proposal")
+        elif planned is None or bound["proposed"] != int(planned.group(1)):
+            problems.append("spec: the proposed I2C bound disagrees with question 15")
+    return problems
+
+
+def protocol_problems(doc: dict, bvm04h: str, bvm01: str) -> list[str]:
+    """Every session kind and every board code means something here.
+
+    Lua and AWK read BVM04h's kinds off a session line, so each kind must map
+    to exactly one of ours, and none of ours may borrow one of their names.
+    The exception is ``board``, which carries one of BVM01's error codes: the
+    board code table must list every code BVM01 has, under BVM01's name.
+    """
+    problems: list[str] = []
+    rows = table(bvm04h, "| Kind | Cause |")
+    session = {name for row in rows or [] for name in _ticked(row[0])}
+    if "board" not in session:
+        return ["protocol: cannot find the session kinds in BVM04h"]
+    owners = {s: k["name"] for k in doc["errors"]["kinds"] for s in k["session_kinds"]}
+    for kind in doc["errors"]["kinds"]:
+        if kind["name"] in session:
+            problems.append(f"protocol: kind {kind['name']!r} is a session kind's name")
+    for name in sorted(session - {"board"} - set(owners)):
+        problems.append(f"protocol: session kind {name!r} maps to no kind")
+    for name in sorted(set(owners) - session):
+        problems.append(f"protocol: session kind {name!r} is not in BVM04h")
+
+    rows = table(bvm01, "| Code | Name |")
+    codes = {int(_ticked(row[0])[0], 16): _ticked(row[1])[0] for row in rows or []}
+    if not codes:
+        return [*problems, "protocol: cannot find the error codes in BVM01"]
+    listed = {row["code"]: row["bvm01_name"] for row in doc["errors"]["board_codes"]}
+    for code, name in sorted(codes.items()):
+        if listed.get(code) != name:
+            problems.append(f"protocol: board code {code:#06x} ({name}) is not mapped")
+    for code in sorted(set(listed) - set(codes)):
+        problems.append(f"protocol: board code {code:#06x} is not in BVM01")
     return problems
 
 
@@ -917,7 +1188,9 @@ def spec_problems(doc: dict, spec: str) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def check(api_text: str, schema_text: str, spec_text: str) -> list[str]:
+def check(
+    api_text: str, schema_text: str, spec_text: str, bvm04h_text: str, bvm01_text: str
+) -> list[str]:
     """All the problems with the fixture; ``[]`` means it passed."""
     documents = []
     for name, text in (("api.json", api_text), ("api.schema.json", schema_text)):
@@ -941,6 +1214,10 @@ def check(api_text: str, schema_text: str, spec_text: str) -> list[str]:
         problems += spec_problems(doc, spec_text)
     except Exception as error:  # noqa: BLE001 - a crash is a failure
         problems.append(f"spec: the comparison could not run: {error!r}")
+    try:
+        problems += protocol_problems(doc, bvm04h_text, bvm01_text)
+    except Exception as error:  # noqa: BLE001 - a crash is a failure
+        problems.append(f"protocol: the comparison could not run: {error!r}")
     return problems
 
 
@@ -949,11 +1226,13 @@ PATHS = (
     HERE / "api.json",
     HERE / "api.schema.json",
     HERE.parents[2] / "specs" / "BVM26-device-abstractions.md",
+    HERE.parents[2] / "specs" / "BVM04h-board-vm-session-protocol.md",
+    HERE.parents[2] / "specs" / "BVM01-board-vm-protocol.md",
 )
 
 
 def main(read_text: Callable[[Path], str], write: Callable[[str], object]) -> int:
-    """Check the three files; return the process exit status."""
+    """Check the files in ``PATHS``; return the process exit status."""
     try:
         texts = [read_text(path) for path in PATHS]
     except (OSError, UnicodeError) as error:

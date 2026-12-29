@@ -3,7 +3,6 @@
   "version": 1,
   "spec": "code/specs/BVM26-device-abstractions.md",
   "languages": ["python", "ruby", "elixir", "lua", "awk"],
-
   "units": [
     {"name": "ms", "meaning": "milliseconds", "suffix": "_ms"},
     {"name": "degC", "meaning": "degrees Celsius", "suffix": "_c"},
@@ -19,26 +18,49 @@
     {"name": "count", "meaning": "a dimensionless number of things", "suffix": null},
     {"name": "id", "meaning": "an identifier: bus number, bus address, pin, register or tick number", "suffix": null}
   ],
-
   "handles": [
-    {"name": "i2c_device", "make": "board.i2c(bus).device(address)", "claims": "once", "feature": "i2c",
-     "args": [
-       {"name": "bus", "type": "integer", "unit": "id", "required": true, "range": {"min": 0, "max": 255}, "limited_by": "board_table"},
-       {"name": "address", "type": "integer", "unit": "id", "required": true, "range": {"min": 8, "max": 119}}
-     ]},
-    {"name": "gpio_output", "make": "board.pin(pin).output()", "claims": "once", "feature": "gpio",
-     "args": [{"name": "pin", "type": "pin", "unit": "id", "required": true, "range": {"min": 0, "max": 255}, "limited_by": "board_table"}]},
-    {"name": "gpio_input", "make": "board.pin(pin).input(pull)", "claims": "once", "feature": "gpio",
-     "args": [
-       {"name": "pin", "type": "pin", "unit": "id", "required": true, "range": {"min": 0, "max": 255}, "limited_by": "board_table"},
-       {"name": "pull", "type": "enum", "required": true, "range": {"values": ["up", "down", "none"]}}
-     ]},
-    {"name": "analog_input", "make": "board.pin(pin).analog()", "claims": "once", "feature": "adc",
-     "args": [{"name": "pin", "type": "pin", "unit": "id", "required": true, "range": {"min": 0, "max": 255}, "limited_by": "board_table"}]},
-    {"name": "pwm_output", "make": "board.pin(pin).pwm()", "claims": "once", "feature": "pwm",
-     "args": [{"name": "pin", "type": "pin", "unit": "id", "required": true, "range": {"min": 0, "max": 255}, "limited_by": "board_table"}]}
+    {
+      "name": "i2c_device",
+      "make": "board.i2c(bus).device(address)",
+      "claims": "once",
+      "feature": "i2c",
+      "args": [
+        {"name": "bus", "type": "integer", "unit": "id", "required": true, "range": {"min": 0, "max": 255}, "limited_by": "board_table"},
+        {"name": "address", "type": "integer", "unit": "id", "required": true, "range": {"min": 8, "max": 119}}
+      ]
+    },
+    {
+      "name": "gpio_output",
+      "make": "board.pin(pin).output()",
+      "claims": "once",
+      "feature": "gpio",
+      "args": [{"name": "pin", "type": "pin", "unit": "id", "required": true, "range": {"min": 0, "max": 255}, "limited_by": "board_table"}]
+    },
+    {
+      "name": "gpio_input",
+      "make": "board.pin(pin).input(pull)",
+      "claims": "once",
+      "feature": "gpio",
+      "args": [
+        {"name": "pin", "type": "pin", "unit": "id", "required": true, "range": {"min": 0, "max": 255}, "limited_by": "board_table"},
+        {"name": "pull", "type": "enum", "required": true, "range": {"values": ["up", "down", "none"]}}
+      ]
+    },
+    {
+      "name": "analog_input",
+      "make": "board.pin(pin).analog()",
+      "claims": "once",
+      "feature": "adc",
+      "args": [{"name": "pin", "type": "pin", "unit": "id", "required": true, "range": {"min": 0, "max": 255}, "limited_by": "board_table"}]
+    },
+    {
+      "name": "pwm_output",
+      "make": "board.pin(pin).pwm()",
+      "claims": "once",
+      "feature": "pwm",
+      "args": [{"name": "pin", "type": "pin", "unit": "id", "required": true, "range": {"min": 0, "max": 255}, "limited_by": "board_table"}]
+    }
   ],
-
   "bus": {
     "transaction": {
       "method": "transact",
@@ -46,49 +68,74 @@
       "steps": [
         {"name": "write", "args": [{"name": "bytes", "type": "bytes", "required": true, "length": {"min": 1, "max": 32}}]},
         {"name": "sleep_ms", "args": [{"name": "ms", "type": "integer", "unit": "ms", "required": true, "range": {"min": 1, "max": 65535}}]},
-        {"name": "poll", "args": [
-          {"name": "reg", "type": "integer", "unit": "id", "required": true, "range": {"min": 0, "max": 255}},
-          {"name": "mask", "type": "integer", "unit": "raw", "required": true, "range": {"min": 1, "max": 255}},
-          {"name": "want", "type": "integer", "unit": "raw", "required": true, "range": {"min": 0, "max": 255}, "limited_by": "mask"},
-          {"name": "tries", "type": "integer", "unit": "count", "required": true, "range": {"min": 1, "max": 100}}
-        ]}
+        {
+          "name": "poll",
+          "args": [
+            {"name": "reg", "type": "integer", "unit": "id", "required": true, "range": {"min": 0, "max": 255}},
+            {"name": "mask", "type": "integer", "unit": "raw", "required": true, "range": {"min": 1, "max": 255}},
+            {"name": "want", "type": "integer", "unit": "raw", "required": true, "range": {"min": 0, "max": 255}, "limited_by": "mask"},
+            {"name": "tries", "type": "integer", "unit": "count", "required": true, "range": {"min": 1, "max": 100}}
+          ]
+        }
       ],
       "results": [
         {"name": "none", "args": []},
-        {"name": "read", "args": [
-          {"name": "write_bytes", "type": "bytes", "required": true, "length": {"min": 0, "max": 32}},
-          {"name": "n", "type": "integer", "unit": "count", "required": true, "range": {"min": 1, "max": 32}}
-        ]},
+        {
+          "name": "read",
+          "args": [
+            {"name": "write_bytes", "type": "bytes", "required": true, "length": {"min": 0, "max": 32}},
+            {"name": "n", "type": "integer", "unit": "count", "required": true, "range": {"min": 1, "max": 32}}
+          ]
+        },
         {"name": "level", "args": [], "built_in_only": true},
         {"name": "sample", "args": [], "built_in_only": true}
       ],
-      "raises": ["config", "rule_too_large", "closed", "busy", "unsupported_board", "not_ready", "board_refused", "board_fault", "link"],
+      "raises": ["config", "rule_too_large", "closed", "not_ready", "board_refused"],
       "poll_pause_ms": 1,
-      "i2c_operation_bound_ms": {"open": "OQ-i2c-operation-bound", "proposed": 25},
+      "i2c_operation_bound_ms": {"open": "OQ-i2c-operation-bound", "proposed": 30},
       "pin_operation_bound_ms": 1,
       "poll_gave_up": "not_ready",
       "over_cap": "rule_too_large",
       "max_link_timeout_ms": 60000,
-      "too_long": "config"
+      "too_long": "config",
+      "exchanges": true,
+      "i2c_operation_bound_per": "transfer"
     },
-    "scan": {
-      "name": "scan", "make": "board.i2c(bus).scan()",
-      "first_address": 8, "last_address": 119,
-      "refused_when_actuator_claimed": "config"
-    }
+    "scan": {"name": "scan", "make": "board.i2c(bus).scan()", "first_address": 8, "last_address": 119, "refused_when_actuator_claimed": "config"}
   },
-
   "reading": {
     "fields": [
       {"name": "channels", "type": "names", "meaning": "the channel names, in the order the device lists them"},
       {"name": "requested_ms", "type": "integer", "unit": "ms", "meaning": "injected host clock, before the first exchange"},
       {"name": "received_ms", "type": "integer", "unit": "ms", "meaning": "injected host clock, after the last exchange"},
-      {"name": "raw", "type": "bytes", "meaning": "the bytes the board returned, unchanged: an I2C data block, one byte for a level, two bytes high byte first for an ADC sample"}
+      {
+        "name": "raw",
+        "type": "bytes",
+        "meaning": "the bytes the board returned, unchanged: an I2C data block, one byte for a level, two bytes high byte first for an ADC sample"
+      }
     ],
     "methods": [
-      {"name": "value", "args": [{"name": "channel", "type": "string", "required": true}], "returns": "integer", "raises": ["config"]},
-      {"name": "unit", "args": [{"name": "channel", "type": "string", "required": true}], "returns": "string", "raises": ["config"]},
-      {"name": "scale", "args": [{"name": "channel", "type": "string", "required": true}], "returns": "integer", "raises": ["config"]}
+      {
+        "name": "value",
+        "args": [{"name": "channel", "type": "string", "required": true}],
+        "returns": "integer",
+        "raises": ["config"],
+        "exchanges": false
+      },
+      {
+        "name": "unit",
+        "args": [{"name": "channel", "type": "string", "required": true}],
+        "returns": "string",
+        "raises": ["config"],
+        "exchanges": false
+      },
+      {
+        "name": "scale",
+        "args": [{"name": "channel", "type": "string", "required": true}],
+        "returns": "integer",
+        "raises": ["config"],
+        "exchanges": false
+      }
     ],
     "integer_bits": 32,
     "accessor_name": "channel name followed by the unit's suffix; a bool channel has none and gives a boolean",
@@ -106,18 +153,29 @@
       {"name": "pressed", "channel": "pressed", "unit": "bool"},
       {"name": "sample_raw", "channel": "sample", "unit": "raw"},
       {"name": "voltage_mv", "channel": "voltage", "unit": "mV"}
-    ]
+    ],
+    "time_range": {"min": 0, "max": 9007199254740991},
+    "bad_clock": "config",
+    "floor_division": [
+      {"language": "python", "text": "a // b"},
+      {"language": "ruby", "text": "a.div(b)"},
+      {"language": "elixir", "text": "Integer.floor_div(a, b)"},
+      {"language": "lua", "text": "a // b (Lua 5.3 or later)"},
+      {"language": "awk", "text": "bvm_floor_div(a, b)"}
+    ],
+    "non_integer_for_integer": "config"
   },
-
   "kinds": [
     {"name": "Thermometer", "channels": ["temperature"]},
     {"name": "Accelerometer", "channels": ["accel_x", "accel_y", "accel_z"]},
     {"name": "Switch", "channels": ["pressed"]}
   ],
-
   "devices": [
     {
-      "name": "bme280", "role": "sensor", "handles": ["i2c_device"], "kinds": ["Thermometer"],
+      "name": "bme280",
+      "role": "sensor",
+      "handles": ["i2c_device"],
+      "kinds": ["Thermometer"],
       "options": [],
       "channels": [
         {"name": "temperature", "unit": "degC", "scale": 100, "range": {"min": -4000, "max": 8500}},
@@ -125,13 +183,22 @@
         {"name": "humidity", "unit": "percentRH", "scale": 1000, "range": {"min": 0, "max": 100000}}
       ],
       "methods": [
-        {"name": "open", "args": [], "raises": ["wrong_chip", "calibration", "board_refused", "link"]},
-        {"name": "read", "args": [], "returns": "reading", "raises": ["closed", "not_ready", "reading_out_of_range", "board_refused", "link"]},
-        {"name": "close", "args": [], "raises": []}
+        {"name": "open", "args": [], "raises": ["wrong_chip", "calibration", "malformed_reading", "board_refused"], "exchanges": true},
+        {
+          "name": "read",
+          "args": [],
+          "returns": "reading",
+          "raises": ["closed", "not_ready", "calibration", "reading_out_of_range", "malformed_reading", "board_refused"],
+          "exchanges": true
+        },
+        {"name": "close", "args": [], "raises": [], "exchanges": false}
       ]
     },
     {
-      "name": "lsm6dsox", "role": "sensor", "handles": ["i2c_device"], "kinds": ["Accelerometer"],
+      "name": "lsm6dsox",
+      "role": "sensor",
+      "handles": ["i2c_device"],
+      "kinds": ["Accelerometer"],
       "options": [
         {"name": "accel_range_g", "type": "integer", "unit": "g", "required": true, "range": {"one_of": [2, 4, 8, 16]}},
         {"name": "gyro_range_dps", "type": "integer", "unit": "dps", "required": true, "range": {"one_of": [125, 250, 500, 1000, 2000]}},
@@ -147,27 +214,35 @@
         {"name": "die_temperature", "unit": "degC", "scale": 100, "range": {"min": -10300, "max": 15299}}
       ],
       "methods": [
-        {"name": "open", "args": [], "raises": ["wrong_chip", "board_refused", "link"]},
-        {"name": "read", "args": [], "returns": "reading", "raises": ["closed", "config_lost", "board_refused", "link"]},
-        {"name": "close", "args": [], "raises": []}
+        {"name": "open", "args": [], "raises": ["wrong_chip", "malformed_reading", "board_refused"], "exchanges": true},
+        {
+          "name": "read",
+          "args": [],
+          "returns": "reading",
+          "raises": ["closed", "config_lost", "malformed_reading", "board_refused"],
+          "exchanges": true
+        },
+        {"name": "close", "args": [], "raises": [], "exchanges": false}
       ]
     },
     {
-      "name": "button", "role": "sensor", "handles": ["gpio_input"], "kinds": ["Switch"],
-      "options": [
-        {"name": "active", "type": "enum", "required": true, "range": {"values": ["high", "low"]}}
-      ],
-      "channels": [
-        {"name": "pressed", "unit": "bool", "scale": 1, "range": {"min": 0, "max": 1}}
-      ],
+      "name": "button",
+      "role": "sensor",
+      "handles": ["gpio_input"],
+      "kinds": ["Switch"],
+      "options": [{"name": "active", "type": "enum", "required": true, "range": {"values": ["high", "low"]}}],
+      "channels": [{"name": "pressed", "unit": "bool", "scale": 1, "range": {"min": 0, "max": 1}}],
       "methods": [
-        {"name": "open", "args": [], "raises": ["board_refused", "link"]},
-        {"name": "read", "args": [], "returns": "reading", "raises": ["closed", "board_refused", "link"]},
-        {"name": "close", "args": [], "raises": []}
+        {"name": "open", "args": [], "raises": ["board_refused"], "exchanges": true},
+        {"name": "read", "args": [], "returns": "reading", "raises": ["closed", "malformed_reading", "board_refused"], "exchanges": true},
+        {"name": "close", "args": [], "raises": [], "exchanges": false}
       ]
     },
     {
-      "name": "led", "role": "actuator", "handles": ["gpio_output", "pwm_output"], "kinds": [],
+      "name": "led",
+      "role": "actuator",
+      "handles": ["gpio_output", "pwm_output"],
+      "kinds": [],
       "options": [
         {"name": "active", "type": "enum", "required": true, "range": {"values": ["high", "low"]}},
         {"name": "load", "type": "enum", "required": true, "range": {"values": ["indicator", "power"]}},
@@ -176,52 +251,58 @@
       ],
       "channels": [],
       "methods": [
-        {"name": "open", "args": [], "returns": "actuator_state", "raises": ["unsupported_board", "board_refused", "board_fault", "link"]},
-        {"name": "set", "args": [{"name": "value", "type": "boolean", "required": true}], "returns": "actuator_state", "raises": ["closed", "unsupported_board", "board_refused", "board_fault", "link"]},
-        {"name": "close", "args": [], "raises": []}
+        {"name": "open", "args": [], "returns": "actuator_state", "raises": ["board_refused"], "exchanges": true},
+        {
+          "name": "set",
+          "args": [{"name": "value", "type": "boolean", "required": true}],
+          "returns": "actuator_state",
+          "raises": ["closed", "board_refused"],
+          "exchanges": true
+        },
+        {"name": "close", "args": [], "raises": ["board_refused"], "exchanges": true}
       ],
-      "properties": [
-        {"name": "state", "type": "actuator_state"},
-        {"name": "last_commanded", "type": "boolean"}
-      ]
+      "properties": [{"name": "state", "type": "actuator_state"}, {"name": "last_commanded", "type": "boolean"}]
     },
     {
-      "name": "analog", "role": "sensor", "handles": ["analog_input"], "kinds": [],
-      "options": [
-        {"name": "reference_mv", "type": "integer", "unit": "mV", "required": "unless_board_table", "range": {"min": 1, "max": 5500}}
-      ],
+      "name": "analog",
+      "role": "sensor",
+      "handles": ["analog_input"],
+      "kinds": [],
+      "options": [{"name": "reference_mv", "type": "integer", "unit": "mV", "required": "unless_board_table", "range": {"min": 1, "max": 5500}}],
       "channels": [
         {"name": "sample", "unit": "raw", "scale": 1, "range": {"min": 0, "max": 65535}},
         {"name": "voltage", "unit": "mV", "scale": 1, "range": {"min": 0, "max": 5500}}
       ],
       "methods": [
-        {"name": "open", "args": [], "raises": ["board_refused", "link"]},
-        {"name": "read", "args": [], "returns": "reading", "raises": ["closed", "board_refused", "link"]},
-        {"name": "close", "args": [], "raises": []}
+        {"name": "open", "args": [], "raises": ["board_refused"], "exchanges": true},
+        {"name": "read", "args": [], "returns": "reading", "raises": ["closed", "malformed_reading", "board_refused"], "exchanges": true},
+        {"name": "close", "args": [], "raises": [], "exchanges": false}
       ]
     }
   ],
-
   "actuator": {
     "load_classes": [
-      {"name": "indicator", "requires_feature": null},
-      {"name": "power", "requires_feature": "link_loss_release"}
+      {"name": "indicator", "requires_feature": null, "requires_port": null},
+      {"name": "power", "requires_feature": "link_loss_release", "requires_port": "latch_before_direction"}
     ],
     "state": {
       "variants": [
-        {"name": "driven", "fields": [
-          {"name": "value", "type": "boolean"},
-          {"name": "confirmed_ms", "type": "integer", "unit": "ms"},
-          {"name": "age_ms", "type": "integer", "unit": "ms"}
-        ]},
-        {"name": "unknown", "fields": [
-          {"name": "confirmed_ms", "type": "integer", "unit": "ms"},
-          {"name": "age_ms", "type": "integer", "unit": "ms"}
-        ]},
-        {"name": "not_driven", "fields": [
-          {"name": "confirmed_ms", "type": "integer", "unit": "ms"},
-          {"name": "age_ms", "type": "integer", "unit": "ms"}
-        ]}
+        {
+          "name": "driven",
+          "fields": [
+            {"name": "value", "type": "boolean"},
+            {"name": "confirmed_ms", "type": "integer", "unit": "ms"},
+            {"name": "age_ms", "type": "integer", "unit": "ms"}
+          ]
+        },
+        {
+          "name": "unknown",
+          "fields": [{"name": "confirmed_ms", "type": "integer", "unit": "ms"}, {"name": "age_ms", "type": "integer", "unit": "ms"}]
+        },
+        {
+          "name": "not_driven",
+          "fields": [{"name": "confirmed_ms", "type": "integer", "unit": "ms"}, {"name": "age_ms", "type": "integer", "unit": "ms"}]
+        }
       ],
       "before_open": "closed",
       "open_drives": "safe",
@@ -231,7 +312,15 @@
       "later_reads_clock_check_on": "driven",
       "after_fault": "not_driven",
       "after_failed_reset": "unknown",
-      "after_close": "closed"
+      "after_close": "closed",
+      "after_failed_close": "unknown",
+      "access": [
+        {"language": "lua", "text": "led:state() and led:last_commanded(); nil, err with err.kind == \"closed\" when not open"},
+        {
+          "language": "awk",
+          "text": "bvm_state(\"led\"), then bvm_field(\"led.state.value\"), .confirmed_ms, .age_ms and bvm_field(\"led.last_commanded\"); returns \"\" and sets BVM_ERROR_KIND to closed when not open"
+        }
+      ]
     },
     "pwm": {
       "handle": "pwm_output",
@@ -243,63 +332,89 @@
       "active_low": "65535 minus the duty",
       "close_writes": "off",
       "frequency_option": false,
-      "host_set_duty": false
+      "host_set_duty": false,
+      "zero_steps_at_board_resolution": "config",
+      "pin_after_close": "undriven"
     },
-    "without_held_resources": {
-      "keep_handles_after_run": true,
-      "other_transaction": "unsupported_board",
-      "clock_check": "off"
-    }
+    "without_held_resources": {"keep_handles_after_run": true, "other_transaction": "unsupported_board", "clock_check": "off"},
+    "safe": {"meaning": "the level driven while the device is open", "released_state": "undriven", "on_requires_load": "indicator", "on_with_power": "config"},
+    "open_without_glitch": "latch_before_direction"
   },
-
   "system": {
     "options": [
       {"name": "clock", "type": "clock", "required": true},
-      {"name": "on_error", "type": "enum", "required": false, "default": "stop",
-       "range": {"values": ["stop", "skip", "skip_and_restore", "skip_and_safe"]}},
-      {"name": "clock_check_ms", "type": "integer", "unit": "ms", "required": false, "default": 10000,
-       "also": ["off"], "range": {"min": 1000, "max": 3600000}}
+      {
+        "name": "on_error",
+        "type": "enum",
+        "required": false,
+        "default": "stop",
+        "range": {"values": ["stop", "skip", "skip_and_restore", "skip_and_safe"]}
+      },
+      {
+        "name": "clock_check_ms",
+        "type": "integer",
+        "unit": "ms",
+        "required": false,
+        "default": 10000,
+        "also": ["off"],
+        "range": {"min": 1000, "max": 3600000}
+      }
     ],
     "clock": [
       {"name": "now_ms", "args": [], "returns": "integer"},
       {"name": "sleep_ms", "args": [{"name": "ms", "type": "integer", "unit": "ms", "required": true, "range": {"min": 0, "max": 86400000}}]}
     ],
     "device_name": "^[a-z][a-z0-9_]{0,31}$",
-    "on_error": {
-      "without_actuator": ["stop", "skip"],
-      "with_actuator": ["stop", "skip_and_restore", "skip_and_safe"],
-      "disallowed": "config"
-    },
+    "on_error": {"without_actuator": ["stop", "skip"], "with_actuator": ["stop", "skip_and_restore", "skip_and_safe"], "disallowed": "config"},
     "methods": [
-      {"name": "add", "args": [
-        {"name": "name", "type": "string", "required": true},
-        {"name": "device", "type": "device", "required": true},
-        {"name": "retry", "type": "retry", "required": false}
-      ], "raises": ["config"]},
-      {"name": "schedule", "args": [
-        {"name": "periods", "type": "periods", "unit": "ms", "required": true, "range": {"min": 1, "max": 86400000}},
-        {"name": "count", "type": "count", "unit": "count", "required": true, "also": ["forever"], "range": {"min": 1, "max": 2147483647}}
-      ], "returns": "tick", "raises": ["config", "board_reset", "link"]},
-      {"name": "every", "args": [
-        {"name": "period_ms", "type": "integer", "unit": "ms", "required": true, "range": {"min": 1, "max": 86400000}},
-        {"name": "names", "type": "names", "required": true},
-        {"name": "count", "type": "count", "unit": "count", "required": true, "also": ["forever"], "range": {"min": 1, "max": 2147483647}}
-      ], "returns": "tick", "raises": ["config", "board_reset", "link"]},
-      {"name": "stop", "args": [], "raises": []},
-      {"name": "close", "args": [], "raises": []}
+      {
+        "name": "add",
+        "args": [
+          {"name": "name", "type": "string", "required": true},
+          {"name": "device", "type": "device", "required": true},
+          {"name": "retry", "type": "retry", "required": false}
+        ],
+        "raises": ["config"],
+        "exchanges": false
+      },
+      {
+        "name": "schedule",
+        "args": [
+          {"name": "periods", "type": "periods", "unit": "ms", "required": true, "range": {"min": 1, "max": 86400000}},
+          {"name": "count", "type": "count", "unit": "count", "required": true, "also": ["forever"], "range": {"min": 1, "max": 2147483647}}
+        ],
+        "returns": "tick",
+        "raises": ["config", "closed", "board_reset"],
+        "exchanges": true
+      },
+      {
+        "name": "every",
+        "args": [
+          {"name": "period_ms", "type": "integer", "unit": "ms", "required": true, "range": {"min": 1, "max": 86400000}},
+          {"name": "names", "type": "names", "required": true},
+          {"name": "count", "type": "count", "unit": "count", "required": true, "also": ["forever"], "range": {"min": 1, "max": 2147483647}}
+        ],
+        "returns": "tick",
+        "raises": ["config", "closed", "board_reset"],
+        "exchanges": true
+      },
+      {"name": "stop", "args": [], "raises": [], "exchanges": true},
+      {"name": "close", "args": [], "raises": [], "exchanges": true}
     ],
     "retry": {
       "fields": [
         {"name": "count", "type": "integer", "unit": "count", "required": true, "range": {"min": 1, "max": 5}},
-        {"name": "backoff_ms", "type": "integer", "unit": "ms", "required": true, "range": {"min": 0, "max": 10000}}
+        {"name": "backoff_ms", "type": "integer", "unit": "ms", "required": true, "range": {"min": 0, "max": 9999}}
       ],
       "retried": ["board_refused", "not_ready", "malformed_reading", "reading_out_of_range"],
       "max_total_ms": 10000,
       "over_limit": "config",
-      "on_actuator": "config"
+      "on_actuator": "config",
+      "read_must_be_idempotent": true,
+      "not_declared_idempotent": "config",
+      "order": ["after_fault", "backoff", "read"]
     }
   },
-
   "schedule": {
     "count_forever": "forever",
     "forever_spelling": [
@@ -319,9 +434,9 @@
     "host_wall_clock_limit": false,
     "periods_start_together": true,
     "simultaneous_order": "order added",
-    "catch_up": false
+    "catch_up": false,
+    "number_exhausted": "config"
   },
-
   "tick": {
     "yielded_when": "any device is due",
     "fields": [
@@ -333,83 +448,141 @@
       {"name": "missed", "type": "names", "meaning": "slots that passed unread"}
     ]
   },
-
   "operators": {
     "method": "push",
     "inputs_per_operator": 1,
     "list": [
       {"name": "map", "input": "any", "output": "any", "args": [{"name": "f", "type": "function", "required": true}], "not_in": ["awk"]},
-      {"name": "moving_average", "input": "reading", "output": "reading", "args": [
-        {"name": "channel", "type": "string", "required": true},
-        {"name": "n", "type": "integer", "unit": "count", "required": true, "range": {"min": 1, "max": 64}}
-      ], "rounding": "toward minus infinity", "emits_after": "n inputs", "missing_channel": "config"},
-      {"name": "threshold", "input": "reading", "output": "boolean", "args": [
-        {"name": "channel", "type": "string", "required": true}
-      ], "bounds": {
-        "prefixes": ["above", "below"],
-        "suffix": "the unit suffix of the channel",
-        "required": true,
-        "comparison": "strict",
-        "initial": false,
-        "below_may_exceed_above": false,
-        "limited_by": "channel_range",
-        "wrong_suffix": "config",
-        "bool_channel": "config",
-        "unlisted_channel": "config",
-        "other_unit_or_scale": "config"
-      }},
-      {"name": "changes", "input": "any", "output": "any", "args": [], "first_input": "passes", "compares": "channel integers, not times or raw bytes"},
-      {"name": "zip", "input": "tick", "output": "reading_pair", "args": [{"name": "a", "type": "string", "required": true}, {"name": "b", "type": "string", "required": true}], "emits_when": "this tick carries both", "same_names": "config"},
-      {"name": "latest", "input": "tick", "output": "reading_pair", "args": [{"name": "a", "type": "string", "required": true}, {"name": "b", "type": "string", "required": true}], "emits_when": "this tick carries either, once both have been seen", "same_names": "config"}
+      {
+        "name": "moving_average",
+        "input": "reading",
+        "output": "reading",
+        "args": [
+          {"name": "channel", "type": "string", "required": true},
+          {"name": "n", "type": "integer", "unit": "count", "required": true, "range": {"min": 1, "max": 64}}
+        ],
+        "rounding": "toward minus infinity",
+        "emits_after": "n inputs",
+        "missing_channel": "config"
+      },
+      {
+        "name": "threshold",
+        "input": "reading",
+        "output": "boolean",
+        "args": [{"name": "channel", "type": "string", "required": true}],
+        "bounds": {
+          "prefixes": ["above", "below"],
+          "suffix": "the unit suffix of the channel",
+          "required": true,
+          "comparison": "strict",
+          "initial": false,
+          "below_may_exceed_above": false,
+          "limited_by": "channel_range",
+          "wrong_suffix": "config",
+          "bool_channel": "config",
+          "unlisted_channel": "config",
+          "other_unit_or_scale": "config"
+        }
+      },
+      {
+        "name": "changes",
+        "input": "any",
+        "output": "any",
+        "args": [],
+        "first_input": "passes",
+        "compares": "channel integers, not times or raw bytes"
+      },
+      {
+        "name": "zip",
+        "input": "tick",
+        "output": "reading_pair",
+        "args": [{"name": "a", "type": "string", "required": true}, {"name": "b", "type": "string", "required": true}],
+        "emits_when": "this tick carries both",
+        "same_names": "config"
+      },
+      {
+        "name": "latest",
+        "input": "tick",
+        "output": "reading_pair",
+        "args": [{"name": "a", "type": "string", "required": true}, {"name": "b", "type": "string", "required": true}],
+        "emits_when": "this tick carries either, once both have been seen",
+        "same_names": "config"
+      }
     ],
     "bound_text": "^-?[0-9]+(\\.[0-9]+)?$",
-    "bound_refused": "config"
+    "bound_refused": "config",
+    "vectors_include": "negative sums that do not divide evenly"
   },
-
   "rules": {
     "builders": [
-      {"name": "mirror", "halts_with": "none", "args": [
-        {"name": "source", "type": "device", "device": "button", "required": true},
-        {"name": "output", "type": "device", "device": "led", "required": true}
-      ]},
-      {"name": "debounce", "halts_with": "none", "args": [
-        {"name": "source", "type": "device", "device": "button", "required": true},
-        {"name": "output", "type": "device", "device": "led", "required": true},
-        {"name": "samples", "type": "integer", "unit": "count", "required": true, "range": {"min": 2, "max": 255}}
-      ]},
-      {"name": "wait_press", "halts_with": "pressed", "args": [
-        {"name": "source", "type": "device", "device": "button", "required": true}
-      ]},
+      {
+        "name": "mirror",
+        "halts_with": "none",
+        "args": [
+          {"name": "source", "type": "device", "device": "button", "required": true},
+          {"name": "output", "type": "device", "device": "led", "required": true}
+        ]
+      },
+      {
+        "name": "debounce",
+        "halts_with": "none",
+        "args": [
+          {"name": "source", "type": "device", "device": "button", "required": true},
+          {"name": "output", "type": "device", "device": "led", "required": true},
+          {"name": "samples", "type": "integer", "unit": "count", "required": true, "range": {"min": 2, "max": 255}}
+        ]
+      },
+      {"name": "wait_press", "halts_with": "pressed", "args": [{"name": "source", "type": "device", "device": "button", "required": true}]},
       {"name": "when", "args": [{"name": "source", "type": "device", "device": "analog", "required": true}]},
       {"name": "above_raw", "args": [{"name": "raw", "type": "integer", "unit": "raw", "required": true, "range": {"min": 0, "max": 65535}}]},
       {"name": "below_raw", "args": [{"name": "raw", "type": "integer", "unit": "raw", "required": true, "range": {"min": 0, "max": 65535}}]},
       {"name": "set", "halts_with": "none", "args": [{"name": "output", "type": "device", "device": "led", "required": true}]},
-      {"name": "follow", "halts_with": "none", "args": [
-        {"name": "source", "type": "device", "device": "analog", "required": true},
-        {"name": "output", "type": "device", "device": "led", "required": true, "handle": "pwm_output", "active": "high"}
-      ]},
-      {"name": "blink", "halts_with": "none", "args": [
-        {"name": "output", "type": "device", "device": "led", "required": true}
-      ]}
+      {
+        "name": "follow",
+        "halts_with": "none",
+        "args": [
+          {"name": "source", "type": "device", "device": "analog", "required": true},
+          {"name": "output", "type": "device", "device": "led", "required": true, "handle": "pwm_output", "active": "high"}
+        ]
+      },
+      {"name": "blink", "halts_with": "none", "args": [{"name": "output", "type": "device", "device": "led", "required": true}]}
     ],
     "comparison": "strict",
-    "v1_rules": ["mirror or debounce a button onto an output", "wait for a press with a bound", "compare an ADC sample with a constant raw code and drive a GPIO", "pass an ADC sample to a PWM duty", "blink"],
-    "loop": {"name": "loop", "args": [
-      {"name": "pause_ms", "type": "integer", "unit": "ms", "required": true, "range": {"min": 0, "max": 65535}},
-      {"name": "times", "type": "count", "unit": "count", "required": true, "range": {"min": 1, "max": 65535}}
-    ]},
+    "v1_rules": [
+      "mirror or debounce a button onto an output",
+      "wait for a press with a bound",
+      "compare an ADC sample with a constant raw code and drive a GPIO",
+      "pass an ADC sample to a PWM duty",
+      "blink"
+    ],
+    "loop": {
+      "name": "loop",
+      "args": [
+        {"name": "pause_ms", "type": "integer", "unit": "ms", "required": true, "range": {"min": 0, "max": 65535}},
+        {"name": "times", "type": "count", "unit": "count", "required": true, "range": {"min": 1, "max": 65535}}
+      ]
+    },
     "forever_in_foreground": "config",
     "devices_opened": false,
     "at_end": "drives each output's safe state, then halts",
-    "deploy": {"name": "deploy", "make": "board.deploy(rule, mode)",
+    "deploy": {
+      "name": "deploy",
+      "make": "board.deploy(rule, mode)",
       "args": [
         {"name": "rule", "type": "rule", "required": true},
         {"name": "mode", "type": "enum", "required": true, "range": {"values": ["foreground", "background", "stored"]}}
       ],
       "returns": "rule_result",
-      "raises": ["config", "unsupported_board", "rule_too_large", "busy", "closed", "board_refused", "board_fault", "link"]},
+      "raises": ["config", "rule_too_large", "closed", "board_refused"],
+      "exchanges": true
+    },
     "result": [
-      {"name": "value", "type": "integer", "unit": "bool", "meaning": "what the module halted with: 1 or 0 for wait_press; absent for a rule that halts with none"}
+      {
+        "name": "value",
+        "type": "integer",
+        "unit": "bool",
+        "meaning": "what the module halted with: 1 or 0 for wait_press; absent for a rule that halts with none"
+      }
     ],
     "modes": [
       {"name": "foreground", "supported": true, "refusal": null},
@@ -417,8 +590,8 @@
       {"name": "stored", "supported": false, "refusal": "unsupported_board"}
     ],
     "rule_methods": [
-      {"name": "stop", "args": [], "raises": ["config", "link"]},
-      {"name": "plan", "args": [], "returns": "plan", "raises": ["config", "rule_too_large", "unsupported_board"]}
+      {"name": "stop", "args": [], "raises": ["config"], "exchanges": true},
+      {"name": "plan", "args": [], "returns": "plan", "raises": ["config", "rule_too_large", "unsupported_board"], "exchanges": false}
     ],
     "plan": [
       {"name": "module_bytes", "type": "integer", "unit": "count"},
@@ -428,11 +601,7 @@
       {"name": "ejects", "type": "string", "meaning": "true, or the first reason it does not"}
     ]
   },
-
-  "features": [
-    {"name": "held_resources", "status": "pending_owner_approval"},
-    {"name": "link_loss_release", "status": "pending_owner_approval"}
-  ],
+  "features": [{"name": "held_resources", "status": "pending_owner_approval"}, {"name": "link_loss_release", "status": "pending_owner_approval"}],
   "driver_requirements": {
     "rule_adds": ["time"],
     "max_handles": 1,
@@ -445,7 +614,6 @@
       {"device": "analog", "features": ["adc"], "max_read_bytes": 0}
     ]
   },
-
   "errors": {
     "effects": ["not_sent", "unknown"],
     "always_present": ["kind", "effect", "message"],
@@ -466,15 +634,46 @@
       {"name": "raw", "type": "bytes", "meaning": "the bytes read, for reading_out_of_range and malformed_reading"},
       {"name": "close_errors", "type": "error_list", "meaning": "errors collected while closing, attached to the original error"}
     ],
+    "exchange_raises": ["busy", "unsupported_board", "board_feature_disagreement", "board_fault", "board_unsafe", "link", "internal"],
+    "board_codes": [
+      {"code": 1, "bvm01_name": "InvalidFrame", "answer_to": "any", "kind": "link"},
+      {"code": 2, "bvm01_name": "UnsupportedVersion", "answer_to": "any", "kind": "unsupported_board"},
+      {"code": 3, "bvm01_name": "UnsupportedMessage", "answer_to": "any", "kind": "unsupported_board"},
+      {"code": 4, "bvm01_name": "PayloadTooLarge", "answer_to": "any", "kind": "internal"},
+      {"code": 5, "bvm01_name": "BadCrc", "answer_to": "any", "kind": "link"},
+      {"code": 256, "bvm01_name": "UnsupportedCapability", "answer_to": "upload", "kind": "board_feature_disagreement"},
+      {"code": 257, "bvm01_name": "ResourceBusy", "answer_to": "any", "kind": "busy"},
+      {"code": 258, "bvm01_name": "HandleNotFound", "answer_to": "any", "kind": "internal"},
+      {"code": 512, "bvm01_name": "InvalidProgram", "answer_to": "upload", "kind": "internal"},
+      {"code": 512, "bvm01_name": "InvalidProgram", "answer_to": "run", "kind": "board_refused"},
+      {"code": 513, "bvm01_name": "InvalidBytecode", "answer_to": "any", "kind": "internal"},
+      {"code": 514, "bvm01_name": "StackOverflow", "answer_to": "any", "kind": "internal"},
+      {"code": 515, "bvm01_name": "StackUnderflow", "answer_to": "any", "kind": "internal"},
+      {"code": 516, "bvm01_name": "BudgetExceeded", "answer_to": "run", "kind": "board_refused"},
+      {"code": 768, "bvm01_name": "StorageUnavailable", "answer_to": "any", "kind": "board_fault"},
+      {"code": 769, "bvm01_name": "StorageFull", "answer_to": "any", "kind": "board_fault"},
+      {"code": 1024, "bvm01_name": "BoardFault", "answer_to": "any", "kind": "board_fault"}
+    ],
+    "board_code_default": "board_fault",
     "kinds": [
-      {"name": "config", "effect": "not_sent", "source": "session", "session_kinds": ["usage", "bad_arguments", "bad_number", "out_of_range", "bad_hex"]},
+      {
+        "name": "config",
+        "effect": "not_sent",
+        "source": "session",
+        "session_kinds": ["usage", "bad_arguments", "bad_number", "out_of_range", "bad_hex"]
+      },
       {"name": "unsupported_board", "effect": "not_sent", "source": "session", "session_kinds": ["unknown_capability"]},
-      {"name": "rule_too_large", "effect": "not_sent", "source": "session", "session_kinds": ["branch_out_of_range", "too_many_words", "module_too_large"]},
+      {
+        "name": "rule_too_large",
+        "effect": "not_sent",
+        "source": "session",
+        "session_kinds": ["branch_out_of_range", "too_many_words", "module_too_large"]
+      },
       {"name": "busy", "effect": "not_sent", "source": "new", "session_kinds": []},
       {"name": "closed", "effect": "not_sent", "source": "client", "session_kinds": []},
-      {"name": "board_refused", "effect": "unknown", "source": "session", "session_kinds": ["board"], "board_code": 512},
-      {"name": "board_fault", "effect": "unknown", "source": "session", "session_kinds": ["board"], "board_code": 1024},
-      {"name": "board_feature_disagreement", "effect": "not_sent", "source": "session", "session_kinds": ["board"]},
+      {"name": "board_refused", "effect": "unknown", "source": "board", "session_kinds": []},
+      {"name": "board_fault", "effect": "unknown", "source": "board", "session_kinds": []},
+      {"name": "board_feature_disagreement", "effect": "not_sent", "source": "board", "session_kinds": []},
       {"name": "wrong_chip", "effect": "unknown", "source": "driver", "session_kinds": []},
       {"name": "calibration", "effect": "unknown", "source": "driver", "session_kinds": []},
       {"name": "not_ready", "effect": "unknown", "source": "driver", "session_kinds": []},
@@ -484,37 +683,55 @@
       {"name": "link", "effect": "unknown", "source": "session", "session_kinds": ["connect", "transport", "protocol"]},
       {"name": "board_reset", "effect": "unknown", "source": "new", "session_kinds": []},
       {"name": "board_unsafe", "effect": "not_sent", "source": "new", "session_kinds": []},
-      {"name": "internal", "effect": "unknown", "source": "session", "then": "closed",
-       "session_kinds": ["empty_request", "line_too_long", "invalid_utf8", "unknown_request", "unknown_op", "bad_label", "duplicate_label", "unknown_label", "invalid_module"]}
+      {
+        "name": "internal",
+        "effect": "unknown",
+        "source": "session",
+        "then": "closed",
+        "session_kinds": [
+          "empty_request",
+          "line_too_long",
+          "invalid_utf8",
+          "unknown_request",
+          "unknown_op",
+          "bad_label",
+          "duplicate_label",
+          "unknown_label",
+          "invalid_module"
+        ]
+      }
     ]
   },
-
   "refusals": [
-    {"case": "misspelled option, such as period= for period_ms=; the message lists valid names", "error": "config"},
-    {"case": "above_c=3000, outside the channel's range", "error": "config"},
-    {"case": "bus 7, address 0x80, a reserved pin, A4 as analog while I2C bus 0 is claimed, or one handle claimed twice", "error": "config"},
-    {"case": "an input pin with no pull named", "error": "config"},
-    {"case": "sensor read or rule while an actuator is open on a board without held_resources", "error": "unsupported_board"},
-    {"case": "scan() while an actuator is claimed", "error": "config"},
-    {"case": "load=power on a board with no link-loss release", "error": "config"},
-    {"case": "led (device or rule output) with no load; the message names indicator and power", "error": "config"},
-    {"case": "led on a PWM handle with no brightness_permille, or with 0", "error": "config"},
-    {"case": "brightness_permille on a GPIO handle", "error": "config"},
-    {"case": "plain skip in a system with an actuator", "error": "config"},
-    {"case": "an actuator's name, an unknown name or no name in a schedule", "error": "config"},
-    {"case": "a schedule with no count, or a count of zero", "error": "config"},
-    {"case": "retry on an actuator, or a retry count of 0 or 6", "error": "config"},
-    {"case": "threshold on a bool channel or on a channel the contract does not list", "error": "config"},
-    {"case": "poll with a want bit outside its mask", "error": "config"},
-    {"case": "a rule looped forever in the foreground", "error": "config"},
-    {"case": "i2c on an unclaimed name", "error": "config"},
-    {"case": "raw on or asm without raw authority, or raw authority on a network or shared endpoint", "error": "config"},
-    {"case": "a module over the upload cap", "error": "rule_too_large"},
-    {"case": "deploy in background or stored mode", "error": "unsupported_board"},
-    {"case": "sensor on an ESP32; the message names i2c", "error": "unsupported_board"}
+    {"case": "Misspelled option; period= for period_ms=", "errors": ["config"]},
+    {"case": "above_c=3000", "errors": ["config"]},
+    {
+      "case": "An input pin with no pull; a PWM LED with no brightness_permille, or with 0; brightness_permille on a GPIO handle",
+      "errors": ["config"]
+    },
+    {"case": "An actuator's name, an unknown name or no name in a schedule; no count, or a count of 0", "errors": ["config"]},
+    {"case": "retry on an actuator; a retry count of 0 or 6; a backoff of 10,000", "errors": ["config"]},
+    {"case": "threshold on a bool channel or one §10 does not list; a poll whose want has a bit outside mask", "errors": ["config"]},
+    {"case": "A rule looped forever in the foreground", "errors": ["config"]},
+    {"case": "Bus 7, address 0x80, reserved pin, A4 as analog with I²C bus 0 claimed, one handle claimed twice", "errors": ["config"]},
+    {"case": "Sensor read or rule while an actuator is open, no held_resources", "errors": ["unsupported_board"]},
+    {"case": "scan() while an actuator is claimed", "errors": ["config"]},
+    {"case": "load=\"power\" on a board with no link-loss release", "errors": ["config"]},
+    {"case": "safe=\"on\" with load=\"power\"", "errors": ["config"]},
+    {"case": "Plain skip in a system with an actuator", "errors": ["config"]},
+    {"case": "A boolean, a string or a fraction for an integer option", "errors": ["config"]},
+    {"case": "A PWM brightness whose duty rounds to zero at the board's PWM resolution", "errors": ["config"]},
+    {"case": "retry on a user driver that has not declared its read idempotent", "errors": ["config"]},
+    {"case": "led (device or rule output) with no load", "errors": ["config"]},
+    {"case": "i2c on an unclaimed name; raw on or asm without raw authority; raw authority on a network or shared endpoint", "errors": ["config"]},
+    {"case": "A module over the upload cap; background or stored", "errors": ["rule_too_large", "unsupported_board"]},
+    {"case": "read before open, after close", "errors": ["closed"]},
+    {"case": "Sensor on an ESP32", "errors": ["unsupported_board"]}
   ],
-
   "open_items": [
-    {"id": "OQ-i2c-operation-bound", "question": "BVM26 owner question 15: the builder plans 25 ms for each I2C operation when it computes a transaction's worst-case time. Item BT has not yet set the firmware's bus timeout, which must be no longer. Proposed: 25 ms in both places. Until the owner answers, no package may promise the figure."}
+    {
+      "id": "OQ-i2c-operation-bound",
+      "question": "BVM26 owner question 15: the builder plans 30 ms for each I2C transfer when it computes a transaction's worst-case time: the 25 ms bus timeout proposed for item BT's firmware, plus 5 ms. Neither figure is set. Until the owner answers, the value stays a proposal and no package may promise it."
+    }
   ]
 }
