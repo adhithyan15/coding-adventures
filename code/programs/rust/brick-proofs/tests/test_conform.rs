@@ -14,8 +14,9 @@ use common::*;
 #[test]
 fn the_worked_brick_is_validated() {
     // the committed lock pins every registered brick, so the worked brick is judged among them
-    let vga = brick_proofs::bricks::vga_timing::Brick;
-    let r = brick_proofs::conform::conform_among(&Brick, &[&Brick, &vga], &real_ctx());
+    let all = brick_proofs::bricks::all();
+    let list: Vec<&dyn BrickProof> = all.iter().map(|b| b.as_ref()).collect();
+    let r = brick_proofs::conform::conform_among(&Brick, &list, &real_ctx());
     assert!(r.validated(), "{:?}", r.failures);
     assert_eq!(r.passed.len(), 11, "{:?}", r.passed);
     assert!(
@@ -1634,10 +1635,12 @@ fn r4_a_tree_of_empty_directories_is_bounded() {
 
 #[test]
 fn row_5c_sweeps_every_registered_instance_of_both_bricks_with_no_survivor() {
+    let all = brick_proofs::bricks::all();
+    let list: Vec<&dyn BrickProof> = all.iter().map(|b| b.as_ref()).collect();
     use brick_proofs::bricks::vga_timing;
     let (adder, vga) = (Brick, vga_timing::Brick);
     for b in [&adder as &dyn BrickProof, &vga as &dyn BrickProof] {
-        let r = brick_proofs::conform::conform_among(b, &[&adder, &vga], &real_ctx());
+        let r = brick_proofs::conform::conform_among(b, &list, &real_ctx());
         assert!(r.validated(), "{:?}", r.failures);
         assert!(
             r.passed.iter().any(|p| p.starts_with("5c ")),
@@ -1669,8 +1672,10 @@ fn row_5c_sweeps_every_registered_instance_of_both_bricks_with_no_survivor() {
 /// not zero, and the gate still passes (the miter is UNSAT with a DRAT certificate).
 #[test]
 fn row_5c_an_equivalent_mutant_is_counted_out_of_the_score_and_the_gate_passes() {
+    let all = brick_proofs::bricks::all();
+    let list: Vec<&dyn BrickProof> = all.iter().map(|b| b.as_ref()).collect();
     let vga = brick_proofs::bricks::vga_timing::Brick;
-    let r = brick_proofs::conform::conform_among(&vga, &[&Brick, &vga], &real_ctx());
+    let r = brick_proofs::conform::conform_among(&vga, &list, &real_ctx());
     assert!(r.validated(), "{:?}", r.failures);
     assert!(
         r.notes.iter().any(|n| n
@@ -1788,8 +1793,9 @@ fn row_5c_a_sweep_that_cannot_run_is_not_a_pass() {
 
 #[test]
 fn row_5c_names_the_kill_count_not_only_the_survivor_count() {
-    let vga = brick_proofs::bricks::vga_timing::Brick;
-    let r = brick_proofs::conform::conform_among(&Brick, &[&Brick, &vga], &real_ctx());
+    let all = brick_proofs::bricks::all();
+    let list: Vec<&dyn BrickProof> = all.iter().map(|b| b.as_ref()).collect();
+    let r = brick_proofs::conform::conform_among(&Brick, &list, &real_ctx());
     assert!(r.validated(), "{:?}", r.failures);
     for n in r.notes.iter().filter(|n| n.contains(" mutants against ")) {
         assert!(n.contains(" killed of "), "{n}");

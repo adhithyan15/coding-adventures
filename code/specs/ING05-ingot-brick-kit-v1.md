@@ -1115,7 +1115,7 @@ mean flops at 1,024 bits or fewer; the two are reconciled here.
 **`port-latch`, `input-sync`, `gpio`.**
 *Params:* `width` (1..=16), `readback`, `dir` (per-pin direction register).
 *Interface:* `port-latch`: `clk rst we d` -> `q` (and `rd`); `input-sync`: `clk
-pin_in` -> `q`, two flops per bit; `gpio`: `clk rst sel we reg_addr wdata` ->
+rst pin_in` -> `q`, two flops per bit; `gpio`: `clk rst sel we reg_addr wdata` ->
 `rdata`, `pin_out`, `pin_oe`, with `pin_in`.
 *Contract:* output follows the last write, 0 after reset; the input is seen two
 clocks late; `oe` low means input.
@@ -1135,6 +1135,35 @@ prove metastability resolution.
 *Sabotage:* write enable inverted; reset missing; readback returns the pin; a
 pin wired straight to logic (must fail the structural check of `input-sync`).
 *Consumers:* 4001/4002-like chips, 8 (`OUT`), 4M, 8M, G1 (debug pins).
+
+**As built (B4, #21580).** Decisions the card above left open, and two changes
+to it.
+
+* **`rst` on `input-sync`.** The interface is `clk rst pin_in -> q`, not
+  `clk pin_in -> q`: a sequential claim needs a reset row (2.2). `rst` is
+  asynchronous and clears both stages. Two stages is not a parameter.
+* **`port-latch`.** Params `width`, `readback`. `rd` exists only when
+  `readback = 1` and is the same wires as `q` (it reads the latch).
+* **`gpio`.** Params `width`, `dir` (the card's `readback` does not apply: its
+  registers are always readable). `reg_addr` is 2 bits: 0 OUT, 1 DIR, 2 IN
+  (read only), 3 reserved (reads 0, writes ignored). `rdata` depends on
+  `reg_addr` only; `sel` qualifies writes. `pin_oe = DIR` (0 is input, the reset
+  value); with `dir = 0` `pin_oe` is all ones and address 1 reads 0. IN is always
+  the synchronised pin, whatever the direction.
+* **Registered sets.** Real `width=4` (`port-latch` with `readback=1`, `gpio`
+  with `dir=1`) and twin `width=3`. `readback=0` and `dir=0` are simulated but
+  not registered, so they cannot be cited. The real `gpio` has 29 free bits, past
+  the 24-bit enumeration bound: it is `checked` only, its twin also `exhaustive`.
+* **No invariant and no 2.10 pattern.** Every state is legal, so the `miter` row
+  is from every state and the bricks do not declare `time_dependent`.
+* **Structural check.** `brick-proofs` `kit::check_synchronised_input` runs
+  inside `prove` for `input-sync` and `gpio` (so `gen`, `check` and `conform`
+  fail on it): each pin bit is the `D` of exactly one flop and read by nothing
+  else, and that flop's `Q` is the `D` of exactly one other flop and read by
+  nothing else. The general chip-level lint of section 6 item 8 is not built.
+* **Sabotage.** Model sabotage only, in the receipts' sense; netlist mutants are
+  unit tests (`tests/test_ports.rs`). The K4 sweep is still pending.
+* **4004 replay** (`tests/test_ports_4004.rs`) is `tested`, not a claim.
 
 **`port-decoder` and `mmio-decoder`.**
 *Params:* `addr_w` (1..=16), `table` (blob: `(base, size, select)` records,

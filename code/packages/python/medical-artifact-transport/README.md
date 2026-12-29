@@ -40,3 +40,29 @@ test or a claim that every disk/backend has been implemented.
 The narrow Python protocols are an explicit manual bridge: generated interface
 coverage for this application is not claimed. Adapters must be separately
 selected, scoped, analysed and qualified under VER00 section8.6.4.
+
+## Identifier-only resource streams
+
+`PartStreamReader` adapts an explicit `resources.open(identifier)` context to the
+existing immutable `reader.open(Part)` protocol:
+
+```python
+from medical_artifact_transport import fetch
+from medical_artifact_transport.streams import PartStreamReader
+
+# registered_parts comes from an independently trusted closed manifest.
+reader = PartStreamReader(registered_parts, resources=scoped_resources)
+weights = fetch(registered_parts[0], reader)
+```
+
+The bridge checks exact Part name/digest/length equality before asking the
+provider for that identifier. It partitions nonempty provider chunks up to1MiB
+into64KiB transport chunks, closes scopes on early exit/error, and rejects a
+provider context suppressing a failed consumer scope. Existing `fetch` still
+owns final EOF/length/SHA checks. No native path/SDK/default provider is introduced.
+
+The motivating private R1 native adapter passed complete83651TRAIN/896oldDEV/
+1024freshDEV structural binding without numerical/model calls. That receipt is
+context for this separate source slice, not proof this stronger public adapter
+has already been integrated into or qualified the full router/trainer. Current
+package controls cover13 site-free tests with100% line and branch coverage.

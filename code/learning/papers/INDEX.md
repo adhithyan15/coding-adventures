@@ -46,7 +46,7 @@ within the active thread.
 | 1968 | Dijkstra, Go To statement considered harmful | Structured programming |
 | 1969 | Hoare, An axiomatic basis for computer programming | Pre/postconditions; proof |
 | 1972 | Parnas, On decomposing systems into modules | Information hiding |
-| 1973 | Hewitt et al., Actor formalism | Message-passing isolation |
+| 1973 | Hewitt, Bishop, and Steiger, Actor formalism [read](./1973-01-actor.md) | Message-passing isolation and scheduler choice |
 | 1974 | Liskov and Zilles, Programming with abstract data types (CLU) | ADTs; iterators |
 | 1974 | Kowalski, Predicate logic as a programming language | Logic programming |
 | 1977 | Dijkstra, A discipline of programming (notes EWD) | Weakest preconditions in practice |
@@ -55,6 +55,7 @@ within the active thread.
 | 1978 | Backus, Can programming be liberated from the von Neumann style? | FP critique; combinators |
 | 1981 | Byte Smalltalk issue (Goldberg et al.) | Live objects; the image |
 | 1983 | Goldberg and Robson, Smalltalk-80 (book) | Citable OO reference |
+| 1984 | Birrell and Nelson, Implementing Remote Procedure Calls [read](./1984-01-rpc.md) | Lost replies, duplicate effects, and retained results |
 | 1984 | Milner, A proposal for Standard ML | Typed FP standard |
 | 1985 | Cardelli and Wegner, On understanding types | Types, ADTs, polymorphism survey |
 | 1987 | Ungar and Smith, Self | Prototypes; maps; JIT roots |
@@ -68,3 +69,9 @@ within the active thread.
 | 2006 | Leroy, Formal verification of a realistic compiler (CompCert) | Verified compilation |
 | 2014 | Ongaro and Ousterhout — see Distributed | (Raft listed once) |
 | 2018 | Jung et al., RustBelt: securing the foundations of Rust | Unsafe, verified |
+
+## Operating systems and IPC
+
+| Year | Paper | Why it matters here |
+|------|-------|---------------------|
+| 1986 | Accetta et al., Mach [read and synthetic experiment](./1986-mach.md) | Send-time message snapshots, page-copy assumptions, and a bounded dense-write counterexample |

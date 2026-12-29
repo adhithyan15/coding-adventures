@@ -35,3 +35,11 @@ Also add any non-Rust inputs that a needed crate's `build.rs` or tests read:
 The whole set is about 80 MB, against 210 MB for the full
 `code/packages/rust` tree. Use `cargo metadata --no-deps --offline` as a
 cheap probe after each sparse addition.
+
+When qualification expands to additional shipping libraries, promote those
+libraries and their normal path dependencies from metadata-only sparse
+entries to full tracked directories before Cargo checks them. A manifest
+plus lib.rs permits workspace discovery but does not supply that library's
+module tree. Preserve a sparse-source failure separately from product/type
+regressions, verify the materialized bytes against the unchanged HEAD/index,
+and resume only the failed qualification tail.

@@ -1,0 +1,121 @@
+{
+  "data": [
+    {
+      "files": [
+        {
+          "filename": "/workspace/coding-adventures/.codex/worktrees/safex-rosie-cpu/code/packages/rust/safex-rosie/src/cpu.rs",
+          "summary": {
+            "lines": {
+              "count": 227,
+              "covered": 226,
+              "percent": 99.55947136563876
+            },
+            "functions": {
+              "count": 26,
+              "covered": 26,
+              "percent": 100
+            },
+            "instantiations": {
+              "count": 52,
+              "covered": 40,
+              "percent": 76.92307692307693
+            },
+            "regions": {
+              "count": 212,
+              "covered": 208,
+              "notcovered": 4,
+              "percent": 98.11320754716981
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0,
+              "notcovered": 0,
+              "percent": 0
+            },
+            "mcdc": {
+              "count": 0,
+              "covered": 0,
+              "notcovered": 0,
+              "percent": 0
+            }
+          }
+        },
+        {
+          "filename": "/workspace/coding-adventures/.codex/worktrees/safex-rosie-cpu/code/packages/rust/safex-rosie/src/lib.rs",
+          "summary": {
+            "lines": {
+              "count": 356,
+              "covered": 348,
+              "percent": 97.75280898876404
+            },
+            "functions": {
+              "count": 28,
+              "covered": 25,
+              "percent": 89.28571428571429
+            },
+            "instantiations": {
+              "count": 56,
+              "covered": 40,
+              "percent": 71.42857142857143
+            },
+            "regions": {
+              "count": 376,
+              "covered": 353,
+              "notcovered": 23,
+              "percent": 93.88297872340425
+            },
+            "branches": {
+              "count": 0,
+              "covered": 0,
+              "notcovered": 0,
+              "percent": 0
+            },
+            "mcdc": {
+              "count": 0,
+              "covered": 0,
+              "notcovered": 0,
+              "percent": 0
+            }
+          }
+        }
+      ],
+      "totals": {
+        "lines": {
+          "count": 583,
+          "covered": 574,
+          "percent": 98.45626072041166
+        },
+        "functions": {
+          "count": 54,
+          "covered": 51,
+          "percent": 94.44444444444444
+        },
+        "instantiations": {
+          "count": 108,
+          "covered": 80,
+          "percent": 74.07407407407408
+        },
+        "regions": {
+          "count": 588,
+          "covered": 561,
+          "notcovered": 27,
+          "percent": 95.40816326530613
+        },
+        "branches": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0
+        },
+        "mcdc": {
+          "count": 0,
+          "covered": 0,
+          "notcovered": 0,
+          "percent": 0
+        }
+      }
+    }
+  ],
+  "type": "llvm.coverage.json.export",
+  "version": "3.1.0"
+}

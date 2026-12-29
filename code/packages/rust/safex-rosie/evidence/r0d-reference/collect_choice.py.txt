@@ -1,0 +1,596 @@
+"""Owned frozen fixed-width-choice observations; never alter earlier runs.
+
+Default invocation performs preflight only. --run requires the reviewed source
+manifest, exact frozen inputs and the original bounded process protocol.
+"""
+
+import argparse
+import json
+import re
+import struct
+from pathlib import Path
+
+from host import ENV, LIMITS, invoke, sha
+from model import Limits as ModelLimits
+from model import validate
+
+HERE = Path(__file__).resolve().parent
+ROSIE = Path("/workspace/safex-research/rosie-official-v1.4.1")
+POMSKY = Path("/workspace/safex-research/pomsky-official-v0.12.0")
+MATCHER = Path("/workspace/safex-research/nonliteral-parity/matcher")
+SCOPES = ["at_start", "whole_text", "search"]
+PINS = {
+    "rosie": "d6ad3b739bfd7fa7871638604bd43902cb135e2bb28539ab8166acdc6f88fad4",
+    "pomsky": "c2fcbd02af668decc738229ed22de9f87ea7b1743b29f1c68d8917cc0895a472",
+}
+
+
+def unique(pairs):
+    out = {}
+    for k, v in pairs:
+        if k in out:
+            raise ValueError("duplicate JSON key")
+        out[k] = v
+    return out
+
+
+def load(data):
+    return json.loads(data.decode("utf8"), object_pairs_hook=unique)
+
+
+def framed(data):
+    return struct.pack("<I", len(data)) + data
+
+
+def signed(n):
+    return n - 2**32 if n >= 2**31 else n
+
+
+def require_compile_refusal(api, handle, messages):
+    """Semantic refusal needs API success; host/engine failures are not data.
+
+    This validator is deliberately separate so owned protocol values can
+    exercise every error distinction without patching/running a provider.
+    """
+    if api != 0:
+        raise RuntimeError("reference compile API failed; incomplete observation")
+    if handle != 0:
+        raise ValueError("reference compile-refusal handle is not zero")
+    if not messages:
+        raise ValueError("compiler refusal lacks diagnostics")
+    diagnostics = load(messages)
+    if not isinstance(diagnostics, list) or not diagnostics:
+        raise ValueError("compiler refusal lacks diagnostic array")
+    for item in diagnostics:
+        if not isinstance(item, dict) or set(item) != {"formatted", "who", "message"}:
+            raise ValueError("unexpected compile diagnostic schema")
+        if any(not isinstance(value, str) or not value for value in item.values()):
+            raise ValueError("invalid compile diagnostic fields")
+    return diagnostics
+
+
+class Frame:
+    def __init__(self, data):
+        self.data, self.at = data, 0
+
+    def take(self, n):
+        if n < 0 or n > len(self.data) - self.at:
+            raise ValueError("truncated frame")
+        data = self.data[self.at : self.at + n]
+        self.at += n
+        return data
+
+    def word(self):
+        return struct.unpack("<I", self.take(4))[0]
+
+    def string(self):
+        return self.take(self.word())
+
+    def end(self):
+        if self.at != len(self.data):
+            raise ValueError("trailing frame data")
+
+
+def save_raw(frontend, identity, stage, payload, status, stdout, stderr):
+    root = HERE / "raw" / frontend
+    root.mkdir(parents=True, exist_ok=True)
+    hashes = {}
+    for suffix, data in [("input", payload), ("stdout", stdout), ("stderr", stderr)]:
+        path = root / (identity + "." + stage + "." + suffix)
+        path.write_bytes(data)
+        hashes[suffix + "_sha256"] = sha(data)
+    hashes["process_status"] = status
+    return hashes
+
+
+def rosie_pattern(case, identity):
+    queries, intervals = [], []
+    for cell in case["texts"]:
+        text = cell["text"]
+        at = 0
+        boundaries = [0]
+        for char in text:
+            at += len(char.encode("utf8"))
+            boundaries.append(at)
+        begin = len(queries)
+        queries.extend((text, p) for p in boundaries)
+        intervals.append([begin, len(queries)])
+    if len(queries) > 2048:
+        raise RuntimeError("driver query admission")
+    payload = framed(case["source"].encode()) + struct.pack("<I", len(queries))
+    for text, start in queries:
+        payload += framed(text.encode()) + struct.pack("<I", start + 1)
+    library = ROSIE / "source-complete/build/lib/librosie.so"
+    if sha(library.read_bytes()) != identity["library_sha256"]:
+        raise RuntimeError("library identity")
+    status, stdout, stderr = invoke(
+        ROSIE / "rosie-prefix-driver",
+        identity["executable_sha256"],
+        [ROSIE / "source-complete/build/lib/rosie"],
+        payload,
+        HERE,
+    )
+    raw = save_raw("rosie", case["id"], "native", payload, status, stdout, stderr)
+    f = Frame(stdout)
+    if f.take(4) != b"ROS1":
+        raise ValueError("Rosie frame magic")
+    api, handle, messages = signed(f.word()), signed(f.word()), f.string()
+    if f.word() != len(queries):
+        raise ValueError("Rosie query count")
+    if status == 20 and stderr == b"reference adapter refused: compile result\n":
+        f.end()
+        require_compile_refusal(api, handle, messages)
+        return {
+            "observation": "compiler-refusal",
+            "api_status": api,
+            "pattern_handle": handle,
+            "messages_utf8": messages.decode(),
+            "raw": raw,
+            "texts": [],
+            "prefix_queries": [],
+        }
+    if status != 0 or stderr or api != 0 or handle <= 0:
+        raise RuntimeError("Rosie process/API refusal")
+    if messages and load(messages) != []:
+        raise RuntimeError("Rosie compiler diagnostics")
+    observations = []
+    for text, start in queries:
+        api, leftover, abend = signed(f.word()), signed(f.word()), signed(f.word())
+        has, size = f.word(), f.word()
+        if api != 0 or abend != 0 or has not in (0, 1):
+            raise ValueError("Rosie match API refusal")
+        data = text.encode()
+        if not has:
+            if size != 0 or leftover != len(data) - start:
+                raise ValueError("Rosie NO_MATCH protocol")
+            observations.append(
+                {
+                    "span": None,
+                    "api_status": api,
+                    "abend": abend,
+                    "leftover": leftover,
+                    "raw_json": None,
+                }
+            )
+        else:
+            encoded = f.take(size)
+            value = load(encoded)
+            if not isinstance(value, dict) or not {"type", "s", "e", "data"} <= set(
+                value
+            ):
+                raise ValueError("Rosie capture schema")
+            if set(value) - {"type", "s", "e", "data", "subs"}:
+                raise ValueError("unknown capture field")
+            s, e = value["s"], value["e"]
+            if type(s) != int or type(e) != int or not 1 <= s <= e <= len(data) + 1:
+                raise ValueError("capture range")
+            span = [s - 1, e - 1]
+            if span[0] != start or value["data"].encode() != data[span[0] : span[1]]:
+                raise ValueError("capture bytes")
+            if leftover != len(data) - span[1]:
+                raise ValueError("capture leftover")
+            observations.append(
+                {
+                    "span": span,
+                    "api_status": api,
+                    "abend": abend,
+                    "leftover": leftover,
+                    "raw_json": encoded.decode(),
+                }
+            )
+    f.end()
+    texts = []
+    for cell, (begin, end) in zip(case["texts"], intervals, strict=True):
+        seq = observations[begin:end]
+        prefix = seq[0]["span"]
+        whole = (
+            prefix
+            if prefix is not None and prefix[1] == len(cell["text"].encode())
+            else None
+        )
+        search = next((r["span"] for r in seq if r["span"] is not None), None)
+        texts.append(
+            {
+                "text": cell["text"],
+                "observed_spans": {
+                    "at_start": prefix,
+                    "whole_text": whole,
+                    "search": search,
+                },
+                "prefix_query_range": [begin, end],
+            }
+        )
+    return {
+        "observation": "matched",
+        "api_status": api,
+        "pattern_handle": handle,
+        "messages_utf8": messages.decode(),
+        "raw": raw,
+        "texts": texts,
+        "prefix_queries": observations,
+    }
+
+
+def pomsky_pattern(case, compiler, matcher):
+    source = case["source"].encode()
+    status, stdout, stderr = invoke(
+        compiler["executable"],
+        compiler["files"][0]["sha256"],
+        ["--flavor", "rust", "--json"],
+        source,
+        HERE,
+    )
+    raw = save_raw("pomsky", case["id"], "compiler", source, status, stdout, stderr)
+    value = load(stdout)
+    if (
+        not isinstance(value, dict)
+        or value.get("version") != "1"
+        or type(value.get("success")) != bool
+    ):
+        raise ValueError("Pomsky schema")
+    if not isinstance(value.get("diagnostics"), list) or stderr:
+        raise ValueError("Pomsky diagnostics/protocol")
+    if not value["success"]:
+        if status != 1 or not value["diagnostics"]:
+            raise ValueError("Pomsky refusal protocol")
+        return {
+            "observation": "compiler-refusal",
+            "response": value,
+            "compiler_raw": raw,
+            "texts": [],
+        }
+    if status != 0 or not isinstance(value.get("output"), str) or value["diagnostics"]:
+        raise ValueError("Pomsky success protocol")
+    payload = framed(value["output"].encode()) + struct.pack("<I", len(case["texts"]))
+    for cell in case["texts"]:
+        payload += framed(cell["text"].encode())
+    status, stdout, stderr = invoke(
+        MATCHER, matcher["executable_sha256"], [], payload, HERE
+    )
+    match_raw = save_raw(
+        "pomsky", case["id"], "matcher", payload, status, stdout, stderr
+    )
+    if status != 0 or stderr:
+        raise RuntimeError("Rust regex adapter process failure")
+    f = Frame(stdout)
+    if f.take(4) != b"PRX1":
+        raise ValueError("regex frame magic")
+    if f.word() != 0:
+        raise ValueError("generated regex compile refusal, not no-match")
+    if f.word() != len(case["texts"]):
+        raise ValueError("regex text count")
+    texts = []
+    for cell in case["texts"]:
+        spans = {}
+        for scope in SCOPES:
+            flag = f.word()
+            if flag == 0:
+                spans[scope] = None
+            elif flag == 1:
+                start, end = f.word(), f.word()
+                data = cell["text"].encode()
+                if not 0 <= start <= end <= len(data):
+                    raise ValueError("regex span bounds")
+                data[:start].decode()
+                data[:end].decode()
+                spans[scope] = [start, end]
+            else:
+                raise ValueError("regex match flag")
+        texts.append({"text": cell["text"], "observed_spans": spans})
+    f.end()
+    return {
+        "observation": "matched",
+        "response": value,
+        "compiler_raw": raw,
+        "matcher_raw": match_raw,
+        "texts": texts,
+    }
+
+
+def admit_cases(frontend):
+    path = HERE / (frontend + "-independent-cases.json")
+    data = path.read_bytes()
+    if len(data) > 1048576 or sha(data) != PINS[frontend]:
+        raise RuntimeError("frozen input identity/size")
+    cases = load(data)
+    if type(cases) != dict or set(cases) != {
+        "schema_version",
+        "profile",
+        "scope",
+        "model_limits",
+        "pattern_count",
+        "scope_cells",
+        "patterns",
+    }:
+        raise ValueError("closed fixture schema")
+    if (
+        cases["schema_version"] != 1
+        or cases["profile"] != frontend + "-fixed-width-choice-initial"
+    ):
+        raise ValueError("fixture profile")
+    if (
+        type(cases["patterns"]) != list
+        or len(cases["patterns"]) != 21
+        or cases["pattern_count"] != 21
+    ):
+        raise ValueError("fixture pattern count")
+    limits = ModelLimits(**cases["model_limits"])
+    ids = set()
+    cells = 0
+    for case in cases["patterns"]:
+        if type(case) != dict or set(case) != {
+            "id",
+            "source",
+            "model",
+            "positive_byte_width",
+            "model_work",
+            "texts",
+        }:
+            raise ValueError("closed pattern schema")
+        name = case["id"]
+        if (
+            type(name) != str
+            or not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", name)
+            or name in ids
+        ):
+            raise ValueError("safe unique pattern id")
+        ids.add(name)
+        if type(case["source"]) != str or not 1 <= len(case["source"]) <= 4096:
+            raise ValueError("source size")
+        case["source"].encode("ascii")
+        if (
+            type(case["positive_byte_width"]) != int
+            or validate(case["model"], limits) != case["positive_byte_width"]
+        ):
+            raise ValueError("positive width/model binding")
+        if (
+            type(case["model_work"]) != int
+            or not 0 <= case["model_work"] <= limits.work
+        ):
+            raise ValueError("model work")
+        if type(case["texts"]) != list or not 1 <= len(case["texts"]) <= 512:
+            raise ValueError("text count")
+        texts = set()
+        queries = 0
+        for cell in case["texts"]:
+            if type(cell) != dict or set(cell) != {"text", "expected_spans"}:
+                raise ValueError("closed text schema")
+            text = cell["text"]
+            if type(text) != str or len(text) > limits.text_bytes or text in texts:
+                raise ValueError("text type/character bound/uniqueness")
+            data = text.encode("utf8")
+            if len(data) > limits.text_bytes:
+                raise ValueError("text bytes")
+            texts.add(text)
+            queries += len(text) + 1
+            spans = cell["expected_spans"]
+            if type(spans) != dict or set(spans) != set(SCOPES):
+                raise ValueError("closed expected scope schema")
+            for span in spans.values():
+                if span is None:
+                    continue
+                if (
+                    type(span) != list
+                    or len(span) != 2
+                    or any(type(n) != int for n in span)
+                ):
+                    raise ValueError("expected span schema")
+                a, b = span
+                if not 0 <= a < b <= len(data):
+                    raise ValueError("expected span bound")
+                data[:a].decode("utf8")
+                data[:b].decode("utf8")
+        if queries > 2048:
+            raise ValueError("prefix query cap")
+        cells += 3 * len(case["texts"])
+    if cells != cases["scope_cells"] or cells != 9546:
+        raise ValueError("fixture scope cell count")
+    return cases
+
+
+def preflight():
+    manifest = load((HERE / "collection-source-manifest.json").read_bytes())
+    if (
+        type(manifest) != dict
+        or set(manifest)
+        != {"schema_version", "source_checkpoint", "files", "original_sources", "scope"}
+        or manifest["schema_version"] != 1
+    ):
+        raise ValueError("collection manifest schema")
+    for name, expected in manifest["files"].items():
+        if Path(name).name != name or sha((HERE / name).read_bytes()) != expected:
+            raise RuntimeError("owned collector source identity")
+    cases = {frontend: admit_cases(frontend) for frontend in PINS}
+    rosie_identity = load((ROSIE / "build-identity.json").read_bytes())
+    identity_paths = load((HERE / "reference-identities.json").read_bytes())
+    for item in identity_paths["files"]:
+        if sha(Path(item["path"]).read_bytes()) != item["sha256"]:
+            raise RuntimeError("reference identity file")
+    home = ROSIE / "source-complete/build/lib/rosie"
+    for item in rosie_identity["runtime_files"]:
+        if sha((home / item["path"]).read_bytes()) != item["sha256"]:
+            raise RuntimeError("runtime identity")
+    compiler = load((POMSKY / "acquisition.json").read_bytes())
+    matcher = load((HERE / "matcher-identity.json").read_bytes())
+    if (
+        str(MATCHER) != matcher["executable"]
+        or sha(MATCHER.read_bytes()) != matcher["executable_sha256"]
+    ):
+        raise RuntimeError("matcher identity")
+    for item in matcher["linked_dependency_files"]:
+        if sha(Path(item["path"]).read_bytes()) != item["sha256"]:
+            raise RuntimeError("matcher dependency identity")
+    if sha(Path(compiler["executable"]).read_bytes()) != compiler["files"][0]["sha256"]:
+        raise RuntimeError("compiler executable identity")
+    if (
+        sha((ROSIE / "rosie-prefix-driver").read_bytes())
+        != rosie_identity["executable_sha256"]
+    ):
+        raise RuntimeError("Rosie driver identity")
+    return cases, rosie_identity, compiler, matcher
+
+
+def main(run=False):
+    cases_by_frontend, rosie_identity, compiler, matcher = preflight()
+    frozen_collection_manifest_sha256 = sha(
+        (HERE / "collection-source-manifest.json").read_bytes()
+    )
+    if not run:
+        print(
+            json.dumps(
+                {
+                    "status": "PREFLIGHT_ONLY_NO_NATIVE_PROCESS",
+                    "source_manifest_sha256": sha(
+                        (HERE / "collection-source-manifest.json").read_bytes()
+                    ),
+                    "inputs": PINS,
+                    "patterns": 21,
+                    "scope_cells_per_frontend": 9546,
+                }
+            ),
+            flush=True,
+        )
+        return
+    # A rerun is a new observation, never an overwrite of frozen evidence.
+    if (HERE / "raw").exists() or any(
+        (HERE / (name + "-observations.json")).exists() for name in ["rosie", "pomsky"]
+    ):
+        raise RuntimeError(
+            "frozen observation destination exists; use a fresh collection directory"
+        )
+    for frontend in ["rosie", "pomsky"]:
+        cases = cases_by_frontend[frontend]
+        records = []
+        discrepancies = []
+        for case in cases["patterns"]:
+            result = (
+                rosie_pattern(case, rosie_identity)
+                if frontend == "rosie"
+                else pomsky_pattern(case, compiler, matcher)
+            )
+            if result["observation"] == "matched":
+                for expected, observed in zip(
+                    case["texts"], result["texts"], strict=True
+                ):
+                    if expected["text"] != observed["text"]:
+                        raise ValueError("text correspondence")
+                    if expected["expected_spans"] != observed["observed_spans"]:
+                        discrepancies.append(
+                            {
+                                "pattern_id": case["id"],
+                                "text": expected["text"],
+                                "expected_spans": expected["expected_spans"],
+                                "observed_spans": observed["observed_spans"],
+                            }
+                        )
+            else:
+                discrepancies.append(
+                    {"pattern_id": case["id"], "compiler_refusal": True}
+                )
+            records.append(dict(id=case["id"], source=case["source"], **result))
+        result = {
+            "schema_version": 1,
+            "profile": frontend + "-fixed-width-choice-observations",
+            "provenance": {
+                "initial_cases_sha256": PINS[frontend],
+                "runner_sha256": sha(Path(__file__).read_bytes()),
+                "host_runner_sha256": sha((HERE / "host.py").read_bytes()),
+                "upstream_commit": "24dd25e12e650595bb9d37e2d4d12eb45408487a"
+                if frontend == "rosie"
+                else compiler["upstream_commit"],
+                "tool_identity_sha256": sha(
+                    (
+                        ROSIE / "build-identity.json"
+                        if frontend == "rosie"
+                        else HERE / "matcher-identity.json"
+                    ).read_bytes()
+                ),
+                "collection_source_manifest_sha256": sha(
+                    (HERE / "collection-source-manifest.json").read_bytes()
+                ),
+                "reference_identities_sha256": sha(
+                    (HERE / "reference-identities.json").read_bytes()
+                ),
+                "model_source_sha256": sha((HERE / "model.py").read_bytes()),
+                "compiler_acquisition_sha256": sha(
+                    (POMSKY / "acquisition.json").read_bytes()
+                )
+                if frontend == "pomsky"
+                else None,
+                "limits": LIMITS,
+                "environment": ENV,
+                "adapter_scope": "Rosie prefix native at UTF8 boundaries; WholeText filters end and Search chooses first prefix for recursively equal-positive-byte-width ASCII literal/class/raw-choice expressions only. Pomsky Rust outputs matched with regex1.13.1 under explicit anchored wrappers for AtStart/WholeText and unchanged Search.",
+                "caveat": "Finite synthetic functional evidence. All new choice disagreements and compiler refusals retained; source/model inputs frozen before execution. No full-language, usage, performance, sandbox or independent authenticity claim.",
+            },
+            "pattern_count": len(records),
+            "attempted_scope_cells": cases["scope_cells"],
+            "scope_cells": sum(len(p["texts"]) * 3 for p in records),
+            "native_prefix_queries": sum(
+                len(p.get("prefix_queries", [])) for p in records
+            ),
+            "discrepancy_count": len(discrepancies),
+            "discrepancies": discrepancies,
+            "patterns": records,
+        }
+        output = HERE / (frontend + "-observations.json")
+        output.write_text(json.dumps(result, ensure_ascii=True, indent=2) + "\n")
+        print(
+            json.dumps(
+                {
+                    "status": "OBSERVATIONS_WRITTEN_POSTFLIGHT_PENDING",
+                    "frontend": frontend,
+                    "path": str(output),
+                    "sha256": sha(output.read_bytes()),
+                    "patterns": result["pattern_count"],
+                    "scope_cells": result["scope_cells"],
+                    "native_prefix_queries": result["native_prefix_queries"],
+                    "discrepancies": len(discrepancies),
+                }
+            ),
+            flush=True,
+        )
+    preflight()
+    if (
+        sha((HERE / "collection-source-manifest.json").read_bytes())
+        != frozen_collection_manifest_sha256
+    ):
+        raise RuntimeError("postflight collection manifest identity")
+    postflight = {
+        "status": "COMPLETE_INPUT_SOURCE_TOOL_IDENTITIES_UNCHANGED",
+        "collection_source_manifest_sha256": frozen_collection_manifest_sha256,
+        "inputs": PINS,
+        "observations_sha256": {
+            frontend: sha((HERE / (frontend + "-observations.json")).read_bytes())
+            for frontend in PINS
+        },
+        "scope": "Read-only postflight checked both frozen input SHAs, closed schemas, all owned source/identity files and the pinned native runtime/executable/dependency closure. No performance/authenticity/sandbox claim.",
+    }
+    (HERE / "postflight.json").write_text(json.dumps(postflight, indent=2) + "\n")
+    print(json.dumps(postflight), flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run", action="store_true")
+    args = parser.parse_args()
+    main(args.run)
