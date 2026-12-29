@@ -1133,3 +1133,42 @@ fn a_fault_that_changes_nothing_is_refused() {
         assert_eq!(attach_with(&clock, nth_part(part), kind), Ok(()));
     }
 }
+
+/// A driver that does not poll the status gets old data, not live data.
+#[test]
+fn a_stuck_accelerometer_keeps_its_old_sample() {
+    let clock = VirtualClock::new();
+    let mut motion = Motion::default();
+    motion.accel_mg[2] = Signal {
+        to: 2000,
+        over_us: 10_000_000,
+        ..Signal::constant(0)
+    };
+    let mut bus = FakeBus::new(&clock, BusConfig::default());
+    let stuck = FaultRule::forever(Selector::Register(0x2C), 1, FaultKind::NeverReady);
+    attach(&mut bus, IMU, imu(motion), FaultPlan::new().with(stuck));
+    write(&mut bus, IMU, 0x10, 0x40);
+    let z = |bus: &mut FakeBus<'_>| i16::from_le_bytes(read(bus, IMU, 0x2C).unwrap());
+    clock.elapse_us(100_000);
+    let healthy = z(&mut bus);
+    clock.elapse_us(100_000);
+    let at_onset = z(&mut bus);
+    assert!(at_onset > healthy);
+    assert_eq!(bus.took_effect(1, IMU, 0), 0, "nothing newer yet");
+    clock.elapse_us(500_000);
+    assert_eq!(z(&mut bus), at_onset);
+    assert_eq!(bus.took_effect(1, IMU, 0), 1);
+    // Stuck before the first sample: the reset values.
+    let mut bus = FakeBus::new(&clock, BusConfig::default());
+    let stuck = FaultRule::forever(Selector::Any, 0, FaultKind::NeverReady);
+    attach(&mut bus, IMU, imu(motion), FaultPlan::new().with(stuck));
+    write(&mut bus, IMU, 0x10, 0x40);
+    clock.elapse_us(100_000);
+    assert_eq!(read(&mut bus, IMU, 0x2C), Ok([0, 0]));
+    assert_eq!(bus.took_effect(1, IMU, 0), 1);
+    // And it stays there through a software reset.
+    write(&mut bus, IMU, 0x12, 0x01);
+    write(&mut bus, IMU, 0x10, 0x40);
+    clock.elapse_us(100_000);
+    assert_eq!(read(&mut bus, IMU, 0x2C), Ok([0, 0]));
+}

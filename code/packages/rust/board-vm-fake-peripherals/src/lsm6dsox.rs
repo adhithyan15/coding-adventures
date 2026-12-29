@@ -70,6 +70,13 @@ const TEMP: usize = 0;
 const GYRO: usize = 1;
 const ACCEL: usize = 4;
 
+/// What the output registers are stuck at while a part never gets ready.
+#[derive(Debug, Clone, Copy)]
+struct Frozen {
+    at_us: u64,
+    words: [i16; 7],
+}
+
 /// Division rounding half away from zero.
 fn round_div(value: i64, by: i64) -> i64 {
     (value + value.signum() * (by / 2)) / by
@@ -94,6 +101,8 @@ pub struct Lsm6dsox {
     held: [Option<u8>; 7],
     /// The newest sample number already read: temperature, gyro, accel.
     seen: [u64; 3],
+    /// Set for as long as the part is stuck.
+    frozen: Option<Frozen>,
     fault: Override,
     effects: Effects,
 }
@@ -119,6 +128,7 @@ impl Lsm6dsox {
             resetting_until: 0,
             held: [None; 7],
             seen: [0; 3],
+            frozen: None,
             fault: Override::default(),
             effects: Effects::default(),
         }
@@ -189,19 +199,26 @@ impl Lsm6dsox {
         (n, since + n * period)
     }
 
-    /// The value of output word `word` at time `now`.
+    /// What output word `word` reads at time `now`, faults included.
     fn word(&self, word: usize, now: u64) -> i16 {
+        let sampled = self.latest(Self::group(word), now).0 > 0;
+        match self.fault.data {
+            Some(Extreme::Low) if sampled => i16::MIN,
+            Some(Extreme::High) if sampled => i16::MAX,
+            // This part has no "no measurement" code, so it does not
+            // support that fault.
+            _ if self.fault.never_ready => self.frozen.map_or(0, |frozen| frozen.words[word]),
+            _ => self.sample(word, now),
+        }
+    }
+
+    /// The converter's latest result for output word `word` (0 before the
+    /// first one).
+    fn sample(&self, word: usize, now: u64) -> i16 {
         let group = Self::group(word);
         let (n, at) = self.latest(group, now);
         if n == 0 {
             return 0;
-        }
-        match self.fault.data {
-            Some(Extreme::Low) => return i16::MIN,
-            Some(Extreme::High) => return i16::MAX,
-            // This part has no "no measurement" code, so it does not
-            // support that fault.
-            Some(Extreme::NoMeasurement) | None => {}
         }
         let stream = word as u64;
         let value = |signal: Signal| i64::from(signal.at(at, self.seed, stream, n));
@@ -236,14 +253,23 @@ impl Lsm6dsox {
         let (word, high) = (at / 2, at & 1 == 1);
         let bytes = self.word(word, now).to_le_bytes();
         self.effects.data |= self.fault.data.is_some() && self.latest(Self::group(word), now).0 > 0;
+        let group = Self::group(word);
+        let (n, taken_at) = self.latest(group, now);
+        // Stale data counts once a newer sample should have replaced it.
+        self.effects.never_ready |= self.fault.never_ready
+            && self.fault.data.is_none()
+            && n > 0
+            && self.frozen.is_some_and(|frozen| taken_at > frozen.at_us);
         if !high {
             if self.ctrl3 & 0x40 != 0 {
                 self.held[word] = Some(bytes[1]);
             }
             return bytes[0];
         }
-        let group = Self::group(word);
-        self.seen[group] = self.latest(group, now).0;
+        // A stuck part delivers nothing, so nothing new has been collected.
+        if !self.fault.never_ready {
+            self.seen[group] = n;
+        }
         self.held[word].take().unwrap_or(bytes[1])
     }
 
@@ -302,8 +328,17 @@ impl Lsm6dsox {
 }
 
 impl I2cTarget for Lsm6dsox {
-    fn start(&mut self, _now_us: u64) {
+    fn start(&mut self, now_us: u64) {
         self.addressed = false;
+        // The registers stop at what they held when the part got stuck.
+        self.frozen = match (self.fault.never_ready, self.frozen) {
+            (false, _) => None,
+            (true, Some(frozen)) => Some(frozen),
+            (true, None) => Some(Frozen {
+                at_us: now_us,
+                words: core::array::from_fn(|word| self.sample(word, now_us)),
+            }),
+        };
     }
 
     /// The first byte is the register; the rest are data, stepping through
@@ -328,9 +363,15 @@ impl I2cTarget for Lsm6dsox {
 
     fn power_cycle(&mut self, now_us: u64) {
         let (fault, effects) = (self.fault, self.effects);
+        // A part that loses power while stuck is stuck at the reset values.
+        let frozen = self.frozen.map(|_| Frozen {
+            at_us: now_us,
+            words: [0; 7],
+        });
         *self = Self::new(self.motion).with_seed(self.seed);
         self.fault = fault;
         self.effects = effects;
+        self.frozen = frozen;
         self.accel_since = now_us;
         self.gyro_since = now_us;
     }
