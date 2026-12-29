@@ -63,6 +63,7 @@ TESTS = (
     "reset_vm_keeps_wrong_envelopes_as_typed_refusals",
     "reset_vm_returns_correlated_cleanup_error_and_can_retry",
     "reset_vm_cleans_up_device_runtime_even_when_a_close_fails",
+    "reset_vm_surfaces_an_abandoned_socket_and_a_retry_succeeds",
 )
 MUTANTS = (
     {
