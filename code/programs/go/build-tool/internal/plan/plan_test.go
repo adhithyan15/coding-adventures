@@ -48,7 +48,7 @@ func TestRoundTrip(t *testing.T) {
 	}
 
 	// Read back
-	got, err := Read(path)
+	got, err := Read(path, readBounded)
 	if err != nil {
 		t.Fatalf("Read failed: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestNilVsEmptyAffectedPackages(t *testing.T) {
 		t.Errorf("nil AffectedPackages serialized as %s, want null", raw["affected_packages"])
 	}
 
-	got, _ := Read(path)
+	got, _ := Read(path, readBounded)
 	if got.AffectedPackages != nil {
 		t.Error("nil should round-trip as nil")
 	}
@@ -176,7 +176,7 @@ func TestNilVsEmptyAffectedPackages(t *testing.T) {
 		t.Errorf("empty AffectedPackages serialized as %s, want []", raw["affected_packages"])
 	}
 
-	got, _ = Read(path)
+	got, _ = Read(path, readBounded)
 	if got.AffectedPackages == nil {
 		t.Error("empty slice should round-trip as non-nil")
 	}
@@ -234,7 +234,7 @@ func TestVersionRejection(t *testing.T) {
 	data := []byte(`{"schema_version": 99, "packages": [], "dependency_edges": [], "languages_needed": {}}`)
 	os.WriteFile(path, data, 0644)
 
-	_, err := Read(path)
+	_, err := Read(path, readBounded)
 	if err == nil {
 		t.Fatal("expected error for unsupported version, got nil")
 	}
@@ -329,7 +329,7 @@ func TestMatrixEntries(t *testing.T) {
 }
 
 func TestReadMissingFile(t *testing.T) {
-	_, err := Read("/nonexistent/plan.json")
+	_, err := Read("/nonexistent/plan.json", readBounded)
 	if err == nil {
 		t.Fatal("expected error for missing file, got nil")
 	}
@@ -340,7 +340,7 @@ func TestReadMalformedJSON(t *testing.T) {
 	path := filepath.Join(dir, "bad.json")
 	os.WriteFile(path, []byte("not json"), 0644)
 
-	_, err := Read(path)
+	_, err := Read(path, readBounded)
 	if err == nil {
 		t.Fatal("expected error for malformed JSON, got nil")
 	}

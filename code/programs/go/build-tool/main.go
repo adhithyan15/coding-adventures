@@ -1607,23 +1607,83 @@ func checkoutReader(repoRoot string) repositoryReader {
 
 // The files the tool's own flags name (the build cache, the CI gate registry,
 // the shard weights, the build plan) usually live in the checkout, where a
-// pull request chooses what is there, so a path inside the repository is used
-// with the repository as its boundary. A path the operator puts elsewhere is
-// bounded by its own directory.
-func boundaryOf(repoRoot, path string) (root, name string) {
-	if absolute, err := filepath.Abs(path); err == nil {
-		path = absolute
+// pull request chooses what is there. boundaryOf says which directory bounds
+// the use of such a path, and what the path is called inside it.
+//
+// It goes by where the path's directory really is, not by how it is spelled:
+// both it and the repository root have their symlinks resolved, and "inside"
+// means that one of the directory's ancestors is the very same directory as
+// the root (which also sees through letter case on a case-insensitive disk).
+//
+//	directory resolves...   boundary
+//	----------------------  ----------------------------------------------------
+//	inside the repository   the repository
+//	outside it              that directory: a place the operator chose, unless
+//	                        the path as written goes through the repository, in
+//	                        which case a link in the checkout led it out and it
+//	                        is refused
+//
+// So with a committed "esc -> /elsewhere", both /repo/esc/plan.json and
+// /alias-of-repo/esc/plan.json are refused. (What this cannot see is a link
+// outside the repository that points at such a committed link: only someone
+// who can already write outside the checkout can make one.)
+func boundaryOf(repoRoot, path string) (root, name string, err error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", "", err
 	}
-	if name, err := filepath.Rel(repoRoot, path); err == nil && filepath.IsLocal(name) {
-		return repoRoot, name
+	realRoot, err := filepath.EvalSymlinks(repoRoot)
+	if err != nil {
+		return "", "", err
 	}
-	return filepath.Dir(path), filepath.Base(path)
+	rootInfo, err := os.Stat(realRoot)
+	if err != nil {
+		return "", "", err
+	}
+	parent, base := filepath.Dir(absolute), filepath.Base(absolute)
+	resolved, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return "", "", err
+	}
+	if below, inside := pathBelow(rootInfo, resolved); inside {
+		return realRoot, filepath.Join(below, base), nil
+	}
+	for dir := parent; ; dir = filepath.Dir(dir) {
+		ancestor, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return "", "", err
+		}
+		if _, inside := pathBelow(rootInfo, ancestor); inside {
+			return "", "", errors.New("refusing " + path + ": a link under the repository root leads outside it")
+		}
+		if filepath.Dir(dir) == dir {
+			return resolved, base, nil
+		}
+	}
+}
+
+// pathBelow reports whether dir, which has no symlinks in it, is the directory
+// rootInfo describes or lies under it, and if so where below it.
+func pathBelow(rootInfo fs.FileInfo, dir string) (below string, inside bool) {
+	for {
+		if info, err := os.Stat(dir); err == nil && os.SameFile(info, rootInfo) {
+			return below, true
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return "", false
+		}
+		below, dir = filepath.Join(filepath.Base(dir), below), up
+	}
 }
 
 // boundedFiles reads only a regular file of at most maxBytes.
 func boundedFiles(repoRoot string) func(path string, maxBytes int) ([]byte, error) {
 	return func(path string, maxBytes int) ([]byte, error) {
-		root, name := boundaryOf(repoRoot, path)
+		root, name, err := boundaryOf(repoRoot, path)
+		if err != nil {
+			return nil, err
+		}
 		return buildfile.Read(root, name, maxBytes)
 	}
 }
@@ -1632,7 +1692,10 @@ func boundedFiles(repoRoot string) func(path string, maxBytes int) ([]byte, erro
 // file that was not there gets perm.
 func replacedFiles(repoRoot string, perm fs.FileMode) func(path string, data []byte) error {
 	return func(path string, data []byte) error {
-		root, name := boundaryOf(repoRoot, path)
+		root, name, err := boundaryOf(repoRoot, path)
+		if err != nil {
+			return err
+		}
 		return buildfile.Write(root, name, data, perm)
 	}
 }
@@ -1869,7 +1932,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 	usedPlan := false
 
 	if *planFile != "" {
-		bp, err := plan.Read(*planFile)
+		bp, err := plan.Read(*planFile, boundedFiles(repoRoot))
 		if err != nil {
 			if *prShardWorker {
 				fmt.Fprintf(os.Stderr, "Error: PR shard worker could not read plan file %s: %v\n", *planFile, logtext.Inert(err.Error()))

@@ -91,7 +91,7 @@ func readPlanBytes(t *testing.T, data []byte) *plan.BuildPlan {
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	bp, err := plan.Read(path)
+	bp, err := plan.Read(path, anyFiles)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -221,7 +221,7 @@ func TestGameClockRustFilteredPlanEmitAndReplaySelectsAllInputs(t *testing.T) {
 			"-root", root, "-language", "rust", "-diff-base", base,
 			"-ci-gates=", "-emit-plan", planPath,
 		)
-		buildPlan, err := plan.Read(planPath)
+		buildPlan, err := plan.Read(planPath, anyFiles)
 		if err != nil {
 			t.Fatalf("read Rust-filtered plan for %s: %v", input, err)
 		}

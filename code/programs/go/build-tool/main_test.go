@@ -128,7 +128,7 @@ func TestAdaptivePRPlanEmitterWritesValidatedSelectedPlan(t *testing.T) {
 		t.Fatalf("adaptive plan emitter exit code = %d", code)
 	}
 
-	persisted, err := plan.Read(outputPath)
+	persisted, err := plan.Read(outputPath, anyFiles)
 	if err != nil {
 		t.Fatalf("read emitted plan: %v", err)
 	}
@@ -188,7 +188,7 @@ func TestAdaptivePRPlanEmitterReportsUnsplitWindowsLeg(t *testing.T) {
 	); code != 0 {
 		t.Fatalf("adaptive plan emitter exit code = %d", code)
 	}
-	persisted, err := plan.Read(outputPath)
+	persisted, err := plan.Read(outputPath, anyFiles)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -23,7 +23,6 @@ package plan
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 )
 
 // CurrentSchemaVersion is the schema version that this implementation
@@ -214,13 +213,21 @@ func Write(bp *BuildPlan, path string, write func(path string, data []byte) erro
 	return nil
 }
 
+// MaxFileBytes bounds a build plan file. The whole repository's plan is about
+// 10 MB.
+const MaxFileBytes = 64 << 20
+
 // Read deserializes a build plan from a JSON file.
 // Returns an error if the file is missing, unparseable, or has
 // a schema_version higher than CurrentSchemaVersion.
-func Read(path string) (*BuildPlan, error) {
-	data, err := os.ReadFile(path)
+//
+// read is the only access to the file. It must refuse anything but a regular
+// file, and one larger than the limit it is given: in CI the plan sits in the
+// checkout, where a pull request chooses what is there.
+func Read(path string, read func(path string, maxBytes int) ([]byte, error)) (*BuildPlan, error) {
+	data, err := read(path, MaxFileBytes)
 	if err != nil {
-		return nil, fmt.Errorf("read build plan: %w", err)
+		return nil, fmt.Errorf("read build plan %s: %w", path, err)
 	}
 
 	var bp BuildPlan

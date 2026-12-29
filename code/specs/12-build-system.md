@@ -781,6 +781,14 @@ is refused by name and left alone. For the cache that is a warning and the save
 is skipped; for the build plan, which later jobs need, it is an error. The Kiln
 exports already worked this way.
 
+**Where a tool file's path leads.** For the plan, the cache, the shard weights
+and the CI gate registry, the boundary is decided from the symlink-resolved
+directory of the path and the resolved repository root, not from how either is
+spelled: a path that goes through the repository but resolves outside it is
+refused by name, and a path the operator puts outside is bounded by its own
+resolved directory. `-plan-file` is read under the same rules, as a regular file
+of at most 64 MiB.
+
 **Validator file reads.** A pull request chooses what is at every path the
 `-validate-build-files` checks open, so the Go validator reads files only as
 regular files that resolve inside the repository root (a symlink that stays

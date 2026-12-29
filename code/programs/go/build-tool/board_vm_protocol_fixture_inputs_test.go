@@ -516,7 +516,7 @@ func TestCSharpBoardVMProtocolGraphAndSavedPlanKeepBootstrapInputsExact(t *testi
 			false, nil, "origin/main", root, planPath, false, 0, false, false, "", "all"); code != 0 {
 			t.Fatalf("emitBuildPlanAgainst(%s) returned %d", changed.path, code)
 		}
-		saved, err := plan.Read(planPath)
+		saved, err := plan.Read(planPath, anyFiles)
 		if err != nil {
 			t.Fatalf("read saved plan for %s: %v", changed.path, err)
 		}

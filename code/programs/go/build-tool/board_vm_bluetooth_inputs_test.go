@@ -324,7 +324,7 @@ func TestBoardVMBluetoothOptionalChangesReachEmittedAndReloadedPlans(t *testing.
 			"-root", root, "-language", "rust", "-diff-base", base,
 			"-ci-gates=", "-validate-build-files=false", "-emit-plan", planPath,
 		)
-		builtPlan, err := plan.Read(planPath)
+		builtPlan, err := plan.Read(planPath, anyFiles)
 		if err != nil {
 			t.Fatalf("read emitted plan for %s: %v; output=%s", label, err, output)
 		}

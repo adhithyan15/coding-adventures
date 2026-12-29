@@ -643,7 +643,7 @@ func TestFixedPointRustFilteredPlanEmitAndReplaySelectsAllInputs(t *testing.T) {
 			"-root", root, "-language", "rust", "-diff-base", base,
 			"-ci-gates=", "-emit-plan", planPath,
 		)
-		buildPlan, err := plan.Read(planPath)
+		buildPlan, err := plan.Read(planPath, anyFiles)
 		if err != nil {
 			t.Fatalf("read Rust-filtered plan for %s: %v", input, err)
 		}
@@ -717,7 +717,7 @@ func TestFixedPointVerifierInputsSelectExactConsumersInRustPlans(t *testing.T) {
 		fixedPointGit(t, root, "commit", "-qm", "change "+probe.path)
 		planPath := filepath.Join(root, "reader-plan-"+strings.ReplaceAll(strings.ReplaceAll(probe.path, "/", "-"), ".", "_")+".json")
 		output := runBuildToolPlanProcess(t, "-root", root, "-language", "rust", "-diff-base", base, "-ci-gates=", "-emit-plan", planPath)
-		buildPlan, err := plan.Read(planPath)
+		buildPlan, err := plan.Read(planPath, anyFiles)
 		if err != nil {
 			t.Fatalf("read reader plan for %s: %v", probe.path, err)
 		}
@@ -904,7 +904,7 @@ func TestWeaknessRegistryGitDiffSelectsReporterAndDeletionKeepsOldPath(t *testin
 		"-root", root, "-language", "rust", "-diff-base", base,
 		"-ci-gates=", "-emit-plan", planPath,
 	)
-	buildPlan, err := plan.Read(planPath)
+	buildPlan, err := plan.Read(planPath, anyFiles)
 	if err != nil {
 		t.Fatalf("read emitted registry plan: %v", err)
 	}

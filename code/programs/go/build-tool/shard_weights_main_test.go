@@ -66,7 +66,7 @@ func runShardWeightsCLI(t *testing.T, weightsBody string) (int, string, *plan.Bu
 
 	var bp *plan.BuildPlan
 	if code == 0 {
-		if bp, err = plan.Read(planPath); err != nil {
+		if bp, err = plan.Read(planPath, anyFiles); err != nil {
 			t.Fatal(err)
 		}
 	}

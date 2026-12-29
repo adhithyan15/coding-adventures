@@ -102,7 +102,7 @@ func TestTypeScriptLanguageFilteredPlanKeepsRustProvidersAndToolchain(t *testing
 		emitOutput := runBuildToolPlanProcess(t,
 			"-root", root, "-language", "typescript", "-diff-base", base, "-ci-gates=", "-emit-plan", planPath,
 		)
-		bp, err := plan.Read(planPath)
+		bp, err := plan.Read(planPath, anyFiles)
 		if err != nil {
 			t.Fatalf("read emitted plan for %s: %v", input, err)
 		}
@@ -164,7 +164,7 @@ func TestTypeScriptLanguageFilteredPlanKeepsRustProvidersAndToolchain(t *testing
 		t.Fatalf("filtered emit did not report plan creation:\n%s", emitOutput)
 	}
 	t.Logf("actual filtered emit command: -language typescript -diff-base %s -emit-plan %s; output=%q", base, planPath, emitOutput)
-	bp, err := plan.Read(planPath)
+	bp, err := plan.Read(planPath, anyFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func TestTypeScriptLanguageFilteredPlanKeepsRustProvidersAndToolchain(t *testing
 
 	forceTypeScriptPath := filepath.Join(root, "force-typescript-plan.json")
 	runBuildToolPlanProcess(t, "-root", root, "-force", "-language", "typescript", "-ci-gates=", "-emit-plan", forceTypeScriptPath)
-	forceTypeScriptPlan, err := plan.Read(forceTypeScriptPath)
+	forceTypeScriptPlan, err := plan.Read(forceTypeScriptPath, anyFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func TestTypeScriptLanguageFilteredPlanKeepsRustProvidersAndToolchain(t *testing
 
 	forceAllPath := filepath.Join(root, "force-all-plan.json")
 	runBuildToolPlanProcess(t, "-root", root, "-force", "-ci-gates=", "-emit-plan", forceAllPath)
-	forceAllPlan, err := plan.Read(forceAllPath)
+	forceAllPlan, err := plan.Read(forceAllPath, anyFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
