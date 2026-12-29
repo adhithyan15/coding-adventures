@@ -406,7 +406,7 @@ def export_artifact(state: ArtifactExportState) -> ArtifactExportResult:
 
 def replay_artifact(data: bytes, *, expected_sha256: str) -> ArtifactReplayResult:
     """Replay one owned example from an independently authenticated envelope."""
-    document, validated = _read_artifact_with_validated_envelope(
+    document, _ = _read_artifact_with_validated_envelope(
         data, expected_sha256=expected_sha256
     )
     from neural_framework import DenseNetwork
@@ -459,10 +459,9 @@ def replay_artifact(data: bytes, *, expected_sha256: str) -> ArtifactReplayResul
     scaled = transform(projected, scaler)
     if len(scaled.rows) != 3 or any(row is None for row in scaled.rows):
         raise ValueError("artifact replay requires exactly three projected rows")
-    checkpoint = validated.checkpoints[2]
-    checkpoint_document = read_artifact(
-        checkpoint.document_json, expected_sha256=checkpoint.sha256
-    )
+    # The authenticated outer document owns this checkpoint, whose digest and
+    # shape were checked with the rest of the ordered triplet before replay.
+    checkpoint_document = document["checkpoints"][2]["checkpoint"]
     model = DenseNetwork.from_checkpoint(checkpoint_document)
     predictions = model.predict([list(row) for row in scaled.rows if row is not None])
     if type(predictions) is not list or len(predictions) != 3:
