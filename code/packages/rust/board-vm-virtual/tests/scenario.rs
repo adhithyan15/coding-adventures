@@ -2,6 +2,7 @@
 
 mod support;
 
+use board_vm_drivers::bme280::{compensate, Calibration};
 use board_vm_drivers::emit::{module, pin_module, PinProgram, UploadCap};
 use board_vm_drivers::plan::Pull;
 use board_vm_drivers::session::{LinkFailure, Value};
@@ -585,4 +586,39 @@ fn seeds_differ_noise_stays_in_range_and_a_press_lasts_fifty_ms() {
     assert_ne!(level(&mut timed), released, "still held at 59 ms");
     clock.elapse_us(2_000);
     assert_eq!(level(&mut timed), released, "let go at 61 ms");
+}
+
+/// `a..b` is a range the reading stays inside: here the temperature the
+/// driver's own compensation gives, over many measurements.
+#[test]
+fn a_physical_range_is_kept() {
+    let mut board =
+        scripted("board uno-r4-wifi\ni2c 0 0x76 bme280 seed=5 temperature_centi_c=2000..2200");
+    let clock = board.clock.clone();
+    let bus = board.board.bus();
+    let (mut a, mut b) = ([0; 26], [0; 7]);
+    bus.i2c_write_read(0, 0x76, &[0x88], &mut a).unwrap();
+    bus.i2c_write_read(0, 0x76, &[0xE1], &mut b).unwrap();
+    let calibration = Calibration::parse(&a, &b);
+    let mut seen = Vec::new();
+    for _ in 0..200 {
+        bus.i2c_write(0, 0x76, &[0xF2, 1]).unwrap();
+        bus.i2c_write(0, 0x76, &[0xF4, 0x25]).unwrap();
+        clock.elapse_us(20_000);
+        let mut raw = [0; 8];
+        bus.i2c_write_read(0, 0x76, &[0xF7], &mut raw).unwrap();
+        let wide = |at: usize| {
+            i32::from(raw[at]) << 12 | i32::from(raw[at + 1]) << 4 | i32::from(raw[at + 2]) >> 4
+        };
+        let humidity = i32::from(raw[6]) << 8 | i32::from(raw[7]);
+        let reading = compensate(&calibration, wide(3), wide(0), humidity).unwrap();
+        seen.push(reading.temperature);
+    }
+    // A hundredth of slack for the two integer roundings.
+    let (low, high) = (*seen.iter().min().unwrap(), *seen.iter().max().unwrap());
+    assert!(low >= 1999 && high <= 2201, "{low}..{high}");
+    assert!(
+        high - low > 120,
+        "noise, across most of the range: {low}..{high}"
+    );
 }
