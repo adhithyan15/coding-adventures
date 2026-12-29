@@ -106,14 +106,19 @@ What this adds to the host contract tests above:
   write **before** the direction change. The oracle rows are rewritten with
   the port change, not before it.
 - A read of an output pin that has been opened and not yet written returns
-  the pin's undriven level; it is not an error.
+  the pin's undriven level; it is not an error. **This rule is this
+  amendment's own**: BVM26 does not state it. It follows from "leaves the
+  pin undriven", and is written down so that ports agree.
 - `gpio.close` and every release still end with the pin undriven (BVM22's
   safe state), whatever was latched.
 - The virtual board models the rule: the output history of an active-low
   LED shows no on level before the first commanded one (BVM26 items F1 and
   I1).
 
-A port is **qualified for glitch-free opening** only by a physical record:
+A port is **qualified for glitch-free opening** only by a physical record
+(**also this amendment's own addition**: BVM26 says a port must be
+qualified and not how; the evidence asked for here is what this document's
+gate 3 asks of any electrical claim):
 an active-low load on the pin and a logic analyser or scope trace of
 open-then-write-inactive that shows no active level, for `gpio.write` and,
 where the port advertises `pwm`, for `pwm.write`. A host fake cannot
