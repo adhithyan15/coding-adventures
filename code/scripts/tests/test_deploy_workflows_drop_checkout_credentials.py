@@ -277,12 +277,18 @@ def mapping_at(block: str, key: str, indent: int) -> str:
     return found[1] if found else ""
 
 
+def unquoted(text: str) -> str:
+    """``contents: "write"`` and ``contents: write`` are the same YAML."""
+    return text.replace('"', "").replace("'", "")
+
+
 def writer_jobs(text: str) -> dict[str, str]:
-    workflow_wide = "contents: write" in mapping_at(text, "permissions", 0)
+    workflow_wide = "contents: write" in unquoted(mapping_at(text, "permissions", 0))
     return {
         name: job
         for name, job in jobs_of(text).items()
-        if workflow_wide or "contents: write" in mapping_at(job, "permissions", 4)
+        if workflow_wide
+        or "contents: write" in unquoted(mapping_at(job, "permissions", 4))
     }
 
 
@@ -695,59 +701,300 @@ class DeployBuildGuardsNegativeControls(unittest.TestCase):
 # which may write, so it counts as a writer.
 
 SITES = ("blog", "landing-page", "products")
-NPM_COMMAND = re.compile(r"\b(npm|npx|pnpm|yarn)\b((?:(?!&&|\|\||;|\)|\b(?:npm|npx)\b).)*)")
-INSTALL_VERBS = {
-    "install", "i", "add", "cit", "it", "install-test", "install-ci-test",
-    "rebuild", "update", "up", "upgrade",
+
+# The rule is a closed list. Looking for bad commands meant guessing every
+# spelling of them (`npm in`, `npm clean-install`, `corepack yarn`, a flag that
+# turns scripts back on), so instead: every command that names a package
+# manager must be one of the forms below, word for word.
+PACKAGE_TOOLS = {
+    "npm", "npx", "yarn", "yarnpkg", "pnpm", "pnpx", "bun", "bunx", "corepack",
+    "npm-cli.js", "npx-cli.js",
 }
-OTHER_VERBS = {"ci", "run", "run-script", "exec", "x", "publish", "pack", "test", "view"}
-BOOTSTRAP_FILE = re.compile(
-    r"(?:bootstrap\.mjs|forme-local-bootstrap)\b(?:(?!&&|\|\||;).)*"
+BOOTSTRAP_FORMS = {
+    ("npm", "run", "bootstrap", "--", "--frozen"),
+    ("npm", "run", "bootstrap", "--", "--frozen", "--required-builds-only"),
+}
+# `npm ci --ignore-scripts`, plus only these flags.
+CI_FLAGS = {"--ignore-scripts", "--quiet", "--omit=dev", "--no-audit", "--no-fund"}
+NPX_FORMS = {
+    ("npx", "--no-install", "vitest", "run", "responsive-audit.fixtures.test.ts"),
+    ("npx", "--no-install", "tsx", "route-preservation.ts", "urls"),
+}
+# What a job holding a write token also runs: the two publish commands.
+WRITER_FORMS = {
+    ("npm", "run", "deploy"),
+    (
+        "node", "$RUNNER_TEMP/npm/package/bin/npm-cli.js", "publish",
+        "./judged/$ARTIFACT_FILE", "--provenance", "--access", "public",
+        "--ignore-scripts",
+    ),
+}
+# Scripts a read-only Pages job may run. A script's arguments follow `--`.
+BUILD_SCRIPTS = {
+    "build", "clean", "deploy:dry-run", "deploy:check-plan", "quality:products",
+    "quality:responsive", "report", "check:figures", "check:books",
+    "check:progress", "check:gentle-snapshots", "check:modality",
+    "check:narration", "check:shards", "check:script-owner-evidence",
+    "check:doc-shards", "check:root-slug-splits", "check:assessment-artifacts",
+}
+
+# Any spelling of a `run` key: quoted or not, in a block or a flow mapping.
+RUN_KEY = re.compile(
+    r"""(?m)(?:^[ \t]*(?:-[ \t]+)?|[{,][ \t]*)(["']?)run\1[ \t]*:(?=\s|$)"""
 )
+RUN_LINE = re.compile(r"""^([ \t]*(?:-[ \t]+)?)(["']?)run\2[ \t]*:(?:[ \t]+(.*))?$""")
+
+
+def run_scripts(job: str) -> list[str]:
+    """The shell text of every ``run:`` in a job, as the shell receives it."""
+    lines = job.splitlines()
+    scripts = []
+    for number, line in enumerate(lines):
+        found = RUN_LINE.match(line)
+        if not found:
+            continue
+        indent = len(found[1])
+        value = (found[3] or "").strip()
+        nested = []
+        for following in lines[number + 1 :]:
+            if following.strip() and len(following) - len(following.lstrip()) <= indent:
+                break
+            nested.append(following)
+        body = textwrap.dedent("\n".join(nested)).strip("\n")
+        if value.startswith("|"):
+            scripts.append(body)
+        else:
+            # Folded (`>`) and plain values join their lines; a blank line
+            # stays a line break.
+            if not value.startswith(">"):
+                body = f"{value}\n{body}" if body else value
+            folded = re.sub(r"(?<!\n)\n(?!\n)", " ", body).strip()
+            if len(folded) > 1 and folded[0] == folded[-1] and folded[0] in "\"'":
+                folded = folded[1:-1]
+            scripts.append(folded)
+    return scripts
+
+
+def names_a_tool(text: str) -> bool:
+    words = "|".join(re.escape(tool) for tool in sorted(PACKAGE_TOOLS))
+    return re.search(rf"(?<![\w.-])(?:{words})(?![\w.-])", text) is not None
+
+
+def shell_commands(script: str) -> list[list[str]]:
+    """Split a script into simple commands, each a list of unquoted words.
+
+    A small reader of the shell's own rules: quotes and backslashes join a
+    word, ``#`` starts a comment only where a word could start, ``;``, ``&``,
+    ``|``, parentheses and line ends separate commands, and redirections are
+    not arguments. What is inside ``$( )``, backticks, or a string handed to a
+    shell is read as commands too. Anything it cannot follow (an open quote, a
+    here-document naming a package manager) is returned as a command of its
+    own, which no list allows.
+    """
+    commands: list[list[str]] = []
+    inner: list[str] = []
+    words: list[str] = []
+    word: list[str] = []
+    started = redirected = False
+    heredocs: list[str] = []
+    quote = ""
+    at = 0
+
+    def end_word() -> None:
+        nonlocal started, redirected
+        if started:
+            if redirected:
+                redirected = False
+            else:
+                words.append("".join(word))
+        word.clear()
+        started = False
+
+    def end_command() -> None:
+        end_word()
+        if words:
+            commands.append(list(words))
+        words.clear()
+
+    def substitution(opening: int) -> int:
+        """Keep the text of ``$( )`` or backticks; return where it ends."""
+        if script[opening] == "`":
+            close = script.find("`", opening + 1)
+            close = len(script) if close < 0 else close
+            inner.append(script[opening + 1 : close])
+            return close + 1
+        depth, end = 1, opening + 2
+        while end < len(script) and depth:
+            depth += {"(": 1, ")": -1}.get(script[end], 0)
+            end += 1
+        inner.append(script[opening + 2 : end - 1])
+        return end
+
+    while at < len(script):
+        char = script[at]
+        if quote == "'":
+            if char == "'":
+                quote = ""
+            else:
+                word.append(char)
+            at += 1
+        elif char == "\\" and at + 1 < len(script):
+            if script[at + 1] != "\n":
+                word.append(script[at + 1])
+                started = True
+            at += 2
+        elif char == "`" or script.startswith("$(", at):
+            end = substitution(at)
+            word.append(script[at:end])
+            started = True
+            at = end
+        elif quote == '"':
+            if char == '"':
+                quote = ""
+            else:
+                word.append(char)
+            at += 1
+        elif char in "\"'":
+            quote, started = char, True
+            at += 1
+        elif char == "#" and not started:
+            end = script.find("\n", at)
+            at = len(script) if end < 0 else end
+        elif script.startswith("<<", at) and not script.startswith("<<<", at):
+            end_word()
+            marker = re.compile(r"<<-?[ \t]*([\"']?)([\w.-]+)\1").match(script, at)
+            if not marker:
+                return [*commands, ["unreadable", "npm", script[at:]]]
+            heredocs.append(marker[2])
+            at = marker.end()
+        elif char in "<>":
+            if "".join(word).isdigit():  # the 2 of `2>`
+                word.clear()
+                started = False
+            end_word()
+            redirected = True
+            at += 1
+            while at < len(script) and script[at] in "<>&|":
+                at += 1
+        elif char in ";&|()\n":
+            end_command()
+            at += 1
+            while char == "\n" and heredocs:
+                ending = heredocs.pop(0)
+                close = re.compile(rf"(?m)^\t*{re.escape(ending)}$").search(script, at)
+                body = script[at : close.start() if close else len(script)]
+                if names_a_tool(body):
+                    commands.append(["here-document", "npm", body.strip()])
+                at = close.end() + 1 if close else len(script)
+        elif char in " \t":
+            end_word()
+            at += 1
+        else:
+            word.append(char)
+            started = True
+            at += 1
+    end_command()
+    if quote:
+        commands.append(["unterminated-quote", "npm", script])
+    # `bash -c "..."`, `eval "..."`: a word with spaces handed to a shell.
+    for command in commands:
+        if any(w.rsplit("/", 1)[-1] in {"bash", "sh", "eval", "zsh"} for w in command):
+            inner += [w for w in command if any(c.isspace() for c in w)]
+    for text in inner:
+        if text != script:
+            commands += shell_commands(text)
+    return commands
+
+
+def uses_a_tool(words: list[str]) -> bool:
+    return (
+        words[0].rsplit("/", 1)[-1] in PACKAGE_TOOLS
+        or any(w in PACKAGE_TOOLS for w in words)
+        or any(w.rsplit("/", 1)[-1] in {"npm-cli.js", "npx-cli.js"} for w in words)
+        or any("bootstrap.mjs" in w or "forme-local-bootstrap" in w for w in words)
+    )
+
+
+def allowed(words: list[str], writer: bool) -> bool:
+    form = tuple(words)
+    if form in BOOTSTRAP_FORMS | NPX_FORMS:
+        return True
+    if words[:2] == ["npm", "ci"]:
+        return "--ignore-scripts" in words and set(words[2:]) <= CI_FLAGS
+    if writer:
+        return form in WRITER_FORMS
+    if form == ("npm", "test"):
+        return True
+    if words[:2] == ["npm", "run"]:
+        rest = words[2:]
+        if rest[:1] == ["--silent"]:
+            rest = rest[1:]
+        return (
+            bool(rest)
+            and rest[0] in BUILD_SCRIPTS
+            and (len(rest) == 1 or rest[1] == "--")
+        )
+    return False
+
+
+def risky_installs(job: str, writer: bool = False) -> list[str]:
+    """Package-manager commands in ``job`` that are not on the list."""
+    scripts = run_scripts(job)
+    bad = [
+        " ".join(words)
+        for script in scripts
+        for words in shell_commands(script)
+        if uses_a_tool(words) and not allowed(words, writer)
+    ]
+    if len(RUN_KEY.findall(job)) != len(scripts) or re.search(
+        r"(?m)\brun[\"']?[ \t]*:[ \t]+\*", job
+    ):
+        bad.append("a `run` key that could not be read")
+    return bad
 
 
 def may_write(text: str, job: str) -> bool:
     declared = mapping_at(job, "permissions", 4) or mapping_at(text, "permissions", 0)
-    return not declared or re.search(r": write\b|write-all", declared) is not None
+    quoted_key = re.search(r"""(?m)^    ["']permissions["']\s*:""", job)
+    return (
+        not declared
+        or quoted_key is not None
+        or re.search(r":\s*write\b|write-all", unquoted(declared)) is not None
+    )
 
 
-def risky_installs(job: str) -> list[str]:
-    """Commands that install without a lock file, or run install scripts."""
-    joined = re.sub(r"\\\n\s*", " ", job)
-    bad = []
-    for line in joined.splitlines():
-        bad += [
-            found.group().strip()
-            for found in BOOTSTRAP_FILE.finditer(line)
-            if "--frozen" not in found.group().split()
-        ]
-        for found in NPM_COMMAND.finditer(line):
-            command = found.group().strip()
-            words = [word.strip("\"'`") for word in command.split()[1:]]
-            if found[1] == "npx":
-                if "--no-install" not in words:
-                    bad.append(command)
-                continue
-            verbs = INSTALL_VERBS | OTHER_VERBS
-            at = next((n for n, w in enumerate(words) if w in verbs), None)
-            if at is None:
-                continue
-            verb = words[at]
-            if verb in INSTALL_VERBS | {"exec", "x"}:
-                bad.append(command)
-            elif verb == "ci":
-                if not LOCKED.match(command) or "--ignore-scripts=false" in words:
-                    bad.append(command)
-            elif verb in {"run", "run-script"}:
-                script = next(
-                    (w for w in words[at + 1 :] if not w.startswith("-")), ""
-                )
-                # build:clean calls the unfrozen bootstrap and takes no flag.
-                if script == "build:clean" or (
-                    script == "bootstrap" and "--frozen" not in words
-                ):
-                    bad.append(command)
-    return bad
+def graph_of(projects: list[str]) -> list[Path]:
+    """Every package directory reached from ``projects`` through ``file:``."""
+    seen: list[Path] = []
+    waiting = [(WORKFLOWS.parents[1] / project).resolve() for project in projects]
+    while waiting:
+        directory = waiting.pop()
+        if directory in seen:
+            continue
+        seen.append(directory)
+        manifest = json.loads((directory / "package.json").read_text(encoding="utf-8"))
+        for field in (
+            "dependencies",
+            "devDependencies",
+            "optionalDependencies",
+            "peerDependencies",
+        ):
+            waiting += [
+                (directory / version.removeprefix("file:")).resolve()
+                for version in manifest.get(field, {}).values()
+                if version.startswith("file:")
+            ]
+    return sorted(seen)
+
+
+def script_hooks(scripts: dict[str, str]) -> list[str]:
+    """``preX``/``postX`` scripts, which npm runs around ``X`` unasked."""
+    return sorted(
+        name
+        for name in scripts
+        for target in {*scripts, "bootstrap", "build"}
+        if name in {f"pre{target}", f"post{target}"}
+    )
 
 
 class InstallsBesideAWriteTokenTests(unittest.TestCase):
@@ -757,15 +1004,16 @@ class InstallsBesideAWriteTokenTests(unittest.TestCase):
             for name, job in jobs_of(text).items():
                 if may_write(code_of(text), job):
                     with self.subTest(workflow=path.name, job=name):
-                        self.assertEqual(risky_installs(job), [])
+                        self.assertEqual(risky_installs(job, writer=True), [])
 
     def test_no_pages_job_installs_unlocked_or_runs_scripts(self) -> None:
         for name, text in pages_workflows().items():
-            if name in UNLOCKED_ALLOWED:
-                continue
-            for job_name, job in jobs_of(text).items():
-                with self.subTest(workflow=name, job=job_name):
-                    self.assertEqual(risky_installs(job), [])
+            found = []
+            for job in jobs_of(text).values():
+                writer = may_write(code_of(text), job)
+                found += risky_installs(job, writer)
+            with self.subTest(workflow=name):
+                self.assertEqual(found, UNLOCKED_ALLOWED.get(name, []))
 
     def test_the_three_forme_sites_bootstrap_frozen_in_both_jobs(self) -> None:
         for workflow in ("deploy-blog.yml", "deploy-root.yml", "deploy-products.yml"):
@@ -797,45 +1045,115 @@ class InstallsBesideAWriteTokenTests(unittest.TestCase):
                 for name in ("deploy", "deploy:dry-run"):
                     self.assertTrue(scripts[name].startswith("forme deploy "))
                     self.assertNotRegex(scripts[name], r"&&|;|\||npm|npx")
-                for name in scripts:
-                    self.assertNotIn(name, {"predeploy", "postdeploy", "prebootstrap"})
+                self.assertEqual(script_hooks(scripts), [])
 
 
 class InstallsBesideAWriteTokenNegativeControls(unittest.TestCase):
     def test_each_unsafe_command_is_caught(self) -> None:
         for command in (
             "npm run bootstrap",
+            "npm run bootstrap --frozen",
+            "npm run bootstrap -- --frozen=false",
+            "npm run bootstrap # -- --frozen",
+            "npm run bootstrap -- # --frozen",
             "npm run-script bootstrap",
+            "npm rum bootstrap -- --frozen",
             "npm run --silent bootstrap",
             "npm run bootstrap && echo --frozen",
             "npm run build:clean",
-            "npm --prefix code/sites/blog run bootstrap",
+            "npm run install-deps",
+            "npm run build --prefix ../x",
+            "npm --prefix code/sites/blog run bootstrap -- --frozen",
+            "npm run -w blog bootstrap -- --frozen",
+            "npm ci --ignore-scripts --prefix ../x",
+            "npm ci --ignore-scripts -w blog",
             "node ../forme-cli/bin/bootstrap.mjs .",
             "npm install",
             "npm install --ignore-scripts",
             "npm --prefix ../x install",
             "npm ci",
             "npm ci --ignore-scripts=false",
+            "npm ci --ignore-scripts --ignore-scripts false",
+            "npm ci --ignore-scripts --ignore-scripts=false",
+            "npm ci --ignore-scripts --no-ignore-scripts",
+            "npm clean-install --ignore-scripts",
+            "npm ic",
+            "npm install-clean",
+            "npm in",
+            "npm ins",
+            "npm inst",
+            "npm instal",
+            "npm isntall",
+            "npm udpate",
             "npm rebuild esbuild",
             "npm exec tsc",
             "npx tsx x.ts",
+            "npx --no-install --yes left-pad",
+            "yarn",
+            "yarn --frozen-lockfile",
+            "pnpm",
+            "corepack yarn",
+            "corepack enable",
+            "bun install",
+            "bunx cowsay",
             "npm ci --ignore-scripts && npm install left-pad",
+            "env CI=1 npm install",
+            "/usr/bin/npm install",
+            'n""pm install',
+            'bash -c "npm install"',
+            'echo "$(npm install)"',
+            "echo `npm install`",
+            "echo don't\nnpm install",
+            "bash <<EOF\nnpm install\nEOF",
         ):
-            with self.subTest(command=command):
-                self.assertNotEqual(risky_installs(f"      - run: {command}\n"), [])
+            for writer in (False, True):
+                with self.subTest(command=command, writer=writer):
+                    job = "      - run: |\n" + textwrap.indent(command, " " * 10)
+                    self.assertNotEqual(risky_installs(job + "\n", writer), [])
+
+    def test_every_way_of_writing_run_is_read(self) -> None:
+        for name, job in {
+            "plain": "      - run: npm install\n",
+            "quoted": '      - run: "npm install"\n',
+            "literal": "      - run: |\n          npm install\n",
+            "folded": "      - run: >-\n          npm\n          install\n",
+            "next line": "      - run:\n          npm install\n",
+            "continued": "      - run: npm\n          install\n",
+            "quoted key": '      - "run": npm install\n',
+            "flow step": "      - {run: npm install}\n",
+            "anchor and alias": "      - run: &a echo\n      - run: *a\n",
+        }.items():
+            with self.subTest(name):
+                self.assertNotEqual(risky_installs(job), [])
 
     def test_safe_commands_pass(self) -> None:
         for command in (
             "npm run bootstrap -- --frozen",
+            "npm run bootstrap -- --frozen --required-builds-only",
             "npm ci --ignore-scripts",
-            "npm run deploy",
-            "npm publish pkg.tgz",
-            "npx --no-install tsx route-preservation.ts urls",
-            "node ../forme-cli/bin/bootstrap.mjs . --frozen",
-            "(cd test-bootstrap && npm ci --ignore-scripts && npm run build)",
+            "npm ci --ignore-scripts --no-audit --no-fund",
+            "npx --no-install tsx route-preservation.ts urls > out.txt",
+            "npm ci --ignore-scripts  # not `npm install`",
+            'echo "npm has no pending publishers"',
         ):
-            with self.subTest(command=command):
-                self.assertEqual(risky_installs(f"      - run: {command}\n"), [])
+            for writer in (False, True):
+                with self.subTest(command=command, writer=writer):
+                    job = f"      - run: |\n          {command}\n"
+                    self.assertEqual(risky_installs(job, writer), [])
+
+    def test_only_publishing_scripts_run_beside_a_write_token(self) -> None:
+        job = "      - run: npm run build\n"
+        self.assertEqual(risky_installs(job), [])
+        self.assertEqual(risky_installs(job, writer=True), ["npm run build"])
+        self.assertEqual(
+            risky_installs("      - run: npm run deploy\n", writer=True), []
+        )
+
+    def test_script_hooks_are_seen(self) -> None:
+        for hook in ("prebootstrap", "postbootstrap", "prebuild", "postbuild"):
+            with self.subTest(hook=hook):
+                self.assertEqual(script_hooks({hook: "x"}), [hook])
+        self.assertEqual(script_hooks({"preview": "x", "postcss": "x"}), [])
 
     def test_dropping_the_flag_from_a_real_workflow_is_caught(self) -> None:
         for workflow in ("deploy-blog.yml", "deploy-root.yml", "deploy-products.yml"):
@@ -846,7 +1164,7 @@ class InstallsBesideAWriteTokenNegativeControls(unittest.TestCase):
             job = jobs_of(broken)["deploy"]
             with self.subTest(workflow=workflow):
                 self.assertTrue(may_write(code_of(broken), job))
-                self.assertEqual(risky_installs(job), ["npm run bootstrap"])
+                self.assertEqual(risky_installs(job, writer=True), ["npm run bootstrap"])
 
     def test_which_jobs_count_as_writers(self) -> None:
         def writes(permissions: str) -> bool:
@@ -856,6 +1174,14 @@ class InstallsBesideAWriteTokenNegativeControls(unittest.TestCase):
         self.assertTrue(writes(""))
         self.assertTrue(writes("permissions: write-all\n"))
         self.assertTrue(writes("permissions:\n  id-token: write\n"))
+        self.assertTrue(writes('permissions:\n  contents: "write"\n'))
+        self.assertTrue(writes("permissions:\n  contents: 'write'\n"))
+        self.assertTrue(writes('permissions: "write-all"\n'))
+        self.assertTrue(writes('permissions: {contents: "write"}\n'))
+        quoted = (
+            'on: push\njobs:\n  a:\n    permissions:\n      contents: "write"\n'
+        )
+        self.assertEqual(list(writer_jobs(quoted)), ["a"])
         self.assertFalse(writes("permissions:\n  contents: read\n"))
 
 
@@ -1157,6 +1483,70 @@ class ConcurrencyGroupNameTests(unittest.TestCase):
                 )
         self.assertEqual(without_comment("x#y"), "x#y")
         self.assertEqual(without_comment('"x # y"'), '"x # y"')
+
+# ---------------------------------------------------------------------------
+# A lock file only locks what it names by content
+# ---------------------------------------------------------------------------
+#
+# `npm ci` checks a download against the entry's `integrity`. An entry that has
+# only a version is fetched by name and accepted whatever its bytes are, and
+# one of those was the `tsx` that runs beside the write token. So every
+# registry entry, in every lock file a deploy installs from, names the registry
+# it comes from and a sha512 of the tarball.
+
+LOCKED_PROJECTS = [f"code/sites/{site}" for site in SITES] + [
+    "code/packages/typescript/forme-cli"
+]
+
+
+def unverified_entries(lock: dict) -> list[str]:
+    """Registry entries without a registry URL and a sha512 integrity.
+
+    Keys without ``node_modules/`` are the local packages themselves, and
+    ``link`` entries point at them; neither is downloaded.
+    """
+    return sorted(
+        key
+        for key, entry in lock["packages"].items()
+        if "node_modules/" in key
+        and not entry.get("link")
+        and not (
+            entry.get("resolved", "").startswith("https://registry.npmjs.org/")
+            and entry.get("integrity", "").startswith("sha512-")
+        )
+    )
+
+
+class DeployLockFilesPinContentsTests(unittest.TestCase):
+    def test_every_registry_entry_names_its_url_and_hash(self) -> None:
+        graph = graph_of(LOCKED_PROJECTS)
+        self.assertGreater(len(graph), 70)  # the walk reaches the real graph
+        for directory in graph:
+            lock = json.loads(
+                (directory / "package-lock.json").read_text(encoding="utf-8")
+            )
+            with self.subTest(package=directory.name):
+                self.assertEqual(unverified_entries(lock)[:5], [])
+
+    def test_negative_control_a_missing_or_weak_pin(self) -> None:
+        path = WORKFLOWS.parents[1] / "code/sites/products/package-lock.json"
+        lock = json.loads(path.read_text(encoding="utf-8"))
+        key = "node_modules/tsx"
+        entry = dict(lock["packages"][key])
+        self.assertEqual(unverified_entries(lock), [])
+        for field, value in (
+            ("resolved", None),
+            ("integrity", None),
+            ("integrity", "sha1-x"),
+            ("resolved", "http://registry.npmjs.org/tsx.tgz"),
+            ("resolved", "https://registry.npmjs.org.example/tsx.tgz"),
+        ):
+            with self.subTest(field=field, value=value):
+                changed = {k: v for k, v in entry.items() if k != field}
+                if value is not None:
+                    changed[field] = value
+                lock["packages"][key] = changed
+                self.assertEqual(unverified_entries(lock), [key])
 
 
 if __name__ == "__main__":
