@@ -17,7 +17,8 @@ use board_vm_drivers::{
 };
 use board_vm_fake_peripherals::{
     AnalogShape, AnalogSource, BusConfig, Button as FakeButton, Extreme, FakeBus, FaultKind,
-    FaultPlan, FaultRule, Input, PinChange, PinDrive, Selector, Timebase, VirtualClock,
+    FaultPlan, FaultRule, Input, Part, PinChange, PinDrive, RegisterMap, ScriptedPart, Selector,
+    Timebase, VirtualClock,
 };
 use board_vm_ir::features::{Feature, FeatureSet};
 use board_vm_ir::{parse_module, validate, CapabilitySet};
@@ -823,34 +824,353 @@ fn a_fault_means_not_driven_and_a_failed_reset_means_unknown() {
     );
 }
 
-/// The reset after a refused run happens before the next operation. If that
-/// one fails, "not driven" is withdrawn.
+/// An error answer releases nothing by itself: the board may have refused
+/// before touching anything. `not_driven` waits for a reset that succeeds.
 #[test]
-fn not_driven_is_withdrawn_when_the_reset_that_follows_fails() {
-    let (mut session, _, _) = rig();
+fn a_refused_cached_run_is_not_driven_only_because_a_reset_was_sent() {
+    for reset_fails in [false, true] {
+        let (mut session, bus, _) = rig();
+        let mut led = lamp(&mut session, options(Active::High, false));
+        led.open(&mut session).unwrap();
+        led.set(&mut session, true).unwrap();
+        let injected = session.link().injected.clone();
+        injected
+            .borrow_mut()
+            .fail
+            .push_back((Call::Run, board(0x0200)));
+        if reset_fails {
+            injected
+                .borrow_mut()
+                .fail
+                .push_back((Call::Reset, board(0x0400)));
+        }
+        let before = session.link().counts;
+        let error = led.set(&mut session, true).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::BoardRefused);
+        let after = session.link().counts;
+        assert_eq!(after.uploads, before.uploads, "the run was cached");
+        assert_eq!(after.resets, before.resets + 1);
+        let state = led.state(&mut session).unwrap();
+        if reset_fails {
+            assert!(matches!(state, ActuatorState::Unknown { .. }), "{state:?}");
+            assert_eq!(drive_of(&bus, LAMP), PinDrive::High);
+        } else {
+            assert!(
+                matches!(state, ActuatorState::NotDriven { .. }),
+                "{state:?}"
+            );
+            assert_eq!(drive_of(&bus, LAMP), PinDrive::Undriven);
+        }
+    }
+}
+
+/// A report that the run spent its budget is the board saying it let go: no
+/// reset is needed before saying so.
+#[test]
+fn a_run_report_of_a_spent_budget_is_not_driven() {
+    let (mut session, bus, _) = rig();
     let mut led = lamp(&mut session, options(Active::High, false));
     led.open(&mut session).unwrap();
-    session
-        .link_mut()
-        .fail
-        .push_back((Call::Run, board(0x0200)));
-    led.set(&mut session, true).unwrap_err();
+    led.set(&mut session, true).unwrap();
+    session.link().injected.borrow_mut().budget_exceeded = true;
+    let before = session.link().counts;
+    let error = led.set(&mut session, true).unwrap_err();
+    assert_eq!(
+        (error.kind, error.board_code),
+        (ErrorKind::BoardRefused, None)
+    );
+    assert_eq!(session.link().counts.resets, before.resets);
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::Undriven);
     assert!(matches!(
         led.state(&mut session),
         Ok(ActuatorState::NotDriven { .. })
     ));
-    session
-        .link_mut()
+
+    // And it is withdrawn if a later fault cannot be reset.
+    let injected = session.link().injected.clone();
+    injected
+        .borrow_mut()
         .fail
-        .push_back((Call::Reset, board(0x0400)));
-    assert_eq!(
-        led.set(&mut session, true).unwrap_err().kind,
-        ErrorKind::BoardUnsafe
-    );
+        .extend([(Call::Run, board(0x0400)), (Call::Reset, board(0x0400))]);
+    led.set(&mut session, true).unwrap_err();
     assert!(matches!(
         led.state(&mut session),
         Ok(ActuatorState::Unknown { .. })
     ));
+}
+
+/// Closed means closed: if the board can still be told, the pin is let go.
+#[test]
+fn a_failed_close_still_lets_go_of_the_pin() {
+    for (call, code) in [
+        (Call::Upload, 0x0006),
+        (Call::Run, 0x0006),
+        (Call::Run, 0x0200),
+        (Call::Run, 0x0400),
+        (Call::Upload, 0x0100),
+    ] {
+        let (mut session, bus, _) = rig();
+        let mut led = lamp(&mut session, options(Active::High, false));
+        led.open(&mut session).unwrap();
+        led.set(&mut session, true).unwrap();
+        session
+            .link()
+            .injected
+            .borrow_mut()
+            .fail
+            .push_back((call, board(code)));
+        let before = session.link().counts.resets;
+        led.close(&mut session).unwrap_err();
+        assert_eq!(drive_of(&bus, LAMP), PinDrive::Undriven, "{code:#06x}");
+        assert_eq!(session.link().counts.resets, before + 1, "{code:#06x}");
+        assert!(matches!(
+            led.state(&mut session),
+            Ok(ActuatorState::Unknown { .. })
+        ));
+        // The retry is open, then close.
+        led.open(&mut session).unwrap();
+        led.close(&mut session).unwrap();
+    }
+}
+
+/// Two boards, the same pin number on each. A lamp handed the other board's
+/// session changes nothing on either, and each board's hold stands.
+#[test]
+fn a_lamp_given_another_boards_session_changes_nothing() {
+    let (mut here, bus_here, _) = rig();
+    let (mut there, bus_there, _) = rig();
+    let mut mine = lamp(&mut here, options(Active::High, false));
+    let mut theirs = lamp(&mut there, options(Active::High, false));
+    mine.open(&mut here).unwrap();
+    mine.set(&mut here, true).unwrap();
+    theirs.open(&mut there).unwrap();
+    theirs.set(&mut there, true).unwrap();
+
+    refused_by_both(&mut mine, &mut there);
+    for session in [&mut here, &mut there] {
+        let device = session.plan_mut().i2c_device(1, 0x40).unwrap();
+        let ask = BusTransaction::new().read(&[0], 1).unwrap();
+        let error = session.transact(&device, &ask).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::UnsupportedBoard, "still held");
+    }
+    assert_eq!(drive_of(&bus_here, LAMP), PinDrive::High);
+    assert_eq!(drive_of(&bus_there, LAMP), PinDrive::High);
+    mine.set(&mut here, false).unwrap();
+    mine.close(&mut here).unwrap();
+    theirs.close(&mut there).unwrap();
+}
+
+/// The same when the plan is replaced under an open lamp: its handle is no
+/// longer this session's, the hold stands, and `release_all` is the way out.
+#[test]
+fn a_replaced_plan_leaves_the_hold_until_release_all() {
+    let (mut session, bus, _) = rig();
+    let mut led = lamp(&mut session, options(Active::High, false));
+    led.open(&mut session).unwrap();
+    led.set(&mut session, true).unwrap();
+    *session.plan_mut() = ResourcePlan::new(profile(), features());
+    refused_by_both(&mut led, &mut session);
+    let mut button = key(&mut session, Pull::Up, Active::Low);
+    assert_eq!(
+        button.open(&mut session).unwrap_err().kind,
+        ErrorKind::UnsupportedBoard
+    );
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::High);
+    session.release_all().unwrap();
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::Undriven);
+    button.open(&mut session).unwrap();
+}
+
+/// The other session may have counted a release of its own; that says
+/// nothing about this lamp, and must not turn a foreign close into `Ok`.
+#[test]
+fn a_foreign_session_that_released_everything_still_refuses_close() {
+    let (mut here, bus, _) = rig();
+    let (mut there, _, _) = rig();
+    let mut led = lamp(&mut here, options(Active::High, false));
+    led.open(&mut here).unwrap();
+    there.release_all().unwrap();
+    refused_by_both(&mut led, &mut there);
+    led.set(&mut here, true).unwrap();
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::High);
+}
+
+/// A second lamp is refused while the first holds the session, and the
+/// refusal must not cost the first its pin.
+#[test]
+fn a_second_lamp_refused_leaves_the_first_lit() {
+    let (mut session, bus, _) = rig();
+    let mut first = lamp(&mut session, options(Active::High, false));
+    let mut second = lamp_on(&mut session, DIMMER);
+    first.open(&mut session).unwrap();
+    first.set(&mut session, true).unwrap();
+    let before = session.link().counts;
+    let error = second.open(&mut session).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::UnsupportedBoard);
+    assert_eq!(session.link().counts, before, "nothing is sent");
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::High);
+    assert_eq!(
+        second.state(&mut session).unwrap_err().kind,
+        ErrorKind::Closed
+    );
+    first.set(&mut session, true).unwrap();
+    first.close(&mut session).unwrap();
+    second.open(&mut session).unwrap();
+}
+
+/// Every operation of a lamp on a session that did not issue its pin.
+fn refused_by_both(led: &mut Led, session: &mut Rig) {
+    let before = session.link().counts;
+    for error in [
+        led.close(session).unwrap_err(),
+        led.open(session).unwrap_err(),
+        led.set(session, false).unwrap_err(),
+        led.state(session).unwrap_err(),
+        led.last_commanded(session).unwrap_err(),
+    ] {
+        assert_eq!(error.kind, ErrorKind::Config, "{error}");
+    }
+    assert_eq!(session.link().counts, before);
+}
+
+#[test]
+fn release_all_frees_a_session_whose_lamp_is_lost() {
+    let (mut session, bus, _) = rig();
+    let mut led = lamp(&mut session, options(Active::High, false));
+    led.open(&mut session).unwrap();
+    led.set(&mut session, true).unwrap();
+    drop(led);
+    let device = session.plan_mut().i2c_device(1, 0x40).unwrap();
+    let ask = BusTransaction::new().write(&[0]).unwrap();
+    assert!(session.transact(&device, &ask).is_err());
+    session.release_all().unwrap();
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::Undriven);
+    let mut button = key(&mut session, Pull::Up, Active::Low);
+    button.open(&mut session).unwrap();
+}
+
+#[test]
+fn after_release_all_a_lamp_is_no_longer_open_and_unknown() {
+    let (mut session, bus, _) = rig();
+    let mut led = lamp(&mut session, options(Active::High, false));
+    led.open(&mut session).unwrap();
+    led.set(&mut session, true).unwrap();
+    session.release_all().unwrap();
+    assert!(matches!(
+        led.state(&mut session),
+        Ok(ActuatorState::Unknown { .. })
+    ));
+    assert_eq!(
+        led.last_commanded(&session).unwrap_err().kind,
+        ErrorKind::Closed
+    );
+    assert_eq!(
+        led.set(&mut session, true).unwrap_err().kind,
+        ErrorKind::Closed
+    );
+    assert_eq!(drive_of(&bus, LAMP), PinDrive::Undriven);
+    let before = session.link().counts;
+    led.close(&mut session).unwrap();
+    assert_eq!(session.link().counts, before);
+    // Another lamp's hold is not this one's to give up.
+    let mut other = lamp_on(&mut session, DIMMER);
+    other.open(&mut session).unwrap();
+    led.close(&mut session).unwrap();
+    assert_eq!(
+        led.open(&mut session).unwrap_err().kind,
+        ErrorKind::UnsupportedBoard
+    );
+    other.close(&mut session).unwrap();
+    led.open(&mut session).unwrap();
+}
+
+#[test]
+fn release_all_says_when_it_cannot() {
+    let (mut session, _, _) = rig();
+    session
+        .link()
+        .injected
+        .borrow_mut()
+        .fail
+        .push_back((Call::Reset, LinkFailure::Transport));
+    let error = session.release_all().unwrap_err();
+    assert_eq!(error.kind, ErrorKind::BoardUnsafe);
+    assert_eq!(error.operation, Some("release_all"));
+    assert_eq!(
+        session.release_all().unwrap_err().kind,
+        ErrorKind::BoardUnsafe
+    );
+
+    let (mut session, _, _) = rig();
+    let device = session.plan_mut().i2c_device(1, 0x40).unwrap();
+    let ask = BusTransaction::new().write(&[0]).unwrap();
+    session
+        .link_mut()
+        .fail
+        .push_back((Call::Upload, LinkFailure::Transport));
+    session.transact(&device, &ask).unwrap_err();
+    let before = session.link().counts;
+    assert_eq!(session.release_all().unwrap_err().kind, ErrorKind::Closed);
+    assert_eq!(session.link().counts, before);
+}
+
+/// Bus transactions are held to their list like every other operation.
+#[test]
+fn every_kind_a_transaction_lists_is_raised_and_no_other() {
+    let api = api();
+    let strings = |value: &Json| -> BTreeSet<String> {
+        value
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| k.as_str().unwrap().into())
+            .collect()
+    };
+    let exchange = strings(&api["errors"]["exchange_raises"]);
+    let listed = strings(&api["bus"]["transaction"]["raises"]);
+    let read = BusTransaction::new().read(&[0], 1).unwrap();
+    let poll = BusTransaction::new().poll(0, 1, 1, 1).unwrap();
+    let mut raised = BTreeSet::new();
+    let mut note = |result: Result<Vec<u8>, DeviceError>| {
+        if let Err(error) = result {
+            assert_eq!(error.operation, Some("transact"), "{error}");
+            let kind = error.kind.name().to_string();
+            if !exchange.contains(&kind) {
+                raised.insert(kind);
+            }
+        }
+    };
+    let fresh = |bytes| {
+        let (mut session, bus, _) = rig_with(features(), UploadCap::from_board(bytes, 256));
+        bus.borrow_mut()
+            .attach(
+                1,
+                0x40,
+                Part::Scripted(ScriptedPart::Registers(RegisterMap::new())),
+                FaultPlan::new(),
+            )
+            .unwrap();
+        let device = session.plan_mut().i2c_device(1, 0x40).unwrap();
+        (session, device)
+    };
+    for tx in [&read, &poll] {
+        for what in troubles() {
+            let (mut session, device) = fresh(256);
+            trouble(&mut session, &Times::default(), what);
+            note(session.transact(&device, tx));
+            // The session may have ended: ask again.
+            note(session.transact(&device, tx));
+        }
+        let (mut session, device) = fresh(16);
+        note(session.transact(&device, tx));
+        let (mut session, device) = fresh(256);
+        note(session.transact(&device, tx));
+        // A handle of another board.
+        let (mut other, _) = fresh(256);
+        note(other.transact(&device, tx));
+        note(session.transact(&device, tx));
+    }
+    assert_eq!(raised, listed);
 }
 
 fn board(code: u16) -> LinkFailure {
@@ -1008,6 +1328,8 @@ fn the_library_never_says_something_untrue_about_the_pin() {
         };
         let on = |value: bool| level(value == (active == Active::High));
         let mut led = lamp(&mut session, options(active, rng.below(2) == 0));
+        // Not `link_mut`, which would forget the module the board holds.
+        let injected = session.link().injected.clone();
         for _ in 0..30 {
             if rng.below(6) == 0 {
                 let call = [Call::Upload, Call::Run, Call::Reset][rng.below(3) as usize];
@@ -1018,26 +1340,42 @@ fn the_library_never_says_something_untrue_about_the_pin() {
                     board(0x0006),
                     board(0x0007),
                 ][rng.below(5) as usize];
-                session.link_mut().fail.push_back((call, failure));
+                injected.borrow_mut().fail.push_back((call, failure));
             }
-            if rng.below(12) == 0 {
-                session.link_mut().rewrite.push_back(Box::new(|mut reply| {
-                    reply.value = Value::U8(9);
-                    reply
-                }));
+            match rng.below(24) {
+                0 => injected.borrow_mut().wrong_value = true,
+                1 => injected.borrow_mut().budget_exceeded = true,
+                _ => {}
             }
             let value = rng.below(2) == 0;
-            let outcome = match rng.below(8) {
+            let outcome = match rng.below(9) {
                 0 => led.open(&mut session).map(Some),
                 1 => {
                     let open = led.last_commanded(&session).is_ok();
-                    led.close(&mut session).map(|()| {
-                        if open {
-                            assert_eq!(drive_of(&bus, LAMP), PinDrive::Undriven);
-                        }
-                        None
-                    })
+                    let reset_may_fail = injected
+                        .borrow()
+                        .fail
+                        .iter()
+                        .any(|(call, _)| *call == Call::Reset);
+                    let closed = led.close(&mut session);
+                    // Closed, or failed in a way that leaves the session
+                    // able to speak: either way the pin was let go.
+                    let lets_go = match &closed {
+                        Ok(()) => true,
+                        Err(e) => matches!(
+                            e.kind,
+                            ErrorKind::Busy | ErrorKind::BoardRefused | ErrorKind::MalformedReading
+                        ),
+                    };
+                    if open && lets_go && !reset_may_fail {
+                        assert_eq!(drive_of(&bus, LAMP), PinDrive::Undriven);
+                    }
+                    closed.map(|()| None)
                 }
+                2 => session.release_all().map(|()| {
+                    assert_eq!(drive_of(&bus, LAMP), PinDrive::Undriven);
+                    None
+                }),
                 _ => led.set(&mut session, value).map(Some),
             };
             if let Ok(Some(ActuatorState::Driven { value, .. })) = outcome {
@@ -1137,6 +1475,34 @@ fn every_listed_kind_is_raised_and_no_other() {
         ("led", "close"),
     ] {
         let mut raised = BTreeSet::new();
+        // The operation handed another board's session.
+        {
+            let (mut session, _, _) = rig();
+            let (mut other, _, _) = rig();
+            let mut led = lamp(&mut session, options(Active::High, false));
+            let mut button = key(&mut session, Pull::Up, Active::Low);
+            let mut input = analog(&mut session, Some(3300));
+            match (part, operation) {
+                ("button", "read") => button.open(&mut session).unwrap(),
+                ("analog", "read") => input.open(&mut session).unwrap(),
+                ("led", "set" | "close") => {
+                    led.open(&mut session).unwrap();
+                }
+                _ => {}
+            }
+            let result = match (part, operation) {
+                ("button", "open") => button.open(&mut other).err(),
+                ("button", "read") => button.read(&mut other).err(),
+                ("analog", "open") => input.open(&mut other).err(),
+                ("analog", "read") => input.read(&mut other).err(),
+                ("led", "open") => led.open(&mut other).err(),
+                ("led", "set") => led.set(&mut other, true).err(),
+                _ => led.close(&mut other).err(),
+            };
+            let error = result.expect("another board's handle");
+            assert_eq!(error.kind, ErrorKind::Config, "{part} {operation}");
+            raised.insert(error.kind.name().to_string());
+        }
         for what in troubles() {
             // A session that ended before the operation, and one that is
             // whole when it starts.

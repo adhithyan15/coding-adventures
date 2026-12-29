@@ -85,6 +85,14 @@ neither does a lost link: the pin stays as last driven until the board gets a
 `RESET_VM`, another upload or run, or restarts. That is why `load = Power` is
 refused on every board today.
 
+If the `Led` is gone, or at the end of a program, `session.release_all()`
+sends `RESET_VM`, ends the reservation, and leaves every lamp `unknown`.
+
+A failed `close` still closes the lamp and, while the session can speak, lets
+go of the pin; to try again, `open` then `close`. Every `set` releases the pin
+for a moment before writing it, so a kept output cannot carry a load that must
+never drop.
+
 ## Parts
 
 | Part | Options | Channels |

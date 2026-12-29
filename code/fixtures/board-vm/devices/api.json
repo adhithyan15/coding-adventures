@@ -90,7 +90,7 @@
         {"name": "level", "args": [], "built_in_only": true},
         {"name": "sample", "args": [], "built_in_only": true}
       ],
-      "raises": ["config", "rule_too_large", "closed", "not_ready", "board_refused"],
+      "raises": ["config", "rule_too_large", "closed", "not_ready", "malformed_reading", "board_refused"],
       "poll_pause_ms": 1,
       "i2c_operation_bound_ms": {"open": "OQ-i2c-operation-bound", "proposed": 30},
       "pin_operation_bound_ms": 1,
@@ -261,7 +261,7 @@
           "raises": ["closed", "config", "malformed_reading", "board_refused"],
           "exchanges": true
         },
-        {"name": "close", "args": [], "raises": ["closed", "malformed_reading", "board_refused"], "exchanges": true}
+        {"name": "close", "args": [], "raises": ["closed", "config", "malformed_reading", "board_refused"], "exchanges": true}
       ],
       "properties": [{"name": "state", "type": "actuator_state"}, {"name": "last_commanded", "type": "boolean"}]
     },

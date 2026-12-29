@@ -283,6 +283,19 @@ pub struct Link {
     pub rewrite: VecDeque<Rewrite>,
     /// Rewrites every run reply.
     pub always: Option<Rewrite>,
+    /// Failures and odd answers injected without [`Session::link_mut`], which
+    /// would forget the module the board holds: these reach cached runs.
+    pub injected: Rc<RefCell<Injected>>,
+}
+
+#[derive(Default)]
+pub struct Injected {
+    pub fail: VecDeque<(Call, LinkFailure)>,
+    /// The next run answers with a value of the wrong type.
+    pub wrong_value: bool,
+    /// The next run spends its budget: the board releases everything and
+    /// reports it.
+    pub budget_exceeded: bool,
 }
 
 impl Link {
@@ -306,12 +319,17 @@ impl Link {
             fail: VecDeque::new(),
             rewrite: VecDeque::new(),
             always: None,
+            injected: Default::default(),
         }
     }
 
     fn scripted(&mut self, call: Call) -> Result<(), LinkFailure> {
         if self.fail.front().is_some_and(|(at, _)| *at == call) {
             return Err(self.fail.pop_front().expect("just seen").1);
+        }
+        let mut injected = self.injected.borrow_mut();
+        if injected.fail.front().is_some_and(|(at, _)| *at == call) {
+            return Err(injected.fail.pop_front().expect("just seen").1);
         }
         Ok(())
     }
@@ -396,6 +414,17 @@ impl BoardLink for Link {
             board_vm_runtime::RunStatus::Faulted => RunStatus::Faulted,
         };
         let mut reply = RunReply { status, value };
+        let mut injected = self.injected.borrow_mut();
+        if std::mem::take(&mut injected.wrong_value) {
+            reply.value = Value::Other;
+        }
+        if std::mem::take(&mut injected.budget_exceeded) {
+            self.runtime
+                .release_all()
+                .map_err(|_| Self::board(0x0400))?;
+            reply.status = RunStatus::BudgetExceeded;
+        }
+        drop(injected);
         if let Some(rewrite) = self.always.as_mut() {
             reply = rewrite(reply);
         }

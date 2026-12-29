@@ -1297,11 +1297,11 @@ Each operation has its **own** kinds, listed here. An operation that
 | `button` `close` | none | no |
 | `led` `open` | `closed`, `config`, `malformed_reading`, `board_refused` | yes |
 | `led` `set` | `closed`, `config`, `malformed_reading`, `board_refused` | yes |
-| `led` `close` | `closed`, `malformed_reading`, `board_refused` | yes |
+| `led` `close` | `closed`, `config`, `malformed_reading`, `board_refused` | yes |
 | `analog` `open` | `closed`, `config`, `malformed_reading`, `board_refused` | yes |
 | `analog` `read` | `config`, `closed`, `malformed_reading`, `board_refused` | yes |
 | `analog` `close` | none | no |
-| `bus` `transact` | `config`, `rule_too_large`, `closed`, `not_ready`, `board_refused` | yes |
+| `bus` `transact` | `config`, `rule_too_large`, `closed`, `not_ready`, `malformed_reading`, `board_refused` | yes |
 | `board` `deploy` | `config`, `rule_too_large`, `closed`, `board_refused` | yes |
 | `rule` `plan` | `config`, `rule_too_large`, `unsupported_board` | no |
 | `rule` `stop` | `config` | yes |
@@ -1765,7 +1765,9 @@ above, or fixes a choice the text left open:
   marked `latch_before_direction` in the profile; otherwise `config` at
   `open`. No board has either.
 - **The board table gains two fields:** `pwm_bits` (0 when not stated, and
-  then a PWM lamp is `unsupported_board`) and `latch_before_direction`.
+  then a PWM lamp is `unsupported_board`) and `latch_before_direction`. With
+  `adc_reference_mv` (D2b) they stay profile fields for now and move to
+  `BoardTable` in BVM22 3.3.
   `board-vm-targets` records neither yet. Whether each port really latches
   before direction is **[N]** until H1.
 - **`open` of an open actuator is `config`.** Re-opening is `close`, then
@@ -1775,13 +1777,35 @@ above, or fixes a choice the text left open:
   lit behind an error.
 - **`close`** drives off without keep, which releases the pin. On a session
   that has ended it sends nothing, raises `closed`, and leaves the state
-  `unknown`. A second `close` does nothing.
-- **Error lists.** `led` `open`, `set` and `close` and `button` `open` gained
-  the kinds the table above now lists (`closed`, `config`,
+  `unknown`. A second `close` does nothing. A `close` that fails while the
+  session can still speak sends `RESET_VM`, so the pin is let go even though
+  the lamp is closed; to try again, `open` and then `close`.
+- **An error answer is not a release.** The board refuses some runs before it
+  touches anything (a program it does not hold or will not admit), so a lamp
+  lit by an earlier run stays lit. `not_driven` follows only a run **report**
+  of `Faulted` or `BudgetExceeded`, or a `RESET_VM` that succeeded; on an
+  error answer the library sends that `RESET_VM` itself.
+- **Another board's session changes nothing.** Every `led` operation given a
+  session whose plan did not issue the pin is `config`: nothing is sent, and
+  neither the lamp's phase nor either board's reservation moves. The same
+  happens if a plan is replaced under an open lamp.
+- **`Session::release_all`** is the way out when the lamp object is gone (a
+  binding collected it, a failure policy dropped it, the program is ending).
+  It sends `RESET_VM`, ends the reservation, and every actuator opened before
+  it is no longer open, its state `unknown`. It is `closed` on an ended
+  session and `board_unsafe` if the reset fails.
+- **Every `set` is reset-flagged**, so the pin is undriven in the gap between
+  the release and the write. That is why a kept output alone cannot carry a
+  power load, and why `load="power"` needs more than keep.
+- **Error lists.** `led` `open`, `set` and `close`, `button` `open` and `bus`
+  `transact` gained the kinds the table above now lists (`closed`, `config`,
   `malformed_reading`); `tests/pins.rs` raises each and no other.
 - **`button`** opens the pin as claimed (`open` only checks that the board
   accepts it) and reads it in one module, with no settling sleep after the
   pull resistor is enabled; **[N]** until H1 for long wires.
+- **These tests emulate the device.** The release rules above are written out
+  by hand in the test link (`tests/support/mod.rs`); it is not
+  `board-vm-device`. I1, on the virtual board, is the real check.
 - **Module sizes:** button 16 (open) and 19 (read); LED 19 on GPIO; 16 (off)
   and 17 (a duty over 255) on PWM.
 

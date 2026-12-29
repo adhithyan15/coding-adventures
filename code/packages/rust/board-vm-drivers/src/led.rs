@@ -19,14 +19,19 @@
 //! | --- | --- |
 //! | a successful `open` or `set` | `driven(value)` |
 //! | [`Led::state`] later | `unknown` |
-//! | after a fault, or a reset this library sent | `not_driven` |
+//! | after a run report of a fault, or a reset this library sent | `not_driven` |
 //! | after a failed `close`, or a failed reset | `unknown` |
 //!
 //! **Only one at a time.** Today's boards do not hold an output across
 //! another module (`held_resources` is not yet specified), so while a lamp is
 //! open the session refuses every other transaction. **`close` it, or the
 //! session stays reserved for it**: dropping a `Led` sends nothing, and
-//! neither does the loss of the link, which leaves the pin driven.
+//! neither does the loss of the link, which leaves the pin driven. If the
+//! object is gone, [`Session::release_all`] lets go of everything.
+//!
+//! **Every `set` is reset-flagged**, so the pin is undriven for the gap
+//! between the release and the write. A kept output is therefore not enough
+//! to carry a load that must never drop.
 
 use crate::button::Active;
 use crate::emit::PinProgram;
@@ -96,6 +101,8 @@ pub struct Led {
     commanded: bool,
     confirmed_ms: u64,
     not_driven: bool,
+    /// The session's count of releases when this lamp was opened.
+    releases: u32,
 }
 
 fn config(detail: &'static str) -> DeviceError {
@@ -130,7 +137,28 @@ impl Led {
             commanded: false,
             confirmed_ms: 0,
             not_driven: false,
+            releases: 0,
         })
+    }
+
+    /// `config` unless this session's plan issued the lamp's pin. Everything
+    /// that reads or changes the session asks first: a lamp on board A must
+    /// never give up, or report on, board B's hold of the same pin number.
+    fn ours<L: BoardLink, C: Clock>(&self, session: &Session<L, C>) -> Result<(), DeviceError> {
+        if session.plan().issued_pin(&self.pin) {
+            Ok(())
+        } else {
+            Err(config("the handle belongs to another board"))
+        }
+    }
+
+    /// The phase, after any [`Session::release_all`] since `open`: that let
+    /// go of the pin without this lamp's knowing what it now is.
+    fn phase_in<L: BoardLink, C: Clock>(&self, session: &Session<L, C>) -> Phase {
+        match self.phase {
+            Phase::Open if self.releases != session.releases() => Phase::FailedClose,
+            phase => phase,
+        }
     }
 
     /// The one module that puts the lamp on or off.
@@ -189,19 +217,29 @@ impl Led {
         Ok(())
     }
 
-    /// What a failed run says about the pin.
+    /// What a failed run says about the pin. Returns whether a `RESET_VM`
+    /// has been sent for it.
+    ///
+    /// Only two things show that the board let go: a run **report** saying
+    /// the run faulted or spent its budget, and a `RESET_VM` that succeeded.
+    /// An error **answer** shows nothing. The board refuses some runs before
+    /// it touches anything (a program it does not hold, or will not admit),
+    /// so a lamp lit by an earlier run stays lit.
     fn learn<L: BoardLink, C: Clock>(
         &mut self,
         session: &mut Session<L, C>,
         error: &mut DeviceError,
-    ) {
-        let released = match error.kind {
-            // The board's fault released everything, kept or not.
-            ErrorKind::BoardRefused => true,
-            ErrorKind::BoardFault => error.reset == Some(ResetOutcome::Ok),
-            // The answer cannot be trusted, so neither can the pin: let go.
-            ErrorKind::MalformedReading => session.abandon() == ResetOutcome::Ok,
-            _ => false,
+    ) -> bool {
+        let (released, reset_sent) = match error.kind {
+            // A report: no error code came with it.
+            ErrorKind::BoardRefused if error.board_code.is_none() => (true, false),
+            // An error answer, or an answer that cannot be believed: let go.
+            ErrorKind::BoardRefused | ErrorKind::MalformedReading => {
+                (session.abandon() == ResetOutcome::Ok, true)
+            }
+            // The session has already sent the reset.
+            ErrorKind::BoardFault => (error.reset == Some(ResetOutcome::Ok), true),
+            _ => (false, false),
         };
         if released {
             self.not_driven = true;
@@ -209,6 +247,7 @@ impl Led {
         if released || error.board_code.is_some() {
             self.confirmed_ms = session.now_or_last();
         }
+        reset_sent
     }
 
     /// Run the module that drives `value` and keeps it.
@@ -253,8 +292,9 @@ impl Led {
         &mut self,
         session: &mut Session<L, C>,
     ) -> Result<ActuatorState, DeviceError> {
+        self.ours(session)?;
         session.usable()?;
-        if self.phase == Phase::Open {
+        if self.phase_in(session) == Phase::Open {
             return Err(config("the lamp is already open"));
         }
         self.phase = Phase::Closed;
@@ -265,7 +305,8 @@ impl Led {
         match session.now() {
             Ok(now) => {
                 self.phase = Phase::Open;
-                session.hold(Some(self.pin.pin()));
+                self.releases = session.releases();
+                session.hold(self.pin.pin());
                 Ok(self.driven(safe, now))
             }
             // `open` fails, so nothing may stay lit behind it.
@@ -291,8 +332,9 @@ impl Led {
         session: &mut Session<L, C>,
         value: bool,
     ) -> Result<ActuatorState, DeviceError> {
+        self.ours(session)?;
         session.usable()?;
-        if self.phase != Phase::Open {
+        if self.phase_in(session) != Phase::Open {
             return Err(closed());
         }
         session.now()?;
@@ -316,6 +358,13 @@ impl Led {
         if self.phase != Phase::Open {
             return Ok(());
         }
+        // Another board's session: change nothing, here or there. This comes
+        // before the count of releases, which is the other session's too.
+        self.ours(session)
+            .map_err(|error| self.located(error, "close"))?;
+        if self.phase_in(session) != Phase::Open {
+            return Ok(());
+        }
         let off = self.program(false);
         let mut result = match session.run_pin(&self.pin, off, RunMode::Release) {
             Ok(Value::Unit) => Ok(()),
@@ -323,10 +372,13 @@ impl Led {
             Err(error) => Err(error),
         };
         if let Err(error) = &mut result {
-            // A lamp that cannot be closed is let go of if it can be.
-            self.learn(session, error);
+            // The lamp is closed whatever happened, so it must not stay lit
+            // if the board can still be told to let go.
+            if !self.learn(session, error) && session.usable().is_ok() {
+                session.abandon();
+            }
         }
-        session.hold(None);
+        session.unhold(self.pin.pin());
         self.phase = match result {
             Ok(()) => Phase::Closed,
             Err(_) => Phase::FailedClose,
@@ -339,7 +391,9 @@ impl Led {
         &self,
         session: &mut Session<L, C>,
     ) -> Result<ActuatorState, DeviceError> {
-        let not_driven = match self.phase {
+        self.ours(session)
+            .map_err(|error| self.located(error, "state"))?;
+        let not_driven = match self.phase_in(session) {
             Phase::FailedClose => false,
             // "Unsafe" wins over "closed": it is the message to read.
             Phase::Closed if session.is_unsafe() => {
@@ -375,7 +429,9 @@ impl Led {
         &self,
         session: &Session<L, C>,
     ) -> Result<bool, DeviceError> {
-        if self.phase != Phase::Open || session.is_closed() {
+        self.ours(session)
+            .map_err(|error| self.located(error, "last_commanded"))?;
+        if self.phase_in(session) != Phase::Open || session.is_closed() {
             return Err(self.located(closed(), "last_commanded"));
         }
         Ok(self.commanded)

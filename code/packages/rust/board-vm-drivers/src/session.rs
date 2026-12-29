@@ -177,6 +177,9 @@ pub struct Session<L: BoardLink, C: Clock> {
     /// The pin of the open actuator, whose output any other module would
     /// release.
     actuator: Option<u8>,
+    /// How many times [`Session::release_all`] has been asked for. An
+    /// actuator opened before the latest one is no longer open.
+    releases: u32,
     last_ms: i64,
 }
 
@@ -190,6 +193,7 @@ impl<L: BoardLink, C: Clock> Session<L, C> {
             loaded: None,
             state: State::Ready,
             actuator: None,
+            releases: 0,
             last_ms: 0,
         }
     }
@@ -229,9 +233,42 @@ impl<L: BoardLink, C: Clock> Session<L, C> {
         self.state == State::Unsafe
     }
 
-    /// Record that the actuator on `pin` holds it, or that none does.
-    pub(crate) fn hold(&mut self, pin: Option<u8>) {
-        self.actuator = pin;
+    /// Record that the actuator on `pin` holds the session.
+    pub(crate) fn hold(&mut self, pin: u8) {
+        self.actuator = Some(pin);
+    }
+
+    /// Give up the hold, if the actuator on `pin` is the one that has it.
+    pub(crate) fn unhold(&mut self, pin: u8) {
+        if self.actuator == Some(pin) {
+            self.actuator = None;
+        }
+    }
+
+    pub(crate) fn releases(&self) -> u32 {
+        self.releases
+    }
+
+    /// Release everything the board holds for this session: `RESET_VM`, then
+    /// no actuator holds the session and every one opened before now is no
+    /// longer open, its state `unknown`.
+    ///
+    /// This is the way out when the lamp object itself is gone (collected by
+    /// a language binding, dropped by a failure policy) or cannot be closed,
+    /// and what the end of a program should call. `closed` if the session has
+    /// ended, when nothing can be sent; `board_unsafe` if the reset fails.
+    pub fn release_all(&mut self) -> Result<(), DeviceError> {
+        let located = |mut error: DeviceError| {
+            error.operation = Some("release_all");
+            error
+        };
+        self.usable().map_err(located)?;
+        self.releases = self.releases.wrapping_add(1);
+        if self.abandon() == ResetOutcome::Failed {
+            return Err(located(DeviceError::new(ErrorKind::BoardUnsafe)));
+        }
+        self.actuator = None;
+        Ok(())
     }
 
     /// The last time the clock gave that could be believed, after asking
