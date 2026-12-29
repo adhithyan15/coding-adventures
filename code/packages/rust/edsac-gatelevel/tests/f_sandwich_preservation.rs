@@ -58,10 +58,20 @@ fn expected_initial(code: u8, destination: Destination) -> EdsacState {
     }
 }
 
+fn short_multiplicand(raw: u32) -> [u16; 3] {
+    let value = u128::from(raw & 0x1ffff) << 28;
+    [
+        ((value >> 30) & 0x7fff) as u16,
+        ((value >> 15) & 0x7fff) as u16,
+        (value & 0x7fff) as u16,
+    ]
+}
+
 fn expected_output_frame(initial: &EdsacState, code: u8) -> EdsacState {
     let mut expected = initial.clone();
     expected.scr = 1;
     expected.order_tank = O_101;
+    expected.multiplicand = short_multiplicand(initial.memory[101]);
     expected.output.push(code);
     expected.last_output = code;
     expected
@@ -71,6 +81,7 @@ fn expected_final_frame(initial: &EdsacState, code: u8, destination: Destination
     let mut expected = expected_output_frame(initial, code);
     expected.scr = 2;
     expected.order_tank = destination.instruction;
+    expected.multiplicand = short_multiplicand(destination.initial);
     expected.memory[destination.address] =
         (destination.initial & !OUTPUT_FIELD) | (u32::from(code) << 12);
     expected
@@ -169,18 +180,38 @@ fn output_then_function_preserves_the_independent_destination_frame_for_96_cases
             functional
                 .write_memory(destination.address, destination.initial)
                 .unwrap();
-            gate.write_memory(destination.address, destination.initial).unwrap();
-            assert_eq!(functional.state(), initial, "functional input frame for {code}/{destination:?}");
-            assert_eq!(gate.state(), initial, "gate input frame for {code}/{destination:?}");
+            gate.write_memory(destination.address, destination.initial)
+                .unwrap();
+            assert_eq!(
+                functional.state(),
+                initial,
+                "functional input frame for {code}/{destination:?}"
+            );
+            assert_eq!(
+                gate.state(),
+                initial,
+                "gate input frame for {code}/{destination:?}"
+            );
 
             let after_o = expected_output_frame(&initial, code);
             assert_eq!(functional.step().unwrap(), expected_o_trace(code));
             assert_eq!(gate.step().unwrap(), expected_o_trace(code));
-            assert_eq!(functional.state(), after_o, "functional O frame for {code}/{destination:?}");
-            assert_eq!(gate.state(), after_o, "gate O frame for {code}/{destination:?}");
+            assert_eq!(
+                functional.state(),
+                after_o,
+                "functional O frame for {code}/{destination:?}"
+            );
+            assert_eq!(
+                gate.state(),
+                after_o,
+                "gate O frame for {code}/{destination:?}"
+            );
 
             let expected = expected_final_frame(&initial, code, destination);
-            assert_eq!(functional.step().unwrap(), expected_f_trace(code, destination));
+            assert_eq!(
+                functional.step().unwrap(),
+                expected_f_trace(code, destination)
+            );
             assert_eq!(gate.step().unwrap(), expected_f_trace(code, destination));
             let functional_state = functional.state();
             let gate_state = gate.state();
@@ -223,4 +254,3 @@ fn output_then_function_preserves_the_independent_destination_frame_for_96_cases
     }
     assert_eq!(case_count, 96);
 }
-
