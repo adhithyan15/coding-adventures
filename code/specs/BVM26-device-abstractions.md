@@ -48,9 +48,15 @@ Think of four floors in a building. Each floor talks only to the one below:
 ```
 
 Floors 1 and 2 are written once, in Rust. Floors 3 and 4 are written in each
-language, so that they feel native there. This is the rule the clients already
-follow: their READMEs say that framing, bytecode and validation live in Rust
-and the language is sugar over it.
+language, so that they feel native there, as thin layers over that one
+implementation. This is the rule the clients already follow: their READMEs
+say that framing, bytecode and validation live in Rust and the language is
+sugar over it.
+
+**This is decided, not recommended.** The owner, 2026-12-28: "We should
+definitely do one implementation for sensors and then expose it via idiomatic
+implementations in each language." [§1](#1-layers) states what follows from
+it.
 
 ## What exists today
 
@@ -120,7 +126,7 @@ PWM on the ESP32 and Pico are port work (items PT1 and PT2).
 
 | # | Question | Decision |
 | --- | --- | --- |
-| 1 | Where drivers live | One Rust crate, `board-vm-drivers`; languages do not copy register maps or compensation arithmetic |
+| 1 | Where drivers live | **Decided by the owner, 2026-12-28.** One Rust crate, `board-vm-drivers`; languages must not copy register maps, compensation arithmetic or the transactions a driver sends ([§1](#1-layers)) |
 | 2 | How a driver talks to a board | Sans-I/O: it returns the next bus transaction and is handed the result; each client's transport carries the module |
 | 3 | User-written drivers | The same bus transaction is exposed in all five languages, with a scripted fake part to test against |
 | 4 | Where conversion runs | On the host in V1; nothing in V1 needs an unapproved VM instruction |
@@ -381,6 +387,29 @@ about 14 (about 975 and 11 on a tick with the clock check). These are upper boun
 transport, and BVM27 changes the byte counts.
 
 ## 1. Layers
+
+**One implementation.** The four floors of [the idea](#the-idea) are a rule,
+decided by the owner on 2026-12-28:
+
+- **Floors 1 and 2, the bus and the drivers, are written once, in Rust**
+  (`board-vm-drivers`): each part's register map, its arithmetic, the
+  transactions it sends, and the typing of its faults.
+- **Floors 3 and 4, device objects and composition, are written in each
+  language**, idiomatically, as thin layers over that one implementation.
+- **No language package may re-implement a driver's register map, its
+  arithmetic or the transaction it sends.** A register address, a scale
+  factor or a compensation formula in a language package is a defect, however
+  small.
+- A language reaches the Rust drivers in one of two ways, drawn in
+  [§6](#one-implementation): Python, Ruby and Elixir through their native
+  extension; Lua and AWK through `board-vm-session`. There is no third.
+- **A user's own driver is the only driver code written in a language**
+  ([Bus](#bus), and the worked MCP9808-class example of §8). It is written
+  against the same Rust transaction builder, through `transact` or the
+  session's `i2c` verb: it chooses the steps, and Rust builds, checks and
+  sends the module. So the bus layer is still single, even there.
+
+[§8](#8-testing-bar) says how each package proves it.
 
 ### Handles: authority is per part
 
@@ -1520,13 +1549,30 @@ independent of the fake: the data sheet's worked example, `oracle.py`, and
 hardware captures. One command regenerates them. Negative controls: a changed
 calibration byte, a dropped transaction and a reordered one must fail.
 
+**No second implementation.** Each language package's tests prove that it
+adds none ([§1](#1-layers)). The conformance transcripts above are the means:
+the same transcript, run through every language, must send **byte-identical
+bus transactions** (the same modules, compared as bytes, or by the CRC trace
+for Lua and AWK) and return **identical integers** from the Rust driver, for
+every channel of every reading and for every error kind. A package that
+computed a value itself, or built a transaction itself, would have to match
+the Rust driver bit for bit on every vector to pass, and the negative
+controls above (a changed calibration byte, a dropped or reordered
+transaction) must fail in every language alike.
+
 **User drivers.** Each language ships one worked driver for an MCP9808-class
 temperature sensor, written only on the bus layer and tested against the
-scripted part, to the same transcripts. It is the tutorial for writing one.
+scripted part, to the same transcripts. It is the tutorial for writing one,
+and it is the only kind of driver code a language package contains. It uses
+the same Rust transaction builder as the built-in drivers, so its modules
+are byte-identical across languages too.
 
 ## 9. Work breakdown
 
-A plan in dependency order, one pull request each; live status belongs in
+**This breakdown is the plan, not a suggestion**: drivers are D1 and D2a–c,
+in Rust, once; the language items (P1a–c, R1, E1, L1, A1) build only floors 3
+and 4 over them and contain no driver ([§1](#1-layers)). In dependency order,
+one pull request each; live status belongs in
 GitHub issues. "Done" always includes §8's bar for the code touched. "BVM22
 1–3" are its migration steps: language packages wait for them, because step 3
 rewrites the same clients and deletes what they would otherwise have used.
@@ -1664,6 +1710,12 @@ its extreme, a zero divisor, and inputs that make each unsigned step wrap in
 C (`reading_out_of_range`). The Rust driver and BVM24's oracle
 must give the same integers and the same error kinds.
 
+**`bme280_reference.py` is a test oracle, never an implementation.** It
+exists to check the one Rust driver against the data sheet's arithmetic. It
+is not shipped, and no language package may import it, copy it or compute a
+reading with it: the Python package gets its readings from the Rust driver
+like every other ([§1](#1-layers)).
+
 | Device | Option | Unit | Values | Required |
 | --- | --- | --- | --- | --- |
 | `lsm6dsox` | `accel_range_g` | `g` | `2`, `4`, `8`, `16` | yes |
@@ -1705,13 +1757,17 @@ The other numeric limits, gathered so that one table can be checked:
 
 ## Open questions for the owner
 
-Each has a recommendation where there is one; none is decided.
+Each has a recommendation where there is one. Question 1 is decided; the
+rest are open.
 
-1. **Drivers written once in Rust?** The alternative, five implementations,
-   reads more like "built in high-level languages" and costs five copies of
-   every formula and fix. Recommendation: Rust, provided the bus transaction is
-   identical in all five languages, there is a scripted fake part, and each
-   language has a worked driver of its own.
+1. **Drivers written once in Rust? Decided, 2026-12-28: yes.** The owner:
+   "We should definitely do one implementation for sensors and then expose it
+   via idiomatic implementations in each language." Floors 1 and 2 are
+   written once, in Rust; floors 3 and 4 are idiomatic in each language, as
+   thin layers over that one implementation ([§1](#1-layers)). The
+   conditions the recommendation named stand as requirements: the bus
+   transaction is identical in all five languages, there is a scripted fake
+   part, and each language has a worked driver of its own.
 2. **BVM24 D6 first?** Typed bus errors, with the runtime error kind in the
    error payload and a real Uno bus timeout. Recommendation: yes; then D5
    before D1–D4.

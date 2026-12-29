@@ -138,7 +138,11 @@ print([o["name"] for o in led["options"] if o.get("required") is True])
   stack.
 - The validator implements only the keywords the schema uses and rejects any
   other.
-- `bme280_reference.py` is a reference for vectors, not the driver.
+- **`bme280_reference.py` is a test oracle, never a shipped implementation.**
+  BVM26 has one implementation of each driver, in Rust (decided by the owner,
+  2026-12-28). This file checks that driver against the data sheet's
+  arithmetic. No language package may import it, copy it or compute a
+  reading with it.
   `calibration` comes only from its open check; a step of a read that does
   not fit is `reading_out_of_range`. Its
   vectors' values are cross-checked against the data sheet's floating-point

@@ -67,3 +67,9 @@
   line after a heading or a closed fence counts as an indented code block.
   Lines are split only at a line feed. The README's "Accepted limits" states
   where the line is drawn.
+
+### Documentation
+
+- The README says `bme280_reference.py` is a test oracle and never a shipped
+  implementation, following the owner's decision (2026-12-28) that drivers
+  are written once, in Rust.
