@@ -2,6 +2,7 @@
  * Rules and patterns for ambient capability and VER15 CWE detection.
  */
 
+import { FrozenSet } from "./frozen-set.js";
 import type { AmbientCapability, CWEId } from "./types.js";
 
 export interface CapabilityRule {
@@ -71,7 +72,8 @@ export const CAPABILITY_RULES: Readonly<Record<AmbientCapability, CapabilityRule
   },
 });
 
-export const FS_READ_METHODS = new Set([
+// Each detection set below is a FrozenSet: importers may ask, never edit.
+export const FS_READ_METHODS: ReadonlySet<string> = new FrozenSet([
   "readFile",
   "readFileSync",
   "createReadStream",
@@ -91,7 +93,7 @@ export const FS_READ_METHODS = new Set([
   "watchFile",
 ]);
 
-export const FS_WRITE_METHODS = new Set([
+export const FS_WRITE_METHODS: ReadonlySet<string> = new FrozenSet([
   "writeFile",
   "writeFileSync",
   "appendFile",
@@ -121,7 +123,7 @@ export const FS_WRITE_METHODS = new Set([
  * Short fs method names that also appear on non-fs objects (e.g. streams, buffers, timers).
  * Require an fs-like receiver or fs import alias unless called as an unambiguous *Sync name.
  */
-export const AMBIGUOUS_FS_METHODS = new Set([
+export const AMBIGUOUS_FS_METHODS: ReadonlySet<string> = new FrozenSet([
   "read",
   "open",
   "stat",
@@ -135,7 +137,7 @@ export const AMBIGUOUS_FS_METHODS = new Set([
   "truncate",
 ]);
 
-export const NET_MODULES = new Set([
+export const NET_MODULES: ReadonlySet<string> = new FrozenSet([
   "net",
   "node:net",
   "http",
@@ -153,7 +155,7 @@ export const NET_MODULES = new Set([
   "axios",
 ]);
 
-export const PROCESS_METHODS = new Set([
+export const PROCESS_METHODS: ReadonlySet<string> = new FrozenSet([
   "spawn",
   "spawnSync",
   "exec",
@@ -163,7 +165,7 @@ export const PROCESS_METHODS = new Set([
   "fork",
 ]);
 
-export const BANNED_PROTO_PROPERTIES = new Set(["__proto__", "prototype", "constructor"]);
+export const BANNED_PROTO_PROPERTIES: ReadonlySet<string> = new FrozenSet(["__proto__", "prototype", "constructor"]);
 
 export const MAX_REGEX_PATTERN_LEN = 16_384;
 
