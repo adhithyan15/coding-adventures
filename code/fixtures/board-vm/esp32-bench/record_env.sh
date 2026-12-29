@@ -16,12 +16,12 @@ run=$(cd "${1:?usage: record_env.sh <run-dir> [<image-dir>]}" && pwd) || exit 1
 image_dir=${2:-}
 here=$(cd "$(dirname "$0")" && pwd) || exit 1
 [[ -f "$run/meta.json" ]] || { echo "$run has no meta.json: not a bench.py run" >&2; exit 1; }
-board=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["board"])' "$run/meta.json") || exit 1
+board=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["board"])' "$run/meta.json") || exit 1
 # The source section below describes this checkout, so it must be the one
 # the run was built from. Recorded later, from a checkout that has moved on,
 # it would name the wrong commit and fixture tree: refuse, and say where to
 # run it from instead.
-run_commit=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["commit"])' "$run/meta.json") || exit 1
+run_commit=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["commit"])' "$run/meta.json") || exit 1
 head_commit=$(git -C "$here" rev-parse HEAD) || exit 1
 if [[ "$run_commit" != "$head_commit" ]]; then
     echo "$run was built from $run_commit but this checkout is at $head_commit;" >&2
@@ -85,7 +85,7 @@ version() { # <label> <command...>: first line of its version output
     # interpreter's own SDK, not only the Arduino core above: record the
     # source it was built from and the SDK, from the same variables its
     # build script reads.
-    interp=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("interpreter", ""))' "$run/meta.json")
+    interp=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("interpreter", ""))' "$run/meta.json")
     if [[ -n "$interp" ]]; then
         echo "## interpreter ($interp)"
         idf_version() { # <idf-path>: the release ESP-IDF states in version.cmake
