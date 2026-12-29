@@ -691,6 +691,39 @@ pub trait UnoR4Backend {
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError>;
     fn now_ms(&self) -> u32;
 
+    // ## Release (BVM22, "Run-time faults and release")
+    //
+    // Each returns what it names to the safe state: every pin involved
+    // undriven (input, no pull, its pin function select back to plain
+    // GPIO, so no peripheral drives it) and the peripheral stopped. The
+    // board calls them for a closed handle, for an open that failed part
+    // way (`close_*` after a failed `open_*`), from the runtime's
+    // `release_all` and from the fault-stop hook. Each must be harmless on
+    // something never opened or driven.
+    //
+    // None has a default, unlike the operations above: a backend that
+    // forgot one would leave that output driven through `STOP`, which is
+    // the bug these replace, so a backend without them does not compile. A
+    // backend that offers no such peripheral says so in its own body.
+
+    /// Undrive a pin opened as GPIO.
+    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError>;
+    /// Stop the pin's PWM output and undrive the pin.
+    fn release_pwm(&mut self, pin: u8) -> Result<(), HalError>;
+    /// Stop the DAC and undrive its pin.
+    fn release_dac(&mut self, pin: u8) -> Result<(), HalError>;
+    /// Blank the LED matrix and undrive its pins.
+    fn release_led_matrix(&mut self) -> Result<(), HalError>;
+    /// Stop the I²C controller and undrive its pins.
+    fn close_i2c(&mut self, bus: u8) -> Result<(), HalError>;
+    /// Stop the SPI controller and undrive its pins and every chip select
+    /// it drove.
+    fn close_spi(&mut self, bus: u8) -> Result<(), HalError>;
+    /// Stop the UART and undrive its pins.
+    fn close_uart(&mut self, bus: u8) -> Result<(), HalError>;
+    /// Stop the CAN controller and undrive its pins.
+    fn close_can(&mut self, bus: u8) -> Result<(), HalError>;
+
     fn supports_pwm(&self) -> bool {
         false
     }
@@ -1067,9 +1100,17 @@ where
     //
     // A token is never masked: a token the board did not issue is refused,
     // not read as whichever pin or bus its low bits name.
+    //
+    // An open that fails returns no token, so the runtime can never close
+    // it: each open below releases what it may have attached before it
+    // returns the error (BVM22, "a failing open leaves nothing attached").
+    // The release's own result cannot improve on that error.
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         let pin = normalize_gpio_pin(pin, mode)?;
-        self.backend.configure_gpio(pin, mode)?;
+        if let Err(error) = self.backend.configure_gpio(pin, mode) {
+            let _ = self.backend.release_gpio(pin);
+            return Err(error);
+        }
         Ok(pin as u32)
     }
 
@@ -1083,8 +1124,12 @@ where
         self.backend.read_gpio(pin)
     }
 
-    fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
+    /// Undrive the pin the token names. It was once a no-op, which left a
+    /// closed output driving its last level through `STOP` and `RESET_VM`.
+    fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
+        let pin = u16::try_from(token).map_err(|_| HalError::InvalidPin)?;
+        let pin = normalize_digital_pin(pin)?;
+        self.backend.release_gpio(pin)
     }
 
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
@@ -1115,19 +1160,28 @@ where
 
     fn i2c_open(&mut self, bus: u16) -> Result<u32, HalError> {
         let bus = normalize_i2c_bus(self.variant, bus)?;
-        self.backend.open_i2c(bus)?;
+        if let Err(error) = self.backend.open_i2c(bus) {
+            let _ = self.backend.close_i2c(bus);
+            return Err(error);
+        }
         Ok(bus as u32)
     }
 
     fn spi_open(&mut self, bus: u16) -> Result<u32, HalError> {
         let bus = normalize_spi_bus(self.variant, bus)?;
-        self.backend.open_spi(bus)?;
+        if let Err(error) = self.backend.open_spi(bus) {
+            let _ = self.backend.close_spi(bus);
+            return Err(error);
+        }
         Ok(bus as u32)
     }
 
     fn uart_open(&mut self, bus: u16) -> Result<u32, HalError> {
         let bus = normalize_uart_bus(self.variant, bus)?;
-        self.backend.open_uart(bus)?;
+        if let Err(error) = self.backend.open_uart(bus) {
+            let _ = self.backend.close_uart(bus);
+            return Err(error);
+        }
         Ok(bus as u32)
     }
 
@@ -1143,7 +1197,10 @@ where
 
     fn can_open(&mut self, bus: u16) -> Result<u32, HalError> {
         let bus = normalize_can_bus(self.variant, bus)?;
-        self.backend.open_can(bus)?;
+        if let Err(error) = self.backend.open_can(bus) {
+            let _ = self.backend.close_can(bus);
+            return Err(error);
+        }
         Ok(bus as u32)
     }
 
@@ -1443,6 +1500,82 @@ where
             return Err(HalError::UnsupportedMode);
         }
         self.backend.led_matrix_frame(frame)
+    }
+
+    // ## Release (BVM22, "Run-time faults and release")
+    //
+    // The runtime calls these from `release_all`. The trait gives them no
+    // defaults, so every port states what each does; a later step generates
+    // the arms from the `features!` set. Each checks its argument as the
+    // matching write or open did, and asks the backend only about what that
+    // call could have reached:
+    //
+    // | release              | argument the write/open refused | answer        |
+    // |----------------------|---------------------------------|---------------|
+    // | `pwm_release(pin)`   | not a PWM pin                   | `Ok`, nothing touched: `pwm_write` refused it first |
+    // | `dac_release(pin)`   | not a DAC pin                   | `Ok`, likewise |
+    // | `led_matrix_release` | a variant with no matrix        | `Ok`, likewise |
+    // | `*_close(token)`     | a token naming no bus           | `InvalidPin`: no open issued it |
+    //
+    // (The runtime records a PWM or DAC pin before the write, so it may ask
+    // to release a pin the write then refused.)
+    const PIN_COUNT: u16 = UNO_R4_PIN_COUNT;
+
+    fn pwm_release(&mut self, pin: u16) -> Result<(), HalError> {
+        match normalize_pwm_pin(pin) {
+            Ok(pin) => self.backend.release_pwm(pin),
+            Err(_) => Ok(()),
+        }
+    }
+
+    fn dac_release(&mut self, pin: u16) -> Result<(), HalError> {
+        match normalize_dac_pin(pin) {
+            Ok(pin) => self.backend.release_dac(pin),
+            Err(_) => Ok(()),
+        }
+    }
+
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        if self.target().supports_led_matrix {
+            self.backend.release_led_matrix()
+        } else {
+            Ok(())
+        }
+    }
+
+    fn i2c_close(&mut self, token: u32) -> Result<(), HalError> {
+        let bus = normalize_i2c_token(self.variant, token)?;
+        self.backend.close_i2c(bus)
+    }
+
+    fn spi_close(&mut self, token: u32) -> Result<(), HalError> {
+        let bus = normalize_spi_token(self.variant, token)?;
+        self.backend.close_spi(bus)
+    }
+
+    fn uart_close(&mut self, token: u32) -> Result<(), HalError> {
+        let bus = normalize_uart_token(self.variant, token)?;
+        self.backend.close_uart(bus)
+    }
+
+    fn can_close(&mut self, token: u32) -> Result<(), HalError> {
+        let bus = normalize_can_token(self.variant, token)?;
+        self.backend.close_can(bus)
+    }
+
+    /// Undrive every pin a program could drive: each header pin with a
+    /// mode (0 to 19; the transport is USB, on no header pin), and on the
+    /// WiFi the LED matrix, whose pins are not in the table. It cannot fail:
+    /// a release that fails is skipped and the rest still run.
+    fn fault_stop(&mut self) {
+        for descriptor in UNO_R4_DIGITAL_PINS.iter() {
+            if descriptor.supports_input || descriptor.supports_output {
+                let _ = self.backend.release_gpio(descriptor.arduino_pin);
+            }
+        }
+        if self.target().supports_led_matrix {
+            let _ = self.backend.release_led_matrix();
+        }
     }
 
     fn supports_bootloader_reboot(&self) -> bool {
@@ -2016,6 +2149,14 @@ mod tests {
         NetworkDnsSetServer(u8, u32),
         LedMatrixFrame([u32; 3]),
         BootloaderReboot,
+        ReleaseGpio(u8),
+        ReleasePwm(u8),
+        ReleaseDac(u8),
+        ReleaseLedMatrix,
+        CloseI2c(u8),
+        CloseSpi(u8),
+        CloseUart(u8),
+        CloseCan(u8),
     }
 
     struct FakeBackend {
@@ -2055,6 +2196,46 @@ mod tests {
 
         fn now_ms(&self) -> u32 {
             self.now_ms
+        }
+
+        fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+            self.events.push(Event::ReleaseGpio(pin));
+            Ok(())
+        }
+
+        fn release_pwm(&mut self, pin: u8) -> Result<(), HalError> {
+            self.events.push(Event::ReleasePwm(pin));
+            Ok(())
+        }
+
+        fn release_dac(&mut self, pin: u8) -> Result<(), HalError> {
+            self.events.push(Event::ReleaseDac(pin));
+            Ok(())
+        }
+
+        fn release_led_matrix(&mut self) -> Result<(), HalError> {
+            self.events.push(Event::ReleaseLedMatrix);
+            Ok(())
+        }
+
+        fn close_i2c(&mut self, bus: u8) -> Result<(), HalError> {
+            self.events.push(Event::CloseI2c(bus));
+            Ok(())
+        }
+
+        fn close_spi(&mut self, bus: u8) -> Result<(), HalError> {
+            self.events.push(Event::CloseSpi(bus));
+            Ok(())
+        }
+
+        fn close_uart(&mut self, bus: u8) -> Result<(), HalError> {
+            self.events.push(Event::CloseUart(bus));
+            Ok(())
+        }
+
+        fn close_can(&mut self, bus: u8) -> Result<(), HalError> {
+            self.events.push(Event::CloseCan(bus));
+            Ok(())
         }
 
         fn supports_pwm(&self) -> bool {
@@ -2538,6 +2719,8 @@ mod tests {
                 Event::Sleep(250),
                 Event::Write(13, Level::Low),
                 Event::Sleep(250),
+                // The foreground budget stop ends the run: pin undriven.
+                Event::ReleaseGpio(13),
             ]
         );
     }

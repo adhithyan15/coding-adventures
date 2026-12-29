@@ -96,6 +96,53 @@ impl UnoR4Backend for UnoR4WifiLedBackend {
         self.matrix.set_frame(frame);
         Ok(())
     }
+
+    // ## Release (BVM22, "Run-time faults and release")
+    //
+    // This backend drives two things: the LED on D13 and the LED matrix.
+    // It configures no other pin (`configure_gpio` refuses them) and offers
+    // no PWM, DAC or bus (`supports_*` are all false, so the board refuses
+    // those calls before they reach it), so the releases of those have
+    // nothing to undo.
+
+    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+        if pin == UNO_R4_WIFI_LED_PIN {
+            if let Some(led) = self.led.take() {
+                led.release();
+            }
+        }
+        Ok(())
+    }
+
+    fn release_pwm(&mut self, _pin: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn release_dac(&mut self, _pin: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    /// Blank the matrix and turn its charlieplexed pins back to inputs.
+    fn release_led_matrix(&mut self) -> Result<(), HalError> {
+        self.matrix.clear();
+        Ok(())
+    }
+
+    fn close_i2c(&mut self, _bus: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn close_spi(&mut self, _bus: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn close_uart(&mut self, _bus: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn close_can(&mut self, _bus: u8) -> Result<(), HalError> {
+        Ok(())
+    }
 }
 
 #[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
@@ -357,6 +404,70 @@ impl UnoR4Backend for UnoR4WifiPwmBackend {
     fn reboot_to_bootloader(&mut self) -> Result<(), HalError> {
         board_vm_uno_r4_usb_cdc::reboot_to_bootloader()
     }
+
+    // ## Release (BVM22, "Run-time faults and release")
+    //
+    // Each stops its peripheral and undrives its pins through the bridge;
+    // the bridge answers false only when a pin could not be undriven.
+
+    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+        self.inner.release_gpio(pin)
+    }
+
+    fn release_pwm(&mut self, pin: u8) -> Result<(), HalError> {
+        bridge_result(unsafe { board_io_ffi::board_vm_uno_r4_pwm_release(pin) })
+    }
+
+    fn release_dac(&mut self, pin: u8) -> Result<(), HalError> {
+        bridge_result(unsafe { board_io_ffi::board_vm_uno_r4_dac_release(pin) })
+    }
+
+    fn release_led_matrix(&mut self) -> Result<(), HalError> {
+        self.inner.release_led_matrix()
+    }
+
+    fn close_i2c(&mut self, bus: u8) -> Result<(), HalError> {
+        bridge_result(unsafe { board_io_ffi::board_vm_uno_r4_i2c_close(bus) })
+    }
+
+    fn close_spi(&mut self, bus: u8) -> Result<(), HalError> {
+        bridge_result(unsafe { board_io_ffi::board_vm_uno_r4_spi_close(bus) })
+    }
+
+    /// Drop the UART (SCI9, the module link on pins 22 and 23) and undrive
+    /// both pins.
+    fn close_uart(&mut self, bus: u8) -> Result<(), HalError> {
+        if bus != 0 {
+            return Err(HalError::InvalidPin);
+        }
+        self.uart = None;
+        let tx = unsafe {
+            board_io_ffi::board_vm_uno_r4_pin_release(
+                board_vm_uno_r4_uart::UNO_R4_WIFI_SERIAL_TX_PIN,
+            )
+        };
+        let rx = unsafe {
+            board_io_ffi::board_vm_uno_r4_pin_release(
+                board_vm_uno_r4_uart::UNO_R4_WIFI_SERIAL_RX_PIN,
+            )
+        };
+        bridge_result(tx && rx)
+    }
+
+    /// This backend offers no CAN (`supports_can` is false): nothing opened.
+    fn close_can(&mut self, _bus: u8) -> Result<(), HalError> {
+        Ok(())
+    }
+}
+
+/// A bridge release's answer: `false` means a pin may still be driven.
+#[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
+fn bridge_result(released: bool) -> Result<(), HalError> {
+    if released {
+        Ok(())
+    } else {
+        Err(HalError::BoardFault)
+    }
 }
 
 #[cfg(all(target_arch = "arm", board_vm_uno_r4_arduino_usb_link))]
@@ -389,6 +500,11 @@ mod board_io_ffi {
             read_len: usize,
             actual_read_len: *mut usize,
         ) -> bool;
+        pub fn board_vm_uno_r4_pin_release(pin: u8) -> bool;
+        pub fn board_vm_uno_r4_pwm_release(pin: u8) -> bool;
+        pub fn board_vm_uno_r4_dac_release(pin: u8) -> bool;
+        pub fn board_vm_uno_r4_i2c_close(bus: u8) -> bool;
+        pub fn board_vm_uno_r4_spi_close(bus: u8) -> bool;
         pub fn board_vm_uno_r4_spi_transfer(
             bus: u8,
             cs_pin: u8,

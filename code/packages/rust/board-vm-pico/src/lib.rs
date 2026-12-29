@@ -188,7 +188,26 @@ pub trait PicoBackend {
     fn read_gpio(&mut self, pin: u8) -> Result<Level, HalError>;
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError>;
     fn now_ms(&self) -> u32;
+
+    /// Return `pin` to the safe state (BVM22, "The safe state"): undriven,
+    /// which on the RP2040 is output disabled, no pull, and the pad's
+    /// function select back to none (`NULL`), so no peripheral drives it.
+    /// Called for a closed GPIO handle, for a `configure_gpio` that failed
+    /// part way, and by the fault-stop hook. Releasing a pin that was never
+    /// driven is harmless.
+    ///
+    /// There is deliberately no default: a backend that forgot it would
+    /// leave every closed pin driven, so a backend without it does not
+    /// compile.
+    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError>;
 }
+
+/// The Pico W's lines to its wireless chip: GP23 (power on), GP24 (data)
+/// and GP25 (chip select). They are board-internal there, so the fault-stop
+/// hook leaves them alone on a Pico W. (The pin table does not mark them
+/// reserved yet, so a program can still open them; the host-table step of
+/// BVM22 takes that up.)
+pub const PICO_W_WIRELESS_PINS: [u8; 3] = [23, 24, 25];
 
 /// The Board VM HAL for a Pico or Pico W, over a backend that owns the
 /// RP2040's registers.
@@ -269,7 +288,13 @@ where
     // anything.
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         let pin = normalize_digital_pin(pin, mode)?;
-        self.backend.configure_gpio(pin, mode)?;
+        if let Err(error) = self.backend.configure_gpio(pin, mode) {
+            // An open that fails returns no token, so the runtime can never
+            // close it: the HAL must leave the pin as it found it (BVM22,
+            // "a failing open leaves nothing attached").
+            let _ = self.backend.release_gpio(pin);
+            return Err(error);
+        }
         Ok(pin as u32)
     }
 
@@ -289,8 +314,11 @@ where
         self.backend.read_gpio(descriptor.gpio)
     }
 
-    fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
+    /// Undrive the pin. It was once a no-op, which left a closed output
+    /// driving its last level through `STOP` and `RESET_VM`.
+    fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
+        let descriptor = token_pin(token)?;
+        self.backend.release_gpio(descriptor.gpio)
     }
 
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
@@ -299,6 +327,62 @@ where
 
     fn now_ms(&self) -> u32 {
         self.backend.now_ms()
+    }
+
+    // ## Release (BVM22, "Run-time faults and release")
+    //
+    // The runtime calls these from `release_all`. The trait gives them no
+    // defaults, so every port states what each one does; a later step
+    // generates the arms from the `features!` set.
+    //
+    // This port offers PWM, DAC, the LED matrix and the buses to nobody:
+    // `capabilities()` leaves them out, and the trait's `pwm_write`,
+    // `dac_write_u12`, `led_matrix_frame` and `*_open` refuse without
+    // touching a register. So none of them can be driving or open, and each
+    // release below has nothing to undo.
+    const PIN_COUNT: u16 = PICO_PIN_COUNT;
+
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    /// Undrive every pin a program could drive: each pin in the table (all
+    /// have a mode), except, on a Pico W, the lines to the wireless chip.
+    /// The transport is the RP2040's own USB, which has no GPIO. It cannot
+    /// fail: a pin whose release fails is left, and the rest are released.
+    fn fault_stop(&mut self) {
+        for descriptor in PICO_DIGITAL_PINS.iter() {
+            let internal = self.variant == PicoVariant::PicoW
+                && PICO_W_WIRELESS_PINS.contains(&descriptor.gpio);
+            let has_mode = descriptor.supports_input || descriptor.supports_output;
+            if has_mode && !internal {
+                let _ = self.backend.release_gpio(descriptor.gpio);
+            }
+        }
     }
 }
 
@@ -396,6 +480,7 @@ mod tests {
         Configure(u8, GpioMode),
         Write(u8, Level),
         Sleep(u16),
+        Release(u8),
     }
 
     struct FakeBackend {
@@ -435,6 +520,11 @@ mod tests {
 
         fn now_ms(&self) -> u32 {
             self.now_ms
+        }
+
+        fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+            self.events.push(Event::Release(pin));
+            Ok(())
         }
     }
 
@@ -501,6 +591,8 @@ mod tests {
                 Event::Sleep(100),
                 Event::Write(25, Level::Low),
                 Event::Sleep(100),
+                // The foreground budget stop ends the run: pin undriven.
+                Event::Release(25),
             ]
         );
     }

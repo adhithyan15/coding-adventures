@@ -537,6 +537,56 @@ depends on the image:
 
 All of this is a fix to current code and is migration step 1.
 
+**As implemented in step 1.** Where the code differs from the text above, it
+does so in the fail-closed direction, and these differences stand until the
+step named:
+
+- *The release operations are required methods of `BoardHal`*, with no
+  default, not methods of per-feature traits: the per-feature traits and the
+  generated release arms come with the `features!` macro (step 3). A port
+  that does not offer a feature implements its release as an explicit `Ok`
+  with a comment saying the trait refuses the feature's calls, so nothing of
+  it can be driving: the ESP32, Pico, Arduino and BVM20 bench HALs for PWM,
+  DAC, the matrix and the buses. A port missing one does not compile.
+  `network_tcp_close` and `network_udp_close` keep their refusing defaults: a
+  port that opens sockets without overriding them gets `CleanupFailed`, never
+  a silent success.
+- *Two bitmaps of a fixed 32 bytes*, one for PWM and one for DAC (their
+  releases differ), not one sized by `PIN_COUNT`: stable Rust cannot size an
+  array by an associated constant of a generic parameter. The compile-time
+  assertion that `PIN_COUNT` is at most 256 is kept, and a pin at or beyond
+  `PIN_COUNT` is still refused with `InvalidPin` before the HAL is called.
+  The cost is 64 bytes of RAM per runtime, against 6 to 10.
+- *A second error kind.* `CleanupFailed` is the release failing;
+  `CleanupPending` is a run refused because an earlier release is still
+  pending. Both reach the host as `BoardFault`, "resource cleanup failed".
+- *The fault-stop hook is `BoardHal::fault_stop`.* The transport pins it
+  leaves alone: GPIO1 and GPIO3 on the ESP32 DevKit V1 (UART0, the USB
+  bridge); D0 and D1 on the classic AVR Arduinos (the USB bridge); none on
+  the Uno R4 (native USB) and the Pico (native USB). It also leaves the Pico
+  W's GPIO23 to GPIO25, which the wireless chip owns. On the Uno R4 WiFi it
+  releases the LED matrix as well as the header pins. The hostless runners
+  that exist (the Uno R4 firmware's embedded blink and ejected programs, and
+  the BVM20 bench's embedded mode) call it and halt when a release fails.
+- *No boot autorun, watchdog or latch.* No image autoruns a stored program
+  and no port's backend can arm a watchdog (the Uno R4 backends refuse
+  `watchdog.configure`), so the live boot-autorun row, the watchdog rules
+  and the release-failure latch have nothing to apply to yet. They must land
+  with the first port that sets `stored_programs` with autorun, or
+  `watchdog`.
+- *Native C ejection does not release.* An ejected C function that meets a
+  failing hook returns a fault status and leaves its pins as they are; the
+  firmware around it must call its fault-stop hook. The interpreter's
+  release is checked against the C function's trace separately (the
+  ejector's differential test). Releasing in the ejected function is left
+  to step 5, which revisits native ejection.
+- *The Uno R4 WiFi bridge's releases are not yet built here.* The C++ that
+  stops PWM and the DAC, ends `Wire` and `SPI` and returns their pins (and
+  every SPI chip-select pin used) to inputs compiles only with the Arduino
+  Renesas core, which the step-1 build machine does not have. The Rust side
+  and every fake are tested; the bridge needs a build and a bench check
+  before it is relied on.
+
 ### What a wrong or hostile program can do
 
 | Program | Today | BVM22 |

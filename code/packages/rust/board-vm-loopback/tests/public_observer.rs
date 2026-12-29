@@ -645,8 +645,10 @@ fn public_run_and_reset_frames_report_ids_status_and_empty_cleanup() {
     assert_eq!(report.status, RunStatus::BudgetExceeded);
     assert_eq!(report.instructions_executed, 8);
     assert_eq!(report.elapsed_ms, 250);
-    assert_eq!(report.stack_depth, 1);
-    assert_eq!(report.open_handles, 1);
+    // A foreground budget stop ends the run, which releases its pin before
+    // the report (BVM22); RESET_VM then finds nothing left to close.
+    assert_eq!(report.stack_depth, 0);
+    assert_eq!(report.open_handles, 0);
     assert_eq!(report.return_count, 0);
     let reset = frame(MessageType::RESET_VM, 51, 0, &[]);
     let reset_response = exchange(&mut board, &reset).unwrap();

@@ -77,7 +77,7 @@ use board_vm_ir::{
     MAX_LOCALS,
 };
 use board_vm_runtime::{
-    BoardHal, GpioMode, HalError, Level, RunCursor, RunStatus, Runtime, RuntimeErrorKind,
+    BoardHal, GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime, RuntimeErrorKind,
 };
 
 const STACK: usize = 6;
@@ -114,6 +114,32 @@ impl CountingHal {
 }
 
 impl BoardHal for CountingHal {
+    // BVM22 release operations. This fake drives no real pins, so there is
+    // nothing to return to a safe state.
+    const PIN_COUNT: u16 = 256;
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn fault_stop(&mut self) {}
+
     fn capabilities(&self) -> CapabilitySet {
         CapabilitySet::blink_mvp()
     }
@@ -242,7 +268,7 @@ fn checked_slice(
 ) -> (Ended, u32) {
     let context = || context();
     let before = cursor.instructions_executed;
-    let ended = match vm.run_code_slice(code, cursor, budget) {
+    let ended = match vm.run_code_slice(code, cursor, budget, RunEnd::BACKGROUND) {
         Ok(report) => {
             assert_eq!(
                 report.instructions_executed,
@@ -258,6 +284,18 @@ fn checked_slice(
         }
         Err(error) => Ended::Failed(error.kind, error.ip),
     };
+    if let Ended::Failed(..) = ended {
+        // A fault discards the cursor (BVM22, "Run-time faults and
+        // release"), so how far the failing slice got is not observable;
+        // the error's kind and offset are what the caller has.
+        assert_eq!(
+            *cursor,
+            RunCursor::new(),
+            "{}: a fault left a resumable cursor",
+            context()
+        );
+        return (ended, 0);
+    }
     let executed = cursor.instructions_executed - before;
     assert!(
         u64::from(executed) <= bound(budget, code.len()),
@@ -669,6 +707,10 @@ fn the_runtime_stops_where_a_reference_interpreter_stops_body() {
                 checked_slice(&mut runtime, &code, &mut cursor, budget, &context);
             let (expected, expected_executed) = reference.slice(&code, budget);
             assert_eq!(ended, expected, "{}: budget {budget}", context());
+            if let Ended::Failed(..) = ended {
+                seen[2] += 1;
+                break;
+            }
             assert_eq!(
                 executed,
                 expected_executed,
@@ -1007,7 +1049,9 @@ fn the_largest_budget_and_a_saturated_count_change_nothing() {
     // nor takes budget: the slice stops at the same lap end as a fresh one.
     let mut fresh = RunCursor::new();
     let mut fresh_vm = vm(0);
-    let fresh_report = fresh_vm.run_code_slice(&code, &mut fresh, 10).unwrap();
+    let fresh_report = fresh_vm
+        .run_code_slice(&code, &mut fresh, 10, RunEnd::BACKGROUND)
+        .unwrap();
     assert_eq!(fresh_report.status, RunStatus::BudgetExceeded);
     assert_eq!(fresh_report.instructions_executed, 2 + 2 * 7);
 
@@ -1021,17 +1065,22 @@ fn the_largest_budget_and_a_saturated_count_change_nothing() {
             &assemble(&[Op::PushU8(5), Op::LocalSet(0)]),
             &mut RunCursor::new(),
             5,
+            // Kept, so the local survives the halt for the resumed run.
+            RunEnd {
+                background: true,
+                keep: true,
+            },
         )
         .unwrap();
     let report = saturated_vm
-        .run_code_slice(&code, &mut saturated, 10)
+        .run_code_slice(&code, &mut saturated, 10, RunEnd::BACKGROUND)
         .unwrap();
     assert_eq!(report.status, RunStatus::BudgetExceeded);
     assert_eq!(report.instructions_executed, u32::MAX);
     // Two laps from the loop's top reach a budget of 10 (7, then 14).
     assert_eq!(saturated.ip, 4);
     let rest = saturated_vm
-        .run_code_slice(&code, &mut saturated, u32::MAX)
+        .run_code_slice(&code, &mut saturated, u32::MAX, RunEnd::BACKGROUND)
         .unwrap();
     assert_eq!(rest.status, RunStatus::Halted);
 }
@@ -1133,9 +1182,9 @@ fn random_bytes_never_panic_and_never_pass_the_bound_body() {
     eprintln!("slices (halted, budget, failed): {seen:?}");
 }
 
-/// A run stopped by its budget part-way through a loop still owns what it
-/// opened, exactly as a run stopped before any instruction did: the report
-/// says so, and a reset gives the pin back.
+/// A background slice stopped by its budget part-way through a loop still
+/// owns what it opened: the report says so, and a release gives the pin
+/// back. In the foreground the same stop ends the run and releases at once.
 #[test]
 fn a_budget_stop_inside_a_loop_keeps_handles_open_and_reset_closes_them() {
     // open(2, output); loop { write(handle, true) }
@@ -1153,14 +1202,24 @@ fn a_budget_stop_inside_a_loop_keeps_handles_open_and_reset_closes_them() {
     ops.push(Op::JumpS8(back_over(&lap)));
     let code = assemble(&ops);
     let mut runtime = vm(100);
-    let report = runtime.run_code(&code, 20).unwrap();
+    let report = runtime
+        .run_code_slice(&code, &mut RunCursor::new(), 20, RunEnd::BACKGROUND)
+        .unwrap();
     assert_eq!(report.status, RunStatus::BudgetExceeded);
     // Setup is 3, each lap 4: 3 + 4n >= 20 first at n = 5.
     assert_eq!(report.instructions_executed, 23);
     assert_eq!(report.open_handles, 1);
     assert_eq!(report.stack_depth, 1);
-    runtime.reset_vm().unwrap();
+    runtime.release_all().unwrap();
     // open, five writes, close.
     assert_eq!(runtime.hal().calls, 7);
     assert_eq!(runtime.run_code(&[0x00], 1).unwrap().open_handles, 0);
+
+    // The foreground: the same stop releases before the report is built.
+    let mut runtime = vm(100);
+    let report = runtime.run_code(&code, 20).unwrap();
+    assert_eq!(report.status, RunStatus::BudgetExceeded);
+    assert_eq!(report.instructions_executed, 23);
+    assert_eq!((report.open_handles, report.stack_depth), (0, 0));
+    assert_eq!(runtime.hal().calls, 7);
 }

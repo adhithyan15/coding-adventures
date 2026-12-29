@@ -28,6 +28,7 @@ enum Touch {
     Configure(u8, GpioMode),
     Write(u32),
     Read(u32),
+    Release(u8),
 }
 
 #[derive(Default)]
@@ -53,6 +54,10 @@ impl PicoBackend for Recorder {
     }
     fn now_ms(&self) -> u32 {
         0
+    }
+    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+        self.touches.push(Touch::Release(pin));
+        Ok(())
     }
 }
 
@@ -173,6 +178,25 @@ fn p12_every_gpio_call_answers_from_the_pin_table() {
                         assert_eq!(answer, Err(error), "{what}({value:#x})");
                         assert!(touched.is_empty(), "{what}({value:#x}) touched {touched:?}");
                     }
+                }
+            }
+            // gpio_close undrives the pin the token names, and refuses a
+            // token that names no pin without touching anything.
+            let expected = pin_answer(value, |_| true);
+            board.backend_mut().touches.clear();
+            let answer = board.gpio_close(value);
+            let touched = core::mem::take(&mut board.backend_mut().touches);
+            match expected {
+                Ok(p) => {
+                    assert_eq!(answer, Ok(()), "gpio_close({value:#x})");
+                    assert_eq!(touched, vec![Touch::Release(p)], "gpio_close({value:#x})");
+                }
+                Err(error) => {
+                    assert_eq!(answer, Err(error), "gpio_close({value:#x})");
+                    assert!(
+                        touched.is_empty(),
+                        "gpio_close({value:#x}) touched {touched:?}"
+                    );
                 }
             }
             if let Ok(pin) = u16::try_from(value) {

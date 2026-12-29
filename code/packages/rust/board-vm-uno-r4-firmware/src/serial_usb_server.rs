@@ -133,6 +133,39 @@ mod tests {
         fn now_ms(&self) -> u32 {
             0
         }
+
+        // This fake drives nothing, so every release has nothing to undo.
+        fn release_gpio(&mut self, _pin: u8) -> Result<(), HalError> {
+            Ok(())
+        }
+
+        fn release_pwm(&mut self, _pin: u8) -> Result<(), HalError> {
+            Ok(())
+        }
+
+        fn release_dac(&mut self, _pin: u8) -> Result<(), HalError> {
+            Ok(())
+        }
+
+        fn release_led_matrix(&mut self) -> Result<(), HalError> {
+            Ok(())
+        }
+
+        fn close_i2c(&mut self, _bus: u8) -> Result<(), HalError> {
+            Ok(())
+        }
+
+        fn close_spi(&mut self, _bus: u8) -> Result<(), HalError> {
+            Ok(())
+        }
+
+        fn close_uart(&mut self, _bus: u8) -> Result<(), HalError> {
+            Ok(())
+        }
+
+        fn close_can(&mut self, _bus: u8) -> Result<(), HalError> {
+            Ok(())
+        }
     }
 
     #[test]

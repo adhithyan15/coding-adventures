@@ -123,6 +123,18 @@ struct Hal {
     calls: u32,
     reads: u32,
     nows: Cell<u32>,
+    /// Pins open when the injected failure happened, and the number of
+    /// events recorded up to and including it.
+    ///
+    /// Since BVM22 the interpreter releases everything a faulted run holds
+    /// before it returns, so every HAL call after the injected failure is
+    /// the runtime's release, not the program. The ejected C function leaves
+    /// that to the firmware around it (see the module documentation of
+    /// `native_c`), so the comparison takes the program's part of the trace
+    /// and checks the release part on its own: exactly one close per pin
+    /// that was open, nothing else.
+    open: Vec<u16>,
+    failed_after: Option<(usize, Vec<u16>)>,
 }
 
 impl Hal {
@@ -131,14 +143,46 @@ impl Hal {
         let index = self.calls;
         self.calls += 1;
         if index == self.board.fail_at {
+            self.failed_after = Some((self.events.borrow().len(), self.open.clone()));
             Err(HalError::BoardFault)
         } else {
+            match kind {
+                EV_OPEN => self.open.push(pin),
+                EV_CLOSE => self.open.retain(|&open| open != pin),
+                _ => {}
+            }
             Ok(())
         }
     }
 }
 
 impl BoardHal for Hal {
+    // BVM22 release operations. This fake drives no real pins, so there is
+    // nothing to return to a safe state.
+    const PIN_COUNT: u16 = 256;
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn fault_stop(&mut self) {}
+
     fn capabilities(&self) -> CapabilitySet {
         CapabilitySet::blink_mvp()
     }
@@ -234,10 +278,34 @@ fn run_vm(module: &[u8], board: Board, budget: u32, label: &str) -> Option<Trace
         calls: 0,
         reads: 0,
         nows: Cell::new(0),
+        open: Vec::new(),
+        failed_after: None,
     };
     let mut runtime: Runtime<Hal, 16, 4> = Runtime::new(hal);
     let outcome = runtime.run_code(code, budget);
-    let events = runtime.hal_mut().events.take();
+    let mut events = runtime.hal_mut().events.take();
+    match runtime.hal_mut().failed_after.take() {
+        Some((program_events, mut open_at_fault)) => {
+            let mut released: Vec<u16> = events[program_events..]
+                .iter()
+                .map(|&(kind, pin, _)| {
+                    assert_eq!(kind, EV_CLOSE, "{label}: the release made a non-close call");
+                    pin
+                })
+                .collect();
+            released.sort_unstable();
+            open_at_fault.sort_unstable();
+            assert_eq!(
+                released, open_at_fault,
+                "{label}: the release must close exactly the pins open at the fault"
+            );
+            events.truncate(program_events);
+        }
+        None => assert!(
+            runtime.hal().open.is_empty(),
+            "{label}: an admitted program ended with a pin open"
+        ),
+    }
     let (faulted, result) = match outcome {
         Ok(report) if report.status == RunStatus::BudgetExceeded => return None,
         Ok(report) => (

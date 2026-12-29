@@ -10,10 +10,12 @@ use board_vm_protocol::{
     ProgramBegin, ProgramChunk, ProgramEnd, ProtocolError, RunReportHeader,
     RunStatus as ProtocolRunStatus, CAP_FLAG_BYTECODE_CALLABLE, CAP_FLAG_PROTOCOL_FEATURE,
     CAP_PROGRAM_RAM_EXEC, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE, NO_BYTECODE_OFFSET,
-    NO_PROGRAM_ID, RUN_FLAG_BACKGROUND_RUN, RUN_FLAG_RESET_VM_BEFORE_RUN,
+    NO_PROGRAM_ID, RUN_FLAG_BACKGROUND_RUN, RUN_FLAG_KEEP_HANDLES_AFTER_RUN,
+    RUN_FLAG_RESET_VM_BEFORE_RUN,
 };
 use board_vm_runtime::{
-    BoardHal, GpioMode, HalError, Level, RunStatus as RuntimeRunStatus, Runtime, RuntimeErrorKind,
+    BoardHal, GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus as RuntimeRunStatus, Runtime,
+    RuntimeErrorKind,
 };
 
 pub const LOOPBACK_BOARD_ID: &str = "loopback-uno-r4";
@@ -173,6 +175,32 @@ impl Default for FakeHal {
 }
 
 impl BoardHal for FakeHal {
+    // BVM22 release operations. This fake drives no real pins, so there is
+    // nothing to return to a safe state.
+    const PIN_COUNT: u16 = 256;
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn fault_stop(&mut self) {}
+
     fn capabilities(&self) -> CapabilitySet {
         CapabilitySet::blink_mvp()
     }
@@ -237,6 +265,10 @@ pub struct LoopbackBoard<
     program_len: usize,
     program_id: u16,
     upload: UploadState,
+    /// A background RUN stopped by its budget: the loopback never resumes
+    /// it, but it still owns what it opened until STOP, RESET_VM, a new
+    /// upload or the next RUN discards it (BVM22's release table).
+    background_paused: bool,
 }
 
 impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: usize>
@@ -249,7 +281,14 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
             program_len: 0,
             program_id: 0,
             upload: UploadState::default(),
+            background_paused: false,
         }
+    }
+
+    /// Release everything the runtime holds and forget a paused run.
+    fn release(&mut self) -> Result<(), BoardError> {
+        self.background_paused = false;
+        self.runtime.release_all().map_err(BoardError::Runtime)
     }
 
     pub fn fake_hal(&self) -> &FakeHal {
@@ -371,6 +410,9 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
         if begin.total_len as usize > MAX_PROGRAM_BYTES {
             return Err(BoardError::PayloadTooLarge);
         }
+        if self.background_paused {
+            self.release()?;
+        }
         self.upload = UploadState {
             program_id: begin.program_id,
             expected_len: begin.total_len as usize,
@@ -440,16 +482,26 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
         if run.program_id != self.program_id || self.program_len == 0 {
             return Err(BoardError::InvalidProgram);
         }
-        if run.flags & RUN_FLAG_RESET_VM_BEFORE_RUN != 0 {
-            self.runtime.reset_vm().map_err(BoardError::Runtime)?;
+        if run.flags & RUN_FLAG_RESET_VM_BEFORE_RUN != 0 || self.background_paused {
+            self.release()?;
         }
 
         let module = parse_module(&self.program[..self.program_len])
             .map_err(|_| BoardError::InvalidBytecode)?;
+        // BVM22's release table: a foreground run that stops is over and
+        // releases (the keep flag spares only what a halt leaves); a
+        // background run stopped by its budget is paused and keeps
+        // everything until it is discarded.
+        let background = run.flags & RUN_FLAG_BACKGROUND_RUN != 0;
+        let end = RunEnd {
+            background,
+            keep: run.flags & RUN_FLAG_KEEP_HANDLES_AFTER_RUN != 0,
+        };
         let report = self
             .runtime
-            .run_module(&module, run.instruction_budget)
+            .run_module_slice(&module, &mut RunCursor::new(), run.instruction_budget, end)
             .map_err(BoardError::Runtime)?;
+        self.background_paused = background && report.status == RuntimeRunStatus::BudgetExceeded;
         let status = match report.status {
             RuntimeRunStatus::Halted => ProtocolRunStatus::Halted,
             RuntimeRunStatus::BudgetExceeded if run.flags & RUN_FLAG_BACKGROUND_RUN != 0 => {
@@ -487,7 +539,7 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
         if !request.payload.is_empty() {
             return Err(BoardError::InvalidFrame);
         }
-        self.runtime.reset_vm().map_err(BoardError::Runtime)?;
+        self.release()?;
         let payload_len = encode_run_report_header(
             &RunReportHeader {
                 program_id: self.program_id,
@@ -519,7 +571,7 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
         {
             return Err(BoardError::InvalidFrame);
         }
-        self.runtime.reset_vm().map_err(BoardError::Runtime)?;
+        self.release()?;
         write_response(MessageType::RESET_VM, request.request_id, &[], frame_out)
     }
 
@@ -618,7 +670,12 @@ impl BoardError {
                 // A run refused before it started because the stack is not at
                 // the module's entry depth (BVM22, "Run entry state").
                 RuntimeErrorKind::EntryDepthMismatch => ERROR_INVALID_PROGRAM,
-                RuntimeErrorKind::BoardFault => ERROR_BOARD_FAULT,
+                // The run's release failed, or an earlier one did and no run
+                // may start until it succeeds (BVM22, "When release fails"):
+                // the board still holds something, as on the device.
+                RuntimeErrorKind::BoardFault
+                | RuntimeErrorKind::CleanupFailed
+                | RuntimeErrorKind::CleanupPending => ERROR_BOARD_FAULT,
             },
         }
     }
@@ -645,6 +702,9 @@ impl BoardError {
                     "invalid bytecode"
                 }
                 RuntimeErrorKind::BoardFault => "board fault",
+                RuntimeErrorKind::CleanupFailed | RuntimeErrorKind::CleanupPending => {
+                    "resource cleanup failed"
+                }
             },
         }
     }
@@ -1213,8 +1273,12 @@ mod tests {
 
         let mut clock = FakeHal::new();
         BoardHal::sleep_ms(&mut clock, 13).unwrap();
-        let clock_view: &dyn BoardHal = &clock;
-        assert_eq!(clock_view.now_ms(), 13);
+        // Read through the trait: `BoardHal` has an associated constant
+        // (`PIN_COUNT`), so it is used as a bound, never as `dyn BoardHal`.
+        fn now<H: BoardHal>(hal: &H) -> u32 {
+            hal.now_ms()
+        }
+        assert_eq!(now(&clock), 13);
         assert_eq!(clock.events(), &[FakeEvent::SleepMs(13)]);
 
         let mut board = Board::default();

@@ -23,6 +23,9 @@ constexpr uint32_t kAdcNormalizedMax = 65535u;
 constexpr uint32_t kAdcScanPollLimit = 100000u;
 constexpr uint16_t kI2cMax7BitAddress = 0x7Fu;
 constexpr uint8_t kHeaderSpiBus = 0;
+// The header SPI bus's own pins (D13 SCK, D11 COPI, D12 CIPO), undriven
+// when the bus is closed.
+constexpr uint8_t kHeaderSpiPins[] = {13, 11, 12};
 
 struct PwmSlot {
   uint8_t pin;
@@ -64,6 +67,10 @@ dac_instance_ctrl_t g_board_vm_dac_ctrl = {};
 dac_extended_cfg_t g_board_vm_dac_extend = {};
 dac_cfg_t g_board_vm_dac_cfg = {};
 bool g_board_vm_dac_opened = false;
+// Every pin `board_vm_uno_r4_spi_transfer` has driven as a chip select, one
+// bit per Arduino pin number, so that closing the bus can undrive them.
+uint32_t g_spi_cs_pins = 0;
+bool g_spi_started = false;
 
 PwmSlot *find_slot(uint8_t pin) {
   for (auto &slot : g_pwm_slots) {
@@ -282,6 +289,16 @@ extern "C" ioport_instance_ctrl_t g_ioport_ctrl = {};
 
 extern "C" unsigned int PINCOUNT_fn() {
   return sizeof(g_pin_cfg) / sizeof(g_pin_cfg[0]);
+}
+
+// The safe state (BVM22): input, no pull, no peripheral function. Writing
+// the pin's PFS register with only the input direction clears the pull-up,
+// the open-drain bit and the peripheral select together.
+static bool release_pin(uint8_t pin) {
+  if (pin >= PINCOUNT_fn()) {
+    return false;
+  }
+  return R_IOPORT_PinCfg(nullptr, g_pin_cfg[pin].pin, IOPORT_CFG_PORT_DIRECTION_INPUT) == FSP_SUCCESS;
 }
 
 int32_t getPinIndex(bsp_io_port_pin_t pin) {
@@ -612,12 +629,18 @@ extern "C" bool board_vm_uno_r4_spi_transfer(uint8_t bus, uint8_t cs_pin, const 
     return false;
   }
 
+  // Recorded before the pin is driven, so a close finds it even if the
+  // configuration below fails part way.
+  if (cs_pin < 32) {
+    g_spi_cs_pins |= 1u << cs_pin;
+  }
   if (R_IOPORT_PinCfg(nullptr, g_pin_cfg[cs_pin].pin, IOPORT_CFG_PORT_DIRECTION_OUTPUT) != FSP_SUCCESS ||
       R_IOPORT_PinWrite(nullptr, g_pin_cfg[cs_pin].pin, BSP_IO_LEVEL_HIGH) != FSP_SUCCESS) {
     return false;
   }
 
   SPI.begin();
+  g_spi_started = true;
   SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));
   if (R_IOPORT_PinWrite(nullptr, g_pin_cfg[cs_pin].pin, BSP_IO_LEVEL_LOW) != FSP_SUCCESS) {
     SPI.endTransaction();
@@ -640,3 +663,77 @@ extern "C" bool board_vm_uno_r4_spi_transfer(uint8_t bus, uint8_t cs_pin, const 
   *actual_read_len = read_len;
   return true;
 }
+
+// ## Release (BVM22, "Run-time faults and release")
+//
+// Each stops what it names and returns every pin involved to the safe state.
+// Each is harmless on something never started, and returns false only when
+// a pin could not be undriven: the runtime then keeps the resource recorded
+// and refuses runs until a later release succeeds.
+
+extern "C" bool board_vm_uno_r4_pin_release(uint8_t pin) {
+  return release_pin(pin);
+}
+
+extern "C" bool board_vm_uno_r4_pwm_release(uint8_t pin) {
+  PwmSlot *slot = find_slot(pin);
+  if (slot == nullptr) {
+    return false;
+  }
+  if (slot->started) {
+    slot->pwm->end();
+    slot->started = false;
+  }
+  return release_pin(pin);
+}
+
+extern "C" bool board_vm_uno_r4_dac_release(uint8_t pin) {
+  if (pin != kDacPin) {
+    return false;
+  }
+  if (g_board_vm_dac_opened) {
+    R_DAC_Stop(&g_board_vm_dac_ctrl);
+    R_DAC_Close(&g_board_vm_dac_ctrl);
+    g_board_vm_dac_opened = false;
+  }
+  return release_pin(pin);
+}
+
+extern "C" bool board_vm_uno_r4_i2c_close(uint8_t bus) {
+  I2cSlot *slot = find_i2c_slot(bus);
+  if (slot == nullptr) {
+    return false;
+  }
+  if (slot->started) {
+    slot->wire->end();
+    slot->started = false;
+  }
+  bool scl = release_pin(slot->scl_pin);
+  bool sda = release_pin(slot->sda_pin);
+  return scl && sda;
+}
+
+extern "C" bool board_vm_uno_r4_spi_close(uint8_t bus) {
+  if (bus != kHeaderSpiBus) {
+    return false;
+  }
+  if (g_spi_started) {
+    SPI.end();
+    g_spi_started = false;
+  }
+  bool released = true;
+  for (uint8_t pin : kHeaderSpiPins) {
+    released = release_pin(pin) && released;
+  }
+  for (uint8_t pin = 0; pin < 32; ++pin) {
+    if ((g_spi_cs_pins & (1u << pin)) != 0) {
+      if (release_pin(pin)) {
+        g_spi_cs_pins &= ~(1u << pin);
+      } else {
+        released = false;
+      }
+    }
+  }
+  return released;
+}
+

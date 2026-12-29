@@ -19,8 +19,17 @@ mod firmware {
         let program = EjectedFirmwareProgram::blink();
 
         loop {
-            let _ =
-                run_ejected_boot_program_once(&mut runtime, program, EJECTED_INSTRUCTION_BUDGET);
+            // A failed release with no host to retry it: the fault-stop hook
+            // has undriven the pins; halt, starting no further run (BVM22).
+            if let Err(error) =
+                run_ejected_boot_program_once(&mut runtime, program, EJECTED_INSTRUCTION_BUDGET)
+            {
+                if error.must_halt() {
+                    loop {
+                        core::hint::spin_loop();
+                    }
+                }
+            }
         }
     }
 }

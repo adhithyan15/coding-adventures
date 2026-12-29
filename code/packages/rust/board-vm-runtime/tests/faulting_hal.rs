@@ -7,8 +7,14 @@
 //!
 //! - the run reports an error (never success with a short trace),
 //! - the effects before the fault are a prefix of the fault-free trace,
-//! - `reset_vm` releases every handle the HAL still holds open,
+//! - the fault itself releases every handle the HAL still holds open, with
+//!   no help from the host (BVM22, "Run-time faults and release"),
 //! - a following fault-free run reproduces the fault-free trace exactly.
+//!
+//! Most runs here set the keep flag ([`KEPT`]), so a halt or a budget stop
+//! leaves its handles open and `release_all` (the host's RESET_VM) does the
+//! closing, where a fault injected into a close can be observed. A fault
+//! ends the run and releases whatever keep says.
 //!
 //! A call that fails records nothing: it had no effect.  The seeded fuzzers at
 //! the bottom print their seed and case so a failure can be replayed.
@@ -17,11 +23,30 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use board_vm_ir::{encode_op, CapabilitySet, Module, Op, *};
 use board_vm_runtime::{
-    BoardHal, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunReport, RunStatus, Runtime,
-    RuntimeError, RuntimeErrorKind,
+    BoardHal, ByteBuffer, GpioMode, HalError, Level, RunCursor, RunEnd, RunReport, RunStatus,
+    Runtime, RuntimeError, RuntimeErrorKind,
 };
 
 const BUDGET: u32 = 10_000;
+
+/// A background slice with the keep flag: a halt or a budget stop releases
+/// nothing, so the closes are left to `release_all`.
+const KEPT: RunEnd = RunEnd {
+    background: true,
+    keep: true,
+};
+
+/// A whole run of `code` that keeps what it holds when it stops.
+fn run_kept(vm: &mut Vm, code: &[u8], budget: u32) -> Result<RunReport, RuntimeError> {
+    vm.run_code_slice(code, &mut RunCursor::new(), budget, KEPT)
+}
+
+fn is_close(effect: &Effect) -> bool {
+    matches!(
+        effect.0,
+        Method::GpioClose | Method::TcpClose | Method::UdpClose
+    )
+}
 const ERRORS: [(HalError, RuntimeErrorKind); 4] = [
     (HalError::InvalidPin, RuntimeErrorKind::InvalidPin),
     (HalError::UnsupportedMode, RuntimeErrorKind::UnsupportedMode),
@@ -121,6 +146,32 @@ impl FaultyHal {
 }
 
 impl BoardHal for FaultyHal {
+    // BVM22 release operations. This fake drives no real pins, so there is
+    // nothing to return to a safe state.
+    const PIN_COUNT: u16 = 256;
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn fault_stop(&mut self) {}
+
     fn capabilities(&self) -> CapabilitySet {
         CapabilitySet::blink_mvp()
             .with_network_tcp()
@@ -297,17 +348,17 @@ fn assert_quiescent(vm: &Vm, ctx: &str) {
 
 /// Reset until clean.  A single injected fault can fail at most one reset.
 fn reset(vm: &mut Vm, ctx: &str) {
-    if let Err(first) = vm.reset_vm() {
+    if let Err(first) = vm.release_all() {
         // Quarantine: nothing may execute while a close is pending.
         assert_eq!(
             vm.run_code(&assemble(&[Op::Halt]), BUDGET),
             Err(RuntimeError {
                 ip: 0,
-                kind: RuntimeErrorKind::BoardFault
+                kind: RuntimeErrorKind::CleanupPending
             }),
             "{ctx}: ran while quarantined after {first:?}"
         );
-        vm.reset_vm()
+        vm.release_all()
             .unwrap_or_else(|e| panic!("{ctx}: retry of reset failed: {e:?}"));
     }
     assert_quiescent(vm, ctx);
@@ -319,7 +370,7 @@ fn run_and_reset(
     code: &[u8],
     ctx: &str,
 ) -> (Result<RunReport, RuntimeError>, Vec<Effect>) {
-    let result = vm.run_code(code, BUDGET);
+    let result = run_kept(vm, code, BUDGET);
     reset(vm, ctx);
     (result, vm.hal().trace.clone())
 }
@@ -336,9 +387,10 @@ fn every_method_every_call_every_error_fails_closed_and_recovers() {
         let mut vm = Vm::new(FaultyHal::default());
 
         // The fault-free reference: the run alone, then run plus cleanup.
-        let report = vm.run_code(&code, BUDGET).expect(name);
+        let report = run_kept(&mut vm, &code, BUDGET).expect(name);
         assert_eq!(report.status, RunStatus::Halted, "{name}");
         let run_calls = vm.hal().calls.clone();
+        let run_effects = vm.hal().trace.len();
         reset(&mut vm, name);
         let golden = vm.hal().trace.clone();
         let all_calls = vm.hal().calls.clone();
@@ -354,17 +406,24 @@ fn every_method_every_call_every_error_fails_closed_and_recovers() {
                     vm.hal_mut().recover();
                     vm.hal_mut().fault = Some((method, nth, error));
 
-                    let result = vm.run_code(&code, BUDGET);
+                    let result = run_kept(&mut vm, &code, BUDGET);
                     let ran = vm.hal().trace.clone();
                     if nth <= in_run {
                         injected += 1;
                         let fault = result.expect_err(&format!("{ctx}: success after a fault"));
                         assert_eq!(fault.kind, kind, "{ctx}");
                         assert!(fault.ip < code.len(), "{ctx}");
-                        assert!(
-                            ran.len() < golden.len() && golden.starts_with(&ran),
-                            "{ctx}: {ran:?}"
-                        );
+                        // The fault released everything itself, keep or no
+                        // keep: nothing is left for the host to close.
+                        assert_quiescent(&vm, &ctx);
+                        // What ran is a strict prefix of the fault-free
+                        // run, followed only by the release's closes.
+                        let split = (0..=ran.len()).rev().find(|&k| {
+                            k < run_effects
+                                && golden.starts_with(&ran[..k])
+                                && ran[k..].iter().all(is_close)
+                        });
+                        assert!(split.is_some(), "{ctx}: {ran:?}");
                     } else {
                         // The fault is out of reach of the program (it either
                         // never happens or hits during cleanup).
@@ -438,13 +497,12 @@ fn dns_exchange_never_leaks_its_temporary_socket() {
 #[test]
 fn repeatedly_failing_close_stays_quarantined_until_it_succeeds() {
     let mut vm = Vm::new(FaultyHal::default());
-    vm.run_code(&assemble(&leaky()), BUDGET)
-        .expect("leaky runs");
+    run_kept(&mut vm, &assemble(&leaky()), BUDGET).expect("leaky runs");
     for attempt in 1..=5 {
         let next = vm.hal().calls.get(&Method::GpioClose).copied().unwrap_or(0) + 1;
         vm.hal_mut().fault = Some((Method::GpioClose, next, HalError::ResourceBusy));
         assert_eq!(
-            vm.reset_vm().map_err(|e| e.kind),
+            vm.release_all().map_err(|e| e.kind),
             Err(RuntimeErrorKind::ResourceBusy),
             "attempt {attempt}"
         );
@@ -452,7 +510,7 @@ fn repeatedly_failing_close_stays_quarantined_until_it_succeeds() {
         assert!(vm.run_code(&[0x00], BUDGET).is_err(), "attempt {attempt}");
     }
     vm.hal_mut().fault = None;
-    vm.reset_vm().expect("healthy close");
+    vm.release_all().expect("healthy close");
     assert_quiescent(&vm, "after retries");
 }
 
@@ -460,7 +518,9 @@ fn repeatedly_failing_close_stays_quarantined_until_it_succeeds() {
 fn every_instruction_budget_stops_cleanly_with_a_trace_prefix() {
     let code = assemble(&looped_blink());
     let mut vm = Vm::new(FaultyHal::default());
-    let total = vm.run_code(&code, BUDGET).unwrap().instructions_executed;
+    let total = run_kept(&mut vm, &code, BUDGET)
+        .unwrap()
+        .instructions_executed;
     let golden = vm.hal().trace.clone();
     reset(&mut vm, "golden");
 
@@ -481,7 +541,7 @@ fn every_instruction_budget_stops_cleanly_with_a_trace_prefix() {
 
     for budget in 0..=total + 2 {
         vm.hal_mut().recover();
-        let report = vm.run_code(&code, budget).unwrap();
+        let report = run_kept(&mut vm, &code, budget).unwrap();
         // A zero budget runs nothing. Otherwise the run stops at the first
         // check point at which it has executed at least its budget, and if
         // there is none it runs to its end.
@@ -504,8 +564,7 @@ fn every_instruction_budget_stops_cleanly_with_a_trace_prefix() {
     // and a budget stops it when a sleep returns: every five instructions
     // after the three of setup. Past the last sleep nothing can stop it.
     let straight = assemble(&blink());
-    let whole = vm
-        .run_code(&straight, BUDGET)
+    let whole = run_kept(&mut vm, &straight, BUDGET)
         .unwrap()
         .instructions_executed;
     reset(&mut vm, "straight golden");
@@ -513,7 +572,7 @@ fn every_instruction_budget_stops_cleanly_with_a_trace_prefix() {
     assert_eq!(whole, 3 + 20 + 2);
     for budget in 1..whole {
         vm.hal_mut().recover();
-        let report = vm.run_code(&straight, budget).unwrap();
+        let report = run_kept(&mut vm, &straight, budget).unwrap();
         let (status, executed) = match sleeps.iter().find(|&&at| at >= budget) {
             Some(&at) => (RunStatus::BudgetExceeded, at),
             None => (RunStatus::Halted, whole),
@@ -533,7 +592,10 @@ fn every_instruction_budget_stops_cleanly_with_a_trace_prefix() {
     for step in 1..8 {
         vm.hal_mut().recover();
         let mut cursor = RunCursor::new();
-        while vm.run_code_slice(&code, &mut cursor, step).unwrap().status
+        while vm
+            .run_code_slice(&code, &mut cursor, step, KEPT)
+            .unwrap()
+            .status
             == RunStatus::BudgetExceeded
         {}
         assert_eq!(vm.hal().trace, golden, "slice {step}");
@@ -554,7 +616,7 @@ fn a_fault_inside_a_loop_is_the_same_fault_however_the_run_is_sliced() {
     vm.hal_mut().fault = Some(fault);
     let mut whole = RunCursor::new();
     let error = vm
-        .run_code_slice(&code, &mut whole, BUDGET)
+        .run_code_slice(&code, &mut whole, BUDGET, RunEnd::BACKGROUND)
         .expect_err("the fourth write fails");
     assert_eq!(error.kind, RuntimeErrorKind::BoardFault);
     let golden = vm.hal().trace.clone();
@@ -569,7 +631,12 @@ fn a_fault_inside_a_loop_is_the_same_fault_however_the_run_is_sliced() {
         let mut budgets = core::iter::once(step).chain(core::iter::repeat(step.max(1)));
         let mut slices = 0;
         let sliced = loop {
-            match vm.run_code_slice(&code, &mut cursor, budgets.next().unwrap()) {
+            match vm.run_code_slice(
+                &code,
+                &mut cursor,
+                budgets.next().unwrap(),
+                RunEnd::BACKGROUND,
+            ) {
                 Ok(report) => {
                     assert_eq!(report.status, RunStatus::BudgetExceeded, "step {step}");
                     // The fault has not happened yet. A slice that ran at

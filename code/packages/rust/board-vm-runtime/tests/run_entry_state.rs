@@ -11,15 +11,17 @@
 //! | a run that...                         | must                                          |
 //! |---------------------------------------|-----------------------------------------------|
 //! | starts (fresh at entry depth, or a resume) | never stop with `StackOverflow`, `StackUnderflow` or `UnsupportedCapability` |
-//! | is refused                            | be refused with `EntryDepthMismatch`, and change nothing |
+//! | is refused                            | be refused with `EntryDepthMismatch` (or `CleanupPending` while a failed release is owed), and change nothing |
 //!
 //! "Change nothing" is measured three ways: the stack depth, the number of
 //! open handles, and the HAL's log of every call it received.
 //!
 //! The sequences mix everything that can leave the stack somewhere else:
-//! runs that halt leaving values, runs that fault part way (the HAL fails a
-//! call), runs paused by their budget and resumed, flagged and unflagged
-//! modules, and `reset_vm`. The programs also call capabilities the board
+//! runs that halt leaving values (with the keep flag; without it the halt
+//! releases everything), runs that fault part way (the HAL fails a call,
+//! sometimes the release's own close too), runs paused by their budget and
+//! resumed, foreground and background runs, flagged and unflagged modules,
+//! and `release_all` (the host's RESET_VM). The programs also call capabilities the board
 //! does not have (PWM on a GPIO-only board, an id nobody defines), so that
 //! the validator's capability test is exercised too: a run that started a
 //! module calling one of those would stop with `UnsupportedCapability`.
@@ -34,7 +36,7 @@ use board_vm_ir::{
     FLAG_PROGRAM_REQUESTS_PERSISTENT_HANDLES,
 };
 use board_vm_runtime::{
-    BoardHal, GpioMode, HalError, Level, RunCursor, RunStatus, Runtime, RuntimeError,
+    BoardHal, GpioMode, HalError, Level, RunCursor, RunEnd, RunStatus, Runtime, RuntimeError,
     RuntimeErrorKind,
 };
 
@@ -63,6 +65,32 @@ impl LoggingHal {
 }
 
 impl BoardHal for LoggingHal {
+    // BVM22 release operations. This fake drives no real pins, so there is
+    // nothing to return to a safe state.
+    const PIN_COUNT: u16 = 256;
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn fault_stop(&mut self) {}
+
     fn capabilities(&self) -> CapabilitySet {
         CapabilitySet::blink_mvp()
     }
@@ -220,17 +248,27 @@ fn check_outcome(result: &Result<board_vm_runtime::RunReport, RuntimeError>, ctx
 fn one_run(vm: &mut Vm, rng: &mut Rng, flags: u8, code: &[u8], ctx: &str) {
     let module = module(flags, code);
     let before = snapshot(vm);
-    let expect_refused = vm.stack_depth() != entry_depth(flags);
+    let pending = vm.cleanup_pending();
+    let expect_refused = pending || vm.stack_depth() != entry_depth(flags);
     let mut cursor = RunCursor::new();
     let budget = 1 + rng.below(40) as u32;
-    let first = vm.run_module_slice(&module, &mut cursor, budget);
+    let end = RunEnd {
+        background: rng.below(2) == 0,
+        keep: rng.below(2) == 0,
+    };
+    let first = vm.run_module_slice(&module, &mut cursor, budget, end);
 
     // Checked first, so that a broken entry check shows up as the property
     // it breaks (a stack error in a started run) whenever it does.
     check_outcome(&first, ctx);
     if expect_refused {
         let error = first.expect_err(&format!("{ctx}: a run at the wrong depth started"));
-        assert_eq!(error.kind, RuntimeErrorKind::EntryDepthMismatch, "{ctx}");
+        let kind = if pending {
+            RuntimeErrorKind::CleanupPending
+        } else {
+            RuntimeErrorKind::EntryDepthMismatch
+        };
+        assert_eq!(error.kind, kind, "{ctx}");
         assert_eq!(error.ip, 0, "{ctx}");
         assert_eq!(snapshot(vm), before, "{ctx}: a refused run changed state");
         return;
@@ -245,10 +283,12 @@ fn one_run(vm: &mut Vm, rng: &mut Rng, flags: u8, code: &[u8], ctx: &str) {
     if let Ok(report) = first {
         // A background run resumes from its own cursor, on the stack it
         // left: that is not a new run and is never refused.
+        // Only a background run pauses: a foreground budget stop is the end
+        // of the run, and its cursor has been discarded.
         let mut status = report.status;
-        let mut slices = rng.below(4);
+        let mut slices = if end.background { rng.below(4) } else { 0 };
         while status == RunStatus::BudgetExceeded && slices > 0 {
-            let resumed = vm.run_module_slice(&module, &mut cursor, 1 + rng.below(40) as u32);
+            let resumed = vm.run_module_slice(&module, &mut cursor, 1 + rng.below(40) as u32, end);
             check_outcome(&resumed, ctx);
             match resumed {
                 Ok(report) => status = report.status,
@@ -297,7 +337,7 @@ fn p2_every_started_run_begins_at_its_validated_depth() {
                 // RESET_VM: the host's way back to depth 0.
                 0 => {
                     vm.hal_mut().fail_at = None;
-                    let _ = vm.reset_vm();
+                    let _ = vm.release_all();
                 }
                 _ => {
                     // Sometimes the HAL fails a call of this run part way.
@@ -308,7 +348,7 @@ fn p2_every_started_run_begins_at_its_validated_depth() {
                     };
                     let (flags, code) = admitted(&mut rng);
                     let depth = vm.stack_depth();
-                    if depth != entry_depth(flags) {
+                    if vm.cleanup_pending() || depth != entry_depth(flags) {
                         refused += 1;
                     } else {
                         started += 1;
@@ -370,8 +410,13 @@ fn p2_every_pair_of_short_runs_is_started_or_refused_by_the_rule() {
             for budget in [1, 2, 50] {
                 let ctx = format!("{a:02x?}/{a_flags} then {b:02x?}/{b_flags}, budget {budget}");
                 let mut vm = Vm::new(LoggingHal::default());
+                // Kept, so a halt leaves its stack for the second run.
+                let keep = RunEnd {
+                    background: true,
+                    keep: true,
+                };
                 let first =
-                    vm.run_module_slice(&module(*a_flags, a), &mut RunCursor::new(), budget);
+                    vm.run_module_slice(&module(*a_flags, a), &mut RunCursor::new(), budget, keep);
                 check_outcome(&first, &ctx);
                 // The first run starts on an empty stack: only an unflagged
                 // module may.
@@ -383,7 +428,7 @@ fn p2_every_pair_of_short_runs_is_started_or_refused_by_the_rule() {
                 let left = vm.stack_depth();
                 let before = snapshot(&vm);
                 let second =
-                    vm.run_module_slice(&module(*b_flags, b), &mut RunCursor::new(), budget);
+                    vm.run_module_slice(&module(*b_flags, b), &mut RunCursor::new(), budget, keep);
                 check_outcome(&second, &ctx);
                 let refused = left != entry_depth(*b_flags);
                 assert_eq!(
@@ -402,12 +447,16 @@ fn p2_every_pair_of_short_runs_is_started_or_refused_by_the_rule() {
 }
 
 /// `run_code` and `run_module` are new runs too: both are refused on a
-/// stack another run left, and both run again once `reset_vm` empties it.
+/// stack a kept run left, and both run again once `release_all` empties it.
 #[test]
 fn whole_runs_are_refused_on_a_left_stack_until_reset() {
     let mut vm = Vm::new(LoggingHal::default());
     let leave_one = encode(&[Op::PushU8(7), Op::Halt]);
-    vm.run_code(&leave_one, 10)
+    let keep = RunEnd {
+        background: false,
+        keep: true,
+    };
+    vm.run_code_slice(&leave_one, &mut RunCursor::new(), 10, keep)
         .expect("first run starts on an empty stack");
     assert_eq!(vm.stack_depth(), 1);
 
@@ -443,8 +492,15 @@ fn whole_runs_are_refused_on_a_left_stack_until_reset() {
         .unwrap_err();
     assert_eq!(refused.kind, RuntimeErrorKind::EntryDepthMismatch);
 
-    vm.run_code(&leave_one, 10).unwrap();
-    vm.reset_vm().unwrap();
+    vm.run_code_slice(&leave_one, &mut RunCursor::new(), 10, keep)
+        .unwrap();
+    vm.release_all().unwrap();
     vm.run_code(&halt, 10)
         .expect("RESET_VM is the way back to depth 0");
+
+    // Without keep, a halt releases everything: the next run needs no reset.
+    vm.run_code(&leave_one, 10).unwrap();
+    assert_eq!(vm.stack_depth(), 0);
+    vm.run_code(&halt, 10)
+        .expect("a halt without keep leaves the stack empty");
 }

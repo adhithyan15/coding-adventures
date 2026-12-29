@@ -1,0 +1,137 @@
+//! # The ESP32 port's release contract (BVM22, "Run-time faults and release")
+//!
+//! | call                         | what the backend must see                        |
+//! |------------------------------|--------------------------------------------------|
+//! | `gpio_close(token)`          | the pin released (covered for every token by P12) |
+//! | `gpio_open` whose configure fails | the pin released, then the error             |
+//! | `fault_stop()`               | every pin with a mode released, except UART0's   |
+//! |                              | transport pins; the flash pins (no mode) untouched |
+//! | a run that ends              | every pin it opened released before the report   |
+
+use board_vm_esp32::{
+    Esp32Backend, Esp32Board, ESP32_DEVKIT_V1_DIGITAL_PINS, ESP32_DEVKIT_V1_TRANSPORT_PINS,
+};
+use board_vm_ir::{encode_op, Op, CAP_GPIO_OPEN, CAP_GPIO_WRITE};
+use board_vm_runtime::{BoardHal, GpioMode, HalError, Level, Runtime, RuntimeErrorKind};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Touch {
+    Configure(u8),
+    Write(u8),
+    Release(u8),
+}
+
+/// A backend that records every call and fails `configure_gpio` or
+/// `write_gpio` on request.
+#[derive(Default)]
+struct Recorder {
+    touches: Vec<Touch>,
+    fail_configure: bool,
+    fail_write: bool,
+}
+
+impl Esp32Backend for Recorder {
+    fn configure_gpio(&mut self, pin: u8, _mode: GpioMode) -> Result<(), HalError> {
+        self.touches.push(Touch::Configure(pin));
+        if self.fail_configure {
+            Err(HalError::BoardFault)
+        } else {
+            Ok(())
+        }
+    }
+    fn write_gpio(&mut self, pin: u8, _level: Level) -> Result<(), HalError> {
+        self.touches.push(Touch::Write(pin));
+        if self.fail_write {
+            Err(HalError::BoardFault)
+        } else {
+            Ok(())
+        }
+    }
+    fn read_gpio(&mut self, _pin: u8) -> Result<Level, HalError> {
+        Ok(Level::Low)
+    }
+    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+    fn now_ms(&self) -> u32 {
+        0
+    }
+    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+        self.touches.push(Touch::Release(pin));
+        Ok(())
+    }
+}
+
+#[test]
+fn a_failing_open_releases_the_pin_it_configured() {
+    let mut board = Esp32Board::devkit_v1(Recorder {
+        fail_configure: true,
+        ..Recorder::default()
+    });
+    assert_eq!(
+        board.gpio_open(2, GpioMode::Output),
+        Err(HalError::BoardFault)
+    );
+    assert_eq!(
+        board.backend().touches,
+        [Touch::Configure(2), Touch::Release(2)]
+    );
+}
+
+#[test]
+fn fault_stop_undrives_every_pin_with_a_mode_except_the_transport() {
+    let mut board = Esp32Board::devkit_v1(Recorder::default());
+    board.fault_stop();
+    let expected: Vec<Touch> = ESP32_DEVKIT_V1_DIGITAL_PINS
+        .iter()
+        .filter(|d| d.supports_input || d.supports_output)
+        .filter(|d| !ESP32_DEVKIT_V1_TRANSPORT_PINS.contains(&d.gpio))
+        .map(|d| Touch::Release(d.gpio))
+        .collect();
+    assert_eq!(board.backend().touches, expected);
+    // Neither the console's pins nor the flash pins (6 to 11, no mode).
+    for untouched in [1, 3, 6, 7, 8, 9, 10, 11] {
+        assert!(!board.backend().touches.contains(&Touch::Release(untouched)));
+    }
+    assert!(expected.len() > 20, "only {} pins", expected.len());
+}
+
+fn assemble(ops: &[Op]) -> Vec<u8> {
+    let mut code = Vec::new();
+    for &op in ops {
+        let mut buffer = [0u8; 8];
+        let len = encode_op(op, &mut buffer).unwrap();
+        code.extend_from_slice(&buffer[..len]);
+    }
+    code
+}
+
+#[test]
+fn a_run_that_halts_or_faults_leaves_no_pin_driven() {
+    let code = assemble(&[
+        Op::PushU16(2),
+        Op::PushU8(1),
+        Op::CallU16(CAP_GPIO_OPEN),
+        Op::PushTrue,
+        Op::CallU16(CAP_GPIO_WRITE),
+        Op::Halt,
+    ]);
+    for fail_write in [false, true] {
+        let board = Esp32Board::devkit_v1(Recorder {
+            fail_write,
+            ..Recorder::default()
+        });
+        let mut runtime: Runtime<_, 8, 4> = Runtime::new(board);
+        let result = runtime.run_code(&code, 100);
+        if fail_write {
+            assert_eq!(result.unwrap_err().kind, RuntimeErrorKind::BoardFault);
+        } else {
+            assert_eq!(result.unwrap().open_handles, 0);
+        }
+        assert_eq!(
+            runtime.hal().backend().touches,
+            [Touch::Configure(2), Touch::Write(2), Touch::Release(2)],
+            "fail_write {fail_write}"
+        );
+    }
+}

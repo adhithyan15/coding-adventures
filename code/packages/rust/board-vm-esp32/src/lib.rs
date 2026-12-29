@@ -473,7 +473,24 @@ pub trait Esp32Backend {
     fn read_gpio(&mut self, pin: u8) -> Result<Level, HalError>;
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError>;
     fn now_ms(&self) -> u32;
+
+    /// Return `pin` to the safe state (BVM22, "The safe state"): undriven,
+    /// which on the ESP32 is input with no pull, output disabled and the GPIO
+    /// matrix detached from any peripheral. Called for a closed GPIO handle,
+    /// for a `configure_gpio` that failed part way, and by the fault-stop
+    /// hook. Releasing a pin that was never driven is harmless.
+    ///
+    /// There is deliberately no default: a backend that forgot it would
+    /// leave every closed pin driven, which is the bug this replaces, so a
+    /// backend without it does not compile.
+    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError>;
 }
+
+/// The pins the live image's link uses: UART0, the DevKit's USB-to-serial
+/// console. The fault-stop hook leaves them alone, so a board that stopped
+/// itself can still answer the host (BVM22, "When a release fails with no
+/// host to retry").
+pub const ESP32_DEVKIT_V1_TRANSPORT_PINS: [u8; 2] = [1, 3];
 
 /// The Board VM HAL for an ESP32 DevKit V1, over a backend that owns the
 /// chip's registers.
@@ -542,7 +559,14 @@ where
     // anything.
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         let pin = normalize_digital_pin(pin, mode)?;
-        self.backend.configure_gpio(pin, mode)?;
+        if let Err(error) = self.backend.configure_gpio(pin, mode) {
+            // An open that fails returns no token, so the runtime can never
+            // close it: the HAL must leave the pin as it found it (BVM22,
+            // "a failing open leaves nothing attached"). The release's own
+            // result cannot improve on the error already being returned.
+            let _ = self.backend.release_gpio(pin);
+            return Err(error);
+        }
         Ok(pin as u32)
     }
 
@@ -562,8 +586,11 @@ where
         self.backend.read_gpio(descriptor.gpio)
     }
 
-    fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
+    /// Undrive the pin. It was once a no-op, which left a closed output
+    /// driving its last level through `STOP` and `RESET_VM`.
+    fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
+        let descriptor = token_pin(token)?;
+        self.backend.release_gpio(descriptor.gpio)
     }
 
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
@@ -572,6 +599,62 @@ where
 
     fn now_ms(&self) -> u32 {
         self.backend.now_ms()
+    }
+
+    // ## Release (BVM22, "Run-time faults and release")
+    //
+    // The runtime calls these from `release_all`. The trait gives them no
+    // defaults, so every port states what each one does; a later step
+    // generates the arms from the `features!` set.
+    //
+    // This board offers PWM, DAC, the LED matrix and the buses to nobody:
+    // `capabilities()` leaves them out, and the trait's `pwm_write`,
+    // `dac_write_u12`, `led_matrix_frame` and `*_open` refuse without
+    // touching a register. So none of them can be driving or open, and each
+    // release below has nothing to undo. (The runtime may still call
+    // `pwm_release` for a pin whose `pwm_write` it recorded and the HAL
+    // then refused: recording happens before the call.)
+    const PIN_COUNT: u16 = ESP32_DEVKIT_V1_PIN_COUNT;
+
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    /// Undrive every pin a program could drive: each pin in the table that
+    /// has a mode, except the transport's. Reserved pins (the flash pins,
+    /// which have no mode) are never touched. It cannot fail: a pin whose
+    /// release fails is left, and the rest are still released.
+    fn fault_stop(&mut self) {
+        for descriptor in ESP32_DEVKIT_V1_DIGITAL_PINS.iter() {
+            let has_mode = descriptor.supports_input || descriptor.supports_output;
+            if has_mode && !ESP32_DEVKIT_V1_TRANSPORT_PINS.contains(&descriptor.gpio) {
+                let _ = self.backend.release_gpio(descriptor.gpio);
+            }
+        }
     }
 }
 
@@ -674,6 +757,7 @@ mod tests {
         Configure(u8, GpioMode),
         Write(u8, Level),
         Sleep(u16),
+        Release(u8),
     }
 
     struct FakeBackend {
@@ -713,6 +797,11 @@ mod tests {
 
         fn now_ms(&self) -> u32 {
             self.now_ms
+        }
+
+        fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+            self.events.push(Event::Release(pin));
+            Ok(())
         }
     }
 
@@ -785,6 +874,7 @@ mod tests {
         let module = parse_module(&module[..len]).unwrap();
         let report = runtime.run_module(&module, 13).unwrap();
 
+        // The foreground budget stop ends the run and undrives the pin.
         assert_eq!(report.status, RunStatus::BudgetExceeded);
         assert_eq!(
             runtime.hal().backend().events,
@@ -794,6 +884,7 @@ mod tests {
                 Event::Sleep(100),
                 Event::Write(2, Level::Low),
                 Event::Sleep(100),
+                Event::Release(2),
             ]
         );
     }

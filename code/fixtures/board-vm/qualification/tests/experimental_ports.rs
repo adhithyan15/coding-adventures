@@ -21,6 +21,8 @@ enum Effect {
     Configure(u8, GpioMode),
     Write(u8, Level),
     Wait(u16),
+    /// The pin returned to the safe state (BVM22).
+    Release(u8),
 }
 
 #[derive(Default)]
@@ -31,9 +33,23 @@ struct RecordedIo {
 
 // The three narrow platform GPIO/time traits have the same operations. One
 // recorder gives them the same injected behavior and observations.
+//
+// Each also returns a closed pin to the safe state (BVM22, "The safe
+// state"); the Uno R4's trait adds the PWM, DAC, matrix and bus releases,
+// passed in as extra items. None of those is reached here: the programs
+// use GPIO and time only.
 macro_rules! impl_recorded_io {
     ($backend:ident) => {
+        impl_recorded_io!($backend {});
+    };
+    ($backend:ident { $($extra:tt)* }) => {
         impl $backend for RecordedIo {
+            fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+                self.effects.push(Effect::Release(pin));
+                Ok(())
+            }
+            $($extra)*
+
             fn configure_gpio(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError> {
                 self.effects.push(Effect::Configure(pin, mode));
                 Ok(())
@@ -63,7 +79,29 @@ macro_rules! impl_recorded_io {
 
 impl_recorded_io!(Esp32Backend);
 impl_recorded_io!(PicoBackend);
-impl_recorded_io!(UnoR4Backend);
+impl_recorded_io!(UnoR4Backend {
+    fn release_pwm(&mut self, _: u8) -> Result<(), HalError> {
+        unreachable!("no PWM is driven")
+    }
+    fn release_dac(&mut self, _: u8) -> Result<(), HalError> {
+        unreachable!("no DAC is driven")
+    }
+    fn release_led_matrix(&mut self) -> Result<(), HalError> {
+        unreachable!("the matrix is not driven")
+    }
+    fn close_i2c(&mut self, _: u8) -> Result<(), HalError> {
+        unreachable!("no bus is open")
+    }
+    fn close_spi(&mut self, _: u8) -> Result<(), HalError> {
+        unreachable!("no bus is open")
+    }
+    fn close_uart(&mut self, _: u8) -> Result<(), HalError> {
+        unreachable!("no bus is open")
+    }
+    fn close_can(&mut self, _: u8) -> Result<(), HalError> {
+        unreachable!("no bus is open")
+    }
+});
 
 fn exercise<H: BoardHal, const PROGRAM: usize, const STACK: usize, const HANDLES: usize>(
     device: BoardVmDevice<'static, H, PROGRAM, STACK, HANDLES>,
@@ -120,6 +158,8 @@ fn assert_effects(io: &RecordedIo, expected_pin: u8) {
             // returns (BVM03, "Instruction Budget"); the run is stopped
             // before anything polls it again.
             Effect::Wait(250),
+            // STOP closes the handle, and the close undrives the pin.
+            Effect::Release(expected_pin),
         ]
     );
     assert_eq!(io.elapsed_ms, 17 + 250);

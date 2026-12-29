@@ -385,7 +385,13 @@ fn hal_faults_surface_as_error_frames_and_the_device_recovers() {
                 } else {
                     expect_type(&mut device, &run_frame(1, 100), MessageType::ERROR, &ctx);
                 }
-                assert_eq!(device.hal().open.len(), usize::from(nth > 1), "{ctx}");
+                // The fault released the pin itself, before the host asked
+                // (BVM22, "Run-time faults and release"): even when the
+                // failing call was blink's own close, the release retried it.
+                assert!(
+                    device.hal().open.is_empty(),
+                    "{ctx}: the fault left a pin driven"
+                );
                 assert_still_usable(&mut device, &ctx);
             }
         }
@@ -397,11 +403,12 @@ fn hal_faults_surface_as_error_frames_and_the_device_recovers() {
 fn failing_cleanup_is_reported_and_retried() {
     let mut device = device();
     upload(&mut device, &held_pin_module(), "cleanup");
-    // The budget stops the run inside its loop, after the open, so a handle
-    // is left behind.
+    // The budget pauses the background run inside its loop, after the
+    // open, so a handle is held. (A foreground budget stop would end the
+    // run and release it at once.)
     expect_type(
         &mut device,
-        &run_frame(1, 3),
+        &run_frame(RUN_FLAG_BACKGROUND_RUN | 1, 3),
         MessageType::RUN_REPORT,
         "budget",
     );

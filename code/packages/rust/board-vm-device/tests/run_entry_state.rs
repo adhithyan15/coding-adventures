@@ -9,7 +9,12 @@
 //! | RUN                                        | answer                                  |
 //! |--------------------------------------------|-----------------------------------------|
 //! | at the entry depth, or with the reset flag | `RUN_REPORT`                            |
-//! | anywhere else                              | `ERROR` `InvalidProgram`, no offset, and nothing changed |
+//! | anywhere else                              | `ERROR` `InvalidProgram`, no offset, and nothing else changed |
+//!
+//! Only a run that halted with the keep flag leaves a stack behind (BVM22's
+//! release table); a halt without it, a fault and a foreground budget stop
+//! release everything. A RUN first discards a paused background run, and
+//! the discard releases it, so the depth a RUN sees is then 0.
 //!
 //! A module flagged for persistent handles is therefore never started on the
 //! live device: uploading it empties the stack (`PROGRAM_BEGIN` releases
@@ -113,9 +118,14 @@ fn p2_every_run_on_the_wire_starts_at_its_entry_depth_or_is_refused() {
                 _ if loaded => {
                     let reset = rng.below(4) == 0;
                     let background = rng.below(3) == 0;
+                    let keep = rng.below(2) == 0;
                     let run_flags = (u8::from(reset) * RUN_FLAG_RESET_VM_BEFORE_RUN)
-                        | (u8::from(background) * RUN_FLAG_BACKGROUND_RUN);
-                    let depth = if reset {
+                        | (u8::from(background) * RUN_FLAG_BACKGROUND_RUN)
+                        | (u8::from(keep) * RUN_FLAG_KEEP_HANDLES_AFTER_RUN);
+                    // The reset flag and the discard of a paused background
+                    // run both release everything before the depth check.
+                    let discards = device.is_background_running();
+                    let depth = if reset || discards {
                         0
                     } else {
                         device.runtime().stack_depth()
@@ -134,12 +144,16 @@ fn p2_every_run_on_the_wire_starts_at_its_entry_depth_or_is_refused() {
                             Some((ERROR_INVALID_PROGRAM, NO_BYTECODE_OFFSET)),
                             "{ctx}"
                         );
-                        assert_eq!(
-                            device.hal().calls,
-                            calls,
-                            "{ctx}: a refusal touched the HAL"
-                        );
-                        assert_eq!(device.runtime().stack_depth(), depth_before, "{ctx}");
+                        if !discards {
+                            assert_eq!(
+                                device.hal().calls,
+                                calls,
+                                "{ctx}: a refusal touched the HAL"
+                            );
+                            assert_eq!(device.runtime().stack_depth(), depth_before, "{ctx}");
+                        } else {
+                            assert_eq!(device.runtime().stack_depth(), 0, "{ctx}");
+                        }
                         assert_eq!(device.loaded_program_id(), Some(PROGRAM_ID), "{ctx}");
                         assert!(!device.is_background_running(), "{ctx}");
                     } else {
@@ -177,9 +191,19 @@ fn a_refused_run_is_invalid_program_and_the_reset_flag_recovers() {
         &[],
     );
     upload(&mut device, &leave_two, "upload");
+    // Without the keep flag the halt releases the stack: a second RUN runs.
+    for _ in 0..2 {
+        expect_type(
+            &mut device,
+            &run_frame(0, 100),
+            MessageType::RUN_REPORT,
+            "a run that keeps nothing",
+        );
+        assert_eq!(device.runtime().stack_depth(), 0);
+    }
     expect_type(
         &mut device,
-        &run_frame(0, 100),
+        &run_frame(RUN_FLAG_KEEP_HANDLES_AFTER_RUN, 100),
         MessageType::RUN_REPORT,
         "first run",
     );

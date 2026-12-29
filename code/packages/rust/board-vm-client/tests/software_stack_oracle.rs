@@ -184,8 +184,9 @@ fn every_gpio_mode_byte_is_typed_before_any_unsupported_open() {
             0 | 1 => {
                 assert!(result.is_ok(), "supported GPIO mode {mode}");
                 let expected = FakeEvent::GpioOpen { pin:13, mode:if mode == 0 { GpioMode::Input } else { GpioMode::Output }, token:1 };
-                assert_eq!(runtime.hal().events(), &[expected], "GPIO mode {mode} exact open event");
-                runtime.reset_vm().unwrap();
+                // The halt (without keep) releases the open pin (BVM22).
+                assert_eq!(runtime.hal().events(), &[expected, FakeEvent::GpioClose { token: 1 }], "GPIO mode {mode} exact open event, then its release");
+                assert!(!runtime.holds_resources());
             }
             2 | 3 => {
                 let error = result.unwrap_err();

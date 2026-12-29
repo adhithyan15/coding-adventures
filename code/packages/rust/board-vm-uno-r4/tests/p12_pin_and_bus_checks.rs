@@ -48,6 +48,14 @@ enum Touch {
     Uart(u8),
     CanOpen(u8),
     Can(u8),
+    GpioRelease(u8),
+    PwmRelease(u8),
+    DacRelease(u8),
+    MatrixRelease,
+    I2cClose(u8),
+    SpiClose(u8),
+    UartClose(u8),
+    CanClose(u8),
 }
 
 /// A backend that offers everything and records every call. It never
@@ -81,6 +89,38 @@ impl UnoR4Backend for Recorder {
     }
     fn now_ms(&self) -> u32 {
         0
+    }
+    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+        self.touches.push(Touch::GpioRelease(pin));
+        Ok(())
+    }
+    fn release_pwm(&mut self, pin: u8) -> Result<(), HalError> {
+        self.touches.push(Touch::PwmRelease(pin));
+        Ok(())
+    }
+    fn release_dac(&mut self, pin: u8) -> Result<(), HalError> {
+        self.touches.push(Touch::DacRelease(pin));
+        Ok(())
+    }
+    fn release_led_matrix(&mut self) -> Result<(), HalError> {
+        self.touches.push(Touch::MatrixRelease);
+        Ok(())
+    }
+    fn close_i2c(&mut self, bus: u8) -> Result<(), HalError> {
+        self.touches.push(Touch::I2cClose(bus));
+        Ok(())
+    }
+    fn close_spi(&mut self, bus: u8) -> Result<(), HalError> {
+        self.touches.push(Touch::SpiClose(bus));
+        Ok(())
+    }
+    fn close_uart(&mut self, bus: u8) -> Result<(), HalError> {
+        self.touches.push(Touch::UartClose(bus));
+        Ok(())
+    }
+    fn close_can(&mut self, bus: u8) -> Result<(), HalError> {
+        self.touches.push(Touch::CanClose(bus));
+        Ok(())
     }
     fn supports_pwm(&self) -> bool {
         true
@@ -361,6 +401,32 @@ fn p12_every_pin_taking_call_answers_from_the_table() {
                     || Touch::Dac(pin as u8),
                     |b| b.dac_write_u12(pin, 0x123),
                 );
+                // A PWM or DAC release reaches the backend only for a pin
+                // the write could have driven; for any other it is `Ok`
+                // with nothing touched (the write refused it first).
+                for (what, offered, touch) in [
+                    (
+                        "pwm_release",
+                        pin_answer(value, |d| d.supports_pwm).is_ok(),
+                        Touch::PwmRelease(pin as u8),
+                    ),
+                    (
+                        "dac_release",
+                        pin_answer(value, |d| d.supports_dac).is_ok(),
+                        Touch::DacRelease(pin as u8),
+                    ),
+                ] {
+                    board.backend_mut().touches.clear();
+                    let answer = if what == "pwm_release" {
+                        board.pwm_release(pin)
+                    } else {
+                        board.dac_release(pin)
+                    };
+                    let touched = core::mem::take(&mut board.backend_mut().touches);
+                    assert_eq!(answer, Ok(()), "{what}({value:#x})");
+                    let expected = if offered { vec![touch] } else { vec![] };
+                    assert_eq!(touched, expected, "{what}({value:#x})");
+                }
                 // A chip-select pin must be able to drive.
                 let expected = pin_answer(value, |d| d.supports_output).map(|_| ());
                 check(
@@ -391,6 +457,16 @@ fn p12_every_pin_taking_call_answers_from_the_table() {
                 expected,
                 || Touch::Read(p),
                 |b| b.gpio_read(value),
+            );
+            // Closing undrives the pin the token names, in whatever mode.
+            let expected = pin_answer(value, |_| true).map(|_| ());
+            check(
+                &mut board,
+                "gpio_close",
+                value,
+                expected,
+                || Touch::GpioRelease(p),
+                |b| b.gpio_close(value),
             );
         }
         assert!(allowed > 50, "{variant:?}: only {allowed} allowed opens");
@@ -496,6 +572,28 @@ fn p12_every_bus_taking_call_answers_from_the_variant_bus_list() {
                 || Touch::Uart(b8),
                 |b| b.uart_read(value).map(|_| ()),
             );
+            // Each close takes the token exactly as the bus calls do.
+            let closes: [(&str, &[u8], Touch); 4] = [
+                ("i2c_close", &listed.i2c, Touch::I2cClose(b8)),
+                ("spi_close", &listed.spi, Touch::SpiClose(b8)),
+                ("uart_close", &listed.uart, Touch::UartClose(b8)),
+                ("can_close", &listed.can, Touch::CanClose(b8)),
+            ];
+            for (what, list, touch) in closes {
+                check(
+                    &mut board,
+                    what,
+                    value,
+                    bus_answer(list, value).map(|_| ()),
+                    || touch.clone(),
+                    |b| match what {
+                        "i2c_close" => b.i2c_close(value),
+                        "spi_close" => b.spi_close(value),
+                        "uart_close" => b.uart_close(value),
+                        _ => b.can_close(value),
+                    },
+                );
+            }
             let can = bus_answer(&listed.can, value).map(|_| ());
             check(
                 &mut board,

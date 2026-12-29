@@ -24,6 +24,7 @@ pub enum Effect {
     Configure(u8, GpioMode),
     Write(u8, Level),
     Wait(u16),
+    Release(u8),
 }
 
 #[derive(Default)]
@@ -55,6 +56,11 @@ impl Esp32Backend for VirtualGpio {
 
     fn now_ms(&self) -> u32 {
         self.elapsed
+    }
+
+    fn release_gpio(&mut self, pin: u8) -> Result<(), HalError> {
+        self.effects.push(Effect::Release(pin));
+        Ok(())
     }
 }
 

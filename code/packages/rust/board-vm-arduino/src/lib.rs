@@ -137,9 +137,16 @@ pub trait ArduinoBackend {
         Ok(Level::Low)
     }
 
-    fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
+    /// Return the pin `token` names to the safe state (BVM22, "The safe
+    /// state"): undriven, input with no pull and no peripheral attached.
+    /// The board passes the pin number as the token, as it does for every
+    /// GPIO call. Called for a closed handle, for an open that failed part
+    /// way, and by the fault-stop hook; harmless on a pin never driven.
+    ///
+    /// Unlike the operations around it this has no default: a no-op close
+    /// left a closed output driving its last level, so a backend without it
+    /// does not compile.
+    fn gpio_close(&mut self, token: u32) -> Result<(), HalError>;
 
     fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
         Ok(())
@@ -148,6 +155,17 @@ pub trait ArduinoBackend {
     fn now_ms(&self) -> u32 {
         0
     }
+}
+
+/// Whether the board's host link is the USB-to-serial bridge on D0 and D1
+/// (the classic AVR boards without native USB). The fault-stop hook leaves
+/// those two pins alone there, so a board that stopped itself can still
+/// answer the host.
+pub fn serial_transport_on_d0_d1(target: &ArduinoTargetDescriptor) -> bool {
+    matches!(
+        target.board_id,
+        "arduino-uno-r3" | "arduino-nano-classic" | "arduino-pro-mini" | "arduino-mega-2560"
+    )
 }
 
 /// The Board VM HAL for one Arduino-family board, over a backend that maps
@@ -206,7 +224,16 @@ where
     // not offer the mode, cannot drive (write) or cannot read (read).
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
         let pin = normalize_digital_pin(self.target(), pin, mode)?;
-        self.backend.gpio_open(pin, mode)
+        match self.backend.gpio_open(pin, mode) {
+            Ok(token) => Ok(token),
+            Err(error) => {
+                // An open that fails returns no token, so the runtime can
+                // never close it: release the pin here (BVM22, "a failing
+                // open leaves nothing attached").
+                let _ = self.backend.gpio_close(u32::from(pin));
+                Err(error)
+            }
+        }
     }
 
     fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError> {
@@ -232,6 +259,59 @@ where
 
     fn now_ms(&self) -> u32 {
         self.backend.now_ms()
+    }
+
+    // ## Release (BVM22, "Run-time faults and release")
+    //
+    // The trait gives these no defaults, so every port states what each one
+    // does; a later step generates the arms from the `features!` set. This
+    // port offers only GPIO and time (`capabilities()`), and the trait's
+    // PWM, DAC, matrix and bus calls refuse without reaching the backend,
+    // so none of them can be driving or open: each release has nothing to
+    // undo.
+    const PIN_COUNT: u16 = ARDUINO_PIN_COUNT;
+
+    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn led_matrix_release(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    /// Undrive every pin of this board with a mode, except D0 and D1 where
+    /// they carry the host link. It cannot fail: a pin whose release fails
+    /// is skipped and the rest are still released.
+    fn fault_stop(&mut self) {
+        let target = self.target();
+        let spare_serial = serial_transport_on_d0_d1(target);
+        for descriptor in target.digital_pins.iter() {
+            let has_mode = descriptor.supports_input || descriptor.supports_output;
+            let transport = spare_serial && descriptor.pin <= 1;
+            if has_mode && !transport {
+                let _ = self.backend.gpio_close(u32::from(descriptor.pin));
+            }
+        }
     }
 }
 
@@ -1244,6 +1324,7 @@ mod tests {
         Configure(u8, GpioMode),
         Write(u32, Level),
         Sleep(u16),
+        Close(u32),
     }
 
     #[derive(Default)]
@@ -1280,6 +1361,11 @@ mod tests {
 
         fn now_ms(&self) -> u32 {
             self.now_ms
+        }
+
+        fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
+            self.events.push(Event::Close(token));
+            Ok(())
         }
     }
 
@@ -1375,6 +1461,8 @@ mod tests {
                     Event::Sleep(25),
                     Event::Write(pin as u32, Level::Low),
                     Event::Sleep(25),
+                    // The foreground budget stop ends the run: pin undriven.
+                    Event::Close(pin as u32),
                 ],
                 "{}",
                 target.board_id
