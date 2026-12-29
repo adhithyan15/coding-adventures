@@ -13,10 +13,14 @@ Before an image is flashed its SHA-256 must equal the one build_wasm.sh
 recorded in <image-dir>/images.sha256, whose own hash the run records as
 its firmware_sha256; images.sha256 is copied into <run-dir>. <cpu-hz> is the
 clock the board's BVM20 firmware runs at (240000000, 125000000, 48000000):
-a cell whose boot chunk reports another one fails. After a cell's trials the
-board's boot chunk is asked for again, without a reset, into
-<run-dir>/after/<mode>-<workload>.txt: on the Uno R4 it carries the stack
-high-water marks, and a cell whose stack ran past its limit fails.
+a cell whose boot chunk reports another one fails. On the Uno R4, after a
+cell's trials the board's boot chunk is asked for again, without a reset,
+into <run-dir>/after/<mode>-<workload>.txt: it carries the stack high-water
+marks, and a cell whose stack ran past its limit fails. The other boards
+report no stack marks, and the ESP32 DevKit resets when the host closes its
+port (macOS drops DTR and RTS on close; measured: the heap a trial had used
+was free again at the next open), so facts asked for there would describe a
+fresh boot, not the run.
 
 The host tool is $BVM_BENCH_HOST; the board is reached as <board>, at the
 BVM20 firmware's line settings. The run records itself in <run-dir>/meta.json
@@ -40,6 +44,8 @@ HERE = Path(__file__).resolve().parent
 BENCH = HERE.parents[1]
 BOARDS = ("esp32", "pico", "uno_r4")
 RUNTIMES = ("wasm3", "wamr_classic", "wamr_fast")
+# Boards whose facts carry stack high-water marks (see the docstring).
+STACK_BOARDS = ("uno_r4",)
 IMAGE_NAMES = {
     "esp32": "bvm_bench.ino.bin",
     "uno_r4": "bvm_bench.ino.bin",
@@ -124,6 +130,8 @@ def run_cell(
     got = common.boot_cpu_hz(out)
     if got != cpu_hz:
         return f"ran at {got} Hz, not {cpu_hz}", ""
+    if board not in STACK_BOARDS:
+        return None
     after = run_dir / "after" / f"{mode}-{workload}.txt"
     why = call(run, [host, "info", board, port, str(after)], 60, "info")
     if why:

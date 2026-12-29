@@ -121,10 +121,13 @@ python3 ../../compare_interp.py <bvm20-run-dir> <new-run-dir> [<other-bvm21-runs
 The clocks are the BVM20 firmware's: 240000000 (ESP32), 125000000 (Pico),
 48000000 (Uno R4). `<image-dir>/images.sha256` lists each image's SHA-256;
 the sweep flashes an image only if it still matches, and the run records
-the hash of that list as its `firmware_sha256`. After each cell's trials
-the sweep asks the board for its facts again, without a reset
-(`bvm-bench info`), into `<run-dir>/after/`: on the Uno R4 they carry the
-stack high-water marks, and a cell whose stack ran out fails.
+the hash of that list as its `firmware_sha256`. On the Uno R4, after each
+cell's trials the sweep asks the board for its facts again, without a reset
+(`bvm-bench info`), into `<run-dir>/after/`: they carry the stack
+high-water marks, and a cell whose stack ran out fails. (The ESP32 runs
+esp32-wasm3-b and esp32-wamr_*-c also have `after/` files; they describe a
+fresh boot, because the DevKit resets when the host closes its port, and
+the sweep no longer asks there.)
 
 ## Testing without a board
 

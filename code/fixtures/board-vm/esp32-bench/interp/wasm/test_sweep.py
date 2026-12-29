@@ -91,6 +91,24 @@ class TestSweep(unittest.TestCase):
         self.assertEqual(verbs, ["flash", "collect", "info"])
         self.assertTrue(run.commands[0][2].endswith("toggle/image"))
 
+    def test_boards_without_stack_marks_are_not_asked_after(self):
+        run = FakeRun(hz=240000000)
+        got = sweep.run_cell(
+            "bvm-bench",
+            "esp32",
+            "PORT",
+            240000000,
+            5,
+            self.images,
+            self.run_dir,
+            "wasm3_interp",
+            "toggle",
+            sweep.expected_images(self.images),
+            run,
+        )
+        self.assertIsNone(got)
+        self.assertEqual([c[1] for c in run.commands[1:]], ["collect"])
+
     def test_an_image_changed_after_the_build_is_never_flashed(self):
         (self.images / "mix" / "image" / "bvm_bench.ino.bin").write_bytes(b"other")
         run = FakeRun()
