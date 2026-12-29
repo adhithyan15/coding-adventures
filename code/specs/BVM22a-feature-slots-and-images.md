@@ -599,7 +599,9 @@ compiles, and its release for that feature is then never called, by
 `UnoR4Board::into_device` and `uno_r4_device_descriptor_for_capabilities`
 are deleted; the firmware crate builds `BoardVmDevice::<WifiLive, ..>::new`.
 
-**The other ports.** The ESP32, Pico and Arduino HALs keep the index of a
+**The other ports.** (Since BVM28 step E1 the ESP32 port has I2C, ADC and PWM
+slots as the Uno R4 does, so its feature set follows the backend; the rest of
+this paragraph describes step 3.1c.) The ESP32, Pico and Arduino HALs keep the index of a
 pin table chosen at construction (Pico or Pico W; Uno R3, Nano, Mega). Their
 feature sets are the same for every table (`gpio`, `time`), so each needs one
 image and no variant types. A family whose members differ in features gets

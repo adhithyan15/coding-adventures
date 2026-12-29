@@ -7,7 +7,7 @@ plus the GPIO and protocol image both boards still lack. BVM26 is on branch
 
 **Status: plan, revision 2.** The design review of revision 1 found it not
 sound (three major findings: the UART receive path, the I²C bound and recovery,
-and duplicated backends). Step E1 is in progress; nothing drives a chip.
+and duplicated backends). **Step E1 is built**; nothing drives a chip.
 
 ## The problem
 
@@ -349,6 +349,17 @@ button, and opening the port. SDA held low and SCL held low each give a bounded
 error and recovery once freed. A chip id is read from a BME280, and an error
 with no part. One ADC and one PWM reading. The result is a build check, not a
 publication.
+
+### As built: E1
+
+* The slots are on `Esp32Backend` in `board-vm-esp32`. `LineBackend` and its
+  type parameters arrive with E2.
+* The HAL refuses a transfer above 32 bytes in either direction with
+  `UnsupportedMode`, before the backend hears of it.
+* A pin with only ADC (36, 39) counts as usable: the fault stop releases it.
+* The compile-fail tests' error codes are checked with a nightly `cargo test
+  --doc`; stable rustdoc only checks that they fail.
+* The receive ring, recovery, deadlines and policies are E2.
 
 ## The Pico, in brief
 
