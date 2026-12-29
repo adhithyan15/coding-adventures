@@ -1,0 +1,1 @@
+- Canonicalized finite adjacency-matrix `Edges()` endpoint labels before sorting, matching adjacency-list results across node registration orders; the bounded independent edge model and replayable fuzz now run alongside snapshot iterator regressions.

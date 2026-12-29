@@ -1,0 +1,71 @@
+package main
+
+import (
+	"fmt"
+	"reflect"
+
+	graph "github.com/adhithyan15/coding-adventures/code/packages/go/graph"
+)
+
+func collectEdges(iterator *graph.EdgeIterator) []graph.WeightedEdge {
+	var result []graph.WeightedEdge
+	for {
+		edge, ok := iterator.Next()
+		if !ok {
+			if edge != (graph.WeightedEdge{}) {
+				panic("nonzero exhaustion")
+			}
+			return result
+		}
+		result = append(result, edge)
+	}
+}
+
+func main() {
+	expected := []graph.WeightedEdge{{Left: "alpha", Right: "zeta", Weight: -2}, {Left: "mu", Right: "zeta", Weight: 3}}
+	for _, repr := range []graph.GraphRepr{graph.AdjacencyList, graph.AdjacencyMatrix} {
+		owner := graph.NewConcurrentGraph(repr)
+		for _, node := range []string{"zeta", "mu", "alpha"} {
+			if err := owner.AddNode(node); err != nil {
+				panic(err)
+			}
+		}
+		if err := owner.AddEdge("zeta", "mu", 3); err != nil {
+			panic(err)
+		}
+		if err := owner.AddEdge("zeta", "alpha", -2); err != nil {
+			panic(err)
+		}
+		before := owner.Snapshot()
+		if got := before.Edges(); !reflect.DeepEqual(got, expected) {
+			panic(fmt.Sprintf("edges %v: %#v", repr, got))
+		}
+		if got := collectEdges(before.EdgesIterator()); !reflect.DeepEqual(got, expected) {
+			panic(fmt.Sprintf("iterator %v: %#v", repr, got))
+		}
+		nodes := before.NodesIterator()
+		if _, ok := nodes.Next(); !ok {
+			panic("nodes iterator")
+		}
+		neighbors, err := before.NeighborsIterator("zeta")
+		if err != nil {
+			panic(err)
+		}
+		if got, ok := neighbors.Next(); !ok || got != "alpha" {
+			panic("neighbors iterator")
+		}
+		if err := owner.RemoveEdge("zeta", "alpha"); err != nil {
+			panic(err)
+		}
+		if got := before.Edges(); !reflect.DeepEqual(got, expected) {
+			panic("detached snapshot")
+		}
+		if got := collectEdges(before.EdgesIterator()); !reflect.DeepEqual(got, expected) {
+			panic("detached iterator")
+		}
+		if got := owner.Snapshot().Edges(); len(got) != 1 || got[0] != expected[1] {
+			panic("post-write edges")
+		}
+	}
+	fmt.Println("strict external Go Edges parity consumer PASS")
+}
