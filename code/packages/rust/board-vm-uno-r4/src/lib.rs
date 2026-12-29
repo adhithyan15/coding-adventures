@@ -1684,6 +1684,13 @@ pub const fn uno_r4_device_descriptor_for_capabilities(
     board_nonce: u32,
     capabilities: FeatureSet,
 ) -> DeviceDescriptor<'static> {
+    // Every table starts with the GPIO, sleep and clock calls, so a set
+    // without those two bits has no table that would not offer a call it
+    // lacks. No Uno R4 image has such a set.
+    assert!(
+        capabilities.contains(Feature::Gpio) && capabilities.contains(Feature::Time),
+        "an Uno R4 descriptor needs gpio and time"
+    );
     DeviceDescriptor {
         board_id: target.board_id,
         runtime_id: UNO_R4_VM_RUNTIME_ID,
@@ -2478,6 +2485,56 @@ mod tests {
             self.events.push(Event::BootloaderReboot);
             Ok(())
         }
+    }
+
+    /// No set gets a table that offers a call it lacks: every combination of
+    /// the features that have calls (gpio and time always set), on both
+    /// targets. Some combinations get a table that offers less than the set
+    /// has, because the tables were written for the sets boards use; the next
+    /// test holds those to equality.
+    #[test]
+    fn no_set_gets_a_table_that_offers_a_call_it_lacks() {
+        let mut optional = std::vec::Vec::new();
+        for call in board_vm_ir::features::CALL_FEATURES {
+            let base = matches!(call.feature, Feature::Gpio | Feature::Time);
+            if !base && !optional.contains(&call.feature) {
+                optional.push(call.feature);
+            }
+        }
+        assert!(optional.len() < 20, "enumeration would be too large");
+        for mask in 0..1u32 << optional.len() {
+            let mut set = FeatureSet::blink_mvp();
+            for (bit, feature) in optional.iter().enumerate() {
+                if mask & (1 << bit) != 0 {
+                    set = set.with(*feature);
+                }
+            }
+            for target in [&UNO_R4_MINIMA, &UNO_R4_WIFI] {
+                let descriptor = uno_r4_device_descriptor_for_capabilities(target, 0, set);
+                for entry in descriptor.capabilities {
+                    if entry.flags & board_vm_protocol::CAP_FLAG_BYTECODE_CALLABLE != 0 {
+                        assert!(
+                            set.runs_call(entry.id),
+                            "{} {} {:?}",
+                            target.board_id,
+                            entry.name,
+                            set.features().collect::<std::vec::Vec<_>>()
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// A set without the base features gets no table at all.
+    #[test]
+    #[should_panic(expected = "needs gpio and time")]
+    fn a_set_without_gpio_gets_no_descriptor() {
+        uno_r4_device_descriptor_for_capabilities(
+            &UNO_R4_WIFI,
+            0,
+            FeatureSet::EMPTY.with(Feature::Time),
+        );
     }
 
     /// Whatever set a board in this tree has, the table chosen for it lists

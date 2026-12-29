@@ -2,10 +2,12 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use board_vm_client::{BoardVmClient, ClientError, RunReportInfo, RunValue};
-use board_vm_device::{table_lists_exactly, DeviceDescriptor, BLINK_MVP_CAPABILITIES};
+use board_vm_device::{
+    table_lists_exactly, DeviceDescriptor, BLINK_MVP_CAPABILITIES, ERROR_INVALID_PROGRAM,
+};
 use board_vm_host::{
-    write_network_dns_resolve_module, write_network_wifi_associate_module,
-    write_network_wifi_disconnect_module, write_network_wifi_status_module,
+    write_module, write_network_dns_resolve_module, write_network_wifi_associate_module,
+    write_network_wifi_disconnect_module, write_network_wifi_status_module, ModuleSpec,
     NetworkDnsResolveProgram, NetworkWifiAssociateProgram, NetworkWifiDisconnectProgram,
     NetworkWifiStatusProgram,
 };
@@ -324,6 +326,42 @@ impl<const BITS: u64> Fixture<BITS> {
         .unwrap();
         self.run(&module[..length])
     }
+}
+
+/// The `dns` bit admits every `dns` call, so a call this station does not
+/// implement gets past admission and is refused by the HAL when it is made:
+/// the run faults and the radio is left alone.
+#[test]
+fn a_dns_call_the_station_lacks_faults_without_touching_the_radio() {
+    let mut f = <Fixture>::new();
+    // push_u16 interface 0, push_u32 8.8.8.8, call dns.set_server, halt.
+    let code = [
+        0x13,
+        0x00,
+        0x00,
+        0x14,
+        0x08,
+        0x08,
+        0x08,
+        0x08,
+        0x40,
+        CAP_NETWORK_DNS_SET_SERVER as u8,
+        0x00,
+    ];
+    let mut module = [0; 64];
+    let length = write_module(ModuleSpec::new(0, 2, &code), &mut module).unwrap();
+
+    let error = f.run(&module[..length]).unwrap_err();
+
+    // Not an admission refusal (that is 0x0201): the run reached the call,
+    // eight bytes in, and the HAL's refusal ended it.
+    assert!(
+        matches!(&error, ClientError::Board(error)
+            if error.code == ERROR_INVALID_PROGRAM && error.bytecode_offset == 8),
+        "{error:?}"
+    );
+    assert_eq!(f.radio.attempts.get(), 0);
+    f.expect_status(Status::Offline);
 }
 
 #[test]
