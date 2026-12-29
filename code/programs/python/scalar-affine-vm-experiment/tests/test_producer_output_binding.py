@@ -2679,6 +2679,57 @@ class CapturedProducerOutputTests(unittest.TestCase):
                 f"lengths={before_lengths}"
             )
 
+    def test_compiler_projection_mutants_cover_every_full_resume_and_infer_row(self):
+        if not self.live_capture:
+            self.skipTest("compiler projection mutants require fresh public CLI output")
+
+        positions = [*((0, index) for index in range(4)), *((3, index) for index in range(4)), (4, 0)]
+
+        for position_index, (command_index, compilation_index) in enumerate(positions):
+            edge_index = position_index % 3
+            opcode_index = position_index % 8
+            cases = [
+                ("magic", lambda row: row.__setitem__("magic", "CANNX")),
+                ("version boolean", lambda row: row.__setitem__("version", False)),
+                ("version integer", lambda row: row.__setitem__("version", 1)),
+                ("version string", lambda row: row.__setitem__("version", "0")),
+                ("model id", lambda row: row.__setitem__("model_id", "foreign-model")),
+                ("training id", lambda row: row.__setitem__("training_version", 0)),
+                ("opcode", lambda row, opcode_index=opcode_index: row["opcodes"].__setitem__(opcode_index, "NOOP")),
+                ("edge order", lambda row: row["edges"].reverse()),
+                ("edge id", lambda row, edge_index=edge_index: row["edges"][edge_index].__setitem__("id", "foreign-edge")),
+                ("edge source", lambda row, edge_index=edge_index: row["edges"][edge_index].__setitem__("from_node", "foreign-node")),
+                ("edge destination", lambda row, edge_index=edge_index: row["edges"][edge_index].__setitem__("to_node", "foreign-node")),
+                ("edge weight", lambda row, edge_index=edge_index: row["edges"][edge_index].__setitem__("weight", row["edges"][edge_index]["weight"] + 0.125)),
+            ]
+            for label, change in cases:
+                def edit(obs, change=change, command_index=command_index, compilation_index=compilation_index):
+                    change(obs["commands"][command_index]["compilations"][compilation_index])
+
+                with self.subTest(position=(command_index, compilation_index), mutation=label):
+                    self.refuse(self.changed(edit), "compiled projection")
+
+        for position_index, (command_index, compilation_index) in enumerate(positions):
+            edge_index = position_index % 3
+
+            def integer_unit_edge(obs, command_index=command_index, compilation_index=compilation_index):
+                obs["commands"][command_index]["compilations"][compilation_index]["edges"][2]["weight"] = 1
+
+            with self.subTest(position=(command_index, compilation_index), mutation="integer unit edge"):
+                admitted = json.loads(
+                    run_local_producer_output_check(
+                        compact_bytes(self.plan), capture=lambda _raw, edit=integer_unit_edge: self.changed(edit)
+                    )
+                )
+                self.assertEqual(admitted["status"], "LOCAL_DEVELOPMENT")
+                self.assertFalse(admitted["publishable"])
+
+            def boolean_edge_weight(obs, command_index=command_index, compilation_index=compilation_index, edge_index=edge_index):
+                obs["commands"][command_index]["compilations"][compilation_index]["edges"][edge_index]["weight"] = True
+
+            with self.subTest(position=(command_index, compilation_index), mutation="boolean edge weight"):
+                self.refuse(self.changed(boolean_edge_weight), "compiled projection")
+
     def test_infer_scalar_containers_raise_declared_contract_error(self):
         from scalar_affine_vm_experiment.lifecycle import ContractError
 
