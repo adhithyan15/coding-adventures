@@ -151,8 +151,33 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 
 /** Units of work one comparison may do (a few seconds). */
 export const MAX_COMPARISONS = 10_000_000;
-/** Levels of nesting one comparison may descend. */
-export const MAX_COMPARE_DEPTH = 1000;
+/**
+ * Levels of nesting one comparison may descend.
+ *
+ * The comparison recurses, so this cap is only honest if it is reached BEFORE
+ * the native call stack runs out; otherwise a value just under the cap throws
+ * anyway (fail-closed, but a lie about where the limit is).  The cap is set by
+ * measurement, not by guess:
+ *
+ *   | path (cold code, Node 22, arm64 macOS) | stack per level |
+ *   |----------------------------------------|-----------------|
+ *   | `toStrictEqual`, plain objects          | ~1,030 bytes    |
+ *   | `toStrictEqual` / `toEqual`, `Set` (2)  | ~990 bytes      |
+ *   | `toEqual` with a matcher                | ~780 bytes      |
+ *   | `toMatchObject`                         | ~680 bytes      |
+ *
+ * "Cold" matters: the first comparison runs in the interpreter, whose frames
+ * are the largest, and a test usually compares a deep value exactly once.  V8
+ * gives JavaScript about 984 KB of stack on every 64-bit platform, so the old
+ * cap of 1,000 levels needed ~1 MB and could never be reached on this machine.
+ * 400 levels cost at most ~412 KB: under half of V8's stack, which leaves the
+ * other half for the test runner and user code above the assertion and for
+ * platforms whose frames are larger.  `tests/equality-limits.test.ts` checks
+ * exactly that, in a fresh process with half the stack.
+ */
+export const MAX_COMPARE_DEPTH = 400;
+/** Matchers that may be direct members of one `Set` or `Map` (a search cost, not a stack cost). */
+export const MAX_MATCHER_MEMBERS = 1000;
 /** Typed-array elements that cost one unit: they are far cheaper than a pair of values. */
 export const ELEMENTS_PER_COMPARISON = 16;
 
@@ -354,8 +379,8 @@ const isMatcherMember = (item: unknown): boolean =>
  * anything from a comparison that failed.
  */
 export function pairUp<T>(actual: T[], expected: T[], budget: Budget, equal: (a: T, e: T) => boolean): boolean {
-  if (expected.filter(isMatcherMember).length > MAX_COMPARE_DEPTH) {
-    throw new ComparisonLimitError(`more than ${MAX_COMPARE_DEPTH} matcher members need searching`);
+  if (expected.filter(isMatcherMember).length > MAX_MATCHER_MEMBERS) {
+    throw new ComparisonLimitError(`more than ${MAX_MATCHER_MEMBERS} matcher members need searching`);
   }
   const size = actual.length;
   const owner = new Array<number>(size).fill(-1); // actual index -> expected index

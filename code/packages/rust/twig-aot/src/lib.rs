@@ -3303,7 +3303,7 @@ fn strip_dead_aot_string_allocs(func: &mut IIRFunction) {
     let live_alias_dests: HashSet<String> = func.instructions
         .iter()
         .filter(|instr| {
-            if instr.op == "store_byte" || instr.op == "field_store" {
+            if instr.op == "store_byte" {
                 return false;
             }
             // Exclude the alias-defining mov itself from the liveness scan.
@@ -3327,7 +3327,7 @@ fn strip_dead_aot_string_allocs(func: &mut IIRFunction) {
         let direct: HashSet<String> = func.instructions
             .iter()
             .filter(|instr| {
-                if instr.op == "store_byte" || instr.op == "field_store" {
+                if instr.op == "store_byte" {
                     return false;
                 }
                 // The alias-mov doesn't constitute a "read" of the buffer data.
@@ -3371,7 +3371,7 @@ fn strip_dead_aot_string_allocs(func: &mut IIRFunction) {
     // Remove instructions that belong to dead string blocks:
     //  - Any instruction whose dest starts with `{prefix}_` (const for len/tlen/off/byte,
     //    alloc_bytes for buf).
-    //  - Any `store_byte` or `field_store` instruction whose first src is a dead buf.
+    //  - Any `store_byte` instruction whose first src is a dead buf.
     //  - Any alias-mov `mov alias = dead_buf` (safe because alias dest is not live).
     let keep: Vec<bool> = func
         .instructions
@@ -3384,7 +3384,7 @@ fn strip_dead_aot_string_allocs(func: &mut IIRFunction) {
                 }
             }
         }
-        if instr.op == "store_byte" || instr.op == "field_store" {
+        if instr.op == "store_byte" {
             if let Some(Operand::Var(ptr)) = instr.srcs.first() {
                 if dead_bufs.contains(ptr) {
                     return false;
@@ -3412,7 +3412,7 @@ fn strip_dead_aot_string_allocs(func: &mut IIRFunction) {
 /// Buffer layout (LANG-STR-RT): every heap string begins with an 8-byte
 /// little-endian length followed by the raw UTF-8 bytes:
 ///
-///   offset 0  : int64_t length    (written by `field_store buf, 0, len`)
+///   offset 0  : int64_t length    (initialized via checked byte stores)
 ///   offset 8  : char bytes[0..n)  (written by N × `store_byte buf, 8+i, byte`)
 ///
 /// This header lets the runtime helpers (`__twig_str_eq`, etc.) and the
@@ -3432,7 +3432,7 @@ fn push_aot_string_literal(
     let buf_var  = format!("{base}_buf");
 
     let n = literal.len() as i64;
-    // length constant (used by str_len static fold and field_store header)
+    // Length constant used by the static print path.
     lowered.push(IIRInstr::new(
         "const",
         Some(len_var.clone()),
@@ -3461,28 +3461,17 @@ fn push_aot_string_literal(
         vec![Operand::Var(tlen_var)],
         "str",
     ));
-    // write the 8-byte length header at field index 0 (byte offset 0)
-    lowered.push(IIRInstr::new(
-        "field_store",
-        None,
-        vec![
-            Operand::Var(buf_var.clone()),
-            Operand::Int(0),
-            Operand::Var(len_var.clone()),
-        ],
-        "void",
-    ));
-    // write string bytes at offset 8 + idx
-    // One `store_byte` per byte, whatever its value (LANG83 PR5b): NUL,
-    // newline, 0x80–0xFF and every other byte is stored exactly, so the block
-    // holds the literal's bytes and nothing decodes them.
-    for (idx, &byte) in literal.iter().enumerate() {
+    // The allocation is zeroed. Write the nonzero length bytes in little
+    // endian and preserve every payload byte, including embedded NUL.
+    let header = n.to_le_bytes().into_iter().enumerate().filter(|&(_, byte)| byte != 0);
+    let body = literal.iter().copied().enumerate().map(|(index, byte)| (8 + index, byte));
+    for (idx, byte) in header.chain(body) {
         let off_var  = format!("{base}_off{idx}");
         let byte_var = format!("{base}_byte{idx}");
         lowered.push(IIRInstr::new(
             "const",
             Some(off_var.clone()),
-            vec![Operand::Int(8 + idx as i64)],
+            vec![Operand::Int(idx as i64)],
             "i64",
         ));
         lowered.push(IIRInstr::new(
@@ -3511,7 +3500,7 @@ fn push_aot_string_literal(
 /// one basic block**.  For these, the compile-time last-writer-wins literal
 /// tracking (`strings`) cannot resolve a single value, so we must NOT register
 /// them there; `print_str`/`str_len` then fall into their existing **runtime**
-/// paths (`field_load` the length header from the buffer at run time) instead of
+/// paths (read the length via the string runtime) instead of
 /// the static-length fast path — which would use the wrong branch's length
 /// whenever the two literals differ in length.
 ///
@@ -3994,12 +3983,10 @@ fn lower_string_literals_for_aot(func: &mut IIRFunction, ceiling: u32) {
                     &instr.type_hint,
                 ));
             } else {
-                // Runtime fallback: read the 8-byte length from offset 0 of the
-                // LANG-STR-RT buffer (field index 0 → byte offset 0).
                 lowered.push(IIRInstr::new(
-                    "field_load",
+                    "call_builtin",
                     Some(dest),
-                    vec![Operand::Var(src.clone()), Operand::Int(0)],
+                    vec![Operand::Var("str_len".into()), Operand::Var(src.clone())],
                     &instr.type_hint,
                 ));
             }
@@ -4173,12 +4160,11 @@ fn lower_string_literals_for_aot(func: &mut IIRFunction, ceiling: u32) {
                     "void",
                 ));
             } else {
-                // Runtime string: read the length header (field index 0).
                 let len_var = format!("__aot_ps{ps_idx}_len");
                 lowered.push(IIRInstr::new(
-                    "field_load",
+                    "call_builtin",
                     Some(len_var.clone()),
-                    vec![Operand::Var(src.clone()), Operand::Int(0)],
+                    vec![Operand::Var("str_len".into()), Operand::Var(src.clone())],
                     "i64",
                 ));
                 lowered.push(IIRInstr::new(
@@ -5728,8 +5714,8 @@ mod tests {
         );
         assert_eq!(
             f.instructions.iter().filter(|i| i.op == "store_byte").count(),
-            5,
-            "HELLO should lower to five byte stores"
+            6,
+            "HELLO should store its five bytes and its one nonzero header byte"
         );
         assert!(
             f.instructions.iter().any(|i| {
@@ -5740,8 +5726,7 @@ mod tests {
         );
     }
 
-    /// The bytes every `store_byte` of `f` writes, in order (each `store_byte`
-    /// reads a `const` byte register).
+    /// The literal payload bytes written by `f`, excluding length headers.
     fn stored_bytes(f: &IIRFunction) -> Vec<i64> {
         let consts: HashMap<&str, i64> = f
             .instructions
@@ -5755,6 +5740,10 @@ mod tests {
         f.instructions
             .iter()
             .filter(|i| i.op == "store_byte")
+            .filter(|i| match i.srcs.get(1) {
+                Some(Operand::Var(offset)) => consts[offset.as_str()] >= 8,
+                other => panic!("store_byte offset {other:?}"),
+            })
             .map(|i| match i.srcs.get(2) {
                 Some(Operand::Var(v)) => consts[v.as_str()],
                 other => panic!("store_byte value {other:?}"),
@@ -5936,7 +5925,9 @@ mod tests {
 
         let mut f = concat_two_literals_then_one_more();
         lower_string_literals_for_aot(&mut f, 16);
-        let calls: Vec<&IIRInstr> = f.instructions.iter().filter(|i| i.op == "call_builtin").collect();
+        let calls: Vec<&IIRInstr> = f.instructions.iter().filter(|i| {
+            i.op == "call_builtin" && i.srcs.first() == Some(&Operand::Var("str_concat".into()))
+        }).collect();
         assert_eq!(calls.len(), 1, "only the 17-byte concat reaches the runtime: {:?}", f.instructions);
         let call = calls[0];
         assert_eq!(call.dest.as_deref(), Some("c"));
@@ -6747,10 +6738,8 @@ mod tests {
     // ---- LANG-STR-RT: runtime string ABI (length-prefixed buffers) ----
 
     #[test]
-    fn string_param_len_lowers_to_field_load() {
-        // `str_len` on a variable not in the `strings` map (simulates a function
-        // parameter) must fall back to `field_load s, 0 → dest` which reads the
-        // 8-byte length header from the LANG-STR-RT buffer at runtime.
+    fn string_param_len_lowers_to_runtime_call() {
+        // A parameter's length must come from the native string runtime.
         let mut f = IIRFunction::new(
             "strlen",
             vec![("s".into(), "str".into())],
@@ -6768,15 +6757,14 @@ mod tests {
             "str_len on a parameter should be removed by lowering: {:?}",
             f.instructions
         );
-        let field_load = f.instructions.iter().find(|i| i.dest.as_deref() == Some("n"));
+        let length = f.instructions.iter().find(|i| i.dest.as_deref() == Some("n"));
         assert!(
             matches!(
-                field_load,
-                Some(i) if i.op == "field_load"
-                    && matches!(i.srcs.first(), Some(Operand::Var(v)) if v == "s")
-                    && matches!(i.srcs.get(1), Some(Operand::Int(0)))
+                length,
+                Some(i) if i.op == "call_builtin"
+                    && i.srcs == [Operand::Var("str_len".into()), Operand::Var("s".into())]
             ),
-            "runtime str_len should lower to field_load s, 0: {:?}",
+            "runtime str_len should call the native length builtin: {:?}",
             f.instructions
         );
     }
@@ -6900,8 +6888,7 @@ mod tests {
         assert!(f.instructions.iter().any(|i| i.op == "call_builtin"
             && i.dest.as_deref() == Some("s")
             && i.srcs.first() == Some(&Operand::Var("str_slice".into()))));
-        assert!(f.instructions.iter().any(|i| i.op == "field_load"
-            && i.dest.as_deref() == Some("n")), "length must read the runtime header");
+        assert!(reads_length_at_runtime(&f, "s"), "length must read the runtime header");
     }
 
     #[test]
@@ -6980,9 +6967,8 @@ mod tests {
 
     #[test]
     fn string_literal_buffer_has_length_header() {
-        // After lowering `str_const "HI"`, the emitted instructions must include a
-        // `field_store buf, 0, len_var` to write the 8-byte LANG-STR-RT header,
-        // allocate 10 bytes (8 + 2), and write the 2 bytes at offsets 8 and 9.
+        // "HI" needs 10 bytes, with the length in byte 0 and the payload in
+        // bytes 8 and 9. The remaining length bytes are already zero.
         let mut f = IIRFunction::new(
             "main",
             vec![],
@@ -7012,14 +6998,6 @@ mod tests {
             panic!("alloc_bytes arg should be a Var, got {:?}", alloc_src);
         }
 
-        // Must have a field_store for the length header.
-        assert!(
-            f.instructions.iter().any(|i| i.op == "field_store"),
-            "buf must have a field_store for the length header: {:?}",
-            f.instructions
-        );
-
-        // Byte stores should be at offsets 8 and 9, not 0 and 1.
         let store_offsets: Vec<i64> = f.instructions.iter()
             .filter(|i| i.op == "store_byte")
             .filter_map(|i| {
@@ -7030,14 +7008,14 @@ mod tests {
                 } else { None }
             })
             .collect();
-        assert_eq!(store_offsets, vec![8, 9], "byte stores must be at offset 8..9: {:?}", f.instructions);
+        assert_eq!(store_offsets, vec![0, 8, 9], "length and payload byte offsets: {:?}", f.instructions);
     }
 
     // ── E4-dyn (E4d-4): runtime (branch-selected) strings ────────────────────
 
     /// A string variable assigned by `str_const` in two different basic blocks
     /// is chosen by control flow, so `print_str` on it must read the length from
-    /// the buffer header at run time (`field_load` index 0) rather than folding a
+    /// the buffer header through the string runtime rather than folding a
     /// single branch's static length. The two branches here differ in length
     /// ("LONGER" = 6 vs "HI" = 2), so a static-length fold would be observably
     /// wrong. This is the native sibling of iir-to-llvm's E4d-2 and iir-to-wasm's
@@ -7077,17 +7055,7 @@ mod tests {
             "each branch's string must still allocate its own buffer: {:?}",
             f.instructions
         );
-        // The runtime length read: `field_load` the header (index 0) from `A`.
-        assert!(
-            f.instructions.iter().any(|i| {
-                i.op == "field_load"
-                    && matches!(i.srcs.first(), Some(Operand::Var(v)) if v == "A")
-                    && matches!(i.srcs.get(1), Some(Operand::Int(0)))
-            }),
-            "print_str of a branch-selected string must read the length header at \
-             run time (field_load A[0]), not fold a static length: {:?}",
-            f.instructions
-        );
+        assert!(reads_length_at_runtime(&f, "A"), "print_str must read the selected string's length");
         // And it still calls the print runtime.
         assert!(
             f.instructions.iter().any(|i| {
@@ -7103,9 +7071,8 @@ mod tests {
     /// to a `const`.
     fn reads_length_at_runtime(f: &IIRFunction, var: &str) -> bool {
         f.instructions.iter().any(|i| {
-            i.op == "field_load"
-                && matches!(i.srcs.first(), Some(Operand::Var(v)) if v == var)
-                && matches!(i.srcs.get(1), Some(Operand::Int(0)))
+            i.op == "call_builtin"
+                && matches!(i.srcs.as_slice(), [Operand::Var(name), Operand::Var(arg)] if name == "str_len" && arg == var)
         })
     }
 
@@ -7253,7 +7220,8 @@ mod tests {
             .instructions
             .iter()
             .filter(|i| {
-                i.op == "field_load" && matches!(i.srcs.first(), Some(Operand::Var(v)) if v == "s")
+                i.op == "call_builtin"
+                    && matches!(i.srcs.as_slice(), [Operand::Var(name), Operand::Var(arg)] if name == "str_len" && arg == "s")
             })
             .count();
         assert_eq!(loads, 2, "print_str and str_len both read s's header: {:?}", f.instructions);

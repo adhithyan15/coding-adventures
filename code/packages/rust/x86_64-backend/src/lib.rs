@@ -461,6 +461,7 @@ const V1_BUILTINS: &[BuiltinSig] = &[
     BuiltinSig { name: "str_concat", n_args: 3, returns: true },
     // Length-prefixed substring handle; the shared helper checks [start, end).
     BuiltinSig { name: "str_slice", n_args: 3, returns: true },
+    BuiltinSig { name: "str_len", n_args: 1, returns: true },
     // Checked byte read from a length-prefixed string and a live integer index.
     BuiltinSig { name: "str_index", n_args: 2, returns: true },
     // TWIG-GC (native-aot-substrate PR-1) — GC-managed allocation and safepoint.
@@ -1483,30 +1484,8 @@ fn emit_instr(
         return Ok(());
     }
 
-    // ---- Heap cons cells (lispy `ref<LispyPair>`) — L3b -------------------
-    //
-    // `iir_builtin_lowering::lower_heap_builtins` rewrites a Lisp frontend's
-    // `call_builtin "cons"/"car"/"cdr"/"null?"` into these word-granular heap
-    // ops.  A pair is a 2-word (16-byte) cell: field 0 = car/head, field 1 =
-    // cdr/tail.  We allocate it with `__twig_alloc_bytes` (the helper
-    // `alloc_bytes` uses) and read/write fields with plain 64-bit moves at
-    // byte displacement `idx*8`.  Values are raw 64-bit words — no NaN-boxing
-    // — so `(CAR (CONS 7 9))` round-trips to a raw `7`.  (V1 leaks; no GC.)
-
-    // `alloc -> <dest>` — a fresh 2-word LispyPair cell (the record/union
-    // constructor cell), always a pair of **boxed `any` fields** (§ emit_record_def
-    // types its params `any`). Allocate it under the MOVABLE `{0,8}` pair kind via
-    // `__twig_gc_alloc_pair` so the compacting collector traces both reference
-    // fields precisely and relocates the record.
-    //
-    // This also **fixes a latent x86_64 soundness bug**: the cell used to be
-    // allocated via `__twig_alloc_bytes`, which (since twig-aot 0.48.0 routed it
-    // through gc-core as a *no-reference* blob kind for strings) scans **none** of
-    // its bytes — so a child object referenced only through a record field was
-    // untraced and could be reclaimed out from under a live record. A precise
-    // `{0,8}` kind traces exactly the two fields, matching aarch64's behaviour.
-    // An explicit non-pair size (currently unused on this path) falls back to the
-    // conservative kind-0 `__twig_gc_alloc`, which traces its bytes as maybe-refs.
+    // Pairs keep their precise two-word tracing layout. Other native
+    // cells carry the same access class and keep conservative tracing.
     if op == "alloc" {
         let dest = require_dest(instr)?;
         let explicit_size: Option<i64> = match instr.srcs.first() {
@@ -1518,8 +1497,8 @@ fn emit_instr(
                 asm.call_rel32("__twig_gc_alloc_pair", ExternalRelocKind::PltRel32);
             }
             Some(size_bytes) => {
-                asm.mov_r64_imm32(abi.arg_regs()[0], size_bytes as i32);
-                asm.call_rel32("__twig_gc_alloc", ExternalRelocKind::PltRel32);
+                load_operand(asm, alloc, abi.arg_regs()[0], &CIROperand::Int(size_bytes));
+                asm.call_rel32("__twig_gc_alloc_cell", ExternalRelocKind::PltRel32);
             }
         }
         let slot = alloc.slot_of(dest);
@@ -1527,7 +1506,7 @@ fn emit_instr(
         return Ok(());
     }
 
-    // `field_store <ptr>, <idx>, <value>` — `[ptr + idx*8] = value`.  No dest.
+    // The checked store owns both the write and the collector barrier.
     if op == "field_store" {
         if instr.dest.is_some() {
             return Err(BackendError::MalformedInstr(
@@ -1537,39 +1516,26 @@ fn emit_instr(
         let ptr_src = instr.srcs.first().ok_or_else(|| {
             BackendError::MalformedInstr("field_store: needs srcs[0]=ptr".into())
         })?;
-        let disp = field_disp(instr, 1)?;
+        let index = field_index(instr, 1)?;
         let val_src = instr.srcs.get(2).ok_or_else(|| {
             BackendError::MalformedInstr("field_store: needs srcs[2]=value".into())
         })?;
-        load_operand(asm, alloc, Reg::Rax, ptr_src);
-        load_operand(asm, alloc, Reg::Rcx, val_src);
-        asm.mov_mem_r64(Reg::Rax, disp, Reg::Rcx);
-        // Generational write barrier (AOT00-T8 follow-up, mirrors the aarch64-backend
-        // fix in #10475). Unlike `array_set` below, `field_store`'s own store address
-        // is `ptr_src` itself (no offset arithmetic folded into the base register), so
-        // RAX still holds the correct `parent` handle post-store — but we reload both
-        // operands fresh from their stack slots into this ABI's arg registers anyway,
-        // for the same reason `array_set` must: SysV's arg0/arg1 (RDI/RSI) and MsX64's
-        // (RCX/RDX) don't line up with the RAX/RCX this op happens to compute into, so
-        // reusing them without a defensive reload would be an ABI-specific landmine.
-        // `__twig_gc_write_barrier(parent, child)` never dereferences `child`, so an
-        // unconditional call is sound even though this IR level has no static type
-        // info distinguishing a pointer field from a scalar one.
         load_operand(asm, alloc, abi.arg_regs()[0], ptr_src);
-        load_operand(asm, alloc, abi.arg_regs()[1], val_src);
-        asm.call_rel32("__twig_gc_write_barrier", ExternalRelocKind::PltRel32);
+        asm.mov_r64_imm32(abi.arg_regs()[1], index);
+        load_operand(asm, alloc, abi.arg_regs()[2], val_src);
+        asm.call_rel32("__twig_store_field", ExternalRelocKind::PltRel32);
         return Ok(());
     }
 
-    // `field_load <ptr>, <idx> -> <dest>` — `dest = [ptr + idx*8]`.
     if op == "field_load" {
         let dest = require_dest(instr)?;
         let ptr_src = instr.srcs.first().ok_or_else(|| {
             BackendError::MalformedInstr("field_load: needs srcs[0]=ptr".into())
         })?;
-        let disp = field_disp(instr, 1)?;
-        load_operand(asm, alloc, Reg::Rax, ptr_src);
-        asm.mov_r64_mem(Reg::Rax, Reg::Rax, disp);
+        let index = field_index(instr, 1)?;
+        load_operand(asm, alloc, abi.arg_regs()[0], ptr_src);
+        asm.mov_r64_imm32(abi.arg_regs()[1], index);
+        asm.call_rel32("__twig_load_field", ExternalRelocKind::PltRel32);
         let slot = alloc.slot_of(dest);
         asm.mov_mem_r64(Reg::Rbp, RegAlloc::rbp_offset(slot), Reg::Rax);
         return Ok(());
@@ -2360,28 +2326,14 @@ fn native_array_elem_size(elem: &str) -> Result<i32, BackendError> {
     }
 }
 
-/// Largest field byte-displacement the heap ops accept.  Bounds the offset
-/// **in the backend** rather than relying on the lowering pass only ever
-/// emitting field index 0/1, so a future producer with a larger index gets
-/// a clean `MalformedInstr`, never a wrapped/oversized displacement.
-const MAX_FIELD_DISP: u64 = 0x7FF8;
-
-/// Read a `field_load`/`field_store` field-index operand (a compile-time
-/// `Int`) and convert it to a byte displacement (`idx * 8`).  Pair fields
-/// are word-sized: index 0 → disp 0 (car), index 1 → disp 8 (cdr).  A
-/// negative, non-literal, or out-of-range index is a `MalformedInstr`.
-fn field_disp(instr: &CIRInstr, i: usize) -> Result<i32, BackendError> {
+/// Validate the native lowerer's existing literal field-index form.
+fn field_index(instr: &CIRInstr, i: usize) -> Result<i32, BackendError> {
     match instr.srcs.get(i) {
-        Some(CIROperand::Int(n)) if *n >= 0 => (*n as u64)
-            .checked_mul(8)
-            .filter(|off| *off <= MAX_FIELD_DISP)
-            .map(|off| off as i32)
-            .ok_or_else(|| {
-                BackendError::MalformedInstr(format!(
-                    "{}: field index {n} is out of range",
-                    instr.op
-                ))
-            }),
+        Some(CIROperand::Int(n)) if (0..=4095).contains(n) => Ok(*n as i32),
+        Some(CIROperand::Int(n)) if *n >= 0 => Err(BackendError::MalformedInstr(format!(
+            "{}: field index {n} is out of range",
+            instr.op
+        ))),
         _ => Err(BackendError::MalformedInstr(format!(
             "{}: field index at srcs[{i}] must be a non-negative integer literal",
             instr.op
@@ -2820,10 +2772,8 @@ mod tests {
     // ---- AOT00-T8 follow-up: generational write barrier (mirrors aarch64-backend
     // #10475/#10477) ---------------------------------------------------------------
 
-    /// `field_store` must call `__twig_gc_write_barrier` after the store, once per
-    /// store site — the sibling fix to aarch64-backend's `field_store` (#10475).
     #[test]
-    fn field_store_calls_the_generational_write_barrier() {
+    fn field_store_calls_checked_runtime() {
         let ir = vec![
             instr("const_u64", Some("h"), vec![Op::Int(7)]),
             instr("alloc", Some("cell"), vec![]),
@@ -2834,13 +2784,12 @@ mod tests {
             compile_function_with_relocs(&fn_ctx("wb_field_store", &[], "u64"), &ir, X86_64Abi::SysV)
                 .expect("field_store must lower");
         assert!(!bytes.is_empty());
-        let count = relocs.iter().filter(|r| r.symbol == "__twig_gc_write_barrier").count();
-        assert_eq!(count, 1, "expected exactly 1 write-barrier call, relocs: {relocs:?}");
+        let count = relocs.iter().filter(|r| r.symbol == "__twig_store_field").count();
+        assert_eq!(count, 1, "expected exactly 1 checked store call, relocs: {relocs:?}");
     }
 
-    /// Two `field_store`s on the same cell ⇒ two barrier calls — not deduplicated.
     #[test]
-    fn field_store_write_barrier_is_emitted_per_store_not_deduplicated() {
+    fn field_store_emits_one_checked_call_per_instruction() {
         let ir = vec![
             instr("const_u64", Some("h"), vec![Op::Int(7)]),
             instr("const_u64", Some("t"), vec![Op::Int(9)]),
@@ -2852,8 +2801,8 @@ mod tests {
         let (_bytes, relocs) =
             compile_function_with_relocs(&fn_ctx("wb_field_store_x2", &[], "u64"), &ir, X86_64Abi::SysV)
                 .expect("field_store must lower");
-        let count = relocs.iter().filter(|r| r.symbol == "__twig_gc_write_barrier").count();
-        assert_eq!(count, 2, "expected 2 write-barrier calls (one per store), relocs: {relocs:?}");
+        let count = relocs.iter().filter(|r| r.symbol == "__twig_store_field").count();
+        assert_eq!(count, 2, "expected 2 checked store calls (one per store), relocs: {relocs:?}");
     }
 
     /// `array_set` must also call the barrier — reloading the array's base handle
@@ -2902,63 +2851,29 @@ mod tests {
         assert_eq!(count, 2, "expected 2 write-barrier calls (one per store), relocs: {relocs:?}");
     }
 
-    /// SysV positive proof: the barrier reload must actually land in RDI/RSI (SysV
-    /// arg0/arg1), not just emit a reloc of the right count/symbol. `field_store`'s
-    /// own codegen never otherwise touches RDI or RSI (only RAX/RCX), so their
-    /// presence here is unambiguous evidence the reload used `abi.arg_regs()`, not an
-    /// accident of some other operand happening to land in the same register.
     #[test]
-    fn field_store_write_barrier_loads_sysv_args_into_rdi_rsi() {
+    fn checked_field_store_uses_each_targets_argument_registers() {
         let ir = vec![
-            instr("const_u64", Some("h"), vec![Op::Int(7)]),
+            instr("const_u64", Some("value"), vec![Op::Int(7)]),
             instr("alloc", Some("cell"), vec![]),
-            instr("field_store", None, vec![Op::Var("cell".into()), Op::Int(0), Op::Var("h".into())]),
+            instr("field_store", None, vec![Op::Var("cell".into()), Op::Int(1), Op::Var("value".into())]),
             instr("ret_u64", None, vec![Op::Int(0)]),
         ];
-        let bytes = compile_function(&fn_ctx("wb_field_store_sysv_regs", &[], "u64"), &ir, X86_64Abi::SysV)
-            .expect("field_store must lower");
-        // `mov rdi, [rbp+disp32]` = 48 8B BD; `mov rsi, [rbp+disp32]` = 48 8B B5.
-        assert!(body_contains(&bytes, &[0x48, 0x8B, 0xBD]),
-            "expected the barrier's parent reload into RDI (SysV arg0) — field_store never otherwise uses RDI");
-        assert!(body_contains(&bytes, &[0x48, 0x8B, 0xB5]),
-            "expected the barrier's child reload into RSI (SysV arg1) — field_store never otherwise uses RSI");
+        for (abi, parent, index, value) in [
+            (X86_64Abi::SysV, [0x48, 0x8b, 0xbd], [0x48, 0xc7, 0xc6], [0x48, 0x8b, 0x95]),
+            (X86_64Abi::MsX64, [0x48, 0x8b, 0x8d], [0x48, 0xc7, 0xc2], [0x4c, 0x8b, 0x85]),
+        ] {
+            let (bytes, relocs) = compile_function_with_relocs(
+                &fn_ctx("checked_field_store", &[], "u64"), &ir, abi,
+            ).expect("field_store must lower");
+            assert_eq!(relocs.iter().filter(|r| r.symbol == "__twig_store_field").count(), 1);
+            assert!(body_contains(&bytes, &parent), "parent argument under {abi:?}");
+            assert!(body_contains(&bytes, &index), "index argument under {abi:?}");
+            assert!(body_contains(&bytes, &value), "value argument under {abi:?}");
+        }
     }
 
-    /// The dual-ABI hazard this fix's own design comment calls out: under MsX64 the
-    /// barrier reload must target RCX/RDX (MsX64 arg0/arg1), never fall back to SysV's
-    /// RDI/RSI. `field_store` never otherwise uses RDI/RSI for anything (this IR has no
-    /// params to spill and no other calls), so their absence in MsX64-compiled bytes is
-    /// direct, executable proof the reload used `abi.arg_regs()` rather than a
-    /// hardcoded SysV register pair — the exact regression class a reloc-count-only
-    /// test (as this test originally was, per security review) would silently miss.
-    #[test]
-    fn field_store_write_barrier_lowers_under_msx64_abi_too() {
-        let ir = vec![
-            instr("const_u64", Some("h"), vec![Op::Int(7)]),
-            instr("alloc", Some("cell"), vec![]),
-            instr("field_store", None, vec![Op::Var("cell".into()), Op::Int(0), Op::Var("h".into())]),
-            instr("ret_u64", None, vec![Op::Int(0)]),
-        ];
-        let (bytes, relocs) =
-            compile_function_with_relocs(&fn_ctx("wb_field_store_msx64", &[], "u64"), &ir, X86_64Abi::MsX64)
-                .expect("field_store must lower under MsX64 too");
-        assert!(!bytes.is_empty());
-        let count = relocs.iter().filter(|r| r.symbol == "__twig_gc_write_barrier").count();
-        assert_eq!(count, 1, "expected exactly 1 write-barrier call under MsX64, relocs: {relocs:?}");
-        // `mov rdi, [rbp+disp32]` = 48 8B BD; `mov rsi, [rbp+disp32]` = 48 8B B5 —
-        // neither SysV arg register should appear anywhere in an MsX64-compiled body.
-        assert!(!body_contains(&bytes, &[0x48, 0x8B, 0xBD]),
-            "must NOT load into RDI (SysV arg0) when compiled under MsX64");
-        assert!(!body_contains(&bytes, &[0x48, 0x8B, 0xB5]),
-            "must NOT load into RSI (SysV arg1) when compiled under MsX64");
-        // `mov rdx, [rbp+disp32]` = 48 8B 95 — field_store never otherwise touches RDX,
-        // so its presence is unambiguous proof the child reload landed in MsX64 arg1.
-        assert!(body_contains(&bytes, &[0x48, 0x8B, 0x95]),
-            "expected the barrier's child reload into RDX (MsX64 arg1)");
-    }
-
-    /// Same dual-ABI absence-of-SysV-registers check for `array_set`. Unlike
-    /// `field_store`, `array_set`'s own codegen already uses RAX/RCX/RDX for the
+    /// `array_set`'s own codegen already uses RAX/RCX/RDX for the
     /// bounds check and store, so a positive "which register got the reload" proof
     /// isn't clean here — but RDI/RSI are still never touched by anything else in
     /// this op, so their absence still directly proves no hardcoded-SysV leak.

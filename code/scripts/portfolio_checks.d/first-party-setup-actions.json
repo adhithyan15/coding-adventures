@@ -1,0 +1,6 @@
+{
+  "description": "Runs our own setup-uv and setup-chrome actions against fake tools and fake archives: version validation, checksum refusal, and safe unpacking. Needs PyYAML, which only the runner system python3 provides.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_setup_actions.py"]
+  ]
+}

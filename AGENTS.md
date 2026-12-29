@@ -6,9 +6,9 @@ coding agent here, not just Claude Code.
 
 ## CI is saturated: keep working (the warehouse)
 
-GitHub Actions runs on the free plan. Never wait on it: push work to
-branches with no PR, stack on top of them, and open PRs only when the queue gate
-allows. The procedure and the gate's number are in
+GitHub Actions runs on the free plan. Never wait on it: push reviewed work to
+branches with no PR, stack on top of them, and queue finished branches for
+release instead of opening their PRs yourself. The procedure is
 [CI-S19](code/specs/CI-S19-warehouse-pattern.md).
 
 ## Worktrees: clean up after your PR merges

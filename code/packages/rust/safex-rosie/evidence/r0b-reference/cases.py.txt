@@ -1,0 +1,83 @@
+"""Finite synthetic literals with independently authored matching expectations.
+
+Neither SafeX nor the Rosie parser is imported. Commit/hash this input before
+observing the official reference, preserving disagreements rather than editing
+the input to fit an implementation.
+"""
+import hashlib
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+
+
+def quoted(value):
+    return '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+def patterns():
+    out = []
+    def add(identity, source, literal):
+        assert literal and all(32 <= ord(c) <= 126 for c in literal)
+        out.append(dict(id=identity, source=source, expected_literal=literal))
+    for n in range(32, 127):
+        value = chr(n)
+        add(f'printable-{n:03}', quoted(value), value)
+    for identity, source, literal in [
+        ('raw-pair', '{"a" "b"}', 'ab'),
+        ('raw-adjacent', '{"a""b"}', 'ab'),
+        ('raw-single', '{"ab"}', 'ab'),
+        ('raw-nested', '{"a" {"b" "c"}}', 'abc'),
+        ('raw-deep', '{{{"abc"}}}', 'abc'),
+        ('raw-literal-spaces', '{"a " " b"}', 'a  b'),
+        ('raw-source-trivia', ' \t{\r\n "a" \t {"b"}\r\n}\n', 'ab'),
+        ('literal-source-trivia', '\r\n "abc" \t', 'abc'),
+        ('raw-braces-data', '{"{" "}"}', '{}'),
+        ('raw-escaped-quote', '{"a\\\"" "b"}', 'a"b'),
+        ('raw-escaped-slash', '{"a\\\\" "b"}', 'a\\b'),
+        ('literal-escape-looking', '"\\\\n"', '\\n'),
+        ('literal-metacharacters', '".*+?[](){}^$|"', '.*+?[](){}^$|'),
+        ('raw-hash-data', '{"#" "comment"}', '#comment'),
+        ('overlap', '"aba"', 'aba'),
+        ('longer', '{"abcdefgh" "ijklmnop"}', 'abcdefghijklmnop'),
+    ]:
+        add(identity, source, literal)
+    return out
+
+
+def main():
+    records = patterns()
+    for item in records:
+        literal = item['expected_literal']
+        texts = ['', literal, 'x'+literal, literal+'x', 'xx'+literal+'xx',
+                 literal+literal, literal[:-1], '\n'+literal+'\r\n',
+                 '\x00'+literal+'\x00', 'é'+literal+'🙂', '🙂'+literal+'é',
+                 literal+'\x00', 'different', 'ababa', 'a b', 'a\tb', 'a\nb']
+        cells = []
+        for text in dict.fromkeys(texts):
+            data, needle = text.encode('utf-8'), literal.encode('ascii')
+            start = data.find(needle)
+            prefix = [0, len(needle)] if data.startswith(needle) else None
+            cells.append(dict(text=text, expected_spans={
+                'at_start': prefix,
+                'whole_text': prefix if len(data) == len(needle) else None,
+                'search': [start, start+len(needle)] if start >= 0 else None}))
+        item['texts'] = cells
+    output = dict(schema_version=1, profile='rosie-v1.4.1-r0b-literal-raw-groups',
+                  scope='Finite synthetic conformance inputs, not a usage corpus or population-coverage estimate.',
+                  expectations='Independent ASCII literal byte comparisons; source syntax not parsed to compute expectations.',
+                  pattern_count=len(records), patterns=records)
+    path = ROOT / 'independent-cases.json'
+    data = (json.dumps(output, ensure_ascii=True, indent=2)+'\n').encode()
+    if path.exists():
+        raise RuntimeError('immutable input already exists')
+    path.write_bytes(data)
+    manifest = dict(path=str(path), bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
+                    generator_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                    patterns=len(records), scope_cells=sum(len(p['texts'])*3 for p in records))
+    (ROOT / 'independent-cases-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+    print(json.dumps(manifest))
+
+
+if __name__ == '__main__':
+    main()

@@ -88,4 +88,4 @@
 #
 # Listing targets explicitly rather than running the whole crate is what makes
 # the exclusions visible. A bare `cargo test -p twig-aot` would hide them.
-cargo test -p twig-aot --lib --test e4d_str_helpers --test gc_param_roots --test gc_global_and_buffer_roots --test linux_x86_64_smoke --test windows_x86_64_smoke --test native_byte_buffers_macos --test array_allocation_runtime --test native_array_allocation --test native_ref_arrays_and_string_params
+cargo test -p twig-aot --lib --test e4d_str_helpers --test gc_param_roots --test gc_global_and_buffer_roots --test linux_x86_64_smoke --test windows_x86_64_smoke --test native_byte_buffers_macos --test array_allocation_runtime --test native_array_allocation --test native_ref_arrays_and_string_params --test native_field_access

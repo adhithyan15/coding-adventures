@@ -10,6 +10,8 @@ requires-python = ">=3.12"
 license = "MIT"
 readme = "README.md"
 dependencies = [
+    "coding-adventures-microbenchmark==0.1.0",
+    "coding-adventures-rank-statistics==0.1.0",
     "coding-adventures-sensor-gap-baseline==0.1.0",
     "coding-adventures-sensor-gap-comparison==0.1.0",
     "coding-adventures-sensor-gap-task==0.1.0",
@@ -27,6 +29,8 @@ dev = [
 sensor-gap-bench = "sensor_gap_bench.cli:main"
 
 [tool.uv.sources]
+coding-adventures-microbenchmark = { path = "../../../packages/python/microbenchmark", editable = true }
+coding-adventures-rank-statistics = { path = "../../../packages/python/rank-statistics", editable = true }
 coding-adventures-sensor-gap-baseline = { path = "../../../packages/python/sensor-gap-baseline", editable = true }
 coding-adventures-sensor-gap-comparison = { path = "../sensor-gap-comparison", editable = true }
 coding-adventures-sensor-gap-task = { path = "../../../packages/python/sensor-gap-task", editable = true }
