@@ -1,0 +1,1 @@
+- Distinguished topologically reachable paths with no finite computed `float64` distance from truly unreachable targets; added a bounded overflow model property, fuzz target, and representation regressions.

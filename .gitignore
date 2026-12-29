@@ -334,6 +334,7 @@ build_output.txt
 # The monorepo changelog. `CHANGELOG.d/_meta.md` at the repository root is now
 # its entry point, the same rule the repo standard already applies to packages.
 /CHANGELOG.md
+/code/packages/go/graph/CHANGELOG.md
 # Script Ductus is deliberately absent: it is already ignored by its own
 # `code/packages/typescript/script-ductus/.gitignore`. A line was briefly added
 # here claiming it had "never been ignored" -- that came from grepping this

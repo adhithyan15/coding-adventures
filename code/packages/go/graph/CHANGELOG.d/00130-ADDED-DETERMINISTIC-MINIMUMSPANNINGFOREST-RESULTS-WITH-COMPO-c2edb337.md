@@ -1,0 +1,1 @@
+- Added deterministic `MinimumSpanningForest` results with components and total weight, including isolates, disconnected and empty graphs; finite negative weights remain supported, while non-finite weights and non-finite intermediate totals are rejected.
