@@ -5,16 +5,31 @@ require_relative "test_helper"
 # `sim://`: the Rust virtual board, driven by this SDK (issue #24254).
 #
 # Every test names its board with an explicit sim:// endpoint.  Nothing here
-# may look for, list or open a serial port: the connect tests hand in device
-# candidates that fail if anything reads them.
+# may look for, list or open a serial port: every connect is handed a device
+# discovery that fails the test if it is ever called.
 class SimEndpointTest < Minitest::Test
   BoardVM = CodingAdventures::BoardVM
 
   BME280 = "sim://board uno-r4-wifi\n" \
     "i2c 0 0x76 bme280 seed=7 temperature_centi_c=2400..2500"
 
-  def connect(endpoint, **options, &block)
-    BoardVM.connect(endpoint: endpoint, runner: FakeRunner.new, **options, &block)
+  # Listing the host's devices is a failure.  It is not a StandardError, so no
+  # rescue on the way can swallow it.
+  class Discovered < Exception; end # rubocop:disable Lint/InheritException
+
+  NO_DISCOVERY = -> { raise Discovered, "a sim:// connection looked for a device" }
+
+  def connect(endpoint, runner: FakeRunner.new, **options, &block)
+    BoardVM.connect(
+      endpoint: endpoint, runner: runner, device_discovery: NO_DISCOVERY, **options, &block
+    )
+  end
+
+  # The control for the tests above: without sim://, this discovery is used.
+  def test_the_injected_discovery_is_the_one_a_hardware_connection_uses
+    assert_raises(Discovered) do
+      BoardVM.connect(board: :pico, runner: FakeRunner.new, device_discovery: NO_DISCOVERY)
+    end
   end
 
   def test_the_default_board_is_esp32_and_says_it_is_unqualified
@@ -72,7 +87,7 @@ class SimEndpointTest < Minitest::Test
 
   def test_a_simulated_board_cannot_be_flashed
     runner = FakeRunner.new
-    connection = BoardVM.connect(endpoint: "sim://", runner: runner)
+    connection = connect("sim://", runner: runner)
 
     assert_raises(BoardVM::UnsupportedBoardError) { connection.flash! }
     assert_empty runner.calls
@@ -136,6 +151,30 @@ class SimEndpointTest < Minitest::Test
     assert_equal :config, kind.call(BME280, bus: 5)
     assert_raises(ArgumentError) { BoardVM::SimTransport.new(BME280).read_bme280(bus: 256) }
     assert_raises(ArgumentError) { BoardVM::SimTransport.new(BME280).read_bme280(address: -1) }
+  end
+
+  def test_a_read_ends_a_background_run_and_closes_its_pin
+    session = connect(BME280).session
+    board = session.connection.transport
+    session.blink(pin: 13, high_ms: 250, low_ms: 250)
+    session.hello
+    assert(board.events.listed.any? { |word| word.start_with?("gpio_write:13") })
+
+    board.read_bme280
+    assert_includes board.events.listed, "gpio_close:13"
+    2.times { session.hello }
+    assert_empty board.events.listed
+  end
+
+  def test_a_native_panic_raises_and_closes_the_board
+    link = BoardVM::Native::SimLink.new
+    link.open("sim://")
+    error = assert_raises(RuntimeError) { link.panic_probe }
+    assert_includes error.message, "native_panic"
+    assert_raises(RuntimeError) { link.events }
+    link.close
+    # The process and other boards are fine.
+    assert_empty BoardVM::SimTransport.new.events.listed
   end
 
   def test_an_endpoint_is_bounded_text_and_never_a_path

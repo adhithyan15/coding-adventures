@@ -14,9 +14,9 @@ module CodingAdventures
     class SimDeviceError < StandardError
       attr_reader :kind
 
-      def initialize(message)
-        super
-        @kind = message.split(":", 2).first.to_sym
+      def initialize(kind, message)
+        super(message)
+        @kind = kind.to_sym
       end
     end
 
@@ -37,15 +37,8 @@ module CodingAdventures
     # "sim://<profile>", or "sim://<scenario text>" starting
     # "board <profile>".  Only uno-r4-wifi mirrors a firmware.
     class SimTransport
-      # The board each virtual profile stands for.
-      BOARDS = {
-        "uno-r4-wifi" => :uno_r4_wifi,
-        "esp32" => :esp32_devkit_v1,
-        "pico" => :raspberry_pi_pico,
-        "pico-w" => :raspberry_pi_pico_w
-      }.freeze
-
-      attr_reader :endpoint, :profile, :label
+      # `profile` and `board_id` are Rust's names for the board.
+      attr_reader :endpoint, :profile, :label, :board_id
 
       def initialize(endpoint = SIM_ENDPOINT_SCHEME)
         unless BoardVM.sim_endpoint?(endpoint)
@@ -59,12 +52,13 @@ module CodingAdventures
           raise ArgumentError, e.message
         end
         @endpoint = endpoint.dup.freeze
-        @profile, @label = @link.describe
+        @profile, @label, @board_id = @link.describe
         @open = true
       end
 
+      # The board it stands for, as the DSL names boards.
       def board
-        BOARDS.fetch(profile)
+        BoardVM.board_symbol(board_id)
       end
 
       # Send one request frame and return the frame that answers it.  The
@@ -80,16 +74,15 @@ module CodingAdventures
       end
 
       # Read a BME280 with the Rust driver: "temperature", "pressure" and
-      # "humidity".  It resets the VM first, so a background run ends.
+      # "humidity".
+      #
+      # Provisional until the device layer (BVM26 R1).  It resets the VM, so
+      # a background run ends, and it replaces stored program slot 1.
       def read_bme280(bus: 0, address: 0x76)
-        raise TransportError, "the simulated board is closed" unless open?
+        kind, result = link_call { @link.read_bme280(bus, address) }
+        raise SimDeviceError.new(kind, result) if kind
 
-        channels = begin
-          @link.read_bme280(bus, address)
-        rescue RuntimeError => e
-          raise SimDeviceError, e.message
-        end
-        channels.to_h { |name, unit, scale, value| [name, SimChannel.new(unit, scale, value)] }
+        result.to_h { |name, unit, scale, value| [name, SimChannel.new(unit, scale, value)] }
       end
 
       def open?

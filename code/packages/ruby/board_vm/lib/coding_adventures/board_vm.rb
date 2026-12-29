@@ -412,8 +412,13 @@ module CodingAdventures
       connection_option: nil,
       pick_connection: false,
       pick_bluetooth_endpoint: false,
+      device_discovery: nil,
       **options
     )
+      # How the host's devices are listed.  Injected, so that a test can prove
+      # that a path never lists them.
+      discovery = device_discovery || -> { Native.discover_devices }
+
       if sim_endpoint?(endpoint)
         # Decided before anything looks at the host's devices: a simulated
         # board has no port to discover, pick or open.
@@ -451,7 +456,8 @@ module CodingAdventures
         pick_connection: pick_connection,
         pick: pick,
         input: input,
-        output: output
+        output: output,
+        discovery: discovery
       )
       resolved_endpoint = endpoint
       if resolved_endpoint.nil? && connection_uses_bluetooth_endpoint?(selection.fetch(:connection_option))
@@ -473,6 +479,7 @@ module CodingAdventures
         endpoint: resolved_endpoint,
         baud_rate: options.delete(:baud_rate) || options.delete(:baud) || DEFAULT_BAUD_RATE,
         timeout_ms: options.delete(:timeout_ms) || DEFAULT_TIMEOUT_MS,
+        device_discovery: device_discovery,
         **options
       )
       connection.flash! if flash
@@ -551,7 +558,8 @@ module CodingAdventures
       pick_connection: false,
       pick: false,
       input: $stdin,
-      output: $stdout
+      output: $stdout,
+      discovery: -> { Native.discover_devices }
     )
       explicit_port = !port.nil?
       normalized_board = board == :auto ? nil : normalize_board(board)
@@ -568,13 +576,16 @@ module CodingAdventures
       needs_device_for_board = normalized_board.nil? && port.nil?
       needs_serial_port = connection_uses_serial_port?(selected_connection_option) &&
         !flash_without_port?(normalized_board || board, flash)
-      selected_device = resolve_device_reference(device, devices: devices) if device
+      if device
+        known = devices || (device.is_a?(Hash) ? nil : discovery.call)
+        selected_device = resolve_device_reference(device, devices: known)
+      end
 
       if selected_device.nil? && port.nil? && pick && (needs_device_for_board || needs_serial_port)
-        selected_device = pick_device(board: board, devices: devices, input: input, output: output)
+        selected_device = pick_device(board: board, devices: devices || discovery.call, input: input, output: output)
       end
       if selected_device.nil? && port.nil? && (needs_device_for_board || needs_serial_port)
-        selected_device = select_device(board: board, devices: devices)
+        selected_device = select_device(board: board, devices: devices || discovery.call)
       end
       port ||= selected_device && selected_device.fetch("port")
 
@@ -586,7 +597,7 @@ module CodingAdventures
         inferred_board ||= :uno_r4_wifi if explicit_port
         unless inferred_board
           raise DeviceSelectionError,
-            "Could not infer the board for #{port || "the selected device"}.\n#{device_list(devices || self.devices)}"
+            "Could not infer the board for #{port || "the selected device"}.\n#{device_list(devices || discovery.call)}"
         end
         inferred_board
       else
