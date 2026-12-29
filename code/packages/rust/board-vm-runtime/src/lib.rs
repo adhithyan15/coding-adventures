@@ -2262,69 +2262,22 @@ where
     }
 }
 
-/// The most one capability call may sleep, in milliseconds: what one
-/// `time.sleep_ms` can, whose argument is a `u16`.
-///
-/// A capability call is the unit the budget cannot cut: the slice's check
-/// point is after the call returns (BVM03, "Instruction Budget"). So a call
-/// that sleeps inside itself must not be able to sleep longer than the one
-/// call that exists for sleeping, or "a slice makes at most one waiting
-/// call" would bound nothing.
-pub const MAX_CALL_SLEEP_MS: u32 = u16::MAX as u32;
+pub use board_vm_ir::{MAX_CALL_SLEEP_MS, MAX_DNS_EXCHANGES_PER_CALL};
 
-/// The most DNS exchanges one capability call may make, over all its
-/// attempts and both of its resolvers.
-///
-/// Each exchange is an open, a write, a read and a close on the board, and
-/// the read waits for as long as the board's HAL lets it. The runtime cannot
-/// see that timeout, so it bounds the number of exchanges instead: a call
-/// waits for at most this many HAL read timeouts.
-pub const MAX_DNS_EXCHANGES_PER_CALL: u32 = 8;
-
-/// May a DNS exchange call with these arguments be started?
-///
-/// The retry and fallback capabilities loop and sleep inside one call, with
-/// the attempt count and the backoff taken from the program's stack. Unchecked,
-/// 255 attempts 65,535 ms apart are 4.6 hours in one call (9.3 with a
-/// fallback resolver), and a resolver that never answers is all it takes.
-///
-/// ```text
-///   exchanges = attempts * resolvers          (1 resolver, or 2 with fallback)
-///   sleeps    = exchanges - 1                 (one between any two exchanges)
-///
-///   refused when   attempts  = 0
-///             or   exchanges > MAX_DNS_EXCHANGES_PER_CALL
-///             or   sleeps * backoff_ms > MAX_CALL_SLEEP_MS
-/// ```
-///
-/// | attempts | resolvers | backoff_ms | exchanges | total sleep | |
-/// |----------|-----------|------------|-----------|-------------|---|
-/// | 8        | 1         | 9,362      | 8         | 65,534      | accepted |
-/// | 8        | 1         | 9,363      | 8         | 65,541      | refused |
-/// | 9        | 1         | 0          | 9         | 0           | refused |
-/// | 2        | 1         | 65,535     | 2         | 65,535      | accepted |
-/// | 2        | 2         | 21,845     | 4         | 65,535      | accepted |
-/// | 2        | 2         | 21,846     | 4         | 65,538      | refused |
-/// | 5        | 2         | 0          | 10        | 0           | refused |
-///
-/// The sleeps counted are the most the call can make, whether or not this
-/// run will make them: the answer depends only on the arguments, so a
-/// program is refused the same way on a healthy network as on a dead one.
+/// The runtime's use of [`board_vm_ir::dns_call_wait_is_bounded`], the one
+/// definition of which retrying DNS calls may be made: a call the rule
+/// refuses is `InvalidBytecode`, raised before any socket is opened or any
+/// sleep is made. The host's program writers apply the same function.
 fn dns_call_wait_is_bounded(
     attempts: u8,
-    resolvers: u32,
+    resolvers: u8,
     backoff_ms: u16,
 ) -> Result<(), RuntimeErrorKind> {
-    let exchanges = u32::from(attempts) * resolvers;
-    if attempts == 0 || exchanges > MAX_DNS_EXCHANGES_PER_CALL {
-        return Err(RuntimeErrorKind::InvalidBytecode);
+    if board_vm_ir::dns_call_wait_is_bounded(attempts, resolvers, backoff_ms) {
+        Ok(())
+    } else {
+        Err(RuntimeErrorKind::InvalidBytecode)
     }
-    // At most 7 * 65,535: far inside a u32.
-    let total_sleep_ms = (exchanges - 1) * u32::from(backoff_ms);
-    if total_sleep_ms > MAX_CALL_SLEEP_MS {
-        return Err(RuntimeErrorKind::InvalidBytecode);
-    }
-    Ok(())
 }
 
 fn encode_dns_a_query(
@@ -6052,7 +6005,7 @@ mod tests {
     /// two resolvers, all 65,536 backoffs.
     #[test]
     fn the_dns_wait_rule_is_right_for_every_argument() {
-        for resolvers in [1u32, 2] {
+        for resolvers in [1u8, 2] {
             for attempts in 0..=u8::MAX {
                 for backoff_ms in 0..=u16::MAX {
                     let exchanges = u64::from(attempts) * u64::from(resolvers);

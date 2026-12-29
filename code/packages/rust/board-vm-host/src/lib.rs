@@ -3953,7 +3953,10 @@ pub fn write_network_dns_exchange_udp_retry_code(
     if program.hostname.len() > MAX_BYTE_BUFFER_LEN
         || program.response_len == 0
         || program.response_len as usize > MAX_BYTE_BUFFER_LEN
-        || program.attempts == 0
+        // The runtime refuses the same calls when they execute (BVM03):
+        // no attempts, more than 8 exchanges, or more than 65,535 ms of
+        // backoff in all. Refusing here keeps them off the wire.
+        || !board_vm_ir::dns_call_wait_is_bounded(program.attempts, 1, program.backoff_ms)
     {
         return Err(HostError::ProgramTooLarge);
     }
@@ -4019,7 +4022,13 @@ pub fn write_network_dns_exchange_udp_fallback_code(
     if program.hostname.len() > MAX_BYTE_BUFFER_LEN
         || program.response_len == 0
         || program.response_len as usize > MAX_BYTE_BUFFER_LEN
-        || program.attempts_per_resolver == 0
+        // As for the retry writer, counted over both resolvers: the
+        // whole call is bounded, not each resolver's share of it.
+        || !board_vm_ir::dns_call_wait_is_bounded(
+            program.attempts_per_resolver,
+            2,
+            program.backoff_ms,
+        )
     {
         return Err(HostError::ProgramTooLarge);
     }
@@ -5589,5 +5598,96 @@ mod tests {
         assert_eq!(first.request_id, u16::MAX);
         assert_eq!(second.request_id, 1);
         assert_eq!(session.next_request_id(), 2);
+    }
+
+    /// The two retrying DNS writers refuse exactly the calls a board would
+    /// refuse to run (BVM03, "Runtime Core"): checked for every attempt
+    /// count and every backoff against the rule written out in 64-bit
+    /// arithmetic, which the runtime's own tests compare the runtime with.
+    /// An accepted program carries the arguments it was given.
+    #[test]
+    fn dns_retry_writers_refuse_exactly_what_the_runtime_refuses() {
+        let allowed = |attempts: u8, resolvers: u64, backoff_ms: u16| {
+            let exchanges = u64::from(attempts) * resolvers;
+            (1..=8).contains(&exchanges) && (exchanges - 1) * u64::from(backoff_ms) <= 65_535
+        };
+        let mut accepted = [0u32; 2];
+        for attempts in 0..=u8::MAX {
+            for backoff_ms in 0..=u16::MAX {
+                let mut code = [0u8; NETWORK_DNS_EXCHANGE_UDP_RETRY_CODE_LEN];
+                let retry = write_network_dns_exchange_udp_retry_code(
+                    NetworkDnsExchangeUdpRetryProgram {
+                        interface: 0,
+                        resolver_ipv4: 0x0808_0808,
+                        transaction_id: 0x1234,
+                        hostname: b"example",
+                        response_len: 32,
+                        attempts,
+                        backoff_ms,
+                        max_stack: 7,
+                    },
+                    &mut code,
+                );
+                assert_eq!(
+                    retry.is_ok(),
+                    allowed(attempts, 1, backoff_ms),
+                    "retry: attempts {attempts} backoff {backoff_ms}"
+                );
+                if let Ok(len) = retry {
+                    accepted[0] += 1;
+                    let [low, high] = backoff_ms.to_le_bytes();
+                    assert_eq!(
+                        &code[len - 8..len],
+                        &[
+                            OP_PUSH_U8,
+                            attempts,
+                            0x13,
+                            low,
+                            high,
+                            0x40,
+                            CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY as u8,
+                            OP_RETURN_TOP
+                        ]
+                    );
+                } else {
+                    assert_eq!(retry, Err(HostError::ProgramTooLarge));
+                }
+
+                let mut code = [0u8; NETWORK_DNS_EXCHANGE_UDP_FALLBACK_CODE_LEN];
+                let fallback = write_network_dns_exchange_udp_fallback_code(
+                    NetworkDnsExchangeUdpFallbackProgram {
+                        interface: 0,
+                        primary_resolver_ipv4: 0x0808_0808,
+                        fallback_resolver_ipv4: 0x0101_0101,
+                        transaction_id: 0x1234,
+                        hostname: b"example",
+                        response_len: 32,
+                        attempts_per_resolver: attempts,
+                        backoff_ms,
+                        max_stack: 8,
+                    },
+                    &mut code,
+                );
+                assert_eq!(
+                    fallback.is_ok(),
+                    allowed(attempts, 2, backoff_ms),
+                    "fallback: attempts {attempts} backoff {backoff_ms}"
+                );
+                if fallback.is_ok() {
+                    accepted[1] += 1;
+                } else {
+                    assert_eq!(fallback, Err(HostError::ProgramTooLarge));
+                }
+            }
+        }
+        // Retry: every backoff for one attempt, then 65,535 / (n - 1) + 1
+        // backoffs (0 included) for n = 2..=8 attempts. Fallback: the same
+        // with 2n exchanges for n = 1..=4.
+        let backoffs = |exchanges: u32| 65_535 / (exchanges - 1) + 1;
+        assert_eq!(accepted[0], 65_536 + (2..=8).map(backoffs).sum::<u32>());
+        assert_eq!(
+            accepted[1],
+            [2, 4, 6, 8].into_iter().map(backoffs).sum::<u32>()
+        );
     }
 }
