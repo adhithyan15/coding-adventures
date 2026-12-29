@@ -310,6 +310,34 @@ class ResetControlSourceTests(unittest.TestCase):
             self.assertEqual(mutant_fixture_copy.read_bytes(), expected_fixture)
             self.assertEqual(mutant_variant["retained_external_inputs"], expected_external)
 
+    def test_only_listed_bare_features_may_be_declared_and_none_by_default(self):
+        check = MODULE.declared_unselected_features
+        runtime = "board-vm-runtime"
+        self.assertEqual(check(runtime, {}), [])
+        self.assertEqual(
+            check(runtime, {"features": {"meter-in-memory": [], "hot-path-in-ram": []}}),
+            ["hot-path-in-ram", "meter-in-memory"],
+        )
+        with self.assertRaisesRegex(RuntimeError, "unlisted feature board-vm-runtime/extra"):
+            check(runtime, {"features": {"extra": []}})
+        with self.assertRaisesRegex(RuntimeError, "unlisted feature board-vm-ir/meter-in-memory"):
+            check("board-vm-ir", {"features": {"meter-in-memory": []}})
+        for value in (["dep:sha2"], ["board-vm-ir/std"], ["hot-path-in-ram"]):
+            with self.assertRaisesRegex(RuntimeError, "non-empty feature board-vm-runtime/meter-in-memory"):
+                check(runtime, {"features": {"meter-in-memory": value}})
+        for value in ([], ["meter-in-memory"]):
+            with self.assertRaisesRegex(RuntimeError, "refuses default features"):
+                check(runtime, {"features": {"default": value}})
+
+    def test_selected_projection_applies_the_feature_allow_list(self):
+        MODULE.SOURCE_COMMIT = MODULE.git_command(["rev-parse", "HEAD"]).decode("ascii").strip()
+        self.assertEqual(
+            MODULE.declared_unselected_feature_receipt(),
+            {"board-vm-runtime": ["hot-path-in-ram", "meter-in-memory"]},
+        )
+        with self.assertRaisesRegex(RuntimeError, "unlisted feature board-vm-runtime/"):
+            MODULE.selected_manifest_projection({})
+
     def test_committed_lock_guard_rejects_semantically_equivalent_dependency_reorder(self):
         relative = "code/packages/rust/Cargo.lock"
         source_commit = MODULE.git_command(["rev-parse", "HEAD"]).decode("ascii").strip()
