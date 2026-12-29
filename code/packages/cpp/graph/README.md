@@ -29,6 +29,9 @@ graph algorithms.
   standalone `bipartite.hpp` header adds a whole-graph two-color query. The
   standalone `articulation_points.hpp` header adds sorted cut vertices.
   `graph_iterators.hpp` adds lazy-output BFS and DFS traversal ranges.
+- **Opt-in synchronized owner** — `concurrent_graph.hpp` adds copied handles
+  that share one graph behind a reader/writer lock. Each method is one atomic
+  owner operation; `snapshot()` returns an independent `Graph` for algorithms.
 
 Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 (carrying an `ErrorKind`). Edge sorting uses a faithful `total_cmp` (Rust
@@ -70,6 +73,35 @@ for (const std::string& node : g::bfs_range(gr, "London")) {
 }
 // forest.edges, forest.components, forest.total_weight
 ```
+
+For shared ownership across threads, include `concurrent_graph.hpp` and link
+the consumer with `-pthread` on platforms that require it:
+
+```cpp
+#include "concurrent_graph.hpp"
+namespace g = ca::graph;
+
+g::ConcurrentGraph shared(g::Repr::AdjacencyList);
+auto another_handle = shared;  // Both handles share one lock and graph.
+shared.add_edge("London", "Berlin", 980.0);
+auto frozen = another_handle.snapshot();
+for (const auto& node : shared.bfs_range("London")) {
+    (void)node;  // The range owns a detached graph snapshot.
+}
+```
+
+`ConcurrentGraph` is opt-in; existing `Graph` and free algorithms keep their
+sequential API. Public inputs are copied before locking. Reads return owned
+values, and no live reference or iterator escapes. A write copies the graph,
+applies one operation to the copy, then swaps it into the shared owner. Thus
+an exception during copy or mutation leaves the previous owner state intact,
+but each write pays an extra O(V+E) copy for the list representation or O(V²)
+for the matrix representation, plus property data. Separate method calls do
+not form a transaction. Snapshot algorithms and lazy traversal ranges run
+without holding the owner lock. The C++ standard does not promise fairness
+between readers and writers for `std::shared_mutex`. As with other C++ handles,
+the caller must not destroy or reassign the *same handle object* while a thread
+uses it; separate copied handles may be used concurrently.
 
 `shortest_path(gr, start, end)` validates every stored edge before checking
 whether an endpoint is missing or both endpoints are equal. A negative or

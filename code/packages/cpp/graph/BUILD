@@ -43,3 +43,5 @@ sh tools/run_iterators.sh
 sh tools/public_iterators_consumer.sh
 sh tools/negative_iterators_controls.sh
 sh tools/fuzz_graph_iterators_gcc.sh
+sh tools/run_concurrent.sh
+sh tools/public_concurrent_consumer.sh
