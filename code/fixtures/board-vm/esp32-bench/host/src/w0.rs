@@ -75,6 +75,18 @@ pub fn arith() -> Result<Vec<u8>, AsmError> {
     )
 }
 
+/// A long straight-line lap of the cheapest instruction there is. The budget
+/// meter is charged a block at a time, so this, not the shortest lap, is where
+/// instructions per second peaks, and the foreground instruction cap has to be
+/// sized from the peak.
+pub fn nops() -> Result<Vec<u8>, AsmError> {
+    endless(0, &|_| {}, &|asm| {
+        for _ in 0..100 {
+            asm.op(Op::Nop);
+        }
+    })
+}
+
 /// A pin loop: one `gpio.write` a lap, the slow end of the calls that return
 /// at once.
 pub fn pin_loop() -> Result<Vec<u8>, AsmError> {
@@ -365,6 +377,7 @@ pub fn measure(
                 ("spin", asm(spin(0))?),
                 ("arith", asm(arith())?),
                 ("pin", asm(pin_loop())?),
+                ("nops", asm(nops())?),
             ] {
                 ok("upload", client.upload_program(1, &module))?;
                 // RESET_VM_BEFORE_RUN on every run: today a foreground run that
@@ -453,7 +466,7 @@ mod tests {
 
     #[test]
     fn the_endless_programs_assemble() {
-        for module in [spin(0), arith(), pin_loop()] {
+        for module in [spin(0), arith(), pin_loop(), nops()] {
             assert!(module.unwrap().len() <= LARGEST_MODULE);
         }
     }
