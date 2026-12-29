@@ -215,9 +215,12 @@ A mode's rows are printed only if, for all three workloads, the SHA-256 of
 what the board did (statuses, results and effects, no timestamps) equals that
 of the BVM20 run's live cell and of the oracle
 ([BVM21a](../../../specs/BVM21a-four-more-engines.md)). The output names the
-BVM20 run it used by its `meta.json`'s SHA-256 and commit. Both runs need
-boot lines that name the core, and every sweep needs its flashed controls
-(`interp/controls.py`) refused.
+BVM20 run it used by its commit and the SHA-256 of its `meta.json` and raw
+files. Both runs need boot lines that name the core, a complete record from a
+clean tree, and every sweep needs its flashed controls (`interp/controls.py`)
+refused. The BVM20 run given must be its `publish_copy.py` copy, whose hashes
+can be printed, and every cell needs 30 trials. To look at anything else,
+pass `--not-for-publication`: every row then says so.
 
 ## Building with the network denied
 
@@ -225,7 +228,10 @@ Every build script re-runs itself under `nonet.sh`, which puts it in a macOS
 `sandbox-exec` profile with `(deny network*)`, and exits (status 97) if the
 sandbox cannot be set up or does not refuse a connection. So a build never
 downloads: every toolchain, source and component must already be on disk.
-`test_nonet.py` shows the same commands connecting outside it. Limits:
+It applies its own profile even inside another sandbox, which macOS allows
+only when the two are identical: a build started from a tool that sandboxes
+differently is refused, so run it outside. `test_nonet.py` shows the same
+commands connecting outside it. Limits:
 `sandbox-exec` is deprecated by Apple, a process can still ask a system
 service over Mach IPC to fetch for it, and on Linux it refuses to run.
 

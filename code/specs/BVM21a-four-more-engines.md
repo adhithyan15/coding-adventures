@@ -943,8 +943,18 @@ the text above, or says something the text left open:
   read, close, sleep). Clock reads are not effects. Each number is four
   little-endian bytes under the tag `BVM21a-digest-v1`.
 * **The compared run** is recorded by its directory's name, not its path (a
-  path names a person's machine), with the SHA-256 of its `meta.json` and the
-  commit in it.
+  path names a person's machine), with the commit in its `meta.json` and the
+  SHA-256 of that file and of every raw file. The hashes are taken only of a
+  `publish_copy.py` copy, and a comparison of any other directory is refused:
+  the hash of an unredacted file, printed beside the redacted copy, would let
+  a reader test guesses at what was removed.
+* **A run's record assumes nothing.** A missing `status`,
+  `dirty_files_at_start`, `commit`, `trials` or (for an interpreter)
+  `interpreter` is refused, as are a second boot chunk in a cell and a
+  `dispatch_region` other than `iram`, `flash`, `ram`, `mixed` or `none`
+  (`none` for Board VM's native builds only). A published comparison has at
+  least 30 trials per cell; `--not-for-publication` admits fewer, and an
+  unpublished Board VM run, and marks every row.
 * **Both runs** must carry the new boot fields. Runs made before N0 have no
   core, controls or placement and are refused, so Board VM's must be run
   again with each comparison.
@@ -960,19 +970,36 @@ the text above, or says something the text left open:
 * **Board VM itself has no flashed control.** The host controls and the
   oracle check of every trial are what admit its run.
 * **`boot2`**: the Pico's second-stage SHA-256 is recorded and no longer
-  gated; `ssi_baudr`, `ssi_ctrlr0` and `ssi_spi_ctrlr0` are.
+  gated; `ssi_baudr`, `ssi_ctrlr0`, `ssi_spi_ctrlr0` and `xip_ctrl` (whether
+  the XIP cache is on) are. A Pico comparison with no boot record is refused.
 * **Placement** for engines with no single dispatch function: wasm3 records
   `op_ContinueLoopIf` (every loop's back edge; each operation is its own
   function), Espruino `jspeStatement` (it has no bytecode). A linker's veneer
   is not the function.
-* **The wrapper** is `nonet.sh`. It refuses unless a connection to loopback
-  and one to a documentation address (192.0.2.1) both fail with "not
-  permitted". It does not stop a process asking a system service over Mach
+* **The wrapper** is `nonet.sh`. It always applies its own deny profile and
+  never takes an outer sandbox on trust: a probe cannot tell a full denial
+  from one that allows an address it did not try (an allow-list proxy's
+  port). On macOS 26.7 a sandboxed process can apply a second profile only if
+  it is identical to the one in force, so under any other sandbox the wrapper
+  refuses. That is observed behaviour, checked by `test_nonet.py`, not a
+  documented promise. It then refuses unless every address an inherited
+  `*_proxy` variable names, loopback and a documentation address (192.0.2.1)
+  fail with "not permitted". Build scripts go through it on every run. So a
+  build cannot be run from inside a differently sandboxed tool; run it
+  outside. It does not stop a process asking a system service over Mach
   IPC to fetch, and it refuses to run on Linux.
+* **Which builds are in place.** MicroPython builds inside its checkout, so
+  the checkout must be v1.29.0 with nothing edited or untracked, submodules
+  included. Espruino builds a fresh clone and the hosted engines a `git
+  archive` export or a hashed tarball, which an untracked file cannot enter.
+  Board VM's firmware builds in place from this repository, and the run's
+  record lists its uncommitted and untracked files.
 * **ESP-IDF's component manager is off except for MicroPython's ESP32
   build**, which cannot build without it (`mdns`, `lan867x`). The network
   rule is the control: a component not already on disk fails the build.
-  Those components are pinned by the port's lockfile, not by our script.
+  Those components are pinned by the port's lockfile, not by our script; the
+  build record carries the SHA-256 of each component's directory
+  (`managed_components`).
 * **Call-region figures** are printed by `compare_interp.py`, with their
   count.
 * **Variant modes** (`_iram`, `jerry` `_o2`) are not yet in the sweep's

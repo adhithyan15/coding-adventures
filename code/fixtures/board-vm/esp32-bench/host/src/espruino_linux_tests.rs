@@ -10,6 +10,14 @@
 //! The process takes a moment to exit, so the port remembers that a reset was
 //! sent and the next open waits for it: otherwise it could write to a board
 //! that is on its way down ("Broken pipe", seen on a busy machine).
+//!
+//! The process can also end unasked. Linux Espruino calls `exit(0)` on a
+//! second Ctrl-C on an empty line within 5 s (src/jsinteractive.c,
+//! `jsiLoop`; a board has no such rule), and the host tool's prompt sync
+//! sends Ctrl-C again every 500 ms until the board answers, so one slow
+//! round ends the process. A dead process is treated as a board that reset:
+//! the next write starts it again and is itself lost, as bytes sent to a
+//! booting board are, and the host tool's retries carry on from there.
 
 use std::cell::RefCell;
 use std::fs;
@@ -114,15 +122,29 @@ impl ByteLink for Process {
         }
     }
     fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
-        let mut board = self.board.borrow_mut();
-        let board = board.as_mut().expect("opened");
+        let mut slot = self.board.borrow_mut();
+        let board = slot.as_mut().expect("opened");
         let has = |word: &[u8]| bytes.windows(word.len()).any(|w| w == word);
         board.resetting |= has(b"E.reboot()") || has(b"#R\n");
-        board.stdin.write_all(bytes)
+        let exited = board.child.try_wait()?;
+        if exited.is_none() {
+            match board.stdin.write_all(bytes) {
+                Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {}
+                written => return written,
+            }
+        }
+        // Visible with --nocapture: a restart is never silent.
+        println!("espruino: the process had ended ({exited:?}); restarted, write lost");
+        *slot = Some(start(&self.binary, &self.dir)?);
+        Ok(())
     }
     fn flush(&mut self) -> io::Result<()> {
         let mut board = self.board.borrow_mut();
-        board.as_mut().expect("opened").stdin.flush()
+        match board.as_mut().expect("opened").stdin.flush() {
+            // The process ended; the next write restarts it.
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+            flushed => flushed,
+        }
     }
 }
 
@@ -158,6 +180,50 @@ impl SerialPorts for Ports {
     fn find_usb(&self, vid: u16, pid: u16) -> Option<String> {
         self.0.find_usb(vid, pid)
     }
+}
+
+/// The restart, forced: two Ctrl-C on an empty line end the process, and an
+/// upload through the same port must still succeed. Without this, a run that
+/// happened never to hit the rule would say nothing about it.
+#[test]
+#[ignore = "needs Espruino's Linux build; see test_espruino_linux.py"]
+fn real_espruino_outlives_a_second_ctrl_c() {
+    let var =
+        |name: &str| PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("set {name}")));
+    // Its own directory: the Storage file is per directory.
+    let dir = var("BVM_ESPRUINO_CASES").join("ctrl-c");
+    fs::create_dir_all(&dir).unwrap();
+    let process = Process {
+        binary: var("BVM_ESPRUINO_LINUX"),
+        dir,
+        board: Rc::default(),
+    };
+    let ports = Ports(process.clone());
+    let clock = SystemClock::new();
+    let line = LineSettings {
+        baud: 115_200,
+        dtr: false,
+        rts: false,
+    };
+    let mut link = ports.open("", line).unwrap();
+    let exited = || {
+        let mut board = process.board.borrow_mut();
+        board.as_mut().expect("opened").child.try_wait().unwrap()
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while exited().is_none() && Instant::now() < deadline {
+        link.write_all(&[0x03]).unwrap();
+        // Looked at before the next write, which would restart it.
+        thread::sleep(Duration::from_millis(300));
+    }
+    assert!(exited().is_some(), "the second Ctrl-C did not end it");
+    put_files(
+        &mut *link,
+        &clock,
+        &[(BOOT_FILE, b"print(1)")],
+        Duration::from_secs(10),
+    )
+    .expect("an upload to the restarted process");
 }
 
 #[test]

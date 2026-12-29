@@ -26,6 +26,10 @@ here=$(cd "$(dirname "$0")" && pwd)
   python3 ../test_measurement.py
   python3 ../interp/wasm/test_sweep.py
   python3 ../interp/espruino/test_workloads.py
+  # The Espruino harness under the real interpreter (about 3 minutes); needs
+  # its Linux build: interp/espruino/build_espruino.sh linux <emit> <out>.
+  python3 -I ../interp/espruino/test_espruino_linux.py \
+    "${BVM_ESPRUINO_LINUX:?set it to the Espruino Linux binary; see check.sh}"
   # The network-denied build wrapper (macOS; needs cmake: BVM_CMAKE or PATH).
   python3 ../test_nonet.py
   python3 ../test_placement.py

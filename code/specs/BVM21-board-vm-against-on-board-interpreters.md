@@ -329,11 +329,14 @@ values below are from source and are read back by the next runs.
 Four things change for rows already published:
 
 1. Espruino's `-O2` image is a labelled variant; its headline stays `-Og`.
-2. The flash clock is made equal, so the MicroPython and Espruino ESP32
-   rows, measured with flash at 40 MHz, are to be run again.
-3. Espruino's row carries "core 0". No figure changes.
+2. Every run made before the shared scaffolding of BVM21a (N0) is run
+   again, Board VM's included: `compare_interp.py` refuses a run whose boot
+   lines name no core, or that has no placement record or (for an
+   interpreter) no flashed controls. The MicroPython and Espruino ESP32 rows
+   also need it because they were measured with flash at 40 MHz.
+3. Espruino's row carries "core 0".
 4. Trial 1 is left out of wasm3's and WAMR's call regions (the engine is
-   loaded inside it). No published figure changes.
+   loaded inside it).
 
 ## Status (2026-12-28)
 
