@@ -584,12 +584,17 @@ step named:
   release is checked against the C function's trace separately (the
   ejector's differential test). Releasing in the ejected function is left
   to step 5, which revisits native ejection.
-- *The Uno R4 WiFi bridge's releases are not yet built here.* The C++ that
+- *The Uno R4 WiFi bridge is built but not bench-checked.* The C++ that
   stops PWM and the DAC, ends `Wire` and `SPI` and returns their pins (and
-  every SPI chip-select pin used) to inputs compiles only with the Arduino
-  Renesas core, which the step-1 build machine does not have. The Rust side
-  and every fake are tested; the bridge needs a build and a bench check
-  before it is relied on.
+  every SPI chip-select pin used) to inputs compiles against the Arduino
+  Renesas core 1.5.3, and every firmware binary links, the TinyUSB
+  SerialUSB server included; it has not yet run on a board. The bridge's
+  pin table holds only the header (D0 to D19), and `static_assert`s check
+  that every pin it configures or releases is inside it. So two things
+  differ from the bus table: the WiFi's Qwiic bus (`Wire1`, D26 and D27) is
+  refused at open with `UnsupportedMode`, because the core cannot
+  configure a pin outside the table; and Serial1 (D22 and D23) is released
+  by the same register writes that configured it, not through the table.
 
 ### What a wrong or hostile program can do
 

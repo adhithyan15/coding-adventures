@@ -96,6 +96,28 @@ impl BlockingUart for UnoR4WifiSerialUart {
     }
 }
 
+/// Stop SCI9 and return D22 (P109) and D23 (P110) to the safe state: input,
+/// no pull, no peripheral (BVM22, "Run-time faults and release"). These two
+/// pins are not in the Arduino pin table the board's C++ bridge keeps (it
+/// holds only the header, D0 to D19), so they are released here, by the same
+/// registers `with_config` set, and not through the bridge. Harmless on a
+/// UART never configured. The SCI module is stopped too; `with_config`
+/// starts it again.
+pub fn release_serial_pins() -> Result<(), UnoR4UartError> {
+    #[cfg(target_arch = "arm")]
+    {
+        unsafe {
+            registers::release_sci9();
+        }
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "arm"))]
+    {
+        Err(UnoR4UartError::UnsupportedTarget)
+    }
+}
+
 pub const fn is_supported_config(config: UartConfig) -> bool {
     config.baud_rate == UNO_R4_WIFI_SERIAL_BAUD_RATE
         && matches!(config.data_bits, DataBits::Eight)
@@ -162,6 +184,21 @@ mod registers {
             read_volatile(SCI9_SSR) & !(SSR_PER | SSR_FER | SSR_ORER),
         );
         write_volatile(SCI9_SCR, SCR_TE_RE);
+    }
+
+    /// Transmitter and receiver off, both pins to plain inputs (a PFS value
+    /// of 0: input, no pull, no open drain, general-purpose I/O), then the
+    /// module stopped.
+    pub unsafe fn release_sci9() {
+        write_volatile(SCI9_SCR, 0);
+
+        enable_pfs_writes();
+        write_volatile(PFS_P109, 0);
+        write_volatile(PFS_P110, 0);
+        disable_pfs_writes();
+
+        let mstpcrb = read_volatile(MSTPCRB);
+        write_volatile(MSTPCRB, mstpcrb | MSTPB22_SCI9_STOP);
     }
 
     pub unsafe fn read_byte() -> Result<u8, UnoR4UartError> {
@@ -235,6 +272,16 @@ mod tests {
         assert!(!is_supported_config(
             UartConfig::new(115_200).stop_bits(StopBits::Two)
         ));
+    }
+
+    /// Off the board there are no registers to write: the release says so
+    /// instead of claiming the pins are undriven.
+    #[test]
+    fn releasing_off_the_board_is_refused() {
+        assert_eq!(
+            release_serial_pins(),
+            Err(UnoR4UartError::UnsupportedTarget)
+        );
     }
 
     #[test]

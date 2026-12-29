@@ -26,6 +26,13 @@ constexpr uint8_t kHeaderSpiBus = 0;
 // The header SPI bus's own pins (D13 SCK, D11 COPI, D12 CIPO), undriven
 // when the bus is closed.
 constexpr uint8_t kHeaderSpiPins[] = {13, 11, 12};
+// The pin table below (`g_pin_cfg`) replaces the variant's and holds only
+// the header, D0 to D19: `release_pin`, `getPinCfgs` and so `TwoWire` and
+// `PwmOut` reach only those. Every pin this bridge configures or releases
+// must be inside it, which the static_asserts after the table check.
+// (`board_vm_uno_r4_firmware::uno_r4_wifi_release` mirrors this number and
+// its tests read this file to keep the two equal.)
+constexpr unsigned int kBridgePinCount = 20;
 
 struct PwmSlot {
   uint8_t pin;
@@ -53,9 +60,12 @@ PwmSlot g_pwm_slots[] = {
   {10, {}, nullptr, false},
   {11, {}, nullptr, false},
 };
+// Only the header bus. The WiFi's Qwiic bus (Wire1, D26 SCL / D27 SDA) is
+// outside the pin table, so `TwoWire::begin` could never configure it
+// (`cfg_pins` refuses an index at or beyond PINS_COUNT); the Rust backend
+// refuses to open it, and there is no slot for it here.
 I2cSlot g_i2c_slots[] = {
   {0, WIRE_SCL_PIN, WIRE_SDA_PIN, {}, nullptr, false},
-  {1, WIRE1_SCL_PIN, WIRE1_SDA_PIN, {}, nullptr, false},
 };
 bool g_pwm_channels_reserved = false;
 adc_instance_ctrl_t g_board_vm_adc_ctrl = {};
@@ -66,7 +76,10 @@ bool g_board_vm_adc_initialized = false;
 dac_instance_ctrl_t g_board_vm_dac_ctrl = {};
 dac_extended_cfg_t g_board_vm_dac_extend = {};
 dac_cfg_t g_board_vm_dac_cfg = {};
+// Set the moment R_DAC_Open succeeds and R_DAC_Start succeeds, so that a
+// write failing between the two still leaves the release a DAC to close.
 bool g_board_vm_dac_opened = false;
+bool g_board_vm_dac_started = false;
 // Every pin `board_vm_uno_r4_spi_transfer` has driven as a chip select, one
 // bit per Arduino pin number, so that closing the bus can undrive them.
 uint32_t g_spi_cs_pins = 0;
@@ -287,6 +300,28 @@ extern "C" const PinMuxCfg_t g_pin_cfg[] = {
 
 extern "C" ioport_instance_ctrl_t g_ioport_ctrl = {};
 
+// Every pin this bridge drives or releases is inside the table: a release
+// given a pin beyond it answers false, and the board would then refuse
+// every run until a power cycle (BVM22: a release that cannot succeed
+// leaves the resource recorded).
+template <size_t N>
+constexpr bool all_in_table(const uint8_t (&pins)[N]) {
+  for (size_t index = 0; index < N; ++index) {
+    if (pins[index] >= kBridgePinCount) {
+      return false;
+    }
+  }
+  return true;
+}
+static_assert(sizeof(g_pin_cfg) / sizeof(g_pin_cfg[0]) == kBridgePinCount,
+              "the bridge pin table is the header, D0 to D19");
+static_assert(all_in_table(kPwmPins), "every PWM pin is in the pin table");
+static_assert(all_in_table(kAdcPins), "every ADC pin is in the pin table");
+static_assert(all_in_table(kHeaderSpiPins), "every header SPI pin is in the pin table");
+static_assert(kDacPin < kBridgePinCount, "the DAC pin is in the pin table");
+static_assert(WIRE_SCL_PIN < kBridgePinCount && WIRE_SDA_PIN < kBridgePinCount,
+              "the header I2C pins are in the pin table");
+
 extern "C" unsigned int PINCOUNT_fn() {
   return sizeof(g_pin_cfg) / sizeof(g_pin_cfg[0]);
 }
@@ -446,17 +481,21 @@ extern "C" bool board_vm_uno_r4_dac_write_u12(uint8_t pin, uint16_t sample) {
     if (R_DAC_Open(&g_board_vm_dac_ctrl, &g_board_vm_dac_cfg) != FSP_SUCCESS) {
       return false;
     }
-    if (R_DAC_Write(&g_board_vm_dac_ctrl, sample) != FSP_SUCCESS) {
-      return false;
-    }
+    // Opened from here on, whatever fails next: the release must see it to
+    // stop and close the DAC, and a later write must not open it twice.
+    g_board_vm_dac_opened = true;
+  }
+  if (R_DAC_Write(&g_board_vm_dac_ctrl, sample) != FSP_SUCCESS) {
+    return false;
+  }
+  // Started once; a write after a failed start tries again.
+  if (!g_board_vm_dac_started) {
     if (R_DAC_Start(&g_board_vm_dac_ctrl) != FSP_SUCCESS) {
       return false;
     }
-    g_board_vm_dac_opened = true;
-    return true;
+    g_board_vm_dac_started = true;
   }
-
-  return R_DAC_Write(&g_board_vm_dac_ctrl, sample) == FSP_SUCCESS;
+  return true;
 }
 
 extern "C" bool board_vm_uno_r4_i2c_write_u8(uint8_t bus, uint16_t address, uint8_t byte) {
@@ -671,10 +710,6 @@ extern "C" bool board_vm_uno_r4_spi_transfer(uint8_t bus, uint8_t cs_pin, const 
 // a pin could not be undriven: the runtime then keeps the resource recorded
 // and refuses runs until a later release succeeds.
 
-extern "C" bool board_vm_uno_r4_pin_release(uint8_t pin) {
-  return release_pin(pin);
-}
-
 extern "C" bool board_vm_uno_r4_pwm_release(uint8_t pin) {
   PwmSlot *slot = find_slot(pin);
   if (slot == nullptr) {
@@ -691,8 +726,11 @@ extern "C" bool board_vm_uno_r4_dac_release(uint8_t pin) {
   if (pin != kDacPin) {
     return false;
   }
-  if (g_board_vm_dac_opened) {
+  if (g_board_vm_dac_started) {
     R_DAC_Stop(&g_board_vm_dac_ctrl);
+    g_board_vm_dac_started = false;
+  }
+  if (g_board_vm_dac_opened) {
     R_DAC_Close(&g_board_vm_dac_ctrl);
     g_board_vm_dac_opened = false;
   }
@@ -702,6 +740,7 @@ extern "C" bool board_vm_uno_r4_dac_release(uint8_t pin) {
 extern "C" bool board_vm_uno_r4_i2c_close(uint8_t bus) {
   I2cSlot *slot = find_i2c_slot(bus);
   if (slot == nullptr) {
+    // Not a bus this bridge can start (the Rust backend sends only bus 0).
     return false;
   }
   if (slot->started) {
