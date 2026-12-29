@@ -41,7 +41,10 @@ removes all incident edges, including a self-loop; subsequent re-addition
 follows ordinary node registration order. `removeEdge` treats endpoints as
 the same undirected edge in either order. Missing-node and missing-edge error
 messages are inherited from `Graph`, with pre-posting label validation taking
-precedence for invalid caller values. A closed or failed owner retains DT00H's
+precedence for invalid caller values. If the revision counter is exhausted,
+the pre-mutation safe-integer guard rejects even a missing deletion target;
+this precedence is source-order inspection plus a helper boundary test, not an
+executed 2^53-operation worker run. A closed or failed owner retains DT00H's
 Promise lifecycle and rejects new requests.
 
 The existing ordered detached snapshot remains the comparison point. A

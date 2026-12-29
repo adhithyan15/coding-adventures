@@ -34,6 +34,35 @@ class OrderedModel {
     return ++this.revision;
   }
 
+  hasNode(label: string): boolean {
+    return this.nodes.has(label);
+  }
+
+  private edge(left: string, right: string): { weight: number; properties: GraphPropertyBag } | undefined {
+    return this.edges.get(left)?.get(right) ?? this.edges.get(right)?.get(left);
+  }
+
+  hasEdge(left: string, right: string): boolean {
+    return this.edge(left, right) !== undefined;
+  }
+
+  edgeWeight(left: string, right: string): number | undefined {
+    return this.edge(left, right)?.weight;
+  }
+
+  removeEdge(left: string, right: string): number | undefined {
+    if (!this.hasEdge(left, right)) return undefined;
+    if (this.edges.get(left)?.delete(right) !== true) this.edges.get(right)?.delete(left);
+    return ++this.revision;
+  }
+
+  removeNode(label: string): number | undefined {
+    if (!this.nodes.delete(label)) return undefined;
+    this.edges.delete(label);
+    for (const neighbors of this.edges.values()) neighbors.delete(label);
+    return ++this.revision;
+  }
+
   snapshot(repr: GraphRepr): WorkerGraphSnapshot {
     const edges: WorkerGraphSnapshot["edges"] = [];
     for (const [a, neighbors] of this.edges) {
@@ -73,13 +102,29 @@ async function replay(owner: WorkerGraph, model: OrderedModel, repr: GraphRepr, 
     const byte = bytes[step];
     const left = labels[(byte >>> 2) % labels.length];
     const right = labels[(byte >>> 5) % labels.length];
-    if (byte % 3 === 0) {
+    if (byte % 8 === 0) {
       const properties = { mark: `${step % 13}` };
       assert.equal(await owner.addNode(left, properties), model.addNode(left, properties));
-    } else if (byte % 3 === 1) {
+    } else if (byte % 8 === 1) {
       const weight = (byte >>> 1) % 5;
       const properties = { tag: `${step % 17}` };
       assert.equal(await owner.addEdge(left, right, weight, properties), model.addEdge(left, right, weight, properties));
+    } else if (byte % 8 === 2) {
+      const expected = model.removeNode(left);
+      if (expected === undefined) await assert.rejects(owner.removeNode(left), /Node not found/);
+      else assert.equal(await owner.removeNode(left), expected);
+    } else if (byte % 8 === 3) {
+      const expected = model.removeEdge(left, right);
+      if (expected === undefined) await assert.rejects(owner.removeEdge(left, right), /Edge not found/);
+      else assert.equal(await owner.removeEdge(left, right), expected);
+    } else if (byte % 8 === 4) {
+      assert.equal(await owner.hasNode(left), model.hasNode(left));
+    } else if (byte % 8 === 5) {
+      assert.equal(await owner.hasEdge(left, right), model.hasEdge(left, right));
+    } else if (byte % 8 === 6) {
+      const expected = model.edgeWeight(left, right);
+      if (expected === undefined) await assert.rejects(owner.edgeWeight(left, right), /Edge not found/);
+      else assert.equal(await owner.edgeWeight(left, right), expected);
     } else {
       assert.deepEqual(await owner.snapshot(), model.snapshot(repr));
     }
@@ -87,7 +132,44 @@ async function replay(owner: WorkerGraph, model: OrderedModel, repr: GraphRepr, 
   assert.deepEqual(await owner.snapshot(), model.snapshot(repr));
 }
 
+test("independent model rejects skipped deletion and fabricated query values", () => {
+  const model = new OrderedModel();
+  model.addEdge("A", "B", 0);
+  const before = model.snapshot(GraphRepr.ADJACENCY_LIST);
+  model.removeEdge("A", "B");
+  assert.notDeepEqual(before, model.snapshot(GraphRepr.ADJACENCY_LIST));
+  assert.equal(model.hasEdge("A", "B"), false);
+  assert.notEqual(true, model.hasEdge("A", "B"));
+});
+
 for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
+  test(`WorkerGraph ${repr}: all 27 two-node edge states and deletion`, async () => {
+    const pairs = [["A", "A"], ["A", "B"], ["B", "B"]] as const;
+    for (let assignment = 0; assignment < 27; assignment++) {
+      const owner = new WorkerGraph(repr);
+      const model = new OrderedModel();
+      try {
+        assert.equal(await owner.addNode("A"), model.addNode("A"));
+        assert.equal(await owner.addNode("B"), model.addNode("B"));
+        let digits = assignment;
+        for (const [left, right] of pairs) {
+          const digit = digits % 3;
+          digits = Math.floor(digits / 3);
+          if (digit !== 0) {
+            const weight = digit === 1 ? 0 : 2;
+            assert.equal(await owner.addEdge(left, right, weight), model.addEdge(left, right, weight));
+          }
+        }
+        assert.deepEqual(await owner.snapshot(), model.snapshot(repr));
+        assert.equal(await owner.removeNode("A"), model.removeNode("A"));
+        assert.deepEqual(await owner.snapshot(), model.snapshot(repr));
+        assert.equal(await owner.hasNode("A"), false);
+      } finally {
+        await owner.close();
+      }
+    }
+  });
+
   test(`WorkerGraph ${repr}: 64 seeded independent 32-step histories`, async () => {
     const owner = new WorkerGraph(repr);
     const model = new OrderedModel();

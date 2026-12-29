@@ -61,7 +61,11 @@ const owner = new WorkerGraph();
 try {
   await owner.addNode("London", { kind: "city" });
   await owner.addEdge("London", "Paris", 0, { route: "train" });
+  console.log(await owner.hasEdge("Paris", "London")); // true
+  console.log(await owner.edgeWeight("London", "Paris")); // 0
   console.log((await owner.snapshot()).edges);
+  await owner.removeEdge("Paris", "London");
+  await owner.removeNode("London");
 } finally {
   await owner.close();
 }
@@ -69,6 +73,11 @@ try {
 
 Each successful write resolves to its revision. Snapshots include the
 revision, representation, ordered nodes and edges, and copied property bags.
+`hasNode` and `hasEdge` resolve to booleans; `edgeWeight` resolves to a stored
+weight or rejects for a missing edge. Reads leave the revision alone. Successful
+`removeNode` and `removeEdge` calls advance it, while missing deletions reject
+without changing state. See [`DT00I`](../../../specs/DT00I-typescript-graph-worker-primitives.md)
+for this bounded extension.
 Queued requests complete before orderly close. Rejected inputs do not reach
 the worker. The protocol and its limits are specified in
 [`DT00H`](../../../specs/DT00H-typescript-graph-worker-owner.md).

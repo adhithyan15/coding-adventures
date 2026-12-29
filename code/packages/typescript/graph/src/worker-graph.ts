@@ -17,11 +17,13 @@ import {
 
 export type { WorkerGraphSnapshot } from "./worker-graph-wire.js";
 
-type Pending = { resolve(value: number | WorkerGraphSnapshot): void; reject(reason: Error): void };
+type Pending = { resolve(value: number | boolean | WorkerGraphSnapshot): void; reject(reason: Error): void };
 type State = "open" | "closing" | "closed" | "failed";
 type CallRequest =
   | { kind: "addNode"; label: string; properties: GraphPropertyBag }
   | { kind: "addEdge"; left: string; right: string; weight: number; properties: GraphPropertyBag }
+  | { kind: "removeNode" | "hasNode"; label: string }
+  | { kind: "removeEdge" | "hasEdge" | "edgeWeight"; left: string; right: string }
   | { kind: "snapshot" };
 
 export class WorkerGraph {
@@ -65,6 +67,54 @@ export class WorkerGraph {
       assertWeight(weight);
       const owned = copyPropertyBag(properties);
       return this.request({ kind: "addEdge", left, right, weight, properties: owned }) as Promise<number>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  removeNode(label: string): Promise<number> {
+    try {
+      assertLabel(label);
+      return this.request({ kind: "removeNode", label }) as Promise<number>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  removeEdge(left: string, right: string): Promise<number> {
+    try {
+      assertLabel(left);
+      assertLabel(right);
+      return this.request({ kind: "removeEdge", left, right }) as Promise<number>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  hasNode(label: string): Promise<boolean> {
+    try {
+      assertLabel(label);
+      return this.request({ kind: "hasNode", label }) as Promise<boolean>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  hasEdge(left: string, right: string): Promise<boolean> {
+    try {
+      assertLabel(left);
+      assertLabel(right);
+      return this.request({ kind: "hasEdge", left, right }) as Promise<boolean>;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  edgeWeight(left: string, right: string): Promise<number> {
+    try {
+      assertLabel(left);
+      assertLabel(right);
+      return this.request({ kind: "edgeWeight", left, right }) as Promise<number>;
     } catch (error) {
       return Promise.reject(error);
     }

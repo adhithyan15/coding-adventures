@@ -27,7 +27,70 @@ for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
     }
     await assert.rejects(owner.snapshot(), /closed/);
   });
+
+  test(`WorkerGraph ${repr}: delete, query, reverse edge, and re-add order`, async () => {
+    const owner = new WorkerGraph(repr);
+    try {
+      assert.equal(await owner.hasNode("A"), false);
+      assert.equal(await owner.hasEdge("A", "B"), false);
+      await assert.rejects(owner.edgeWeight("A", "B"), /Edge not found/);
+      await assert.rejects(owner.removeNode("A"), /Node not found/);
+      await assert.rejects(owner.removeEdge("A", "B"), /Edge not found/);
+      assert.equal((await owner.snapshot()).revision, 0);
+
+      assert.equal(await owner.addNode("A", { saved: "yes" }), 1);
+      assert.equal(await owner.addNode("B", { other: true }), 2);
+      assert.equal(await owner.addEdge("B", "A", 0, { route: "zero" }), 3);
+      assert.equal(await owner.addEdge("A", "A", 2, { loop: true }), 4);
+      assert.equal(await owner.hasEdge("A", "B"), true);
+      assert.equal(await owner.hasEdge("B", "A"), true);
+      assert.equal(await owner.edgeWeight("A", "B"), 0);
+      assert.equal(await owner.edgeWeight("B", "A"), 0);
+      assert.equal((await owner.snapshot()).revision, 4);
+
+      assert.equal(await owner.removeEdge("A", "B"), 5);
+      assert.equal(await owner.hasEdge("B", "A"), false);
+      await assert.rejects(owner.removeEdge("B", "A"), /Edge not found/);
+      assert.equal((await owner.snapshot()).revision, 5);
+      assert.equal(await owner.removeNode("A"), 6);
+      assert.equal(await owner.hasNode("A"), false);
+      assert.equal(await owner.hasEdge("A", "A"), false);
+      assert.deepEqual((await owner.snapshot()).nodes.map((node) => node.label), ["B"]);
+      assert.equal(await owner.addNode("A"), 7);
+      const again = await owner.snapshot();
+      assert.deepEqual(again.nodes.map((node) => node.label), ["B", "A"]);
+      assert.equal(again.nodes[0].properties.other, true);
+      assert.deepEqual(again.edges, []);
+    } finally {
+      await owner.close();
+    }
+  });
 }
+
+test("WorkerGraph primitive validation precedes posting and safe-revision guard precedes deletion", async () => {
+  const owner = new WorkerGraph();
+  const bad = owner as unknown as {
+    removeNode(label: unknown): Promise<number>;
+    removeEdge(left: unknown, right: unknown): Promise<number>;
+    hasNode(label: unknown): Promise<boolean>;
+    hasEdge(left: unknown, right: unknown): Promise<boolean>;
+    edgeWeight(left: unknown, right: unknown): Promise<number>;
+  };
+  try {
+    await assert.rejects(bad.removeNode({ label: "A" }), /primitive strings/);
+    await assert.rejects(bad.removeEdge("A", new String("B")), /primitive strings/);
+    await assert.rejects(bad.hasNode(1), /primitive strings/);
+    await assert.rejects(bad.hasEdge("A", 1), /primitive strings/);
+    await assert.rejects(bad.edgeWeight(null, "B"), /primitive strings/);
+    assert.equal((await owner.snapshot()).revision, 0);
+    // The runner guards the next revision before calling Graph.removeNode or
+    // Graph.removeEdge. At exhaustion that error precedes even a missing
+    // deletion target, preserving the unchanged graph state.
+    assert.throws(() => nextSafeInteger(Number.MAX_SAFE_INTEGER, "revision"), /revision exhausted/);
+  } finally {
+    await owner.close();
+  }
+});
 
 test("WorkerGraph rejects unsupported ingress before a worker mutation", async () => {
   const owner = new WorkerGraph();
@@ -159,6 +222,12 @@ test("worker validates malformed wire input and continues processing", async () 
     assert.equal((await exchange({ id: ++id, kind: "addNode", label: "A", properties: { bad: {} } })).ok, false);
     assert.equal((await exchange({ id: ++id, kind: "bogus" })).ok, false);
     assert.equal((await exchange({ id: ++id, kind: "addNode", label: "A", properties: {} })).value, 1);
+    assert.equal((await exchange({ id: ++id, kind: "removeNode", label: {} })).ok, false);
+    assert.equal((await exchange({ id: ++id, kind: "hasNode", label: "A" })).value, true);
+    assert.equal((await exchange({ id: ++id, kind: "hasEdge", left: "A", right: "B" })).value, false);
+    assert.equal((await exchange({ id: ++id, kind: "edgeWeight", left: "A", right: "B" })).ok, false);
+    assert.equal((await exchange({ id: ++id, kind: "removeEdge", left: "A", right: "B" })).ok, false);
+    assert.equal((await exchange({ id: ++id, kind: "removeNode", label: "A" })).value, 2);
     assert.equal((await exchange({ id: ++id, kind: "snapshot" })).ok, true);
     assert.equal((await exchange({ id: 0, kind: "close" })).ok, true);
   } finally {

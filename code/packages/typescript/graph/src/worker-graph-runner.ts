@@ -49,7 +49,7 @@ port.on("message", (raw: unknown) => {
   if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) return;
 
   try {
-    let value: number | WorkerGraphSnapshot;
+    let value: number | boolean | WorkerGraphSnapshot;
     switch (request.kind) {
       case "addNode": {
         assertLabel(request.label);
@@ -71,6 +71,37 @@ port.on("message", (raw: unknown) => {
         value = revision;
         break;
       }
+      case "removeNode": {
+        assertLabel(request.label);
+        const next = nextSafeInteger(revision, "revision");
+        graph.removeNode(request.label);
+        revision = next;
+        value = revision;
+        break;
+      }
+      case "removeEdge": {
+        assertLabel(request.left);
+        assertLabel(request.right);
+        const next = nextSafeInteger(revision, "revision");
+        graph.removeEdge(request.left, request.right);
+        revision = next;
+        value = revision;
+        break;
+      }
+      case "hasNode":
+        assertLabel(request.label);
+        value = graph.hasNode(request.label);
+        break;
+      case "hasEdge":
+        assertLabel(request.left);
+        assertLabel(request.right);
+        value = graph.hasEdge(request.left, request.right);
+        break;
+      case "edgeWeight":
+        assertLabel(request.left);
+        assertLabel(request.right);
+        value = graph.edgeWeight(request.left, request.right);
+        break;
       case "snapshot":
         value = snapshot();
         break;
