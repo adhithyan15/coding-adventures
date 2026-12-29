@@ -24,7 +24,7 @@ EXPECTED_ROWS = (
     ("gap-185", 185, 376, 376, False, 7, 0),
     ("gap-186", 186, 376, 380, False, 7, 0),
     ("cap-8192-fit", 1, 8560, 8376, True, 8192, 1),
-    ("cap-8192-over", 2, 8560, 8380, False, 8192, 0),
+    ("cap-8192-over", 2, 8560, 8380, False, 8191, 0),
 )
 
 
@@ -64,6 +64,30 @@ def _matrix_matches_independent_literal_costs(_ctx):
     assert rows["cap-8192-fit"]["span_candidate"]["within_caps"] is True
     assert rows["cap-8192-over"]["span_candidate"]["span_bytes"] == 8193
     assert rows["cap-8192-over"]["span_candidate"]["within_caps"] is False
+    assert report["semantic_assessment"] == {
+        "claim_id": "coalescing_always_saves_bytes",
+        "status": "refuted",
+        "counterexample_case": "gap-186",
+        "replay_note": "ADJ replay verdict is separate from this semantic assessment",
+    }
+    return PASS
+
+
+def _fixed_output_writer_rejects_linked_report_leaf(_ctx):
+    with tempfile.TemporaryDirectory() as temporary:
+        output_dir = Path(temporary) / "experiment"
+        output_dir.mkdir()
+        sentinel = Path(temporary) / "sentinel"
+        sentinel.write_bytes(b"preserve this unrelated file")
+        report_path = output_dir / "report.json"
+        try:
+            report_path.symlink_to(sentinel)
+        except (NotImplementedError, OSError):
+            return PASS
+        with raises(ValueError):
+            write_report(output_dir)
+        assert sentinel.read_bytes() == b"preserve this unrelated file"
+        assert report_path.is_symlink()
     return PASS
 
 
@@ -78,13 +102,21 @@ def _xdr_padding_and_wire_partition_controls_are_independent(_ctx):
     mutated_padding_rows["gap-0"]["span_candidate"]["exchange_bytes"] += 4
     with raises(ValueError):
         render_from(
-            (json.dumps(mutated_padding, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()
+            (
+                json.dumps(
+                    mutated_padding, ensure_ascii=False, indent=2, sort_keys=True
+                )
+                + "\n"
+            ).encode()
         )
     wrong_resplit = copy.deepcopy(report)
     _report_rows(wrong_resplit)["gap-0"]["selected"]["plan"] = "two-exact"
     with raises(ValueError):
         render_from(
-            (json.dumps(wrong_resplit, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()
+            (
+                json.dumps(wrong_resplit, ensure_ascii=False, indent=2, sort_keys=True)
+                + "\n"
+            ).encode()
         )
     return PASS
 
@@ -98,7 +130,8 @@ def _report_snapshot_and_adj_claim_keep_replay_separate(_ctx):
         assert "RFC 1094" not in output
         assert "synthetic" in output.lower()
     assert "coalescing_always_saves_bytes" in query
-    assert "gap_186_refutes_universal_savings" in query
+    assert "adjacent_gap1_saving_bytes(184)" in query
+    assert "gap_186_span_candidate_bytes(380)" in query
     assert "semantic_verdict" in rulebook
     rows = _report_rows(json.loads(report_bytes.decode("utf-8")))
     assert rows["gap-0"]["selected"]["exchange_bytes"] == 192
@@ -108,7 +141,9 @@ def _report_snapshot_and_adj_claim_keep_replay_separate(_ctx):
     _report_rows(changed)["gap-0"]["gap_bytes"] = 1
     with raises(ValueError):
         render_from(
-            (json.dumps(changed, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()
+            (
+                json.dumps(changed, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+            ).encode()
         )
     duplicate_key = report_bytes.replace(
         b'"format": "sun-nfsv2-range-read-experiment/v1"',
@@ -128,22 +163,68 @@ def _public_writers_store_exact_synthetic_bytes_only(_ctx):
         assert hashlib.sha256(report_bytes).hexdigest() == digest
         assert snapshot_path.read_bytes() == report_bytes
         assert read_experiment_report(output_dir) == report_bytes
+        unrelated = output_dir / "leave-this-file-alone.txt"
+        unrelated.write_bytes(b"preserve")
         paths = write_adj_outputs(report_bytes, output_dir)
         assert tuple(path.name for path in paths) == OUTPUT_NAMES
         assert all(path.is_file() for path in paths)
-        assert "Synthetic" in paths[0].read_text(encoding="utf-8")
+        assert "synthetic" in paths[0].read_text(encoding="utf-8").lower()
+        assert unrelated.read_bytes() == b"preserve"
     citation_path = REPORT_DIR.parents[1] / "citations" / "1987-89-sun-nfsv2.json"
     citation = json.loads(citation_path.read_text(encoding="utf-8"))
     assert citation["claims"] == []
-    assert citation["synthetic_evidence"].startswith("Experiment output is generated locally")
-    assert citation["publication_records"][0]["source_identity"]["bytes"] == 38198
+    assert citation["synthetic_evidence"].startswith(
+        "Experiment output is generated locally"
+    )
+    expected_identities = {
+        "rfc-1014": (
+            38198,
+            "80087f90e4ad6e4ac3254216086d99ab122f9f05ea25bc1305bd45f2663e64fc",
+        ),
+        "rfc-1050": (
+            50194,
+            "9ef0a8d80ca3a1bbd6f29c37790c2e7d3b8017d146130a1d2e0bd61fc3fa2a8b",
+        ),
+        "rfc-1057": (
+            51065,
+            "1afe65c5c8efa3280183191c13e42b15505789fc9cbb86cf0f5cc9a095d95960",
+        ),
+        "rfc-1094": (
+            49940,
+            "04ffc70a4efab610faec5768d64a1adf6ab4025203424dec0b2b9982d2389c0b",
+        ),
+        "sandberg-nfs-account": (
+            44877,
+            "c97406c54b0c56ce9febbbc8051ffca9bb744ade0e756c3d2b0f1c7b112446b4",
+        ),
+    }
+    identities = {
+        row["id"]: (row["source_identity"]["bytes"], row["source_identity"]["sha256"])
+        for row in citation["publication_records"]
+        if "source_identity" in row
+    }
+    assert identities == expected_identities
     return PASS
 
 
 if __name__ == "__main__":
     suite = Suite()
-    suite.add("sun/matrix-literal-cost-oracle", _matrix_matches_independent_literal_costs)
-    suite.add("sun/xdr-padding-and-wire-partition-controls", _xdr_padding_and_wire_partition_controls_are_independent)
-    suite.add("sun/report-snapshot-and-adj-replay-separation", _report_snapshot_and_adj_claim_keep_replay_separate)
-    suite.add("sun/public-writers-and-citation-scope", _public_writers_store_exact_synthetic_bytes_only)
+    suite.add(
+        "sun/matrix-literal-cost-oracle", _matrix_matches_independent_literal_costs
+    )
+    suite.add(
+        "sun/xdr-padding-and-wire-partition-controls",
+        _xdr_padding_and_wire_partition_controls_are_independent,
+    )
+    suite.add(
+        "sun/report-snapshot-and-adj-replay-separation",
+        _report_snapshot_and_adj_claim_keep_replay_separate,
+    )
+    suite.add(
+        "sun/public-writers-and-citation-scope",
+        _public_writers_store_exact_synthetic_bytes_only,
+    )
+    suite.add(
+        "sun/fixed-output-link-refusal", _fixed_output_writer_rejects_linked_report_leaf
+    )
     raise SystemExit(run_main(suite))

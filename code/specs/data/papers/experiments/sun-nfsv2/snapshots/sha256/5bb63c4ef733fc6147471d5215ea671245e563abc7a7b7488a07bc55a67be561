@@ -1,0 +1,403 @@
+{
+  "accounting_rule": "fixed request and reply include zero-length opaque marker; add four-byte-rounded payload data",
+  "case_count": 7,
+  "cases": [
+    {
+      "case_id": "gap-0",
+      "client_cap_bytes": 8192,
+      "gap_bytes": 0,
+      "range_lengths": [
+        3,
+        4
+      ],
+      "requested_bytes": 7,
+      "selected": {
+        "calls": 1,
+        "exchange_bytes": 192,
+        "extra_bytes_read": 0,
+        "plan": "one-span",
+        "read_ranges": [
+          {
+            "length": 7,
+            "offset": 0
+          }
+        ],
+        "returned_bytes": 7
+      },
+      "server_cap_bytes": 8192,
+      "span_candidate": {
+        "exchange_bytes": 192,
+        "read_range": {
+          "length": 7,
+          "offset": 0
+        },
+        "selected": true,
+        "span_bytes": 7,
+        "strictly_cheaper": true,
+        "within_caps": true,
+        "within_client_cap": true,
+        "within_server_cap": true
+      },
+      "two_exact": {
+        "calls": 2,
+        "exchange_bytes": 376,
+        "extra_bytes_read": 0,
+        "read_ranges": [
+          {
+            "length": 3,
+            "offset": 0
+          },
+          {
+            "length": 4,
+            "offset": 3
+          }
+        ],
+        "returned_bytes": 7
+      }
+    },
+    {
+      "case_id": "gap-1",
+      "client_cap_bytes": 8192,
+      "gap_bytes": 1,
+      "range_lengths": [
+        3,
+        4
+      ],
+      "requested_bytes": 7,
+      "selected": {
+        "calls": 1,
+        "exchange_bytes": 192,
+        "extra_bytes_read": 1,
+        "plan": "one-span",
+        "read_ranges": [
+          {
+            "length": 8,
+            "offset": 0
+          }
+        ],
+        "returned_bytes": 8
+      },
+      "server_cap_bytes": 8192,
+      "span_candidate": {
+        "exchange_bytes": 192,
+        "read_range": {
+          "length": 8,
+          "offset": 0
+        },
+        "selected": true,
+        "span_bytes": 8,
+        "strictly_cheaper": true,
+        "within_caps": true,
+        "within_client_cap": true,
+        "within_server_cap": true
+      },
+      "two_exact": {
+        "calls": 2,
+        "exchange_bytes": 376,
+        "extra_bytes_read": 0,
+        "read_ranges": [
+          {
+            "length": 3,
+            "offset": 0
+          },
+          {
+            "length": 4,
+            "offset": 4
+          }
+        ],
+        "returned_bytes": 7
+      }
+    },
+    {
+      "case_id": "gap-2",
+      "client_cap_bytes": 8192,
+      "gap_bytes": 2,
+      "range_lengths": [
+        3,
+        4
+      ],
+      "requested_bytes": 7,
+      "selected": {
+        "calls": 1,
+        "exchange_bytes": 196,
+        "extra_bytes_read": 2,
+        "plan": "one-span",
+        "read_ranges": [
+          {
+            "length": 9,
+            "offset": 0
+          }
+        ],
+        "returned_bytes": 9
+      },
+      "server_cap_bytes": 8192,
+      "span_candidate": {
+        "exchange_bytes": 196,
+        "read_range": {
+          "length": 9,
+          "offset": 0
+        },
+        "selected": true,
+        "span_bytes": 9,
+        "strictly_cheaper": true,
+        "within_caps": true,
+        "within_client_cap": true,
+        "within_server_cap": true
+      },
+      "two_exact": {
+        "calls": 2,
+        "exchange_bytes": 376,
+        "extra_bytes_read": 0,
+        "read_ranges": [
+          {
+            "length": 3,
+            "offset": 0
+          },
+          {
+            "length": 4,
+            "offset": 5
+          }
+        ],
+        "returned_bytes": 7
+      }
+    },
+    {
+      "case_id": "gap-185",
+      "client_cap_bytes": 8192,
+      "gap_bytes": 185,
+      "range_lengths": [
+        3,
+        4
+      ],
+      "requested_bytes": 7,
+      "selected": {
+        "calls": 2,
+        "exchange_bytes": 376,
+        "extra_bytes_read": 0,
+        "plan": "two-exact",
+        "read_ranges": [
+          {
+            "length": 3,
+            "offset": 0
+          },
+          {
+            "length": 4,
+            "offset": 188
+          }
+        ],
+        "returned_bytes": 7
+      },
+      "server_cap_bytes": 8192,
+      "span_candidate": {
+        "exchange_bytes": 376,
+        "read_range": {
+          "length": 192,
+          "offset": 0
+        },
+        "selected": false,
+        "span_bytes": 192,
+        "strictly_cheaper": false,
+        "within_caps": true,
+        "within_client_cap": true,
+        "within_server_cap": true
+      },
+      "two_exact": {
+        "calls": 2,
+        "exchange_bytes": 376,
+        "extra_bytes_read": 0,
+        "read_ranges": [
+          {
+            "length": 3,
+            "offset": 0
+          },
+          {
+            "length": 4,
+            "offset": 188
+          }
+        ],
+        "returned_bytes": 7
+      }
+    },
+    {
+      "case_id": "gap-186",
+      "client_cap_bytes": 8192,
+      "gap_bytes": 186,
+      "range_lengths": [
+        3,
+        4
+      ],
+      "requested_bytes": 7,
+      "selected": {
+        "calls": 2,
+        "exchange_bytes": 376,
+        "extra_bytes_read": 0,
+        "plan": "two-exact",
+        "read_ranges": [
+          {
+            "length": 3,
+            "offset": 0
+          },
+          {
+            "length": 4,
+            "offset": 189
+          }
+        ],
+        "returned_bytes": 7
+      },
+      "server_cap_bytes": 8192,
+      "span_candidate": {
+        "exchange_bytes": 380,
+        "read_range": {
+          "length": 193,
+          "offset": 0
+        },
+        "selected": false,
+        "span_bytes": 193,
+        "strictly_cheaper": false,
+        "within_caps": true,
+        "within_client_cap": true,
+        "within_server_cap": true
+      },
+      "two_exact": {
+        "calls": 2,
+        "exchange_bytes": 376,
+        "extra_bytes_read": 0,
+        "read_ranges": [
+          {
+            "length": 3,
+            "offset": 0
+          },
+          {
+            "length": 4,
+            "offset": 189
+          }
+        ],
+        "returned_bytes": 7
+      }
+    },
+    {
+      "case_id": "cap-8192-fit",
+      "client_cap_bytes": 8192,
+      "gap_bytes": 1,
+      "range_lengths": [
+        4095,
+        4096
+      ],
+      "requested_bytes": 8191,
+      "selected": {
+        "calls": 1,
+        "exchange_bytes": 8376,
+        "extra_bytes_read": 1,
+        "plan": "one-span",
+        "read_ranges": [
+          {
+            "length": 8192,
+            "offset": 0
+          }
+        ],
+        "returned_bytes": 8192
+      },
+      "server_cap_bytes": 8192,
+      "span_candidate": {
+        "exchange_bytes": 8376,
+        "read_range": {
+          "length": 8192,
+          "offset": 0
+        },
+        "selected": true,
+        "span_bytes": 8192,
+        "strictly_cheaper": true,
+        "within_caps": true,
+        "within_client_cap": true,
+        "within_server_cap": true
+      },
+      "two_exact": {
+        "calls": 2,
+        "exchange_bytes": 8560,
+        "extra_bytes_read": 0,
+        "read_ranges": [
+          {
+            "length": 4095,
+            "offset": 0
+          },
+          {
+            "length": 4096,
+            "offset": 4096
+          }
+        ],
+        "returned_bytes": 8191
+      }
+    },
+    {
+      "case_id": "cap-8192-over",
+      "client_cap_bytes": 8192,
+      "gap_bytes": 2,
+      "range_lengths": [
+        4095,
+        4096
+      ],
+      "requested_bytes": 8191,
+      "selected": {
+        "calls": 2,
+        "exchange_bytes": 8560,
+        "extra_bytes_read": 0,
+        "plan": "two-exact",
+        "read_ranges": [
+          {
+            "length": 4095,
+            "offset": 0
+          },
+          {
+            "length": 4096,
+            "offset": 4097
+          }
+        ],
+        "returned_bytes": 8191
+      },
+      "server_cap_bytes": 8192,
+      "span_candidate": {
+        "exchange_bytes": 8380,
+        "read_range": {
+          "length": 8193,
+          "offset": 0
+        },
+        "selected": false,
+        "span_bytes": 8193,
+        "strictly_cheaper": true,
+        "within_caps": false,
+        "within_client_cap": false,
+        "within_server_cap": false
+      },
+      "two_exact": {
+        "calls": 2,
+        "exchange_bytes": 8560,
+        "extra_bytes_read": 0,
+        "read_ranges": [
+          {
+            "length": 4095,
+            "offset": 0
+          },
+          {
+            "length": 4096,
+            "offset": 4097
+          }
+        ],
+        "returned_bytes": 8191
+      }
+    }
+  ],
+  "citation_id": "sun-xdr-onc-rpc-nfsv2-1987-89",
+  "evidence_kind": "synthetic model output",
+  "fixed_exchange_bytes": 184,
+  "fixed_reply_bytes": 100,
+  "fixed_request_bytes": 84,
+  "format": "sun-nfsv2-range-read-experiment/v1",
+  "protocol_claims": "citation-only; no historical text is experiment evidence",
+  "semantic_assessment": {
+    "claim_id": "coalescing_always_saves_bytes",
+    "counterexample_case": "gap-186",
+    "replay_note": "ADJ replay verdict is separate from this semantic assessment",
+    "status": "refuted"
+  },
+  "strict_selection_rule": "span fits both caps and costs strictly fewer modeled exchange bytes"
+}
