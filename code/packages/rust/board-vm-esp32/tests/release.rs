@@ -106,7 +106,7 @@ fn fault_stop_undrives_every_pin_with_a_mode_except_the_transport() {
     assert!(board.fault_stop(), "every release succeeded");
     let expected: Vec<Touch> = ESP32_DEVKIT_V1_DIGITAL_PINS
         .iter()
-        .filter(|d| d.supports_input || d.supports_output)
+        .filter(|d| d.supports_input || d.supports_output || d.supports_adc)
         .filter(|d| !ESP32_DEVKIT_V1_TRANSPORT_PINS.contains(&d.gpio))
         .map(|d| Touch::Release(d.gpio))
         .collect();
@@ -191,7 +191,11 @@ fn releasing_what_was_never_opened_succeeds() {
     // token that names no pin is (P12).
     assert_eq!(board.i2c_close(0), Ok(()));
     for token in [1, 2, u32::from(u16::MAX), u32::MAX] {
-        assert_eq!(board.i2c_close(token), Err(HalError::InvalidPin), "i2c {token}");
+        assert_eq!(
+            board.i2c_close(token),
+            Err(HalError::InvalidPin),
+            "i2c {token}"
+        );
     }
     for token in [0, 1, 2, u32::from(u16::MAX), u32::MAX] {
         assert_eq!(board.spi_close(token), Ok(()), "spi {token}");

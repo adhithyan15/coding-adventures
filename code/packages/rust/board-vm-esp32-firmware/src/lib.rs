@@ -56,7 +56,7 @@ mod tests {
         Esp32AdcBackend, Esp32Backend, Esp32I2cBackend, Esp32PwmBackend, Present,
     };
     use board_vm_protocol::{
-        decode_caps_report_header, decode_frame, decode_hello_ack, decode_wire_frame, encode_frame, encode_hello,
+        decode_frame, decode_hello_ack, decode_wire_frame, encode_frame, encode_hello,
         encode_wire_frame, Frame, Hello, MessageType, FLAG_RESPONSE_REQUIRED,
     };
     use board_vm_runtime::{ByteBuffer, GpioMode, HalError, Level};
@@ -167,11 +167,13 @@ mod tests {
         );
     }
 
-    /// A board with I2C, ADC and PWM advertises the longest table an ESP32
-    /// image can have, and the report must still fit this server's buffers
-    /// and one protocol frame.
-    #[test]
-    fn the_largest_capability_report_fits_the_endpoint() {
+    /// One CAPS_QUERY to a board over `backend`, and the answer's type and
+    /// payload length.
+    fn caps_answer<B>(backend: B) -> (MessageType, usize)
+    where
+        B: Esp32Backend,
+        board_vm_esp32::Esp32Board<B>: BoardHal,
+    {
         let mut raw = [0u8; 32];
         let raw_len = encode_frame(
             &Frame {
@@ -187,21 +189,25 @@ mod tests {
         let wire_len = encode_wire_frame(&raw[..raw_len], &mut wire).unwrap();
 
         let mut endpoint = esp32_endpoint(ScriptedStream::with_read(&wire[..wire_len]));
-        let mut device = devkit_v1_server(Full, ESP32_DEFAULT_BOARD_NONCE);
+        let mut device = devkit_v1_server(backend, ESP32_DEFAULT_BOARD_NONCE);
         serve_esp32_once(&mut endpoint, &mut device).unwrap();
 
         let written = endpoint.into_inner().written;
         let mut raw = [0u8; 512];
         let raw_len = decode_wire_frame(&written, &mut raw).unwrap();
         let frame = decode_frame(&raw[..raw_len]).unwrap();
-        assert_eq!(frame.message_type, MessageType::CAPS_REPORT);
-        assert!(
-            frame.payload.len() <= usize::from(board_vm_device::DEFAULT_MAX_FRAME_PAYLOAD),
-            "{} bytes",
-            frame.payload.len()
-        );
-        let (header, _) = decode_caps_report_header(frame.payload).unwrap();
-        assert_eq!(header.capability_count, 15);
+        (frame.message_type, frame.payload.len())
+    }
+
+    /// A known limit (BVM28, "The capability report does not fit"): with
+    /// I2C, ADC and PWM together the report is longer than one frame, and the
+    /// board says so with an error instead of sending part of it. BVM22 step
+    /// 3.4 removes the report. E5 must not ship an image with all three while
+    /// this test still passes.
+    #[test]
+    fn the_report_of_every_feature_does_not_fit_one_frame() {
+        assert_eq!(caps_answer(FakeBackend).0, MessageType::CAPS_REPORT);
+        assert_eq!(caps_answer(Full).0, MessageType::ERROR);
     }
 
     /// Every slot filled; nothing is called by these tests but the clock.
@@ -263,13 +269,7 @@ mod tests {
         fn read_i2c(&mut self, _: u8, _: u16, _: u8) -> Result<ByteBuffer, HalError> {
             Ok(ByteBuffer::empty())
         }
-        fn transfer_i2c(
-            &mut self,
-            _: u8,
-            _: u16,
-            _: &[u8],
-            _: u8,
-        ) -> Result<ByteBuffer, HalError> {
+        fn transfer_i2c(&mut self, _: u8, _: u16, _: &[u8], _: u8) -> Result<ByteBuffer, HalError> {
             Ok(ByteBuffer::empty())
         }
         fn close_i2c(&mut self, _: u8) -> Result<(), HalError> {

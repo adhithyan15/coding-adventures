@@ -34,6 +34,10 @@ pub struct VirtualGpio {
 }
 
 impl Esp32Backend for VirtualGpio {
+    type I2c = board_vm_esp32::Absent;
+    type Adc = board_vm_esp32::Absent;
+    type Pwm = board_vm_esp32::Absent;
+
     fn configure_gpio(&mut self, pin: u8, mode: GpioMode) -> Result<(), HalError> {
         self.effects.push(Effect::Configure(pin, mode));
         Ok(())

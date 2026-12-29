@@ -77,7 +77,11 @@ macro_rules! impl_recorded_io {
     };
 }
 
-impl_recorded_io!(Esp32Backend);
+impl_recorded_io!(Esp32Backend {
+    type I2c = board_vm_esp32::Absent;
+    type Adc = board_vm_esp32::Absent;
+    type Pwm = board_vm_esp32::Absent;
+});
 impl_recorded_io!(PicoBackend);
 impl_recorded_io!(UnoR4Backend {
     type LedMatrix = Absent;

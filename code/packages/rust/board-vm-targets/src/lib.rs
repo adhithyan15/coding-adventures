@@ -690,17 +690,6 @@ pub const UNO_R4_WATCHDOG: WatchdogInfo = uno_r4_watchdog(board_vm_uno_r4::UNO_R
 pub const UNO_R4_STORAGE_REGIONS: [StorageRegionInfo; 1] =
     map_uno_r4_storage_regions(board_vm_uno_r4::UNO_R4_STORAGE_REGIONS);
 
-/// The DevKit V1's one I2C bus, from the port's own list (BVM28, P12: the
-/// host table and the board's checks are two statements of one fact).
-pub const ESP32_I2C_BUSES: [I2cBusInfo; 1] = [I2cBusInfo {
-    bus: board_vm_esp32::ESP32_DEVKIT_V1_I2C_BUSES[0].bus,
-    name: board_vm_esp32::ESP32_DEVKIT_V1_I2C_BUSES[0].name,
-    sda_pin: board_vm_esp32::ESP32_DEVKIT_V1_I2C_BUSES[0].sda_pin,
-    scl_pin: board_vm_esp32::ESP32_DEVKIT_V1_I2C_BUSES[0].scl_pin,
-    qwiic: false,
-    notes: "metadata only until an ESP32 image drives I2C; needs external pull-ups",
-}];
-
 pub const ESP32_DIGITAL_PINS: [DigitalPinInfo; 30] =
     map_esp32_digital_pins(board_vm_esp32::ESP32_DEVKIT_V1_DIGITAL_PINS);
 
@@ -1636,7 +1625,8 @@ pub const BOARD_TARGETS: [BoardTargetInfo; 31] = [
         led_matrix: None,
         digital_pin_count: ESP32_DIGITAL_PINS.len(),
         digital_pins: &ESP32_DIGITAL_PINS,
-        i2c_buses: &ESP32_I2C_BUSES,
+        // No I2C until it has hardware evidence (BVM28, step E8).
+        i2c_buses: &[],
         i2c_connectors: &[],
         spi_buses: &[],
         uart_buses: &[],
@@ -1987,9 +1977,7 @@ mod tests {
             assert!(!target.capabilities.contains(&"i2c.transfer"));
         }
 
-        let esp32 = find_target("esp32-devkit-v1").unwrap();
-        assert!(esp32.i2c_buses[0].notes.contains("metadata only"));
-        assert!(!esp32.capabilities.contains(&"i2c.open"));
+        assert!(find_target("esp32-devkit-v1").unwrap().i2c_buses.is_empty());
     }
 
     #[test]
@@ -2300,8 +2288,7 @@ mod tests {
         // A strapping pin has no mode (BVM28).
         assert!(!boot.supports_input && !boot.supports_output && !boot.supports_touch);
 
-        // P12: the host's table says what the port's says, pin by pin and
-        // bus by bus.
+        // P12: the host's table says what the port's says, pin by pin.
         assert_eq!(
             esp32.digital_pins.len(),
             board_vm_esp32::ESP32_DEVKIT_V1_DIGITAL_PINS.len()
@@ -2341,10 +2328,7 @@ mod tests {
             );
             assert!(!host.supports_dac);
         }
-        let [bus] = esp32.i2c_buses else {
-            panic!("the DevKit V1 has one I2C bus");
-        };
-        assert_eq!((bus.bus, bus.sda_pin, bus.scl_pin), (0, 21, 22));
+        assert!(esp32.i2c_buses.is_empty());
     }
 
     #[test]

@@ -8,14 +8,13 @@ pub use backend::{
 };
 
 use board_vm_device::{
-    BoardVmDevice, DeviceDescriptor, BLINK_MVP_CAPABILITIES,
-    BLINK_MVP_WITH_ADC_CAPABILITIES, BLINK_MVP_WITH_I2C_ADC_CAPABILITIES,
-    BLINK_MVP_WITH_I2C_CAPABILITIES, BLINK_MVP_WITH_I2C_PWM_ADC_CAPABILITIES,
-    BLINK_MVP_WITH_I2C_PWM_CAPABILITIES, BLINK_MVP_WITH_PWM_AND_ADC_CAPABILITIES,
-    BLINK_MVP_WITH_PWM_CAPABILITIES, DEFAULT_MAX_FRAME_PAYLOAD,
+    BoardVmDevice, DeviceDescriptor, BLINK_MVP_CAPABILITIES, BLINK_MVP_WITH_ADC_CAPABILITIES,
+    BLINK_MVP_WITH_I2C_ADC_CAPABILITIES, BLINK_MVP_WITH_I2C_CAPABILITIES,
+    BLINK_MVP_WITH_I2C_PWM_ADC_CAPABILITIES, BLINK_MVP_WITH_I2C_PWM_CAPABILITIES,
+    BLINK_MVP_WITH_PWM_AND_ADC_CAPABILITIES, BLINK_MVP_WITH_PWM_CAPABILITIES,
+    DEFAULT_MAX_FRAME_PAYLOAD,
 };
 use board_vm_ir::{Feature, FeatureSet};
-use board_vm_protocol::CapabilityDescriptor;
 use board_vm_runtime::{BoardHal, BusKind, BusLines, ByteBuffer, GpioMode, HalError, Level};
 
 pub const ESP32_CLOCK_HZ: u32 = 240_000_000;
@@ -78,6 +77,12 @@ pub struct DigitalPinDescriptor {
 }
 
 impl DigitalPinDescriptor {
+    /// Whether a program can use this pin at all. A pin with no use is never
+    /// handed to the backend.
+    pub const fn has_use(self) -> bool {
+        self.supports_input || self.supports_output || self.supports_adc
+    }
+
     pub const fn supports_mode(self, mode: GpioMode) -> bool {
         match mode {
             GpioMode::Input => self.supports_input,
@@ -95,7 +100,8 @@ impl DigitalPinDescriptor {
 /// | 4, 13, 14, 16-19, 23, 25-27 | in, out, pulls, PWM | |
 /// | 21, 22 | the same, and I2C bus 0 | one owner at a time |
 /// | 32, 33 | the same, and ADC | ADC1 |
-/// | 34, 35, 36, 39 | input, ADC | input only, no internal pulls |
+/// | 34, 35 | input, ADC | no output, no internal pulls |
+/// | 36, 39 | ADC | the SAR ADC glitches their digital input |
 /// | 2 | output, PWM | the LED; a strapping pin, so never an input or pulled |
 /// | 0, 5, 12, 15 | none | strapping pins |
 /// | 1, 3 | none | UART0, the host link |
@@ -210,7 +216,7 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
         false,
         true,
         false,
-        "touch; ADC2 is not offered; toggles briefly during boot",
+        "touch; ADC2 is not offered; toggles briefly during boot; unfit for a power load",
     ),
     pin(
         15,
@@ -225,28 +231,10 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
         "strapping pin: no mode, so no program can disturb how the module boots",
     ),
     pin(
-        16,
-        "GPIO16",
-        true,
-        true,
-        true,
-        true,
-        false,
-        false,
-        false,
-        "GPIO",
+        16, "GPIO16", true, true, true, true, false, false, false, "GPIO",
     ),
     pin(
-        17,
-        "GPIO17",
-        true,
-        true,
-        true,
-        true,
-        false,
-        false,
-        false,
-        "GPIO",
+        17, "GPIO17", true, true, true, true, false, false, false, "GPIO",
     ),
     pin(
         18,
@@ -395,26 +383,26 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
     pin(
         36,
         "GPIO36/VP",
+        false,
+        false,
+        false,
+        false,
         true,
         false,
         false,
-        false,
-        true,
-        false,
-        false,
-        "input-only; no internal pulls; ADC1",
+        "ADC only: the SAR ADC glitches its digital input (chip erratum)",
     ),
     pin(
         39,
         "GPIO39/VN",
+        false,
+        false,
+        false,
+        false,
         true,
         false,
         false,
-        false,
-        true,
-        false,
-        false,
-        "input-only; no internal pulls; ADC1",
+        "ADC only: the SAR ADC glitches its digital input (chip erratum)",
     ),
     pin(
         6,
@@ -465,7 +453,6 @@ pub const ESP32_DEVKIT_V1_DIGITAL_PINS: [DigitalPinDescriptor; 30] = [
         "reserved for module flash",
     ),
 ];
-
 
 /// How many pin numbers the DevKit V1's pin table spans: its highest GPIO
 /// number plus one (GPIO39, so 40). BVM22 calls this `PIN_COUNT`.
@@ -522,6 +509,9 @@ pub struct I2cBusDescriptor {
     pub scl_pin: u8,
 }
 
+/// The most bytes one I2C transfer moves in each direction.
+pub const ESP32_I2C_MAX_TRANSFER_BYTES: usize = board_vm_ir::MAX_BYTE_BUFFER_LEN;
+
 pub const ESP32_DEVKIT_V1_I2C_BUSES: [I2cBusDescriptor; 1] = [I2cBusDescriptor {
     bus: 0,
     name: "I2C0",
@@ -543,10 +533,7 @@ const _: () = {
         let mut transport = 0;
         while transport < ESP32_DEVKIT_V1_TRANSPORT_PINS.len() {
             if ESP32_DEVKIT_V1_TRANSPORT_PINS[transport] == pin.gpio {
-                assert!(
-                    !pin.supports_input && !pin.supports_output,
-                    "a transport pin has a mode"
-                );
+                assert!(!pin.has_use(), "a transport pin has a use");
             }
             transport += 1;
         }
@@ -682,7 +669,7 @@ where
     /// the host link.
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
         let descriptor = token_pin(token)?;
-        if !descriptor.supports_input && !descriptor.supports_output {
+        if !descriptor.has_use() {
             return Ok(());
         }
         self.backend.release_gpio(descriptor.gpio)
@@ -724,6 +711,7 @@ where
     fn i2c_write(&mut self, token: u32, address: u16, bytes: &[u8]) -> Result<(), HalError> {
         let bus = token_i2c_bus(token)?;
         check_i2c_address(address)?;
+        check_i2c_length(bytes.len())?;
         <B::I2c>::write_i2c(&mut self.backend, bus, address, bytes)
     }
 
@@ -736,6 +724,7 @@ where
     fn i2c_read(&mut self, token: u32, address: u16, len: u8) -> Result<ByteBuffer, HalError> {
         let bus = token_i2c_bus(token)?;
         check_i2c_address(address)?;
+        check_i2c_length(usize::from(len))?;
         <B::I2c>::read_i2c(&mut self.backend, bus, address, len)
     }
 
@@ -748,6 +737,8 @@ where
     ) -> Result<ByteBuffer, HalError> {
         let bus = token_i2c_bus(token)?;
         check_i2c_address(address)?;
+        check_i2c_length(write_bytes.len())?;
+        check_i2c_length(usize::from(read_len))?;
         <B::I2c>::transfer_i2c(&mut self.backend, bus, address, write_bytes, read_len)
     }
 
@@ -796,22 +787,20 @@ where
         Ok(())
     }
 
-    /// Undrive every pin a program could drive: each pin in the table that
-    /// has a mode, then each PWM channel, then each bus. Pins with no mode
+    /// Undrive every pin a program could use: each pin in the table that
+    /// has a use, then each PWM channel, then each bus. Pins with no mode
     /// (flash, transport, strapping) are never touched. A release that fails
     /// is left, the rest are still attempted, and the answer is `false`.
     fn fault_stop(&mut self) -> bool {
         let mut all_released = true;
         for descriptor in ESP32_DEVKIT_V1_DIGITAL_PINS.iter() {
-            let has_mode = descriptor.supports_input || descriptor.supports_output;
-            if has_mode {
+            if descriptor.has_use() {
                 all_released &= self.backend.release_gpio(descriptor.gpio).is_ok();
             }
         }
         for descriptor in ESP32_DEVKIT_V1_DIGITAL_PINS.iter() {
             if descriptor.supports_pwm {
-                all_released &=
-                    <B::Pwm>::release_pwm(&mut self.backend, descriptor.gpio).is_ok();
+                all_released &= <B::Pwm>::release_pwm(&mut self.backend, descriptor.gpio).is_ok();
             }
         }
         for bus in ESP32_DEVKIT_V1_I2C_BUSES.iter() {
@@ -861,6 +850,16 @@ fn check_i2c_address(address: u16) -> Result<(), HalError> {
         Ok(())
     } else {
         Err(HalError::InvalidPin)
+    }
+}
+
+/// A transfer longer than a `bytes` value holds is refused before the bus is
+/// touched, so every transfer's time has a bound (BVM28, "I2C: the bound").
+fn check_i2c_length(len: usize) -> Result<(), HalError> {
+    if len <= ESP32_I2C_MAX_TRANSFER_BYTES {
+        Ok(())
+    } else {
+        Err(HalError::UnsupportedMode)
     }
 }
 
@@ -915,7 +914,7 @@ pub const fn esp32_device_descriptor_for_features(
         features.contains(Feature::Gpio) && features.contains(Feature::Time),
         "an ESP32 descriptor needs gpio and time"
     );
-    let capabilities: &'static [CapabilityDescriptor<'static>] = match (
+    let capabilities: &'static [_] = match (
         features.contains(Feature::I2c),
         features.contains(Feature::Pwm),
         features.contains(Feature::Adc),
