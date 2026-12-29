@@ -1144,9 +1144,9 @@ module CodingAdventures
         runner = FakeRunner.new
         transport = FakeReadAfterTransactTransport.new(["stale-id", "stale-kind", "matched"])
         native_session = FakeDecodedSession.new(
-          "stale-id" => {"request_id" => 6, "kind" => "run_report"},
-          "stale-kind" => {"request_id" => 1, "kind" => "run_report"},
-          "matched" => {"request_id" => 1, "kind" => "hello_ack"}
+          "stale-id" => {"request_id" => 6, "message_type" => "run_report"},
+          "stale-kind" => {"request_id" => 1, "message_type" => "run_report"},
+          "matched" => {"request_id" => 1, "message_type" => "hello_ack"}
         )
 
         connection = BoardVM.uno_r4_wifi(
@@ -1161,11 +1161,11 @@ module CodingAdventures
           "hello-frame",
           native_session: native_session,
           expected_request_id: 1,
-          expected_response_kind: "hello_ack"
+          expected_reply_type: "hello_ack"
         )
 
         assert_equal "matched", response
-        assert_equal({"request_id" => 1, "kind" => "hello_ack"}, decoded_response)
+        assert_equal({"request_id" => 1, "message_type" => "hello_ack"}, decoded_response)
         assert_equal ["hello-frame"], transport.frames
         assert_equal [250], transport.timeout_values
         assert_equal [250, 250], transport.read_timeout_values
@@ -1190,7 +1190,7 @@ module CodingAdventures
           "run-frame",
           native_session: native_session,
           expected_request_id: 1,
-          expected_response_kind: "run_report"
+          expected_reply_type: "run_report"
         )
 
         assert_equal "error-response", response

@@ -1,0 +1,3 @@
+# bvm-device-replies-v1
+id	request	reply_wire_hex
+STORE_PROGRAM_OK_V1	request_id=1	0501020c010103317700

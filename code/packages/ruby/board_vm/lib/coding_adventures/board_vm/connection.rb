@@ -979,7 +979,7 @@ module CodingAdventures
         timeout_ms: nil,
         allow_timeout: false,
         expected_request_id: nil,
-        expected_response_kind: nil
+        expected_reply_type: nil
       )
         raise SessionClosedError, "Board VM connection is closed" if closed?
 
@@ -987,7 +987,7 @@ module CodingAdventures
         decoded_response = decode_response(native_session, response)
 
         stale = 0
-        while stale_response?(decoded_response, expected_request_id, expected_response_kind)
+        while stale_response?(decoded_response, expected_request_id, expected_reply_type)
           stale += 1
           if stale > MAX_STALE_RESPONSES
             raise ProtocolError, "Board VM sent #{stale} unrelated responses and no answer to request #{expected_request_id}"
@@ -1280,7 +1280,7 @@ module CodingAdventures
       #   id 4, any kind             5                stale, keep reading
       #   id 0, error                5                answer (undecodable request)
       #   id 0, not an error         5                stale
-      def stale_response?(decoded_response, expected_request_id, expected_response_kind)
+      def stale_response?(decoded_response, expected_request_id, expected_reply_type)
         return false if decoded_response.nil?
 
         error = decoded_response["error"] || decoded_response["kind"] == "error"
@@ -1288,7 +1288,9 @@ module CodingAdventures
         return true if expected_request_id && decoded_response["request_id"] != expected_request_id
         return false if error
 
-        expected_response_kind && decoded_response["kind"] != expected_response_kind
+        # By message type, as the Python SDK does: a STORE_PROGRAM reply has no
+        # body, so what its payload decodes to is only "raw".
+        expected_reply_type && decoded_response["message_type"] != expected_reply_type
       end
 
       def response_timeout?(error)

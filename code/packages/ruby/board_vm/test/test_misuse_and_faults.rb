@@ -252,6 +252,42 @@ module CodingAdventures
         end
       end
 
+      # The bytes the firmware's own encoder sends for a stored program, which a
+      # Rust test in board-vm-device holds to this file (#24275).
+      FIRMWARE_REPLIES = File.expand_path(
+        "../../../../fixtures/board-vm/protocol/v1/store-program-reply.tsv", __dir__
+      )
+
+      def recorded_reply(id)
+        row = File.readlines(FIRMWARE_REPLIES, chomp: true).find { |line| line.start_with?("#{id}\t") }
+        [row.split("\t").last].pack("H*")
+      end
+
+      def test_the_firmwares_store_program_reply_is_accepted
+        transport = FakeTransactTransport.new([recorded_reply("STORE_PROGRAM_OK_V1")])
+
+        result = connect(transport).session.store_program(program_id: 1, slot: 2, boot_policy: :run_at_boot)
+
+        assert_equal "store_program", result.decoded_response["message_type"]
+        assert_equal 1, result.decoded_response["request_id"]
+        assert_equal 1, transport.frames.length
+      end
+
+      def test_an_error_with_request_id_0_is_the_answer_and_another_id_is_not
+        error = [3, 0, 0, 0].pack("vvvV") + FakeWire.string("frame CRC mismatch")
+        reply = lambda do |id|
+          FakeWire.frame(type: 0x13, request_id: id, payload: error,
+            flags: FakeWire::IS_RESPONSE | FakeWire::IS_ERROR)
+        end
+
+        transport = FaultyTransport.new(fault: {1 => ->(_f, _b) { reply.call(0) }})
+        refused = assert_raises(BoardError) { connect(transport).session.hello }
+        assert_match(/frame CRC mismatch/, refused.message)
+
+        transport = FaultyTransport.new(fault: {1 => ->(_f, _b) { reply.call(6) }})
+        assert_raises(TransportError) { connect(transport).session.hello }
+      end
+
       def test_board_error_response_stops_the_operation
         {program_begin: 5, program_chunk: 6, program_end: 7, run: 8}.each do |command, type|
           transport = FaultyTransport.new(board: FakeBoard.new(reject: type))

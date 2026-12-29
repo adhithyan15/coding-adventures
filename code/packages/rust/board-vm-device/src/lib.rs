@@ -6429,6 +6429,57 @@ mod tests {
         );
     }
 
+    /// The bytes this firmware puts on the wire for a stored program, recorded
+    /// for the SDKs to test against (#24275). A host SDK that hand-wrote this
+    /// reply could agree with itself and with no board.
+    #[test]
+    fn the_store_program_reply_on_the_wire_is_the_recorded_one() {
+        let recorded =
+            include_str!("../../../../fixtures/board-vm/protocol/v1/store-program-reply.tsv");
+        let mut device = new_store_device();
+        let mut session = HostSession::new();
+        let mut host_payload = [0u8; 128];
+        let mut request = [0u8; 192];
+        let mut device_payload = [0u8; 256];
+        let mut response = [0u8; 320];
+        upload_blink_program(
+            &mut device,
+            &mut session,
+            &mut host_payload,
+            &mut request,
+            &mut device_payload,
+            &mut response,
+        );
+        // A new host session, as an SDK's first call: request id 1.
+        let store = HostSession::new()
+            .store_program_with_boot_policy_frame(
+                DEFAULT_PROGRAM_ID,
+                2,
+                BOOT_RUN_AT_BOOT,
+                &mut host_payload,
+                &mut request,
+            )
+            .unwrap();
+        assert_eq!(store.request_id, 1);
+        let response_len = handle(
+            &mut device,
+            &request[..store.len],
+            &mut device_payload,
+            &mut response,
+        );
+        let mut wire = [0u8; 64];
+        let wire_len = encode_wire_frame(&response[..response_len], &mut wire).unwrap();
+        let hex: std::string::String = wire[..wire_len]
+            .iter()
+            .map(|byte| std::format!("{byte:02x}"))
+            .collect();
+        let row = recorded
+            .lines()
+            .find(|line| line.starts_with("STORE_PROGRAM_OK_V1\t"))
+            .expect("the recorded row");
+        assert_eq!(row.rsplit('\t').next(), Some(hex.as_str()));
+    }
+
     #[test]
     fn store_program_reports_unsupported_when_descriptor_disables_it() {
         let mut device = new_device();

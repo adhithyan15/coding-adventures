@@ -2049,7 +2049,7 @@ module CodingAdventures
           timeout_ms: timeout_ms,
           allow_timeout: allow_timeout,
           expected_request_id: current_request_id,
-          expected_response_kind: expected_response_kind(command)
+          expected_reply_type: expected_reply_type(command)
         )
         result = ProtocolResult.new(
           command: command,
@@ -2079,7 +2079,7 @@ module CodingAdventures
         [connection.timeout_ms, BoardVM::DEFAULT_CAPABILITIES_TIMEOUT_MS].max
       end
 
-      def expected_response_kind(command)
+      def expected_reply_type(command)
         case command
         when :hello
           "hello_ack"
@@ -2087,6 +2087,7 @@ module CodingAdventures
           "caps_report"
         when :run, :stop
           "run_report"
+        # The rest are answered with a message of their own type.
         else
           command.to_s
         end
