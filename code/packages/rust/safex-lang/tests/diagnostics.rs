@@ -312,7 +312,6 @@ fn every_construct_the_vm_lacks_says_so() {
         "all of:\n    digits\n    letters",
         "letters, except \"if\"",
         "letters, except one of \"if\", \"for\"",
-        "capture q: digits, trimmed",
         "\"k\" ignoring case (Unicode)",
         "text up to and including a line starting with \"x\"",
         "optionally wrapped in \"<\" and \">\": capture q: digits",

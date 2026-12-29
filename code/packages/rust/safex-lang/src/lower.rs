@@ -15,6 +15,7 @@
 //! | `X as a whole word` | `not after W`, `X`, `not before W` |
 //! | `text up to X` | `ScanUpTo` |
 //! | `optionally wrapped in` | `Choice(open X close, X)` |
+//! | `capture N: X, trimmed` | `Capture` with the `Trimmed` modifier |
 //! | `the text of P` | the value as a `Literal`, or an empty `Seq` |
 //! | `nested O and C, at most D deep, containing X` | `Nested`, X as one `Set` or character |
 //!
@@ -68,8 +69,6 @@ pub enum Unsupported {
     Intersect,
     /// `X, except Y` where X and Y are not both sets.
     Except,
-    /// `, trimmed`.
-    TrimmedCapture,
     /// `ignoring case (Unicode)`.
     UnicodeFold,
     /// `each line (Unicode line breaks)`.
@@ -96,7 +95,6 @@ pub(crate) fn unsupported_by_vm(construct: Unsupported, span: Span) -> Diagnosti
         Unsupported::RunSame => "`a run of the same character`",
         Unsupported::Intersect => "`all of:`",
         Unsupported::Except => "`except` between things that are not both character sets",
-        Unsupported::TrimmedCapture => "`trimmed`",
         Unsupported::UnicodeFold => "`ignoring case (Unicode)`",
         Unsupported::UnicodeLines => "`each line (Unicode line breaks)`",
         Unsupported::AnchoredStop => "`a line starting with`",
@@ -340,13 +338,19 @@ impl<'a> Lowerer<'a> {
         self.add(NodeKind::Position(kind), span)
     }
 
-    fn capture(&mut self, name: String, child: NodeId, span: Span) -> Result<NodeId> {
+    fn capture(
+        &mut self,
+        name: String,
+        child: NodeId,
+        modifier: ValueModifier,
+        span: Span,
+    ) -> Result<NodeId> {
         self.add(
             NodeKind::Capture {
                 // A qualified capture is a path; no segment can hold a dot.
                 name: name.split('.').map(str::to_owned).collect(),
                 child,
-                modifier: ValueModifier::Raw,
+                modifier,
             },
             span,
         )
@@ -358,7 +362,8 @@ impl<'a> Lowerer<'a> {
             return Ok(child);
         }
         self.probes += 1;
-        self.capture(format!("probe_{}", self.probes), child, span)
+        let name = format!("probe_{}", self.probes);
+        self.capture(name, child, ValueModifier::Raw, span)
     }
 
     fn sequence(&mut self, steps: &[Step], span: Span) -> Result<NodeId> {
@@ -655,16 +660,19 @@ impl<'a> Lowerer<'a> {
                 if *count {
                     return Err(unsupported_by_vm(Unsupported::SameCount, span));
                 }
-                if *trimmed {
-                    return Err(unsupported_by_vm(Unsupported::TrimmedCapture, span));
-                }
                 let child = self.step(body)?;
                 let name = if self.probe {
                     format!("user_{}", name.text)
                 } else {
                     name.text.clone()
                 };
-                self.capture(name, child, span)
+                // `trimmed` changes the value handed back, not what matches.
+                let modifier = if *trimmed {
+                    ValueModifier::Trimmed
+                } else {
+                    ValueModifier::Raw
+                };
+                self.capture(name, child, modifier, span)
             }
             StepKind::Context {
                 behind,
