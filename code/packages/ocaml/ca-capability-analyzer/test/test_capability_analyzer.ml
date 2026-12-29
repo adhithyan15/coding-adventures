@@ -184,7 +184,7 @@ let test_manifest_closed_taxonomy () =
       "version": 1,
       "package": "ocaml/example",
       "capabilities": [{
-        "category": "gpu",
+        "category": "camera",
         "action": "read",
         "target": "*",
         "justification": "Unknown categories must fail closed."
@@ -491,6 +491,124 @@ let test_manifest_nondeterminism_pairs () =
          match parse_manifest (nondeterminism_manifest category action) with
          | Error _ -> ()
          | Ok _ -> Alcotest.failf "%s:%s was accepted" category action)
+
+(* The shared Spec 13 vectors live outside this package, so walk up from the
+   test's working directory to the repository root. *)
+let spec_fixture name =
+  let relative = "code/specs/fixtures/capability-security-v1/" ^ name in
+  let rec search remaining directory =
+    let candidate = Filename.concat directory relative in
+    if Sys.file_exists candidate then Yojson.Safe.from_file candidate
+    else if remaining = 0 then Alcotest.failf "could not locate %s" relative
+    else search (remaining - 1) (Filename.dirname directory)
+  in
+  search 16 (Sys.getcwd ())
+
+let field name = function
+  | `Assoc fields -> List.assoc name fields
+  | _ -> Alcotest.fail ("fixture has no field " ^ name)
+
+let strings = function
+  | `List items -> List.map (function `String text -> text | _ -> "") items
+  | _ -> Alcotest.fail "fixture value must be an array"
+
+let one_capability category action target =
+  Yojson.Safe.to_string
+    (`Assoc
+       [
+         ("version", `Int 1);
+         ("package", `String "ocaml/example");
+         ( "capabilities",
+           `List
+             [
+               `Assoc
+                 [
+                   ("category", `String category);
+                   ("action", `String action);
+                   ("target", `String target);
+                   ("justification", `String "Exercises one shared vector.");
+                 ];
+             ] );
+         ("justification", `String "Exercises one shared vector.");
+       ])
+
+let accepted category action target =
+  Result.is_ok (parse_manifest (one_capability category action target))
+
+let test_shared_taxonomy () =
+  let taxonomy = spec_fixture "taxonomy.json" in
+  let actions = strings (field "all_actions" taxonomy) in
+  let categories =
+    match field "categories" taxonomy with
+    | `Assoc fields -> fields
+    | _ -> Alcotest.fail "categories must be an object"
+  in
+  let valid = ref 0 and invalid = ref 0 in
+  List.iter
+    (fun (category, allowed) ->
+      let allowed = strings allowed in
+      List.iter
+        (fun action ->
+          (* A target every pair in a category accepts. *)
+          let target =
+            match category with
+            | "hid" -> "1050:0407"
+            | "serial" -> "COM3"
+            | "bluetooth" -> "*"
+            | _ -> "default"
+          in
+          let want = List.mem action allowed in
+          Alcotest.(check bool)
+            (category ^ ":" ^ action)
+            want
+            (accepted category action target);
+          incr (if want then valid else invalid))
+        actions)
+    categories;
+  Alcotest.(check (pair int int)) "pair counts" (36, 270) (!valid, !invalid);
+  List.iter
+    (fun (category, action) ->
+      Alcotest.(check bool)
+        "unknown pair" false
+        (accepted category action "default"))
+    [ ("device", "write"); ("camera", "read"); ("audio", "read") ]
+
+let test_shared_targets () =
+  let fixture = spec_fixture "targets.json" in
+  List.iter
+    (fun (key, want) ->
+      match field key fixture with
+      | `List rows ->
+          Alcotest.(check bool) (key ^ " rows") true (List.length rows >= 40);
+          List.iter
+            (fun row ->
+              match strings row with
+              | [ category; action; target ] ->
+                  Alcotest.(check bool)
+                    (Printf.sprintf "%s:%s:%S" category action target)
+                    want
+                    (accepted category action target)
+              | _ -> Alcotest.fail "a target row has three strings")
+            rows
+      | _ -> Alcotest.fail "target rows must be an array")
+    [ ("valid", true); ("invalid", false) ]
+
+let test_web_storage_covers_no_file_access () =
+  let detections, banned =
+    unwrap
+      (analyze_source ~filename:"reader.ml" Implementation
+         "let read () = open_in \"progress\"\n")
+  in
+  let check target =
+    evaluate ~dir:"."
+      ~manifest:(unwrap (parse_manifest (one_capability "fs" "read" target)))
+      ~detections ~banned
+    |> passed
+  in
+  Alcotest.(check bool) "file declaration covers" true (check "progress");
+  Alcotest.(check bool)
+    "browser storage does not" false
+    (check "web-storage:progress")
 
 let test_evaluate_nondeterminism () =
   let detections, banned =
@@ -1458,6 +1576,10 @@ let () =
           Alcotest.test_case "zero profile" `Quick test_manifest_zero_profile;
           Alcotest.test_case "closed taxonomy" `Quick
             test_manifest_closed_taxonomy;
+          Alcotest.test_case "shared taxonomy" `Quick test_shared_taxonomy;
+          Alcotest.test_case "shared targets" `Quick test_shared_targets;
+          Alcotest.test_case "web storage is not a file" `Quick
+            test_web_storage_covers_no_file_access;
           Alcotest.test_case "nondeterminism pairs" `Quick
             test_manifest_nondeterminism_pairs;
           Alcotest.test_case "shape errors" `Quick test_manifest_shape_errors;

@@ -84,9 +84,117 @@ let valid_capability_pair category action =
   | "stdout", "write"
   | "rand", "read"
   | "thread", ("spawn" | "message")
-  | "ui", ("read" | "write" | "event") ->
+  | "ui", ("read" | "write" | "event")
+  | "audio", "write"
+  | "clipboard", ("read" | "write")
+  | "gpu", "exec"
+  | "serial", ("read" | "write")
+  | "bluetooth", ("list" | "connect")
+  | "hid", ("list" | "connect")
+  | "notification", "write" ->
       true
   | _ -> false
+
+(* Spec 13 closed target grammars.  Device targets and [web-storage:] targets
+   each have a small fixed shape; a string outside it rejects the manifest.
+
+   {v
+     audio, gpu               "default", a label, or "*"
+     clipboard, notification  "default"
+     bluetooth                "service:<uuid>", a label, or "*"
+     hid                      "<vid>:<pid>", "usage:<page>:<id>", or "*"
+     serial                   a label, "COM<n>", or a /dev/ path or glob
+     fs "web-storage:<name>"  read and write only
+   v} *)
+let web_storage_prefix = "web-storage:"
+
+let is_web_storage (capability : Capability.t) =
+  capability.category = "fs"
+  && String.starts_with ~prefix:web_storage_prefix capability.target
+
+let after ~prefix text =
+  if String.starts_with ~prefix text then
+    let length = String.length prefix in
+    Some (String.sub text length (String.length text - length))
+  else None
+
+let is_name_char = function
+  | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '.' | '_' | '-' -> true
+  | _ -> false
+
+let is_name text = text <> "" && String.for_all is_name_char text
+
+let is_label text =
+  is_name text && match text.[0] with '.' | '_' | '-' -> false | _ -> true
+
+let lower_hex length text =
+  String.length text = length
+  && String.for_all
+       (function '0' .. '9' | 'a' .. 'f' -> true | _ -> false)
+       text
+
+let is_service_uuid target =
+  match after ~prefix:"service:" target with
+  | None -> false
+  | Some uuid -> (
+      match String.split_on_char '-' uuid with
+      | [ a; b; c; d; e ] ->
+          lower_hex 8 a && lower_hex 4 b && lower_hex 4 c && lower_hex 4 d
+          && lower_hex 12 e
+      | _ -> false)
+
+let is_hid_id target =
+  let ids = Option.value (after ~prefix:"usage:" target) ~default:target in
+  match String.split_on_char ':' ids with
+  | [ first; second ] -> lower_hex 4 first && lower_hex 4 second
+  | _ -> false
+
+(* [tty] or [cu.], at least one more character, then [*]s separated by
+   literals.  [tty*], [**] and a bare [*] are refused. *)
+let is_serial_glob segment =
+  let rest =
+    match after ~prefix:"tty" segment with
+    | Some rest -> Some rest
+    | None -> after ~prefix:"cu." segment
+  in
+  match rest with
+  | None -> false
+  | Some rest ->
+      let pieces = String.split_on_char '*' rest in
+      let rec no_empty_inner = function
+        | [] | [ _ ] -> true
+        | piece :: tail -> piece <> "" && no_empty_inner tail
+      in
+      List.length pieces > 1
+      && no_empty_inner pieces
+      && List.for_all (String.for_all is_name_char) pieces
+
+let is_serial_path target =
+  match after ~prefix:"/dev/" target with
+  | None -> false
+  | Some rest ->
+      let rec segments = function
+        | [] -> true
+        | ("" | "." | "..") :: _ -> false
+        | [ last ] -> is_name last || is_serial_glob last
+        | segment :: tail -> is_name segment && segments tail
+      in
+      segments (String.split_on_char '/' rest)
+
+let valid_target category action target =
+  let named = is_label target && target <> "default" in
+  match category with
+  | "audio" | "gpu" -> target = "*" || is_label target
+  | "clipboard" | "notification" -> target = "default"
+  | "bluetooth" -> target = "*" || named || is_service_uuid target
+  | "hid" -> target = "*" || is_hid_id target
+  (* "COM<n>" is itself label-shaped. *)
+  | "serial" -> named || is_serial_path target
+  | "fs" -> (
+      match after ~prefix:web_storage_prefix target with
+      | None -> true
+      | Some name -> (action = "read" || action = "write") && is_name name)
+  | _ -> true
 
 let duplicate values =
   let rec loop seen = function
@@ -175,6 +283,10 @@ let parse_capability index value =
   if not (valid_capability_pair category action) then
     Error
       (Printf.sprintf "%s has invalid category/action pair %s:%s" context
+         category action)
+  else if not (valid_target category action target) then
+    Error
+      (Printf.sprintf "%s has invalid target %S for %s:%s" context target
          category action)
   else Ok (Capability.make ~category ~action ~target)
 
@@ -1127,7 +1239,9 @@ let exception_exists (manifest : manifest) construct =
 let capability_exists (manifest : manifest) required =
   let required_pair = capability_pair required in
   List.exists
-    (fun declared -> capability_pair declared = required_pair)
+    (fun declared ->
+      (not (is_web_storage declared))
+      && capability_pair declared = required_pair)
     manifest.capabilities
 
 let cap002 (manifest : manifest) (finding : banned_construct) =
@@ -1166,7 +1280,10 @@ let evaluate ~dir ~(manifest : manifest) ~detections ~banned =
   let declared_pairs =
     List.fold_left
       (fun pairs capability ->
-        String_set.add (capability_pair capability) pairs)
+        (* Browser storage is not the filesystem, so it covers no detected
+           file access. *)
+        if is_web_storage capability then pairs
+        else String_set.add (capability_pair capability) pairs)
       String_set.empty manifest.capabilities
   in
   let _, capability_violations =
