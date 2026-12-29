@@ -1027,5 +1027,5 @@ After the installed test-origin record shape check, each origin's `path` and
 validated completed `source_files` inventory. Use plain equality only; this
 adds no file access, test-ID check, exact-coverage or count rule, or digest
 authentication. Refuse a path absent from the inventory or a digest that
-differs for a listed path with `planned test origins`, preserving existing
+differs for a listed path with `planned test origin sources`, preserving existing
 handoff cleanup and all earlier checks.
