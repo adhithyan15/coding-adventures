@@ -1,0 +1,28 @@
+[package]
+name = "board-vm-port-tests"
+version = "0.1.0"
+edition = "2021"
+description = "Host tests that drive each Board VM port's real device and endpoint through the client"
+publish = false
+
+# Test-only, and a crate of its own on purpose: these tests need every port's
+# crate at once, and `board-vm-client`'s dependency closure is pinned by its
+# verification profile.
+
+[dependencies]
+
+[dev-dependencies]
+board-vm-client = { path = "../board-vm-client" }
+board-vm-device = { path = "../board-vm-device" }
+board-vm-esp32 = { path = "../board-vm-esp32" }
+board-vm-esp32-firmware = { path = "../board-vm-esp32-firmware" }
+board-vm-host = { path = "../board-vm-host" }
+board-vm-loopback = { path = "../board-vm-loopback" }
+board-vm-pico = { path = "../board-vm-pico" }
+board-vm-pico-firmware = { path = "../board-vm-pico-firmware" }
+board-vm-protocol = { path = "../board-vm-protocol" }
+board-vm-runtime = { path = "../board-vm-runtime" }
+board-vm-tcp-server = { path = "../board-vm-tcp-server" }
+board-vm-uno-r4 = { path = "../board-vm-uno-r4" }
+board-vm-uno-r4-firmware = { path = "../board-vm-uno-r4-firmware" }
+board-vm-usb-cdc = { path = "../board-vm-usb-cdc" }
