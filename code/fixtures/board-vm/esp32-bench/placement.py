@@ -87,7 +87,10 @@ def main(argv: list[str], run: Callable = subprocess.run) -> int:
     objdump, elf, board, pattern = argv[1:]
     r = run([objdump, "-t", elf], capture_output=True, text=True, check=False)
     if r.returncode:
-        print(f"placement.py: {objdump} failed: {r.stderr.strip()[-300:]}", file=sys.stderr)
+        print(
+            f"placement.py: {objdump} failed: {r.stderr.strip()[-300:]}",
+            file=sys.stderr,
+        )
         return 1
     try:
         print("\n".join(lines(find(r.stdout, board, pattern))))

@@ -32,7 +32,11 @@ The run records itself in <run-dir>/meta.json, as ../sweep_common.py
 describes; <image-dir> is build_espruino.sh's output. compare_interp.py
 refuses a run that is not complete or was made from a dirty tree.
 
-Exits non-zero if the radios cannot be switched off or any cell fails.
+Before the cells, the controls of ../controls.py are uploaded and collected
+and each must be refused; if one is not, no cell is measured.
+
+Exits non-zero if the radios cannot be switched off, a control is not
+refused, or any cell fails.
 """
 
 from __future__ import annotations
@@ -103,16 +107,19 @@ def run_cell(
     variant,
     build,
     run: Callable = subprocess.run,
+    source: Path | None = None,
+    out: Path | None = None,
 ) -> tuple[str, str] | None:
-    """None on success, else (kind of failure, its full text)."""
+    """None on success, else (kind of failure, its full text). A control
+    passes its own `source` (uploaded as the workload) and `out`."""
     engine = build["engine"]
     mode = f"{common.INTERPRETERS[engine][0]}_{variant}"
     boot = raw.parent / "boot.js"
     boot.write_text(boot_js(workload, variant, engine))
-    source = HERE / "workloads" / f"{workload}.js"
+    source = source or HERE / "workloads" / f"{workload}.js"
     put = [host, "espruino-put", TARGET, port]
     put += [f"{workload}.js={source}", f".bootcde={boot}"]
-    out = raw / f"{mode}-{workload}.txt"
+    out = out or raw / f"{mode}-{workload}.txt"
     collect = [host, "collect", TARGET, port, mode, workload]
     collect += [str(trials), str(out)]
     why = call(run, put, 120, "upload") or call(run, collect, 900, "collect")
@@ -121,7 +128,9 @@ def run_cell(
     got = common.boot_cpu_hz(out)
     if got != cpu_hz:
         return f"ran at {got} Hz, not {cpu_hz}", ""
-    problem = common.boot_flash_problem(out, build)
+    problem = common.boot_flash_problem(out, build) or common.boot_gates_problem(
+        out, engine, BOARD
+    )
     if problem:
         return problem, ""
     problems = common.espruino_boot_problems(
@@ -170,6 +179,32 @@ def main(
         common.write_meta(run_dir, meta)
         return 1
     raw = run_dir / "raw"
+    (run_dir / "controls").mkdir()
+    prefix, variants = common.INTERPRETERS[engine]
+
+    def control(name: str) -> tuple[tuple[str, str] | None, Path]:
+        workload = common.controls.CONTROL_WORKLOAD
+        source = run_dir / "controls" / f"{name}.js"
+        original = (HERE / "workloads" / f"{workload}.js").read_text()
+        source.write_text(common.controls.source_control("espruino", name, original))
+        out = run_dir / "controls" / f"{prefix}_{variants[0]}-{workload}-{name}.txt"
+        why = run_cell(
+            host,
+            port,
+            cpu_hz,
+            trials,
+            raw,
+            workload,
+            variants[0],
+            meta["build"],
+            run,
+            source=source,
+            out=out,
+        )
+        return why, out
+
+    if common.run_controls(run_dir, meta, control):
+        return 1
 
     def cell(workload: str, variant: str) -> tuple[str, str] | None:
         return run_cell(

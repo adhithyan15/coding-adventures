@@ -130,7 +130,7 @@ class CoreTests(unittest.TestCase):
 
     def test_the_boot_line_names_the_core(self):
         boot = [t for t in chunks(run(self.exe["native"], b"\x00#I\n"))]
-        self.assertIn(" core=1 ", [t for t in boot if t.startswith("#BVMBOOT")][0])
+        self.assertIn(" core=1 ", next(t for t in boot if t.startswith("#BVMBOOT")))
 
     def test_a_hosted_build_adds_its_facts(self):
         d = Path(self.tmp.name) / "hosted"
@@ -141,7 +141,14 @@ class CoreTests(unittest.TestCase):
         kinds = [t.split()[0] for t in texts]
         self.assertEqual(
             kinds,
-            ["#BVMRESET", "#BVMBOOT", "#BVMTRACE", "#BVMTRACE", "#BVMFACTS", "#BVMDONE"],
+            [
+                "#BVMRESET",
+                "#BVMBOOT",
+                "#BVMTRACE",
+                "#BVMTRACE",
+                "#BVMFACTS",
+                "#BVMDONE",
+            ],
         )
         self.assertIn(" int_bits=64 ", texts[1])
         self.assertEqual(

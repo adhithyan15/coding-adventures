@@ -1,6 +1,6 @@
 """placement.py on made-up objdump output.
 
-    python3 test_placement.py
+python3 test_placement.py
 """
 
 from __future__ import annotations
@@ -43,7 +43,9 @@ class Placement(unittest.TestCase):
 
     def test_each_board_knows_its_own_memories(self):
         line = "10001000 g     F .text	00000100 f\n20000100 g     F .data	00000100 g\n"
-        self.assertEqual([f[3] for f in placement.find(line, "pico", "^[fg]$")], ["flash", "ram"])
+        self.assertEqual(
+            [f[3] for f in placement.find(line, "pico", "^[fg]$")], ["flash", "ram"]
+        )
         uno = "00004100 g     F .text	00000100 f\n"
         self.assertEqual(placement.find(uno, "uno_r4", "f")[0][3], "flash")
 
@@ -69,7 +71,9 @@ class Placement(unittest.TestCase):
             return subprocess.CompletedProcess(command, 1, "", "no such file")
 
         with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(placement.main(["p", "od", "x.elf", "esp32", "f"], fake), 1)
+            self.assertEqual(
+                placement.main(["p", "od", "x.elf", "esp32", "f"], fake), 1
+            )
             self.assertEqual(placement.main(["p", "od", "x.elf", "nope", "f"], fake), 2)
 
 

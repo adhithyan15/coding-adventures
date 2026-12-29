@@ -29,6 +29,8 @@ here=$(cd "$(dirname "$0")" && pwd)
   # The network-denied build wrapper (macOS; needs cmake: BVM_CMAKE or PATH).
   python3 ../test_nonet.py
   python3 ../test_placement.py
+  python3 -I ../interp/test_controls.py
+  python3 -I ../interp/micropython/test_sweep.py
   cc -std=c99 -Wall -Wextra -Werror -I.. ../test_bench_flash.c -o target/test_bench_flash
   target/test_bench_flash
   cc -std=c99 -Wall -Wextra -Werror -I.. ../test_bench_result.c -lm -o target/test_bench_result

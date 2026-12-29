@@ -210,7 +210,15 @@ class Denied(unittest.TestCase):
         def fetch(name: str) -> list[str]:
             repo = self.root / name
             self.assertEqual(run([git, "init", "-q", str(repo)]).returncode, 0)
-            return [git, "-C", str(repo), "-c", "http.sslVerify=false", "fetch", "-q"] + [
+            return [
+                git,
+                "-C",
+                str(repo),
+                "-c",
+                "http.sslVerify=false",
+                "fetch",
+                "-q",
+            ] + [
                 f"{server.url}/repo.git",
                 "main",
             ]

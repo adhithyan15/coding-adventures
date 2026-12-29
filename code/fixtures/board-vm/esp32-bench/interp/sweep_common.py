@@ -12,7 +12,10 @@ full, goes to standard output only. <run-dir> must be new or empty, as for
 bench.py, so a run's raw files are all from that run.
 
 The rules a cell's boot chunk must meet live here too, because the sweep and
-the comparison both apply them.
+the comparison both apply them: the flash clock and read mode, the core the
+bench runs on and, for the engines of BVM21a, the integer width. Before its
+cells a sweep flashes the controls of controls.py and records that each was
+refused.
 """
 
 from __future__ import annotations
@@ -28,12 +31,19 @@ from pathlib import Path
 BENCH = Path(__file__).resolve().parents[1]
 WORKLOADS = ("toggle", "mix", "pulse")
 
-# board_text.py lives beside analyze.py, one directory up; loaded by path, so
-# nothing changes the import path for the sweeps.
-_spec = importlib.util.spec_from_file_location("board_text", BENCH / "board_text.py")
-_board_text = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_board_text)
-printable = _board_text.printable
+
+def _load(name: str, path: Path):
+    # Loaded from its file, so no import path is changed for anyone else.
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# board_text.py and analyze.py live one directory up, controls.py beside this.
+printable = _load("board_text", BENCH / "board_text.py").printable
+analyze = _load("analyze", BENCH / "analyze.py")
+controls = _load("controls", Path(__file__).resolve().parent / "controls.py")
 
 
 def line_fields(line: bytes) -> dict[str, str]:
@@ -55,17 +65,55 @@ INTERPRETERS = {
     "wasm3": ("wasm3", ("interp",)),
     "wamr_classic": ("wamr", ("classic",)),
     "wamr_fast": ("wamr", ("fast",)),
+    # BVM21a's engines, in their base forms. Each engine's work item adds its
+    # variant rows (_iram, _o2) with the build that makes them.
+    "lua": ("lua", ("source", "luac")),
+    "lua32": ("lua32", ("source", "luac")),
+    "berry": ("berry", ("source", "bytecode")),
+    "berry32": ("berry32", ("source", "bytecode")),
+    "jerry": ("jerry", ("source", "snapshot", "snapshot_ram")),
+    "atomvm": ("atomvm", ("beam",)),
 }
+# Engines hosted in Board VM's own bench firmware (build.sh <board> hosted):
+# the program is loaded inside the first trial and the glue reports the cost.
+HOSTED = frozenset(
+    ("wasm3", "wamr_classic", "wamr_fast", "lua", "lua32", "berry", "berry32", "jerry")
+)
+# The integer width every boot chunk of an engine must report (int_bits=).
+INT_BITS = {
+    "lua": "64",
+    "lua32": "32",
+    "berry": "64",
+    "berry32": "32",
+    "jerry": "f64",
+    "atomvm": "i64",
+}
+# The ESP32 engines whose core is recorded and printed but not held to core 1:
+# Espruino pins its task to core 0 in its own source (BVM21a, "The headline
+# rule").
+CORE_UNGATED = frozenset(("espruino", "espruino_o2"))
 
 
 # The Espruino engines, and what each image's boot chunk says of itself (opt=).
 ESPRUINO_OPT = {"espruino": "Og", "espruino_o2": "O2"}
 
 # What a build's footprint.txt must say before a run of it starts.
-BUILD_KEYS = ("engine", "opt_flags", "idf_version", "flash_hz", "flash_mode")
-# Kept too when an image has them (Pico images); analyze.py requires them
-# there.
-OPTIONAL_BUILD_KEYS = ("flash_boot2", "flash_boot2_sha256")
+BUILD_KEYS = (
+    "engine",
+    "opt_flags",
+    "idf_version",
+    "flash_hz",
+    "flash_mode",
+    "dispatch_region",
+)
+# Kept too when an image has them; analyze.py requires a Pico's boot stage.
+OPTIONAL_BUILD_KEYS = (
+    "flash_boot2",
+    "flash_boot2_sha256",
+    "dispatch_symbol",
+    "dispatch_address",
+    "dispatch_section",
+)
 
 
 def read_build(image: Path) -> dict[str, str]:
@@ -101,6 +149,39 @@ def boot_flash_problem(path: Path, build: dict[str, str]) -> str | None:
                 return f"boot chunk has no {key}"
             if boot[key] != build[key]:
                 return f"boot chunk says {key}={boot[key]}, built for {build[key]}"
+    return None
+
+
+def gate_problems(interpreter: str | None, board: str, boot: dict) -> list[str]:
+    """Why a boot chunk does not show the core and integer width the mode
+    must run with. `interpreter` is None for Board VM's own builds."""
+    problems = []
+    core = boot.get("core", "")
+    if not (core.isascii() and core.isdigit()):
+        problems.append("boot chunk has no readable core")
+    elif board == "esp32" and interpreter not in CORE_UNGATED and core != "1":
+        problems.append(f"boot chunk says core={core}, not 1")
+    want = INT_BITS.get(interpreter)
+    if want is not None and boot.get("int_bits") != want:
+        problems.append(
+            f"boot chunk says int_bits={boot.get('int_bits', '?')}, not {want}"
+        )
+    return problems
+
+
+def boot_gates_problem(path: Path, interpreter: str, board: str) -> str | None:
+    """gate_problems over every boot line of a collect file."""
+    lines = [
+        line
+        for line in path.read_bytes().split(b"\n")
+        if line.startswith(b"#BVMBOOT ")
+    ]
+    if not lines:
+        return "no boot chunk, so no core or integer width"
+    for line in lines:
+        problems = gate_problems(interpreter, board, line_fields(line))
+        if problems:
+            return problems[0]
     return None
 
 
@@ -206,6 +287,52 @@ def start_run(
 
 def write_meta(run_dir: Path, meta: dict) -> None:
     (run_dir / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
+
+
+def run_controls(
+    run_dir: Path,
+    meta: dict,
+    collect: Callable[[str], tuple[tuple[str, str] | None, Path]],
+) -> int:
+    """Flash and collect every control of meta's interpreter, require each to
+    be refused, and record it. Returns 0 if all were, else 1 with the run
+    recorded as failed: no cell is then measured.
+
+    collect(control) flashes that control's image (or uploads its source),
+    collects meta["trials"] trials and applies the boot checks of an ordinary
+    cell; it returns (failure or None, the raw file).
+    """
+    recorded, failures = {}, []
+    for name in controls.REQUIRED[meta["interpreter"]]:
+        why, path = collect(name)
+        if why is None:
+            _, _, trials, _ = analyze.parse_collect(path)
+            refusals = controls.judge(name, trials, meta["trials"])
+            if refusals:
+                why = ("control not refused", "; ".join(refusals[:3]))
+        if why is None:
+            recorded[name] = {
+                "raw": path.relative_to(run_dir).as_posix(),
+                "sha256": sha256(path),
+                "trials": meta["trials"],
+                "refused": meta["trials"],
+            }
+            print(f"{meta['board']} control {name}: refused, as it must be", flush=True)
+            continue
+        kind, detail = why
+        print(
+            f"{meta['board']} control {name}: {kind}: {printable(detail)}", flush=True
+        )
+        failures.append(f"control {name}: {kind}")
+    meta["controls"] = recorded
+    if not failures:
+        write_meta(run_dir, meta)
+        return 0
+    meta["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    meta["status"] = "failed"
+    meta["failures"] = failures
+    write_meta(run_dir, meta)
+    return 1
 
 
 def run_cells(

@@ -144,18 +144,22 @@ def run_cell(
     images: dict[str, str],
     build: dict[str, str],
     run: Callable = subprocess.run,
+    directory: str | None = None,
+    out: Path | None = None,
 ) -> tuple[str, str] | None:
-    """None on success, else (kind of failure, its full text)."""
-    built = image_dir / workload / "image"
+    """None on success, else (kind of failure, its full text). A control
+    passes its own image `directory` (under <image-dir>) and `out`."""
+    directory = directory or workload
+    built = image_dir / directory / "image"
     for file in FLASHED_FILES[board]:
-        name = f"{workload}/image/{file}"
+        name = f"{directory}/image/{file}"
         if name not in images:
             return "no recorded hash for a flashed file", name
         digest = hashlib.sha256((image_dir / name).read_bytes()).hexdigest()
         if digest != images[name]:
             return "image differs from images.sha256", f"{name}: {digest}"
     flash = [str(BENCH / "flash.sh"), board, str(built), port]
-    out = run_dir / "raw" / f"{mode}-{workload}.txt"
+    out = out or run_dir / "raw" / f"{mode}-{workload}.txt"
     collect = [host, "collect", board, port, mode, workload, str(trials), str(out)]
     why = call(run, flash, 300, "flash") or call(run, collect, 1800, "collect")
     if why:
@@ -163,9 +167,13 @@ def run_cell(
     got = common.boot_cpu_hz(out)
     if got != cpu_hz:
         return f"ran at {got} Hz, not {cpu_hz}", ""
-    problem = common.boot_flash_problem(out, build)
+    problem = common.boot_flash_problem(out, build) or common.boot_gates_problem(
+        out, build["engine"], board
+    )
     if problem:
         return problem, ""
+    if common.analyze.load_cycles(out) is None:
+        return "no intact load_cycles fact after the trials", ""
     if board not in STACK_BOARDS:
         return None
     after = run_dir / "after" / f"{mode}-{workload}.txt"
@@ -236,6 +244,34 @@ def main(
     except (ValueError, UnicodeDecodeError) as e:
         return fail_run(f"images.sha256 is malformed: {e!r}")
     (mode,) = common.modes(runtime)
+    (run_dir / "controls").mkdir()
+
+    def control(name: str) -> tuple[tuple[str, str] | None, Path]:
+        workload = common.controls.CONTROL_WORKLOAD
+        out = run_dir / "controls" / f"{mode}-{workload}-{name}.txt"
+        try:
+            why = run_cell(
+                host,
+                board,
+                port,
+                cpu_hz,
+                trials,
+                image_dir,
+                run_dir,
+                mode,
+                workload,
+                images,
+                meta["build"],
+                run,
+                directory=f"control-{name}",
+                out=out,
+            )
+        except (OSError, ValueError, UnicodeDecodeError) as e:
+            why = "harness error", repr(e)
+        return why, out
+
+    if common.run_controls(run_dir, meta, control):
+        return 1
 
     def cell(workload: str, variant: str) -> tuple[str, str] | None:
         # A harness error (an unreadable file, odd board text) fails the

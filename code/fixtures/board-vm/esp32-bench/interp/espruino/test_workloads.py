@@ -41,6 +41,7 @@ def _load(name: str, path: Path):
 
 oracle = _load("oracle", HERE.parents[1] / "oracle.py")
 sweep = _load("espruino_sweep", HERE / "sweep.py")
+fixtures = _load("control_fixtures", HERE.parent / "control_fixtures.py")
 
 WORKLOADS = ("toggle", "mix", "pulse")
 
@@ -153,7 +154,13 @@ class Sweep(unittest.TestCase):
     """sweep.py against a fake host tool that plays the board."""
 
     def sweep(
-        self, root: Path, boot_extra, setup_fails=False, engine="espruino", foot=None
+        self,
+        root: Path,
+        boot_extra,
+        setup_fails=False,
+        engine="espruino",
+        foot=None,
+        control_extra=None,
     ):
         image = root / "image"
         image.mkdir()
@@ -162,6 +169,9 @@ class Sweep(unittest.TestCase):
         host = root / "bvm-bench"
         host.write_text("fake")
         calls = []
+        # What the board says while it runs the controls: by default what it
+        # says for the cells, so each test breaks only what it names.
+        control_extra = control_extra or boot_extra
 
         def fake(command, **_):
             calls.append(command[1])
@@ -170,10 +180,20 @@ class Sweep(unittest.TestCase):
             if command[1] == "collect":
                 _, _, _, _, mode, wl, _, out = command
                 variant = mode.rsplit("_", 1)[1]
-                Path(out).write_text(
-                    f"#BVMBOOT board=esp32 mode={mode} wl={wl} cpu_hz=240000000"
-                    f"{boot_extra(variant)}\n"
+                path = Path(out)
+                control = path.parent.name == "controls"
+                extra = (control_extra if control else boot_extra)(variant)
+                boot = (
+                    f"#BVMBOOT board=esp32 mode={mode} wl={wl} "
+                    f"cpu_hz=240000000{extra}"
                 )
+                if control:
+                    name = path.stem.rsplit("-", 1)[1]
+                    path.write_text(
+                        fixtures.control_collect(name, "esp32", mode, 3, boot)
+                    )
+                else:
+                    path.write_text(boot + "\n")
             return subprocess.CompletedProcess(command, 0, "", "")
 
         argv = ["sweep.py", "PORT", "240000000", "3", str(image), str(root / "run")]
@@ -190,7 +210,9 @@ class Sweep(unittest.TestCase):
             (code, meta["status"], meta["interpreter"]), (0, "complete", "espruino")
         )
         self.assertEqual(meta["failures"], [])
-        self.assertEqual(calls, ["espruino-setup"] + ["espruino-put", "collect"] * 9)
+        # The two controls, then the nine cells.
+        self.assertEqual(calls, ["espruino-setup"] + ["espruino-put", "collect"] * 11)
+        self.assertEqual(sorted(meta["controls"]), ["mix255", "plus32"])
         self.assertNotIn("PORT", json.dumps(meta))
 
     def test_the_o2_image_is_its_own_engine(self):
@@ -207,13 +229,38 @@ class Sweep(unittest.TestCase):
 
     def test_a_stock_board_is_not_the_o2_engine(self):
         with tempfile.TemporaryDirectory() as d:
-            code, meta, _ = self.sweep(Path(d), good_boot, engine="espruino_o2")
+            code, meta, _ = self.sweep(
+                Path(d),
+                good_boot,
+                engine="espruino_o2",
+                control_extra=lambda v: good_boot(v).replace("opt=Og", "opt=O2"),
+            )
         self.assertEqual((code, len(meta["failures"])), (1, 9))
+
+    def test_a_control_that_is_not_refused_stops_the_run(self):
+        # A board that answers the controls with nothing but its boot line.
+        with tempfile.TemporaryDirectory() as d:
+            code, meta, calls = self.sweep(
+                Path(d),
+                good_boot,
+                control_extra=lambda v: good_boot(v).replace("wifi=0", "wifi=1"),
+            )
+        self.assertEqual((code, meta["status"]), (1, "failed"))
+        self.assertEqual(
+            meta["failures"],
+            [
+                f"control {n}: boot chunk says wifi=1, not 0"
+                for n in ("mix255", "plus32")
+            ],
+        )
+        self.assertEqual(calls, ["espruino-setup"] + ["espruino-put", "collect"] * 2)
 
     def test_a_board_at_another_flash_clock_fails_every_cell(self):
         with tempfile.TemporaryDirectory() as d:
             code, meta, _ = self.sweep(
-                Path(d), lambda v: good_boot(v).replace("80000000", "40000000")
+                Path(d),
+                lambda v: good_boot(v).replace("80000000", "40000000"),
+                control_extra=good_boot,
             )
         self.assertEqual((code, len(meta["failures"])), (1, 9))
         self.assertTrue(all("flash_hz=40000000" in f for f in meta["failures"]))
@@ -228,7 +275,9 @@ class Sweep(unittest.TestCase):
     def test_a_radio_left_on_fails_every_cell(self):
         with tempfile.TemporaryDirectory() as d:
             code, meta, _ = self.sweep(
-                Path(d), lambda v: good_boot(v).replace("wifi=0", "wifi=1")
+                Path(d),
+                lambda v: good_boot(v).replace("wifi=0", "wifi=1"),
+                control_extra=good_boot,
             )
         self.assertEqual((code, meta["status"]), (1, "failed"))
         self.assertEqual(len(meta["failures"]), 9)
@@ -236,7 +285,9 @@ class Sweep(unittest.TestCase):
     def test_code_in_the_wrong_place_fails_that_variant(self):
         with tempfile.TemporaryDirectory() as d:
             code, meta, _ = self.sweep(
-                Path(d), lambda v: good_boot(v).replace("code=flash", "code=ram")
+                Path(d),
+                lambda v: good_boot(v).replace("code=flash", "code=ram"),
+                control_extra=good_boot,
             )
         self.assertEqual(code, 1)
         self.assertEqual(len(meta["failures"]), 3)
@@ -252,14 +303,15 @@ class Sweep(unittest.TestCase):
 def good_boot(variant: str) -> str:
     code = "flash" if variant == "flash" else "ram"
     return (
-        f" flash_hz=80000000 flash_mode=qio impl=espruino opt=Og ble=0 wifi=0 "
+        " core=0 flash_hz=80000000 flash_mode=qio impl=espruino opt=Og "
+        "ble=0 wifi=0 "
         f"code={code} tokens={int(variant == 'ram')}"
     )
 
 
 FOOT = (
     "engine={}\nopt_flags=interpreter:-O2\nidf_version=4.4.8\n"
-    "flash_hz=80000000\nflash_mode=qio\n"
+    "flash_hz=80000000\nflash_mode=qio\ndispatch_region=flash\n"
 )
 
 
