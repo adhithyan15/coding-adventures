@@ -255,6 +255,15 @@ committed as an observation; every other row is automated.
 | P1 | A committed corpus of input values, including every allowed character, an empty value, an invalid value and the longest accepted value. For each, the Rust scene (bar positions and widths, in modules) equals the scene the TypeScript `@coding-adventures/code39` package produces. The expected values are generated from the TypeScript package once and committed, so the check outlives D1. **P1 must pass before D1.** |
 | P2 | For each corpus value, the status text, the normalized value and the statistics equal the old page's. |
 
+**The one accepted divergence from P1.** A value whose normalized form is
+longer than 4096 characters is refused by the Rust crate with a typed
+`LabelTooLong` error, where the old page drew it. **Where the limit comes
+from.** Brick 24 added it to bound the work and scene size for untrusted
+input. Real Code 39 scanners read a few dozen characters. **What is
+tested.** The parity corpus (brick 26) asserts both sides at 4097
+characters, and asserts exact equality at 4096. **Who decided.** The owner
+approved keeping the limit on 2026-12-29. The same carve-out applies to P2.
+
 #### Where it runs
 
 | Tier (UI96 §6) | Host | Required for stage 1? |
@@ -420,7 +429,7 @@ publishing needs:
 | 23 | `Surface` | A panel that takes child nodes, under contract (UI95 C2; #14685) | `mosaic-std-foundation`, `mosaicbook-server` | M | 5, X5 | switch |
 | 24 | Inject the text measurer | `barcode-layout-1d` takes its font resolver as a parameter everywhere and no longer depends on `text-native`. The entry point `project_scene_v1_with_resolver_probe` already exists. **The brick confirms a `wasm32-unknown-unknown` build of `code39`** | `code/packages/rust/barcode-layout-1d`, `code39`, their callers | M | — | switch |
 | 25 | `code39` to the bar | The encoder and its layout get a Warrant file, properties, fuzzing and an exhaustive table proof | `code39`, `barcode-layout-1d` | M | 24 | publish |
-| 26 | Parity corpus | P1 and P2: expected scenes and texts generated once from the TypeScript package and committed; the Rust side must equal them | `code39` tests; a one-off generator kept under `code/specs/data/ui97-parity/` | S | 24 | switch |
+| 26 | Parity corpus | P1 and P2: expected scenes and texts generated once from the TypeScript package and committed; the Rust side must equal them, except the values over 4096 characters named in section 4.1 | `code39` tests; a one-off generator kept under `code/specs/data/ui97-parity/` | S | 24 | switch |
 | 27 | A Serde-free core seam | An app core can be written with no Serde: events in and slots out as `bounded-json` values, with a thin adapter to today's runtime kept outside the core | `mosaic-app-runtime` or a small new crate beside it; `bounded-json` | M | — | switch |
 | 28 | `code39-mosaic-app` | The app core: two events in (value changed, reset), slots out, no I/O, no Serde | new crate `code/packages/rust/code39-mosaic-app` | M | 6, 24, 27 | switch |
 | 29 | MosaicBook shows screens | App-level components, touch layouts and the Hostile group appear and are checked (#22236, #22235) | `mosaicbook-server` | S | 3 | switch |
