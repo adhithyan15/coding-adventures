@@ -240,3 +240,19 @@ fn a_list_of_numbers_and_one_of_bools_are_expressible_slots() {
         refused(changed, Code::C102, "extra");
     }
 }
+
+/// An event's payload must be one of the types a contract can spell (`Text`,
+/// `Int`, `Bool`). A `color` payload is valid `.mil` but has no contract type
+/// yet, so the gate refuses it rather than guess one.
+#[test]
+fn an_event_payload_a_contract_cannot_express() {
+    refused(
+        mil(
+            &segmented(),
+            "emit onSelect ( index : number )",
+            "emit onSelect ( index : color )",
+        ),
+        Code::C104,
+        "payload type a contract cannot express",
+    );
+}
