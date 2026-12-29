@@ -28,7 +28,7 @@ defmodule CodingAdventures.BoardVm.Native do
     raises `ArgumentError` in the caller, before Rust sees it.
   * A well-shaped value that Rust refuses comes back as `{:error, reason}`.
   * A panic inside the library comes back as `{:error, :native_panic}`;
-    `panic_probe/0` exists so the tests can prove that.
+    `panic_probe/0`, in test builds only, exists so the tests can prove that.
   * Calls whose cost grows with their input, and every call that runs
     bytecode, run on dirty CPU schedulers and cannot stall the normal ones.
     The `serial_*` calls block on a device and run on dirty I/O schedulers.
@@ -124,6 +124,14 @@ defmodule CodingAdventures.BoardVm.Native do
 
   @doc "Release the port. Closing a closed port is `:ok`."
   def serial_close(_port), do: :erlang.nif_error(:not_loaded)
+
+  # The three probes below exist only in a library built for tests (the
+  # `panic-probe` cargo feature). In a release build the NIF has no such
+  # function, and these stubs raise.
+
+  @doc false
+  # Make the named serial NIF panic once.
+  def serial_panic_arm(_entry), do: :erlang.nif_error(:not_loaded)
 
   @doc false
   # A deliberate panic inside the library, to test the safety net.

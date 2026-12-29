@@ -386,7 +386,11 @@ limit without knowing the payload layout.
 2. **A Rust panic is a value.** Every call runs inside `catch_unwind`, so a
    panic returns `{:error, :native_panic}` and the BEAM carries on. A
    virtual board that panicked while locked answers `{:error,
-   :sim_poisoned}` from then on; other boards are unaffected.
+   :sim_poisoned}` from then on; other boards are unaffected. A serial port
+   whose NIF panicked is closed. The deliberate-panic NIFs the tests use exist
+   only in a test build (the `panic-probe` cargo feature): build with
+   `cargo build --release --locked --features panic-probe` before `mix test`.
+   `BUILD` then rebuilds without it and `check_release.exs` confirms that.
 3. **Long calls run on dirty schedulers.** Assembling, validating,
    decoding modules and replies (a peer chooses the reply), building
    requests (a `PROGRAM_BEGIN` checksums the whole module), and every call
@@ -573,8 +577,9 @@ doctests. It needs `python3` on Unix, to make a pseudo-terminal.
   a matrix of wrong terms: pids, references, funs, improper lists,
   oversized binaries, integers just past each range. The result must be an
   `ArgumentError` and nothing else; a classifier that is itself tested on
-  negative controls decides this. Panics are injected through two probes,
-  one of which panics while holding a board's lock. 5,000 boards are
+  negative controls decides this. Panics are injected through test-only
+  probes: one that panics while holding a board's lock, and one that panics
+  in a named serial NIF. 5,000 boards are
   created and dropped, 64 processes share one board, and a ticker process
   must keep its schedule while a 60-million-instruction run is in progress.
 - **Foreground against background.** Each kind of return value and several

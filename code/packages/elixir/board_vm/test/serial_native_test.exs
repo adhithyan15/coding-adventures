@@ -81,6 +81,33 @@ defmodule CodingAdventures.BoardVm.SerialNativeTest do
     assert NativePort.close(again) == :ok
   end
 
+  # Each serial NIF panics once, while working on a port where it has one.
+  # The answer is a value, the port reads as closed, and it is really closed:
+  # the same path opens again, which a held port refuses.
+  test "a panic in each serial NIF is a value and leaves the port closed" do
+    {_peer, path} = PtyPeer.start()
+    :ok = Native.serial_panic_arm("serial_open")
+    assert open(path) == {:error, :native_panic}
+
+    calls = [
+      {"serial_clear_input", &NativePort.clear_input/1},
+      {"serial_write", &NativePort.write(&1, "x", 100)},
+      {"serial_read", &NativePort.read(&1, 16, 10)},
+      {"serial_close", &NativePort.close/1}
+    ]
+
+    for {entry, call} <- calls do
+      assert {:ok, port} = open(path), entry
+      :ok = Native.serial_panic_arm(entry)
+      assert call.(port) == {:error, :native_panic}, entry
+      assert NativePort.read(port, 16, 10) == {:error, :closed}, entry
+      assert NativePort.close(port) == :ok, entry
+    end
+
+    assert {:ok, again} = open(path)
+    assert NativePort.close(again) == :ok
+  end
+
   test "a port dropped without close is released" do
     {_peer, path} = PtyPeer.start()
     test = self()

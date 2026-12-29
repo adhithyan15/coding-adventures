@@ -121,8 +121,12 @@ nif!(nif_serial_clear_input, 1, serial_clear_input);
 nif!(nif_serial_write, 3, serial_write);
 nif!(nif_serial_read, 3, serial_read);
 nif!(nif_serial_close, 1, serial_close);
+#[cfg(feature = "panic-probe")]
 nif!(nif_panic_probe, 0, panic_probe);
+#[cfg(feature = "panic-probe")]
 nif!(nif_sim_poison_probe, 1, sim_poison_probe);
+#[cfg(feature = "panic-probe")]
+nif!(nif_serial_panic_arm, 1, serial_panic_arm);
 
 // -- virtual-board NIFs ----------------------------------------------------------
 
@@ -228,6 +232,9 @@ unsafe fn sim_restart(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_N
 
 /// A deliberate panic, exported so the tests can prove the safety net holds:
 /// calling it must return `{:error, :native_panic}` and leave the BEAM up.
+/// Built only for tests, as are the two probes below (the `panic-probe`
+/// feature): a release NIF has no deliberate-panic entry point.
+#[cfg(feature = "panic-probe")]
 unsafe fn panic_probe(_env: ErlNifEnv, _argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
     panic!("panic_probe: a deliberate panic to test catch_unwind")
 }
@@ -236,11 +243,20 @@ unsafe fn panic_probe(_env: ErlNifEnv, _argv: &[ERL_NIF_TERM]) -> TermResult<ERL
 /// prove the second line of defence: the panic is caught, and the board,
 /// whose state a real panic could have left half-updated, is refused from
 /// then on (`{:error, :sim_poisoned}`) instead of being used again.
+#[cfg(feature = "panic-probe")]
 unsafe fn sim_poison_probe(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
     let resource = sim_arg(env, argv[0])?;
     Ok(with_board(env, resource, |_board| {
         panic!("sim_poison_probe: a deliberate panic while the board is locked")
     }))
+}
+
+/// Make the named serial NIF (`"serial_open"`, `"serial_read"`, ...) panic
+/// once.
+#[cfg(feature = "panic-probe")]
+unsafe fn serial_panic_arm(env: ErlNifEnv, argv: &[ERL_NIF_TERM]) -> TermResult<ERL_NIF_TERM> {
+    serial::probe::arm(get_binary(env, argv[0], 32)?);
+    Ok(make_atom(env, "ok"))
 }
 
 // -- serial-port NIFs ------------------------------------------------------------
@@ -324,7 +340,11 @@ macro_rules! func {
 
 /// The size of the table, which the entry below reports from the same number:
 /// a function the count leaves out is silently `:not_loaded`.
-const FUNC_COUNT: usize = 21;
+const FUNC_COUNT: usize = if cfg!(feature = "panic-probe") {
+    22
+} else {
+    19
+};
 
 /// `ErlNifFunc` holds raw pointers, so a static array of them needs a
 /// wrapper that promises it is never mutated.
@@ -357,9 +377,13 @@ static FUNCS: Funcs = Funcs([
     func!("serial_write", 3, nif_serial_write, DIRTY_IO),
     func!("serial_read", 3, nif_serial_read, DIRTY_IO),
     func!("serial_close", 1, nif_serial_close, DIRTY_IO),
+    #[cfg(feature = "panic-probe")]
     func!("panic_probe", 0, nif_panic_probe, 0),
     // Dirty: it takes a board's lock, which a long exchange may hold.
+    #[cfg(feature = "panic-probe")]
     func!("sim_poison_probe", 1, nif_sim_poison_probe, DIRTY),
+    #[cfg(feature = "panic-probe")]
+    func!("serial_panic_arm", 1, nif_serial_panic_arm, 0),
 ]);
 
 struct EntryHolder(ErlNifEntry);

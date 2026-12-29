@@ -22,6 +22,10 @@ build = "build.rs"
 name = "board_vm_native"
 crate-type = ["cdylib"]
 
+[features]
+# Deliberate panics the test suite calls. Never in a release build.
+panic-probe = []
+
 [dependencies]
 erl-nif-bridge = { path = "../../../../rust/erl-nif-bridge" }
 board-vm-asm = { path = "../../../../rust/board-vm-asm" }

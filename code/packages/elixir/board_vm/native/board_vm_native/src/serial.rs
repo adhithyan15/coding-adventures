@@ -18,6 +18,10 @@
 //! | `serial_read(port, max, timeout_ms)` | `{:ok, bytes}` (empty on timeout) |
 //! | `serial_close(port)` | `:ok`, also when already closed |
 //!
+//! A panic in any of them is `{:error, :native_panic}` (the net in `lib.rs`),
+//! and the port it was working on is closed first: it may be half changed, so
+//! it reads as closed from then on.
+//!
 //! All five run on **dirty I/O schedulers**, and none waits longer than the
 //! timeout it was given:
 //!
@@ -43,6 +47,7 @@
 //! normal scheduler and must not wait.)
 
 use std::io::{ErrorKind, Read, Write};
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
@@ -118,8 +123,57 @@ impl SerialResource {
     /// reading can stretch into many seconds.
     fn close(&self) {
         if let Some(port) = self.lock().take() {
+            // The port is already out of the resource: a panic from here on
+            // drops it, which closes it.
+            probe::trip("serial_close");
             let _ = port.clear(ClearBuffer::Output);
         }
+    }
+}
+
+/// Run `work` on an open port's slot, closing the port if it panics. The
+/// caller holds the lock, so no other process sees the port in between. The
+/// panic carries on to the net, which answers `{:error, :native_panic}`.
+fn closing_on_panic<R>(
+    slot: &mut Option<Box<dyn SerialPort>>,
+    work: impl FnOnce(&mut Option<Box<dyn SerialPort>>) -> R,
+) -> R {
+    match catch_unwind(AssertUnwindSafe(|| work(slot))) {
+        Ok(result) => result,
+        Err(panic) => {
+            // Closing a half-changed port may panic too; the first one is
+            // what is reported.
+            let _ = catch_unwind(AssertUnwindSafe(|| drop(slot.take())));
+            resume_unwind(panic)
+        }
+    }
+}
+
+/// A deliberate panic at a named NIF, so the tests can show the net. Without
+/// the `panic-probe` feature it does nothing and nothing can arm it.
+pub mod probe {
+    #[cfg(feature = "panic-probe")]
+    static ARMED: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+
+    /// Make the next [`trip`] of `entry` panic.
+    #[cfg(feature = "panic-probe")]
+    pub fn arm(entry: &[u8]) {
+        *ARMED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = entry.to_vec();
+    }
+
+    #[inline]
+    pub fn trip(entry: &str) {
+        #[cfg(feature = "panic-probe")]
+        {
+            let mut armed = ARMED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if armed.as_slice() == entry.as_bytes() {
+                armed.clear();
+                drop(armed);
+                panic!("panic probe at {entry}");
+            }
+        }
+        #[cfg(not(feature = "panic-probe"))]
+        let _ = entry;
     }
 }
 
@@ -179,10 +233,14 @@ pub unsafe fn serial_open(
 
     let config = SerialConfig::new(path).baud_rate(baud).dtr_on_open(true);
     Ok(match open_port(&config) {
-        Ok(port) => ok(
-            env,
-            wrap_resource(env, rtype, SerialResource(Mutex::new(Some(port)))),
-        ),
+        Ok(port) => {
+            // A panic here drops the port, which closes it.
+            probe::trip("serial_open");
+            ok(
+                env,
+                wrap_resource(env, rtype, SerialResource(Mutex::new(Some(port)))),
+            )
+        }
         Err(err) => open_error(env, err),
     })
 }
@@ -243,16 +301,19 @@ pub unsafe fn serial_clear_input(
     rtype: *mut erl_nif_bridge::ErlNifResourceType,
 ) -> TermResult<ERL_NIF_TERM> {
     let resource = serial_arg(env, argv[0], rtype)?;
-    let Some(guard) = resource.try_lock() else {
+    let Some(mut guard) = resource.try_lock() else {
         return Ok(error(env, make_atom(env, "busy")));
     };
-    Ok(match guard.as_ref() {
+    Ok(closing_on_panic(&mut guard, |slot| match slot.as_ref() {
         None => error(env, make_atom(env, "closed")),
-        Some(port) => match port.clear(ClearBuffer::Input) {
-            Ok(()) => make_atom(env, "ok"),
-            Err(err) => open_error(env, err),
-        },
-    })
+        Some(port) => {
+            probe::trip("serial_clear_input");
+            match port.clear(ClearBuffer::Input) {
+                Ok(()) => make_atom(env, "ok"),
+                Err(err) => open_error(env, err),
+            }
+        }
+    }))
 }
 
 pub unsafe fn serial_write(
@@ -266,11 +327,12 @@ pub unsafe fn serial_write(
     let Some(mut guard) = resource.try_lock() else {
         return Ok(error(env, make_atom(env, "busy")));
     };
-    Ok(match guard.as_mut() {
+    Ok(closing_on_panic(&mut guard, |slot| match slot.as_mut() {
         None => error(env, make_atom(env, "closed")),
         Some(port) => {
+            probe::trip("serial_write");
             if port.set_timeout(Duration::from_millis(timeout)).is_err() {
-                return Ok(error(env, make_atom(env, "io")));
+                return error(env, make_atom(env, "io"));
             }
             match port.write(bytes) {
                 Ok(written) => ok(env, make_int(env, written as i64)),
@@ -278,7 +340,7 @@ pub unsafe fn serial_write(
                 Err(err) => io_error(env, &err),
             }
         }
-    })
+    }))
 }
 
 /// A wait that ran out, or a signal: nothing is wrong with the port.
@@ -300,11 +362,12 @@ pub unsafe fn serial_read(
     let Some(mut guard) = resource.try_lock() else {
         return Ok(error(env, make_atom(env, "busy")));
     };
-    Ok(match guard.as_mut() {
+    Ok(closing_on_panic(&mut guard, |slot| match slot.as_mut() {
         None => error(env, make_atom(env, "closed")),
         Some(port) => {
+            probe::trip("serial_read");
             if port.set_timeout(Duration::from_millis(timeout)).is_err() {
-                return Ok(error(env, make_atom(env, "io")));
+                return error(env, make_atom(env, "io"));
             }
             let mut buf = vec![0u8; max];
             match port.read(&mut buf) {
@@ -316,7 +379,7 @@ pub unsafe fn serial_read(
                 Err(err) => io_error(env, &err),
             }
         }
-    })
+    }))
 }
 
 pub unsafe fn serial_close(
