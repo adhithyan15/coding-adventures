@@ -410,7 +410,10 @@ fn a_stopped_clock_ends_compute_at_one_instruction() {
                 let limits = limits(quantum, NO_WALL, stuck);
                 let before = cursor.instructions_executed;
                 match vm.run_code_timed_slice(&program, &mut cursor, &limits, false) {
-                    Ok(_) => assert!(cursor.instructions_executed > before),
+                    Ok(_) => {
+                        assert!(cursor.instructions_executed > before);
+                        assert!(cursor.instructions_executed < 10_000, "no fault");
+                    }
                     Err(error) => {
                         counts.push(before);
                         break error;

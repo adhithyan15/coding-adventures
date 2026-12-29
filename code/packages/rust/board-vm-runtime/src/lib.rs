@@ -5436,6 +5436,7 @@ mod tests {
                     Ok(report) => last = report.instructions_executed,
                     Err(error) => break error,
                 }
+                assert!(last < 10_000, "{k}: no fault");
             };
             assert_eq!(error.kind, RuntimeErrorKind::ClockStuck, "{k}");
             assert_eq!(last, 104, "{k}");
