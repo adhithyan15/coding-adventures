@@ -416,8 +416,9 @@ One array of untagged 32-bit slots holds everything a fast run computes with:
   the rest, to a power of two   never named by a checked image
 ```
 
-`K` is 8 on the ESP32 and Pico and 6 on the Uno R4 (what its 32-slot frame
-leaves). "Slot limit" below means `8 + max_stack + K + 1`.
+`K` is 8 on the ESP32 and Pico and 6 on the Uno R4. (The Uno R4's 32-slot
+frame would leave room for 7; 6 is a choice that keeps one slot spare, not
+what the frame forces.) "Slot limit" below means `8 + max_stack + K + 1`.
 
 `max_stack` is 32 on the ESP32 and Pico and 16 on the Uno R4, so the frame is
 64 or 32 slots: 256 or 128 bytes. It is **added** to the runtime: the tagged
@@ -513,7 +514,8 @@ range.
 
 A type is a **set**: seven bits, one for each of `unit`, `bool`, `u8`, `u16`,
 `u32`, `i16`, `handle`. (Bytes are not in the set; see "Byte buffers".) Sets
-join by union. An instruction or call may consume an operand only if the
+join by union. The end of the code (offset `code.len()`, the implicit halt)
+is a join like any jump target when something jumps to it. An instruction or call may consume an operand only if the
 operand's set is a **subset** of the set the signature table accepts. So a
 loop counter that is `u16` on the first lap and `u32` on every later one has
 the set `{u16, u32}`, and `SUB`, `NEZ` and `AND` accept it, because they
@@ -763,6 +765,9 @@ component it distrusts.
 | the counts of all words sum to the module's instruction count (which `validate` supplies) | the translator's bookkeeping |
 | every close mask names only local and stack slots | |
 | the image ends with the zero-count `HALT` and at least two `TRAP` words, and every word after them is `TRAP` | |
+| a waiting call emitted without its check point (`SLEEP_LAST`, or `BRIDGE` without the check-point flag) is followed, up to the final `HALT`, only by `MOV`, `COUNT`, `LOADK` or `LOADK32`, none of which executes a bytecode instruction that could run past a budget | the translator's knowledge of which call is last |
+| the bridge names no id that has a dedicated operation, and no call whose result is bytes; each argument's tag is one its operand accepts, a bytes argument lies in the constant pool and fits a byte buffer, and no other operand takes bytes | the bridge's own tests |
+| a `BRIDGE` with a result writes a writable slot; with no result its destination only records the depth, `8` to `8 + max_stack` inclusive (the last is one past a full stack, and is never written) | |
 
 The check proves the image is **well formed**: it cannot leave the frame,
 cannot call a capability the module's bytecode does not call, and cannot
@@ -809,7 +814,7 @@ only at a check point or inside an owed sleep.
 * **A pause rebuilds nothing.** A paused fast run is its frame, left as it
   is, and a cursor the board owns: word index, counter, owed sleep, and a
   copy of the image's whole key (slot index, upload generation, capability
-  set, `max_stack` and translation epoch; see "Where the image lives"). Resuming loads the cursor. No tagged stack is built at a
+  set, port and translation epoch; see "Where the image lives"). Resuming loads the cursor. The cursor's word index is **trusted state**: the key is compared, the word index is not, so a board must keep the cursor where no host command can write it (work item 5). No tagged stack is built at a
   pause. `HALT` and `RETURN` words carry the stack depth, so a halt's report
   needs no rebuild either.
 * **The form never changes during a run.** A run that starts in the fast
@@ -817,11 +822,23 @@ only at a check point or inside an owed sleep.
   paused run was started from is discarded, the run ends: under BVM27 a
   commit releases everything the VM holds, so this is the existing rule,
   and the cursor's key is the check that enforces it.
+* **A pause in the host model replays; on a board it must not.** The host
+  model finds the stack depth at a pause by replaying the translation, which
+  costs time linear in the program at every slice boundary. That is accepted
+  in the model only. **The on-board loop (work item 5) must carry the depth
+  in the check-point word** so that a pause rebuilds nothing: in `JMP`'s free
+  field `a`, `SLEEP`'s free field `c`, and the `BRIDGE` destination (already
+  the depth of its arguments); a backward `JZ` or `JNZ` has no free field, so
+  its condition is made home first and the slot it names gives the depth. The
+  translator, the image check and this document change together then.
 * **What invalidates a saved cursor.** Starting any run (in either form, of
   any slot), any release (BVM22's release table, however it was reached),
   `RESET_VM`, and any write to the cache each invalidate every saved paused
   cursor, by clearing it. A resume compares the cursor's key with the
-  image's key, field for field, and continues only on equality. A paused
+`CursorInvalidated`
+  in its run record. In particular **a run in the stack interpreter and
+  `release_all` must clear the fast cursor**; the host model cannot see either
+  and its caller does it, so this is wiring work item 5 owes. A paused
   run whose cursor is gone or does not match is not resumed and not
   restarted: it ends, released, with the typed reason `CursorInvalidated`
   in its run record.
@@ -832,14 +849,16 @@ only at a check point or inside an owed sleep.
   the signature table's rows: tested in the table's order (but for the DNS
   hostname exception in "One signature table"), with the same
   kinds. A value-dependent fault whose operand is a constant (`gpio.open`
-  with mode 4) is tested by the translator, which then makes no image; one
+  with mode 4) is tested by the translator, which then makes no image
+  (`CallWouldFault`); one
   whose operand is computed is tested by the operation at run time.
 * **Fault offset.** A run-time fault reports the source bytecode offset of
   its call. It is not stored in the image: translation is a pure function of
   the bytes and the image's key, so the board replays the translator in
   counting mode until it has emitted the faulting word. If a replay does
   not reach the target word, or overflows one of its fixed records, the run
-  ends with `BoardFault`: it never reports offset 0 and never writes a
+  ends with `BoardFault` **at offset `code.len()`**, which is no
+  instruction's: it never reports offset 0 and never writes a
   partial stack. A bridged arm takes
   an offset argument for its error; the bridge passes a placeholder, and
   any error the arm returns has its offset replaced by the replayed one
@@ -901,8 +920,9 @@ holding the image of one program slot.
   that stays loaded is still there (BVM27 L14). The upload commits whether
   or not an image results.
 * **The key.** An image is identified by five fields: the slot index, that
-  slot's upload generation, the board's capability set, `max_stack`, and a
-  **translation epoch** that counts writes of the cache. Any commit to the
+  slot's slot's upload generation, the board's capability set, the **port**
+  (`max_stack`, `K` and the pin count; a run takes its port from the key, so
+  translation and execution cannot disagree about the frame), and a that counts writes of the cache. Any commit to the
   slot and any change of the capability set discards the image.
 * **Order of writes.** The key is set to "no image" *before* the first word
   of the cache is written, and is set to the new key only after the image
@@ -925,6 +945,7 @@ holding the image of one program slot.
 | The board is built without the feature | `NotBuilt` |
 | The module has no backward jump (a straight-line program gains nothing) | `NoLoop` |
 | The type pass does not accept | `TypeMismatchPossible`, `TypePassLimit`, `HandleSetNotExact`, `ReturnTypeNotSingle` |
+| A constant operand of a call would fault every time it ran | `CallWouldFault` |
 | An instruction or call outside the fast set, or bytes held as a value | `OutsideFastSet`, `UsesByteValues` |
 | A fixed record overflowed (targets, late targets, pending jumps, join depth) | `TranslatorLimit` |
 | The image does not fit, or a jump does not fit | `ImageTooLarge`, `JumpTooFar` |
@@ -934,7 +955,10 @@ holding the image of one program slot.
 The form and its reason are a **required, deterministic** result of
 translation: a function of the module bytes and the port's constants, the
 same on a board and on the virtual board, which runs the same translator.
-Tests assert on it. Whether it is also sent to the host is an owner question
+Tests assert on it. `NotBuilt` is what a board without the feature reports,
+so no translator produces it. `OutsideFastSet` is produced only for a module
+that does not pass `validate` (the translator validates again): every
+instruction and capability of a valid module is in the fast set. Whether it is also sent to the host is an owner question
 below.
 
 The feature is a cargo feature of the runtime, chosen by a board crate, as
@@ -1090,11 +1114,22 @@ feature is enabled there.
 | --- | ---: | ---: | ---: |
 | Fast-image cache | 2,048 words = 8,192 | 8,192 | 512 words = 2,048 |
 | Frame (added; the tagged stack and locals stay) | 256 | 256 | 128 |
-| Workspace: picture (6 bytes per stack position), the literal-to-constant-slot table (4 bytes per constant slot), 16 live target records and 8 late-target records of 8 bytes, the 32-byte target ring, 16 pending forward jumps, local sets | about 500 | about 500 | about 400 |
-| Fast cursor, image key, form and reason | about 24 | about 24 | about 24 |
+| Workspace: the type pass's records, the picture (8 bytes per stack position), the literal table, pending jumps and labels, and the image check's storage (a bit per cache word of the largest cache, and the 64 capability ids) | 1,224 | 1,224 | 1,224 |
+| Fast cursor, image key, form and reason | about 40 | about 40 | about 40 |
 | The fast loop itself, where `hot-path-in-ram` places loops in RAM | about 2 KB of instruction RAM, not data RAM | about 2 KB of `.data` | 0 (runs from flash) |
-| **Static data RAM added** | **about 9.0 KB** | **about 11 KB** | **about 2.6 KB** |
+| **Static data RAM added** | **about 9.7 KB** | **about 11.7 KB** | **about 3.4 KB** |
 | Arduino Uno | | | none: feature off |
+
+The first implementation measured the workspace at 1,224 bytes on the host
+(a test holds it at or below 1,300); the first proposal here, about 500 and
+400, did not count the picture's entry size or the check. It is deliberately
+all in one static: the image check's bit map and capability list were moved
+off the stack into it, and a replay leaves the picture there instead of
+returning it, because of the Uno R4's 1 KB main stack. Two things work item 5
+must still do: place the workspace in its static without building it on the
+stack first, and measure the stack's high-water mark as above. The Uno R4
+could take back about 190 bytes by sizing the check's bit map to its 512-word
+cache.
 
 The loop figure is an estimate for the full operation set; the prototype's
 20-operation loop is 893, 916 and 852 bytes. The fixed record counts (16
@@ -1104,7 +1139,7 @@ never an error.
 
 BVM27 proposes no arena growth on the Uno R4, which has about 10 KB between
 its static RAM and the end of memory for every stack and the core's heap.
-The 2.6 KB here is outside the arena and is this document's cost, not
+The 3.4 KB here is outside the arena and is this document's cost, not
 BVM27's. Whether the Uno R4 takes it is owner question 1.
 
 ## Verification
@@ -1127,14 +1162,16 @@ the work breakdown) before any of it is on a board.
    | Asserted | Why |
    | --- | --- |
    | the fast form ran for at least a stated share of generated inputs | a translator that always answers "no image" would otherwise pass |
-   | every fast operation, every dedicated call, the bridge, every fusion and retargeting, `COUNT`, the trailing `HALT`, and every "no image" reason was exercised at least once | an untested arm is not a tested arm |
+   | every fast operation, every dedicated call, the bridge, every fusion and retargeting, `COUNT`, the trailing `HALT`, and every "no image" reason but `NotBuilt` (which no translator can return) was exercised at least once | an untested arm is not a tested arm |
    | every instruction budget from 0 to the run's length, not a sample | budget stops are where counts go wrong |
    | every `HalError` injected at every call index of the program | fault order and operands popped |
    | a full handle table (`ResourceBusy`), stale handles, `DUP`, `SWAP` and `OVER` over every pair of entry kinds (small constant, literal, local, home) with mixed handle and integer types, before a call, before a jump and before a `LOCAL_SET` of a referenced local | the picture |
    | a handle reused after 255 reopens, **once closed by `gpio.close` and once by a bridged closing call**, wrong-kind handles | "Handles" |
    | the persistent-handles entry (one handle on the stack at entry), with and without a kept stack | entry state |
-   | L5, slicing independence (BVM27): every slice quantum including 1, wall quantum and clock schedule, sliced fast run against single-slice stack run, traces equal modulo sleep splitting | pauses |
+| L5, slicing independence (BVM27): every slice quantum including 1, wall quantum and clock schedule, sliced fast run against single-slice stack run, traces equal modulo sleep splitting. **The sleep-splitting part stays open until work item 5**: owed sleeps (BVM27 W5) do not exist yet, so the host model does not split one | pauses |
    | the same suite on a 32-bit target | `usize` is 64 bits on the host and 32 on every board |
+   | the same suite at `max_stack` 16 and 32 | the frame, masks and temporary differ by port |
+   | programs that keep values on the stack across joins and after dead code | compilers leave the stack empty at joins, so a structured generator alone never tests the translator there |
 
 2. **Negative controls.** Each must be caught by the suite above:
    a type rule weakened (subset replaced by overlap; a local's set not
@@ -1161,8 +1198,11 @@ the work breakdown) before any of it is on a board.
    of each slice, and calls only capabilities the module's bytecode calls.
    *Unchecked images:* a cache filled with random words, run with the check
    bypassed, is **memory safe**: it must not panic and must not touch
-   memory outside the frame (under Miri on the host, with the recording
-   HAL). **Authority is not bounded for an unchecked or post-check-corrupted
+   memory outside the frame. The crate has no `unsafe`, so safe Rust's own
+   bounds checks enforce this and an out-of-bounds access is a panic the test
+   sees. Miri would add nothing the language does not already guarantee here
+   and is not required; if `unsafe` is ever added to the fast form, this
+   suite must then run under Miri. **Authority is not bounded for an unchecked or post-check-corrupted
    image**: it may open pins and call anything the board has; the test
    asserts only that every such call passed the handle test, the bridge's
    capability test and the HAL's checks. Termination is not claimed either:
@@ -1175,7 +1215,11 @@ the work breakdown) before any of it is on a board.
    guard after one pass over the array, without the counter wrapping.
    Separately, the image check must refuse every random image that is not
    well formed, and every single-field mutation of a valid image that breaks
-   one of its rules.
+   one of its rules. "Breaks one of its rules" is judged by a second
+   statement of the rules in the test, which must agree with the check on
+   every mutation; and each rule has a test of its own that breaks only it.
+   The ways to reach the loop with unchecked words exist only under the
+   `fast-test-hooks` feature, which is a compile error for a board target.
 4. **Staleness.** After a commit to the slot, or a change of capability set,
    the image is gone and a paused run from it has ended. A paused run does
    not survive any other run starting, any release, or `RESET_VM`: it ends
@@ -1199,7 +1243,7 @@ on a board until step 3's harness is green.
 | --- | --- | --- | --- |
 | 1 | — | **BVM22 step 1**: the run entry-depth rule, release on every run path, validation on every slot load. Precondition 2 is false in today's code without it | BVM22's P2, P9, P10 and their negative controls |
 | 2 | 1 | **The typed signature table**: one generated table of operand sets, results, value-dependent faults with operands popped, handle kinds and "returns at once", for all 33 instructions and every capability. The stack interpreter's arms are generated from it or checked against it. No behaviour change | The interpreter's existing tests; a test per table row that the interpreter raises that fault with that many operands popped |
-| 3 | 2 | **Host only**: the `no_std` type pass, translator, image check and replay, with a host model of the fast loop; the fail-closed differential harness; and a **corpus tool** that runs them over compiled Python and TypeScript SDK programs and reports, per program, form and reason, passes used, words per byte, record high-water marks, and jumps that did not fit | Verification 1 to 5 on the host; the corpus report |
+| 3 | 2 | **Host only**: the `no_std` type pass, translator, image check and replay, with a host model of the fast loop; the fail-closed differential harness; and a **corpus tool** that runs them over the bytecode programs the repository has and reports, per program, form and reason, passes used, words per byte, record high-water marks, and jumps that did not fit | Verification 1 to 5 on the host; the corpus report |
 | 4 | BVM27 W1 | **BVM27 W5**: slice limits, the clock test at check point 3, owed sleeps, in the stack interpreter. It edits the loop the fast loop must mirror, so it lands first | BVM27's L5 and L7 |
 | 5 | 3, 4 | **The fast loop and the bridge call** in the runtime, behind the cargo feature; the cache; the per-run choice of form; the cursor | Verification 1 to 5 with the real loop, on the host and on the virtual board |
 | 6 | 5, BVM27 W3 | **BVM27 W15**, as amended below: translation inside `PROGRAM_END`, `arena_need(n) = n`, the form and reason, `end_timeout_ms` with translation included | BVM27's L1 and L2 with the translator |
@@ -1210,6 +1254,20 @@ per byte of bytecode on each board (it sets `end_timeout_ms` and, with
 several slots, the first-slice latency of a `RUN`), the main-stack
 high-water mark during `PROGRAM_END` with a painted stack, and static RAM and
 flash with the feature on and off.
+
+## The corpus, as built
+
+There is no Python or TypeScript compiler to bytecode in this repository:
+those SDKs are clients that send the host crate's modules. The corpus is
+therefore the bench workloads, the golden modules of the host and client
+crates, and the modules of the BVM26 D1 sensor drivers (read from their
+conformance transcripts). It is checked in, each program named by a hash of
+its bytes, and a test regenerates and compares it.
+
+It is small, and mostly hand-written test programs. What it **blocks** is
+freezing the fixed limits (cache size, record counts, pass count, the need
+for a long jump) and making any claim about the share of real programs that
+run fast. It does **not** block work items 4 and 5.
 
 ## Amendments this needs in BVM27
 
@@ -1234,7 +1292,7 @@ with W5) stand as BVM27 has them.
 
 Each states the proposal the design above is written to.
 
-1. **Uno R4 RAM.** The fast form costs the Uno R4 about 2.6 KB of static RAM
+1. **Uno R4 RAM.** The fast form costs the Uno R4 about 3.4 KB of static RAM
    outside the arena, of the roughly 10 KB it has left for all stacks and the
    core's heap. *Proposed:* take it, with a 512-word cache, only if the
    painted-stack measurement shows at least 4 KB still free at the worst
