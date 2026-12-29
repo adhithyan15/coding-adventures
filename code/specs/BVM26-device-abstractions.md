@@ -104,6 +104,12 @@ Declared or missing, not end to end:
   `HELLO` that a board has reset. BVM22 §3 relies on a changed nonce and has
   the same hole.
 
+**A V1 gate for I²C on any real board.** `Wire` has no timeout, so a stuck bus
+can block the board until someone power-cycles it. No I²C feature is used on,
+or called supported for, a real board until its firmware has a **bounded bus
+timeout or watchdog recovery** (item BT). This is separate from D6, which is
+about telling errors apart, and needs no new instruction.
+
 **So the sensor drivers in this spec work on real hardware only on the Uno R4
 WiFi today.** GPIO devices (button, LED) work on all three boards. I²C, ADC and
 PWM on the ESP32 and Pico are port work (items PT1 and PT2).
@@ -130,7 +136,8 @@ PWM on the ESP32 and Pico are port work (items PT1 and PT2).
 
 `led.set(True)` then `env.read()` are two programs on the board. Today the LED
 stays on **by accident**: `PROGRAM_BEGIN` resets the VM, but `gpio_close` is a
-no-op on all three ports and PWM is never released. BVM22 fixes both: its
+no-op on all three ports and PWM is never released. BVM22 step 1 (issue
+#24175) fixes both: its
 release table releases everything on `STOP`, `RESET_VM`, `PROGRAM_BEGIN`, a
 reset-flagged `RUN` and a halt without keep, and a closed pin must return to
 undriven. The read then turns the LED off. The Elixir `SimHal` already removes
@@ -142,7 +149,9 @@ a pin on close.
   `PROGRAM_BEGIN` and a reset-flagged `RUN`. Only `STOP`, `RESET_VM`, a new
   session (`HELLO`) or a fault releases it, so a failed sensor read still turns
   outputs off. A new BVM22 feature bit, `held_resources`, says a board has it.
-  The encoding belongs to a BVM22/BVM03 change.
+  The encoding belongs to a BVM22/BVM03 change. **A precondition for approving
+  it with any actuator that can cause harm** (a motor, heater, valve, relay or
+  lock) is a board-side release on link loss (open question 8).
 - **(b) A RAM program cache.** Several program slots keyed by program id and
   CRC: upload once, then `RUN` by id, one exchange per operation. It overlaps
   BVM27's atomic replace, so it is specified there.
@@ -166,6 +175,20 @@ Until (a) exists, V1 allows an actuator only on its own:
   reset-flagged. Re-running the same value takes microseconds; a **changed**
   value needs an upload, and `PROGRAM_BEGIN` releases the pin until the new
   module runs, which is visible on a lamp. (b) removes this.
+
+#### What an actuator's state means
+
+With the clock check off (always so for an actuator without (a)), nothing tells
+the host that the board still holds the pin. So a successful `set` **returns**
+`driven(value, confirmed_ms)`, and every later read of `led.state` is
+`unknown`. `led.last_commanded` is a separate, plainly named value; it is what
+`skip_and_restore` re-drives, never evidence of the pin. With the clock check
+on, `state` stays `driven` until a check or an operation says otherwise.
+
+**Link loss leaves outputs held.** A kept or held output stays driven when the
+cable is pulled or the host dies, and V1 has nothing on the board that releases
+it. The library cannot tell an LED from a relay: do not wire a load that can
+cause harm to a V1 actuator.
 
 #### After a fault
 
@@ -199,7 +222,7 @@ offset 4, length 2). Today's ports advertise a payload of 256, so the cap is
 advertised payload is the reply buffer the firmware really has. Every module V1 can
 generate has its size asserted against that cap in tests. Estimates, to be
 replaced by those measurements: a BME280 read with its poll about 120 bytes, an
-LSM6DSOX read about 45, a rule about 100 to 150.
+LSM6DSOX read (three checks and a read) about 120, a rule about 100 to 150.
 
 ### Each operation costs round trips
 
@@ -220,9 +243,9 @@ than pretending to keep a period it cannot.
 No latency has been measured. By byte count only, under today's echoing
 protocol (the board sends each upload request back), with turnaround and board
 time excluded: at 115,200 baud (11,520 bytes a second) an IMU-driven LED
-update, one read and one write, moves about 450 to 490 wire bytes, so it is
-**at most about 23 to 25 a second**; a §2 tick with both sensors moves about
-660, so at most about 17 (about 800 and 14 on a tick with the clock check). These are upper bounds. Item H1 measures them per
+update, one read and one write, moves about 590 wire bytes, so it is **at most
+about 19 a second**; a §2 tick with both sensors moves about 800, so at most
+about 14 (about 975 and 11 on a tick with the clock check). These are upper bounds. Item H1 measures them per
 transport, and BVM27 changes the byte counts.
 
 ## 1. Layers
@@ -269,8 +292,10 @@ builder records which step each faulting offset belongs to, so an error says
 builder computes every transaction's worst-case duration: its `sleep_ms` steps,
 each `poll`'s `tries` times a stated per-try bound, and a stated bound for each
 other bus operation. If that exceeds the link timeout, the timeout is raised
-for that `RUN` and restored afterwards; if the transport cannot set it that
-high, the transaction is refused as `config` and nothing is sent.
+for that `RUN`, to at most 60,000 ms, and restored on every exit path: success,
+a board error, a link error, an exception or an interrupt. A longer
+transaction, or one the transport cannot be set high enough for, is refused as
+`config` and nothing is sent.
 
 `board.i2c(1).scan()` probes addresses 0x08–0x77, one transaction each, because
 an absent device faults the program. It is slow (112 transactions), needs the
@@ -293,7 +318,7 @@ Step = Run(BusTransaction) | Done(Reading) | Fail(DeviceError)
 | Driver | Part | Notes |
 | --- | --- | --- |
 | `bme280` | temperature, pressure, humidity | Sequence and the data sheet's 32-bit integer formulas as BVM24 `sensor-log`. A BMP280 (chip id 0x56–0x58) is `wrong_chip` |
-| `lsm6dsox` | accelerometer, gyroscope, temperature | Sets block data update and address auto-increment. One 30-byte read from 0x10 to 0x2D, so each sample shows that the configuration still holds (`config_lost` if not). The range covers 0x1A–0x1D, interrupt-source registers that may clear on read: confirm in the data sheet, and split the read if it matters |
+| `lsm6dsox` | accelerometer, gyroscope, temperature | Sets block data update and address auto-increment. In one module: check the configuration registers it wrote (`CTRL1_XL`, `CTRL2_G`, `CTRL3_C`, each a `poll` with one try, giving `config_lost`), then read 0x20–0x2D (temperature, gyroscope, acceleration). 0x1A–0x1D are **not read**: they are interrupt-source registers, and this spec has not confirmed in the data sheet that reading them has no clear-on-read effect |
 | `button` | switch on a GPIO | Polarity and pull required. **A polled button misses a press shorter than the poll period** |
 | `led` | LED on a GPIO or PWM pin | Polarity required; `brightness_permille` only on a PWM handle |
 | `analog` | divider on an ADC pin | `reference_mv` required unless the board table gives it |
@@ -351,6 +376,12 @@ in the order they were added. A slot that has already passed is listed in the
 next tick's `missed`; there is no catch-up burst. `count` counts ticks and may
 be an explicit "forever".
 
+The host puts **no wall-clock limit** on a forever schedule. The user stops it:
+`break` or `s.stop()` from the loop, or the language's interrupt or shutdown
+(Ctrl-C, stopping the Elixir process). Each of those runs the ordinary close
+path, safe states included. For AWK, the session program does the same when its
+input ends. A killed process runs nothing, and outputs stay held.
+
 Operators are small state machines with one method, `push(input) -> output or
 nothing`, so the same names work inside any loop; languages may add stream
 forms as sugar. Their vectors live in `code/fixtures/board-vm/devices/`.
@@ -365,7 +396,8 @@ forms as sugar. Their vectors live in `code/fixtures/board-vm/devices/`.
 
 Re-reading a failed device is a device option, not an operator:
 `add(name, device, retry={count, backoff_ms})`. The time it takes counts
-against the schedule.
+against the schedule. `count` is at most 5, and the worst-case total (every
+backoff and every [transaction](#bus)) at most 10,000 ms; more is `config`.
 
 **Threshold bounds agree in all five languages.** A channel's scale is a power
 of ten. A bound is read as decimal text (`-?digits[.digits]`; a number is first
@@ -389,8 +421,8 @@ A `System` opens and closes its devices together.
 - Errors during close are collected and reported with the original error,
   never instead of it. If one device fails to open, those already open are
   closed.
-- With the link gone the host can do nothing to an output. A board-side
-  link-loss deadman is open question 8.
+- With the link gone the host can do nothing to an output. Link loss leaves outputs held;
+  a board-side link-loss release is open question 8.
 
 ## 2. One example, five languages
 
@@ -692,6 +724,7 @@ pin, operation, any board code, message and offset, and
 | `malformed_reading` | wrong type or length | unknown | driver |
 | `link` | cannot connect, timeout, closed, bad frame | unknown | `connect`, `transport`, `protocol` |
 | `board_reset` | see below | unknown | new |
+| `board_unsafe` | `RESET_VM` failed after a `board_fault`; power cycle needed | not_sent | new |
 
 Assembly errors only the library's builder can cause (`unknown_op`,
 `bad_label`, `invalid_module` and the like) are defects and surface as
@@ -699,9 +732,19 @@ Assembly errors only the library's builder can cause (`unknown_op`,
 
 - After `board_refused` the library resets the VM before the next operation,
   and applies [After a fault](#after-a-fault) to any actuator.
-- After `board_fault` it sends `RESET_VM` once and reports both outcomes;
-  actuators are marked not driven, and nothing is re-driven until the reset
-  succeeds.
+- After `board_fault` it sends `RESET_VM` once and reports both outcomes. Under
+  BVM22 step 1 as it is being written (#24175), the device calls its
+  `fault_stop` hook when a release fails, and a `RESET_VM` whose release fails
+  again fault-stops every pin and then abandons what is not a pin (sockets),
+  answering with an error that lists them. So a **successful** `RESET_VM` means
+  the pins were released or fault-stopped: actuators are `not_driven`, and the
+  session continues.
+- If that `RESET_VM` **fails** (an error answer or no answer), the board is
+  `unsafe`: every further operation on that board object is refused as
+  `board_unsafe` before anything is sent, the message says **power-cycle the
+  board**, and no output is ever reported safe or not driven, only `unknown`.
+  Reopening after the power cycle is a new board object; the library cannot
+  check that the cycle happened.
 - After `link`, every handle on that board is `closed`; reopening reads chip
   ids and calibration again.
 - **Unplugged** is not a kind: the library reports what failed, not a physical
@@ -764,7 +807,8 @@ by BVM22's table and not by today's accident.
   moves into `board-vm-uno-r4`, and both the firmware and the fake backend call
   it. Under `uno-r4-wifi` a NACK is `UnsupportedMode`.
 - A stuck bus gives **no response** under that profile (the real `Wire` has no
-  timeout), so the client sees `link`, until a port timeout lands with D6.
+  timeout), so the client sees `link`. Item BT's timeout is what real boards
+  must have before I²C is used on them.
 - H1 records hardware bus transcripts and replays them into the fakes.
 
 ### One timebase
@@ -809,6 +853,7 @@ fault i2c 1 0x76 nack register=0xF7 at=5 count=1
 | The same with an actuator, under each policy (**needs (a)**) | output recorded released, state `not_driven`, then safe or restored and reported in `tick.outputs` |
 | A fault in a lone actuator's own module | state `not_driven`; nothing re-driven outside a system; next `set` works |
 | A board fault (`0x0400`), including failed cleanup | `board_fault`; `RESET_VM` sent; actuators `not_driven` |
+| The same, and `RESET_VM` fails too | then `board_unsafe` for every operation, nothing sent; outputs `unknown`; message says power-cycle |
 | BMP280, 0x00 or 0xFF chip id | `wrong_chip` |
 | Blank calibration | `calibration`; no division by zero |
 | `measuring` never clears | `not_ready` after exactly the bound |
@@ -845,6 +890,12 @@ verbs `device`, `read`, `set`, `system`, `tick`, `deploy` that run the Rust
 drivers inside the session program; and `sim` verbs refused on other endpoints.
 Python, Ruby and Elixir bind `board-vm-drivers` in their native extensions and
 use their own transports.
+
+**There is no raw path.** Every module the session program builds, from `asm`
+words including `push_bytes`, the `i2c` verb, a device or `deploy`, passes the
+same shared `admit` and the same upload cap before it is sent. `asm` and `i2c`
+do hold whole-board authority: per-device grants bind device handles, not a
+user writing bus operations by hand.
 
 ## 8. Testing bar
 
@@ -888,7 +939,8 @@ rewrites the same clients and deletes what they would otherwise have used.
 
 | # | Item | Needs | Done when |
 | --- | --- | --- | --- |
-| H0 | Chip-id read on the Uno R4 by `upload .. hex` | board; a sensor for the positive case | The id, or the missing-device error, recorded as evidence |
+| BT | Bounded I²C bus timeout or watchdog recovery in the Uno R4 firmware (**V1 gate**, not D6) | BVM22 1 | On a board with SDA or SCL held low, the board answers or resets within a stated bound, releases its outputs, and serves again |
+| H0 | Chip-id read on the Uno R4 by `upload .. hex` | BT; board; a sensor for the positive case | The id, or the missing-device error, recorded as evidence |
 | K1 | API contract fixture, including `schedule` and the tick | — | Fixture and its schema checked in |
 | F1 | Fake peripherals: `FakeBus`, parts, scripted part, `FaultPlan`, three-state outputs and release record | — | Register-level tests; seeds repeat; each fault fires and clears; each release is recorded |
 | D1 | Drivers: transaction builder, grants, BVM18 resource plan, upload cap, `bme280`, `lsm6dsox` (parallel with F1) | K1, BVM22 2 | Known answers pass; sensor failures typed; every module's size asserted within the cap |
@@ -898,10 +950,10 @@ rewrites the same clients and deletes what they would otherwise have used.
 | F2 | Virtual board: backend adapters, scenario parser, `sim://`, Elixir NIF | F1, BVM22 1 merged, including its security round (both change the Uno firmware crates) | Elixir tests keep their meaning; values return; old `SimHal` gone; error mapping shared with firmware; stuck bus is silent; a 249-byte module fails as on a board |
 | I1 | Integration: drivers and rules against the virtual board; `admit` wired in | F2, D1, D2c | D1's transcripts and each V1 rule run end to end; an actuator stays on after its module halts |
 | DOC1 | Update BVM04h, BVM04, BVM18, BVM22 (the `held_resources` bit), BVM24 (it still says `FakeBus` implements BVM22's HAL traits), BVM27 (the program cache; no text yet, being written as BVM27-live-control on branch `claude/board-vm-live-control`) | — | Specs agree before code |
-| F3 | Session: `push_bytes`, offset, CRC trace, `i2c` verb | DOC1, F2, BVM22 3 | A transfer runs from AWK and Lua against `sim://` |
-| PT1 | Pico I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification |
-| PT2 | ESP32 I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification |
-| S1 | Session device, system and deploy verbs | F3, I1 | Each verb and error kind over the line protocol |
+| F3 | Session: `push_bytes`, offset, CRC trace, `i2c` verb | DOC1, F2, BVM22 3 | A transfer runs from AWK and Lua against `sim://`; every session-built module passes `admit` and the cap, with a refused case for each path |
+| PT1 | Pico I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification, including BT's stuck-bus check |
+| PT2 | ESP32 I²C, ADC, PWM ports (parallel) | F2, BVM22 3 | BVM14 qualification, including BT's stuck-bus check |
+| S1 | Session device, system and deploy verbs | F3, I1 | Each verb and error kind over the line protocol; end of input drives safe states and closes |
 | Z1 | Fuzz the scenario parser and session verbs | F2, S1 | No crash; bounded memory and time |
 | P1a | Python: bus handles, devices, user driver | I1, D2b, K1 | Contract and transcripts pass |
 | P1b | Python: scheduler, operators, failure policy | P1a | Both fault tables, except rows marked (a) |
@@ -912,8 +964,8 @@ rewrites the same clients and deletes what they would otherwise have used.
 | L1 | Lua package and examples | S1, P1c | As P1a–c |
 | A1 | AWK library and examples | S1, P1c | As P1a–c; `tests/lint.awk` clean |
 | T1 | Tutorials and wiring docs | P1c | A new user can wire and run §2 from them |
-| H1 | Hardware runs: readings, the NACK path, latency per transport, bus transcripts | sensors (#24177) | Evidence recorded; differences fixed in the fakes |
-| HR | Held resources in the VM and fakes; actuators beside other devices; IMU-driven LED; the fault rows marked (a) | **(a) approved**, DOC1, I1, P1c | The "after (a)" example runs in all five languages |
+| H1 | Hardware runs: readings, the NACK path, latency per transport, bus transcripts | BT, sensors (#24177) | Evidence recorded; differences fixed in the fakes |
+| HR | Held resources in the VM and fakes; actuators beside other devices; IMU-driven LED; the fault rows marked (a) | **(a) approved** (with a link-loss release for harmful actuators), DOC1, I1, P1c | The "after (a)" example runs in all five languages |
 
 Not scheduled until approved: (a) and HR, the program cache (BVM27), typed
 errors (D6), D1–D5, D7, `pwm.write_us`, reset detection in firmware, running a
@@ -938,10 +990,14 @@ Each has a recommendation where there is one; none is decided.
 5. **ESP32 and Pico bus ports?** Recommendation: yes, in parallel after F2.
 6. **Held outputs.** Approve session-held resources (a)? Recommendation: yes;
    without it an actuator cannot share a board with a sensor once BVM22 lands.
+   For any actuator that can cause harm, approve it only together with a
+   link-loss release (question 8).
 7. **Program cache.** Approve several RAM slots (b), specified in BVM27?
    Recommendation: yes, after measuring its RAM cost on the Uno R4.
-8. **Actuator safety.** Are host-driven safe states enough, or should the board
-   release outputs when the link goes quiet (a deadman)?
+8. **Link-loss release (deadman).** Should the board release outputs when the
+   link goes quiet? Recommendation: yes. It is a precondition for held
+   resources with any actuator that can cause harm; until it exists, link loss
+   leaves outputs held, with or without (a).
 9. **Tethered sensing.** Is a system that stops when the host is unplugged
    acceptable as V1's headline?
 10. **Lua: session or native?** `lua/board_vm_native` exists. Recommendation:
