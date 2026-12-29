@@ -176,6 +176,7 @@ def make_controls(
                     return compact_bytes({
                         "run_id": run_id,
                         "source_revision": profile.source_revision,
+                        "runtime": profile.runtime,
                         "source_files": [],
                     }).decode("utf-8")
 
@@ -265,7 +266,7 @@ def make_controls(
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
 
-        def _default_plan_invoke(self, inventory_mismatch=None):
+        def _default_plan_invoke(self, inventory_mismatch=None, runtime_value="__profile_runtime__"):
             with tempfile.TemporaryDirectory(
                 dir="/dev/shm", prefix="nn59-plan-context-07c25b91-"
             ) as temporary:
@@ -309,11 +310,14 @@ def make_controls(
                     return good_reader(selected_root, path, limit)
 
                 def context_provider(run_id):
-                    return compact_bytes({
+                    document = {
                         "run_id": run_id,
                         "source_revision": profile.source_revision,
                         "source_files": context_rows,
-                    }).decode("utf-8")
+                    }
+                    if runtime_value != "missing":
+                        document["runtime"] = profile.runtime if runtime_value == "__profile_runtime__" else runtime_value
+                    return compact_bytes(document).decode("utf-8")
 
                 def probe(_executable, _cwd):
                     return {
@@ -350,7 +354,7 @@ def make_controls(
                         git_observer=Observer(),
                         source_reader=source_reader,
                     )
-                except SourceBindingError as error:
+                except ValueError as error:
                     return {
                         "handed_off": False, "error": error,
                         "source_reads": len(source_reads), "root_reads": list(fake_root.calls),
@@ -401,6 +405,27 @@ def make_controls(
             observed = self._default_plan_invoke("count")
             self.assertFalse(observed["handed_off"])
             self.assertIsInstance(observed["error"], SourceBindingError)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_wrong_runtime_refuses_and_cleans(self):
+            observed = self._default_plan_invoke(runtime_value="Python 3.13.18")
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_missing_runtime_refuses_and_cleans(self):
+            observed = self._default_plan_invoke(runtime_value="missing")
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
+            self.assertEqual(observed["cleanup_calls"], ["cleanup"])
+            self.assertFalse(observed["child_exists"])
+
+        def test_default_plan_nontext_runtime_refuses_and_cleans(self):
+            observed = self._default_plan_invoke(runtime_value=31317)
+            self.assertFalse(observed["handed_off"])
+            self.assertIsInstance(observed["error"], ValueError)
             self.assertEqual(observed["cleanup_calls"], ["cleanup"])
             self.assertFalse(observed["child_exists"])
 
