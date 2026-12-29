@@ -543,6 +543,7 @@ def _installed_handoff(plan):
     _installed_paths(binding)
     _installed_refs(binding)
     _installed_inputs(binding)
+    _tool(plan["tool"])
 
 
 def _installed_commands(plan, context):
