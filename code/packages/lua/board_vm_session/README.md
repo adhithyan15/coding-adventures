@@ -82,8 +82,8 @@ session fails with a transport error (BVM04h section 2.1).
 A run is a background run unless `foreground` is true. A real board answers a
 background run with `running` after one slice and goes on only if its firmware
 polls the run; firmware that does not (the BVM20 bench firmware is one) needs
-`foreground = true`. The simulator answers a background run the same way and
-then carries it on, up to the budget, so its events are all in the reply.
+`foreground = true`. The simulator does the same: the run goes on a few
+slices before each later request, and its events are in those replies.
 
 A run report has `status`, `program_id`, `instructions`, `elapsed_ms`,
 `stack_depth`, `open_handles`, `returns` (a list of `{type, value}`), `events`

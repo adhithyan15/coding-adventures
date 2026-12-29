@@ -94,10 +94,10 @@ describe("a real session", function()
         assert.are.equal("stopped", board:stop().status)
         assert.are.equal("esp32-devkit-v1", board:hello().board)
         -- A background run is answered while it is still going, as a board
-        -- answers it, and the simulator then carries it on.
+        -- answers it, with what its first slice did.
         local background = board:run(blink, { budget = 1000 })
         assert.are.equal("running", background.status)
-        assert.are.same(expected, background.events)
+        assert.are.equal("gpio_open:13:output", background.events[1])
         assert.is_true(#board:caps().capabilities > 0)
         assert.is_true(board:ping())
         assert.is_true(board:reset())

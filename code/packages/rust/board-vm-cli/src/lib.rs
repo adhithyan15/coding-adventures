@@ -1,6 +1,8 @@
 use core::fmt;
 use std::fs;
-use std::io::{BufRead, Write};
+#[cfg(test)]
+use std::io::BufRead;
+use std::io::Write;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -43,10 +45,12 @@ use board_vm_serial::{
 use board_vm_targets::{all_targets, BoardTargetInfo, OnboardLed};
 use board_vm_tcp::{BoardTcpTransport, TcpConfig, TcpTransportError};
 
+mod repl_input;
 mod sim;
+pub use repl_input::{ChannelInput, ReplEvent, ReplInput};
 pub use sim::{
-    is_sim_endpoint, Activity, SimLink, SimTransport, DEFAULT_SIM_PROFILE, MAX_RUN_ON,
-    SIM_ENDPOINT_SCHEME,
+    is_sim_endpoint, Activity, SimLink, SimTransport, DEFAULT_SIM_PROFILE, SIM_ENDPOINT_SCHEME,
+    SLICES_PER_EXCHANGE,
 };
 
 pub const DEFAULT_PROGRAM_ID: u16 = 1;
@@ -253,6 +257,13 @@ impl RawFrameTransport for SessionTransport {
 }
 
 impl SessionTransport {
+    /// What the far end does while nobody types. A real board needs no help.
+    fn idle(&mut self) {
+        if let Self::Sim(sim) = self {
+            sim.tick();
+        }
+    }
+
     /// Bring a serial port into step before its first request (BVM04h 2.2):
     /// `00`, a HELLO with a fresh nonce, discard until it is answered. An
     /// earlier, aborted session may have left half a frame in the board's
@@ -1595,11 +1606,12 @@ pub fn render_blink_eject(options: &EjectBlinkOptions) -> Result<(String, EjectR
 
 pub fn run_repl<R, W>(options: &ReplOptions, input: R, output: W) -> Result<(), CliError>
 where
-    R: BufRead,
+    R: ReplInput,
     W: Write,
 {
     let (connection_label, transport) = open_repl_transport(options)?;
-    run_repl_with_connection(options, connection_label, transport, input, output)
+    let idle = SessionTransport::idle;
+    run_repl_with_connection(options, connection_label, transport, idle, input, output)
 }
 
 #[cfg(test)]
@@ -1618,6 +1630,7 @@ where
         options,
         repl_connection_label(options),
         transport,
+        |_| {},
         input,
         output,
     )
@@ -1627,12 +1640,13 @@ fn run_repl_with_connection<T, R, W>(
     options: &ReplOptions,
     connection_label: impl Into<String>,
     transport: T,
+    idle: fn(&mut T),
     input: R,
     mut output: W,
 ) -> Result<(), CliError>
 where
     T: RawFrameTransport,
-    R: BufRead,
+    R: ReplInput,
     W: Write,
 {
     let mut client: BoardVmClient<_, 512, 768, 768> = BoardVmClient::new(transport);
@@ -1652,7 +1666,7 @@ where
     write_hello(&mut output, &hello)?;
     write_repl_help(&mut output)?;
 
-    run_repl_loop(&mut client, &mut state, input, output)
+    run_repl_loop(&mut client, &mut state, idle, input, output)
 }
 
 #[cfg(test)]
@@ -2050,22 +2064,28 @@ fn map_protocol_transport_error(error: ProtocolError) -> board_vm_client::Transp
 fn run_repl_loop<T, R, W>(
     client: &mut BoardVmClient<T, 512, 768, 768>,
     state: &mut ReplState,
+    idle: fn(&mut T),
     mut input: R,
     mut output: W,
 ) -> Result<(), CliError>
 where
     T: RawFrameTransport,
-    R: BufRead,
+    R: ReplInput,
     W: Write,
 {
-    let mut line = String::new();
     loop {
         write!(output, "board-vm> ")?;
         output.flush()?;
-        line.clear();
-        if input.read_line(&mut line)? == 0 {
+        let line = loop {
+            match input.wait()? {
+                ReplEvent::Line(line) => break Some(line),
+                ReplEvent::Idle => idle(client.transport_mut()),
+                ReplEvent::End => break None,
+            }
+        };
+        let Some(line) = line else {
             break;
-        }
+        };
         // A typo at a prompt should not end the session (and, for the
         // simulator, throw away the board's state): report it and re-prompt.
         let command = match parse_repl_line(&line) {

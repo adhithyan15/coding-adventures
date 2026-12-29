@@ -233,11 +233,12 @@ Words are separated by one or more spaces or tabs.
 | `quit` | end the session |
 
 Without `foreground`, `run` sends the BACKGROUND_RUN flag. A real device then
-executes only a short slice (at most 13 instructions) before answering
-`running`, and continues only if its firmware polls the background run.
-`sim://` answers `running` the same way and then carries the run on until it
-has used the budget (at most 100000 instructions), so the pin events of that
-stretch are in the same reply. With `foreground` the flag is
+executes one slice, up to the program's first backward jump or first sleep
+(BVM22), before answering `running`, and continues only if its firmware polls
+the background run. `sim://` answers the same way. Its main loop then turns
+four slices before each later request, so a run goes on until it halts or is
+stopped, whatever its budget, and each reply carries the pin events of its own
+exchange. With `foreground` the flag is
 not sent: the device executes up to the whole budget and answers when done,
 with `halted`, `faulted` or `budget_exceeded`. A foreground run must finish
 within `--timeout-ms`.

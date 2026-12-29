@@ -130,10 +130,12 @@ fn every_line_gets_exactly_one_response() {
             input.extend(line);
             input.push(b'\n');
         }
-        input.extend_from_slice(b"ping\n");
+        // A random line may have left a run going; its events would follow
+        // on the ping.
+        input.extend_from_slice(b"stop\nping\n");
         let (status, lines) = converse(sim(), &input);
         assert_eq!(status, 0, "round {round}");
-        assert_eq!(lines.len(), count + 2, "round {round}");
+        assert_eq!(lines.len(), count + 3, "round {round}");
         assert_eq!(lines.last().unwrap(), "ok ping", "round {round}");
         for line in &lines {
             assert!(line.is_ascii() && !line.contains('\r'), "{line:?}");

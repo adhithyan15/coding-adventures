@@ -26,20 +26,22 @@
 //!
 //! # The run goes on
 //!
-//! A board answers a background `RUN` after its first slice and then advances
-//! the program in its main loop. Nothing here runs between requests, so after
-//! such an answer [`SimLink`] turns that loop itself until the run has used
-//! the request's instruction budget, counted across slices and never more
-//! than [`MAX_RUN_ON`]. A real board goes on until it is stopped; the budget
-//! here is what keeps a request that never ends from never returning.
+//! A board answers a background `RUN` after its first slice, and its main
+//! loop then advances the program whenever no frame is waiting. Here the loop
+//! turns at two moments: [`SLICES_PER_EXCHANGE`] slices before each request,
+//! standing for the time the link takes, and one on each [`SimLink::tick`],
+//! for a front end that is waiting for its user. The run goes on until it
+//! halts or is stopped; the request's budget does not end it. So a reply
+//! carries the pin events of its own exchange, and a host that assumes a run
+//! is over when `RUN` is answered is wrong here as it is on a board.
+//!
+//! Whether a profile's loop advances runs at all is
+//! [`Profile::advances_background_runs`].
 
 use std::io::Write;
 
 use board_vm_client::{RawFrameTransport, TransportError};
-use board_vm_protocol::{
-    decode_frame, decode_run_report_header, decode_run_request, decode_wire_frame,
-    encode_wire_frame, MessageType, RunStatus, RUN_FLAG_BACKGROUND_RUN,
-};
+use board_vm_protocol::{decode_wire_frame, encode_wire_frame};
 use board_vm_runtime::GpioMode;
 use board_vm_virtual::{Event, Options, Profile, SharedClock, VirtualBoard, MAX_BUDGET_CEILING};
 
@@ -51,8 +53,8 @@ pub const SIM_ENDPOINT_SCHEME: &str = "sim://";
 /// that can; BVM26 section 6 says when it changes.
 pub const DEFAULT_SIM_PROFILE: Profile = Profile::Esp32;
 
-/// The most instructions a background run is advanced after one request.
-pub const MAX_RUN_ON: u32 = 100_000;
+/// Turns of the board's main loop that pass while a request crosses the link.
+pub const SLICES_PER_EXCHANGE: u32 = 4;
 
 /// The most events kept for one request.
 const MAX_EVENTS: usize = 100_000;
@@ -64,6 +66,16 @@ const MAX_LINES_PER_EXCHANGE: usize = 24;
 /// True when `endpoint` names the simulator (`sim://...`).
 pub fn is_sim_endpoint(endpoint: &str) -> bool {
     endpoint.starts_with(SIM_ENDPOINT_SCHEME)
+}
+
+/// Is `text` meant as a scenario: is its first statement `board`?
+fn is_scenario(text: &str) -> bool {
+    text.lines()
+        .find_map(|line| {
+            let code = line.split('#').next().unwrap_or("");
+            code.split_ascii_whitespace().next()
+        })
+        .is_some_and(|word| word == "board")
 }
 
 /// What one request did to the pins.
@@ -106,6 +118,13 @@ impl SimLink {
             "" => Some(DEFAULT_SIM_PROFILE),
             name => Profile::from_name(name),
         };
+        if named.is_none() && !is_scenario(wanted) {
+            let names: Vec<&str> = Profile::ALL.iter().map(|(name, _)| *name).collect();
+            return Err(format!(
+                "sim:// takes a profile ({}) or a scenario starting `board <profile>`",
+                names.join(", ")
+            ));
+        }
         let board = match named {
             Some(profile) => VirtualBoard::new(profile, clock, options),
             None => VirtualBoard::from_scenario(wanted, clock, options)
@@ -140,8 +159,16 @@ impl SimLink {
         response_out: &mut [u8],
     ) -> (Result<usize, TransportError>, Activity) {
         let mut activity = Activity::default();
+        self.turn(SLICES_PER_EXCHANGE, &mut activity);
         let result = self.send(request, response_out, &mut activity);
         (result, activity)
+    }
+
+    /// One turn of the board's main loop with no frame waiting.
+    pub fn tick(&mut self) -> Activity {
+        let mut activity = Activity::default();
+        self.turn(1, &mut activity);
+        activity
     }
 
     fn send(
@@ -163,49 +190,24 @@ impl SimLink {
             .iter()
             .position(|&byte| byte == 0)
             .ok_or(TransportError::Io)?;
-        let len = decode_wire_frame(&outcome.reply[..=end], response_out)
-            .map_err(|_| TransportError::ResponseTooLarge)?;
-        if let Some((budget, done)) = background_budget(request, &response_out[..len]) {
-            self.run_on(budget, done, activity);
-        }
-        Ok(len)
+        decode_wire_frame(&outcome.reply[..=end], response_out)
+            .map_err(|_| TransportError::ResponseTooLarge)
     }
 
-    /// The firmware's main loop, one instruction a turn.
-    fn run_on(&mut self, budget: u32, mut done: u32, activity: &mut Activity) {
-        let limit = budget.min(MAX_RUN_ON);
-        // Every slice runs at least one instruction, so `limit` turns are
-        // enough; the count is a bound that does not rest on that.
-        for _ in 0..limit {
-            if done >= limit {
-                return;
-            }
+    /// Up to `slices` slices of the background run, if there is one.
+    fn turn(&mut self, slices: u32, activity: &mut Activity) {
+        if !self.board.profile().advances_background_runs() {
+            return;
+        }
+        for _ in 0..slices {
+            // A budget of one is one slice. With no run, a hung board or a
+            // faulted one there is nothing to add.
             let Ok(poll) = self.board.poll(1) else {
                 return;
             };
             activity.take(poll.events, poll.dropped_events);
-            match poll.report {
-                Ok(Some(report)) if report.status == RunStatus::Running => {
-                    done = report.instructions_executed;
-                }
-                _ => return,
-            }
         }
     }
-}
-
-/// The budget of `request` and the instructions used so far, if it started a
-/// background run that `reply` says is still going.
-fn background_budget(request: &[u8], reply: &[u8]) -> Option<(u32, u32)> {
-    let request = decode_frame(request).ok()?;
-    let reply = decode_frame(reply).ok()?;
-    if request.message_type != MessageType::RUN || reply.message_type != MessageType::RUN_REPORT {
-        return None;
-    }
-    let run = decode_run_request(request.payload).ok()?;
-    let (report, _) = decode_run_report_header(reply.payload).ok()?;
-    let going = run.flags & RUN_FLAG_BACKGROUND_RUN != 0 && report.status == RunStatus::Running;
-    going.then_some((run.instruction_budget, report.instructions_executed))
 }
 
 /// One event as the words `board-vm repl` prints.
@@ -238,6 +240,14 @@ pub struct SimTransport<W: Write> {
 impl<W: Write> SimTransport<W> {
     pub fn new(link: SimLink, log: W) -> Self {
         Self { link, log }
+    }
+
+    /// One turn of the board's main loop, printing what it did.
+    pub fn tick(&mut self) {
+        let activity = self.link.tick();
+        if activity != Activity::default() {
+            self.report(&activity);
+        }
     }
 
     fn report(&mut self, activity: &Activity) {

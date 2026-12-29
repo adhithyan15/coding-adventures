@@ -1,8 +1,7 @@
 //! `run`, `run .. foreground` and `clock` against the real device dispatcher.
 //!
-//! `sim://` carries a background run on to its budget after answering, so what
-//! a real board's first answer looks like is pinned against
-//! `board-vm-device` alone.
+//! A real board's answers are pinned here against `board-vm-device` with no
+//! main loop behind it; `sim://`, which has one, is in `sim.rs`.
 
 mod common;
 

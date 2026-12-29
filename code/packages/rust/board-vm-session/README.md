@@ -73,7 +73,8 @@ For a real board replace `--endpoint sim://` with `--port /dev/cu.usbmodem...`
   time the line needs for one 65,536-byte console chunk (6.7 s at 115200 baud
   with the default timeout), however slowly or copiously the board sends.
 - `sim://` is a virtual board over fake peripherals. It answers a background
-  run `running`, as a board does, then carries it on up to the budget.
+  run `running` after one slice, as a board does, and goes on a few slices
+  before each later request until the program halts or is stopped.
 
 ## The pieces
 

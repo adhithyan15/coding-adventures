@@ -1577,9 +1577,22 @@ virtual board.
   profile".
 - The default is `esp32` because the `uno-r4-wifi` profile cannot answer
   `CAPS_QUERY` until BVM22 3.4; it changes with `Sim.new`'s.
-- A background run is answered `running`, as on a board, and then advanced up
-  to the request's instruction budget (at most 100000). A real board has no
-  such end: it runs until stopped.
+- A background run is answered `running` after its first slice, with that
+  slice's events, as on a board. The main loop then turns
+  `SLICES_PER_EXCHANGE` (4) slices before each later request, standing for
+  link time, and `board-vm repl` turns it once every 500 ms of waiting. The
+  run goes on until it halts or is stopped; the request's budget does not end
+  it. Events are on the reply of the exchange in which they happened.
+- Whether a loop advances runs is the profile's
+  (`Profile::advances_background_runs`). `uno-r4-wifi` stands for the
+  **SerialUSB server**, which polls whenever no frame is waiting and is the
+  server whose capabilities the profile has; the Serial1 UART server never
+  polls and has no profile. `esp32`, `pico` and `pico-w` have no server to
+  stand for and advance too, although their firmware helpers do not poll yet
+  (#24182): on this point they are kinder than any board today.
+- **BVM28 E1** (`claude/bvm-esp32-backend`) adds three associated slot types
+  to `Esp32Backend`. The virtual `Backend` implements that trait, so whichever
+  of the two branches merges second must add them.
 - A module over 248 bytes is now refused on `sim://`, as on a board.
 - The session keeps one board across reconnections.
 

@@ -92,17 +92,17 @@ fn budget_board_errors_and_reads_are_reported_and_survivable() {
 }
 
 #[test]
-fn a_background_run_is_answered_running_and_still_reports_its_pins() {
-    let input = format!("{BLINK}\nrun 1 1000\n");
+fn a_background_run_is_answered_running_and_its_events_follow_until_it_halts() {
+    let input = format!("{BLINK}\nrun 1 1000\nping\nping\n");
     let (_, lines) = converse(sim(), input.as_bytes());
     assert!(lines[2].contains(" status=running "), "{}", lines[2]);
-    assert_eq!(
-        lines[2].matches("gpio_write:13:high").count(),
-        3,
-        "{}",
-        lines[2]
+    assert!(lines[2].contains("gpio_write:13:high"), "{}", lines[2]);
+    // The run is not over when `run` is answered: its close comes later.
+    assert!(!lines[2].contains("gpio_close:13"), "{}", lines[2]);
+    assert!(
+        lines[3..].iter().any(|line| line.contains("gpio_close:13")),
+        "{lines:#?}"
     );
-    assert!(lines[2].ends_with(";gpio_close:13"), "{}", lines[2]);
 }
 
 #[test]
@@ -124,17 +124,17 @@ fn a_refused_request_still_reports_what_the_pins_did_first() {
 fn event_lists_are_bounded_and_say_what_they_left_out() {
     // An endless toggle: far more events than the HAL or a response holds.
     let input = "upload 1 asm push_u8:5 push_u8:1 call:gpio_open local_set:0 label:t \
-        local_get:0 push_true call:gpio_write jump:t\nrun 1 4000\nstop\nping\n";
+        local_get:0 push_true call:gpio_write jump:t\nrun 1 4000 foreground\nstop\nping\n";
     let (_, lines) = converse(sim(), input.as_bytes());
     let run = &lines[2];
     let events = run.split(" events=").nth(1).unwrap();
     let (listed, dropped) = events.split_once(" events_dropped=").unwrap();
     assert_eq!(listed.split(';').count(), 64);
-    // 1 open + 999 writes in 4000 instructions; 64 listed.
-    assert_eq!(dropped, "936");
-    // The virtual board records pins, not handles, so a loss leaves no doubt
-    // about which pin a later event means.
-    assert!(lines[3].ends_with("events=gpio_close:5"), "{}", lines[3]);
+    // 1 open, 999 writes in 4000 instructions and the release at the end of
+    // the run; 64 listed.
+    assert_eq!(dropped, "937");
+    // The run is over, so nothing follows.
+    assert!(!lines[3].contains("events"), "{}", lines[3]);
     assert_eq!(lines[4], "ok ping");
 }
 

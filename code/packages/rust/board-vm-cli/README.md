@@ -145,7 +145,8 @@ REPL line prints an error and re-prompts instead of ending the session.
 
 Each request prints at most 24 `[sim]` event lines, then one summary:
 `[sim] ... <n> events hidden`, with `; <n> events dropped` if more than 100000
-happened. A background run is answered `Running` and then carried on until it
-has used its instruction budget (at most 100000), so the pins it moved in that
-stretch print with the request that started it.
+happened.
 
+A background run is answered `Running` after one slice. The simulated board
+then goes on: four slices before each later request, and one every 500 ms
+while the REPL waits for you, so a blink keeps printing until you `stop` it.

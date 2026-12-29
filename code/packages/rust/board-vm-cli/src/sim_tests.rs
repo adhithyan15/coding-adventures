@@ -3,6 +3,7 @@
 use super::*;
 use crate::{DEFAULT_HOST_NONCE, DEFAULT_PROGRAM_ID};
 use board_vm_client::BoardVmClient;
+use board_vm_protocol::{decode_frame, MessageType, RunStatus, RUN_FLAG_BACKGROUND_RUN};
 use std::io;
 
 type Client = BoardVmClient<SimTransport<Vec<u8>>, 512, 768, 768>;
@@ -62,31 +63,88 @@ fn an_endpoint_names_a_profile_or_carries_a_scenario_and_says_which_counts() {
     }
 }
 
+/// A background slice sleeps at most once (BVM22), so sleeps bound how many
+/// slices a reply covers. Which pin writes fall in which slice is the
+/// runtime's business and is not pinned here.
+fn sleeps(text: &str) -> usize {
+    text.matches("[sim] sleep").count()
+}
+
+/// What `call` printed.
+fn printed<T>(client: &mut Client, call: impl FnOnce(&mut Client) -> T) -> (T, String) {
+    client.transport_mut().log.clear();
+    let value = call(client);
+    (value, text(client).to_owned())
+}
+
 #[test]
-fn a_background_run_is_answered_at_once_and_then_goes_on() {
-    let mut client = uploaded("sim://");
-    let run = client
-        .run(DEFAULT_PROGRAM_ID, RUN_FLAG_BACKGROUND_RUN, 14, 0)
-        .unwrap();
-    assert_eq!(run.status, RunStatus::Running);
-    let stop = client.stop().unwrap();
-    assert_eq!(stop.status, RunStatus::Stopped);
-    let log = text(&client);
-    for expected in ["[sim] D13 open Output", "[sim] D13 HIGH", "[sim] D13 close"] {
-        assert!(log.contains(expected), "{log}");
+fn a_background_run_is_answered_after_one_slice_and_goes_on_until_stopped() {
+    let mut client = uploaded("sim://uno-r4-wifi");
+    // A budget of one instruction: it does not end a background run.
+    let (run, log) = printed(&mut client, |c| {
+        c.run(DEFAULT_PROGRAM_ID, RUN_FLAG_BACKGROUND_RUN, 1, 0)
+    });
+    assert_eq!(run.unwrap().status, RunStatus::Running);
+    assert_eq!(sleeps(&log), 1, "{log}");
+
+    // Each later exchange has what passed while it crossed the link: more
+    // than one slice, and no more than the named number.
+    let link = 2..=SLICES_PER_EXCHANGE as usize;
+    for _ in 0..3 {
+        let (_, log) = printed(&mut client, |c| c.ping().unwrap());
+        assert!(link.contains(&sleeps(&log)), "{log}");
     }
-    assert!(log.find("D13 HIGH") < log.find("D13 close"));
+    let (stop, log) = printed(&mut client, Client::stop);
+    assert_eq!(stop.unwrap().status, RunStatus::Stopped);
+    assert!(link.contains(&sleeps(&log)), "{log}");
+    assert!(log.ends_with("[sim] D13 close\n"), "{log}");
+
+    let (_, log) = printed(&mut client, |c| c.ping().unwrap());
+    assert_eq!(log, "");
+}
+
+#[test]
+fn a_tick_is_one_slice_and_every_profile_has_a_loop() {
+    for (name, profile) in Profile::ALL {
+        assert!(profile.advances_background_runs(), "{name}");
+        let mut client = uploaded(&format!("sim://{name}"));
+        let (_, log) = printed(&mut client, |c| c.transport_mut().tick());
+        assert_eq!(log, "", "no run yet");
+        client
+            .run(DEFAULT_PROGRAM_ID, RUN_FLAG_BACKGROUND_RUN, 100, 0)
+            .unwrap();
+        // A tick is at most one slice: some have nothing to print.
+        let mut all = 0;
+        for _ in 0..8 {
+            let (_, log) = printed(&mut client, |c| c.transport_mut().tick());
+            assert!(sleeps(&log) <= 1, "{name}: {log}");
+            all += sleeps(&log);
+        }
+        assert!(all >= 2, "{name}: {all}");
+    }
 }
 
 #[test]
 fn a_flood_of_events_is_cut_and_counted() {
     let mut client = uploaded("sim://");
-    client
-        .run(DEFAULT_PROGRAM_ID, RUN_FLAG_BACKGROUND_RUN, 1_000, 0)
-        .unwrap();
-    let log = text(&client);
+    let (_, log) = printed(&mut client, |c| c.run(DEFAULT_PROGRAM_ID, 0, 1_000, 0));
     assert_eq!(log.lines().count(), MAX_LINES_PER_EXCHANGE + 1);
     assert!(log.contains("events hidden"), "{log}");
+}
+
+#[test]
+fn an_unknown_name_is_told_the_profiles() {
+    for wanted in ["sim://mega", "sim://./x.scenario", "sim://# only a comment"] {
+        let refusal = SimLink::open(wanted).err().unwrap();
+        assert_eq!(
+            refusal,
+            "sim:// takes a profile (uno-r4-wifi, esp32, pico, pico-w) \
+             or a scenario starting `board <profile>`"
+        );
+    }
+    // A scenario may start with comments, and its mistakes keep their line.
+    let refusal = SimLink::open("sim://# mine\n\nboard mega").err().unwrap();
+    assert!(refusal.contains("scenario line 3"), "{refusal}");
 }
 
 #[test]
