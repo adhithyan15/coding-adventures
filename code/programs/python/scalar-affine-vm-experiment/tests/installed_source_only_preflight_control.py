@@ -222,7 +222,7 @@ def make_controls(
                     )
                     result["handed_off"] = True
                     result["capture"] = handoff[1]
-                except BaseException as error:
+                except SourceBindingError as error:
                     result["handed_off"] = False
                     result["error"] = error
                 result.update(
