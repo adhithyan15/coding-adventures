@@ -55,11 +55,11 @@
 # release builds) with `#pragma GCC optimize`, so the bench's own files keep
 # the board's flags, exactly as in BVM20's builds.
 set -euo pipefail
-# Every build runs with the network denied (BVM21a, nonet.sh): re-run this
-# script inside the wrapper unless the network is already unreachable. If the
-# wrapper cannot set the sandbox up, it exits and nothing is built.
+# Every build runs with the network denied (BVM21a, nonet.sh): each run of
+# this script re-runs itself once through the wrapper, which applies its own
+# sandbox (see nonet.sh for BVM_NONET). If it cannot, nothing is built.
 nonet="$(cd "$(dirname "$0")" && pwd)/../../nonet.sh"
-"$nonet" --check || exec "$nonet" /bin/bash "$0" "$@"
+[[ ${BVM_NONET:-} == "$$" ]] || exec "$nonet" /bin/bash "$0" "$@"
 if [[ $# -ne 4 ]]; then
     echo "usage: build_wasm.sh <wasm3|wamr_classic|wamr_fast|wamr_aot> <esp32|pico|uno_r4> <emit-dir> <out-dir>" >&2
     exit 2

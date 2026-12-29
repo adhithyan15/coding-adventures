@@ -15,8 +15,9 @@ git's protocol list) so that what stops them is the operating system alone.
 
 The wrapper must also exit non-zero, without running the command, when the
 sandbox cannot be set up: a missing sandbox-exec, one that fails, one that
-runs the command without denying anything, and a real profile that does not
-apply because the process is already in another sandbox.
+runs the command without denying anything, and any other sandbox already in
+force, above all one that allows a single loopback port (an allow-list
+proxy's), which every fixed probe would take for a full denial.
 
 Needs macOS, curl, git, openssl and cmake (on PATH, or named by BVM_CMAKE).
 A missing tool fails the test: a missing check is never a pass.
@@ -229,12 +230,30 @@ class Denied(unittest.TestCase):
         self.assertNotEqual(run([str(NONET), *fetch("layered")]).returncode, 0)
         self.assertEqual(server.connections, seen)
 
-    def test_a_child_of_a_child_is_denied_too(self):
-        nested = inside(["/bin/bash", "-c", f"/bin/bash '{NONET}' --check"])
-        self.assertEqual(nested.returncode, 0, nested.stderr)
+    def test_a_wrapped_command_can_wrap_again(self):
+        # build_wasm.sh runs build.sh: our profile applies on top of itself.
+        nested = inside(["/bin/bash", str(NONET), "/bin/echo", "ran"])
+        self.assertEqual(
+            (nested.returncode, nested.stdout), (0, "ran\n"), nested.stderr
+        )
 
-    def test_check_says_the_network_is_reachable_outside(self):
-        self.assertEqual(run([str(NONET), "--check"]).returncode, 1)
+    def test_the_build_scripts_lines_go_through_the_wrapper_every_time(self):
+        # A leftover or inherited BVM_NONET must not skip it.
+        line = '[[ ${BVM_NONET:-} == "$$" ]] || exec "$nonet" /bin/bash "$0" "$@"'
+        for name in ("build.sh", "interp/wasm/build_wasm.sh",
+                     "interp/micropython/build_mpy.sh",
+                     "interp/espruino/build_espruino.sh"):  # fmt: skip
+            self.assertIn(f"\n{line}\n", (HERE / name).read_text(), name)
+        script = self.root / "build.sh"
+        script.write_text(
+            f"nonet='{NONET}'\n{line}\necho \"$https_proxy ${{BVM_NONET}} $$\"\n"
+        )
+        for leftover in ("", "1"):
+            with self.subTest(leftover=leftover):
+                got = run(["env", f"BVM_NONET={leftover}", "/bin/bash", str(script)])
+                self.assertEqual(got.returncode, 0, got.stderr)
+                proxy, marked, pid = got.stdout.split()
+                self.assertEqual((proxy, marked), ("http://127.0.0.1:9", pid))
 
     def test_a_command_status_is_passed_through(self):
         self.assertEqual(inside(["/bin/bash", "-c", "exit 5"]).returncode, 5)
@@ -282,6 +301,45 @@ class FailsClosed(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 97)
         self.assertIn("still reachable", result.stderr)
+
+    def partial(self, port: int) -> str:
+        """A sandbox that denies the network but for one loopback port."""
+        return (
+            "(version 1)(allow default)(deny network*)"
+            f'(allow network-outbound (remote ip "localhost:{port}"))'
+        )
+
+    def test_a_sandbox_that_allows_one_port_is_refused(self):
+        server = Server(self.root)
+        self.addCleanup(server.close)
+        port = server.server.server_address[1]
+        outer = [SANDBOX, "-p", self.partial(port)]
+        curl = [need("curl"), "--noproxy", "*", "-sS", "--max-time", "20"]
+        fetch = [*curl, "-o", "/dev/null", f"{server.url}/"]
+        # The control: under that sandbox the command does reach the server.
+        control = run([*outer, *fetch])
+        self.assertEqual(control.returncode, 0, control.stderr)
+        self.assertEqual(server.connections, 1)
+        for entry in ([str(NONET)], [str(NONET), "--inside"]):
+            with self.subTest(entry=entry[1:]):
+                got = run([*outer, "/bin/bash", *entry, *fetch])
+                self.assertEqual(got.returncode, 97, got.stderr)
+                self.assertEqual(server.connections, 1)
+
+    def test_an_address_a_proxy_variable_names_is_probed(self):
+        # A wrapper that "sandboxes" nothing, so only the probes can refuse.
+        server = Server(self.root)
+        self.addCleanup(server.close)
+        fake = self.fake('shift 2; exec "$@"')
+        for value in (server.url, server.url.removeprefix("http://")):
+            for name in ("https_proxy", "ANY_PROXY"):
+                with self.subTest(name=name, value=value):
+                    seen = server.connections
+                    got = self.refused(
+                        ["env", f"{name}={value}", str(NONET), "--sandbox-exec", fake]
+                    )
+                    self.assertEqual(got.returncode, 97, got.stderr)
+                    self.assertGreater(server.connections, seen)
 
     def test_a_profile_that_cannot_be_applied(self):
         # A real failure, no fake: inside another sandbox (one that denies

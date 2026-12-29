@@ -61,11 +61,11 @@
 # machine" in the bench README), and an image that still holds a local path
 # is refused.
 set -euo pipefail
-# Every build runs with the network denied (BVM21a, nonet.sh): re-run this
-# script inside the wrapper unless the network is already unreachable. If the
-# wrapper cannot set the sandbox up, it exits and nothing is built.
+# Every build runs with the network denied (BVM21a, nonet.sh): each run of
+# this script re-runs itself once through the wrapper, which applies its own
+# sandbox (see nonet.sh for BVM_NONET). If it cannot, nothing is built.
 nonet="$(cd "$(dirname "$0")" && pwd)/../../nonet.sh"
-"$nonet" --check || exec "$nonet" /bin/bash "$0" "$@"
+[[ ${BVM_NONET:-} == "$$" ]] || exec "$nonet" /bin/bash "$0" "$@"
 if [[ $# -ne 3 ]]; then
     echo "usage: build_espruino.sh <esp32|linux> <emit-dir> <out-dir>" >&2
     exit 2

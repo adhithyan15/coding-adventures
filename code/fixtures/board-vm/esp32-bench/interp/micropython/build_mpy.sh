@@ -23,11 +23,11 @@
 #           is also what Board VM's image uses; the build checks it
 #   uno_r4  internal flash: nothing to set, recorded as n/a
 set -euo pipefail
-# Every build runs with the network denied (BVM21a, nonet.sh): re-run this
-# script inside the wrapper unless the network is already unreachable. If the
-# wrapper cannot set the sandbox up, it exits and nothing is built.
+# Every build runs with the network denied (BVM21a, nonet.sh): each run of
+# this script re-runs itself once through the wrapper, which applies its own
+# sandbox (see nonet.sh for BVM_NONET). If it cannot, nothing is built.
 nonet="$(cd "$(dirname "$0")" && pwd)/../../nonet.sh"
-"$nonet" --check || exec "$nonet" /bin/bash "$0" "$@"
+[[ ${BVM_NONET:-} == "$$" ]] || exec "$nonet" /bin/bash "$0" "$@"
 board=$1
 emit=$(cd "$2" && pwd)
 out=$3
