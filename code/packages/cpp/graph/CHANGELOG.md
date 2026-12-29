@@ -6,6 +6,9 @@ All notable changes to this package will be documented in this file.
 
 ### Added
 
+- Add standalone iterative `is_bipartite(const Graph&)` over all components,
+  with explicit loop rejection and weight-independent two-coloring.
+
 - Add deterministic iterative `eulerian_trail(const Graph&)` with edge-ID
   traversal, loop/isolate semantics, and an optional node route.
 

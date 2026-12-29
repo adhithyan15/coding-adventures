@@ -25,7 +25,8 @@ graph algorithms.
   The standalone `bridges.hpp` header adds an iterative bridge query.
   The standalone `two_edge_connected_components.hpp` header adds the sorted
   partition that survives every individual edge deletion. The standalone
-  `eulerian_trail.hpp` header adds a deterministic edge-once walk.
+  `eulerian_trail.hpp` header adds a deterministic edge-once walk. The
+  standalone `bipartite.hpp` header adds a whole-graph two-color query.
 
 Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 (carrying an `ErrorKind`). Edge sorting uses a faithful `total_cmp` (Rust
@@ -41,6 +42,7 @@ Where the Rust crate returns `Result`, this port throws `ca::graph::Error`
 #include "bridges.hpp"
 #include "two_edge_connected_components.hpp"
 #include "eulerian_trail.hpp"
+#include "bipartite.hpp"
 namespace g = ca::graph;
 
 g::Graph gr(g::Repr::AdjacencyList);
@@ -56,6 +58,7 @@ auto blocks = g::biconnected_components(gr);
 auto cut_edges = g::bridges(gr);
 auto durable_edge_components = g::two_edge_connected_components(gr);
 auto trail = g::eulerian_trail(gr); // optional<vector<string>>
+bool bipartite = g::is_bipartite(gr);
 // forest.edges, forest.components, forest.total_weight
 ```
 
@@ -116,6 +119,13 @@ route, and ignores weights. This Graph does not represent parallel edges.
 Sorted edge IDs and incidences determine the route. The iterative walk uses
 O(V+E) auxiliary state after `Graph::edges()`; endpoint indexing and sorting
 add logarithmic costs, and matrix edge enumeration scans O(V²) cells.
+
+`is_bipartite(gr)` checks every connected component with an iterative
+two-color queue. Empty graphs and isolates return true; a self-loop or an
+edge between equally colored vertices returns false. Edge weights do not
+affect the result. Ordered map lookups cost O(log V): adjacency-list time is
+O((V+E) log V), matrix row scans give O(V² log V) worst-case time, and the
+color map and queue use O(V) auxiliary storage.
 
 `minimum_spanning_tree` keeps its connected-only behavior and throws
 `ErrorKind::NotConnected` when the graph is disconnected. The additive forest

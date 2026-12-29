@@ -31,3 +31,7 @@ sh tools/run_eulerian_trail.sh
 sh tools/public_eulerian_consumer.sh
 sh tools/negative_eulerian_controls.sh
 sh tools/fuzz_eulerian_gcc.sh
+sh tools/run_bipartite.sh
+sh tools/public_bipartite_consumer.sh
+sh tools/negative_bipartite_controls.sh
+sh tools/fuzz_bipartite_gcc.sh
