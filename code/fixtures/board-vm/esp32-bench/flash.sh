@@ -1,8 +1,14 @@
 #!/bin/bash
 # Flash a build.sh output: flash.sh <board> <out-dir> <port>
 #
-#   esp32   esptool over the CP2102, as arduino-cli upload would
-#   uno_r4  bootloader entry over SWD, then arduino-cli upload with no touch;
+#   esp32   esptool over the CP2102, as arduino-cli upload would. Every
+#           file written comes from <out-dir> (arduino-cli copies the
+#           core's boot_app0.bin there), so a caller that has hashed the
+#           build directory has hashed everything that reaches the flash.
+#   uno_r4  bootloader entry over SWD, then arduino-cli upload with no touch
+#           of exactly <out-dir>/bvm_bench.ino.bin (--input-file: bossac
+#           writes that file and no other; --input-dir chose the same file
+#           by name, checked with arduino-cli 1.3.1's -v output);
 #           <port> is usb:2341:1002 (the R4 WiFi's ESP32-S3 USB bridge, which
 #           also serves CMSIS-DAP). The very first flash of a board whose
 #           firmware owns the RA4M1's native USB needs RESET held while
@@ -16,7 +22,8 @@ case "$board" in
 esp32)
     tools=$(cd "${BVM_ESP32_TOOLS:?}" && pwd)
     esptool=$(ls -d "$tools"/arduino-data/packages/esp32/tools/esptool_py/*/esptool | head -1)
-    boot_app0=$(ls "$tools"/arduino-data/packages/esp32/hardware/esp32/*/tools/partitions/boot_app0.bin | head -1)
+    boot_app0="$out/boot_app0.bin"
+    [[ -f "$boot_app0" ]] || { echo "$out has no boot_app0.bin" >&2; exit 1; }
     "$esptool" --chip esp32 --port "$port" --baud 921600 --before default-reset --after hard-reset \
         write-flash -z --flash-mode keep --flash-freq keep --flash-size keep \
         0x1000 "$out/bvm_bench.ino.bootloader.bin" \
@@ -45,7 +52,7 @@ uno_r4)
     ARDUINO_DIRECTORIES_DATA="$data" ARDUINO_DIRECTORIES_DOWNLOADS="$data/../arduino-downloads" \
         ARDUINO_DIRECTORIES_USER="$data/../arduino-user" \
         "${BVM_ARDUINO_CLI:-arduino-cli}" upload -p "$dev" --fqbn arduino:renesas_uno:unor4wifi \
-        --upload-property upload.use_1200bps_touch=false --input-dir "$out" >&2
+        --upload-property upload.use_1200bps_touch=false --input-file "$out/bvm_bench.ino.bin" >&2
     "$host" resolve "$port" 15 >/dev/null
     swd_set_stay_and_reset 0
     trap - EXIT

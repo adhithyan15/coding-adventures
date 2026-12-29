@@ -30,6 +30,10 @@ WORKLOADS = ("toggle", "mix", "pulse")
 INTERPRETERS = {
     "micropython": ("mpy", ("bytecode", "native", "viper")),
     "espruino": ("espruino", ("source", "ram", "flash")),
+    # WebAssembly (interp/wasm): one runtime build per run, so one variant.
+    "wasm3": ("wasm3", ("interp",)),
+    "wamr_classic": ("wamr", ("classic",)),
+    "wamr_fast": ("wamr", ("fast",)),
 }
 
 

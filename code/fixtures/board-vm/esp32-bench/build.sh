@@ -2,7 +2,7 @@
 # Build one benchmark image: build.sh <board> <mode> <workload> <out-dir>
 #
 #   board     esp32 | uno_r4 | pico
-#   mode      live | embedded | native | handwritten
+#   mode      live | embedded | native | handwritten | hosted
 #   workload  mix | toggle | pulse | edit<N>   ("any" for live: one live
 #             image serves every workload)
 #
@@ -13,6 +13,23 @@
 #                          and its Arm GCC                         [uno_r4, pico]
 #   BVM_ARDUINO_CLI        arduino-cli binary (default arduino-cli) [esp32, uno_r4]
 #   BVM_BENCH_HOST         the bvm-bench host binary
+#   BVM_BENCH_HOSTED_DIR   hosted only: C sources that run the workload
+#                          (BVM21: a WebAssembly runtime and its module)
+#   BVM_BENCH_HOSTED_MODE  hosted only: the mode name its chunks report
+#
+# "hosted" is how BVM21 measures a runtime that runs a compiled-in program
+# (a WebAssembly interpreter, say) with this bench's own port and core, so
+# that every effect is timed by exactly the code BVM20's builds use. The
+# core treats it as a native build: each trial calls bench_workload(),
+# which BVM_BENCH_HOSTED_DIR's bench_workload.c defines. Everything in that
+# directory is staged beside the core. Its top-level hosted_*.c files are
+# the runtime's own sources: the Arduino boards compile them as sketch
+# files; the Pico's build.rs compiles them without the bench's -Werror and
+# links the toolchain's C library for them (boards/pico/build.rs). A
+# runtime whose sources include their headers by bare name from several
+# directories lists those directories, relative to the hosted directory, one
+# per line in hosted_include_dirs.txt; the Arduino boards add each as -I.
+# (The Pico's build.rs does not read it, so a Pico build refuses it.)
 #
 # Every board compiles the same core/ sources, the same generated module and
 # ejected C, and its own port layer (boards/<board>/). Writes the image, the
@@ -22,7 +39,7 @@ set -euo pipefail
 board=$1 mode=$2 workload=$3 out=$4
 here=$(cd "$(dirname "$0")" && pwd)
 case "$board" in esp32 | uno_r4 | pico) ;; *) echo "bad board $board" >&2; exit 2 ;; esac
-case "$mode" in live | embedded | native | handwritten | w0) ;; *) echo "bad mode $mode" >&2; exit 2 ;; esac
+case "$mode" in live | embedded | native | handwritten | w0 | hosted) ;; *) echo "bad mode $mode" >&2; exit 2 ;; esac
 # BVM_BENCH_EXTRA_FEATURES changes what a live image is, so it is never
 # silent: the sorted list (or "none") goes into footprint.txt and into the
 # boot line, and the analysis refuses to compare images whose lists differ.
@@ -47,17 +64,37 @@ fi
 extra_features=${extra:-none}
 host="${BVM_BENCH_HOST:?build the host tool and set BVM_BENCH_HOST}"
 cli="${BVM_ARDUINO_CLI:-arduino-cli}"
-case "$board" in esp32) baud=921600 ;; *) baud=115200 ;; esac
-# BVM27 W0: a "w0" image is the live image plus the on-board measurement
-# commands of core/bench_w0.c. It reports mode "w0" so it is never taken for a
-# live image. BVM_BENCH_EXTRA_FEATURES adds firmware features to a live image
-# (W0 uses it for the small-endpoint static-RAM comparison).
-cmode=$mode
+# The mode the core is compiled as (core_mode) and the name the image's
+# chunks report (mode_name) differ for two kinds of build:
+#   hosted  a runtime's bench_workload() stands where a native build's C
+#           does, and names itself (BVM_BENCH_HOSTED_MODE);
+#   w0      BVM27 W0: the live image plus the on-board measurement commands
+#           of core/bench_w0.c, reporting "w0" so it is never taken for a
+#           live image.
+mode_name=$mode core_mode=$mode
 w0=0
 if [[ "$mode" == w0 ]]; then
-    cmode=live
+    core_mode=live
     w0=1
 fi
+if [[ "$mode" == hosted ]]; then
+    hosted_dir=$(cd "${BVM_BENCH_HOSTED_DIR:?hosted builds need BVM_BENCH_HOSTED_DIR}" && pwd)
+    mode_name=${BVM_BENCH_HOSTED_MODE:?hosted builds need BVM_BENCH_HOSTED_MODE}
+    # The name goes into C string literals and the host's parsers: keep it
+    # to what every one of them reads the same way.
+    if [[ ! "$mode_name" =~ ^[a-z][a-z0-9_]{0,22}$ ]]; then
+        echo "BVM_BENCH_HOSTED_MODE must match [a-z][a-z0-9_]{0,22}" >&2
+        exit 2
+    fi
+    case "$mode_name" in live | embedded | native | handwritten | w0)
+        echo "BVM_BENCH_HOSTED_MODE $mode_name is a BVM20 mode" >&2; exit 2 ;;
+    esac
+    [[ -f "$hosted_dir/bench_workload.c" ]] || { echo "$hosted_dir has no bench_workload.c" >&2; exit 2; }
+    core_mode=native # to the core, a hosted runtime is a C function per trial
+fi
+case "$board" in esp32) baud=921600 ;; *) baud=115200 ;; esac
+# BVM_BENCH_EXTRA_FEATURES adds firmware features to a live image (W0 uses
+# it for the small-endpoint static-RAM comparison).
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 # This script deletes and rewrites emit/ and src/ inside <out-dir>. So it
@@ -79,7 +116,7 @@ fi
 # 1. Module, ejected C and header, generated from the workload definition.
 emit="$out/emit"
 rm -rf "$emit"
-if [[ "$cmode" == live ]]; then
+if [[ "$core_mode" == live ]]; then
     "$host" emit "$emit" mix >/dev/null # only the header is used
 else
     "$host" emit "$emit" "$workload" >/dev/null
@@ -91,10 +128,26 @@ stage="$out/src/bvm_bench"
 rm -rf "$out/src"
 mkdir -p "$stage"
 cp "$here/core/"*.{c,h} "$emit/bvm_native.h" "$stage/"
+hosted_includes=""
+if [[ "$mode" == hosted ]]; then
+    cp -R "$hosted_dir/." "$stage/"
+    if [[ -f "$stage/hosted_include_dirs.txt" ]]; then
+        [[ "$board" != pico ]] || { echo "the Pico build does not read hosted_include_dirs.txt" >&2; exit 2; }
+        while IFS= read -r dir; do
+            # Relative, inside the stage, and free of anything a shell or a
+            # compiler flag would read differently.
+            if [[ ! "$dir" =~ ^[A-Za-z0-9_][A-Za-z0-9_./-]*$ || "$dir" == *..* || ! -d "$stage/$dir" ]]; then
+                echo "hosted_include_dirs.txt: '$dir' is not a directory inside the hosted sources" >&2
+                exit 2
+            fi
+            hosted_includes="$hosted_includes -I$stage/$dir"
+        done < "$stage/hosted_include_dirs.txt"
+    fi
+fi
 if [[ "$board" != pico ]]; then
     cp "$here/boards/$board/bvm_bench/"*.{ino,cpp} "$stage/"
 fi
-upper=$(echo "$cmode" | tr a-z A-Z)
+upper=$(echo "$core_mode" | tr a-z A-Z)
 cat > "$stage/bench_config.h" <<CFG
 /* Generated by build.sh. */
 #ifndef BENCH_CONFIG_H
@@ -104,7 +157,7 @@ cat > "$stage/bench_config.h" <<CFG
 #define BVM_MODE_NATIVE 3
 #define BVM_MODE_HANDWRITTEN 4
 #define BVM_BENCH_MODE BVM_MODE_$upper
-#define BVM_BENCH_MODE_NAME "$mode"
+#define BVM_BENCH_MODE_NAME "$mode_name"
 #define BVM_BENCH_WORKLOAD "$workload"
 #define BENCH_BOARD "$board"
 #define BENCH_BAUD $baud
@@ -121,7 +174,7 @@ case "$mode" in
     native) cp "$emit/$workload.c" "$stage/bench_workload.c" ;;
     handwritten) cp "$here/handwritten/$workload.c" "$stage/bench_workload.c" ;;
 esac
-firmware_features="$cmode"
+firmware_features="$core_mode"
 if [[ "$w0" == 1 ]]; then firmware_features="live,w0"; fi
 firmware_features="$firmware_features${extra:+,$extra}"
 if [[ "$mode" == embedded ]]; then
@@ -178,7 +231,7 @@ esp32)
     tools=$(cd "${BVM_ESP32_TOOLS:?}" && pwd)
     bin="$tools/arduino-data/packages/esp32/tools/esp-x32/2610/bin"
     ldflags=""
-    if [[ "$cmode" == live || "$mode" == embedded ]]; then
+    if [[ "$core_mode" == live || "$mode" == embedded ]]; then
         (. "$tools/export-esp.sh" && CARGO_TARGET_DIR="$target" cargo +bvm-esp build --locked \
             --offline --manifest-path "$here/firmware/Cargo.toml" -Z build-std=core \
             --target xtensa-esp32-none-elf --release --features "$firmware_features,board-esp32" >&2)
@@ -190,7 +243,7 @@ esp32)
     # GCC 14: rewrite the tools, sketch, build and home prefixes.
     arduino_compile "$tools/arduino-data" \
         "esp32:esp32:esp32:FlashSize=4M,PartitionScheme=default,CPUFreq=240" "$ldflags" \
-        "-ffile-prefix-map=$tools=/esp32-tools -ffile-prefix-map=$out=/build -ffile-prefix-map=$HOME=/home"
+        "-ffile-prefix-map=$tools=/esp32-tools -ffile-prefix-map=$out=/build -ffile-prefix-map=$HOME=/home$hosted_includes"
     elf="$out/bvm_bench.ino.elf" image="$out/bvm_bench.ino.bin" size="$bin/xtensa-esp-elf-size"
     nm="$bin/xtensa-esp-elf-nm"
     ;;
@@ -198,7 +251,7 @@ uno_r4)
     data=$(cd "${BVM_UNO_R4_ARDUINO:?}" && pwd)
     bin="$data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin"
     ldflags=""
-    if [[ "$cmode" == live || "$mode" == embedded ]]; then
+    if [[ "$core_mode" == live || "$mode" == embedded ]]; then
         CARGO_TARGET_DIR="$target" cargo +1.100.0 build --locked --offline \
             --manifest-path "$here/firmware/Cargo.toml" --target thumbv7em-none-eabihf \
             --release --features "$firmware_features,board-uno-r4" >&2
@@ -211,14 +264,14 @@ uno_r4)
     # image is its -DPROJECT_NAME="<build path>/<sketch>", which arduino_main
     # keeps; the core's recipe applies these flags after it, so redefine it.
     arduino_compile "$data" "arduino:renesas_uno:unor4wifi" "$ldflags" \
-        '-UPROJECT_NAME "-DPROJECT_NAME=\"/build/bvm_bench\""'
+        '-UPROJECT_NAME "-DPROJECT_NAME=\"/build/bvm_bench\""'"$hosted_includes"
     elf="$out/bvm_bench.ino.elf" image="$out/bvm_bench.ino.bin" size="$bin/arm-none-eabi-size"
     nm="$bin/arm-none-eabi-nm"
     ;;
 pico)
     data=$(cd "${BVM_UNO_R4_ARDUINO:?}" && pwd)
     bin="$data/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin"
-    features="$cmode"
+    features="$core_mode"
     if [[ "$w0" == 1 ]]; then features="w0"; fi
     features="$features${extra:+,$extra}"
     BVM_BENCH_STAGE="$stage" BVM_ARM_GCC_BIN="$bin" CARGO_TARGET_DIR="$target" \
@@ -253,7 +306,7 @@ done
 #      as text, and the RAM it occupies would go unreported.
 #    Berkeley text/data/bss is recorded for every board as well.
 {
-    echo "board=$board mode=$mode workload=$workload"
+    echo "board=$board mode=$mode_name workload=$workload"
     echo "extra_features=$extra_features"
     berkeley=$("$size" -B "$elf" | awk 'NR == 2 {print $1, $2, $3}')
     read -r text data bss <<<"$berkeley"
