@@ -80,6 +80,12 @@ impl Client {
         self.ask(|h, p, f| h.hello_frame("test", 7, p, f).unwrap().len)
     }
 
+    pub fn board_name(&mut self) -> String {
+        let reply = self.hello().expect("a reply");
+        let hello = board_vm_protocol::decode_hello_ack(&reply.payload).unwrap();
+        hello.board_name.to_owned()
+    }
+
     pub fn chunk(&mut self, offset: u32, bytes: &[u8]) -> Option<Reply> {
         self.ask(|h, p, f| {
             h.program_chunk_frame(PROGRAM, offset, bytes, p, f)

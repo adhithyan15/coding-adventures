@@ -246,10 +246,43 @@ fn uno_capabilities() -> &'static [CapabilityDescriptor<'static>] {
     })
 }
 
+/// A profile's HAL adapter over a backend. This is the **one** place a
+/// profile is turned into a port: the device is built from it, and so is the
+/// board a scenario's reachability is asked of ([`crate::reach`]).
+pub(crate) enum Port {
+    UnoR4(UnoR4Board<Backend>),
+    Esp32(Esp32Board<Backend>),
+    Pico(PicoBoard<Backend>),
+}
+
+impl Profile {
+    pub(crate) fn port(self, backend: Backend) -> Port {
+        match self {
+            Profile::UnoR4Wifi => Port::UnoR4(UnoR4Board::wifi(backend)),
+            Profile::Esp32 => Port::Esp32(Esp32Board::devkit_v1(backend)),
+            Profile::Pico => Port::Pico(PicoBoard::pico(backend)),
+            Profile::PicoW => Port::Pico(PicoBoard::pico_w(backend)),
+        }
+    }
+
+    /// Does the board's main loop advance a background run between requests?
+    ///
+    /// | Profile | Loop it stands for | Advances |
+    /// | --- | --- | --- |
+    /// | `uno-r4-wifi` | the **SerialUSB server**, which runs one slice whenever no frame is waiting. It is the server whose capabilities the profile has (PWM, ADC, I²C); the Serial1 UART server has the LED backend only and never polls | yes |
+    /// | `esp32`, `pico`, `pico-w` | none: unqualified. Their firmware helpers serve a frame and do not poll yet (issue #24182) | yes |
+    ///
+    /// The last row is a kindness no board gives today.
+    pub fn advances_background_runs(self) -> bool {
+        match self {
+            Profile::UnoR4Wifi | Profile::Esp32 | Profile::Pico | Profile::PicoW => true,
+        }
+    }
+}
+
 fn device(profile: Profile, backend: Backend, nonce: u32) -> Box<dyn Served> {
-    match profile {
-        Profile::UnoR4Wifi => {
-            let board = UnoR4Board::wifi(backend);
+    match profile.port(backend) {
+        Port::UnoR4(board) => {
             let capabilities = board.capabilities();
             let mut descriptor =
                 uno_r4_device_descriptor_for_capabilities(&UNO_R4_WIFI, nonce, capabilities);
@@ -259,9 +292,8 @@ fn device(profile: Profile, backend: Backend, nonce: u32) -> Box<dyn Served> {
             device.set_board_nonce(nonce);
             device
         }
-        Profile::Esp32 => Box::new(Esp32Board::devkit_v1(backend).into_device(nonce)),
-        Profile::Pico => Box::new(PicoBoard::pico(backend).into_device(nonce)),
-        Profile::PicoW => Box::new(PicoBoard::pico_w(backend).into_device(nonce)),
+        Port::Esp32(board) => Box::new(board.into_device(nonce)),
+        Port::Pico(board) => Box::new(board.into_device(nonce)),
     }
 }
 

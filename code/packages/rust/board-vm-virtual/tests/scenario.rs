@@ -622,3 +622,96 @@ fn a_physical_range_is_kept() {
         "noise, across most of the range: {low}..{high}"
     );
 }
+
+/// One pin or bus each profile has or lacks that another does not, so no
+/// profile can stand in for another.
+#[test]
+fn each_profile_refuses_what_only_it_lacks() {
+    let loads = |text: String| load(&text).is_some();
+    for (profile, board, has, lacks) in [
+        (
+            "uno-r4-wifi",
+            "arduino-uno-r4-wifi",
+            "i2c 0 0x20 bme280",
+            "gpio 4 button",
+        ),
+        (
+            "esp32",
+            "esp32-devkit-v1",
+            "gpio 39 button",
+            "gpio 1 button",
+        ),
+        (
+            "pico",
+            "raspberry-pi-pico",
+            "gpio 23 button",
+            "gpio 32 button",
+        ),
+        (
+            "pico-w",
+            "raspberry-pi-pico-w",
+            "gpio 1 button",
+            "gpio 23 button",
+        ),
+    ] {
+        assert!(loads(format!("board {profile}\n{has}")), "{profile} {has}");
+        assert!(
+            !loads(format!("board {profile}\n{lacks}")),
+            "{profile} {lacks}"
+        );
+        // And the device that answers is that profile's.
+        let mut client = client(Profile::from_name(profile).unwrap());
+        assert_eq!(client.board_name(), board, "{profile}");
+    }
+}
+
+#[test]
+fn different_seeds_give_different_readings() {
+    // The LSM6DSOX: raw accelerometer X, sampled at 104 Hz.
+    let lsm = |seed: u8| {
+        let mut board = scripted(&format!(
+            "board uno-r4-wifi\ni2c 0 0x6a lsm6dsox seed={seed} accel_x_mg=-500..500"
+        ));
+        let clock = board.clock.clone();
+        let bus = board.board.bus();
+        bus.i2c_write(0, 0x6A, &[0x10, 0x40]).unwrap();
+        (0..16)
+            .map(|_| {
+                clock.elapse_us(20_000);
+                let mut raw = [0; 2];
+                bus.i2c_write_read(0, 0x6A, &[0x28], &mut raw).unwrap();
+                i16::from_le_bytes(raw)
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lsm(1), lsm(1));
+    assert_ne!(lsm(1), lsm(2));
+
+    // A bouncing button: the levels through the bounce after a press.
+    let button = |seed: u8| {
+        let clock = SharedClock::default();
+        let text = format!("board esp32\ngpio 4 button seed={seed} press_at_ms=1 bounce_us=5000");
+        let mut board =
+            VirtualBoard::from_scenario(&text, clock.clone(), Options::default()).unwrap();
+        clock.elapse_us(1_000);
+        (0..100)
+            .map(|_| {
+                clock.elapse_us(50);
+                board.bus().gpio_read(4, BusPull::Up).unwrap()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(button(1), button(1));
+    assert_ne!(button(1), button(2));
+
+    let noise = |seed: u8| {
+        let mut board = scripted(&format!(
+            "board uno-r4-wifi\nadc A0 noise 0..1000 seed={seed}"
+        ));
+        (0..16)
+            .map(|_| board.board.bus().adc_sample(14).unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(noise(1), noise(1));
+    assert_ne!(noise(1), noise(2));
+}

@@ -11,13 +11,11 @@
 
 use std::fmt;
 
-use board_vm_esp32::Esp32Board;
 use board_vm_fake_peripherals::{AnalogShape, AnalogSource, FaultPlan, Input};
-use board_vm_pico::PicoBoard;
 use board_vm_runtime::{BoardHal, GpioMode};
-use board_vm_uno_r4::UnoR4Board;
 
 use crate::backend::Backend;
+use crate::board::Port;
 use crate::{BusConfig, Profile, SharedClock};
 
 /// Something a scenario wires to.
@@ -68,11 +66,10 @@ fn on_a_fresh_board(profile: Profile, what: Use, mode: GpioMode) -> bool {
             .bus()
             .connect(pin, Input::Analog(source), FaultPlan::new());
     }
-    match profile {
-        Profile::UnoR4Wifi => ask(UnoR4Board::wifi(backend), what, mode),
-        Profile::Esp32 => ask(Esp32Board::devkit_v1(backend), what, mode),
-        Profile::Pico => ask(PicoBoard::pico(backend), what, mode),
-        Profile::PicoW => ask(PicoBoard::pico_w(backend), what, mode),
+    match profile.port(backend) {
+        Port::UnoR4(board) => ask(board, what, mode),
+        Port::Esp32(board) => ask(board, what, mode),
+        Port::Pico(board) => ask(board, what, mode),
     }
 }
 
