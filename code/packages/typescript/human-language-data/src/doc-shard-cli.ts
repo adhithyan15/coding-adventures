@@ -220,6 +220,23 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 3,
     newestFirst: true,
   },
+  // Keep the TypeScript grammar front end's version histories in their
+  // existing order and give future changes independent changelog shards.
+  {
+    path: "code/packages/typescript/grammar-tools/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/typescript/lexer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/typescript/parser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   {
     // The scalar-affine VM experiment owns one compact program changelog. Its
     // Unreleased entries are independently authored bullets and stay newest-first.
@@ -644,14 +661,6 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
     // Sharded before an entry about ARIA and label lookups was added, as the
     // package policy requires; not a contention-ranking claim.
-    path: "code/packages/rust/html-to-layout/CHANGELOG.md",
-    headingLevel: 2,
-    newestFirst: true,
-    entryShape: "bullet",
-  },
-  {
-    // Sharded before an entry about ARIA and label lookups was added, as the
-    // package policy requires; not a contention-ranking claim.
     path: "code/packages/rust/html-to-paint/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
@@ -785,6 +794,34 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: false,
   },
 
+  // CSS pipeline changelogs, sharded with the #23118 fix (one section per
+  // `## ` heading, newest first).
+  {
+    path: "code/packages/ruby/css_lexer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/ruby/css_parser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/css-lexer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/css-parser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/html-to-layout/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+
   // Chief of Staff and Vault changelogs, migrated as one batch so parallel
   // Chief of Staff PRs add separate shard files instead of colliding on the one
   // "next bullet goes here" line under `## Unreleased`. Every document is a
@@ -810,6 +847,7 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/rust/capability-os-sandbox/CHANGELOG.md", true],
       ["code/packages/rust/capability-runtime-conformance/CHANGELOG.md", true],
       ["code/packages/rust/http1-client/CHANGELOG.md", true],
+      ["code/packages/wasm/css-parser/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.md", true],

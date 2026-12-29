@@ -1,0 +1,19 @@
+[package]
+name = "ingot8-isa"
+version = "0.1.0"
+edition = "2021"
+description = "The Ingot-8 ISA step model (slice I8-04a, issue #21800): one definition, by its own match on the first byte, of what each of the 193 defined 8008-compatible instructions does to the architectural state, lock-stepped against intel8008-simulator and intel8008-gatelevel"
+license = "MIT"
+readme = "README.md"
+
+# Runtime dependencies, all in this repository:
+#   ingot8-isa-table-check   the 256-row isa-table (include_str! of code/specs/data/ingot8/isa-table.tsv),
+#                            which the `opcodes` module wraps; the model's `step` never reads it
+[dependencies]
+ingot8-isa-table-check = { path = "../ingot8-isa-table-check" }
+
+# Test-only: the two oracles, driven directly (their state is reached by running code, since
+# neither has setters).
+[dev-dependencies]
+coding-adventures-intel8008-simulator = { path = "../intel8008-simulator" }
+coding-adventures-intel8008-gatelevel = { path = "../intel8008-gatelevel" }

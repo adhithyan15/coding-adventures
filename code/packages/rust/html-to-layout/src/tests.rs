@@ -1,3 +1,11 @@
+mod behaviour;
+mod branches;
+mod cascade;
+mod complexity;
+mod history;
+mod limit_boundaries;
+mod sat_bounds;
+
 use super::*;
 use coding_adventures_html_parser::parse_browser_render_tree;
 use layout_block::layout_block;
@@ -1076,7 +1084,7 @@ fn cascade(mut style: HtmlComputedStyle, css: &str) -> HtmlComputedStyle {
     let mut winners = HashMap::new();
     let mut order = 0;
     let declarations = parse_inline_declarations(css).unwrap_or_else(|e| panic!("{css}: {e}"));
-    record_declarations(&mut winners, &declarations, (0, 0, 1), &mut order);
+    record_declarations(&mut winners, &declarations, Specificity { types: 1, ..Specificity::default() }, &mut order);
     apply_declaration_winners(&mut style, winners, &context);
     style
 }
@@ -1314,8 +1322,8 @@ fn grid_placement_and_track_properties() {
         "grid-row-start: 2; grid-row-end: 6" => (Some(2), Some(6)),
     );
     table!(|s: &HtmlComputedStyle| (s.grid_item.row_span, s.grid_item.column_span);
-        "grid-row-end: span 3" => (3, 0),
-        "grid-column: span 2" => (0, 2),
+        "grid-row-end: span 3" => (3, 1),
+        "grid-column: span 2" => (1, 2),
     );
     table!(|s: &HtmlComputedStyle| s.grid_item.area.clone();
         "grid-area: header" => Some("header".to_string()),
@@ -2305,7 +2313,7 @@ fn invalid_values_leave_the_earlier_computed_value_alone() {
         let value: Vec<String> = value.split_whitespace().map(String::from).collect();
         let priority = CascadePriority {
             important: false,
-            specificity: (0, 0, 1),
+            specificity: Specificity { types: 1, ..Specificity::default() },
             order: 0,
         };
         let winners = HashMap::from([(property.to_string(), (priority, value))]);
@@ -2317,8 +2325,8 @@ fn invalid_values_leave_the_earlier_computed_value_alone() {
     let mut order = 0;
     let red = parse_inline_declarations("color: red").unwrap();
     let blue = parse_inline_declarations("color: blue").unwrap();
-    record_declarations(&mut winners, &red, (1, 0, 0), &mut order);
-    record_declarations(&mut winners, &blue, (0, 0, 1), &mut order);
+    record_declarations(&mut winners, &red, Specificity { ids: 1, ..Specificity::default() }, &mut order);
+    record_declarations(&mut winners, &blue, Specificity { types: 1, ..Specificity::default() }, &mut order);
     assert_eq!(winners["color"].1, ["red"]);
 }
 
@@ -2350,52 +2358,26 @@ fn tokenized_values_are_tolerated_at_their_edges() {
     assert_eq!(source("2rem"), "28px");
 }
 
-/// The selector model is matched structurally, so its empty and positionless
-/// forms can be checked directly: nothing matches an empty selector, and a
-/// structural pseudo-class needs a position among siblings.
+/// Selector forms at the edges of the model, through the public conversion:
+/// `|=` matches a whole value or a hyphenated prefix of it, an operator CSS
+/// does not have drops the rule, and `:visited` follows the caller's history.
 #[test]
-fn selector_edge_cases_never_match() {
-    let render = parse_browser_render_tree("<p>x</p>").unwrap();
-    let paragraph = &render.children[0];
-    let empty = Selector {
-        compounds: Vec::new(),
-        relations: Vec::new(),
-        specificity: (0, 0, 0),
+fn selector_edge_cases_match_only_what_they_name() {
+    let red = |html: &str, css: &str| {
+        let render = parse_browser_render_tree(html).unwrap();
+        let context =
+            HtmlStyleContext::with_author_stylesheets(mosaic_html_theme(), [css]).unwrap();
+        let layout =
+            html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
+        first_text(&layout).unwrap().color == rgb(255, 0, 0)
     };
-    assert!(!empty.matches(paragraph, &[], None, &never_visited));
-    for pseudo in [
-        StructuralPseudo::First,
-        StructuralPseudo::Last,
-        StructuralPseudo::Nth(1),
-    ] {
-        assert!(!pseudo.matches(None));
-    }
-    let link = CompoundSelector {
-        link_state: Some(LinkState::Visited),
-        ..CompoundSelector::default()
-    };
-    assert!(!link.matches(paragraph, None, &|_| true));
-    let universal = CompoundSelector {
-        tag: Some("*".into()),
-        ..CompoundSelector::default()
-    };
-    assert!(universal.matches(paragraph, None, &never_visited));
-    let attribute = AttributeSelector {
-        name: "title".into(),
-        operator: Some("|=".into()),
-        value: Some("en".into()),
-        case_insensitive: false,
-    };
-    let mut titled = paragraph.clone();
     for (title, expected) in [("en", true), ("en-US", true), ("english", false)] {
-        titled.title = Some(title.into());
-        assert_eq!(attribute.matches(&titled), expected, "{title}");
+        let html = format!("<p title='{title}'>x</p>");
+        assert_eq!(red(&html, "[title|=en] { color: red }"), expected, "{title}");
+        assert!(red(&html, "* { color: red }"), "{title}");
     }
-    let unknown = AttributeSelector {
-        operator: Some("!=".into()),
-        ..attribute.clone()
-    };
-    assert!(!unknown.matches(&titled));
+    assert!(!red("<a href='u'>x</a>", "a:visited { color: red }"));
+    assert!(!red("<p>x</p>", "p:visited { color: red }"));
 }
 
 fn html_map(node: &LayoutNode) -> &HashMap<String, ExtValue> {

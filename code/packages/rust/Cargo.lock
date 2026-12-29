@@ -3337,6 +3337,7 @@ version = "0.1.0"
 dependencies = [
  "grammar-tools",
  "lexer",
+ "regex",
 ]
 
 [[package]]
@@ -8113,9 +8114,13 @@ dependencies = [
 name = "html-to-layout"
 version = "0.7.0"
 dependencies = [
+ "bit-blaster",
  "browser-form-controls",
+ "cdcl-sat",
+ "coding-adventures-css-lexer",
  "coding-adventures-css-parser",
  "coding-adventures-html-parser",
+ "drat-check",
  "layout-backgrounds",
  "layout-block",
  "layout-controls",
@@ -9015,6 +9020,15 @@ dependencies = [
  "hnl-builder",
  "ingot4-netlist",
  "intel4004-simulator",
+]
+
+[[package]]
+name = "ingot8-isa"
+version = "0.1.0"
+dependencies = [
+ "coding-adventures-intel8008-gatelevel",
+ "coding-adventures-intel8008-simulator",
+ "ingot8-isa-table-check",
 ]
 
 [[package]]
