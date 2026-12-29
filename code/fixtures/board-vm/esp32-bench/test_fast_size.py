@@ -14,6 +14,7 @@ from fast_size import (
     Unmeasured,
     added,
     main,
+    misplaced,
     over_budget,
     read_sections,
 )
@@ -89,21 +90,52 @@ class Gate(unittest.TestCase):
         self.assertTrue(all(isinstance(port.budget, Budget) for port in PORTS))
 
 
+def symbols_in(section, name="_RNv7Runtime12execute_fast"):
+    return f"00000000 l     F {section}\t00000ca0 {name}\n"
+
+
+class Placement(unittest.TestCase):
+    def test_the_loop_in_its_section_passes(self):
+        for port in PORTS:
+            table = symbols_in(port.loop_section or ".text.x")
+            self.assertEqual(misplaced(port, table), [], port.name)
+
+    def test_a_loop_in_flash_fails_where_it_belongs_in_ram(self):
+        for port in PORTS:
+            table = symbols_in(".text._RNv7Runtime12execute_fast")
+            self.assertEqual(len(misplaced(port, table)), int(port.loop_section is not None))
+
+    def test_a_closure_left_in_flash_fails(self):
+        pico = next(port for port in PORTS if port.name == "pico")
+        table = symbols_in(pico.loop_section) + symbols_in(".text.c", "_RNCNv12execute_fast0")
+        self.assertEqual(len(misplaced(pico, table)), 1)
+
+    def test_no_loop_symbol_fails(self):
+        pico = next(port for port in PORTS if port.name == "pico")
+        # A section symbol of the right name is not a function.
+        table = "00000000 l    d  .data.board_vm_fast_run\t00000000 .data.x12execute_fast\n"
+        self.assertEqual(len(misplaced(pico, table)), 1)
+
+
 class ExitStatus(unittest.TestCase):
     """The whole gate, with the build replaced by figures."""
 
-    def status(self, flash, find_tool=lambda: "llvm-size", fails_for=()):
+    def status(self, flash, find_tool=lambda: "llvm-size", fails_for=(), in_flash=()):
         def take(port, _tool, _directory):
             if port.name in fails_for:
                 raise Unmeasured("no toolchain")
             symbols = dict.fromkeys(BOTH, 100) | FAST_SYMBOLS
-            return built(0, symbols=symbols), built(flash, symbols=symbols)
+            section = ".text.x" if port.name in in_flash else port.loop_section or ".text.x"
+            return built(0, symbols=symbols), built(flash, symbols=symbols), symbols_in(section)
 
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             return main([], find_tool=find_tool, take=take)
 
     def test_within_every_budget_passes(self):
         self.assertEqual(self.status(20_000), 0)
+
+    def test_one_loop_in_flash_fails(self):
+        self.assertEqual(self.status(20_000, in_flash=("esp32",)), 1)
 
     def test_one_port_over_fails(self):
         self.assertEqual(self.status(34_000), 1)

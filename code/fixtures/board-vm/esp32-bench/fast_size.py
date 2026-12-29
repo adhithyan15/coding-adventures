@@ -15,7 +15,12 @@ and subtracts one from the other. Three figures come out of each port::
     instr RAM  what the .iram sections grew by
     flash      what code, literals and read-only data grew by
 
-Each has a budget below. The script **fails closed**: a port it cannot build,
+Each has a budget below. Where a port places its loops in RAM
+(``hot-path-in-ram``), the fast loop's symbol must also be in its RAM section:
+a lost ``link_section`` would otherwise read as a saving. Code placed in
+``.data`` counts as data RAM here; the copy of it in flash is not counted.
+
+The script **fails closed**: a port it cannot build,
 a toolchain it cannot find, a section it does not recognise, a size symbol
 that is missing, or a fast build that holds no more code than the baseline
 (the probe measured nothing) are all failures, never skips.
@@ -62,18 +67,23 @@ class Port:
     target: str
     extra: tuple[str, ...]
     budget: Budget
+    # Where the fast loop must land; None where the port runs it from flash.
+    loop_section: str | None
 
 
-# The budgets. The data RAM ones are BVM27 1.4's figures with little slack:
-# the Uno R4 has no more to give. The instruction-RAM allowance is BVM25's
-# 2 KB for the loop, where a port places it in RAM.
+# The budgets: BVM27 1.4's measured figures with little slack in RAM (the Uno
+# R4 has no more to give) and about a tenth in flash. The fast loop takes about
+# 3.2 KB of the ESP32's IRAM and 2.5 KB of the Pico's SRAM.
 PORTS = (
     Port("esp32", "bvm-esp", "xtensa-esp32-none-elf", ("-Zbuild-std=core",),
-         Budget(data_ram=9_900, instr_ram=2_048, flash=42_000)),
+         Budget(data_ram=9_900, instr_ram=3_072, flash=38_500),
+         ".iram1.board_vm_fast_run"),
     Port("pico", STABLE, "thumbv6m-none-eabi", (),
-         Budget(data_ram=9_900, instr_ram=0, flash=35_000)),
+         Budget(data_ram=12_300, instr_ram=0, flash=33_000),
+         ".data.board_vm_fast_run"),
     Port("uno-r4", STABLE, "thumbv7em-none-eabihf", (),
-         Budget(data_ram=3_700, instr_ram=0, flash=33_000)),
+         Budget(data_ram=3_700, instr_ram=0, flash=33_000),
+         None),
 )
 
 # A fast build that added less than this did not keep the translator and the
@@ -179,6 +189,26 @@ def over_budget(port: Port, cost: dict[str, int]) -> list[str]:
     ]
 
 
+def misplaced(port: Port, symbol_table: str) -> list[str]:
+    """``llvm-objdump --syms`` of the fast build: is the fast loop where the
+    port puts it? Every function of that name must be, closures included, and
+    there must be one, so that a renamed or inlined loop does not pass."""
+    if port.loop_section is None:
+        return []
+    sections = []
+    for line in symbol_table.splitlines():
+        fields = line.split()
+        if "F" in fields[1:-3] and "12execute_fast" in fields[-1]:
+            sections.append(fields[-3])
+    if not sections:
+        return [f"{port.name}: no fast loop symbol to place"]
+    return [
+        f"{port.name}: the fast loop is in {section}, not {port.loop_section}"
+        for section in sections
+        if section != port.loop_section
+    ]
+
+
 def run(command: list[str], env: dict[str, str] | None = None) -> str:
     try:
         done = subprocess.run(command, capture_output=True, text=True, env=env)
@@ -222,15 +252,15 @@ def build(port: Port, feature: str, target_dir: Path) -> Path:
     return library
 
 
-def measure(port: Port, size_tool: str, target_dir: Path) -> tuple[Sections, Sections]:
+def measure(port: Port, size_tool: str, target_dir: Path) -> tuple[Sections, Sections, str]:
+    """Both builds' sections, and the fast build's symbol table."""
     base = read_sections(
         run([size_tool, "-A", str(build(port, "size-probe", target_dir))]), BOTH
     )
-    fast = read_sections(
-        run([size_tool, "-A", str(build(port, "size-probe-fast", target_dir))]),
-        BOTH + FAST_ONLY,
-    )
-    return base, fast
+    library = str(build(port, "size-probe-fast", target_dir))
+    fast = read_sections(run([size_tool, "-A", library]), BOTH + FAST_ONLY)
+    objdump = str(Path(size_tool).with_name("llvm-objdump"))
+    return base, fast, run([objdump, "--syms", library])
 
 
 def report(port: Port, base: Sections, fast: Sections, cost: dict[str, int]) -> str:
@@ -264,13 +294,13 @@ def main(argv: list[str] | None = None, ports=PORTS, find_tool=llvm_size, take=m
         return 1
     for port in ports:
         try:
-            base, fast = take(port, size_tool, args.target_dir.resolve())
+            base, fast, symbols = take(port, size_tool, args.target_dir.resolve())
             cost = added(base, fast)
         except Unmeasured as error:
             failures.append(f"{port.name}: not measured: {error}")
             continue
         print(report(port, base, fast, cost))
-        failures += over_budget(port, cost)
+        failures += over_budget(port, cost) + misplaced(port, symbols)
     for failure in failures:
         print(f"FAIL: {failure}", file=sys.stderr)
     return 1 if failures else 0

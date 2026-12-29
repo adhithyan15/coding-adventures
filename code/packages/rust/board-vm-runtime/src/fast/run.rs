@@ -810,6 +810,22 @@ impl<H: BoardHal, const S: usize, const N: usize> Runtime<H, S, N> {
         outcome
     }
 
+    // With `hot-path-in-ram` the loop runs from RAM, as the stack
+    // interpreter's does and for the same reason (see
+    // `run_code_slice_with_const_pool`): a board must not time one loop from
+    // RAM against the other from flash. Never inlined, because a section
+    // belongs to a function. The attributes sit above the marker: they say
+    // where the loop is placed, not what it does. `fast_size.py` checks that
+    // the loop's symbol did land in this section.
+    #[cfg_attr(feature = "hot-path-in-ram", inline(never))]
+    #[cfg_attr(
+        all(feature = "hot-path-in-ram", target_arch = "xtensa"),
+        link_section = ".iram1.board_vm_fast_run"
+    )]
+    #[cfg_attr(
+        all(feature = "hot-path-in-ram", target_arch = "arm"),
+        link_section = ".data.board_vm_fast_run"
+    )]
     // dispatch-form: begin (hashed, see `DISPATCH_FORM`)
     /// The loop. Returns how it stopped, where to go on, and the instructions
     /// this slice counted.
