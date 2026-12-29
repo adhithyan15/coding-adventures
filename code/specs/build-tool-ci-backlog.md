@@ -1,5 +1,13 @@
 # Build-tool CI backlog
 
+- [x] Check the actual Go build-tool plan for the complete staged diff before
+  pushing. The C++ graph concurrency change affected `c/iso-harness` through
+  dependency closure and accidentally selected the six-language NN49 neural
+  conformance job, although no neural or harness source changed. NN49 now
+  selects from its direct source, fixture, script, and workflow paths. Its
+  regression covers an affected harness with only C++ graph paths changed,
+  while direct neural, matrix, harness, and fixture paths still select it.
+
 - [ ] Add selective native CI checks for the remaining supported build-tool
   ports (C#, F#, Elixir, Haskell, Lua, Perl, Python, Ruby, Rust, Swift, and
   TypeScript) when each lane has a stable CI toolchain and test command. Each
