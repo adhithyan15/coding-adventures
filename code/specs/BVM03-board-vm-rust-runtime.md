@@ -106,7 +106,7 @@ also holds the staging state (program id, declared length and CRC, bytes
 received, the last accepted chunk), the slot table, and the **last-run
 record** that `RUN_STATUS` reports (BVM27 2.3). None of it is the runtime's.
 Today's device has one `program: [u8; MAX_PROGRAM_BYTES]` and no staging
-state; W3 and W5 replace it.
+state; W3 and W6b replace it.
 
 The order is fixed because it is part of the interpreter's speed: the fields
 the dispatch loop touches on every instruction come first and the 36-byte
@@ -586,7 +586,7 @@ firmware loop.
 
 `serve_one`, `serve_available`, `poll_background`, the transport's
 `read_byte` and the blocking default body of `try_read_byte` are **removed**
-(they exist in `board-vm-device` at the time of this amendment; BVM27's W5
+(they exist in `board-vm-device` at the time of this amendment; BVM27's W6a
 deletes them). A firmware loop cannot serve without also driving runs, and
 cannot block in a read.
 
@@ -854,7 +854,7 @@ Consequences a caller can rely on:
   arithmetic loop, as measured on each board (2,048 on the ESP32, 1,024 on
   the Pico and the Uno R4; BVM27 2.5). This replaces the device's
   budget-1 background slice (`DEFAULT_BACKGROUND_INSTRUCTION_SLICE = 1` and
-  the clamp in `poll_background`, both removed by W5): with sleeps yielding
+  the clamp in `poll_background`, both removed by W6a): with sleeps yielding
   and the wall quantum at check point 3, a larger instruction limit no
   longer runs a second lap's sleep between two looks at the transport, so
   latency no longer has to be bought with a one-lap slice.

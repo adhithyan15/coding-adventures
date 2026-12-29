@@ -572,7 +572,7 @@ RAM, with `S` = `program_slots`:
 | Staging state (id, flags, length, CRC, received length, last chunk) | 24 |
 | Slot table (id, offset, source length, image length, CRC) | 16 · S |
 | Last-run record, with the request it compares repeats against, and its session number ([2.3](#23-the-last-run-record-and-run_status)) | 88 |
-| Run state (owed sleep, stuck-clock accounting with its wrapping instruction counter, budgets, the waiting request) | 48 |
+| Run state (owed sleep, stuck-clock accounting with its wrapping instruction counter, budgets, the waiting request). 88 is what W5 built, on `thumbv6m`, for the cursor and the runtime; W6b's budgets and waiting request come on top | 88 |
 | The arena | `A` (already there as `[u8; MAX_PROGRAM_BYTES]`) |
 
 There is no second program buffer. What a port chooses is `A`, and `A` is
@@ -602,11 +602,11 @@ measurements:
 | Live image as measured (the Uno R4's includes the bench's 2,048-byte VM stack) | 41,180 | 29,260 | 22,852 |
 | With wire 271 and raw 265 (measured: 1,248 less) | 39,932 | 28,012 | 21,604 |
 | The VM stack at 4,096 instead of 2,048 ([4.5](#w0-baseline-measured-2026-12-28)) | | | +2,048 |
-| Staging, one slot, the record and the run state (the table above: 172), less what they replace, which W0 did not size separately | at most +172 | at most +172 | at most +172 |
+| Staging, one slot, the record and the run state (the table above: 216), less what they replace, which W0 did not size separately | at most +216 | at most +216 | at most +216 |
 | A second arena's worth, if W15 adopts it | +8,192 | +8,192 | +0 |
-| Expected, by arithmetic | at most 48,296 | at most 36,376 | at most 23,824, plus a guard if one is needed |
+| Expected, by arithmetic | at most 48,340 | at most 36,420 | at most 23,868, plus a guard if one is needed |
 | A guard region below the VM stack, only if the stack cannot be placed lowest in RAM ([4.5](#w0-baseline-measured-2026-12-28)) | | | +0, or the largest frame rounded up (W7) |
-| Left of the Uno R4's 32,768 for its 1 KB main stack and the core's heap | | | at least 8,944, less the guard |
+| Left of the Uno R4's 32,768 for its 1 KB main stack and the core's heap | | | at least 8,900, less the guard |
 
 W13 records the real figures, for each Uno R4 image (the UART bridge server
 and the SerialUSB server, whose static RAM W0 did not measure), and the
@@ -617,8 +617,8 @@ qualification table has run. The pass line is numeric:
 static RAM + main stack (1,024 unless W7 grows it) + heap high-water + 1,024 (never used) <= 32,768
 ```
 
-With the expected 23,824 bytes of static RAM that allows a heap high-water
-of 6,896, less any guard and any growth of the main stack. An image that does not report its heap high-water does not pass. If BVM25's
+With the expected 23,868 bytes of static RAM that allows a heap high-water
+of 6,852, less any guard and any growth of the main stack. An image that does not report its heap high-water does not pass. If BVM25's
 image is larger than its source, the Uno R4's `M` falls below 4,096 and the
 larger boards' `A` rises; both are decided in W15, with measurements.
 
@@ -1129,6 +1129,10 @@ hal_sleep(q):                  # every HAL sleep: a short sleep, or one quantum
   foreground run's time cap open: with no clock, the only limits left count
   instructions, and a program that mostly sleeps reaches them very slowly.
   A board whose clock has stopped is broken, and says so.
+- **A clock that jumps backwards** never holds a sleep for ever: a jump to
+  before the sleep's start makes `elapsed` a number near 2^32, which ends the
+  sleep at the next read; a smaller jump lengthens the sleep by what was
+  lost. Either counts as the clock moving.
 - A sleep of at most `poll_interval_ms` is one HAL sleep and lasts what the
   HAL makes it last; the engine adds the accounting above and nothing else.
 - The call is counted once, when it starts. Check point 3 is evaluated once,
@@ -1404,6 +1408,9 @@ does not run timed slices yet, and no port passes limits.
   `run_admitted_module_slice` still take an instruction budget, make one HAL
   sleep a sleep and read no extra clock, so the device behaves as before.
   W6b moves the device over, adds the admitted form and deletes the old one.
+- **`run_module_timed_slice` validates the module again at every slice.** It
+  must not ship to a board in this shape: a device runs slices through
+  W6b's admitted form.
 - A slice that ends on a limit or in a sleep reports `BudgetExceeded` and
   releases nothing. The caller decides when the run's budget is used up:
   `instructions_executed` has reached it and `RunCursor::sleep_owed()` is
@@ -1416,8 +1423,20 @@ does not run timed slices yet, and no port passes limits.
 - The counter is charged once, when a slice ends, so the loop does no new
   work at a jump.
 - RAM, on `thumbv6m`: `RunCursor` is 76 bytes, 32 more than before, and the
-  runtime holds 56 bytes more (the running slice and the counter). The text
-  estimates 24 and 4.
+  runtime holds 56 bytes more (the running slice and the counter), 88 bytes
+  in all. The text estimates 24 and 4.
+
+**Recorded for W6b and W9a.**
+
+- One runtime function owns "the run is over if and only if no sleep is owed
+  and the executed count is at least the run's budget `B`", and returns
+  Paused, BudgetReached or Halted. No caller repeats the test. A run with an
+  unlimited budget must not go through it: the executed count saturates at
+  `u32::MAX` and would end such a run.
+- `clock_tick_ms <= poll_interval_ms` is a compile-time assertion of W1. The
+  runtime cannot check it: it is handed no tick.
+- W9a's counted clock lands before W6b turns timed slices on, so that L5 and
+  L23 (b) are shown before a device depends on them.
 
 ### 2.3 The last-run record and `RUN_STATUS`
 

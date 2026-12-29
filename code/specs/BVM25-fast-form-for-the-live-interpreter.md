@@ -1252,6 +1252,19 @@ on a board until step 3's harness is green.
 | 6 | 5, BVM27 W3 | **BVM27 W15**, as amended below: translation inside `PROGRAM_END`, `arena_need(n) = n`, the form and reason, `end_timeout_ms` with translation included | BVM27's L1 and L2 with the translator |
 | 7 | 6 | **A full BVM20 run** on the three boards, fast form on and off; BVM03's and BVM20's tables rewritten from it | The run's evidence |
 
+**What item 5 owes because of W5**, from its review:
+
+- **The peak.** The fast loop is a new dispatch form, so it adds a
+  `Dispatch` variant and states a minimum cost per counted instruction or a
+  new peak ([BVM27 1.7](BVM27-live-control.md#17-composition), item 9).
+  `COUNT` and the fused words are the hazard: each charges several
+  instructions, or charges for none that ran.
+- **A last sleep still pauses as owed.** `SLEEP_LAST` has no check point for
+  the budget, but a sleep longer than the poll interval must still end the
+  slice with the sleep owed.
+- **W0's peak figures are measured again**, with the test W5 added to every
+  capability call in the loop.
+
 Measurements that belong to BVM27's W0 and are needed here: translation time
 per byte of bytecode on each board (it sets `end_timeout_ms` and, with
 several slots, the first-slice latency of a `RUN`), the main-stack
