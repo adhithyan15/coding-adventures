@@ -1580,6 +1580,8 @@ def installed_controller(
     if (runtime["version"], runtime["abi"], runtime["platform"]) != (
             "3.13.17", "cpython-313", "linux"):
         raise ValueError("selected executable runtime does not match installed profile pin")
+    if installed_input_snapshot(profile) != input_snapshot:
+        raise ValueError("selected inputs changed during runtime probe")
     profile = cli_tests.InstalledCliProfile(
         Path(runtime["path"]), profile.cwd, profile.inputs,
         profile.source_revision, runtime_label, profile.captures,
