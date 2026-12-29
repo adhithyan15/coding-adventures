@@ -993,6 +993,36 @@ mod tests {
         }
     }
 
+    /// Each cause is reported as one error kind, and two faults are built from
+    /// the same parts the rows use.
+    #[test]
+    fn every_cause_is_reported_as_its_kind() {
+        use FaultCause as C;
+        use FaultKind as K;
+        for (cause, kind) in [
+            (C::GpioModeOutOfRange, K::TypeMismatch),
+            (C::LengthAboveBuffer, K::ByteBufferTooLarge),
+            (C::ResourceUnavailable, K::ResourceBusy),
+            (C::PinOwned, K::ResourceBusy),
+            (C::PinOutOfRange, K::InvalidPin),
+            (C::HandleNotLive, K::HandleNotFound),
+            (C::ResponseLengthOutOfRange, K::ByteBufferTooLarge),
+            (C::HostnameMalformed, K::InvalidBytecode),
+            (C::QueryTooLong, K::ByteBufferTooLarge),
+            (C::ResponseRejected, K::InvalidBytecode),
+            (C::WaitUnbounded, K::InvalidBytecode),
+            (C::Hal, K::Hal),
+        ] {
+            assert_eq!(cause.kind(), kind, "{cause:?}");
+            assert_eq!(Fault::new(cause, 2), Fault { cause, popped: 2 });
+        }
+        let either = TypeSet::BOOL.union(TypeSet::I16);
+        assert_eq!(
+            either.members().collect::<Vec<_>>(),
+            [TypeSet::BOOL, TypeSet::I16]
+        );
+    }
+
     /// Internal consistency of every row, whatever the interpreter does.
     #[test]
     fn every_row_is_consistent() {
