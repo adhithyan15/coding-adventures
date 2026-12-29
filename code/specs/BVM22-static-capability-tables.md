@@ -674,12 +674,17 @@ step named:
   and the release-failure latch have nothing to apply to yet. They must land
   with the first port that sets `stored_programs` with autorun, or
   `watchdog`.
-- *Native C ejection does not release.* An ejected C function that meets a
-  failing hook returns a fault status and leaves its pins as they are; the
-  firmware around it must call its fault-stop hook. The interpreter's
-  release is checked against the C function's trace separately (the
-  ejector's differential test). Releasing in the ejected function is left
-  to step 5, which revisits native ejection.
+- *Native C ejection does not release on a fault.* The divergence from the
+  interpreter is fault-only: on a halt, the ejected function and the
+  interpreter leave the same pins (the ejector only accepts a program that
+  closes every handle it opens before it halts, so there is nothing left
+  for a release). On a fault, the interpreter releases what the run held
+  and the ejected C function returns a fault status and leaves its pins as
+  they are; the firmware around it must call its fault-stop hook. The
+  ejector's differential test injects hook failures, compares the
+  program's part of the two traces, and checks the interpreter's release on
+  its own. Releasing in the ejected function is left to step 5, which
+  revisits native ejection.
 - *The Uno R4 WiFi bridge is built but not bench-checked.* The C++ that
   stops PWM and the DAC, ends `Wire` and `SPI` and returns their pins (and
   every SPI chip-select pin used) to inputs compiles against the Arduino

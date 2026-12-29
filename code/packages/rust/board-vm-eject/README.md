@@ -21,3 +21,21 @@ slot, boot policy, BVM module metadata, CRC, required-capability count, and byte
 length. CLI reports and board-specific firmware crates should use that
 Rust-owned summary instead of reparsing generated constants or reassembling the
 metadata contract themselves.
+
+## Native C ejection and release
+
+`native_c` turns a module into one C function that calls the board's hooks
+directly, with no VM. It admits only a program that closes every handle it
+opens before it ends, so a run that halts leaves the same pins as the
+interpreter's run of the same module.
+
+A run that **faults** does not. When a hook reports an error, the
+interpreter releases every handle the run held before it returns (BVM22,
+"Run-time faults and release"); the ejected function returns a fault status
+and leaves its pins as they are. The firmware that calls it must then call
+its fault-stop hook. The divergence is fault-only, it is recorded in BVM22
+("As implemented in step 1"), and it stands until migration step 5, which
+revisits native ejection. The differential test (`tests/differential.rs`)
+injects hook failures, compares the program's part of the two traces, and
+checks the interpreter's release on its own: exactly one close for each pin
+open at the failure.
