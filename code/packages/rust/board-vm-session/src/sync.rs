@@ -97,6 +97,18 @@ pub trait TimedPort: Read + Write {
     /// Bound every later `read`. A read that gets nothing in that time must
     /// fail with `TimedOut` (or `WouldBlock`), or return `Ok(0)`.
     fn set_read_timeout(&mut self, timeout: Duration) -> io::Result<()>;
+
+    /// Bound each later send (`write_all` plus `flush`), for a port where
+    /// that is separate from the read timeout. Start-up shortens the read
+    /// timeout to poll; a send must not be cut short by that.
+    fn set_send_timeout(&mut self, _timeout: Duration) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// Throw away output the far end has not taken.
+    fn discard_output(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// The settings of one start-up.
@@ -454,16 +466,35 @@ pub fn synchronise<P: TimedPort>(
 pub struct QuietClose<P: TimedPort> {
     port: P,
     clock: Micros,
+    /// Set by [`QuietClose::abandon`]: close at once.
+    abandoned: bool,
 }
 
 impl<P: TimedPort> QuietClose<P> {
     pub fn new(port: P, clock: Micros) -> Self {
-        Self { port, clock }
+        Self {
+            port,
+            clock,
+            abandoned: false,
+        }
+    }
+
+    /// Give up on the quiet wait, for an owner that must not block (a
+    /// garbage collector). Queued output is thrown away so that closing does
+    /// not wait for it either. The next opener's synchronisation (rule 2) is
+    /// what copes with whatever the board was still sending.
+    pub fn abandon(&mut self) {
+        self.abandoned = true;
+        // Best effort: the port is going away.
+        let _ = self.port.discard_output();
     }
 }
 
 impl<P: TimedPort> Drop for QuietClose<P> {
     fn drop(&mut self) {
+        if self.abandoned {
+            return;
+        }
         // Nothing can be done about a failure here, and nobody is left to
         // tell: the port is closed next whatever happens.
         let _ = self
@@ -491,6 +522,11 @@ impl<P: TimedPort> Write for QuietClose<P> {
         self.port.write(bytes)
     }
 
+    /// Forwarded whole, so the port's one deadline covers the whole buffer.
+    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.port.write_all(bytes)
+    }
+
     fn flush(&mut self) -> io::Result<()> {
         self.port.flush()
     }
@@ -499,6 +535,14 @@ impl<P: TimedPort> Write for QuietClose<P> {
 impl<P: TimedPort> TimedPort for QuietClose<P> {
     fn set_read_timeout(&mut self, timeout: Duration) -> io::Result<()> {
         self.port.set_read_timeout(timeout)
+    }
+
+    fn set_send_timeout(&mut self, timeout: Duration) -> io::Result<()> {
+        self.port.set_send_timeout(timeout)
+    }
+
+    fn discard_output(&mut self) -> io::Result<()> {
+        self.port.discard_output()
     }
 }
 

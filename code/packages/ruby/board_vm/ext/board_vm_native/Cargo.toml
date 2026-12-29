@@ -13,4 +13,5 @@ crate-type = ["cdylib"]
 [dependencies]
 board-vm-host = { path = "../../../../rust/board-vm-host" }
 board-vm-language-core = { path = "../../../../rust/board-vm-language-core" }
+board-vm-session = { path = "../../../../rust/board-vm-session" }
 ruby-bridge = { path = "../../../../rust/ruby-bridge" }

@@ -175,6 +175,16 @@ impl<T> Link<T> {
         Ok(Some(label))
     }
 
+    /// Whether a connection is open now.
+    pub fn is_connected(&self) -> bool {
+        self.current.is_some()
+    }
+
+    /// The open connection, if there is one.
+    pub fn current_mut(&mut self) -> Option<&mut T> {
+        self.current.as_mut()
+    }
+
     /// Close the connection; the next `ensure_connected` opens another.
     pub fn drop_connection(&mut self) {
         self.current = None;

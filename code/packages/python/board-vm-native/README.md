@@ -30,6 +30,41 @@ run_frame = session.run(
 ).frame
 ```
 
+## A board on a serial port
+
+```python
+from board_vm_native import Program, SerialTransport, Session
+
+p = Program()
+led = p.gpio_open(25, "output")
+with p.repeat(5):
+    p.write(led, True)
+    p.sleep_ms(100)
+    p.write(led, False)
+    p.sleep_ms(100)
+p.close(led)
+
+# console_prefix is only for firmware that prints on the protocol's wire.
+with SerialTransport("/dev/cu.usbmodem101", timeout_ms=5_000, console_prefix="#BVM") as port:
+    session = Session(transport=port, timeout_ms=5_000)
+    session.hello()
+    session.upload(module_bytes=p.to_module())
+    report = session.run(background=False, instruction_budget=100_000)
+    print(report.payload["status"])
+```
+
+The `with` block runs once, on the host, and writes down instructions;
+`p.repeat` becomes a loop on the board. The transport is Rust's
+`board_vm_session::link`, so Python has no serial behaviour of its own: the
+port is brought into step when it opens, every exchange has a deadline, and it
+is closed only when the line is quiet. `port.ping()` returns once the board has
+finished printing. `experiments/` holds the hardware runs
+(`PYTHONPATH=src python3 experiments/run_workloads.py raspberry_pi_pico <port> 115200`)
+and `check_workloads.py`, which shows the benchmark programs are
+byte-identical to the Rust bench host's.
+
+## Frames
+
 Each frame is a Rust-produced Board VM wire frame ready for a transport to
 write to a board. A `Session` can also dispatch through any object that exposes
 `transact(frame, timeout_ms=...)` or `write(frame)`.

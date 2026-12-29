@@ -1022,3 +1022,85 @@ fn without_a_console_prefix_frames_pass_and_a_dirty_serial_line_still_starts() {
     assert_eq!(session.respond(b"ping").0, "ok ping");
     assert_eq!(session.respond(b"caps").0.split(' ').nth(1), Some("caps"));
 }
+
+/// A port that always has something to say, and counts what is done to it.
+#[derive(Clone, Default)]
+struct Noisy(Rc<RefCell<NoisyState>>);
+
+#[derive(Default)]
+struct NoisyState {
+    now: u64,
+    reads: u64,
+    writes: u64,
+    write_alls: Vec<usize>,
+    discards: u64,
+}
+
+impl Read for Noisy {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let mut state = self.0.borrow_mut();
+        state.now += MS;
+        state.reads += 1;
+        out[0] = b'x';
+        Ok(1)
+    }
+}
+
+impl Write for Noisy {
+    fn write(&mut self, _bytes: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().writes += 1;
+        Ok(1)
+    }
+
+    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.0.borrow_mut().write_alls.push(bytes.len());
+        Ok(())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl TimedPort for Noisy {
+    fn set_read_timeout(&mut self, _timeout: Duration) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn discard_output(&mut self) -> io::Result<()> {
+        self.0.borrow_mut().discards += 1;
+        Ok(())
+    }
+}
+
+fn noisy_clock(port: &Noisy) -> Micros {
+    let state = port.0.clone();
+    Rc::new(move || state.borrow().now)
+}
+
+#[test]
+fn a_whole_write_reaches_the_port_as_one_write() {
+    let port = Noisy::default();
+    let quiet = QuietClose::new(port.clone(), noisy_clock(&port));
+    let mut filter = ConsoleFilter::new(quiet, "#BVM");
+    filter.write_all(b"request").unwrap();
+    // One call with the whole buffer, so the port's one deadline covers it.
+    // (The default `write_all` would call `write` seven times here.)
+    assert_eq!(port.0.borrow().write_alls, [7]);
+    assert_eq!(port.0.borrow().writes, 0);
+}
+
+#[test]
+fn an_abandoned_port_closes_without_waiting_for_quiet() {
+    let port = Noisy::default();
+    let mut quiet = QuietClose::new(port.clone(), noisy_clock(&port));
+    quiet.abandon();
+    drop(quiet);
+    assert_eq!(port.0.borrow().reads, 0);
+    assert_eq!(port.0.borrow().discards, 1);
+
+    // Control: an ordinary close on the same line waits its whole limit.
+    let port = Noisy::default();
+    drop(QuietClose::new(port.clone(), noisy_clock(&port)));
+    assert_eq!(port.0.borrow().reads, QUIET_LIMIT_MS);
+}

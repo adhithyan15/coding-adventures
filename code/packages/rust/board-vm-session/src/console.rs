@@ -89,6 +89,18 @@ impl<S> ConsoleFilter<S> {
         self
     }
 
+    /// Change the time allowed for the exchanges that follow.
+    pub fn set_exchange_limit_us(&mut self, limit_us: u64) {
+        if let Some((_, limit)) = &mut self.limit {
+            *limit = limit_us;
+        }
+    }
+
+    /// The stream below, for settings such as its read timeout.
+    pub fn stream_mut(&mut self) -> &mut S {
+        &mut self.stream
+    }
+
     /// Start the time allowed for one exchange.
     fn start_exchange(&mut self) {
         if let Some((clock, limit_us)) = &self.limit {
@@ -180,6 +192,14 @@ impl<S: Write> Write for ConsoleFilter<S> {
         // A request is going out: its answer's time starts now.
         self.start_exchange();
         self.stream.write(bytes)
+    }
+
+    /// Forwarded whole. The default `write_all` calls `write` once per
+    /// partial write, which would restart both this exchange's deadline and
+    /// the stream's own each time a board took one more byte.
+    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.start_exchange();
+        self.stream.write_all(bytes)
     }
 
     fn flush(&mut self) -> io::Result<()> {

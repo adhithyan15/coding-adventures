@@ -127,6 +127,15 @@ fn check_size(length: usize) -> Result<(), Failure> {
 
 /// Assemble words such as `push_u8:1 label:top call:gpio_write jump:top`.
 pub fn assemble(words: &[&str]) -> Result<Vec<u8>, Failure> {
+    assemble_declaring(words, None)
+}
+
+/// [`assemble`], declaring at least `stack` values in the module header.
+///
+/// `board-vm-asm` programs name their own stack bound, which may be larger
+/// than the program needs. A host that wants the same bytes passes the same
+/// number. Declaring less than the program needs is refused.
+pub fn assemble_declaring(words: &[&str], stack: Option<u8>) -> Result<Vec<u8>, Failure> {
     if words.is_empty() {
         return Err(fail("bad_arguments", "asm needs at least one word"));
     }
@@ -192,6 +201,16 @@ pub fn assemble(words: &[&str]) -> Result<Vec<u8>, Failure> {
     }
     let max_stack = u8::try_from(deepest.max(1))
         .map_err(|_| fail("invalid_module", "the stack would exceed 255 values"))?;
+    let max_stack = match stack {
+        None => max_stack,
+        Some(declared) if declared >= max_stack => declared,
+        Some(declared) => {
+            return Err(fail(
+                "invalid_module",
+                format!("the program needs a stack of {max_stack}, not {declared}"),
+            ))
+        }
+    };
     let module =
         assembler
             .finish(max_stack, 0, ANY_BOARD, u8::MAX)

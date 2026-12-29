@@ -18,6 +18,7 @@ board-vm-stream = { path = "../board-vm-stream" }
 [dev-dependencies]
 board-vm-device = { path = "../board-vm-device" }
 board-vm-host = { path = "../board-vm-host" }
+serialport = { version = "4", default-features = false }
 
 [lib]
 path = "src/lib.rs"
