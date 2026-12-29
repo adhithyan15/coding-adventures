@@ -229,7 +229,12 @@ class FlashRules(unittest.TestCase):
     def test_pico_images_must_name_their_boot_stage_and_agree_on_the_ssi(self):
         one = {**FAST, "flash_boot2": "w25q080", "flash_boot2_sha256": "a" * 64}
         other = {**one, "flash_boot2_sha256": "b" * 64}
-        ssi = {"ssi_baudr": "2", "ssi_ctrlr0": "6225920", "ssi_spi_ctrlr0": "536871448"}
+        ssi = {
+            "ssi_baudr": "2",
+            "ssi_ctrlr0": "6225920",
+            "ssi_spi_ctrlr0": "536871448",
+            "xip_ctrl": "1",
+        }
         boot = {**FAST, **ssi, "cpu_hz": "125000000", "board": "pico"}
 
         def of(*records, vary=(), board="pico"):
@@ -237,8 +242,12 @@ class FlashRules(unittest.TestCase):
             return analyze.image_problems(images, frozenset(vary), False, board=board)
 
         self.assertEqual(of(one, one, boot), [])
-        # The stage's hash is recorded, not compared (BVM21a); the three
-        # registers it leaves behind are.
+        self.assertEqual(tuple(ssi), analyze.XIP_REGISTERS)
+        # With no boot record there are no registers to agree: refused.
+        for images in ((), (one, one)):
+            self.assertIn("no boot record with the Pico's XIP", " ".join(of(*images)))
+        # The stage's hash is recorded, not compared (BVM21a); the four
+        # registers it leaves behind, and the cache's, are.
         self.assertEqual(of(one, other, boot), [])
         for field in ssi:
             with self.subTest(field):
@@ -383,7 +392,12 @@ class AcrossBoards(unittest.TestCase):
         run = root / name
         run.mkdir()
         (run / "meta.json").write_text(json.dumps({"board": board}))
-        summary = {"cells": [], "footprint": {"live": flash}}
+        boot = {**flash, "cpu_hz": "240000000", "board": board}
+        if board == "pico":
+            boot.update(dict.fromkeys(analyze.XIP_REGISTERS, "1"))
+        cell = {"mode": "live", "workload": "mix", "boot": boot, "boots": [boot]}
+        cell.update(trials=1, match=1, effect_region_us=None, call_us=None)
+        summary = {"cells": [cell], "footprint": {"live": flash}}
         (run / "summary.json").write_text(json.dumps(summary))
         return str(run)
 

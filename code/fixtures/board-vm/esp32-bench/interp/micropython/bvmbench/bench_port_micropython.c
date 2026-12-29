@@ -112,6 +112,7 @@ static const char *port_sdk_version(void) { return esp_get_idf_version(); }
 #include "hardware/structs/scb.h"
 #include "hardware/structs/sio.h"
 #include "hardware/structs/ssi.h"
+#include "hardware/structs/xip_ctrl.h"
 #include "bench_flash.h"
 #include "hardware/gpio.h"
 #include "hardware/structs/systick.h"
@@ -158,11 +159,13 @@ uint32_t port_cycles(void) {
 }
 uint32_t port_cpu_hz(void) { return clock_get_hz(clk_sys); }
 uint32_t port_core(void) { return sio_hw->cpuid; }
-/* The XIP controller's three registers, as the Board VM port reports them. */
+/* The SSI's three registers and the XIP cache's control, as the Board VM
+   port reports them. */
 static size_t port_registers(char *buf, size_t cap) {
-  int n = snprintf(buf, cap, " ssi_baudr=%u ssi_ctrlr0=%u ssi_spi_ctrlr0=%u",
-                   (unsigned)ssi_hw->baudr, (unsigned)ssi_hw->ctrlr0,
-                   (unsigned)ssi_hw->spi_ctrlr0);
+  int n = snprintf(
+      buf, cap, " ssi_baudr=%u ssi_ctrlr0=%u ssi_spi_ctrlr0=%u xip_ctrl=%u",
+      (unsigned)ssi_hw->baudr, (unsigned)ssi_hw->ctrlr0,
+      (unsigned)ssi_hw->spi_ctrlr0, (unsigned)xip_ctrl_hw->ctrl);
   if (n < 0) return 0;
   return (size_t)n < cap ? (size_t)n : cap - 1;
 }

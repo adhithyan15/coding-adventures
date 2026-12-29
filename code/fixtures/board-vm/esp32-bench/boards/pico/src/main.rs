@@ -345,17 +345,19 @@ pub unsafe extern "C" fn port_info(buf: *mut u8, cap: usize) -> usize {
         buf: core::slice::from_raw_parts_mut(buf, cap),
         len: 0,
     };
-    // The XIP controller's three registers that decide how flash is read
-    // (BVM21a, "Flash clock and read mode"): the baud divider and the two
-    // read-format registers. They, not the second stage's bytes, are what
-    // two Pico images must agree on.
+    // The four registers that decide how flash is read (BVM21a, "Flash clock
+    // and read mode"): the SSI's baud divider and two read-format registers,
+    // and XIP_CTRL, whose EN bit says whether the XIP cache is on. They, not
+    // the second stage's bytes, are what two Pico images must agree on.
     let ssi = &*pac::XIP_SSI::ptr();
+    let xip = &*pac::XIP_CTRL::ptr();
     let _ = write!(
         out,
-        " ssi_baudr={} ssi_ctrlr0={} ssi_spi_ctrlr0={}",
+        " ssi_baudr={} ssi_ctrlr0={} ssi_spi_ctrlr0={} xip_ctrl={}",
         ssi.baudr().read().bits(),
         ssi.ctrlr0().read().bits(),
-        ssi.spi_ctrlr0().read().bits()
+        ssi.spi_ctrlr0().read().bits(),
+        xip.ctrl().read().bits()
     );
     let _ = write!(
         out,

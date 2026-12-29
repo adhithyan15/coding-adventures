@@ -265,7 +265,8 @@ def value_mismatch(field: str, labelled: list[tuple[str, str]]) -> str | None:
 # The fields a comparison may declare as its variable.
 VARIABLES = ("extra_features", "flash_hz", "flash_mode")
 # The XIP controller's three registers on a Pico's boot line.
-SSI_REGISTERS = ("ssi_baudr", "ssi_ctrlr0", "ssi_spi_ctrlr0")
+# The Pico's registers that decide how flash is read and cached.
+XIP_REGISTERS = ("ssi_baudr", "ssi_ctrlr0", "ssi_spi_ctrlr0", "xip_ctrl")
 FLASH_FIELDS = ("flash_hz", "flash_mode")
 ALLOW_UNKNOWN = "--allow-unknown-flash-hz"
 
@@ -332,16 +333,19 @@ def image_problems(
 
 
 def ssi_problems(images: list[tuple[str, dict]], board: str | None) -> list[str]:
-    """On a Pico, every boot line must carry the XIP controller's three
-    registers and they must all be equal: they, not the second stage's bytes,
-    decide how flash is read (BVM21a). Boot lines are the records with a CPU
-    clock. Nothing may be declared away: a difference is a different machine.
+    """On a Pico, every boot line must carry XIP_REGISTERS and they must all
+    be equal: they, not the second stage's bytes, decide how flash is read and
+    whether it is cached (BVM21a). Boot lines are the records with a CPU
+    clock, and with none there is nothing to hold equal, so that is refused
+    too. Nothing may be declared away: a difference is a different machine.
     """
     if board != "pico":
         return []
     problems = []
     boots = [(w, r) for w, r in images if "cpu_hz" in r]
-    for field in SSI_REGISTERS:
+    if not boots:
+        return ["no boot record with the Pico's XIP registers; not comparable"]
+    for field in XIP_REGISTERS:
         missing = sorted({w for w, r in boots if field not in r})
         if missing:
             problems.append(
