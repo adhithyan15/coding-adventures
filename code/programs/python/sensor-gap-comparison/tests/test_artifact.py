@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import sys
 from copy import deepcopy
 from dataclasses import replace
 
@@ -1022,3 +1023,32 @@ def test_replay_artifact_matches_hand_calculation_and_checks_outer_digest():
     assert replayed.temperatures_c == pytest.approx(expected_temperatures, abs=1e-12)
     with pytest.raises(ValueError, match="digest"):
         replay_artifact(exported.artifact.document_json, expected_sha256="0" * 64)
+
+
+def test_replay_artifact_parses_outer_envelope_once():
+    data, digest = _owned_envelope_wire(_owned_envelope())
+    outer_reads = 0
+    read_artifact_code = read_artifact.__code__
+
+    def profile(frame, event, arg):
+        nonlocal outer_reads
+        if (
+            event == "call"
+            and frame.f_code is read_artifact_code
+            and frame.f_locals.get("data") is data
+        ):
+            outer_reads += 1
+
+    previous_profile = sys.getprofile()
+    try:
+        sys.setprofile(profile)
+        replayed = replay_artifact(data, expected_sha256=digest)
+    finally:
+        sys.setprofile(previous_profile)
+
+    assert replayed.keys == tuple(
+        ("owned-synthetic-development-0", 48, offset) for offset in range(3)
+    )
+    assert replayed.residuals_c == (0.0, 0.0, 0.0)
+    assert replayed.temperatures_c == (19.5, 19.5, 19.5)
+    assert outer_reads == 1
