@@ -110,6 +110,23 @@ def _check_metrics(metrics: PairedMetrics, sample_count: int) -> None:
         < metrics.simple_p95_c * required_mae_factor
     ):
         raise ValueError("development nearest-rank p95 is inconsistent with MAE")
+    if (
+        metrics.candidate_mae_c
+        > (
+            rank * metrics.candidate_p95_c
+            + (sample_count - rank) * _MAX_ABSOLUTE_ERROR_C
+        )
+        / sample_count
+        + _ROUNDING_TOLERANCE_C
+        or metrics.simple_mae_c
+        > (
+            rank * metrics.simple_p95_c
+            + (sample_count - rank) * _MAX_ABSOLUTE_ERROR_C
+        )
+        / sample_count
+        + _ROUNDING_TOLERANCE_C
+    ):
+        raise ValueError("development nearest-rank p95 is inconsistent with MAE")
 
 
 def _covered_metrics(
