@@ -492,10 +492,21 @@ ordinary controller tests without executing the selected interpreter. These
 checks cover revision consistency. Full source and input byte binding and
 post-plan equality for the installed controller are separate requirements.
 
+Before any installed interpreter probe or selected ordinary input read, the
+installed controller asks the existing fixed Git metadata observer for its
+canonical current `(HEAD, tree)` pair. The pair must have the existing canonical
+full lowercase object-ID shape and HEAD must equal the runner revision and
+selected profile revision. This pre-probe gate reads only repository commit/tree
+metadata; selected source bytes, tree entries, input roles, and retained inputs
+remain governed by their separate later gates. The installed controller accepts
+the same injected metadata observer used by `actual_controller`; production
+continues to use `ROOT` and the fixed observer.
+
 Before the inert-capable runtime probe, after the selected revision matches the
-profile, ordinary input preflight reads each of the three explicitly selected
-dataset/config/graph paths exactly once through the existing pinned bounded
-regular-file reader at its existing 4096-byte per-input limit. The controller
+profile and the pre-probe commit/tree gate succeeds, ordinary input preflight
+reads each of the three explicitly selected dataset/config/graph paths exactly
+once through the existing pinned bounded regular-file reader at its existing
+4096-byte per-input limit. The controller
 derives each plan input's byte length and SHA-256 from that same returned byte
 string. This small preflight preserves the installed profile's existing input
 names, path ordering, argv flags and qualification behavior; it does not add
