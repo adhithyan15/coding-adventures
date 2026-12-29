@@ -15,7 +15,12 @@ runs is a result of the current source.
 
 - Source and test commit: `12ba9e6ef33f0bcc8e0f78e622cf015203da1b48`, tree
   `149b99f230216ee15c1dea59bd5f8bf366da8380`. Later commits change Markdown
-  only. Merged main and toolchain are as recorded below.
+  only, except the test commit below. Merged main and toolchain are as recorded
+  below.
+- Test commit `159ae2f209` (tree `de9180dcdf`) adds only a `cfg(test)` seam and a
+  test that a refused count reaches the parser with no text; with the clearing
+  block deleted that test fails. There the crate BUILD passed 94 tests/doctests,
+  and fmt and clippy were clean. Coverage below was not remeasured.
 
 ### Findings and changes
 
