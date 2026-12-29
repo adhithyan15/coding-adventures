@@ -732,18 +732,30 @@ fn different_seeds_give_different_readings() {
 
 #[test]
 fn one_clock_loss_is_scheduled_with_its_time() {
-    let base = "board uno-r4-wifi\nfault clock lost at_ms=10\n";
+    let base = "board uno-r4-wifi\nfault clock lost at_ms=10 until_reset\n";
     assert!(load(base).is_some());
-    assert_eq!(refuse(&format!("{base}fault clock lost at_ms=20")).line, 3);
+    assert!(load("board uno-r4-wifi\nfault clock lost at_ms=10 permanent").is_some());
+    let twice = format!("{base}fault clock lost at_ms=20 permanent");
+    assert_eq!(refuse(&twice).line, 3);
+    // There is no default: a line without the word is refused, and says why.
+    let bare = refuse("board esp32\nfault clock lost at_ms=10");
+    assert_eq!(bare.line, 2);
+    assert!(
+        bare.reason.contains("until_reset or permanent"),
+        "{}",
+        bare.reason
+    );
     for bad in [
         "fault clock lost",
-        "fault clock lost at_ms=86400001",
-        "fault clock lost at_ms=1 count=2",
-        "fault clock stopped at_ms=1",
+        "fault clock lost until_reset",
+        "fault clock lost at_ms=86400001 permanent",
+        "fault clock lost at_ms=1 count=2 permanent",
+        "fault clock stopped at_ms=1 permanent",
         "fault clock lost permanent",
         "fault clock lost permanent at_ms=1",
         "fault clock lost at_ms=1 permanent=yes",
         "fault clock lost at_ms=1 forever",
+        "fault clock lost at_ms=1 until_reset permanent",
     ] {
         assert_eq!(refuse(&format!("board esp32\n{bad}")).line, 2, "{bad}");
     }
@@ -753,10 +765,10 @@ fn one_clock_loss_is_scheduled_with_its_time() {
 /// against a clock lost once, and goes on failing against a permanent one.
 #[test]
 fn a_restart_and_retry_meets_the_same_fault_only_when_permanent() {
-    for (word, retry_faults) in [("", false), (" permanent", true)] {
+    for (word, retry_faults) in [("until_reset", false), ("permanent", true)] {
         let mut client = client(Profile::UnoR4Wifi);
         client.board = VirtualBoard::from_scenario(
-            &format!("board uno-r4-wifi\nfault clock lost at_ms=10{word}"),
+            &format!("board uno-r4-wifi\nfault clock lost at_ms=10 {word}"),
             client.clock.clone(),
             Options::default(),
         )

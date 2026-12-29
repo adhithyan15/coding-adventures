@@ -53,13 +53,16 @@ The statements, keys and fault kinds are tabled at the top of
 `src/scenario.rs`. Anything else is refused with its line number, and the
 text is bounded (16 KiB, 256 lines, 512 bytes a line).
 
-`fault clock lost at_ms=<t>` rehearses a cycle counter that stops. From `t` a
+`fault clock lost at_ms=<t> until_reset|permanent` rehearses a cycle counter
+that stops. From `t` a
 program's `time.sleep_ms` (the wait still ends) and `time.now_ms` are board
 faults, and the runtime's clock stands at `t`, so a report's `elapsed_ms`
-stops growing. A reset clears that latch; a board with no running counter
-loses its clock again at once, which `fault clock lost at_ms=<t> permanent`
-rehearses. From code, `VirtualBoard::schedule_clock_loss` does the same, and
-refuses a time before the board last started.
+stops growing. A reset clears that latch, and the last word, which must be
+written, says what follows: with `permanent` the board has no running counter
+and loses its clock again at once (what a real Uno R4 does); with
+`until_reset` the restarted board's clock runs. From code,
+`VirtualBoard::schedule_clock_loss` takes the same choice, and refuses a time
+before the board last started.
 
 On `esp32`, `pico` and `pico-w` the fault rehearses the HAL contract only:
 their real ports cannot detect a lost clock.

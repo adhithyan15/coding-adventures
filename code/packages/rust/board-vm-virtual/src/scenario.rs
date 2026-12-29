@@ -33,14 +33,15 @@
 //! | `fault i2c <bus> <address> <kind>` | below |
 //! | `fault gpio\|adc <pin> <kind>` | below |
 //! | `fault board reset at_ms=<t>` | |
-//! | `fault clock lost at_ms=<t> [permanent]` | |
+//! | `fault clock lost at_ms=<t> until_reset\|permanent` | |
 //!
 //! `fault clock lost` is a cycle counter that stops: from `t` a program's
 //! sleep (the wait still ends) and `time.now_ms` are board faults, and the
-//! runtime's clock stands at `t`. A reset after `t` clears that latch. Without
-//! `permanent` the restarted board's clock runs; with it the board has no
-//! running counter, and loses its clock again at once, every time. Given
-//! once.
+//! runtime's clock stands at `t`. A reset after `t` clears that latch. The
+//! last word says what the restarted board gets, and must be written:
+//! `permanent` is a board with no running counter, which loses its clock
+//! again at once, every time (what a real Uno R4 does); `until_reset` is a
+//! clock that runs again. Given once.
 //!
 //! A physical value is one number, or `a..b`: uniform seeded noise within
 //! that range. A `<pin>` is a number, or `A0` to `A5` on the Uno R4. An I²C
@@ -368,9 +369,12 @@ impl<'t> Parsed<'t> {
                 Ok(())
             }
             ["fault", "clock", "lost", rest @ ..] => {
+                // No default: which recovery a client is rehearsing is for
+                // the author to say.
                 let (rest, kind) = match rest {
                     [keys @ .., "permanent"] => (keys, ClockLoss::Permanent),
-                    keys => (keys, ClockLoss::UntilReset),
+                    [keys @ .., "until_reset"] => (keys, ClockLoss::UntilReset),
+                    _ => return Err("end the line with until_reset or permanent".into()),
                 };
                 let mut keys = Keys::new(rest)?;
                 let at = number(keys.need("at_ms")?, MAX_TIME_MS)?;

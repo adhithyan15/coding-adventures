@@ -192,7 +192,7 @@ fn four_slices_pass_while_a_request_crosses_the_link() {
 /// Uno R4 firmware, and the session goes on.
 #[test]
 fn a_lost_clock_faults_sleep_and_now_ms() {
-    let endpoint = "sim://board uno-r4-wifi\nfault clock lost at_ms=500";
+    let endpoint = "sim://board uno-r4-wifi\nfault clock lost at_ms=500 until_reset";
     let connect: Connector<SimBoard> = Box::new(move || {
         let link = SimLink::open(endpoint).expect("the scenario loads");
         Ok((SIM_ENDPOINT_SCHEME.to_owned(), SimBoard::new(link)))

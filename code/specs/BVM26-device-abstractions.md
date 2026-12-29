@@ -1617,11 +1617,13 @@ The source of the pin map is `g_pin_cfg` and `pins_arduino.h` in
   `bvm_hook_now_ms` cannot report an error, so an ejected program reads the
   stopped value where the VM faults.
 - **Rehearsed on `sim://`** (#24257): the scenario line
-  `fault clock lost at_ms=<t>` makes the virtual board behave as above from
+  `fault clock lost at_ms=<t> until_reset|permanent` makes the virtual board
+  behave as above from
   `t`: a program's sleep (after the wait) and `time.now_ms` are `BoardFault`,
-  `now_ms` stands at `t`. A reset after `t` clears that latch, but a board
-  with no running counter loses its clock again at once: add `permanent` to
-  rehearse a client's restart-and-retry against that. On `esp32`, `pico` and
+  `now_ms` stands at `t`. A reset after `t` clears that latch, and the last
+  word, which has no default, says what follows: `permanent` is a board with
+  no running counter, which loses its clock again at once, as a real Uno R4
+  does; `until_reset` is a clock that runs again. On `esp32`, `pico` and
   `pico-w` the fault rehearses the HAL contract only, since their real ports
   cannot detect a lost clock. It does not model
   the firmware's `micros()`, which goes on moving, having no fake `Wire`
