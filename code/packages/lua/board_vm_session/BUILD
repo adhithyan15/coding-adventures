@@ -1,8 +1,7 @@
-# The integration tests drive the Rust board-vm-session binary this file builds.
-# The build tool reads Lua dependencies from the rockspec, which cannot name a
-# crate, so the edge is declared: a change to that crate, or to anything it
-# links, reruns this package (#24265). BUILD_windows runs no cargo and declares
-# nothing.
+# The integration tests drive the Rust board-vm-session binary this file builds,
+# so a change to that crate, or to anything it links, reruns this package
+# (#24265). The Go build tool infers the edge from the cargo line (#24274); it
+# is also declared here. BUILD_windows runs no cargo and declares nothing.
 # build-tool: deps=rust/board-vm-session
 luarocks install --local busted
 luarocks install --local luacov
