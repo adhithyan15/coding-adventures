@@ -37,6 +37,29 @@ atomically, by a single custody call — before the plan or any grant is written
 A crash before that call leaves no candidate at all; a crash after it is fully
 recoverable from custody plus the public store, with no byte regenerated.
 
+## Recovering a publish reservation
+
+Keep the header that `reserve_publish_using_active_epoch` returns. To give that
+publish up, release exactly your own reservation:
+
+```elixir
+reservation =
+  EpochStore.reserve_publish_using_active_epoch(store, definition, request, plaintext)
+
+# ... the publish fails ...
+abandoned = EpochStore.abandon_pending_at(store, reservation.header.sequence)
+```
+
+`false` means your reservation is no longer the pending one. It does not mean
+"not published". Check the message slot at your sequence before publishing
+again.
+
+The D18T profile also allows retrying a failed commit; this Elixir port has no
+commit step of its own, so there is nothing here to retry.
+
+The unconditional `abandon_pending/1` is unsafe for recovery: it can clear
+another writer's newer reservation.
+
 ## Usage
 
 ```elixir
