@@ -1,8 +1,9 @@
 # BVM27 — Live control: uploads of any advertised size, and stopping a run
 
-**Status:** proposed design, revision 3, 2026-12-28 (after review rounds 1
-and 2, on `2670533ee3` and `01a46b7f1d`). No implementation; W0's baseline is
-measured ([4.5](#w0-baseline-measured-2026-12-28)). Scope: V1.
+**Status:** proposed design, revision 4, 2026-12-28 (after review rounds 1
+and 2, on `2670533ee3` and `01a46b7f1d`, and amended to W0's measurements).
+No implementation; W0's baseline is measured
+([4.5](#w0-baseline-measured-2026-12-28)). Scope: V1.
 **Issues:** #24181 (uploads), #24182 (stop).
 **Base:** written on `f79f0916ad` of `claude/bvm22-step1`. That branch has
 since gained fixes (`094d45e395`, `2b06ba60aa`) that this document already
@@ -138,7 +139,8 @@ pub struct PortLimits {
     pub wire_bytes: usize,               // receive buffer for one encoded frame
     pub raw_bytes: usize,                // one decoded frame
     pub rx_buffer_bytes: usize,          // what the transport holds unread
-    pub rx_overflow: RxOverflow,         // Drops (UART) or Blocks (USB CDC, TCP)
+    pub rx_overflow: RxOverflow,         // Drops or Blocks: what the port's whole receive
+                                         // path does when full, not what its link does
     pub write_deadline_ms: u16,          // see 2.3
     pub tx_bytes_per_second: u32,        // slowest rate the port's link is used at
     pub boot_nonce: BootNonceSource,     // see 2.3
@@ -156,6 +158,8 @@ pub struct PortLimits {
     pub end_timeout_ms: u32,             // qualified worst case of PROGRAM_END:
                                          // validation, the release at commit, packing
     pub store_timeout_ms: u32,           // qualified worst case of STORE_PROGRAM
+    pub vm_stack_bytes: usize,           // the VM's own stack; 0 = it runs on the port's
+                                         // main or task stack. See 4.5
 }
 ```
 
@@ -241,7 +245,7 @@ measured" is not a pass; the field stays open until a step measures it.
 | --- | ---: | ---: | ---: | --- |
 | `max_frame_payload` / `wire_bytes` / `raw_bytes` | 256 / 271 / 265 | 256 / 271 / 265 | 256 / 271 / 265 | above |
 | `rx_buffer_bytes` | 4,096 | 4,096 | 512 | receive test; see the note |
-| `rx_overflow` | Drops | Blocks | Drops | receive test |
+| `rx_overflow` | Drops | Drops | Drops | receive test; see the note for the Pico |
 | `tx_bytes_per_second` | 89,000 | 500,000 | 11,100 | measured 89,244 / 885,622 / 11,176; the Pico's depends on the host, so it is set below the measurement |
 | `write_deadline_ms` | 20 | 20 | 100 | assertion needs at least 7 / 2 / 49 |
 | `slice_instructions` | 2,048 | 1,024 | 1,024 | [2.5](#25-cost-and-bounds) |
@@ -249,9 +253,10 @@ measured" is not a pass; the field stays open until a step measures it.
 | `clock_tick_ms` | 1 | 1 | 1 | largest step seen, 30 windows of 100 ms |
 | `max_foreground_ms` | 10,000 | 10,000 | 10,000 | a choice, not a measurement |
 | `peak_instructions_per_second` | 6,250,000 | 4,550,000 | 2,250,000 | measured 6,193,926 / 4,549,646 / 2,229,474 (largest of 30: 6,200,127 / 4,549,646 / 2,231,706), rounded up to the next 50,000 |
-| `STUCK_CLOCK_INSTRUCTIONS` (derived) | 131,250 | 95,550 | 47,250 | 21 ms at the peak rate; [2.2](#22-slices) |
+| `STUCK_CLOCK_INSTRUCTIONS` (derived) | 131,250 | 95,550 | 47,250 | 21 ms at the peak rate; [2.2](#22-what-ends-a-slice) |
 | `max_foreground_instructions` (derived) | 125,000,000 | 91,000,000 | 45,000,000 | [2.6](#26-budgets) |
-| `max_chunk_bytes`, idle / a run exists | 248 / 248 | 248 / 248 | 248 / 237 | the formulas above |
+| `max_chunk_bytes`, idle / a run exists | 248 / 248 | 248 / 248 | 248 / 237 | the formulas above; worked below for the Uno R4 |
+| `vm_stack_bytes` | 0 (8,192-byte loop task) | 0 (main stack) | 4,096 | [4.5](#w0-baseline-measured-2026-12-28) |
 | `stop_latency_ms`, `end_timeout_ms`, `store_timeout_ms` | not measured | not measured | not measured | W13; the engine does not exist, and no port here stores programs |
 
 **Note on the receive figures.** They are those of the BVM20 bench's
@@ -261,14 +266,39 @@ transports, the only live transports run on these boards.
   takes an injected byte stream, so a firmware's own capacity is whatever its
   driver provides, and it must state it. 4,288 bytes survived 31 of 31 tries
   and 4,608 lost 396.
-- Pico: USB CDC does block (the host's write of 4,096 bytes or more did not
-  return until the board read again). The bench port's 4,096-byte ring,
-  however, **drops** what does not fit while it is being drained: nothing lost
-  up to 4,608, 2,668 lost of 8,192. A `Blocks` port must not do that; the bench
-  port does, and a production driver must be tested for it.
-- Uno R4: 512 bytes survive, everything after is lost. 2 · `frame(256)` = 536
-  exceeds 512, so **this port's two chunk sizes differ** (248 and 237) and
-  the `UploadDiscardedByRun` rule applies to it.
+- Pico: USB CDC itself blocks (the host's write of 4,096 bytes or more did
+  not return until the board read again). The bench port's 4,096-byte ring
+  behind it **drops** what does not fit while it is being drained: nothing
+  lost up to 4,608, 2,668 lost of 8,192. `rx_overflow` describes the whole
+  path from the wire to `try_read_byte`, so **the Pico is `Drops` at 4,096**,
+  and every rule for a `Drops` port applies to it (the control-request
+  allowance, the chunk formula, the flood row of the transport contract).
+  4,096 is at least 2 · `frame(256)` = 536, so its two chunk sizes are both
+  248. `board-vm-pico-firmware` takes an injected byte stream; a production
+  transport is a different receive path and is **not measured**. It is
+  measured in W13, and it may state `Blocks` only if that measurement shows
+  it (the receive row of 4.5). Until then no Pico image states `Blocks`.
+- Uno R4: 512 bytes survive, everything after is lost. Worked through with
+  `frame(n)` = `n + 9` raw bytes, plus `ceil(raw / 254)`, plus 1:
+
+  ```text
+  frame(256)     = 265 + 2 + 1 = 268      2 · 268 = 536 > 512: the sizes differ
+  a chunk of n   : payload n + 8, raw n + 17
+  n = 237        : raw 254, frame 254 + 1 + 1 = 256      2 · 256 = 512 <= 512
+  n = 238        : raw 255, frame 255 + 2 + 1 = 258      2 · 258 = 516 >  512
+  ```
+
+  So `max_chunk_bytes` is 248 idle and **237 while a run exists**, the
+  shrink rule above gives exactly that, and because the two differ **the
+  `UploadDiscardedByRun` rule applies to this port**: a background `RUN`
+  that starts discards a staging upload that was given 248. 237 is not below
+  16, so uploads during a run are served. The compile-time assertion on the
+  receive buffer is about the largest request that is **not** a chunk
+  (`2 · frame(39)` = 100 <= 512), not about `frame(P)`, so it holds for
+  these values; the assertions deliberately do not require
+  `rx_buffer_bytes >= 2 · frame(P)`, and the chunk formula is what takes up
+  the difference. W1's compile-fail tests include a port with a 99-byte
+  buffer (refused) and this port's 512 (accepted, 237).
 - The Uno R4's SerialUSB and UART servers (`board-vm-uno-r4-firmware`) were
   not run: not measured.
 
@@ -496,14 +526,30 @@ defines. The proposal is stated in terms of it:
 | --- | ---: | ---: | ---: | --- | ---: |
 | ESP32 DevKit V1 | 41,180 | 8,192 | 8,192 | `2 · arena_need(8,192)`; 16,384 with today's identity | 8,192 |
 | Raspberry Pi Pico | 29,260 | 8,192 | 8,192 | `2 · arena_need(8,192)`; 16,384 today | 8,192 |
-| Arduino Uno R4 WiFi (32 KB RAM, 1 KB main stack) | 22,852 | 4,096 | largest `n` with `arena_need(n) <= 4,096`; 4,096 today | 4,096 (+0) | 0 |
+| Arduino Uno R4 WiFi (32 KB RAM, 1 KB main stack, the VM on its own stack) | 22,852 | 4,096 | largest `n` with `arena_need(n) <= 4,096`; 4,096 today | 4,096 (+0) | 0 |
 | TCP virtual board | host | 4,096 | as the board it models | | |
 
 The static RAM column is each board's own toolchain report for the BVM20
 live image as W0 built it (commit `c2c857daab`); those are the only full live
 images that run on these boards. The
-Uno R4 has about 10 KB between its static RAM and the end of memory for
-every stack and the core's heap, so it keeps one arena's worth. If BVM25's
+Uno R4 image has 9,916 bytes between its static RAM and the end of memory
+for the main stack and the core's heap, so it keeps one arena's worth.
+
+What V1 adds to and takes from those figures. Only the first two rows are
+measurements:
+
+| Static RAM, bytes | ESP32 | Pico | Uno R4 |
+| --- | ---: | ---: | ---: |
+| Live image as measured (the Uno R4's includes the bench's 2,048-byte VM stack) | 41,180 | 29,260 | 22,852 |
+| With wire 271 and raw 265 (measured: 1,248 less) | 39,932 | 28,012 | 21,604 |
+| The VM stack at 4,096 instead of 2,048 ([4.5](#w0-baseline-measured-2026-12-28)) | | | +2,048 |
+| Staging, one slot, the record and the run state (the table above: 172), less what they replace, which W0 did not size separately | at most +172 | at most +172 | at most +172 |
+| A second arena's worth, if W15 adopts it | +8,192 | +8,192 | +0 |
+| Expected, by arithmetic | at most 48,296 | at most 36,376 | at most 23,824 |
+| Left of the Uno R4's 32,768 for its 1 KB main stack and the core's heap | | | at least 8,944 |
+
+W13 records the real figures; a V1 Uno R4 image whose static RAM leaves less
+than the core's heap and main stack need does not qualify. If BVM25's
 image is larger than its source, the Uno R4's `M` falls below 4,096 and the
 larger boards' `A` rises; both are decided in W15, with measurements.
 
@@ -1036,15 +1082,28 @@ last-run record (88 bytes of RAM, cleared at boot):
     the returned value), or the fields of its ErrorPayload
 ```
 
-| `end_reason` | Meaning |
-| ---: | --- |
-| 0 | halted or returned a value |
-| 1 | faulted |
-| 2 | instruction budget (reported when both budgets are reached at one check point) |
-| 3 | time budget |
-| 4 | stopped by `STOP`, `RESET_VM` or `BOOTLOADER_REBOOT` |
-| 5 | ended by `HELLO` (a foreground run whose host went away) |
-| 6 | discarded by a new `RUN`, a replacing commit, `discard_first` or `STORE_PROGRAM` |
+| `end_reason` | Meaning | What is released when the run ends |
+| ---: | --- | --- |
+| 0 | halted or returned a value | Without keep: everything. With keep: nothing; it stays recorded and the next fault, `STOP`, `RESET_VM` or halt without keep releases it |
+| 1 | faulted (`ClockStuck` included) | Everything; keep does not apply |
+| 2 | instruction budget (reported when both budgets are reached at one check point) | Everything; keep does not apply |
+| 3 | time budget | Everything; keep does not apply |
+| 4 | stopped by `STOP`, `RESET_VM` or `BOOTLOADER_REBOOT` | Everything |
+| 5 | ended by `HELLO` (a foreground run whose host went away) | Everything |
+| 6 | discarded by a new `RUN`, a replacing commit, `discard_first` or `STORE_PROGRAM` | Everything, before what discards it proceeds |
+
+The third column is BVM22's release table ("When it runs"), applied by the
+runtime through the `RunEnd { background, keep }` it is given, with the
+rows 2.4 restates: a budget ends a run in both modes here, so reasons 2 and
+3 release in both. It is stated here because W0 measured the opposite on
+the base it ran (`c2c857daab`, without BVM22 step 1's change): a foreground
+run that ended at its budget **kept** its handles, and the 17th run of a
+pin loop without `RESET_VM` failed at its `gpio.open` with the handle table
+full. That is a defect, BVM22 step 1 is expected to have fixed it, and it
+is not taken on trust: after a run with `end_reason` 2 or 3, `handles` in
+the report and in `RUN_STATUS` is 0, nothing is driven, and the same
+program can be run again any number of times (L14, BVM22 P10, and the
+qualification row of 4.5).
 
 **Sessions are numbered by the board.** At boot there is no session. The
 first `HELLO` of a boot starts session `board_nonce.wrapping_mul(0x9E37_79B1)`
@@ -1267,7 +1326,7 @@ spread between trials was under 0.1%.
 | Cycles per instruction: pin loop | 164 | 139.7 | 134.4 |
 | Cycles per instruction: straight-line `Nop`s, the peak | 38.7 | 27.5 | 21.5 |
 | Chosen `slice_instructions` | 2,048 | 1,024 | 1,024 |
-| Turn as a share of a slice, arithmetic / pin loop | 4.4% / 2.3% | 4.9% / 2.8% | 4.0% / 2.2% |
+| Turn as a share of a slice, arithmetic / pin loop (248-byte module) | 4.4% / 2.3% | 4.9% / 2.9% | 4.0% / 2.2% |
 | Chosen `poll_interval_ms` | 10 | 10 | 10 |
 
 The share is `T / (slice_instructions · c)`, independent of the lap's length.
@@ -1309,6 +1368,26 @@ R = the time of release_all
 These rows are arithmetic on the chosen constants and W0's cycle counts, not
 measurements of stop latency, which was **not measured**.
 
+The other terms, rechecked against W0's figures:
+
+| | ESP32 | Pico | Uno R4 (UART bridge) |
+| --- | ---: | ---: | ---: |
+| `frame(256)`, bytes on the wire | 268 | 268 | 268 |
+| `write_deadline_ms` must be at least `2 · 268 · 1000 / tx_bytes_per_second` | 6.1, so 7 | 1.1, so 2 | 48.3, so 49 |
+| Chosen `write_deadline_ms` | 20 | 20 | 100 |
+| `2 · write_deadline_ms` in the stop bound | 40 ms | 40 ms | 200 ms |
+| One report on the wire (a 96-byte payload, 107 bytes, at the stated `tx_bytes_per_second`) | 1.2 ms | 0.2 ms | 9.6 ms |
+| `poll_interval_ms` | 10 ms | 10 ms | 10 ms |
+| A turn, the proxy | 0.033 ms | 0.033 ms | 0.063 ms |
+| Stop bound with `E` = 0, `W` = 0 (no waiting call but a sleep), `D` at its worst, without `H` and `R` | 93 ms | 124 ms | 317 ms |
+
+So on the Uno R4's UART bridge the write deadline, not the slice, is the
+largest term, and on every board the bound without `H`, `R` and `W` is
+between a tenth and a third of a second. `H`, `R` and each port's `W` are
+**not measured**; `stop_latency_ms` cannot be stated until W13 has them.
+The earlier guess that a UART report takes "about 2 ms" was low for the Uno
+R4: 9.6 ms at the measured 11,176 bytes a second.
+
 `W` is what dominates on a board with buses or sockets: BVM03's wall-time
 bound gives `32 · T` for the DNS exchange. A waiting call also starves
 whatever the loop services: on the Uno R4, USB is serviced only by `poll`,
@@ -1324,9 +1403,9 @@ W0 or W13 measurement with a pass condition in [4.5](#45-per-port-qualification-
 
 | Measure | Why |
 | --- | --- |
-| Stack high-water of `poll` with a slice inside it, on the Uno R4's 1 KB main stack | the run now nests under the endpoint instead of under a frame handler |
+| Stack high-water of `poll` with a slice inside it, on every port; on the Uno R4, of the VM's own 4,096-byte stack and of the 1 KB main stack beside it | the run now nests under the endpoint instead of under a frame handler, and W0 found today's paths already use 1,548 bytes there |
 | The longest gap between two housekeeping rounds (a slice, plus `PROGRAM_END` with validation) against each port's watchdog and USB service needs | the loop is the only thing servicing them |
-| Jitter of a pin loop: the distribution of lap times, not the median | a slice turn, and a blocking response write (about 2 ms for a UART report), land inside some laps |
+| Jitter of a pin loop: the distribution of lap times, not the median | a slice turn, and a blocking response write (1.2 ms for a report on the ESP32's UART, 9.6 ms on the Uno R4's bridge, by W0's rates), land inside some laps |
 
 ### 2.6 Budgets
 
@@ -1377,7 +1456,7 @@ because the meter is charged a block at a time.
 By itself the cap would let a loop that never sleeps run much longer than
 10 s on a board whose clock has stopped: a pin loop for about 85 s, 102 s
 and 126 s. That case is ended by the instruction test of
-[2.2](#22-slices) in about a tenth of a second instead, so the cap is
+[2.2](#22-what-ends-a-slice) in about a tenth of a second instead, so the cap is
 reached only on a clock that moves. A single figure for every board would
 still be wrong by a factor of nearly three. The TCP server's `MAX_FOREGROUND_INSTRUCTIONS`
 and its `admit_run` cap are deleted in favour of the same two constants in
@@ -1736,14 +1815,15 @@ everything the board sent kept (BVM20's rules).
 | Cable pulled during a background run for 60 s | The program advances the whole time (pin trace): reads erroring does not stop it |
 | Host stops reading for 10 s during a background run | The program advances; `dropped_responses` rises; no reset |
 | `STOP` during: a pin loop, a 60 s sleep, a loop of the slowest waiting call the board offers | Response within the port's `stop_latency_ms`; every pin the program drove is undriven afterwards (BVM22's safe state) |
-| **`rx_buffer_bytes` and `rx_overflow`** | The host sends `rx_buffer_bytes` bytes during a waiting call longer than their transmission: all are served. One byte more: lost on a `Drops` port, delayed on a `Blocks` port. The measured figure is at least the constant |
+| **`rx_buffer_bytes` and `rx_overflow`** | The host sends `rx_buffer_bytes` bytes during a waiting call longer than their transmission: all are served. One byte more: lost on a `Drops` port, delayed on a `Blocks` port. The measured figure is at least the constant. **A port states `Blocks` only if** 4 · `rx_buffer_bytes`, and 16,384 bytes, sent while the board does not read for 3 s all arrive, on the transport the image ships with; otherwise it is `Drops` at the largest size that survived 30 of 30 tries |
 | Board reset during a foreground run | The host reports `BoardReset` and does not run the program again |
 | Boot nonce over 1,000 resets (power, pin and software resets) | No two consecutive boots give the same value; the port's stated source is the one in use |
 | Sleep accuracy, 1 ms to 60 s | Within the bound of L7, measured on a pin |
 | Slice turn and clock read, cycles | Recorded; `slice_instructions` is set from them (W0 baseline below) |
 | Instructions per second of the fastest program (straight-line `Nop` laps of 100, 1,000 and the longest that fits, and any instruction W13 finds cheaper than `Nop`); the board's clock against the host's | `peak_instructions_per_second` is at least the largest rate seen in any trial; if it is not, the constant is raised before the port is qualified. The deadline allowance is set from the clock comparison. Measured again whenever the dispatch loop changes |
 | A stopped clock, on ports whose clock source can be halted from a test build | A pin loop and a loop of `sleep_ms(1)` both end with `ClockStuck` within the times of 2.2, pins undriven afterwards; with the clock running, 10 minutes of straight-line `Nop` laps never fault |
-| Stack high-water of the main stack during a slice under `poll` | Below the stack's size with a stated margin; on the Uno R4, of 1 KB |
+| **Stack high-water**, by painting every stack the VM's paths can run on before the first frame and reading it after the whole of this table has run (largest upload and commit, a fault that releases every feature the port has, `STOP`, the deepest waiting call, interrupts enabled throughout). On the Uno R4: the VM's own stack of `vm_stack_bytes` **and** the 1 KB main stack | Every painted stack: at most 75% used, and the guard word below it intact. On the Uno R4, at most 3,072 of 4,096. A stack that was not painted, a figure the image does not report, or a path of this table that was not run before the reading, is a failure, not a pass. `vm_stack_bytes` may be lowered only to a size at which this row still passes |
+| A pin loop that ends at its instruction budget, and one that ends at its time budget, each run 64 times in a row without `RESET_VM` | Every run starts and ends the same way; `handles` is 0 after each; the pin is undriven between runs (W0 saw the 17th fail on the base without BVM22 step 1) |
 | Longest gap between housekeeping rounds, including a `PROGRAM_END` of `max_program_bytes` | Inside the port's watchdog period and USB service need |
 | Lap-time distribution of `toggle` (jitter), and `toggle` / `mix` medians, before and after | Recorded under BVM20; no threshold is set here |
 | `STORE_PROGRAM` on ports that have it | Completes within `store_timeout_ms`; the host does not lose the device |
@@ -1785,24 +1865,70 @@ time is not measured. The clock differences are well inside the 2% of
 
 What this changes or contradicts:
 
-- **The Uno R4's 1 KB main stack is too small for this pass condition.** The
-  VM's paths used 1,548 bytes (frames of the bench core and interrupts
-  included). The bench already runs the VM on its own 2,048-byte stack for
-  this reason. A V1 Uno R4 firmware must do the same and budget the RAM, or
-  show on hardware that it fits in 1 KB. `board-vm-uno-r4-firmware`'s own
-  servers were not measured.
-- **Today a foreground run that ends at its budget keeps the handles it
-  opened**: a pin loop run 17 times without `RESET_VM` fails on the ESP32 and
-  Pico with "runtime rejected program" at its `gpio.open`. The release rows of
-  2.4 are what fixes it.
-- The receive findings of [1.1](#11-sizes-and-one-place-they-are-stated): the
-  Uno R4's two chunk sizes differ, and the bench's Pico port drops although
-  USB blocks.
+- **The Uno R4's 1 KB main stack is too small.** The VM's paths used 1,548
+  bytes (frames of the bench core and interrupts included). **Decision: the
+  Uno R4 live image runs the VM on its own statically allocated stack**,
+  entered the way the bench's `uno_run_on_bench_stack` does it: the main
+  stack pointer is moved to the top of a static array for the call to
+  `endpoint.poll` and restored after, so interrupts taken during a slice
+  land on that stack too. `vm_stack_bytes` is **4,096**:
 
-Not measured: stop latency, `end_timeout_ms`, `store_timeout_ms`, the time of
-`release_all`, lap-time jitter, the Uno R4's SerialUSB and UART servers (turn,
-receive buffer, stack), production ESP32 and Pico transports, and the TCP
-server.
+  - 1,548 was measured on today's engine. It does not include the slice
+    nested under `poll`, a commit with packing, `release_all` over every
+    feature after a fault, or BVM25's translation inside `PROGRAM_END`; none
+    of those exists yet.
+  - The bench's 2,048 leaves 500 bytes, 24%, for all of that. 4,096 puts
+    the measured use at 38% and leaves room for it to double (3,096) with a
+    quarter still free.
+  - It costs 2,048 bytes more than the bench image, which the buffer
+    reduction (1,248) and the remaining 8.9 KB cover ([1.4](#14-atomic-replace-and-its-ram)).
+
+  It is a starting size, not a qualified one. Stack painting is a W13 row
+  of the table above, with a 75% limit, and the row fails closed: no
+  reading is no pass. The ESP32 and Pico live images did not report their
+  stacks at all ("not reported" in the evidence); the figures in the table
+  are their W0 images', so those two are **not measured** for the live
+  image and fall under the same row.
+- **On W0's base a foreground run that ends at its budget keeps the handles
+  it opened**: a pin loop run 17 times without `RESET_VM` fails on the ESP32
+  and Pico with "runtime rejected program" at its `gpio.open`. W0's images
+  were built from `c2c857daab`, which does not have BVM22 step 1's change to
+  how a run ends. The expected behaviour is in the `end_reason` table of
+  [2.3](#23-the-last-run-record-and-run_status): everything is released. It
+  is re-measured in W13.
+- **The Pico is `Drops`, not `Blocks`**, on the only transport measured
+  ([1.1](#11-sizes-and-one-place-they-are-stated)); the Uno R4's two chunk
+  sizes differ (248 and 237).
+- **The instruction cap alone leaves a stopped clock unnoticed for 85 to
+  126 s** in a loop that never sleeps. [2.2](#22-what-ends-a-slice) adds a test that
+  needs no sleep.
+- The earlier figures this replaces: `slice_instructions` 1,024 on every
+  port (the ESP32's is 2,048), instruction caps of 18,000,000 and 3,600,000
+  (125,000,000, 91,000,000 and 45,000,000), a UART report of "about 2 ms"
+  (9.6 ms on the Uno R4), and static RAM of 40,972 / 24,024 / 22,728
+  (41,180 / 29,260 / 22,852).
+
+**Not measured.** Each of these is open, none is a pass, and no port is
+qualified while one of its rows is open:
+
+| Not measured | Measured in |
+| --- | --- |
+| Stop latency (`stop_latency_ms`), on any port | W13; the engine exists from W6b |
+| `end_timeout_ms` | W13 for today's identity image; again in W15 with translation |
+| `store_timeout_ms` | W13, on ports that serve `STORE_PROGRAM`; none of the three bench images does |
+| The time of `release_all` (`R`) and of one housekeeping round (`H`) | W13 |
+| The longest waiting call of each port (`W`) | W13 |
+| Lap-time jitter under slicing | W13, under BVM20's rules |
+| The real slice turn (W0's figure is a proxy) | W5 on the host and the simulator's cycle model; W13 on the boards |
+| The Uno R4's SerialUSB server: turn (with `tud_task_ext`), receive buffer and policy, write deadline, stack | W7 builds it on `endpoint.poll`; W13 measures it |
+| The Uno R4's UART server of `board-vm-uno-r4-firmware`: the same | W7, W13 |
+| Production ESP32 and Pico transports (anything but the bench's `Serial` and ring): `rx_buffer_bytes`, `rx_overflow`, `tx_bytes_per_second` | W13, per transport an image ships with |
+| The ESP32 and Pico live images' stack high-water | W13 |
+| The Uno R4 on a 4,096-byte VM stack, with the main stack beside it | W7 builds it; W13 measures it |
+| The TCP server: turn, `write_deadline_ms`, `peak_instructions_per_second` on the reference host | W7 moves it onto `endpoint.poll`; W13 records it |
+| Chunked upload: time per chunk, time of the largest module, `max_chunk_bytes` of 237 during a run on the Uno R4 | W13; uploads over 248 bytes do not work before W4 |
+| A stopped clock on hardware | W13, where the port's clock source can be halted |
+| The RA4M1's boot-nonce source | W1 |
 
 ## 5. What is deleted
 
@@ -1834,7 +1960,7 @@ exists) and would otherwise be written twice.
 
 | # | Depends on | Content | Flips or adds |
 | --- | --- | --- | --- |
-| W0 | — | **Measurement first.** On the three boards: cycles of one slice turn (today's `poll_background` with budget 1 is the proxy) and of `now_ms`; instructions per second; upload wall time; static RAM and flash of each live image; main-stack high-water; what each transport really holds unread and what it does when full. `board-vm-port-tests` moves here unchanged | Baseline numbers; the constants of 2.5 and 2.6 chosen |
+| W0 | — | **Done 2026-12-28** ([4.5](#w0-baseline-measured-2026-12-28)). **Measurement first.** On the three boards: cycles of one slice turn (today's `poll_background` with budget 1 is the proxy) and of `now_ms`; instructions per second; upload wall time; static RAM and flash of each live image; main-stack high-water; what each transport really holds unread and what it does when full. `board-vm-port-tests` moves here unchanged | Baseline numbers; the constants of 2.5 and 2.6 chosen |
 | W0b | W0 | **Specifications first.** BVM01, BVM03, BVM14 and BVM22 amended as in section 7, before any code | — |
 | W1 | W0b | `PortLimits` and `PORT_LIMITS` in each port crate (`clock_tick_ms` and `peak_instructions_per_second` included, with the two derived constants); the compile-time assertions; firmware and the TCP server read them. **A per-boot `board_nonce` on every port** from its named source (the RA4M1's source is settled here), replacing the constants. No other behaviour change | L12 for firmware; compile-fail tests, including a port with no nonce source |
 | W9a | W1, `claude/board-vm-transport-faults` (unmerged) | The fake wire (receive buffer, overflow policy, stalled writes, seeded faults), the shared fake clock, and the virtual board on **today's** device. Everything after this is tested on it | L4, L12 for the simulator |
@@ -1843,7 +1969,7 @@ exists) and would otherwise be written twice.
 | W6a | W2, W5, W9a | Transport contract: `try_read_byte` required, bounded `write_all`, `dropped_responses`; `endpoint.poll` with "a slice in every poll", still driving the old background run. Deletes `serve_one`, `serve_available`, `poll_background` | L18 |
 | W6b | W6a | The run engine: run state with the waiting request, foreground runs driven by the loop, control requests in flight, `Busy`, whole-run budgets, the caps and `BudgetNotAllowed`, the restated release rows. Deletes the synchronous run | L6, L8, L9, L10; the device-level #24182 flips |
 | W6c | W6b | Board behaviour only; the fields are on the wire since W2. Session numbering from the boot nonce (with the exhaustive no-repeat check of 2.3), `NoSession`, `StaleSession` for a `RUN` naming another session; the last-run record, `RUN` repeated by request id, `RUN_STATUS`, `end_reason` | L16, L17, L20 |
-| W7 | W6b | Every firmware loop is `endpoint.poll`: ESP32 and Pico firmware crates, both Uno R4 servers (with the CDC write deadline), the bench live loop, the TCP server | The per-loop #24182 flips, on real loop bodies |
+| W7 | W6b | Every firmware loop is `endpoint.poll`: ESP32 and Pico firmware crates, both Uno R4 servers (with the CDC write deadline), the bench live loop, the TCP server. The Uno R4 images run `endpoint.poll` on the VM's own painted stack of `vm_stack_bytes`, and every live image reports its stack marks | The per-loop #24182 flips, on real loop bodies |
 | W3 | W6b | Board upload: staging, arena with one slot, in-order chunks, `restart`, `max_chunk_bytes`, CRC at end, commit and packing, typed errors, `force`, `already_loaded`, the release at commit, `ProgramNotLoaded`, `STORE_PROGRAM` checking length and CRC, `UploadDiscardedByRun`, the flagged-module refusal at `PROGRAM_END` and in host `admit` | L2, L3, L13, L14, L15, L19, L21, L22; board half of the #24181 flips |
 | W4 | W3 | Rust client upload: splitter, buffer sizing at `HELLO_ACK`, the recovery table of 1.6, policies, `UploadReport`; CLI and `board-vm-host` | L1; the rest of the #24181 flips |
 | W8 | W6c | Rust client run control: `start_run`, `stop`, `wait_or_stop`, two outstanding ids, computed deadlines, the `RUN_STATUS` recovery of 2.8, `BoardReset`, `SessionLost`, `BoardUnresponsive`; CLI Ctrl-C | The client-level #24182 flips |
@@ -1851,7 +1977,7 @@ exists) and would otherwise be written twice.
 | W10 | W8, BVM22 step 3 | Feature bit 21 from `PORT_LIMITS.background_runs`, the build rule, the host check; `board-vm-session` (`stop`, `status`), AWK, Lua, Elixir, Ruby and Python through the shared Rust client | Session transcripts in BVM09 |
 | W11a–e | W9b, BVM22 step 4 | Own-codec clients, one pull request each: TypeScript, Go, C and C++, Java, C#. Splitter, recovery table, deadlines, control requests in flight, against the BVM09 fault scripts | Per-client conformance |
 | W12 | W5; BVM22 step 5 for the release half | Eject: the embedded runner on the slice engine with an injected `StopSource`; `native_c` option `stop_points` with quantised sleeps and `BVM_NATIVE_STOPPED`; the eject report line. Before step 5 it lands with the trace-prefix comparison only | L11 |
-| W13 | W7, W9b | Hardware qualification of 4.5 on the three boards; the qualified constants set from it; BVM20 re-measured; BVM20 and BVM14 results recorded | Qualification records |
+| W13 | W7, W9b | Hardware qualification of 4.5 on the three boards, including every row of its "Not measured" table; the qualified constants set from it; BVM20 re-measured; BVM20 and BVM14 results recorded | Qualification records |
 | W14 | W3, owner approval of B1 (b) | Several slots: `program_slots > 1`, `PROGRAM_DROP`, run by id across slots; the commit's release row restated so that it does not end another slot's run (1.7) | L2 over several slots |
 | W15 | W3, BVM25 | `arena_need`, translation inside `PROGRAM_END`, position-independent images, `A`, `max_program_bytes` and `atomic_replace_bytes` fixed per port, `end_timeout_ms` with translation | L1 and L2 with the translator |
 
