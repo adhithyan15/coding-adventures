@@ -25,7 +25,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -41,7 +40,6 @@ import (
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/logtext"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
-	starlarkeval "github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/starlark"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/validator"
 )
 
@@ -61,6 +59,7 @@ const (
 	msgConsumerBaseline  = "-consumer-baseline-root: "
 	msgBaselineIsHead    = "it is the checkout under test"
 	msgBaselineCommit    = "it is at "
+	msgBaselineNotTop    = " is not the top level of a worktree (it has no .git)"
 	msgConsumerExclusive = "Error: -clean-consumers cannot be combined with -force, plan, export or language-detection modes.\n"
 	msgConsumerNeedsMode = " is only valid with -clean-consumers.\n"
 )
@@ -127,6 +126,7 @@ func runCleanConsumers(repoRoot string, git gitexec.Git, o consumerOptions, out,
 type consumerWorkspace struct {
 	workspace *cleanconsumers.Workspace
 	builds    map[string]discovery.Package
+	broken    map[string]error // BUILDs that could not be evaluated
 }
 
 // loadConsumerWorkspace discovers a checkout's packages and resolves their
@@ -140,27 +140,28 @@ func loadConsumerWorkspace(repoRoot string, weights *plan.ShardWeights, removed 
 	if err != nil {
 		return none, nil, err
 	}
-	context := starlarkeval.BuildContext(runtime.GOOS, runtime.GOARCH, runtime.NumCPU(), os.Getenv("CI") != "", repoRoot)
+	// A BUILD that cannot be evaluated must not be run from its source
+	// lines. It matters only if the run would execute it, which is not known
+	// until consumers are selected, so remember it.
+	broken := map[string]error{}
+	if _, panicked := evaluateStarlarkBuilds(packages, repoRoot, os.Getenv("CI") != "", func(name string, err error) {
+		broken[name] = err
+	}); panicked != nil {
+		return none, nil, errors.New(msgConsumerBuild + panicked.name + ": " + panicked.err.Value)
+	}
 	builds := map[string]discovery.Package{}
 	byDir := map[string]string{}
-	for i := range packages {
-		pkg := &packages[i]
-		if pkg.Language == cleanconsumers.TypeScript && starlarkeval.IsStarlarkBuild(pkg.BuildContent) {
-			result, err := starlarkeval.EvaluateBuildFile(filepath.Join(pkg.Path, "BUILD"), pkg.Path, repoRoot, context)
-			if err != nil {
-				return none, nil, errors.New(msgConsumerBuild + pkg.Name + ": " + err.Error())
-			}
-			if len(result.Targets) > 0 {
-				pkg.IsStarlark = true
-				pkg.BuildCommands = starlarkeval.GenerateCommands(result.Targets[0])
-				pkg.DeclaredDeps = result.Targets[0].Deps
-			}
+	for _, pkg := range packages {
+		// A TypeScript BUILD also declares edges of the graph, so without it
+		// the selection itself cannot be trusted.
+		if err := broken[pkg.Name]; err != nil && pkg.Language == cleanconsumers.TypeScript {
+			return none, nil, errors.New(msgConsumerBuild + pkg.Name + ": " + err.Error())
 		}
 		rel, err := filepath.Rel(repoRoot, pkg.Path)
 		if err != nil {
 			return none, nil, err
 		}
-		builds[pkg.Name] = *pkg
+		builds[pkg.Name] = pkg
 		byDir[filepath.ToSlash(rel)] = pkg.Name
 	}
 
@@ -178,9 +179,19 @@ func loadConsumerWorkspace(repoRoot string, weights *plan.ShardWeights, removed 
 				continue
 			}
 			data, err := buildfile.Read(repoRoot, dir+"/package.json", buildfile.MaxBytes)
-			if err == nil {
-				manifests[dir] = data
+			if errors.Is(err, fs.ErrNotExist) {
+				// A link to nothing is a manifest that cannot be read, not a
+				// directory without one.
+				if _, lerr := os.Lstat(filepath.Join(repoRoot, filepath.FromSlash(dir), "package.json")); lerr != nil {
+					continue
+				}
 			}
+			// Unreadable (too large, not a regular file, a link out): keep the
+			// directory with no content, so the detector sees it and reports it.
+			if err != nil {
+				data = nil
+			}
+			manifests[dir] = data
 		}
 	}
 	dirs := append([]string(nil), removed...)
@@ -239,7 +250,20 @@ func loadConsumerWorkspace(repoRoot string, weights *plan.ShardWeights, removed 
 		}
 		nodes = append(nodes, node)
 	}
-	return consumerWorkspace{cleanconsumers.NewWorkspace(nodes, edges), builds}, typescript, nil
+	return consumerWorkspace{cleanconsumers.NewWorkspace(nodes, edges), builds, broken}, typescript, nil
+}
+
+// runnable fails if running any of the consumers would execute a BUILD that
+// could not be evaluated.
+func (w consumerWorkspace) runnable(consumers []string) error {
+	for _, consumer := range consumers {
+		for _, name := range append(w.workspace.Prerequisites(consumer), consumer) {
+			if err := w.broken[name]; err != nil {
+				return errors.New(msgConsumerBuild + name + ": " + err.Error())
+			}
+		}
+	}
+	return nil
 }
 
 // typescriptPackageName names a directory below a TypeScript root as
@@ -385,10 +409,13 @@ func cleanConsumers(ctx context.Context, repoRoot string, git gitexec.Git, o con
 	if o.dryRun || len(report.Selection.Selected) == 0 {
 		return report, nil
 	}
+	if err := head.runnable(report.Selection.Selected); err != nil {
+		return report, err
+	}
 
 	var base *cleanconsumers.Checkout
 	if o.baselineRoot != "" {
-		checkout, err := baselineCheckout(ctx, repoRoot, o.baselineRoot, mergeBase, git, weights)
+		checkout, err := baselineCheckout(ctx, repoRoot, o.baselineRoot, mergeBase, git, weights, report.Selection.Selected)
 		if err != nil {
 			return report, errors.New(msgConsumerBaseline + err.Error())
 		}
@@ -415,7 +442,7 @@ func cleanConsumers(ctx context.Context, repoRoot string, git gitexec.Git, o con
 // baselineCheckout prepares the second tree. It must be another directory,
 // at the merge base: the head itself, or any other commit, would call new
 // failures old.
-func baselineCheckout(ctx context.Context, repoRoot, baselineRoot, mergeBase string, git gitexec.Git, weights *plan.ShardWeights) (cleanconsumers.Checkout, error) {
+func baselineCheckout(ctx context.Context, repoRoot, baselineRoot, mergeBase string, git gitexec.Git, weights *plan.ShardWeights, selected []string) (cleanconsumers.Checkout, error) {
 	var none cleanconsumers.Checkout
 	root, err := filepath.Abs(baselineRoot)
 	if err != nil {
@@ -432,6 +459,12 @@ func baselineCheckout(ctx context.Context, repoRoot, baselineRoot, mergeBase str
 	if os.SameFile(headInfo, baseInfo) {
 		return none, errors.New(msgBaselineIsHead)
 	}
+	// Anything below a checkout answers git as that checkout does, and would
+	// then be cleaned in its place. (git rev-parse --show-toplevel cannot
+	// tell: gitexec's --work-tree=. makes it answer with the directory.)
+	if _, err := os.Lstat(filepath.Join(root, ".git")); err != nil {
+		return none, errors.New(strconv.Quote(baselineRoot) + msgBaselineNotTop)
+	}
 	commit, err := cleanconsumers.GitTree{Git: git, Root: root}.Commit(ctx, "HEAD")
 	if err != nil {
 		return none, err
@@ -441,6 +474,16 @@ func baselineCheckout(ctx context.Context, repoRoot, baselineRoot, mergeBase str
 	}
 	w, _, err := loadConsumerWorkspace(root, weights, nil)
 	if err != nil {
+		return none, err
+	}
+	// Only what the base has can be run there.
+	var there []string
+	for _, name := range selected {
+		if _, ok := w.builds[name]; ok {
+			there = append(there, name)
+		}
+	}
+	if err := w.runnable(there); err != nil {
 		return none, err
 	}
 	return consumerCheckout(root, git, w), nil

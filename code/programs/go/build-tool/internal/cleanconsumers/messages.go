@@ -15,6 +15,7 @@ const (
 	msgBaseline      = "baseline"
 	msgNoPaths       = "no paths to clean"
 	msgOutsidePath   = " is not a path inside the checkout"
+	msgAssumed       = " files are marked assume-unchanged (git update-index --no-assume-unchanged), first "
 	msgDirty         = " modified or untracked files (commit or remove them), first "
 	msgNotRegular    = " is not a regular file at "
 	msgTooLarge      = " is too large at "

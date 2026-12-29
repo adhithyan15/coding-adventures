@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
 )
 
 // consumerFixture is a repository whose last commit points lib's entry from
@@ -131,11 +133,18 @@ func TestCleanConsumersEndToEnd(t *testing.T) {
 		"baseline is head":   {baselineRoot: repo},
 		"baseline absent":    {baselineRoot: filepath.Join(base, "absent")},
 		"baseline not a git": {baselineRoot: t.TempDir()},
+		"baseline below top": {baselineRoot: filepath.Join(base, "code")},
 		"report outside":     {dryRun: true, report: filepath.Join(repo, "no", "such", "report.md")},
 	} {
 		if code, text := run(o); code != 2 {
 			t.Errorf("%s: exit %d\n%s", name, code, text)
 		}
+	}
+
+	// A directory inside a checkout is not a checkout.
+	below := filepath.Join(base, "code")
+	if code, text := run(consumerOptions{baselineRoot: below}); code != 2 || !strings.Contains(text, "is not the top level of a worktree") {
+		t.Errorf("baseline subdirectory: %d\n%s", code, text)
 	}
 
 	// A baseline at the wrong commit would call new failures old.
@@ -174,5 +183,124 @@ func TestTypescriptNamesAndFileTargets(t *testing.T) {
 	}
 	if fileTargets("d", []byte("{")) != nil {
 		t.Error("broken manifest")
+	}
+}
+
+// commitAll records everything in a test repository.
+func commitAll(t *testing.T, repo string) {
+	t.Helper()
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "change"}} {
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid"}, args...)...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+}
+
+// A manifest that cannot be read at head must never vanish: it triggers, or,
+// when the resolver refuses it too, leaves the run undecided.
+func TestUnreadableHeadManifestTriggers(t *testing.T) {
+	for name, spoil := range map[string]func(t *testing.T, manifest string){
+		"symlink": func(t *testing.T, manifest string) {
+			if err := os.WriteFile(manifest+".real", []byte(`{"name":"lib"}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			symlinkOrSkip(t, "package.json.real", manifest)
+		},
+		"dangling symlink": func(t *testing.T, manifest string) {
+			symlinkOrSkip(t, "nowhere", manifest)
+		},
+		"over 1 MiB": func(t *testing.T, manifest string) {
+			body := `{"name":"lib","x":"` + strings.Repeat("a", 1<<20) + `"}`
+			if err := os.WriteFile(manifest, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, _ := consumerFixture(t)
+			manifest := filepath.Join(repo, "code", "packages", "typescript", "lib", "package.json")
+			if err := os.Remove(manifest); err != nil {
+				t.Fatal(err)
+			}
+			spoil(t, manifest)
+			commitAll(t, repo)
+			var out, errs bytes.Buffer
+			code := runCleanConsumers(repo, newHostGit(repo), consumerOptions{dryRun: true, seed: "1", diffBase: "HEAD^"}, &out, &errs)
+			want, status := "`package.json: unreadable at head`", 0
+			if name == "over 1 MiB" {
+				want, status = "METADATA_UNREADABLE: manifest=code/packages/typescript/lib/package.json", 2
+			}
+			if code != status || !strings.Contains(out.String(), want) {
+				t.Errorf("exit %d\n%s%s", code, out.String(), errs.String())
+			}
+		})
+	}
+}
+
+// A Starlark provider runs what its rule generates, never its source lines;
+// one that cannot be evaluated stops a run that would execute it.
+func TestStarlarkPrerequisites(t *testing.T) {
+	repo, _ := consumerFixture(t)
+	rule, err := os.ReadFile(filepath.Join("..", "..", "..", "packages", "starlark", "library-rules", "go_library.star"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const load = `load("code/packages/starlark/library-rules/go_library.star", "go_library")` + "\n"
+	write := func(name, content string) {
+		t.Helper()
+		path := filepath.Join(repo, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("code/packages/starlark/library-rules/go_library.star", string(rule))
+	write("code/packages/go/native/BUILD", load+`_targets = [go_library(name = "native")]`+"\n")
+	write("code/packages/typescript/stale/BUILD", "# build-tool: deps=go/native\ntrue\n")
+
+	weights, err := plan.LoadShardWeights(filepath.Join(repo, defaultConsumerWeights), boundedFiles(repo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _, err := loadConsumerWorkspace(repo, weights, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := w.workspace.Prerequisites("typescript/stale"); len(got) != 1 || got[0] != "go/native" {
+		t.Fatalf("prerequisites: %v", got)
+	}
+	commands := strings.Join(w.builds["go/native"].BuildCommands, "; ")
+	if !strings.Contains(commands, "go build ./...") || strings.Contains(commands, "load(") {
+		t.Errorf("commands of the Starlark provider: %s", commands)
+	}
+
+	// Broken: an error only for a run that would execute it.
+	write("code/packages/go/native/BUILD", load+"def (\n")
+	commitAll(t, repo)
+	var out, errs bytes.Buffer
+	code := runCleanConsumers(repo, newHostGit(repo), consumerOptions{all: true, seed: "1", diffBase: "HEAD^"}, &out, &errs)
+	if code != 2 || !strings.Contains(errs.String(), "evaluating the BUILD of go/native") {
+		t.Errorf("exit %d\n%s%s", code, out.String(), errs.String())
+	}
+	w, _, err = loadConsumerWorkspace(repo, weights, nil)
+	if err != nil || w.runnable([]string{"typescript/good"}) != nil {
+		t.Errorf("an unused broken BUILD must not stop other consumers: %v", err)
+	}
+
+	// A TypeScript BUILD also declares edges, and a runtime error stops a
+	// normal build too: both refuse the whole workspace.
+	for name, content := range map[string]string{
+		"code/packages/typescript/far/BUILD": load + "def (\n",
+		"code/packages/go/native/BUILD":      `load("code/absent.star", "go_library")` + "\n",
+	} {
+		write(name, content)
+		if _, _, err := loadConsumerWorkspace(repo, weights, nil); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+		write(name, "true\n")
 	}
 }

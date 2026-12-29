@@ -61,6 +61,15 @@ func repository(t *testing.T, files map[string]string) (GitTree, func(args ...st
 	return GitTree{Git: gitexec.Git{Program: program, Env: env}, Root: root}, git
 }
 
+func read(t *testing.T, root, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
 func exists(root, name string) bool {
 	_, err := os.Stat(filepath.Join(root, filepath.FromSlash(name)))
 	return err == nil
@@ -105,6 +114,60 @@ func TestCheckRefusesWork(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "modified or untracked") {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestAssumeUnchangedEditsSurvive(t *testing.T) {
+	tree, git := repository(t, map[string]string{"pkgs/a/config": "one"})
+	git("update-index", "--assume-unchanged", "pkgs/a/config")
+	write(t, tree.Root, "pkgs/a/config", "my local edit")
+	w := NewWorkspace([]Package{ts("a")}, nil)
+	var journal []string
+	runner := &fake{journal: &journal}
+	_, err := Run(context.Background(),
+		Checkout{Workspace: w, TypeScriptRoots: []string{"pkgs"}, Cleaner: tree, Runner: runner}, nil, []string{"a"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "assume-unchanged") || !strings.Contains(err.Error(), "pkgs/a/config") {
+		t.Errorf("not refused by name: %v", err)
+	}
+	if len(journal) != 0 {
+		t.Errorf("ran anyway: %v", journal)
+	}
+	if got := read(t, tree.Root, "pkgs/a/config"); got != "my local edit" {
+		t.Errorf("the edit was lost: %q", got)
+	}
+}
+
+func TestSkipWorktreeFilesAreLeftAlone(t *testing.T) {
+	tree, git := repository(t, map[string]string{
+		"pkgs/a/local": "one", "pkgs/a/lock": "one", "pkgs/a/gone": "one", "pkgs/a/staged": "one",
+	})
+	ctx := context.Background()
+	git("update-index", "--skip-worktree", "pkgs/a/local")
+	write(t, tree.Root, "pkgs/a/local", "mine")
+	if err := tree.Check(ctx, []string{"pkgs"}); err != nil {
+		t.Fatalf("skip-worktree must be allowed: %v", err)
+	}
+	// Everything a BUILD might do to tracked files.
+	write(t, tree.Root, "pkgs/a/lock", "rewritten")
+	if err := os.Remove(filepath.Join(tree.Root, "pkgs", "a", "gone")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, tree.Root, "pkgs/a/staged", "staged")
+	write(t, tree.Root, "pkgs/a/added", "added")
+	git("add", "pkgs/a/staged", "pkgs/a/added")
+	if err := tree.Clean(ctx, []string{"pkgs"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, tree.Root, "pkgs/a/local"); got != "mine" {
+		t.Errorf("skip-worktree file overwritten: %q", got)
+	}
+	for _, name := range []string{"pkgs/a/lock", "pkgs/a/gone", "pkgs/a/staged"} {
+		if got := read(t, tree.Root, name); got != "one" {
+			t.Errorf("%s not restored: %q", name, got)
+		}
+	}
+	if exists(tree.Root, "pkgs/a/added") {
+		t.Error("a file a BUILD added to the index survived")
 	}
 }
 

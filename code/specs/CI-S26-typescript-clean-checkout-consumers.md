@@ -32,7 +32,8 @@ HEAD, any of these differ:
 
 Fields are compared as compacted raw JSON, one field at a time, because key
 order inside `exports` decides which condition wins. A manifest that cannot be
-read or parsed is a trigger. (`tsconfig` comments and trailing commas are
+read or parsed is a trigger; a manifest the resolver also refuses (over 1 MiB)
+ends the run undecided instead. (`tsconfig` comments and trailing commas are
 accepted.) Test files are `*.test.*`, `*.spec.*` and anything below `test/`,
 `tests/` or `__tests__/`.
 
@@ -69,13 +70,15 @@ the median TypeScript package.
 The mode deletes files, so it runs only with `-clean-consumers`.
 
 1. Before the first clean, the paths to be cleaned are checked. A modified,
-   staged or untracked file that is not ignored ends the run with exit 2, and
-   nothing is removed.
+   staged or untracked file that is not ignored, or any file marked
+   assume-unchanged, ends the run with exit 2, and nothing is removed.
 2. Before every consumer: `git clean -ffdx` of every TypeScript root
    (`code/packages/typescript`, `code/programs/typescript`) and of the
    directory of each non-TypeScript package it depends on, then
-   `git restore` of the tracked files there. Git runs through the hardened
-   `gitexec`.
+   `git restore` of the tracked files that differ there, never a
+   skip-worktree one. Git runs through the hardened `gitexec`.
+   Starlark BUILDs are evaluated as in a normal build; if one the run would
+   execute cannot be evaluated, the run is undecided.
 3. The non-TypeScript prerequisites' BUILDs run (Rust and WebAssembly
    providers), in dependency order.
 4. The consumer's own BUILD runs. Its TypeScript prerequisites' BUILDs do
@@ -87,7 +90,8 @@ A failure is retried once, from a fresh clean.
 
 With `-consumer-baseline-root DIR`, a consumer that fails twice is run the same
 way (clean, providers, BUILD, one retry) in a second checkout. The directory
-must not be the checkout under test and must be at the merge base. A consumer
+must be the top level of a worktree, must not be the checkout under test and
+must be at the merge base. A consumer
 that fails in both is pre-existing. One that fails at head only, or that the
 base does not have, is new. Without a baseline every failure is new.
 

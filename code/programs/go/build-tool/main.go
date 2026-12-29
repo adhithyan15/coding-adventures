@@ -62,7 +62,6 @@ import (
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/reporter"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
-	starlarkeval "github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/starlark"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/validator"
 )
 
@@ -2159,49 +2158,14 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		// If so, evaluate it through the Go starlark-interpreter to extract
 		// declared targets (with srcs, deps, build commands). This replaces
 		// the raw shell command lines with generated commands from the rule.
-		starlarkCount := 0
-		buildContext := starlarkeval.BuildContext(runtime.GOOS, runtime.GOARCH, runtime.NumCPU(), os.Getenv("CI") != "", repoRoot)
-		for i := range packages {
-			pkg := &packages[i]
-			if starlarkeval.IsStarlarkBuild(pkg.BuildContent) {
-				pkg.IsStarlark = true
-				result, err := starlarkeval.EvaluateBuildFile(
-					filepath.Join(pkg.Path, "BUILD"),
-					pkg.Path,
-					repoRoot,
-					buildContext,
-				)
-				var panicked *starlarkeval.PanicError
-				if errors.As(err, &panicked) {
-					// A runtime or limit error stops the run, without its raw
-					// message.
-					fmt.Fprintf(os.Stderr, "Error: Starlark eval panicked for %s: %s\n", logtext.Inert(pkg.Name), logtext.Inert(panicked.Value))
-					return 2
-				}
-				if err != nil {
-					fmt.Fprintf(os.Stderr, "Warning: Starlark eval failed for %s: %v\n", logtext.Inert(pkg.Name), logtext.Inert(err.Error()))
-					// Fall back to treating as shell BUILD.
-					pkg.IsStarlark = false
-					continue
-				}
-
-				if len(result.Targets) > 0 {
-					// Use the first target's metadata (most BUILD files have one target).
-					t := result.Targets[0]
-					pkg.DeclaredSrcs = t.Srcs
-					pkg.DeclaredDeps = t.Deps
-					pkg.BuildCommands = starlarkeval.GenerateCommands(t)
-					starlarkCount++
-				} else {
-					// Evaluated cleanly but declared no targets, so
-					// BuildCommands is still the raw file lines — which the
-					// executor runs through the shell exactly as for a shell
-					// BUILD. Drop the Starlark label to match: keeping it
-					// exempts those lines from the shell-shape checks in the
-					// validator, the same way the eval-error path above does.
-					pkg.IsStarlark = false
-				}
-			}
+		starlarkCount, panicked := evaluateStarlarkBuilds(packages, repoRoot, os.Getenv("CI") != "", func(name string, err error) {
+			fmt.Fprintf(os.Stderr, "Warning: Starlark eval failed for %s: %v\n", logtext.Inert(name), logtext.Inert(err.Error()))
+		})
+		if panicked != nil {
+			// A runtime or limit error stops the run, without its raw
+			// message.
+			fmt.Fprintf(os.Stderr, "Error: Starlark eval panicked for %s: %s\n", logtext.Inert(panicked.name), logtext.Inert(panicked.err.Value))
+			return 2
 		}
 		if starlarkCount > 0 {
 			fmt.Printf("Evaluated %d Starlark BUILD files\n", starlarkCount)

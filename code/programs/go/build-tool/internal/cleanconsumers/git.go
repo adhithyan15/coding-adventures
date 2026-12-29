@@ -47,6 +47,36 @@ func literal(paths []string) ([]string, error) {
 	return specs, nil
 }
 
+// flagged splits the index entries under specs by the flags that hide local
+// edits from git status. "git ls-files -v" tags them:
+//
+//	a lowercase letter   assume-unchanged: git is told not to look
+//	S                    skip-worktree: how a sparse checkout leaves files out
+func (t GitTree) flagged(ctx context.Context, specs []string) (assumed []string, skipped map[string]bool, err error) {
+	out, err := t.run(ctx, "ls-files", append([]string{"-v", "-z", "--"}, specs...)...)
+	if err != nil {
+		return nil, nil, err
+	}
+	skipped = map[string]bool{}
+	for _, entry := range nulList(out) {
+		tag, path, _ := strings.Cut(entry, " ")
+		switch {
+		case tag != strings.ToUpper(tag):
+			assumed = append(assumed, path)
+		case tag == "S":
+			skipped[path] = true
+		}
+	}
+	return assumed, skipped, nil
+}
+
+func nulList(out []byte) []string {
+	if len(out) == 0 {
+		return nil
+	}
+	return strings.Split(strings.TrimRight(string(out), "\x00"), "\x00")
+}
+
 // Check implements Cleaner.
 func (t GitTree) Check(ctx context.Context, paths []string) error {
 	specs, err := literal(paths)
@@ -57,9 +87,17 @@ func (t GitTree) Check(ctx context.Context, paths []string) error {
 	if err != nil {
 		return err
 	}
-	if len(out) > 0 {
-		entries := strings.Split(strings.TrimRight(string(out), "\x00"), "\x00")
+	if entries := nulList(out); len(entries) > 0 {
 		return errors.New(strconv.Itoa(len(entries)) + msgDirty + strconv.Quote(entries[0]))
+	}
+	// An assume-unchanged file may hold edits that status does not show and
+	// that Clean would revert.
+	assumed, _, err := t.flagged(ctx, specs)
+	if err != nil {
+		return err
+	}
+	if len(assumed) > 0 {
+		return errors.New(strconv.Itoa(len(assumed)) + msgAssumed + strconv.Quote(assumed[0]))
 	}
 	return nil
 }
@@ -78,23 +116,42 @@ func (t GitTree) Clean(ctx context.Context, paths []string) error {
 	if _, err := t.run(ctx, "clean", append([]string{"-ffdx", "-q", "--"}, specs...)...); err != nil {
 		return err
 	}
-	// restore rejects a pathspec that matches nothing tracked.
-	var tracked []string
-	for _, spec := range specs {
-		out, err := t.run(ctx, "ls-files", "-z", "--", spec)
+	// Restore only what differs, by name, and never a skip-worktree file: a
+	// restore of the whole directory would write over one.
+	_, skipped, err := t.flagged(ctx, specs)
+	if err != nil {
+		return err
+	}
+	var changed []string
+	seen := map[string]bool{}
+	for _, query := range [][]string{
+		{"ls-files", "-z", "--modified", "--deleted"},                     // worktree against index
+		{"diff", "--cached", "--name-only", "--no-renames", "-z", "HEAD"}, // index against HEAD
+	} {
+		out, err := t.run(ctx, query[0], append(append(query[1:], "--"), specs...)...)
 		if err != nil {
 			return err
 		}
-		if len(out) > 0 {
-			tracked = append(tracked, spec)
+		for _, path := range nulList(out) {
+			if !skipped[path] && !seen[path] {
+				seen[path] = true
+				changed = append(changed, ":(literal)"+path)
+			}
 		}
 	}
-	if len(tracked) == 0 {
-		return nil
+	// In batches, so a long list does not overflow the command line.
+	for len(changed) > 0 {
+		n := min(len(changed), restoreBatch)
+		if _, err := t.run(ctx, "restore", append([]string{"--source=HEAD", "--staged", "--worktree", "--"}, changed[:n]...)...); err != nil {
+			return err
+		}
+		changed = changed[n:]
 	}
-	_, err = t.run(ctx, "restore", append([]string{"--source=HEAD", "--staged", "--worktree", "--"}, tracked...)...)
-	return err
+	return nil
 }
+
+// restoreBatch bounds the paths of one "git restore".
+const restoreBatch = 100
 
 // Commit returns the commit a revision names.
 func (t GitTree) Commit(ctx context.Context, rev string) (string, error) {
