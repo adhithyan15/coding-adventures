@@ -3278,9 +3278,17 @@ fn crc32_ieee(bytes: &[u8]) -> u32 {
     !crc
 }
 
+/// The one fake HAL, shared with every crate's tests.
+#[cfg(test)]
+#[path = "../../board-vm-runtime/tests/support/fake_hal.rs"]
+mod fake_hal;
+#[cfg(test)]
+use board_vm_runtime as hal_runtime;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fake_hal::{FakeHal as SharedFake, HalModel};
     use board_vm_host::{
         write_blink_module, write_module, write_time_now_module, BlinkProgram, HostSession,
         ModuleSpec, TimeNowProgram, DEFAULT_PROGRAM_ID,
@@ -3317,13 +3325,14 @@ mod tests {
         },
     }
 
+    type FakeHal = SharedFake<FakeHalModel>;
+
     #[derive(Clone, Debug, PartialEq, Eq)]
-    struct FakeHal {
+    struct FakeHalModel {
         now_ms: u32,
         next_token: u32,
         events: [Option<Event>; 128],
         event_len: usize,
-        capabilities: CapabilitySet,
         supports_bootloader_reboot: bool,
         gpio_open_count: usize,
         gpio_close_count: usize,
@@ -3335,26 +3344,30 @@ mod tests {
 
     impl FakeHal {
         fn new(capabilities: CapabilitySet) -> Self {
-            Self {
-                now_ms: 0,
-                next_token: 1,
-                events: [None; 128],
-                event_len: 0,
+            SharedFake::new_with(
+                FakeHalModel {
+                    now_ms: 0,
+                    next_token: 1,
+                    events: [None; 128],
+                    event_len: 0,
+                    supports_bootloader_reboot: false,
+                    gpio_open_count: 0,
+                    gpio_close_count: 0,
+                    gpio_close_success_count: 0,
+                    gpio_close_failures_remaining: 0,
+                    fault_stops: 0,
+                },
                 capabilities,
-                supports_bootloader_reboot: false,
-                gpio_open_count: 0,
-                gpio_close_count: 0,
-                gpio_close_success_count: 0,
-                gpio_close_failures_remaining: 0,
-                fault_stops: 0,
-            }
+            )
         }
 
         fn with_bootloader_reboot(mut self) -> Self {
             self.supports_bootloader_reboot = true;
             self
         }
+    }
 
+    impl FakeHalModel {
         fn push_event(&mut self, event: Event) {
             if self.event_len < self.events.len() {
                 self.events[self.event_len] = Some(event);
@@ -3367,49 +3380,11 @@ mod tests {
         }
     }
 
-    impl BoardHal for FakeHal {
-        // BVM22 release operations. This fake drives no real pins, so there is
-        // nothing to return to a safe state.
-        const PIN_COUNT: u16 = 256;
-        fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn led_matrix_release(&mut self) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
-        }
-        fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
-        }
+    impl HalModel for FakeHalModel {
         fn fault_stop(&mut self) -> bool {
             self.fault_stops += 1;
             true
         }
-
-        /// No buses: nothing for a bus to hold.
-        fn bus_lines(
-            &self,
-            _kind: board_vm_runtime::BusKind,
-            _bus: u16,
-        ) -> board_vm_runtime::BusLines {
-            board_vm_runtime::BusLines::NONE
-        }
-
-        fn capabilities(&self) -> CapabilitySet {
-            self.capabilities
-        }
-
         fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
             let token = self.next_token;
             self.next_token += 1;
@@ -3417,16 +3392,10 @@ mod tests {
             self.push_event(Event::GpioOpen { pin, mode });
             Ok(token)
         }
-
         fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError> {
             self.push_event(Event::GpioWrite { token, level });
             Ok(())
         }
-
-        fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
-            Ok(Level::Low)
-        }
-
         fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
             self.gpio_close_count += 1;
             self.push_event(Event::GpioClose(token));
@@ -3438,22 +3407,18 @@ mod tests {
                 Ok(())
             }
         }
-
         fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
             // A board's millisecond clock wraps; so does this one.
             self.now_ms = self.now_ms.wrapping_add(duration_ms as u32);
             self.push_event(Event::SleepMs(duration_ms));
             Ok(())
         }
-
         fn now_ms(&self) -> u32 {
             self.now_ms
         }
-
         fn supports_bootloader_reboot(&self) -> bool {
             self.supports_bootloader_reboot
         }
-
         fn reboot_to_bootloader(&mut self) -> Result<(), HalError> {
             if self.supports_bootloader_reboot {
                 self.push_event(Event::BootloaderReboot);
@@ -3462,7 +3427,6 @@ mod tests {
                 Err(HalError::UnsupportedMode)
             }
         }
-
         fn store_program(
             &mut self,
             program_id: u16,

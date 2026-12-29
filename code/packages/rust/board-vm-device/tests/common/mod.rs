@@ -9,17 +9,23 @@
 use std::collections::BTreeSet;
 
 use board_vm_device::{BoardVmDevice, DeviceDescriptor};
-use board_vm_ir::{encode_op, CapabilitySet, Op, MODULE_MAGIC, MODULE_VERSION};
+use board_vm_ir::{encode_op, Op, MODULE_MAGIC, MODULE_VERSION};
 use board_vm_protocol::*;
-use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
+use board_vm_runtime::{GpioMode, HalError, Level};
+
+use board_vm_runtime as hal_runtime;
+#[path = "../../../board-vm-runtime/tests/support/fake_hal.rs"]
+mod fake_hal;
+pub use fake_hal::{FakeHal, HalModel};
 
 pub const PROGRAM_BYTES: usize = 256;
 pub type Device = BoardVmDevice<'static, FakeBoard, PROGRAM_BYTES, 16, 4>;
 pub const PROGRAM_ID: u16 = 7;
 
+pub type FakeBoard = FakeHal<FakeBoardModel>;
+
 #[derive(Default)]
-pub struct FakeBoard {
-    pub capabilities: Option<CapabilitySet>,
+pub struct FakeBoardModel {
     /// Fail the Nth HAL call (counting every method together, from 1).
     pub fail_at: Option<(u32, HalError)>,
     pub calls: u32,
@@ -43,7 +49,7 @@ pub struct FakeBoard {
     pub stopped: BTreeSet<u32>,
 }
 
-impl FakeBoard {
+impl FakeBoardModel {
     fn enter(&mut self) -> Result<(), HalError> {
         self.calls += 1;
         match self.fail_at {
@@ -56,44 +62,11 @@ impl FakeBoard {
     }
 }
 
-impl BoardHal for FakeBoard {
-    // BVM22 release operations. This fake drives no real pins, so there is
-    // nothing to return to a safe state.
-    const PIN_COUNT: u16 = 256;
-    fn pwm_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn dac_release(&mut self, _pin: u16) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn led_matrix_release(&mut self) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn i2c_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn spi_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn uart_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
-    fn can_close(&mut self, _token: u32) -> Result<(), HalError> {
-        Ok(())
-    }
+impl HalModel for FakeBoardModel {
     fn fault_stop(&mut self) -> bool {
         self.fault_stops += 1;
         self.stopped.append(&mut self.open);
         true
-    }
-
-    /// No buses: nothing for a bus to hold.
-    fn bus_lines(&self, _kind: board_vm_runtime::BusKind, _bus: u16) -> board_vm_runtime::BusLines {
-        board_vm_runtime::BusLines::NONE
-    }
-
-    fn capabilities(&self) -> CapabilitySet {
-        self.capabilities.unwrap_or(CapabilitySet::blink_mvp())
     }
     fn gpio_open(&mut self, pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
         self.enter()?;
@@ -125,9 +98,6 @@ impl BoardHal for FakeBoard {
     }
     fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
         self.enter()
-    }
-    fn now_ms(&self) -> u32 {
-        0
     }
     fn pwm_write(&mut self, _pin: u16, _duty: u16) -> Result<(), HalError> {
         self.enter()

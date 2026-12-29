@@ -14,10 +14,10 @@ use common::*;
 
 #[test]
 fn a_capability_the_descriptor_does_not_advertise_is_refused() {
-    let mut device = device_with(FakeBoard {
-        capabilities: Some(CapabilitySet::blink_mvp().with_pwm()),
-        ..FakeBoard::default()
-    });
+    let mut device = device_with(FakeHal::new_with(
+        FakeBoardModel::default(),
+        CapabilitySet::blink_mvp().with_pwm(),
+    ));
     assert!(
         device
             .descriptor()
