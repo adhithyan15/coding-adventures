@@ -622,6 +622,15 @@ coordinator must recheck the current slot, gate, main SHA and reviewed branch
 head. A read failure leaves the gate closed. The planner performs no GitHub
 writes and runs no branch code.
 
+For a diagnosed CI failure on a reviewed candidate, pass one or more
+`--hold BRANCH@FULL_SHA=REASON` options. The planner reports an exact matching
+request in `blocked` with the supplied reason and head, and never offers that
+head as a release. A hold does not remove the request from waiting totals or
+requester fairness and oldest-wait calculations. It applies only to that exact
+branch and SHA: a later reviewed SHA on the same branch is not held. Holds do
+not close the gate or stop independent candidates from being planned, and
+`--preview` reports them while preserving its no-release behavior.
+
 ### Before enqueueing
 
 A branch that sat in the warehouse is stale. On it:
