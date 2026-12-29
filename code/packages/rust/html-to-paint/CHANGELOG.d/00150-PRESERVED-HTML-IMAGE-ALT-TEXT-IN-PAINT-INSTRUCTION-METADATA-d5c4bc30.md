@@ -1,0 +1,1 @@
+- Preserved HTML image `alt` text in paint instruction metadata.

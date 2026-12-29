@@ -43,8 +43,14 @@ fn html5lib_tree_construction_smoke_cases_match_dom_dump() {
         }
     }
 
-    let unknown: Vec<_> = expected.keys().filter(|source| !seen.contains(*source)).collect();
-    assert!(unknown.is_empty(), "expected failures name no corpus case: {unknown:?}");
+    let unknown: Vec<_> = expected
+        .keys()
+        .filter(|source| !seen.contains(*source))
+        .collect();
+    assert!(
+        unknown.is_empty(),
+        "expected failures name no corpus case: {unknown:?}"
+    );
     assert!(
         unexpected_passes.is_empty(),
         "these now pass; remove them from tree-construction-expected-failures.txt: {unexpected_passes:?}"
@@ -87,7 +93,10 @@ fn unflagged_cases_match_with_scripting_off() {
             _ => {}
         }
     }
-    assert!(unflagged > 2000, "the corpus should have many unflagged cases, found {unflagged}");
+    assert!(
+        unflagged > 2000,
+        "the corpus should have many unflagged cases, found {unflagged}"
+    );
     assert!(
         unexpected_passes.is_empty(),
         "these now pass with scripting off; remove them from the expected failures: {unexpected_passes:?}"

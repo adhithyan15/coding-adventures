@@ -45,7 +45,8 @@ pub const DEFAULT_MAX_DIAGNOSTICS: usize = 4096;
 pub struct TokenizerLimits {
     /// Total UTF-8 bytes [`Tokenizer::push`] accepts between resets. A chunk
     /// that would pass it is refused whole, with
-    /// [`TokenizerError::LimitExceeded`].
+    /// [`TokenizerError::LimitExceeded`], and so is every chunk after it until
+    /// [`Tokenizer::reset`], so that the token stream never has a hole in it.
     pub max_input_bytes: usize,
     /// Diagnostics kept. Later ones are counted (see
     /// [`Tokenizer::diagnostics_dropped`] and
@@ -444,6 +445,8 @@ pub struct Tokenizer<M: WorkMeter = NoMeter> {
     limits: TokenizerLimits,
     /// Bytes accepted by `push` since the last reset.
     input_bytes: usize,
+    /// Whether a chunk has been refused for size since the last reset.
+    input_refused: bool,
     trace: Vec<TokenizerTraceEntry>,
     trace_limit: usize,
     trace_dropped: usize,
@@ -484,6 +487,7 @@ impl<M: WorkMeter> Tokenizer<M> {
             diagnostics_dropped: 0,
             limits: TokenizerLimits::default(),
             input_bytes: 0,
+            input_refused: false,
             trace: Vec::new(),
             trace_limit: 0,
             trace_dropped: 0,
@@ -707,7 +711,10 @@ impl<M: WorkMeter> Tokenizer<M> {
         }
         // Checked before anything is looked at or allocated.
         let max_input_bytes = self.limits.max_input_bytes;
-        if chunk.len() > max_input_bytes.saturating_sub(self.input_bytes) {
+        // A refusal sticks: accepting a later, smaller chunk would silently
+        // drop the middle of the input.
+        if self.input_refused || chunk.len() > max_input_bytes.saturating_sub(self.input_bytes) {
+            self.input_refused = true;
             return Err(TokenizerError::LimitExceeded { max_input_bytes });
         }
         self.input_bytes = self.input_bytes.saturating_add(chunk.len());
@@ -836,6 +843,7 @@ impl<M: WorkMeter> Tokenizer<M> {
         self.diagnostic_counts.clear();
         self.diagnostics_dropped = 0;
         self.input_bytes = 0;
+        self.input_refused = false;
         self.trace.clear();
         self.trace_dropped = 0;
         self.forget_attribute_names();

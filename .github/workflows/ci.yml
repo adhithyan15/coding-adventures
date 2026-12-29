@@ -169,6 +169,8 @@ jobs:
       needs_mosaic_qt_runtime: ${{ steps.mosaic-qt-runtime.outputs.required }}
       needs_mosaic_flutter_runtime: ${{ steps.mosaic-flutter-runtime.outputs.required }}
       needs_mosaic_compose_runtime: ${{ steps.mosaic-compose-runtime.outputs.required }}
+      mosaic_capability_mode: ${{ steps.mosaic-capability.outputs.mode }}
+      mosaic_capability_crates: ${{ steps.mosaic-capability.outputs.crates }}
       diff_base: ${{ steps.diff-base.outputs.base }}
       is_main: ${{ steps.detect-main.outputs.is_main }}
       full_build: ${{ steps.detect-main.outputs.full_build }}
@@ -676,6 +678,31 @@ jobs:
             --repo-root . \
             --diff-base "${{ steps.diff-base.outputs.base }}" >> "$GITHUB_OUTPUT"
 
+      # CI-S18: which crates the capability gate must look at, taken from the
+      # changed files. A full build of main reconciles all of them. No cargo
+      # here.
+      - name: Select Mosaic capability checks
+        id: mosaic-capability
+        shell: bash
+        env:
+          DIFF_BASE: ${{ steps.diff-base.outputs.base }}
+          RECONCILE: ${{ steps.detect-main.outputs.full_build == 'true' && steps.detect-main.outputs.is_main == 'true' }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [ "$RECONCILE" = "true" ]; then extra=(--reconcile); fi
+          verdict="$(python3 -I code/scripts/mosaic_capability_policy.py select \
+            --diff-base="$DIFF_BASE" "${extra[@]}")"
+          # A missing verdict would skip the gate and read as green, and an
+          # extra line would override one already written. Exactly two lines.
+          mapfile -t lines <<< "$verdict"
+          mode_line='^mode=(none|crates|setcheck|full|reconcile)$'
+          crates_line='^crates=[A-Za-z0-9_./ -]*$'
+          test "${#lines[@]}" -eq 2
+          [[ "${lines[0]}" =~ $mode_line ]]
+          [[ "${lines[1]}" =~ $crates_line ]]
+          printf '%s\n' "${lines[@]}" >> "$GITHUB_OUTPUT"
+
       - name: Detect Mosaic Compose runtime acceptance
         id: mosaic-compose-runtime
         shell: bash
@@ -1153,10 +1180,9 @@ jobs:
           package-manager-cache: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          enable-cache: false
 
       - name: Install Python contract dependencies
         run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0
@@ -1454,7 +1480,7 @@ jobs:
           fi
       # `python_pins.py check` shells out to `uv pip compile`, so this job needs uv.
       - name: Install uv for the Python pin check
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
 
@@ -1480,6 +1506,35 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           TREE_REV: ${{ github.sha }}
         run: python3 code/scripts/vos_results_guard.py --base "$PR_BASE_SHA" --head "$PR_HEAD_SHA" --tree-rev "$TREE_REV"
+
+      # CI-S18 (#22274): runs only for affected Mosaic crates, or on a full
+      # build of main. Otherwise it shows as skipped, which is not a pass; the
+      # selector in `detect` prints why.
+      - name: Mosaic capability gate
+        if: needs.detect.outputs.mosaic_capability_mode != 'none'
+        env:
+          MODE: ${{ needs.detect.outputs.mosaic_capability_mode }}
+          CRATES: ${{ needs.detect.outputs.mosaic_capability_crates }}
+        run: |
+          set -euo pipefail
+          gate=code/scripts/mosaic_capability_policy.py
+          case "$MODE" in
+            crates)
+              # One argument: the gate splits it, so the shell never does.
+              python3 -I "$gate" check --crates="$CRATES" --base-ref origin/main ;;
+            setcheck)
+              # cargo recomputes the set; only what disagrees is analysed.
+              python3 -I "$gate" check --setcheck --crates="$CRATES" --base-ref origin/main ;;
+            full)
+              python3 -I "$gate" check --base-ref origin/main
+              python3 -I -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
+            reconcile)
+              python3 -I "$gate" check --reconcile
+              python3 -I -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
+            *)
+              echo "::error::the Mosaic capability selector gave no verdict ('$MODE')"
+              exit 1 ;;
+          esac
 
       - name: Verify repo-wide metadata contracts
         run: |
@@ -1986,10 +2041,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -2052,10 +2106,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -2118,10 +2171,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -2191,10 +2243,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -2773,20 +2824,14 @@ jobs:
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64
 
-      # setup-chrome's install-dependencies runs its own apt index update,
-      # outside apt-install.sh, so a preinstalled vendor source that 403s
-      # (packages.microsoft.com, 2026-12-16) failed this job although Chrome's
-      # libraries come from the Ubuntu archive. Prune the unused sources first
-      # with the same allowlist the wrapper uses; prune-only stops before apt.
-      - name: Prune unused apt sources before Chrome dependencies
-        if: runner.os == 'Linux'
-        timeout-minutes: 2
-        shell: bash
-        run: APT_PRUNE_ONLY=1 bash code/scripts/ci/apt-install.sh
-
+      # Chrome for Testing, downloaded by our own code and checked against a
+      # SHA-256 in .github/actions/setup-chrome/checksums.json. On Linux its
+      # shared libraries come through apt-install.sh, which prunes vendor apt
+      # sources first (a packages.microsoft.com 403 once failed this job).
       - name: Install reviewed Chrome for Testing
         id: chrome
-        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        timeout-minutes: 20  # apt can stall on a mirror; fail fast, not at 6h (#12163)
+        uses: ./.github/actions/setup-chrome
         with:
           chrome-version: 154.0.8037.92
           install-dependencies: true
@@ -4942,10 +4987,9 @@ jobs:
 
       - name: Install uv
         if: needs.detect.outputs.needs_python == 'true'
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       # ── Lua must be set up BEFORE Ruby on Windows ──────────────
       #
@@ -7700,6 +7744,19 @@ jobs:
             eval "$(python code/scripts/setup_msvc_dev_cmd.py --arch x64 --print-posix-path)"
           fi
           $BT -root . -plan-file build-plan.json -shard-index "${{ matrix.shard_index }}" -force -validate-build-files -clippy -prune-leaf-targets -language all
+
+      # UI95 section 7.2: the component-contract properties no single package
+      # can judge, and the exhaustive typo walk that the gate's own BUILD only
+      # samples. Full builds of main, one Linux shard; no job of its own. About
+      # 5 minutes from an empty target (release build 50 s, walk 4 minutes).
+      # !cancelled(): a red package elsewhere on this shard must not skip it.
+      - name: Reconcile component contracts
+        if: ${{ !cancelled() && needs.detect.outputs.full_build == 'true' && github.ref == 'refs/heads/main' && matrix.os == 'ubuntu-latest' && matrix.shard_index == 0 }}
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          cargo run --locked --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --reconcile .
+          cargo test --locked --release --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --ignored
 
       - name: Stage and validate BLE waiter receipts
         if: always() && runner.os == 'macOS'

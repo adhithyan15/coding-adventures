@@ -1,0 +1,492 @@
+# Ingot-4 ISA conformance vectors: edges and the rules outside what the 4004 oracles vote on.
+# Hand-written from PF46 4.3 (tier D), 6.4, PF46d 2, 5 and 10.2.
+#
+# Two groups:
+#   * undefined opcodes: PF46 4.3 tier D: "Unimplemented opcodes decode as NOP (documented,
+#     deterministic), so a stray byte never wedges the machine", and PF46 6.4: "Unimplemented
+#     opcodes are one byte", a tier C/D opcode that is two bytes on the 4004 (ISZ, SRC) "decodes
+#     as a one-byte NOP. Its second byte is fetched as a new instruction".
+#     The 4004 oracles implement some of these bytes and reject others (PF46d 10.2), so a
+#     vector lists them only where they agree with the one-byte NOP *and* the agreement is not
+#     vacuous.  A byte the oracles implement through state outside ArchState (the RAM address
+#     latch, the bank, a RAM cell, program RAM) is excluded with the cause `unobservable`;
+#     one whose implementation changes ArchState (INC, RDM, ...) is excluded as `implement`.
+#     The netlist executes every undefined byte as a one-byte NOP and votes on all of them.
+#   * a HALTED machine: PF46 5 "HALTED ... freezes the machine until reset", PF46d 5.
+#     Every HALTED vector states consumed 0 (ISA-ingot4-step-model.md 3, Halted) and clocks 1
+#     (the same section, Clocks: a halted machine ticks exactly one idle clock).  The 4004
+#     oracles refuse to step a halted machine, so the model and the netlist vote.
+
+# ------------------------------------------------------------ undefined opcodes are one-byte NOPs
+vector UNDEF.INC-r1
+  spec     PF46 4.3 tier D (INC): decodes as one-byte NOP
+  rom      61 FF
+  before   pc=0x100 acc=3 cy=1 r1=5
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles implement INC and so differ from the one-byte NOP of PF46d 11 D7 (PF46d 10.2); the netlist votes
+
+vector UNDEF.ISZ-is-one-byte
+  spec     PF46 6.4: ISZ (0x7_) is a two-byte 4004 opcode but one byte here; the second byte is a new instruction
+  rom      73 05
+  before   pc=0x100 r3=2
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles implement ISZ and so differ from the one-byte NOP of PF46d 11 D7 (PF46d 10.2); the netlist votes
+
+vector UNDEF.SRC-p0
+  spec     PF46 6.4: SRC (0x21) shares FIM's 0x2_ row with an odd low nibble and decodes as a one-byte NOP
+  rom      21 55
+  before   pc=0x100 r0=3 r1=4
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      unobservable: the 4004 oracles implement SRC (the RAM address latch); its effect is outside the compared state (ArchState), so their agreement with the one-byte NOP of PF46d 11 D7 would be vacuous; the netlist votes
+
+vector UNDEF.SRC-p7
+  spec     PF46 6.4: SRC P7 (0x2F), the highest odd 0x2_ byte
+  rom      2F 55
+  before   pc=0x100
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      unobservable: the 4004 oracles implement SRC (the RAM address latch); its effect is outside the compared state (ArchState), so their agreement with the one-byte NOP of PF46d 11 D7 would be vacuous; the netlist votes
+
+vector UNDEF.FIN
+  spec     PF46 4.3 tier D (FIN, 0x30)
+  rom      30
+  before   pc=0x100 r0=1 r1=2
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles implement FIN and so differ from the one-byte NOP of PF46d 11 D7 (PF46d 10.2); the netlist votes
+
+vector UNDEF.JIN
+  spec     PF46 4.3 tier D (JIN, 0x31)
+  rom      31
+  before   pc=0x100 r0=1 r1=2
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles implement JIN and so differ from the one-byte NOP of PF46d 11 D7 (PF46d 10.2); the netlist votes
+
+vector UNDEF.STC
+  spec     PF46 4.3 tier D (STC, 0xFA): does NOT set the carry here
+  rom      FA
+  before   pc=0x100
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles implement STC and so differ from the one-byte NOP of PF46d 11 D7 (PF46d 10.2); the netlist votes
+
+vector UNDEF.DAC
+  spec     PF46 4.3 tier D (DAC, 0xF8): does NOT decrement the accumulator here
+  rom      F8
+  before   pc=0x100 acc=5
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles implement DAC and so differ from the one-byte NOP of PF46d 11 D7 (PF46d 10.2); the netlist votes
+
+vector UNDEF.DAA
+  spec     PF46 4.3 tier D (DAA, 0xFB)
+  rom      FB
+  before   pc=0x100 acc=0xC
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles implement DAA and so differ from the one-byte NOP of PF46d 11 D7 (PF46d 10.2); the netlist votes
+
+vector UNDEF.KBP
+  spec     PF46 4.3 tier D (KBP, 0xFC)
+  rom      FC
+  before   pc=0x100 acc=4
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles implement KBP and so differ from the one-byte NOP of PF46d 11 D7 (PF46d 10.2); the netlist votes
+
+vector UNDEF.DCL
+  spec     PF46 4.3 tier D (DCL, 0xFD)
+  rom      FD
+  before   pc=0x100
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      unobservable: the 4004 oracles implement DCL (the RAM bank); its effect is outside the compared state (ArchState), so their agreement with the one-byte NOP of PF46d 11 D7 would be vacuous; the netlist votes
+
+vector UNDEF.RAM-and-io-row-E
+  spec     PF46 4.3 tier C (WRM, 0xE0; "Not in v1"): PF46d 11 D7 and ISA-ingot4-step-model.md 3 (Undefined opcode): a one-byte NOP, ACC unchanged
+  rom      E0
+  before   pc=0x100 acc=5
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      unobservable: the 4004 oracles implement WRM (a RAM cell); its effect is outside the compared state (ArchState), so their agreement with the one-byte NOP of PF46d 11 D7 would be vacuous; the netlist votes
+
+vector UNDEF.RDM
+  spec     PF46 4.3 tier C (RDM, 0xE9; "Not in v1"): PF46d 11 D7 and ISA-ingot4-step-model.md 3 (Undefined opcode): a one-byte NOP, ACC is not loaded
+  rom      E9
+  before   pc=0x100 acc=5
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles implement RDM (ACC <- their RAM, 0 on a fresh machine) and so differ from the one-byte NOP of PF46d 11 D7 (PF46d 10.2); the netlist votes
+
+vector UNDEF.RD3
+  spec     PF46 4.3 tier D (RD3, 0xEF)
+  rom      EF
+  before   pc=0x100 acc=5
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles implement RD3 and so differ from the one-byte NOP of PF46d 11 D7 (PF46d 10.2); the netlist votes
+
+vector UNDEF.byte-02
+  spec     PF46 4.3 tier D: 0x02 is no 4004 opcode; the row 0x0_ other than NOP and HLT is NOP here
+  rom      02
+  before   pc=0x100 acc=5
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles reject 0x02 (PF46d 10.2); the netlist executes it as a one-byte NOP and votes
+
+vector UNDEF.byte-09
+  spec     PF46 4.3 tier D: 0x09 is no 4004 opcode; the row 0x0_ other than NOP and HLT is NOP here (PF46d 11 D7)
+  rom      09
+  before   pc=0x100 acc=5 cy=1
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles reject 0x09 (PF46d 10.2); the netlist executes it as a one-byte NOP and votes
+
+vector UNDEF.byte-0F
+  spec     PF46 4.3 tier D: 0x0F
+  rom      0F
+  before   pc=0x100
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles reject 0x0F (PF46d 10.2); the netlist executes it as a one-byte NOP and votes
+
+vector UNDEF.byte-FE
+  spec     PF46 4.3 tier D: 0xFE
+  rom      FE
+  before   pc=0x100
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles reject 0xFE (PF46d 10.2); the netlist executes it as a one-byte NOP and votes
+
+vector UNDEF.byte-FF
+  spec     PF46 4.3 tier D: 0xFF
+  rom      FF
+  before   pc=0x100
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles reject 0xFF (PF46d 10.2); the netlist executes it as a one-byte NOP and votes
+
+vector UNDEF.WPM
+  spec     PF46 4.3 tier D (WPM, 0xE3)
+  rom      E3
+  before   pc=0x100
+  after    pc=0x101
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      unobservable: the 4004 oracles decode WPM (a program-RAM write on the part, a no-op in both oracles); its effect is outside the compared state (ArchState), so their agreement with the one-byte NOP of PF46d 11 D7 would be vacuous; the netlist votes
+
+# ------------------------------------------------------------ PC width and wrap
+vector WRAP.nop-at-top-of-12-bit-rom
+  spec     PF46 5 and PF46d 2: PC is W bits and wraps; 0xFFF + 1 = 0
+  rom      00
+  before   pc=0xFFF
+  after    pc=0
+  consumed 1
+  clocks   1
+
+vector WRAP.nop-at-top-of-8-bit-rom
+  spec     PF46 7.2 and PF46d 2: at W=8 the address space is 256 bytes and wraps
+  width    8
+  rom      00
+  before   pc=0xFF
+  after    pc=0
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      masked: the 4004 oracles keep a 12-bit PC, so their answer equals the vector only after the PF46d 10.1 mask_to_width; that is not an independent vote on the W=8 rule (their raw answer differs)
+
+vector WRAP.hlt-at-top-of-8-bit-rom
+  spec     PF46 4.2 row 14 and PF46d 2: HLT at 0xFF leaves PC = 0x100 mod 256 = 0
+  width    8
+  rom      01
+  before   pc=0xFF
+  after    pc=0 halted=1
+  consumed 1
+  clocks   1
+  oracles  model net
+  why      masked: the 4004 oracles keep a 12-bit PC, so their answer equals the vector only after the PF46d 10.1 mask_to_width; that is not an independent vote on the W=8 rule (their raw answer differs)
+
+vector WRAP.fim-straddles-the-end-of-an-8-bit-rom
+  spec     PF46d 2: FIM at 0xFF reads its data byte from address 0x100 mod 256 = 0 and leaves PC = 0x101 mod 256 = 1
+  width    8
+  rom      20 55
+  before   pc=0xFF
+  after    pc=0x01 r0=5 r1=5
+  consumed 2
+  clocks   2
+  oracles  model net
+  why      masked: the 4004 oracles keep a 12-bit PC, so their answer equals the vector only after the PF46d 10.1 mask_to_width; that is not an independent vote on the W=8 rule (their raw answer differs)
+
+vector WRAP.fim-at-top-of-12-bit-rom
+  spec     PF46d 2: FIM at 0xFFE leaves PC = 0x1000 mod 2^12 = 0
+  rom      22 AB
+  before   pc=0xFFE
+  after    pc=0 r2=0xA r3=0xB
+  consumed 2
+  clocks   2
+
+# ------------------------------------------------------------ a HALTED machine does nothing
+# PF46d 5: while halted every write enable is gated off: PC, ACC, CY, R0..R15 and the stack hold
+# whatever the ROM presents, and only reset clears HALTED.  Nothing is consumed.
+vector HALTED.add-does-nothing
+  spec     PF46d 5 "While HALTED": every gated line is 0; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      81
+  before   pc=0x100 acc=3 r1=4 halted=1
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.jun-does-not-jump
+  spec     PF46d 5: PC holds (halted, not just stalled); consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      41 23
+  before   pc=0x100 halted=1
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.jms-does-not-push
+  spec     PF46d 5: no push while halted; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      50 23
+  before   pc=0x100 halted=1 sp=1 s0=0x010
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.bbl-does-not-pop
+  spec     PF46d 5: no pop while halted; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      C5
+  before   pc=0x100 halted=1 sp=1 s0=0x010
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.fim-does-not-write
+  spec     PF46d 5: no register write while halted; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      20 55
+  before   pc=0x100 halted=1
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.xch-does-not-write
+  spec     PF46d 5: no register or accumulator write while halted; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      B3
+  before   pc=0x100 halted=1 acc=1 r3=2
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.nop-does-not-advance
+  spec     PF46d 5: PC enable = run, so even NOP does not advance a halted PC; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      00
+  before   pc=0x100 halted=1
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.hlt-again
+  spec     PF46d 5: only reset clears HALTED; a second HLT changes nothing; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      01
+  before   pc=0x100 halted=1
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.undefined-byte-does-nothing
+  spec     PF46d 5: whatever ROM presents; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      FF
+  before   pc=0x100 halted=1 cy=1
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.cma-does-not-complement
+  spec     PF46d 5: while HALTED every gated line is 0, so CMA changes nothing; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      F4
+  before   pc=0x100 halted=1 acc=5
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.iac-does-not-increment
+  spec     PF46d 5: while HALTED every gated line is 0, so IAC changes nothing; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      F2
+  before   pc=0x100 halted=1 acc=5
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.ral-does-not-rotate
+  spec     PF46d 5: while HALTED every gated line is 0, so RAL changes nothing; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      F5
+  before   pc=0x100 halted=1 acc=5 cy=1
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.clb-does-not-clear
+  spec     PF46d 5: while HALTED every gated line is 0, so CLB changes nothing; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      F0
+  before   pc=0x100 halted=1 acc=5 cy=1
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.cmc-does-not-flip-carry
+  spec     PF46d 5: while HALTED every gated line is 0, so CMC changes nothing; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      F3
+  before   pc=0x100 halted=1 acc=5
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.clc-does-not-clear-carry
+  spec     PF46d 5: while HALTED every gated line is 0, so CLC changes nothing; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      F1
+  before   pc=0x100 halted=1 acc=5 cy=1
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.ldm-does-not-load
+  spec     PF46d 5: while HALTED every gated line is 0, so LDM changes nothing; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      D9
+  before   pc=0x100 halted=1 acc=5
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.sub-does-not-subtract
+  spec     PF46d 5: while HALTED every gated line is 0, so SUB changes nothing; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      93
+  before   pc=0x100 halted=1 acc=5 r3=3
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.tcs-does-not-load
+  spec     PF46d 5: while HALTED every gated line is 0, so TCS changes nothing; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      F9
+  before   pc=0x100 halted=1 acc=5 cy=1
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.jcn-does-not-jump
+  spec     PF46d 5: while HALTED every gated line is 0, so JCN changes nothing; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      18 55
+  before   pc=0x100 halted=1 acc=5
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.ld-does-not-load
+  spec     PF46d 5: while HALTED every gated line is 0, so LD changes nothing; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      A3
+  before   pc=0x100 halted=1 acc=5 r3=3
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.tcc-does-not-load
+  spec     PF46d 5: while HALTED every gated line is 0, so TCC changes nothing; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      F7
+  before   pc=0x100 halted=1 acc=5 cy=1
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes
+
+vector HALTED.rar-does-not-rotate
+  spec     PF46d 5: while HALTED every gated line is 0, so RAR changes nothing; consumed 0 and clocks 1: ISA-ingot4-step-model.md 3 (Halted, Clocks)
+  rom      F6
+  before   pc=0x100 halted=1 acc=5 cy=1
+  after    pc=0x100
+  consumed 0
+  clocks   1
+  oracles  model net
+  why      the 4004 oracles refuse to step a halted machine (PF46d 10.2); the netlist ticks one idle clock and votes

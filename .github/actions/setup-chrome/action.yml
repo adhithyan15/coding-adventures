@@ -1,0 +1,90 @@
+# First-party Chrome for Testing setup.
+#
+# Why this exists
+# ===============
+#
+# The action that used to do this was a third-party program running in the jobs
+# that verify and deploy our sites, where it could have changed the browser or
+# the pages. It also installed the archive without checking a checksum.
+#
+# Why not the runner's preinstalled Chrome
+# ========================================
+#
+# The preinstalled browser changes whenever GitHub updates the runner image.
+# The Forme release gate compares exact Chrome versions, and the Linux sandbox
+# helper is checked against one SHA-256, so these jobs need one exact build.
+#
+# What it does
+# ============
+#
+#   chrome-version="154.0.8037.92"
+#        |
+#        v  1. (Linux, on request) install Chrome's shared libraries through
+#        |     code/scripts/ci/apt-install.sh
+#        |  2. download the zip from storage.googleapis.com/chrome-for-testing-public
+#        |  3. refuse it unless its SHA-256 is the one in checksums.json
+#        |  4. unpack it under RUNNER_TOOL_CACHE and ask Chrome its version
+#        v
+#   outputs `chrome-path` and `chrome-version`; the directory is added to PATH.
+#
+# To move to another version, add its checksums to checksums.json: download the
+# zip for each platform from the URL above and run `sha256sum`.
+#
+# This is a local action, so the job must check out the repository (including
+# `.github/actions` and `code/scripts`) before using it.
+name: Set up a pinned Chrome for Testing
+description: >-
+  Download an exact Chrome for Testing build and verify its SHA-256. Needs
+  Python 3.11 or later on PATH (python3 on Linux, python on Windows).
+
+inputs:
+  chrome-version:
+    description: Exact four-part version listed in checksums.json.
+    required: true
+  install-dependencies:
+    description: '"true" to apt-install Chrome''s shared libraries (Linux only).'
+    required: false
+    default: "false"
+
+outputs:
+  chrome-path:
+    description: Full path of the Chrome executable.
+    value: ${{ steps.install.outputs.chrome-path }}
+  chrome-version:
+    description: Version the installed browser reports.
+    value: ${{ steps.install.outputs.chrome-version }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Chrome's shared libraries
+      shell: bash
+      env:
+        INSTALL_DEPENDENCIES: ${{ inputs.install-dependencies }}
+      run: |
+        set -euo pipefail
+        case "$INSTALL_DEPENDENCIES" in
+          true) ;;
+          false) exit 0 ;;
+          *)
+            echo "::error::setup-chrome: install-dependencies must be true or false" >&2
+            exit 1
+            ;;
+        esac
+        [ "$RUNNER_OS" = "Linux" ] || exit 0
+        # The Ubuntu 24.04 package names. apt-install.sh drops vendor apt
+        # sources first and retries a stalled mirror.
+        bash "$GITHUB_WORKSPACE/code/scripts/ci/apt-install.sh" --no-install-recommends \
+          libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libcairo2 libcups2t64 \
+          libdbus-1-3 libexpat1 libgbm1 libglib2.0-0t64 libnss3 libpango-1.0-0 \
+          libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2
+
+    - name: Download and verify Chrome for Testing
+      id: install
+      shell: bash
+      env:
+        CHROME_VERSION: ${{ inputs.chrome-version }}
+      run: |
+        set -euo pipefail
+        if [ "$RUNNER_OS" = "Windows" ]; then python=python; else python=python3; fi
+        "$python" -I "$GITHUB_ACTION_PATH/install.py"
