@@ -2,7 +2,7 @@
   "evidence_seed": "1",
   "module": "board_vm_ir",
   "schema": "warrant-test-evidence-v1",
-  "source_sha256": "82734b76e5c6265bbe640fe86e6e80fd7750011aac6355d07cd0bfefea466ef1",
+  "source_sha256": "6be21f8b9e7fa1af868e7f8608547cf76ab46d4600857caf91cf3f5f3847a0ef",
   "spec": "code/specs/board-vm-ir.warrant",
   "spec_sha256": "6a0d0e64ded46afa3a560a056e8cf58b7abf5e8ee6883a2d795de54d1b934b4b",
   "tests": [

@@ -2,6 +2,9 @@
 
 use core::convert::TryFrom;
 
+/// The feature registry, the call-to-bit map and the feature set (BVM22).
+pub mod features;
+
 pub const MODULE_MAGIC: [u8; 4] = *b"BVM1";
 pub const MODULE_VERSION: u8 = 1;
 pub const MAX_BYTE_BUFFER_LEN: usize = 32;

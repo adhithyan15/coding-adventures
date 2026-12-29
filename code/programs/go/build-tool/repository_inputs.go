@@ -1038,6 +1038,8 @@ var boardVMProtocolEvidenceTreePaths = []string{boardVMCRC16FixtureTree}
 // boardVMIREvidencePaths are the exact BVM11d Warrant adopter inputs.
 var boardVMIREvidencePaths = []string{
 	"code/packages/rust/Cargo.lock",
+	// The crate's feature-registry tests read the BVM22 tables themselves.
+	"code/specs/BVM22-static-capability-tables.md",
 	"code/specs/board-vm-ir.warrant",
 	"code/packages/rust/board-vm-ir/evidence.bindings",
 	"code/specs/fixtures/board-vm-ir-v1/call-u8.tfv",
@@ -1168,7 +1170,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	// BVM11d binds the IR evidence and the locked Warrant generator dependency tree.
 	{
 		name: "rust/board-vm-ir", language: "rust",
-		inputs:    "the BVM11d evidence and the locked Warrant generator plus its local Cargo source dependency tree",
+		inputs:    "the BVM11d evidence, the BVM22 specification the feature-registry tests read, and the locked Warrant generator plus its local Cargo source dependency tree",
 		matches:   isBoardVMIREvidenceInput,
 		paths:     boardVMIREvidencePaths,
 		treePaths: boardVMIREvidenceTreePaths,

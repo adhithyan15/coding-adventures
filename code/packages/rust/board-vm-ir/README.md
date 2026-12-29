@@ -18,6 +18,69 @@ without allocation. Host frontends and eject tooling can use it to attach a
 module's capability requirements to target-independent artifacts before a
 board-specific backend validates or compiles them.
 
+## Features: what a board has
+
+The `features` module is the registry of
+[BVM22](../../../specs/BVM22-static-capability-tables.md): one bit per board
+feature, meaning the same on every board. A board sends its set in 9 bytes,
+and a program is admitted only if every bit its calls need is in it.
+
+```rust
+use board_vm_ir::features::{call_feature, Feature, FeatureSet};
+use board_vm_ir::{CAP_GPIO_WRITE, CAP_I2C_OPEN};
+
+// A live VM, GPIO and time, as it arrives from a board.
+let set = FeatureSet::decode(&[0x01, 0x19, 0, 0, 0, 0, 0, 0, 0])?;
+assert!(set.contains(Feature::Gpio));
+assert!(set.supports_call(CAP_GPIO_WRITE));
+assert_eq!(call_feature(CAP_I2C_OPEN), Some(Feature::I2c));
+assert!(!set.supports_call(CAP_I2C_OPEN)); // this board has no I2C
+# Ok::<(), board_vm_ir::features::FeatureSetError>(())
+```
+
+Firmware builds a set with `FeatureSet::EMPTY.with(..)`, checks the rules
+among bits with `first_broken_rule`, and lists its features with `features()`.
+`CALL_FEATURES` is the call table as data, with each constant's name, and
+`needed.difference(board)` is what a board is missing. Anything that relays a board's set
+must pass the received bytes on: decoding drops any words after the first.
+
+| Bit | Feature |
+| ---: | --- |
+| 0 | `live_vm` |
+| 1 | `stored_programs` |
+| 2 | `pipelining` |
+| 3 | `gpio` |
+| 4 | `time` |
+| 5 | `pwm` |
+| 6 | `adc` |
+| 7 | `dac` |
+| 8 | `i2c` |
+| 9 | `spi` |
+| 10 | `uart` |
+| 11 | `can` |
+| 12 | `rtc` |
+| 13 | `watchdog` |
+| 14 | `storage` |
+| 15 | `led_matrix` |
+| 16 | `wifi` |
+| 17 | `tcp` |
+| 18 | `udp` |
+| 19 | `dns` |
+| 20 | `pin_interrupts` |
+| 21 | `background_runs` |
+| 22 | `held_resources` |
+| 23 | `link_loss_release` |
+
+`pin_interrupts`, `held_resources` and `link_loss_release` are reserved: no
+board sets them.
+
+The registry is append-only. To add a feature or a call, change the registry
+or the `call_table!` entries, the table in BVM22 and, for a feature,
+`tests/feature_registry.snapshot`; `tests/features.rs` fails until they agree.
+
+The validator and the protocol do not use this module yet (BVM22 migration
+step 3).
+
 ## Source-bound capability evidence
 
 `code/specs/board-vm-ir.warrant` binds the public

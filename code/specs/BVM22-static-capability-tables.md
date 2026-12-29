@@ -1,7 +1,8 @@
 # BVM22 — Static capabilities: one feature bit set
 
 **Status:** proposed design, 2026-12-28; owner decisions recorded the same day
-(see [Decisions](#decisions)). No implementation yet. Scope: V1. What is left
+(see [Decisions](#decisions)). [Migration](#6-migration) step 2 is implemented,
+in `board-vm-ir/src/features.rs`; nothing uses that module until step 3. Scope: V1. What is left
 for later is listed in [Later](#later).
 **Changes:** [BVM00](BVM00-board-vm-architecture.md),
 [BVM01](BVM01-board-vm-protocol.md), [BVM02](BVM02-board-vm-bytecode-ir.md),
@@ -295,9 +296,11 @@ cannot see is a listed trait whose methods are stubs that always fail. Port
 qualification catches that (BVM14): for every set bit, each of the feature's
 operations must succeed on a pin or bus the board's pin table allows.
 
-`FeatureSet`'s only constructor is hidden from the documentation and exists
-for the macro and the host codec. The real guard is the device and runtime
-types: they assert the rules among bits of section 1 in a constant evaluated
+A `FeatureSet` is built from `FeatureSet::EMPTY` (also its `Default`) with
+`with(Feature)`; the constructor from raw bits is hidden from the
+documentation and exists for the host codec. Neither is a guard. The real guard is the device and runtime
+types: they assert the rules among bits of section 1
+(`FeatureSet::first_broken_rule`, their one definition in code) in a constant evaluated
 when they are instantiated for a HAL, so an image whose set breaks a rule
 does not build however the set was made.
 
@@ -1019,8 +1022,10 @@ the pin policy.
 BVM09 gains `HELLO_ACK` fixtures every client must decode as stated: `n = 1`;
 `n = 2` with bits above 63 set (accepted, extra bits unused); `n = 0`
 (accepted, live session refused); `n` larger than the bytes that follow, and
-bytes after `max_frame_payload` (both refused); bits 21–63 set (accepted,
-unused).
+bytes after `max_frame_payload` (both refused); bits 24–63, which are not
+registered, set (accepted, unused); and the reserved bits 20, 22 and 23 set
+(accepted: no call needs them, so they admit nothing; refusing them is a
+firmware build rule, never a client's).
 
 ## 4. Eject, embedded and stored modules
 
@@ -1065,13 +1070,13 @@ no stub firmware that answers for such a board.
 | P2 | Over any sequence of uploads and runs of validated modules (with and without the reset flag, after a halt that left values, after a fault, after a budget pause and resume, with and without the persistent-handles flag): every run the board starts never returns `UnsupportedCapability`, `StackOverflow` or `StackUnderflow`, and every run it does not start is refused with `InvalidProgram` and changes nothing, except that a paused background run it discarded stays released and a reset-flagged `RUN` has already released everything and reset the VM (both before the check; "Run entry state") | Stateful property test over generated sequences; exhaustive for bounded code lengths and sequence lengths |
 | P3 | Under `Interactive` and `Shipping`, an accepted module never gets `InvalidPin` or `UnsupportedMode` from the HAL | Property test with each port's own pin check against its host table |
 | P4 | For every `u16` id: the validator accepts the call ⇔ the id has a bit and the bit is in `FEATURES` ⇔ dispatch reaches a non-default arm | Exhaustive: 65,536 ids for every image in the tree, and for generated sets |
-| P5 | For every `n` in `0..=255` and every set: decode(encode(s)) = s; a payload too short or too long for `n` is refused; bits the host does not know never make a call admissible and never cause a refusal; a shorter set's missing bits are absent | Exhaustive over `n`, property test over contents |
+| P5 | For every `n` in `0..=255` and every set: decode(encode(s)) = s; a payload too short or too long for `n` is refused; bits the host does not know never make a call admissible and never cause a refusal; a shorter set's missing bits are absent. `encode` always writes `n = 1`, so "every `n`" is a statement about decoding | Exhaustive over `n`, property test over contents |
 | P6 | For any bytes at all: the board answers or stays silent per BVM01, executes at most the budget, closes its handles, and still answers `PING` | Fuzzing the device with raw frames, with modules mutated from ones the host refuses, and with modules that call features whose bits are clear and open pins and modes the HAL refuses, constant and computed |
 | P7 | The registry is append-only and every call id has exactly one bit | Snapshot test of `(bit, name)` pairs; a test over every `CAP_*` constant |
 | P8 | An image contains no HAL code for a feature whose bit is clear | Symbol check on the linked target image |
 | P9 | Over any order of `PROGRAM_BEGIN`, `PROGRAM_CHUNK`, `PROGRAM_END` (including ones that fail), `RUN`, `STORE_PROGRAM`, `RUN_STORED`, boot, `STOP` and `RESET_VM`, with slots that may hold bytes written by other firmware: the bytes that execute are either the current upload, which passed validation, or a slot's bytes that passed validation against the current `FEATURES` on this load; the bytes that are stored are the current validated upload; otherwise nothing executes or is stored | Stateful property test against a model that records the validated upload and each slot's contents |
 | P10 | After any event that must release (a run-time fault at any call, a foreground `BudgetExceeded`, `STOP`, `RESET_VM`, a halt without keep, a paused background run discarded by a new foreground `RUN` or by `STORE_PROGRAM`), on the device's foreground and background paths, in an embedded-VM image and in a stored program run at boot: no handle is open, the driven-pin bitmap and the matrix flag are clear, the stack is empty, and every pin the program drove or claimed (GPIO, PWM, DAC, the LED matrix, and each bus's pins) is in the safe state, and every socket (the DNS exchange's own included) is closed; then a valid module runs. After a background pause or a halt with keep, nothing was released and everything is still recorded. A run that is over has no cursor to resume (a fault, a foreground `BudgetExceeded`); a background pause keeps it. A `CleanupFailed` carries the offset where the run stopped. A `pwm.write` or `dac.write_u12` on a pin at or beyond `PIN_COUNT` is `InvalidPin` with no HAL call | Property test, run with keep set and clear, with a HAL that records the state of every pin, controller and socket, injects each `HalError` at each call, and for `pwm.write`, `dac.write_u12` and `led_matrix.frame` drives the output first and then returns the error (and, separately, fails before driving, which the release contract must answer `Ok`); it also injects an open whose undoing fails, so the port's fault-stop hook runs and the tokens it stopped are closed with `Ok`. Generated programs must include several GPIO pins, PWM and DAC either side of a byte boundary and both on one pin, the matrix, each bus kind, TCP and UDP sockets and a DNS exchange. A control HAL that refuses to release what it never drove shows the board then stays release-pending for good |
-| P11 | An image does not build if `features!` names a feature its HAL does not implement or a feature with no HAL trait (`pin_interrupts`), if its set has `stored_programs` without `live_vm`, `dns` without `udp`, or `watchdog` and `stored_programs` without `WATCHDOG_LATCH` (through the macro, and through a set made another way and caught by the device type's assertion), or if its `HELLO_ACK` does not fit its frame | Compile-fail tests, one per rule |
+| P11 | An image does not build if `features!` names a feature its HAL does not implement or a feature with no HAL trait (`pin_interrupts`), if its set breaks a rule among bits of section 1 or has a reserved bit (`pin_interrupts`, `held_resources`, `link_loss_release`) (through the macro, and through a set made another way and caught by the device type's assertion), or if its `HELLO_ACK` does not fit its frame | Compile-fail tests, one per rule |
 | P12 | For every call that takes a pin or a bus, and every pin, mode or bus the board's pin table forbids (reserved pins included): the HAL returns `InvalidPin` or `UnsupportedMode` and touches no hardware | Exhaustive over every `u16` pin and bus index, for each port, with a backend that records every register or driver access |
 
 P1 holds by construction for the structural part, because `admit` calls the
