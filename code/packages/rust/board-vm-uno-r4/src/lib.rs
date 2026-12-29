@@ -3491,15 +3491,22 @@ mod tests {
         decoder.finish().unwrap();
         assert_eq!(report.status, ProtocolRunStatus::Running);
         assert_eq!(report.open_handles, 1);
+        // A background slice ends when a sleep returns (BVM03, "Instruction
+        // Budget"), so the RUN's own slice is the setup and the first half
+        // of the blink, and the next poll runs the second half.
         assert_eq!(
-            device.hal().backend().events[..5],
+            device.hal().backend().events[..],
             [
                 Event::Configure(13, GpioMode::Output),
                 Event::Write(13, Level::High),
                 Event::Sleep(250),
-                Event::Write(13, Level::Low),
-                Event::Sleep(250),
             ]
+        );
+        let poll = device.poll_background(100).unwrap().unwrap();
+        assert_eq!(poll.status, ProtocolRunStatus::Running);
+        assert_eq!(
+            device.hal().backend().events[3..],
+            [Event::Write(13, Level::Low), Event::Sleep(250)]
         );
     }
 }

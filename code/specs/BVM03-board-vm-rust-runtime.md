@@ -134,19 +134,23 @@ rewrite the top slot where it is when it has the operand type, and for
 `GPIO_WRITE`, which takes a handle under a bool with one check; any other
 operands are popped one at a time (level first, then handle), as before.
 
-The dispatch loop keeps the instruction offset and the remaining budget in
+The dispatch loop keeps the instruction offset and the budget meter in
 locals and writes them back to the `RunCursor` once, when the slice ends; the
-executed count is the budget used, added (saturating) to the cursor's count.
-What a caller observes is unchanged, and `tests/cursor_exits.rs` pins it
-down for every ending:
+executed count is the number of instructions the slice decoded and ran, added
+(saturating) to the cursor's count. `tests/cursor_exits.rs` pins down what a
+caller observes for every ending:
 
 | Ending | `cursor.ip` | `instructions_executed` |
 | --- | --- | --- |
 | `HALT`, `RETURN_TOP`, end of code | after the last instruction | includes it |
-| budget exhausted | the next instruction | adds the whole budget |
+| budget exhausted at slice entry (zero budget) | unchanged | unchanged |
+| budget exhausted after a backward jump | the jump's target | includes the jump |
 | undecodable instruction | that instruction | excludes it |
 | any other error | after the failing instruction | includes it |
 | failed jump | after the jump, not its target | includes it |
+
+The budget is checked only at check points, not before every instruction; see
+[Instruction Budget](#instruction-budget) for the rule and the bound it gives.
 
 With the cargo feature `hot-path-in-ram`, which a board crate enables, the
 dispatch loop and the GPIO/time capability dispatch are placed in RAM on
@@ -159,6 +163,12 @@ read-only data share its cache sets, which changes with anything else linked
 into the image: on the ESP32 (32 KB two-way cache, 32-byte lines) identical
 interpreter code measured 2,485 and 3,052 cycles per `toggle` write in two
 images. The feature is off by default.
+
+The cargo feature `meter-in-memory`, also off by default and also chosen by a
+board crate, changes how the budget meter is compiled and nothing a program
+or a caller can observe. It exists because the same source measured in
+opposite directions on two CPUs; see
+[Two compilations of one meter](#two-compilations-of-one-meter).
 
 Side-table hygiene: a side-table entry is part of the VM's state only while
 its slot is `Bytes`. When a `Bytes` slot is popped (taken, dropped, or
@@ -314,6 +324,31 @@ the same bounded DNS-over-UDP exchange. It accepts primary and fallback resolver
 IPv4 operands, applies the bounded retry/backoff loop to each resolver, falls
 through only after transient primary transport failures, and still returns raw
 DNS response bytes for `network.dns.response_ipv4`.
+
+Both are the only capabilities that loop and sleep inside one call, so both
+are bounded by their arguments before anything is opened ("Instruction
+Budget", "The wall-time bound"). With `exchanges = attempts * resolvers`
+(one resolver, or two with fallback):
+
+| Refused with `InvalidBytecode`, no socket opened, nothing slept, when |
+| --- |
+| `attempts = 0` |
+| `exchanges > 8` (`MAX_DNS_EXCHANGES_PER_CALL`) |
+| `(exchanges - 1) * backoff_ms > 65,535` (`MAX_CALL_SLEEP_MS`) |
+
+The sleeps counted are the most the call could make (one between any two
+exchanges, including the one between the primary and the fallback
+resolver), so the answer depends only on the arguments. For the fallback
+capability the whole call is counted, not each resolver's share.
+
+The rule and its two constants are defined once, in `board-vm-ir`
+(`dns_call_wait_is_bounded`), which both sides of the wire already depend
+on. The runtime applies it when the call executes. `board-vm-host`'s
+program writers for these two capabilities apply the same function when
+they write the program and return `HostError::ProgramTooLarge`, so a host
+built from this repository does not emit a call that the board would
+refuse. A test in each crate compares its behaviour with the rule written
+out in 64-bit arithmetic for every argument.
 
 `HandleToken` is private to the board adapter. The portable VM only sees compact
 `Handle` ids.
@@ -529,19 +564,287 @@ accepted. A zero-capacity wire buffer rejects input without indexing it.
 
 ## Instruction Budget
 
-Every run has an instruction budget. Each invocation of a slice starts with an
-independent remaining-budget counter; the counter is decremented after each
-decoded instruction and is never derived from the cumulative cursor total. This
-keeps a caller-seeded or long-lived cursor from changing the amount of work
-allowed in the current slice. A zero budget executes no instructions. When the
-remaining budget reaches zero while code remains, the slice returns
-`BudgetExceeded` and can be resumed with a new slice budget.
+Every run has an instruction budget, so that no program can keep the board
+from its host for ever. The budget is enforced at **check points**, not before
+every instruction.
 
-`RunCursor.instructions_executed` and the corresponding report field are
-cumulative diagnostic counts. They saturate at `u32::MAX` rather than wrapping
-or panicking; saturation does not replenish or reduce the independent current
-slice budget. Thus every slice executes at most its requested number of decoded
-instructions, including when the cumulative count is already `u32::MAX`.
+### Why not every instruction
+
+Comparing and decrementing a counter before each instruction is the obvious
+design, and the runtime used it. Measured on the ESP32 DevKit V1 (embedded
+build, median CPU cycles between two pin writes of the `toggle` loop) it cost
+about 46 of 1,380 cycles per lap. A loop is the only thing that can run for
+ever, so the check only has to happen where a loop closes.
+
+### Check points
+
+BVM02 has exactly one way to move to a lower code offset: a taken `JUMP_S8`,
+`JUMP_IF_FALSE_S8` or `JUMP_IF_TRUE_S8` with a negative offset. There are no
+bytecode subroutines (`CALL` invokes a board capability and returns to the
+next instruction), no indirect jumps and no exception handlers. A slice has
+three kinds of check point:
+
+1. **Slice entry**, before the first instruction.
+2. **Immediately after a taken jump whose offset is negative.** The jump has
+   executed: its condition is popped, the instruction is counted and the
+   instruction offset is its target.
+3. **Immediately after a capability call that may have waited returns
+   successfully.** The call has executed and is counted; the instruction
+   offset is the instruction after it.
+
+Check points 1 and 2 bound how many instructions a slice executes. Check
+point 3 bounds how long it can take. Without it a program that never jumps
+backward is one uninterrupted slice, and its calls can wait: `PUSH_U16 65535`
+followed by `DUP; CALL time.sleep_ms` repeated sleeps for 65.5 seconds every
+three bytes, about 49 hours in an 8 KB program. A device that runs its
+background work between two looks at the transport would not answer `STOP`,
+`RESET_VM` or `PING` in that time.
+
+A capability **returns at once** when it only reads or writes a register.
+There are five, and they are what a tight loop is made of:
+
+| Capability | Why it cannot wait |
+| --- | --- |
+| `gpio.open`, `gpio.write`, `gpio.read`, `gpio.close` | pin registers |
+| `time.now_ms` | reads a counter |
+
+**Every other capability may wait** and is a check point: `time.sleep_ms`;
+the converters and buses (`pwm`, `adc`, `dac`, `i2c`, `spi`, `uart`, `can`,
+the LED matrix); the clock, watchdog and storage calls; and every `network.*`
+call. Some of these are quick on some boards. The rule lists the calls that
+never wait rather than the ones that do, so that a capability added later is
+a check point until it is shown to belong in the table: an unclassified
+capability costs one comparison, never the bound.
+
+A call that fails ends the slice with its error, as before; it is not a
+check point.
+
+The test is the sign of the offset, not the target. Offset `-1` targets the
+jump's own operand byte, which is ahead of where the jump started, but it is
+treated as backward like every other negative offset: one comparison against
+zero, erring on the side of checking. A conditional jump that is not taken is
+not a check point, whatever its offset.
+
+At a check point the slice stops with `BudgetExceeded` when both hold:
+
+- the instructions this slice has executed are at least its budget, and
+- code remains (the instruction offset is below the code length).
+
+At slice entry nothing has executed, so only a zero budget stops there: a zero
+budget still executes no instructions. A slice that starts at or past the end
+of its code is `Halted`, as before.
+
+### The bound
+
+Let `L` be the length of the code in bytes and `b` the slice budget. Then the
+number of instructions `E` the slice executes satisfies:
+
+| budget | bound |
+| --- | --- |
+| `b = 0` | `E = 0` |
+| `b >= 1` | `E <= b - 1 + L` |
+
+Proof. Call the instructions executed between two consecutive check points a
+*block*. Check point 3 only ever ends a block early, so it is enough to
+consider check points 1 and 2. Inside a block no taken jump has a negative offset, so each
+instruction continues at a higher offset than its own: a fall-through goes to
+`next_ip`, and a taken jump with offset `>= 0` goes to `next_ip` or beyond.
+The instructions of a block therefore start at strictly increasing offsets,
+all below `L`, so a block has at most `L` instructions. The last check point
+that did not stop the slice saw fewer than `b` instructions executed, at most
+`b - 1`; at most one block of at most `L` instructions follows it. ∎
+
+A block that ends in a backward jump is shorter than `L` by at least one
+(the jump is two bytes), so a slice that ends in `BudgetExceeded` has executed
+at most `b + L - 2`. The table's bound is the one that holds for every ending.
+
+### The wall-time bound
+
+Let `b >= 1`. A slice makes **at most one waiting call after its budget is
+reached**: the first call that may wait and returns with at least `b`
+instructions executed ends the slice, unless it was the program's last
+instruction, in which case the program has ended. With `b = 1` the budget is
+reached by the first instruction, so the slice makes at most one waiting
+call in all.
+
+So the time a budget-1 slice takes is at most the time of `L` instructions
+of pure dispatch plus the longest single capability call. What one call can
+take is the second half of the bound, and it has two parts.
+
+**What the runtime bounds: sleeping.** No capability call sleeps for more
+than 65.535 seconds in total (`MAX_CALL_SLEEP_MS`). `time.sleep_ms` takes a
+`u16`. The two DNS capabilities that retry are the only other calls that
+sleep, and the only calls that loop on arguments from the program; they are
+refused before they start unless their total backoff fits the same 65.535
+seconds and they make at most 8 exchanges (see "Runtime Core"). Before that
+rule one call could ask for 255 attempts 65.535 seconds apart: 4.6 hours,
+9.3 with a fallback resolver, on any network where the resolver does not
+answer.
+
+**What the board bounds: everything else.** Every other capability is
+exactly one call into the board's HAL, with no loop, no sleep and no timeout
+argument from the program. How long that one HAL call may block is the
+board's to decide and to state. The runtime's audit of its own dispatcher:
+
+| Capability | HAL calls per capability call | What the HAL may wait for |
+| --- | --- | --- |
+| `gpio.*`, `time.now_ms` | 1 | nothing: registers (not check points) |
+| `time.sleep_ms` | 1 | the sleep: at most 65.535 s |
+| `pwm.write`, `adc.read`, `dac.write_u12`, `led_matrix.frame` | 1 | a conversion or a register write |
+| `i2c.open`, `spi.open`, `uart.open`, `can.open` | 1 | bus setup |
+| `i2c.write_u8`, `i2c.write`, `i2c.read_u8`, `i2c.read`, `i2c.transfer` | 1, at most 32 bytes each way | the bus: clock stretching, a missing device's timeout |
+| `spi.transfer` | 1, at most 32 bytes each way | the transfer (clocked by the board) |
+| `uart.write`, `uart.read`, `can.write`, `can.read` | 1, one byte | a byte arriving, or room to send one |
+| `rtc.now`, `rtc.set`, `watchdog.configure`, `watchdog.kick` | 1 | a register (the watchdog's `timeout_ms` configures hardware; nothing waits for it) |
+| `storage.write`, `storage.read`, `storage.size` | 1, at most 32 bytes | a flash page erase and write |
+| `network.tcp.open`, `network.udp.open` | 1 | a connect |
+| `network.tcp.write`, `network.tcp.read`, `network.udp.write`, `network.udp.read` | 1, one byte | the socket |
+| `network.udp.write_bytes`, `network.udp.read_bytes` | 1, at most 32 bytes | the socket |
+| `network.tcp.connected`, `network.tcp.available`, `network.udp.available`, `network.wifi.status` | 1 | a status query |
+| `network.tcp.close`, `network.udp.close`, `network.wifi.disconnect` | 1 | a close |
+| `network.wifi.associate` | 1 | joining a network |
+| `network.dns.resolve`, `network.dns.set_server` | 1 | the board's own resolver |
+| `network.dns.query`, `network.dns.response_ipv4` | 0 | nothing: they encode and parse in the runtime |
+| `network.dns.exchange_udp` | 4 (open, write, read, close) | one connect, one read |
+| `network.dns.exchange_udp_retry`, `..._fallback` | at most 32 (8 exchanges of 4) and 7 sleeps | 8 reads, plus at most 65.535 s of backoff |
+
+So, with `T` the longest any single HAL call of a board may block:
+
+```text
+one capability call  <=  65.535 s  +  32 * T
+one budget-1 slice   <=  L instructions of dispatch  +  65.535 s  +  32 * T
+```
+
+`T` is not the runtime's to promise: `BoardHal` has no timeout parameter,
+and a HAL that blocks for ever in a read makes every bound here infinite. A
+board port states its `T` (its longest I2C, UART, socket, connect, Wi-Fi
+join and flash wait); a HAL without one must be given one before the board
+is used where it has to answer its host. The runtime cannot shorten a
+single call: a program that sleeps 65 seconds in one call keeps the board
+for 65 seconds, and a host that needs a shorter answer time must refuse
+such programs at admission or bound the sleep in the HAL.
+
+Consequences a caller can rely on:
+
+- **Termination.** Every slice ends within `b - 1 + L` instructions. A
+  program that loops for ever passes a backward jump on every lap, so it
+  always ends in `BudgetExceeded`, having executed at least `b` instructions.
+- **`BudgetExceeded` means the budget was reached.** It is never reported
+  with fewer than `b` executed instructions, and it is the same status and
+  the same protocol mapping as before.
+- **Determinism.** Where a slice stops depends only on the code, the budget,
+  the starting cursor and what the board returns. Two runs of the same program
+  on the same inputs stop at the same instruction.
+- **Straight-line code that only computes is not interrupted.** A program,
+  or the rest of one, with no backward jump left to take and no waiting call
+  left to make runs to its end even if that is more than `b` instructions,
+  and reports `Halted` with its exact count. This is the one behaviour that
+  differs from the per-instruction check, which stopped such a program at
+  exactly `b`. Such a stretch is at most `L` instructions of pure dispatch.
+- **A fuel limit is rounded up to a check point.** A caller that grants a
+  run `b` instructions has granted up to `b - 1 + L`. An admission policy
+  that needs a hard ceiling `c` must grant `b = c - L + 1` (and refuse when
+  that is not positive), or state its limit as rounded.
+- **Background slices.** `run_module_slice` and `run_admitted_module_slice`
+  yield within `b - 1 + L` instructions of their slice budget `b`, and after
+  at most one waiting call once `b` is reached. `L` is at most the board's
+  program capacity.
+- **A budget of 1 is at most one lap.** With `b = 1` the first check point a
+  slice reaches after executing anything ends it, so the slice runs from its
+  cursor to the first backward jump the program takes or the first waiting
+  call that returns, whichever comes first. A loop that makes no waiting
+  call runs one lap per slice; a loop that sleeps twice per lap, like blink,
+  takes three slices per lap: up to each sleep, and then the jump that
+  closes the lap by itself (blink's slices are 8 instructions, then 5, 1,
+  5, 5, 1, and so on). A program that does neither runs to its end.
+  Such a slice executes at most `L` instructions and waits at most once. This
+  is the smallest slice there is, and it is what a device gives background
+  work:
+  `board-vm-device`'s `DEFAULT_BACKGROUND_INSTRUCTION_SLICE` is 1, and
+  `poll_background` clamps any larger request to it. The reason is latency.
+  A budget `b > 1` runs two laps of any loop that is `b - 1` instructions
+  long, and the laps' sleeps with them; the earlier default of 13 ran two
+  laps of the 11-instruction blink loop, about a second, between two looks
+  at the transport. A budget-1 slice is the least a slice can do, so it is
+  the most often a device can return to its host. The cost is throughput for programs
+  with very short laps, which do little work per poll; a board that wants
+  to trade the other way raises the constant.
+
+### The count stays exact
+
+`RunCursor.instructions_executed` and the report field are the exact number
+of instructions decoded and executed, cumulative across slices. Checking less
+often does not make the count approximate: the meter adds one for every
+decoded instruction (one register add, no branch) and charges the budget a
+block at a time at the check points.
+
+The count cannot be derived from instruction offsets instead. Instructions
+are one to five bytes long, so the number of instructions between two offsets
+is only known by decoding them again; and a table from offset to instruction
+index needs memory in proportion to the program, which a board with no heap
+and a 1 KB stack does not have.
+
+Each slice starts with an independent budget; it is never derived from the
+cumulative cursor total. This keeps a caller-seeded or long-lived cursor from
+changing the amount of work allowed in the current slice. The cumulative
+count saturates at `u32::MAX` rather than wrapping or panicking; saturation
+does not replenish or reduce the current slice's budget, and the bound above
+holds when the cumulative count is already `u32::MAX`. The block counter is a
+`usize` holding at most `L`, so it cannot overflow either.
+
+### Two compilations of one meter
+
+The meter has two equivalent formulations, selected by the cargo feature
+`meter-in-memory`. They compute the same counts and stop at the same
+instructions; the tests run under both.
+
+| | default | `meter-in-memory` |
+| --- | --- | --- |
+| instruction is counted | after it decodes | before it decodes, and uncounted if it does not decode |
+| end-of-slice accounting | inlined | one out-of-line call, so the meter lives in memory |
+
+The feature exists because the code generator, not the algorithm, decides
+what this loop costs, and it decided differently per CPU. Exploratory
+measurements at the commit that introduced the meter (embedded build,
+median CPU cycles per gap, `toggle` / `mix`):
+
+| Formulation | ESP32 (Xtensa LX6) | Pico (Cortex-M0+) | Uno R4 (Cortex-M4) |
+| --- | --- | --- | --- |
+| per-instruction check (before) | 1,380 / 1,471 | 1,349 / 1,415 | 1,318 / 1,426 |
+| default | 1,414 / 1,494 | 1,346 / 1,406 | 1,282 / 1,368 |
+| `meter-in-memory` | 1,319 / 1,372 | 1,429 / 1,485 | 1,302 / 1,380 |
+
+On the Xtensa the default formulation is slower than the code it replaces,
+although it does strictly less work per instruction; on the Cortex-M0+ the
+in-memory one costs a load and a store per instruction. So the benchmark
+firmware (`code/fixtures/board-vm/esp32-bench/firmware`) enables the feature
+for the ESP32 and not for the Arm boards. These numbers belong to
+one compiler version and one image layout: a board port must measure both
+before choosing, and re-measure when the interpreter changes.
+
+The table is exploratory: its cells came from uncommitted trees while the
+meter was being written. The configuration that shipped was then measured
+from clean checkouts, before (the per-instruction check) and after, in one
+session, five trials per cell, every trial matching the oracle:
+
+| Board | Meter | Before | After | Loop bytes before / after |
+| --- | --- | --- | --- | --- |
+| ESP32 | `meter-in-memory` | 1,380 / 1,471 | 1,319 / 1,372 | 3,724 / 4,134 |
+| Pico | default | 1,349 / 1,415 | 1,344 / 1,405 | 3,796 / 3,644 |
+| Uno R4 WiFi | default | 1,318 / 1,426 | 1,282 / 1,368 | 3,364 / 3,552 |
+
+Neither ESP32 image had a cache-set conflict between the loop's parts, so
+its change is not a layout accident of the kind the benchmark has seen
+before. MicroPython v1.29.0 bytecode on the same ESP32 measures 1,262 on
+`toggle` and 3,285 on `mix`: this change closes about half of the `toggle`
+gap and does not close it.
+
+Both tables were measured before the check point after a waiting call
+existed. That check adds one test to the loop after each `CALL` (two per lap
+of `toggle`), not to every instruction, but it changes the loop's machine
+code, and this section's own rule applies: the tables describe commit
+`374cc358ce` and must be measured again before they are quoted for a later
+runtime.
 
 Stored programs that are intended to run forever must either:
 
@@ -664,12 +967,63 @@ The package-level validation record includes these concrete domains:
 
 - **Slice fuel and cursors:** the finite matrix of budgets `0..=5`, NOP-stream
   lengths `0..=6`, and starting cumulative totals `{0, 1, u32::MAX - 1,
-  u32::MAX}`. For each case, an expected result is computed from
-  `min(budget, code_len)`, not by copying the runtime counter algorithm. Check
-  the cursor position, saturated cumulative count, report count, and status.
-  Separate cases exercise zero-budget behavior, backward and forward jumps,
-  exact-budget termination, a loop stopped by one slice's budget, and pause /
-  resume after the diagnostic total saturates.
+  u32::MAX}`. For each case, an expected result is stated independently of the
+  runtime's meter: a NOP stream has no backward jump, so a zero budget
+  executes nothing (`BudgetExceeded` if any code remains) and any other budget
+  executes all `code_len` instructions and halts. Check the cursor position,
+  saturated cumulative count, report count, and status. Separate cases
+  exercise zero-budget behavior, backward and forward jumps, a loop stopped by
+  one slice's budget at the lap that reaches it, and pause / resume after the
+  diagnostic total saturates.
+- **The budget bound (`tests/budget_horizon.rs`):** seeded random programs,
+  run on a board where every operation succeeds, against an independent
+  reference interpreter that checks its budget at check points and counts
+  one per instruction in the plainest way. The runtime and the reference
+  must agree on the status, the exact count and the cursor of every slice of
+  every program, with runs cut into slices of random budgets. Every slice of
+  every test is also checked against the bound: no more than `b - 1 + L`
+  instructions, and never `BudgetExceeded` below `b`. Loops that end by
+  themselves and loops that never end are generated with a known layout and
+  must stop at the check point (a sleep's return or a lap's end) that
+  arithmetic on the layout predicts, on the first slice and on every
+  resumed one; the endless ones must always end in `BudgetExceeded`. The
+  random programs sleep and read the clock, so the reference's table of
+  capabilities that return at once, written out by number from this
+  specification, is compared with the runtime's on every call; a unit test
+  compares the two tables over all 65,536 capability ids. A straight line
+  of forty 65.5-second sleeps must yield after each sleep on a budget of 1.
+  The rule that bounds a retrying DNS call is compared with the same rule
+  in 64-bit arithmetic for every argument (256 attempt counts, one and two
+  resolvers, 65,536 backoffs); through the interpreter, on a network where
+  no read succeeds, a call exactly at each cap uses every attempt and sleeps
+  at most 65,535 ms, and a call one over is refused with no board event at
+  all. Negative controls: without the sleep cap, or without the exchange
+  cap, three tests fail; with the fallback call checking each resolver's
+  share instead of the whole call, two fail.
+  `board-vm-host` checks its two writers against the same arithmetic over
+  the same full range, and `board-vm-device/tests/dns_wait_agreement.rs`
+  runs writer and runtime side by side: equal answers for every attempt
+  count at every backoff near a boundary, with the runtime given the bytes
+  an unchecked host would have sent whenever the host refuses. Negative
+  control: a fallback writer that counts one resolver fails both. A last generator feeds
+  random bytes (not valid programs) and requires no panic, the bound, and
+  the same stopping points when the run is repeated. These are seeded pseudo-random tests, repeatable from the
+  seed; they are not coverage-guided fuzzing.
+  Negative control: with the check at the backward jump removed from the
+  runtime, the counted-loop and endless-loop tests fail at their first case
+  on the expected stop (the slice runs past the lap end to the next sleep),
+  the reference comparison fails on the bound ("budget 16, code length 24,
+  executed 41: past the bound"), and the pin-writing loop fails on its
+  board watchdog (the test board panics after more calls than a budgeted
+  run can make). A loop that makes no board call is invisible to that
+  watchdog, so the tests that contain such loops run their body on a thread
+  and fail when it is still running after two minutes (hundreds of times
+  what it needs). With both watchdogs all seven tests of the file fail on
+  that broken runtime and none hangs. Second control: with the check after
+  a waiting call removed instead, seven tests fail across the crate (the
+  three of that file whose programs sleep, the straight-line sleep test,
+  and three that state where blink stops), and the bound and termination
+  tests pass, as they must.
 - **Instruction decoding:** independently enumerate the declared opcode-byte
   set and the reserved bytes. For each instruction form with operands, check
   every strict truncated prefix and the complete encoding; exercise signed
@@ -682,7 +1036,8 @@ The package-level validation record includes these concrete domains:
   `next_ip` 65,520 and offset +127 as out of bounds. The valid module must
   execute one instruction from that branch and return `BudgetExceeded` with
   its cursor at 39,998; the invalid module must be rejected by module-slice
-  execution as `ValidationFailed` before execution. Use `NOP` bytes for filler
+  execution as `ValidationFailed` before execution. (The self-branch is a
+  taken backward jump, so the slice's budget of one stops it there.) Use `NOP` bytes for filler
   so each specified branch location is an instruction boundary. Keep the
   encoded instruction offsets and expected targets as literal fixture values.
 - **Finite branch-arithmetic oracle:** independently enumerate every unsigned
@@ -745,6 +1100,38 @@ The package-level validation record includes these concrete domains:
   is the missed path; successful close and active-stack alias tombstoning are
   covered. The exact profile, source hashes, filter, and missed-line list are
   retained in the BVMS-00D qualification receipt.
+- **Measurement with the budget check points** (`cargo llvm-cov` 0.9.0,
+  `-p board-vm-runtime`, all of `src/lib.rs`, under each compilation of the
+  budget meter):
+
+  | | default | `meter-in-memory` |
+  | --- | --- | --- |
+  | lines executed by at least one test | 4,290 of 4,314 (99.44%) | 4,293 of 4,314 (99.51%) |
+  | of which production code, before the test module | 1,722 of 1,738 (99.08%) | 1,725 of 1,738 (99.25%) |
+  | `llvm-cov`'s summary figure | 4,106 of 4,314 (95.18%) | 4,109 of 4,314 (95.25%) |
+
+  The summary figure is lower for a reason that has nothing to do with what
+  the tests run. `Runtime<H, STACK, HANDLES>` is generic, the tests use 26
+  different instantiations of it, and for a generic function the summary
+  counts the lines of its single best-covered instantiation, not the lines
+  any instantiation ran. One function carries 168 of the 184 lines of
+  difference: the capability dispatcher, 339 lines, of which the best single
+  instantiation runs 171 and the instantiations together run all 339. Both
+  rows are computed from the same export; recomputing "best single
+  instantiation per function" from the export's per-function regions gives
+  the summary's numbers exactly. The first row is the one that answers "is
+  this line tested", and it is the one to compare against the 95% target.
+
+  What no test runs, and why: the half of the meter's counting that belongs
+  to the other compilation (three lines of the loop, and `uncount_instruction`
+  in the default one); the success tails of `NEZ_U32`, `BOOL_TO_U32` and the
+  slow path of the binary operators, which are unreachable because the fast
+  path accepts exactly the operand kinds the slow path would; the refusal of
+  a DNS exchange while a DNS socket is retained without cleanup being
+  pending, a state the runtime never enters; two error-mapping closures of
+  the backoff sleep, whose call is tested; one query-encoding overflow
+  branch; and unused methods of the test board. The `close_handle` refusal
+  that the BVMS-00D qualification recorded as missed is now tested.
 
 Finite subdomains are named with their exact values and expected outcomes in
 the tests. A bounded set of cases is never called “exhaustive” for the full

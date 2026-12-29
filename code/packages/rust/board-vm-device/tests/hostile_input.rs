@@ -396,8 +396,9 @@ fn hal_faults_surface_as_error_frames_and_the_device_recovers() {
 #[test]
 fn failing_cleanup_is_reported_and_retried() {
     let mut device = device();
-    upload(&mut device, &blink_module(), "cleanup");
-    // Stop after the open so a handle is left behind.
+    upload(&mut device, &held_pin_module(), "cleanup");
+    // The budget stops the run inside its loop, after the open, so a handle
+    // is left behind.
     expect_type(
         &mut device,
         &run_frame(1, 3),

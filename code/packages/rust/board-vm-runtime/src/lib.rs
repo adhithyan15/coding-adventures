@@ -754,12 +754,13 @@ where
         self.run_code_slice_with_const_pool(code, &[], cursor, instruction_budget)
     }
 
-    // The loop keeps the instruction pointer and the remaining budget in
+    // The loop keeps the instruction pointer and the budget meter in
     // locals and writes them back to the cursor once, when the slice ends
     // (budget, halt, return or error). Stored through `cursor` on every
     // instruction they cost a load and a store per bytecode. The executed
     // count is derived at the end: n saturating increments of a u32 equal one
-    // saturating add of n. On every exit the cursor ends exactly as the
+    // saturating add of n. The budget is checked only where a program can go
+    // backwards (see `BudgetMeter`). On every exit the cursor ends exactly as the
     // per-instruction version left it: a decode error before the ip moves, any
     // other error after it (a failed jump leaves the next ip).
     // With `hot-path-in-ram`, the dispatch loop (and `call`, below) run from
@@ -793,14 +794,12 @@ where
             self.clear_locals();
         }
         let mut ip = cursor.ip;
-        let mut remaining = instruction_budget;
+        let mut meter = BudgetMeter::new(instruction_budget);
         let mut return_value = cursor.return_value;
-        let outcome = self.run_loop(code, const_pool, &mut ip, &mut remaining, &mut return_value);
+        let outcome = self.run_loop(code, const_pool, &mut ip, &mut meter, &mut return_value);
         cursor.ip = ip;
         cursor.return_value = return_value;
-        cursor.instructions_executed = cursor
-            .instructions_executed
-            .saturating_add(instruction_budget - remaining);
+        cursor.instructions_executed = meter.add_executed_to(cursor.instructions_executed);
         let status = outcome?;
         Ok(self.report(status, cursor.instructions_executed, cursor.return_value))
     }
@@ -811,21 +810,38 @@ where
         code: &[u8],
         const_pool: &[u8],
         ip: &mut usize,
-        remaining: &mut u32,
+        meter: &mut BudgetMeter,
         return_value: &mut Value,
     ) -> Result<RunStatus, RuntimeError> {
+        // Check point 1 of 3: slice entry. Nothing has run yet, so this stops
+        // only a zero budget, which must execute nothing.
+        if *ip < code.len() && meter.budget_is_spent() {
+            return Ok(RunStatus::BudgetExceeded);
+        }
         while *ip < code.len() {
-            if *remaining == 0 {
-                return Ok(RunStatus::BudgetExceeded);
-            }
-
             let instruction_ip = *ip;
-            let (op, next_ip) = decode_next(code, *ip).map_err(|_| RuntimeError {
-                ip: instruction_ip,
-                kind: RuntimeErrorKind::InvalidBytecode,
-            })?;
+            // The instruction is counted once, here or just below, depending
+            // on `COUNT_BEFORE_DECODE`. An instruction that does not decode
+            // is not counted either way.
+            if COUNT_BEFORE_DECODE {
+                meter.count_instruction();
+            }
+            let (op, next_ip) = match decode_next(code, *ip) {
+                Ok(decoded) => decoded,
+                Err(_) => {
+                    if COUNT_BEFORE_DECODE {
+                        meter.uncount_instruction();
+                    }
+                    return Err(RuntimeError {
+                        ip: instruction_ip,
+                        kind: RuntimeErrorKind::InvalidBytecode,
+                    });
+                }
+            };
             *ip = next_ip;
-            *remaining -= 1;
+            if !COUNT_BEFORE_DECODE {
+                meter.count_instruction();
+            }
 
             match op {
                 Op::Halt => return Ok(RunStatus::Halted),
@@ -862,21 +878,51 @@ where
                 }
                 Op::Swap => self.swap(instruction_ip)?,
                 Op::Over => self.copy_to_top(2, instruction_ip)?,
+                // Check point 2 of 3: a jump that was taken and went
+                // backwards. These three arms are the only places the loop
+                // can move to a lower offset, so they are the only places a
+                // program can repeat itself. `jump` reports whether the
+                // budget is spent; the jump itself has already happened and
+                // been counted, so a resumed run continues at its target.
                 Op::JumpS8(offset) => {
-                    *ip = jump_target(*ip, offset, code.len(), instruction_ip)?;
+                    if jump(ip, offset, code.len(), instruction_ip, meter)? {
+                        return Ok(RunStatus::BudgetExceeded);
+                    }
                 }
                 Op::JumpIfFalseS8(offset) => {
-                    if !self.pop_bool(instruction_ip)? {
-                        *ip = jump_target(*ip, offset, code.len(), instruction_ip)?;
+                    if !self.pop_bool(instruction_ip)?
+                        && jump(ip, offset, code.len(), instruction_ip, meter)?
+                    {
+                        return Ok(RunStatus::BudgetExceeded);
                     }
                 }
                 Op::JumpIfTrueS8(offset) => {
-                    if self.pop_bool(instruction_ip)? {
-                        *ip = jump_target(*ip, offset, code.len(), instruction_ip)?;
+                    if self.pop_bool(instruction_ip)?
+                        && jump(ip, offset, code.len(), instruction_ip, meter)?
+                    {
+                        return Ok(RunStatus::BudgetExceeded);
                     }
                 }
-                Op::CallU8(capability_id) => self.call(capability_id as u16, instruction_ip)?,
-                Op::CallU16(capability_id) => self.call(capability_id, instruction_ip)?,
+                // Check point 3 of 3: the return of a capability call that
+                // may have waited. A backward jump bounds how often a
+                // program can repeat itself; it does not bound how long a
+                // straight line of calls can take. `PUSH 65535; DUP; CALL
+                // time.sleep_ms; DUP; CALL time.sleep_ms; ...` never jumps
+                // back and sleeps for 65 seconds every three bytes. So a
+                // slice whose budget is spent also ends when such a call
+                // returns, provided there is more of the program to run.
+                Op::CallU8(capability_id) => {
+                    self.call(capability_id as u16, instruction_ip)?;
+                    if call_is_check_point(capability_id as u16, *ip, code.len(), meter) {
+                        return Ok(RunStatus::BudgetExceeded);
+                    }
+                }
+                Op::CallU16(capability_id) => {
+                    self.call(capability_id, instruction_ip)?;
+                    if call_is_check_point(capability_id, *ip, code.len(), meter) {
+                        return Ok(RunStatus::BudgetExceeded);
+                    }
+                }
                 Op::LocalGet(index) => self.local_get(index, instruction_ip)?,
                 Op::LocalSet(index) => self.local_set(index, instruction_ip)?,
                 Op::AddU32 => self.binary_u32(instruction_ip, u32::wrapping_add)?,
@@ -2118,12 +2164,9 @@ where
         backoff_ms: u16,
         ip: usize,
     ) -> Result<ByteBuffer, RuntimeError> {
-        if attempts == 0 {
-            return Err(RuntimeError {
-                ip,
-                kind: RuntimeErrorKind::InvalidBytecode,
-            });
-        }
+        // Refused before any socket is opened or any sleep is made.
+        dns_call_wait_is_bounded(attempts, 1, backoff_ms)
+            .map_err(|kind| RuntimeError { ip, kind })?;
 
         let mut attempt = 0;
         loop {
@@ -2172,6 +2215,12 @@ where
         backoff_ms: u16,
         ip: usize,
     ) -> Result<ByteBuffer, RuntimeError> {
+        // The whole call is bounded, not each resolver's share of it: both
+        // resolvers' attempts and the sleep between them are counted
+        // together, before any socket is opened or any sleep is made.
+        dns_call_wait_is_bounded(attempts_per_resolver, 2, backoff_ms)
+            .map_err(|kind| RuntimeError { ip, kind })?;
+
         match self.network_dns_exchange_udp_retry(
             interface,
             primary_resolver_ipv4,
@@ -2210,6 +2259,24 @@ where
                 )
             }
         }
+    }
+}
+
+pub use board_vm_ir::{MAX_CALL_SLEEP_MS, MAX_DNS_EXCHANGES_PER_CALL};
+
+/// The runtime's use of [`board_vm_ir::dns_call_wait_is_bounded`], the one
+/// definition of which retrying DNS calls may be made: a call the rule
+/// refuses is `InvalidBytecode`, raised before any socket is opened or any
+/// sleep is made. The host's program writers apply the same function.
+fn dns_call_wait_is_bounded(
+    attempts: u8,
+    resolvers: u8,
+    backoff_ms: u16,
+) -> Result<(), RuntimeErrorKind> {
+    if board_vm_ir::dns_call_wait_is_bounded(attempts, resolvers, backoff_ms) {
+        Ok(())
+    } else {
+        Err(RuntimeErrorKind::InvalidBytecode)
     }
 }
 
@@ -2369,6 +2436,213 @@ fn require_dns_range(
     Ok(end)
 }
 
+/// The instruction budget of one slice, charged a block at a time
+/// (BVM03, "Instruction Budget").
+///
+/// The obvious meter compares and decrements a counter before every
+/// instruction. On the ESP32 that cost about 46 of 1,380 CPU cycles per lap
+/// of a pin-toggling loop. This meter does less per instruction and the same
+/// job:
+///
+/// * per instruction, one add: `block` counts the instructions executed since
+///   the last check point;
+/// * at a check point (slice entry, after every taken backward jump, and
+///   when a capability call that may have waited returns), the block is
+///   charged against `remaining`. If it does not fit, the budget is spent
+///   and the slice stops.
+///
+/// ```text
+///   check          check                    check
+///     |  i  i  i  i  |  i  i  i  i  i  i  i   |   ...
+///     '--- block ----'-------- block ---------'
+///              charged here            charged here
+/// ```
+///
+/// Why this still bounds every run: between two check points control only
+/// moves to higher offsets, because an instruction that is not a taken
+/// backward jump continues at a higher offset than its own. Instructions at
+/// strictly increasing offsets inside `code` number at most `code.len()`. So
+/// a block never holds more than `code.len()` instructions, a slice with
+/// budget `b >= 1` executes at most `b - 1 + code.len()`, and a program that
+/// loops for ever passes a check point on every lap and is always stopped.
+/// The check point after a waiting call only ever ends a block sooner; it is
+/// there to bound time, not instructions (see [`call_is_check_point`]).
+///
+/// The count stays exact: nothing is estimated. Every decoded instruction is
+/// added once, and the total is the charged blocks plus the block in
+/// progress.
+struct BudgetMeter {
+    /// The slice's budget, kept to derive what has been charged.
+    budget: u32,
+    /// Budget not yet charged. Only ever lowered by a block that fits.
+    remaining: u32,
+    /// Instructions executed since the last check point. At most
+    /// `code.len()` (see above), so a `usize` cannot overflow: the wrapping
+    /// add below never wraps, it only keeps the hot path free of an overflow
+    /// branch in builds that check arithmetic.
+    block: usize,
+}
+
+/// One of the two things the `meter-in-memory` feature changes: whether an
+/// instruction is counted before it is decoded (and uncounted if it turns out
+/// not to decode) or after. Both count exactly the instructions that decode.
+///
+/// | feature `meter-in-memory` | counted         | end-of-slice accounting |
+/// |---------------------------|-----------------|-------------------------|
+/// | off (default)             | after decoding  | inlined                 |
+/// | on                        | before decoding | out of line             |
+///
+/// Neither choice is visible to a program or a caller. They exist because the
+/// code generator decides what this loop costs, and it decided differently
+/// per CPU: the default measured faster on the Cortex-M0+ and Cortex-M4, the
+/// other on the Xtensa LX6, where the default was slower than the
+/// per-instruction check it replaces (BVM03, "Two compilations of one
+/// meter"). A board crate picks; the tests run under both.
+const COUNT_BEFORE_DECODE: bool = cfg!(feature = "meter-in-memory");
+
+impl BudgetMeter {
+    const fn new(budget: u32) -> Self {
+        Self {
+            budget,
+            remaining: budget,
+            block: 0,
+        }
+    }
+
+    /// Called once per instruction: the whole per-instruction cost.
+    #[inline(always)]
+    fn count_instruction(&mut self) {
+        self.block = self.block.wrapping_add(1);
+    }
+
+    /// Take back the count of an instruction that did not decode. Only used
+    /// when instructions are counted before decoding, so `block` is at least
+    /// one here and this never wraps.
+    #[inline(always)]
+    fn uncount_instruction(&mut self) {
+        self.block = self.block.wrapping_sub(1);
+    }
+
+    /// A check point. `true` means the instructions executed in this slice
+    /// have reached the budget and the slice must stop.
+    ///
+    /// | block vs remaining | result | effect                          |
+    /// |--------------------|--------|---------------------------------|
+    /// | block < remaining  | false  | block charged, new block starts |
+    /// | block >= remaining | true   | nothing changes; slice stops    |
+    ///
+    /// At slice entry the block is empty, so only a zero budget stops there.
+    #[inline(always)]
+    fn budget_is_spent(&mut self) -> bool {
+        let block = self.block_as_u32();
+        if block >= self.remaining {
+            return true;
+        }
+        self.remaining -= block;
+        self.block = 0;
+        false
+    }
+
+    /// The block count as a `u32`. On a 32-bit board this is the identity. On
+    /// a 64-bit host a block could in principle exceed `u32::MAX` (a code
+    /// slice over 4 GiB); such a block exceeds any budget and saturates any
+    /// count, which `u32::MAX` does too.
+    #[inline(always)]
+    fn block_as_u32(&self) -> u32 {
+        u32::try_from(self.block).unwrap_or(u32::MAX)
+    }
+
+    /// The cumulative count after this slice: `total` plus every instruction
+    /// the slice executed, saturating at `u32::MAX` like the per-instruction
+    /// increments it stands for.
+    ///
+    /// The second thing `meter-in-memory` changes. Called out of line, this
+    /// takes the meter's address, and a value whose address is taken lives in
+    /// memory for the whole loop instead of in a register. See
+    /// [`COUNT_BEFORE_DECODE`] for why that is sometimes the faster loop.
+    ///
+    /// With `hot-path-in-ram` the dispatch loop and `call` are placed in RAM
+    /// and this function is not, so on such a build it runs from flash. That
+    /// is deliberate: it runs once per slice, when the loop has already been
+    /// left, never per instruction, so where it lives cannot be measured in
+    /// a lap; and RAM placed code is paid for in a board's scarcest memory.
+    #[cfg_attr(feature = "meter-in-memory", inline(never))]
+    #[cfg_attr(not(feature = "meter-in-memory"), inline(always))]
+    fn add_executed_to(&self, total: u32) -> u32 {
+        total
+            .saturating_add(self.budget - self.remaining)
+            .saturating_add(self.block_as_u32())
+    }
+}
+
+/// Take a jump, and say whether the slice must now stop for its budget.
+///
+/// A jump with a negative offset is a check point; any other jump moves
+/// forward (or nowhere) and cannot repeat code. The sign of the offset is the
+/// test, not the target: offset `-1` lands inside the jump's own two bytes,
+/// which is forward of where the jump began, but treating every negative
+/// offset alike costs one comparison against a constant and errs on the side
+/// of checking.
+///
+/// | offset | target        | check point |
+/// |--------|---------------|-------------|
+/// | >= 0   | >= next_ip    | no          |
+/// | < 0    | < next_ip     | yes         |
+///
+/// A jump whose target is out of range is an error, as before, and leaves
+/// `ip` after the jump.
+/// Does a capability return at once, without waiting for anything?
+///
+/// These five do: the pin operations read or write a register, and
+/// `time.now_ms` reads a counter. They are what a tight loop is made of, and
+/// a loop is already bounded by its backward jump.
+///
+/// Every other capability is treated as one that may wait: a sleep, a bus
+/// transfer, a socket, a flash write, a conversion. The list is the short
+/// one on purpose. A capability added later is a check point until someone
+/// shows that it never waits, so forgetting to classify one costs a little
+/// time and never a bound.
+#[inline(always)]
+const fn returns_at_once(capability_id: u16) -> bool {
+    matches!(
+        capability_id,
+        CAP_GPIO_OPEN | CAP_GPIO_WRITE | CAP_GPIO_READ | CAP_GPIO_CLOSE | CAP_TIME_NOW_MS
+    )
+}
+
+/// The check point after a capability call (see the `CALL` arms of the
+/// dispatch loop). The slice ends here when all three hold:
+///
+/// | Condition | Why |
+/// |-----------|-----|
+/// | the capability may have waited | pin loops keep their one check per lap |
+/// | the budget is spent | a slice with budget left runs on |
+/// | the program has not ended | a run that has finished reports `Halted`, not a pause before nothing |
+///
+/// The capability is tested first: for the five that return at once this
+/// function costs one comparison and never touches the meter.
+#[inline(always)]
+fn call_is_check_point(
+    capability_id: u16,
+    next_ip: usize,
+    code_len: usize,
+    meter: &mut BudgetMeter,
+) -> bool {
+    !returns_at_once(capability_id) && next_ip < code_len && meter.budget_is_spent()
+}
+
+#[inline(always)]
+fn jump(
+    ip: &mut usize,
+    offset: i8,
+    code_len: usize,
+    instruction_ip: usize,
+    meter: &mut BudgetMeter,
+) -> Result<bool, RuntimeError> {
+    *ip = jump_target(*ip, offset, code_len, instruction_ip)?;
+    Ok(offset < 0 && meter.budget_is_spent())
+}
+
 #[inline(always)]
 fn jump_target(
     next_ip: usize,
@@ -2489,6 +2763,8 @@ mod tests {
         last_udp_transaction_id: u16,
         udp_write_failures_remaining: u8,
         udp_read_failures_remaining: u8,
+        /// The next this-many sleeps fail with `BoardFault`.
+        sleep_failures_remaining: u8,
         close_failures: Vec<(CloseKind, u32, HalError)>,
     }
 
@@ -2501,6 +2777,7 @@ mod tests {
                 last_udp_transaction_id: 0x1234,
                 udp_write_failures_remaining: 0,
                 udp_read_failures_remaining: 0,
+                sleep_failures_remaining: 0,
                 close_failures: Vec::new(),
             }
         }
@@ -2561,8 +2838,12 @@ mod tests {
         }
 
         fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
-            self.now_ms += duration_ms as u32;
             self.events.push(Event::Sleep(duration_ms));
+            if self.sleep_failures_remaining != 0 {
+                self.sleep_failures_remaining -= 1;
+                return Err(HalError::BoardFault);
+            }
+            self.now_ms += duration_ms as u32;
             Ok(())
         }
 
@@ -3044,11 +3325,20 @@ mod tests {
     #[test]
     fn background_slices_keep_locals_between_slices() {
         let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
-        // l0 = 5; then (in a later slice) return l0 + 1.
-        let code = [0x12, 5, 0x25, 0, 0x24, 0, 0x12, 1, 0x60, 0x50];
+        // l0 = 5; then (in a later slice) return l0 + 1. A slice only pauses
+        // after a backward jump, so the program takes one between the two
+        // halves:
+        //
+        //    0: PUSH_U8 5     2: LOCAL_SET 0     4: JUMP +6 (to 12)
+        //    6: LOCAL_GET 0   8: PUSH_U8 1      10: ADD_U32   11: RETURN_TOP
+        //   12: JUMP -8 (to 6)
+        let code = [
+            0x12, 5, 0x25, 0, 0x30, 6, 0x24, 0, 0x12, 1, 0x60, 0x50, 0x30, 0xF8,
+        ];
         let mut cursor = RunCursor::new();
         let first = runtime.run_code_slice(&code, &mut cursor, 2).unwrap();
         assert_eq!(first.status, RunStatus::BudgetExceeded);
+        assert_eq!((cursor.ip, first.instructions_executed), (6, 4));
         let second = runtime.run_code_slice(&code, &mut cursor, 10).unwrap();
         assert_eq!(second.return_value, Value::U32(6));
     }
@@ -3056,9 +3346,16 @@ mod tests {
     #[test]
     fn reset_vm_clears_locals() {
         let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
-        let code = [0x12, 9, 0x25, 1, 0x24, 1, 0x50];
+        // The first slice stores 9 in local 1 and pauses after the backward
+        // jump; the second reads the local back.
+        //
+        //   0: PUSH_U8 9   2: LOCAL_SET 1   4: JUMP +3 (to 9)
+        //   6: LOCAL_GET 1 8: RETURN_TOP    9: JUMP -5 (to 6)
+        let code = [0x12, 9, 0x25, 1, 0x30, 3, 0x24, 1, 0x50, 0x30, 0xFB];
         let mut cursor = RunCursor::new();
-        runtime.run_code_slice(&code, &mut cursor, 2).unwrap();
+        let first = runtime.run_code_slice(&code, &mut cursor, 2).unwrap();
+        assert_eq!(first.status, RunStatus::BudgetExceeded);
+        assert_eq!(cursor.ip, 6);
         runtime.reset_vm().unwrap();
         // Resuming the same cursor after a reset sees a cleared slot.
         let report = runtime.run_code_slice(&code, &mut cursor, 10).unwrap();
@@ -3457,32 +3754,151 @@ mod tests {
         let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
         let mut cursor = RunCursor::new();
 
+        // BLINK_CODE is 3 instructions of setup and an 11-instruction lap:
+        //
+        //   offset  0  PUSH 13; PUSH 1; CALL gpio.open        (3)
+        //   offset  6  DUP; TRUE;  CALL gpio.write
+        //          10  PUSH 250; CALL time.sleep_ms           <- returns at 15
+        //          15  DUP; FALSE; CALL gpio.write
+        //          19  PUSH 250; CALL time.sleep_ms           <- returns at 24
+        //          24  JUMP to 6                              <- lap end
+        //
+        // A slice stops at the first check point at which it has executed
+        // at least its budget: a sleep's return or the lap's end. Counted
+        // from the start of the run the check points are at 8, 13, 14, then
+        // 19, 24, 25, then 30, 35, 36, and so on.
+        let high = [Event::Write(13, Level::High), Event::Sleep(250)];
+        let low = [Event::Write(13, Level::Low), Event::Sleep(250)];
+
+        // Budget 3 is spent by the setup; the slice runs on to the first
+        // sleep and stops when it returns.
         let first = runtime.run_code_slice(BLINK_CODE, &mut cursor, 3).unwrap();
         assert_eq!(first.status, RunStatus::BudgetExceeded);
-        assert_eq!(first.instructions_executed, 3);
-        assert_eq!(
-            runtime.hal().events,
-            vec![Event::Open(13, GpioMode::Output)]
-        );
+        assert_eq!(first.instructions_executed, 8);
+        assert_eq!(cursor.ip, 15);
+        assert_eq!(runtime.hal().events[0], Event::Open(13, GpioMode::Output));
+        assert_eq!(&runtime.hal().events[1..], &high);
 
+        // Budget 10 from 8: 13 and 14 fall short, 19 (11 more) reaches it.
         let second = runtime.run_code_slice(BLINK_CODE, &mut cursor, 10).unwrap();
         assert_eq!(second.status, RunStatus::BudgetExceeded);
-        assert_eq!(second.instructions_executed, 13);
-        assert_eq!(
-            runtime.hal().events,
-            vec![
-                Event::Open(13, GpioMode::Output),
-                Event::Write(13, Level::High),
-                Event::Sleep(250),
-                Event::Write(13, Level::Low),
-                Event::Sleep(250),
-            ]
-        );
+        assert_eq!(second.instructions_executed, 19);
+        assert_eq!(cursor.ip, 15);
+        assert_eq!(&runtime.hal().events[3..5], &low);
+        assert_eq!(&runtime.hal().events[5..], &high);
 
-        let third = runtime.run_code_slice(BLINK_CODE, &mut cursor, 4).unwrap();
+        // Budget 12 from 19: 24, 25 and 30 fall short, 35 (16 more)
+        // reaches it, at the return of the third lap's second sleep.
+        let third = runtime.run_code_slice(BLINK_CODE, &mut cursor, 12).unwrap();
         assert_eq!(third.status, RunStatus::BudgetExceeded);
-        assert_eq!(third.instructions_executed, 17);
-        assert_eq!(&runtime.hal().events[5..], &[Event::Write(13, Level::High)]);
+        assert_eq!(third.instructions_executed, 35);
+        assert_eq!(cursor.ip, 24);
+        assert_eq!(&runtime.hal().events[7..9], &low);
+        assert_eq!(&runtime.hal().events[9..11], &high);
+        assert_eq!(&runtime.hal().events[11..], &low);
+
+        // Budget 1 from there is the jump alone: the lap's end.
+        let fourth = runtime.run_code_slice(BLINK_CODE, &mut cursor, 1).unwrap();
+        assert_eq!(fourth.status, RunStatus::BudgetExceeded);
+        assert_eq!(fourth.instructions_executed, 36);
+        assert_eq!(cursor.ip, 6);
+        assert_eq!(runtime.hal().events.len(), 13);
+    }
+
+    /// The reason a waiting call is a check point. A program with no
+    /// backward jump is one block of pure dispatch as far as the jump check
+    /// can tell, but its sleeps are wall time: without this check point a
+    /// background slice of it is the whole program, and the device that
+    /// polls it answers nothing until the last sleep returns.
+    #[test]
+    fn a_straight_line_of_sleeps_yields_after_each_sleep_once_the_budget_is_reached() {
+        // PUSH_U16 65535, then DUP; CALL time.sleep_ms forty times, then
+        // DROP: 65.5 seconds every three bytes and no jump anywhere.
+        const SLEEPS: usize = 40;
+        let mut code = vec![0x13, 0xff, 0xff];
+        for _ in 0..SLEEPS {
+            code.extend([0x20, 0x40, CAP_TIME_SLEEP_MS as u8]);
+        }
+        code.push(0x21);
+
+        // The smallest budget: one sleep per slice.
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor::new();
+        for slice in 1..=SLEEPS {
+            let report = runtime.run_code_slice(&code, &mut cursor, 1).unwrap();
+            assert_eq!(report.status, RunStatus::BudgetExceeded, "slice {slice}");
+            // The push, then two instructions per sleep.
+            assert_eq!(report.instructions_executed as usize, 1 + 2 * slice);
+            assert_eq!(cursor.ip, 3 + 3 * slice, "slice {slice}");
+            assert_eq!(
+                runtime.hal().events,
+                vec![Event::Sleep(u16::MAX); slice],
+                "slice {slice}"
+            );
+        }
+        // After the last sleep only the DROP is left; nothing waits.
+        let last = runtime.run_code_slice(&code, &mut cursor, 1).unwrap();
+        assert_eq!(last.status, RunStatus::Halted);
+        assert_eq!(last.instructions_executed as usize, 1 + 2 * SLEEPS + 1);
+        assert_eq!(runtime.hal().events.len(), SLEEPS);
+
+        // A larger budget: no stop before it is reached, then the first
+        // sleep to return ends the slice. Budget 6 is reached during the
+        // third sleep's pair (1 + 2 + 2 = 5 after two sleeps, 7 after
+        // three).
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let report = runtime.run_code(&code, 6).unwrap();
+        assert_eq!(report.status, RunStatus::BudgetExceeded);
+        assert_eq!(report.instructions_executed, 7);
+        assert_eq!(runtime.hal().events.len(), 3);
+
+        // A sleep that is the program's last instruction ends the program,
+        // not the slice: there is nothing left to come back for.
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let report = runtime
+            .run_code(&[0x12, 0x05, 0x40, CAP_TIME_SLEEP_MS as u8], 1)
+            .unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+        assert_eq!(report.instructions_executed, 2);
+
+        // A sleep that fails is its error, as before, not a pause.
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        runtime.hal_mut().sleep_failures_remaining = 1;
+        let error = runtime.run_code(&code, 1).unwrap_err();
+        assert_eq!(error.ip, 4);
+    }
+
+    /// Which capabilities are check points, checked against BVM03's table
+    /// written out by number: the four pin operations and `time.now_ms`
+    /// return at once; every other id, including ones no board defines yet,
+    /// may wait.
+    #[test]
+    fn only_the_pin_operations_and_the_clock_return_at_once() {
+        for id in 0..=u16::MAX {
+            let at_once = matches!(id, 0x01 | 0x02 | 0x03 | 0x04 | 0x11);
+            assert_eq!(returns_at_once(id), at_once, "capability {id:#x}");
+        }
+    }
+
+    /// A loop of calls that return at once keeps its one check per lap: the
+    /// call check point does not cut a tight pin loop into pieces.
+    #[test]
+    fn a_pin_loop_is_only_stopped_where_it_closes() {
+        // open(13, output); loop { DUP; TRUE; write; now_ms; DROP }
+        let code = [
+            0x12, 0x0d, 0x12, 0x01, 0x40, 0x01, // setup, 3 instructions
+            0x20, 0x11, 0x40, 0x02, 0x40, 0x11, 0x21, // lap body, 5
+            0x30, 0xf7, // back to offset 6
+        ];
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor::new();
+        let first = runtime.run_code_slice(&code, &mut cursor, 1).unwrap();
+        assert_eq!(first.status, RunStatus::BudgetExceeded);
+        assert_eq!(first.instructions_executed, 3 + 6);
+        assert_eq!(cursor.ip, 6);
+        let second = runtime.run_code_slice(&code, &mut cursor, 1).unwrap();
+        assert_eq!(second.instructions_executed, 3 + 6 + 6);
+        assert_eq!(cursor.ip, 6);
     }
 
     #[test]
@@ -3695,7 +4111,10 @@ mod tests {
                     };
 
                     let report = runtime.run_code_slice(&code, &mut cursor, budget).unwrap();
-                    let consumed = budget.min(code_len as u32);
+                    // A NOP stream has no backward jump, so the only check
+                    // point is slice entry: a zero budget runs nothing and
+                    // any other budget runs the whole stream.
+                    let consumed = if budget == 0 { 0 } else { code_len as u32 };
 
                     assert_eq!(
                         cursor.ip, consumed as usize,
@@ -3712,7 +4131,7 @@ mod tests {
                     );
                     assert_eq!(
                         report.status,
-                        if code_len as u32 > budget {
+                        if budget == 0 && code_len > 0 {
                             RunStatus::BudgetExceeded
                         } else {
                             RunStatus::Halted
@@ -3725,7 +4144,7 @@ mod tests {
     }
 
     #[test]
-    fn run_code_slice_at_max_total_stops_after_the_requested_slice_work() {
+    fn run_code_slice_at_max_total_stops_at_the_first_check_point_past_its_budget() {
         let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
         let mut cursor = RunCursor {
             ip: 0,
@@ -3733,12 +4152,28 @@ mod tests {
             return_value: Value::Unit,
         };
 
+        // NOP; JUMP -3 (to 0). Budget 1 is reached by the NOP; the slice
+        // stops at the jump, the first check point after that.
         let report = runtime
-            .run_code_slice(&[0x01, 0x01], &mut cursor, 1)
+            .run_code_slice(&[0x01, 0x30, 0xFD], &mut cursor, 1)
             .unwrap();
 
         assert_eq!(report.status, RunStatus::BudgetExceeded);
-        assert_eq!(cursor.ip, 1);
+        assert_eq!(cursor.ip, 0);
+        assert_eq!(cursor.instructions_executed, u32::MAX);
+
+        // Straight-line code that makes no waiting call is not interrupted,
+        // saturated total or not.
+        let mut cursor = RunCursor {
+            ip: 0,
+            instructions_executed: u32::MAX,
+            return_value: Value::Unit,
+        };
+        let report = runtime
+            .run_code_slice(&[0x01, 0x01], &mut cursor, 1)
+            .unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+        assert_eq!(cursor.ip, 2);
         assert_eq!(cursor.instructions_executed, u32::MAX);
     }
 
@@ -3787,10 +4222,10 @@ mod tests {
         let first = runtime.run_code_slice(BLINK_CODE, &mut cursor, 3).unwrap();
         assert_eq!(first.status, RunStatus::BudgetExceeded);
         assert_eq!(cursor.instructions_executed, u32::MAX);
-        assert_eq!(
-            runtime.hal().events,
-            vec![Event::Open(13, GpioMode::Output)]
-        );
+        // Setup and the lap's first half: open, a write, and the sleep
+        // whose return ends the slice.
+        assert_eq!(runtime.hal().events.len(), 3);
+        assert_eq!(runtime.hal().events[0], Event::Open(13, GpioMode::Output));
 
         let second = runtime.run_code_slice(BLINK_CODE, &mut cursor, 10).unwrap();
         assert_eq!(second.status, RunStatus::BudgetExceeded);
@@ -4968,5 +5403,717 @@ mod tests {
                 assert_eq!(runtime.handles[1].token, 27);
             }
         }
+    }
+
+    // --- Refusals, defaults and faults on the less-travelled paths --------
+    //
+    // The tests above mostly follow a capability down its working path. The
+    // ones below take the other branches: a length the VM must refuse before
+    // it asks the board for anything, a DNS response a hostile resolver
+    // could send, a backoff sleep that fails, and a board that implements
+    // only what it must.
+
+    /// A capability that returns bytes takes the length to read as its top
+    /// operand, and the VM has room for `MAX_BYTE_BUFFER_LEN` bytes. A longer
+    /// request is refused at the call, before the remaining operands are
+    /// looked at and before the board hears of it.
+    #[test]
+    fn oversized_read_lengths_are_refused_before_the_board_is_asked() {
+        for cap in [
+            CAP_I2C_READ,
+            CAP_I2C_TRANSFER,
+            CAP_SPI_TRANSFER,
+            CAP_STORAGE_READ,
+        ] {
+            let too_long = MAX_BYTE_BUFFER_LEN as u8 + 1;
+            let mut runtime: Runtime<FakeHal, 4, 1> = Runtime::new(FakeHal::new());
+            assert_eq!(
+                runtime.run_code(&[0x12, too_long, 0x40, cap as u8, 0x50], 10),
+                Err(RuntimeError {
+                    ip: 2,
+                    kind: RuntimeErrorKind::ByteBufferTooLarge,
+                }),
+                "capability {cap:#x}"
+            );
+            assert!(runtime.hal().events.is_empty(), "capability {cap:#x}");
+
+            // The boundary: the largest length passes this check. With no
+            // other operand on the stack the call then fails for that
+            // reason instead, still without reaching the board.
+            let mut runtime: Runtime<FakeHal, 4, 1> = Runtime::new(FakeHal::new());
+            let at_limit = runtime
+                .run_code(&[0x12, too_long - 1, 0x40, cap as u8, 0x50], 10)
+                .unwrap_err();
+            assert_eq!(at_limit.ip, 2, "capability {cap:#x}");
+            assert_eq!(
+                at_limit.kind,
+                RuntimeErrorKind::StackUnderflow,
+                "capability {cap:#x}"
+            );
+            assert!(runtime.hal().events.is_empty(), "capability {cap:#x}");
+        }
+    }
+
+    /// `PUSH_BYTES` copies a range of the constant pool into a byte buffer.
+    /// A range inside the pool but longer than a buffer is refused.
+    #[test]
+    fn a_byte_constant_longer_than_a_buffer_is_refused() {
+        let pool = [0xA5u8; MAX_BYTE_BUFFER_LEN + 8];
+        for (len, fits) in [
+            (MAX_BYTE_BUFFER_LEN as u8, true),
+            (MAX_BYTE_BUFFER_LEN as u8 + 1, false),
+        ] {
+            let code = [0x16, 0x00, 0x00, len, 0x50];
+            let mut cursor = RunCursor::new();
+            let mut runtime: Runtime<FakeHal, 2, 1> = Runtime::new(FakeHal::new());
+            let result = runtime.run_code_slice_with_const_pool(&code, &pool, &mut cursor, 10);
+            if fits {
+                let report = result.unwrap();
+                assert_eq!(
+                    report.return_value,
+                    Value::Bytes(ByteBuffer::from_slice(&pool[..len as usize]).unwrap())
+                );
+            } else {
+                assert_eq!(
+                    result,
+                    Err(RuntimeError {
+                        ip: 0,
+                        kind: RuntimeErrorKind::ByteBufferTooLarge,
+                    })
+                );
+            }
+        }
+    }
+
+    /// Every kind of value survives being split into a slot and joined
+    /// again, which is what every push and pop does.
+    #[test]
+    fn every_kind_of_value_survives_its_slot() {
+        let bytes = ByteBuffer::from_slice(&[1, 2, 3]).unwrap();
+        for value in [
+            Value::Unit,
+            Value::Bool(true),
+            Value::U8(0xFF),
+            Value::U16(0xFFFF),
+            Value::U32(0xFFFF_FFFF),
+            Value::I16(-2),
+            Value::Handle(Handle {
+                index: 3,
+                generation: 9,
+            }),
+            Value::Bytes(bytes),
+        ] {
+            let (slot, buffer) = Slot::split(value);
+            assert_eq!(buffer.is_some(), matches!(value, Value::Bytes(_)));
+            assert_eq!(slot.join(&buffer.unwrap_or_default()), value);
+        }
+    }
+
+    /// The DNS response parser reads bytes that came from the network. Each
+    /// row is a response a broken or hostile resolver could send; all but
+    /// the last two must be refused, and none may read out of bounds.
+    #[test]
+    fn dns_responses_are_parsed_defensively() {
+        const ID: u16 = 0x1234;
+        const HEADER: [u8; 12] = [0x12, 0x34, 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0];
+        const QUESTION: [u8; 5] = [0x00, 0x00, 0x01, 0x00, 0x01];
+        // name, type, class, ttl, data length, data
+        let a_record = |name: &[u8], ip: [u8; 4]| -> Vec<u8> {
+            let mut record = name.to_vec();
+            record.extend([0x00, 0x01, 0x00, 0x01, 0, 0, 0, 60, 0x00, 0x04]);
+            record.extend(ip);
+            record
+        };
+        let message = |header: [u8; 12], parts: &[&[u8]]| -> Vec<u8> {
+            let mut out = header.to_vec();
+            for part in parts {
+                out.extend(*part);
+            }
+            out
+        };
+        let refused = Err(RuntimeErrorKind::InvalidBytecode);
+        let good = message(HEADER, &[&QUESTION, &a_record(&[0x00], [192, 168, 1, 42])]);
+        assert_eq!(parse_dns_response_ipv4(ID, &good), Ok(0xC0A8_012A));
+
+        // Shorter than a header.
+        assert_eq!(parse_dns_response_ipv4(ID, &good[..11]), refused);
+        // An answer to somebody else's question.
+        assert_eq!(parse_dns_response_ipv4(ID + 1, &good), refused);
+        // A query, not a response.
+        let mut query = good.clone();
+        query[2] = 0x01;
+        assert_eq!(parse_dns_response_ipv4(ID, &query), refused);
+        // A response that reports an error (NXDOMAIN).
+        let mut nxdomain = good.clone();
+        nxdomain[3] = 0x83;
+        assert_eq!(parse_dns_response_ipv4(ID, &nxdomain), refused);
+        // Cut off at every length: never accepted, never a panic.
+        for len in 0..good.len() {
+            assert_eq!(parse_dns_response_ipv4(ID, &good[..len]), refused, "{len}");
+        }
+        // An answer count with no answers behind it.
+        assert_eq!(
+            parse_dns_response_ipv4(ID, &message(HEADER, &[&QUESTION])),
+            refused
+        );
+        // Answers, but none of them an IPv4 address.
+        let mut cname = a_record(&[0x00], [1, 2, 3, 4]);
+        cname[2] = 0x05;
+        assert_eq!(
+            parse_dns_response_ipv4(ID, &message(HEADER, &[&QUESTION, &cname])),
+            refused
+        );
+        // A compression pointer that points past the message.
+        assert_eq!(
+            parse_dns_response_ipv4(
+                ID,
+                &message(HEADER, &[&QUESTION, &a_record(&[0xC0, 0xFF], [1, 2, 3, 4])])
+            ),
+            refused
+        );
+        // A pointer cut off after its first byte.
+        assert_eq!(
+            parse_dns_response_ipv4(ID, &message(HEADER, &[&QUESTION, &[0xC0]])),
+            refused
+        );
+        // A label length with a reserved top bit, and one that is too long.
+        for bad_label in [0x40u8, 0x80] {
+            assert_eq!(
+                parse_dns_response_ipv4(
+                    ID,
+                    &message(
+                        HEADER,
+                        &[&QUESTION, &a_record(&[bad_label, 0x00], [1, 2, 3, 4])]
+                    )
+                ),
+                refused
+            );
+        }
+        // A label that claims more bytes than the message has.
+        assert_eq!(
+            parse_dns_response_ipv4(ID, &message(HEADER, &[&QUESTION, &[0x05, b'a']])),
+            refused
+        );
+
+        // Accepted: a name written out as labels, or as a pointer to the
+        // question, and an address that follows a record of another type.
+        let mut two_answers = HEADER;
+        two_answers[7] = 2;
+        let spelled = [1, b'a', 2, b'b', b'c', 0];
+        let mut spelled_question = spelled.to_vec();
+        spelled_question.extend([0x00, 0x01, 0x00, 0x01]);
+        assert_eq!(
+            parse_dns_response_ipv4(
+                ID,
+                &message(
+                    two_answers,
+                    &[
+                        &spelled_question,
+                        &cname,
+                        &a_record(&[0xC0, 0x0C], [10, 0, 0, 7])
+                    ]
+                )
+            ),
+            Ok(0x0A00_0007)
+        );
+    }
+
+    /// The same parser reached the way a program reaches it: a response for
+    /// another transaction is an error at the call.
+    #[test]
+    fn network_dns_response_ipv4_refuses_another_transactions_answer() {
+        let mut runtime: Runtime<FakeHal, 2, 1> = Runtime::new(FakeHal::new());
+        let response = dns_response_ipv4(0x4321, 0xC0A8_012A);
+        let module = Module {
+            flags: 0,
+            max_stack: 2,
+            code: &[
+                0x13,
+                0x34,
+                0x12,
+                0x16,
+                0x00,
+                0x00,
+                0x20,
+                0x40,
+                CAP_NETWORK_DNS_RESPONSE_IPV4 as u8,
+                0x50,
+            ],
+            const_pool: &response,
+        };
+        assert_eq!(
+            runtime.run_module(&module, 10),
+            Err(RuntimeError {
+                ip: 7,
+                kind: RuntimeErrorKind::InvalidBytecode,
+            })
+        );
+    }
+
+    /// A DNS exchange with arguments that cannot work is refused before a
+    /// socket is opened.
+    #[test]
+    fn dns_exchanges_with_impossible_arguments_open_no_socket() {
+        type Vm = Runtime<FakeHal, 4, 1>;
+        type Exchange = fn(&mut Vm) -> Result<ByteBuffer, RuntimeError>;
+        // A 30-byte name: header 12, length byte, name, root, type and class.
+        const LONG_NAME: [u8; 30] = [b'a'; 30];
+        assert!(12 + 1 + LONG_NAME.len() + 1 + 4 > MAX_BYTE_BUFFER_LEN);
+        let cases: [(&str, Exchange, RuntimeErrorKind); 5] = [
+            (
+                "no attempts",
+                |vm| vm.network_dns_exchange_udp_retry(0, 1, 2, b"example", 32, 0, 5, 9),
+                RuntimeErrorKind::InvalidBytecode,
+            ),
+            (
+                "no attempts, with a fallback that must not be tried",
+                |vm| vm.network_dns_exchange_udp_fallback(0, 1, 7, 2, b"example", 32, 0, 5, 9),
+                RuntimeErrorKind::InvalidBytecode,
+            ),
+            (
+                "an empty response buffer",
+                |vm| vm.network_dns_exchange_udp(0, 1, 2, b"example", 0, 9),
+                RuntimeErrorKind::ByteBufferTooLarge,
+            ),
+            (
+                "a response buffer longer than a byte buffer",
+                |vm| {
+                    vm.network_dns_exchange_udp(
+                        0,
+                        1,
+                        2,
+                        b"example",
+                        MAX_BYTE_BUFFER_LEN as u8 + 1,
+                        9,
+                    )
+                },
+                RuntimeErrorKind::ByteBufferTooLarge,
+            ),
+            (
+                "a name whose query does not fit a byte buffer",
+                |vm| vm.network_dns_exchange_udp(0, 1, 2, &LONG_NAME, 32, 9),
+                RuntimeErrorKind::ByteBufferTooLarge,
+            ),
+        ];
+        for (what, call, kind) in cases {
+            let mut runtime: Vm = Runtime::new(FakeHal::new());
+            assert_eq!(
+                call(&mut runtime),
+                Err(RuntimeError { ip: 9, kind }),
+                "{what}"
+            );
+            assert!(runtime.hal().events.is_empty(), "{what}");
+            assert_eq!(runtime.pending_dns_udp, None, "{what}");
+            assert!(!runtime.cleanup_pending, "{what}");
+        }
+    }
+
+    /// When the first resolver answers, the fallback resolver is never
+    /// contacted.
+    #[test]
+    fn dns_fallback_is_not_tried_when_the_primary_answers() {
+        let mut runtime: Runtime<FakeHal, 4, 1> = Runtime::new(FakeHal::new());
+        let response = runtime
+            .network_dns_exchange_udp_fallback(
+                0,
+                0x0808_0808,
+                0x0101_0101,
+                0x1234,
+                b"example",
+                32,
+                1,
+                5,
+                9,
+            )
+            .unwrap();
+        assert_eq!(
+            response,
+            ByteBuffer::from_slice(&dns_response_ipv4(0x1234, 0xC0A8_012A)).unwrap()
+        );
+        let opens: Vec<_> = runtime
+            .hal()
+            .events
+            .iter()
+            .filter(|event| matches!(event, Event::NetworkUdpOpen(..)))
+            .collect();
+        assert_eq!(opens, [&Event::NetworkUdpOpen(0, 0x0808_0808, 53)]);
+    }
+
+    /// Between attempts the VM sleeps. If the board cannot sleep, the
+    /// exchange ends with the board's error: it does not retry without the
+    /// backoff, it does not move on to the fallback, and the socket of the
+    /// failed attempt is already closed.
+    #[test]
+    fn a_failed_backoff_sleep_ends_the_dns_exchange() {
+        for fallback in [false, true] {
+            let mut runtime: Runtime<FakeHal, 4, 1> = Runtime::new(FakeHal::new());
+            runtime.hal_mut().udp_read_failures_remaining = 1;
+            runtime.hal_mut().sleep_failures_remaining = 1;
+            let result = if fallback {
+                // One attempt per resolver: the sleep is the one between
+                // the primary and the fallback.
+                runtime.network_dns_exchange_udp_fallback(
+                    0,
+                    0x0808_0808,
+                    0x0101_0101,
+                    0x1234,
+                    b"example",
+                    32,
+                    1,
+                    5,
+                    9,
+                )
+            } else {
+                runtime.network_dns_exchange_udp_retry(
+                    0,
+                    0x0808_0808,
+                    0x1234,
+                    b"example",
+                    32,
+                    3,
+                    5,
+                    9,
+                )
+            };
+            assert_eq!(
+                result,
+                Err(RuntimeError {
+                    ip: 9,
+                    kind: RuntimeErrorKind::BoardFault,
+                }),
+                "fallback {fallback}"
+            );
+            let events = &runtime.hal().events;
+            let count = |wanted: fn(&Event) -> bool| events.iter().filter(|e| wanted(e)).count();
+            assert_eq!(count(|e| matches!(e, Event::NetworkUdpOpen(..))), 1);
+            assert_eq!(count(|e| matches!(e, Event::NetworkUdpClose(..))), 1);
+            assert_eq!(events.last(), Some(&Event::Sleep(5)));
+            assert_eq!(runtime.pending_dns_udp, None);
+            assert!(!runtime.cleanup_pending);
+
+            // Recovery: the board sleeps again, and the same exchange works.
+            assert!(runtime
+                .network_dns_exchange_udp_retry(0, 0x0808_0808, 0x1234, b"example", 32, 3, 5, 9)
+                .is_ok());
+        }
+    }
+
+    /// A socket that will not close stops a fallback exchange as it stops a
+    /// retry: the VM keeps the socket, opens no other, and a reset that also
+    /// fails to close it reports that and keeps it for the next reset.
+    #[test]
+    fn dns_fallback_stops_at_a_socket_it_cannot_close_and_reset_retries() {
+        let mut runtime: Runtime<FakeHal, 4, 1> = Runtime::new(FakeHal::new());
+        runtime.hal_mut().udp_read_failures_remaining = 1;
+        for _ in 0..2 {
+            runtime
+                .hal_mut()
+                .close_failures
+                .push((CloseKind::Udp, 0x6_2003, HalError::BoardFault));
+        }
+        let result = runtime.network_dns_exchange_udp_fallback(
+            0,
+            0x0808_0808,
+            0x0101_0101,
+            0x1234,
+            b"example",
+            32,
+            1,
+            5,
+            9,
+        );
+        assert!(result.is_err());
+        assert_eq!(runtime.pending_dns_udp, Some(0x6_2003));
+        assert!(runtime.cleanup_pending);
+        let opens = |runtime: &Runtime<FakeHal, 4, 1>| {
+            runtime
+                .hal()
+                .events
+                .iter()
+                .filter(|event| matches!(event, Event::NetworkUdpOpen(..)))
+                .count()
+        };
+        assert_eq!(opens(&runtime), 1, "the fallback resolver was not tried");
+
+        // The first reset meets the second scripted close failure.
+        assert_eq!(
+            runtime.reset_vm(),
+            Err(RuntimeError {
+                ip: 0,
+                kind: RuntimeErrorKind::BoardFault,
+            })
+        );
+        assert_eq!(runtime.pending_dns_udp, Some(0x6_2003));
+        assert!(runtime.cleanup_pending);
+        // The second closes it, and the VM is usable again.
+        assert_eq!(runtime.reset_vm(), Ok(()));
+        assert_eq!(runtime.pending_dns_udp, None);
+        assert!(!runtime.cleanup_pending);
+        assert!(runtime
+            .network_dns_exchange_udp(0, 0x0808_0808, 0x1234, b"example", 32, 9)
+            .is_ok());
+        assert_eq!(opens(&runtime), 2);
+    }
+
+    /// A handle names a slot and the generation it was opened in. Once the
+    /// slot is closed, the same handle closes nothing: not the closed slot,
+    /// and not whatever is opened in that slot next.
+    #[test]
+    fn a_closed_handle_closes_nothing() {
+        let mut runtime: Runtime<FakeHal, 4, 2> = Runtime::new(FakeHal::new());
+        let refused = Err(RuntimeError {
+            ip: 5,
+            kind: RuntimeErrorKind::HandleNotFound,
+        });
+        let first = runtime.alloc_handle(0, HandleKind::Gpio, 13);
+        assert_eq!(runtime.close_handle(first, 5), Ok(()));
+        assert_eq!(runtime.close_handle(first, 5), refused);
+
+        // The slot is opened again: a new generation, which the stale
+        // handle does not name.
+        let second = runtime.alloc_handle(0, HandleKind::Gpio, 14);
+        assert_eq!(second.index, first.index);
+        assert_ne!(second.generation, first.generation);
+        assert_eq!(runtime.close_handle(first, 5), refused);
+        assert!(runtime.handles[0].open);
+        assert_eq!(runtime.close_handle(second, 5), Ok(()));
+
+        // A handle whose slot does not exist.
+        let nowhere = Handle {
+            index: 2,
+            generation: 0,
+        };
+        assert_eq!(runtime.close_handle(nowhere, 5), refused);
+    }
+
+    /// A board implements seven methods and inherits the rest. What it
+    /// inherits must refuse: a board that never said it can store a program,
+    /// close a TCP socket or reboot into its bootloader must not appear to.
+    #[test]
+    fn a_board_that_implements_only_the_required_methods_refuses_the_rest() {
+        struct BareHal;
+        impl BoardHal for BareHal {
+            fn capabilities(&self) -> CapabilitySet {
+                CapabilitySet::blink_mvp()
+            }
+            fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
+                Ok(1)
+            }
+            fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
+                Ok(())
+            }
+            fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
+                Ok(Level::Low)
+            }
+            fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
+                Ok(())
+            }
+            fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
+                Ok(())
+            }
+            fn now_ms(&self) -> u32 {
+                0
+            }
+        }
+        let mut hal = BareHal;
+        let unsupported = Err(HalError::UnsupportedMode);
+        assert_eq!(hal.network_tcp_close(1), unsupported);
+        assert_eq!(hal.store_program(1, 0, 0, &[0x00]), unsupported);
+        assert!(!hal.supports_bootloader_reboot());
+        assert_eq!(hal.reboot_to_bootloader(), unsupported);
+        // The required methods are this test's own; use them so that the
+        // fake is not dead code.
+        assert_eq!(hal.gpio_open(13, GpioMode::Output), Ok(1));
+        assert_eq!(hal.gpio_write(1, Level::High), Ok(()));
+        assert_eq!(hal.gpio_read(1), Ok(Level::Low));
+        assert_eq!(hal.gpio_close(1), Ok(()));
+        assert_eq!(hal.sleep_ms(1), Ok(()));
+        assert_eq!(hal.now_ms(), 0);
+        assert_eq!(hal.capabilities(), CapabilitySet::blink_mvp());
+    }
+
+    // -----------------------------------------------------------------
+    // One capability call cannot wait without bound
+    // -----------------------------------------------------------------
+
+    /// A program that makes one DNS exchange call and returns its answer.
+    /// `fallback` adds the second resolver, which makes the call the
+    /// fallback capability.
+    fn dns_call(fallback: bool, attempts: u8, backoff_ms: u16) -> Vec<u8> {
+        let mut code = vec![0x12, 0x00]; // interface 0
+        code.extend([0x14, 0x08, 0x08, 0x08, 0x08]); // resolver 8.8.8.8
+        if fallback {
+            code.extend([0x14, 0x01, 0x01, 0x01, 0x01]); // then 1.1.1.1
+        }
+        code.extend([0x13, 0x34, 0x12]); // transaction id
+        code.extend([0x16, 0x00, 0x00, 0x07]); // hostname: 7 bytes of the pool
+        code.extend([0x12, MAX_BYTE_BUFFER_LEN as u8]); // response length
+        code.extend([0x12, attempts]);
+        code.extend([0x13, backoff_ms as u8, (backoff_ms >> 8) as u8]);
+        let capability = if fallback {
+            CAP_NETWORK_DNS_EXCHANGE_UDP_FALLBACK
+        } else {
+            CAP_NETWORK_DNS_EXCHANGE_UDP_RETRY
+        };
+        code.extend([0x40, capability as u8, 0x50]);
+        code
+    }
+
+    /// Run [`dns_call`] against a resolver that never answers (every read
+    /// fails with a retryable error), which is the case that makes a call
+    /// use every attempt and every sleep it was given. Returns the result,
+    /// the number of sockets opened and every sleep made.
+    fn dns_call_on_a_dead_network(
+        fallback: bool,
+        attempts: u8,
+        backoff_ms: u16,
+    ) -> (Result<RunStatus, RuntimeErrorKind>, usize, Vec<u16>) {
+        let mut runtime: Runtime<FakeHal, 8, 1> = Runtime::new(FakeHal::new());
+        runtime.hal_mut().udp_read_failures_remaining = u8::MAX;
+        let code = dns_call(fallback, attempts, backoff_ms);
+        let module = Module {
+            flags: 0,
+            max_stack: 8,
+            code: &code,
+            const_pool: b"example",
+        };
+        let result = runtime
+            .run_module(&module, 16)
+            .map(|report| report.status)
+            .map_err(|error| error.kind);
+        let events = &runtime.hal().events;
+        let opened = events
+            .iter()
+            .filter(|event| matches!(event, Event::NetworkUdpOpen(..)))
+            .count();
+        let sleeps = events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Sleep(ms) => Some(*ms),
+                _ => None,
+            })
+            .collect();
+        // A refused call must not have touched the board at all.
+        if result == Err(RuntimeErrorKind::InvalidBytecode) {
+            assert!(events.is_empty(), "a refused call reached the board");
+        }
+        (result, opened, sleeps)
+    }
+
+    /// The rule for every argument there is, against the same rule written
+    /// the long way in 64-bit arithmetic: all 256 attempt counts, one and
+    /// two resolvers, all 65,536 backoffs.
+    #[test]
+    fn the_dns_wait_rule_is_right_for_every_argument() {
+        for resolvers in [1u8, 2] {
+            for attempts in 0..=u8::MAX {
+                for backoff_ms in 0..=u16::MAX {
+                    let exchanges = u64::from(attempts) * u64::from(resolvers);
+                    let allowed = attempts >= 1
+                        && exchanges <= 8
+                        && (exchanges - 1) * u64::from(backoff_ms) <= 65_535;
+                    assert_eq!(
+                        dns_call_wait_is_bounded(attempts, resolvers, backoff_ms).is_ok(),
+                        allowed,
+                        "attempts {attempts} resolvers {resolvers} backoff {backoff_ms}"
+                    );
+                }
+            }
+        }
+        assert_eq!(MAX_CALL_SLEEP_MS, 65_535);
+        assert_eq!(MAX_DNS_EXCHANGES_PER_CALL, 8);
+    }
+
+    /// The boundary, through the interpreter and on a network where nothing
+    /// answers. A call exactly at the cap runs, uses every attempt, and
+    /// sleeps no more than one `time.sleep_ms` can; a call one over is
+    /// refused with no socket opened and nothing slept.
+    #[test]
+    fn a_dns_call_at_the_wait_cap_runs_and_one_over_is_refused_untouched() {
+        let refused = Err(RuntimeErrorKind::InvalidBytecode);
+        // The resolver never answers, so an accepted call ends in the
+        // board's own error after its last attempt.
+        let exhausted = Err(RuntimeErrorKind::ResourceBusy);
+
+        // Retry, most attempts: 7 sleeps. 7 * 9,362 = 65,534 fits and
+        // 7 * 9,363 = 65,541 does not.
+        let (result, opened, sleeps) = dns_call_on_a_dead_network(false, 8, 9_362);
+        assert_eq!((result, opened), (exhausted, 8));
+        assert_eq!(sleeps, vec![9_362; 7]);
+        assert_eq!(
+            dns_call_on_a_dead_network(false, 8, 9_363),
+            (refused, 0, vec![])
+        );
+
+        // Retry, longest backoff: one sleep of exactly the cap.
+        let (result, opened, sleeps) = dns_call_on_a_dead_network(false, 2, u16::MAX);
+        assert_eq!((result, opened), (exhausted, 2));
+        assert_eq!(sleeps, vec![u16::MAX]);
+        assert_eq!(
+            dns_call_on_a_dead_network(false, 3, u16::MAX),
+            (refused, 0, vec![])
+        );
+
+        // Retry, the attempt cap by itself: nine exchanges are refused even
+        // with nothing slept between them, because each waits on the board.
+        let (result, opened, sleeps) = dns_call_on_a_dead_network(false, 8, 0);
+        assert_eq!((result, opened, sleeps), (exhausted, 8, vec![]));
+        assert_eq!(
+            dns_call_on_a_dead_network(false, 9, 0),
+            (refused, 0, vec![])
+        );
+        assert_eq!(
+            dns_call_on_a_dead_network(false, u8::MAX, u16::MAX),
+            (refused, 0, vec![])
+        );
+        assert_eq!(
+            dns_call_on_a_dead_network(false, 0, 0),
+            (refused, 0, vec![])
+        );
+
+        // Fallback: both resolvers count. Two attempts each are four
+        // exchanges and three sleeps: 3 * 21,845 = 65,535 fits exactly and
+        // 3 * 21,846 does not. Each resolver's share alone would fit.
+        let (result, opened, sleeps) = dns_call_on_a_dead_network(true, 2, 21_845);
+        assert_eq!((result, opened), (exhausted, 4));
+        assert_eq!(sleeps, vec![21_845; 3]);
+        assert_eq!(
+            dns_call_on_a_dead_network(true, 2, 21_846),
+            (refused, 0, vec![])
+        );
+        // Four attempts each are the eight exchanges allowed; five are ten.
+        let (result, opened, sleeps) = dns_call_on_a_dead_network(true, 4, 9_362);
+        assert_eq!((result, opened), (exhausted, 8));
+        assert_eq!(sleeps, vec![9_362; 7]);
+        assert_eq!(dns_call_on_a_dead_network(true, 5, 0), (refused, 0, vec![]));
+        assert_eq!(dns_call_on_a_dead_network(true, 0, 0), (refused, 0, vec![]));
+    }
+
+    /// The claim itself, over every argument the rule accepts with a few
+    /// backoffs each: on a dead network no accepted call sleeps more than
+    /// one `time.sleep_ms` can or makes more than eight exchanges.
+    #[test]
+    fn no_accepted_dns_call_outwaits_one_sleep() {
+        let mut accepted = 0;
+        for fallback in [false, true] {
+            for attempts in 0..=10u8 {
+                for backoff_ms in [0, 1, 250, 9_362, 9_363, 21_845, 21_846, 32_768, u16::MAX] {
+                    let (result, opened, sleeps) =
+                        dns_call_on_a_dead_network(fallback, attempts, backoff_ms);
+                    let slept: u32 = sleeps.iter().map(|&ms| u32::from(ms)).sum();
+                    let context =
+                        std::format!("fallback {fallback} attempts {attempts} {backoff_ms}");
+                    assert!(slept <= 65_535, "{context}: slept {slept} ms");
+                    assert!(opened <= 8, "{context}: {opened} exchanges");
+                    if result != Err(RuntimeErrorKind::InvalidBytecode) {
+                        accepted += 1;
+                        // An accepted call on a dead network uses all it has.
+                        let resolvers = if fallback { 2 } else { 1 };
+                        assert_eq!(opened, usize::from(attempts) * resolvers, "{context}");
+                    }
+                }
+            }
+        }
+        assert!(accepted > 40, "only {accepted} calls were accepted");
     }
 }

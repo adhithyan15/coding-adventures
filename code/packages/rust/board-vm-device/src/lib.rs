@@ -40,7 +40,38 @@ use board_vm_runtime::{
 
 pub const DEFAULT_DEVICE_RUNTIME_ID: &str = "board-vm-device";
 pub const DEFAULT_MAX_FRAME_PAYLOAD: u16 = 256;
-pub const DEFAULT_BACKGROUND_INSTRUCTION_SLICE: u32 = 13;
+/// The instruction budget of one background slice, and the most a caller of
+/// `poll_background` can ask for.
+///
+/// The runtime checks a budget only at slice entry, after a taken backward
+/// jump, and when a capability call that may have waited returns (BVM03,
+/// "Instruction Budget"), so a budget of 1 does not mean "one instruction".
+/// It means "stop at the first check point": a slice runs from where the
+/// program is to the end of the lap it is in, or to the return of the first
+/// call that may wait (a sleep, a bus transfer, a socket), or to the
+/// program's end, whichever comes first. That is the smallest unit a slice
+/// can be, and the device takes the smallest so that it returns to its
+/// transport as often as the program allows. Any larger budget `b` would run
+/// two laps of a loop `b - 1` instructions long, and a lap's sleeps with it.
+///
+/// What this bounds: a background slice executes at most as many
+/// instructions as the program has bytes, and makes at most one waiting
+/// call. `poll_background` is synchronous, so that one call is also the
+/// longest the device can be away from `STOP`, `RESET_VM` and `PING`. The
+/// runtime lets no call sleep for more than 65.535 seconds in total (one
+/// `time.sleep_ms`, or all the backoff of one retrying DNS call, which also
+/// makes at most 8 exchanges). Beyond sleeping, a call is HAL calls whose
+/// timeouts the board owns, at most 32 of them: with `T` the longest one HAL
+/// call may block, a slice is away for at most `65.535 s + 32 * T` plus the
+/// dispatch of one program length (BVM03, "The wall-time bound"). A HAL
+/// that can block for ever makes that infinite, so a board that must answer
+/// its host needs a HAL with timeouts. The device cannot shorten a single
+/// call; a deployment that needs a tighter answer time bounds it in its HAL
+/// or refuses the program at admission.
+///
+/// What it costs: a program whose laps are very short does little work
+/// between two looks at the transport.
+pub const DEFAULT_BACKGROUND_INSTRUCTION_SLICE: u32 = 1;
 
 pub const ERROR_INVALID_FRAME: u16 = 0x0001;
 pub const ERROR_UNSUPPORTED_MESSAGE: u16 = 0x0003;
@@ -1539,6 +1570,22 @@ pub enum DeviceError {
 /// The payload check runs on the validated frame before message-specific
 /// decoding. For a valid RUN request, `admit_run` receives the single decoded
 /// value that dispatch will later consume.
+///
+/// # A fuel limit is rounded up to a check point
+///
+/// A policy that admits a foreground run with `instruction_budget <= b` has
+/// not capped the run at `b` instructions. The runtime stops a run at the
+/// first check point at or after its budget (BVM03, "Instruction Budget"),
+/// so the run executes at most `b - 1 + L`, where `L` is the program's code
+/// length in bytes and so at most the device's `MAX_PROGRAM_BYTES`.
+///
+/// ```text
+///   wanted: never more than c instructions
+///   admit:  instruction_budget <= c - MAX_PROGRAM_BYTES + 1
+/// ```
+///
+/// A policy that only needs "about `b`" can admit `b` and say that its limit
+/// is rounded up by less than one program length.
 pub trait DeviceRequestAdmission {
     type Refusal;
 
@@ -2750,7 +2797,9 @@ fn protocol_status_from_runtime(status: RuntimeRunStatus) -> ProtocolRunStatus {
 
 fn limit_background_budget(instruction_budget: u32) -> u32 {
     // Equivalent to `.max(1).min(DEFAULT_…)`; `DEFAULT_BACKGROUND_INSTRUCTION_SLICE`
-    // (13) is always ≥ 1, so `clamp`'s min ≤ max precondition holds.
+    // is 1, so `clamp`'s min ≤ max precondition holds and every background
+    // slice is one lap whatever was asked for. The clamp stays so that the
+    // cap can be raised in one place.
     instruction_budget.clamp(1, DEFAULT_BACKGROUND_INSTRUCTION_SLICE)
 }
 
@@ -3456,6 +3505,21 @@ mod tests {
         assert_eq!(error.code, ERROR_BAD_CRC);
     }
 
+    /// The blink program is 3 instructions of setup and a lap of 11: two
+    /// halves of 5 (`DUP`, a level, `gpio.write`, a push, `time.sleep_ms`)
+    /// and the backward jump. A background slice has a budget of 1, so it
+    /// stops at the first check point it reaches (BVM03, "Instruction
+    /// Budget"): the return of a sleep, or the jump.
+    ///
+    /// ```text
+    ///   slice:        1          2       3      4       5       6
+    ///   runs:    setup + half   half    jump   half    half    jump
+    ///   executes:    3 + 5       5       1      5       5       1
+    /// ```
+    const BLINK_HALF: u32 = 5;
+    const BLINK_JUMP: u32 = 1;
+    const BLINK_FIRST_SLICE: u32 = 3 + BLINK_HALF;
+
     fn new_device() -> Device {
         BoardVmDevice::new(
             DeviceDescriptor::blink_mvp("test-board", 0xB04D_1001),
@@ -3471,6 +3535,10 @@ mod tests {
 
     struct BoundedAdmission {
         payload_limit: usize,
+        /// The largest foreground budget admitted. Rounded up to a check
+        /// point by the runtime: a run admitted with this budget executes
+        /// at most `foreground_fuel_limit - 1 + L` instructions, `L` being
+        /// its code length in bytes (see `DeviceRequestAdmission`).
         foreground_fuel_limit: u32,
         payload_checks: usize,
         run_checks: usize,
@@ -3908,10 +3976,7 @@ mod tests {
         decoder.finish().unwrap();
         assert_eq!(frame.request_id, 0x1103);
         assert_eq!(report.status, RunStatus::Running);
-        assert_eq!(
-            report.instructions_executed,
-            DEFAULT_BACKGROUND_INSTRUCTION_SLICE
-        );
+        assert_eq!(report.instructions_executed, BLINK_FIRST_SLICE);
         assert_eq!(
             admission.last_run,
             Some(RunRequest {
@@ -3984,10 +4049,7 @@ mod tests {
         .unwrap();
         decoder.finish().unwrap();
         assert_eq!(start_report.open_handles, 1);
-        assert_eq!(
-            start_report.instructions_executed,
-            DEFAULT_BACKGROUND_INSTRUCTION_SLICE
-        );
+        assert_eq!(start_report.instructions_executed, BLINK_FIRST_SLICE);
 
         let mut wire = [0u8; 64];
         let wire_len = encode_wire_frame(&RUN_100_001_RESET_RAW, &mut wire).unwrap();
@@ -5839,54 +5901,58 @@ mod tests {
         decoder.finish().unwrap();
         assert_eq!(report.program_id, DEFAULT_PROGRAM_ID);
         assert_eq!(report.status, RunStatus::Running);
-        assert_eq!(
-            report.instructions_executed,
-            DEFAULT_BACKGROUND_INSTRUCTION_SLICE
-        );
+        assert_eq!(report.instructions_executed, BLINK_FIRST_SLICE);
         assert_eq!(report.open_handles, 1);
         assert_eq!(device.background_program_id(), Some(DEFAULT_PROGRAM_ID));
+        let high = [
+            Some(Event::GpioWrite {
+                token: 1,
+                level: Level::High,
+            }),
+            Some(Event::SleepMs(250)),
+        ];
+        let low = [
+            Some(Event::GpioWrite {
+                token: 1,
+                level: Level::Low,
+            }),
+            Some(Event::SleepMs(250)),
+        ];
+        // The RUN's own slice: setup and the first half, to its sleep.
         assert_eq!(
-            &device.hal().events()[..5],
-            &[
-                Some(Event::GpioOpen {
-                    pin: 13,
-                    mode: GpioMode::Output
-                }),
-                Some(Event::GpioWrite {
-                    token: 1,
-                    level: Level::High
-                }),
-                Some(Event::SleepMs(250)),
-                Some(Event::GpioWrite {
-                    token: 1,
-                    level: Level::Low
-                }),
-                Some(Event::SleepMs(250)),
-            ]
+            device.hal().events()[0],
+            Some(Event::GpioOpen {
+                pin: 13,
+                mode: GpioMode::Output
+            })
         );
+        assert_eq!(&device.hal().events()[1..], &high);
 
         let poll = device.poll_background(100).unwrap().unwrap();
         assert_eq!(poll.program_id, DEFAULT_PROGRAM_ID);
         assert_eq!(poll.status, RunStatus::Running);
+        // The caller asked for 100 instructions; a background slice has a
+        // budget of 1 whatever is asked for. The second slice runs the
+        // lap's other half and stops when its sleep returns: one sleep per
+        // poll, never two.
+        assert_eq!(poll.instructions_executed, BLINK_FIRST_SLICE + BLINK_HALF);
+        assert_eq!(&device.hal().events()[3..], &low);
+
+        // The third is the backward jump alone, which touches no hardware.
+        let poll = device.poll_background(100).unwrap().unwrap();
         assert_eq!(
             poll.instructions_executed,
-            DEFAULT_BACKGROUND_INSTRUCTION_SLICE * 2
+            BLINK_FIRST_SLICE + BLINK_HALF + BLINK_JUMP
         );
+        assert_eq!(device.hal().events().len(), 5);
+
+        // And the fourth is the next lap's first half.
+        let poll = device.poll_background(100).unwrap().unwrap();
         assert_eq!(
-            &device.hal().events()[5..9],
-            &[
-                Some(Event::GpioWrite {
-                    token: 1,
-                    level: Level::High
-                }),
-                Some(Event::SleepMs(250)),
-                Some(Event::GpioWrite {
-                    token: 1,
-                    level: Level::Low
-                }),
-                Some(Event::SleepMs(250)),
-            ]
+            poll.instructions_executed,
+            BLINK_FIRST_SLICE + BLINK_HALF + BLINK_JUMP + BLINK_HALF
         );
+        assert_eq!(&device.hal().events()[5..], &high);
 
         let ping = session.ping_frame(&mut request).unwrap();
         let response_len = handle(

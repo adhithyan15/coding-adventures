@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - Add actual-binary CLI tests for the offline build/objcopy/smoke sequence,

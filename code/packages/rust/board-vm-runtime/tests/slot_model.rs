@@ -20,6 +20,13 @@
 //! runtime is reused across cases, so a fresh run must not see the previous
 //! program's locals.
 //!
+//! A slice only pauses after a taken backward jump (BVM03, "Instruction
+//! Budget"), and stack programs are straight-line. So the generator scatters
+//! [`PAUSE`] through each program: three jumps that touch neither the stack
+//! nor the locals, go backwards once, and continue with the instruction after
+//! them. The model treats a jump as a no-op, which for these three is exactly
+//! what they are.
+//!
 //! [`Slot`]: board_vm_runtime
 
 use board_vm_ir::{encode_op, CapabilitySet, Module, Op, CAP_GPIO_CLOSE, CAP_GPIO_OPEN};
@@ -86,6 +93,19 @@ impl Rng {
         self.0 % bound
     }
 }
+
+/// A place where a sliced run can pause, with no other effect:
+///
+/// ```text
+///   p+0: JUMP +2  (to p+4) --.
+///   p+2: JUMP +2  (to p+6) <-|--.   third, and out
+///   p+4: JUMP -4  (to p+2) <-'  |   second: backwards, a check point
+///   p+6: ...                 <--'
+/// ```
+///
+/// All three run exactly once, so they count as three instructions and move
+/// the instruction pointer by their six bytes, as three no-ops would.
+const PAUSE: [Op; 3] = [Op::JumpS8(2), Op::JumpS8(2), Op::JumpS8(-4)];
 
 /// What a run ends in: a returned value and the stack depth left behind,
 /// or an error kind at an instruction offset.
@@ -204,6 +224,9 @@ impl<'a> Model<'a> {
                 self.stack.push(value); // taken by `run`
                 Ok(())
             }
+            // Only ever part of `PAUSE`, whose three jumps together do
+            // nothing but pass six bytes.
+            Op::JumpS8(_) => Ok(()),
             other => panic!("the model does not cover {other:?}"),
         }
     }
@@ -235,15 +258,25 @@ fn random_op(rng: &mut Rng, pool_len: usize) -> Op {
 
 /// Run `code` to its end in slices of random size, as a background run is.
 /// `returns` says whether the program ends in `RETURN_TOP`: such a program
-/// can only halt without an error by executing it.
-fn run_in_slices(vm: &mut Vm, module: &Module<'_>, returns: bool, rng: &mut Rng) -> Outcome {
+/// can only halt without an error by executing it. `pauses` counts the
+/// slices that stopped for their budget.
+fn run_in_slices(
+    vm: &mut Vm,
+    module: &Module<'_>,
+    returns: bool,
+    rng: &mut Rng,
+    pauses: &mut usize,
+) -> Outcome {
     let mut cursor = RunCursor::new();
     loop {
         let budget = 1 + rng.below(6) as u32;
         let admitted = vm.hal().capabilities();
         match vm.run_admitted_module_slice(module, admitted, &mut cursor, budget) {
             Ok(report) => match report.status {
-                RunStatus::BudgetExceeded => continue,
+                RunStatus::BudgetExceeded => {
+                    *pauses += 1;
+                    continue;
+                }
                 RunStatus::Halted if !returns => {
                     return Outcome::Halted {
                         depth: report.stack_depth as usize,
@@ -278,10 +311,15 @@ fn random_stack_and_local_programs_match_the_value_stack_model() {
         .collect();
     let mut vm: Vm = Runtime::new(QuietHal::default());
     let mut outcomes = [0usize; 3];
+    let mut pauses = 0usize;
     for case in 0..20_000 {
-        let mut ops: Vec<Op> = (0..rng.below(24))
-            .map(|_| random_op(&mut rng, pool.len()))
-            .collect();
+        let mut ops: Vec<Op> = Vec::new();
+        for _ in 0..rng.below(24) {
+            ops.push(random_op(&mut rng, pool.len()));
+            if rng.below(4) == 0 {
+                ops.extend(PAUSE);
+            }
+        }
         let returns = rng.below(3) != 0;
         if returns {
             ops.push(Op::ReturnTop);
@@ -294,7 +332,7 @@ fn random_stack_and_local_programs_match_the_value_stack_model() {
             const_pool: &pool,
         };
         let expected = Model::run(&pool, &ops);
-        let actual = run_in_slices(&mut vm, &module, returns, &mut rng);
+        let actual = run_in_slices(&mut vm, &module, returns, &mut rng, &mut pauses);
         assert_eq!(actual, expected, "seed {SEED:#x} case {case}: {ops:?}");
         outcomes[match expected {
             Outcome::Returned { .. } => 0,
@@ -309,7 +347,10 @@ fn random_stack_and_local_programs_match_the_value_stack_model() {
         outcomes.iter().all(|&n| n > 1_500),
         "endings drawn too unevenly: {outcomes:?}"
     );
-    eprintln!("endings (returned, halted, failed): {outcomes:?}");
+    // And the runs really were cut into slices: without pauses this test
+    // would say nothing about state surviving between them.
+    assert!(pauses > 10_000, "only {pauses} slices paused");
+    eprintln!("endings (returned, halted, failed): {outcomes:?}, pauses: {pauses}");
 }
 
 #[test]

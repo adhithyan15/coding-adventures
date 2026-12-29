@@ -181,6 +181,11 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/board-vm-esp32/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-pico/CHANGELOG.md": 0,
   "code/packages/rust/board-vm-uno-r4/CHANGELOG.md": 0,
+  // One `## Unreleased` section each when they were sharded.
+  "code/packages/rust/board-vm-loopback/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-uno-r4-firmware/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-tcp-server/CHANGELOG.md": 0,
+  "code/packages/rust/board-vm-host/CHANGELOG.md": 0,
   "code/sites/landing-page/CHANGELOG.md": 5,
   // CSS pipeline changelogs (#23118): small, but every CSS fix appends to them.
   "code/packages/ruby/css_lexer/CHANGELOG.md": 1,

@@ -11,13 +11,16 @@
 //! | Ending                     | `cursor.ip`                 | executed count     |
 //! |----------------------------|-----------------------------|--------------------|
 //! | `HALT` / `RETURN_TOP`      | after the instruction       | includes it        |
-//! | budget exhausted           | the next instruction        | the budget         |
+//! | zero budget                | unchanged                   | unchanged          |
+//! | budget, at a backward jump | the jump's target           | includes the jump  |
 //! | decode error               | the undecodable instruction | excludes it        |
 //! | any other error            | after the failing one       | includes it        |
 //! | failed jump                | after the jump (not target) | includes it        |
 //!
-//! The cases were written against the interpreter before its loop kept these
-//! values in registers, and pass unchanged on both.
+//! The budget is checked at slice entry and after every taken jump with a
+//! negative offset, and nowhere else (BVM03, "Instruction Budget"). Every
+//! other row was written against the interpreter when it checked the budget
+//! before each instruction, and passes unchanged.
 
 use board_vm_ir::{encode_op, CapabilitySet, Op, CAP_GPIO_OPEN, CAP_GPIO_WRITE};
 use board_vm_runtime::{
@@ -146,19 +149,111 @@ fn return_top_stores_the_value_and_counts_itself() {
 }
 
 #[test]
-fn budget_pauses_before_the_next_instruction_and_resumes_there() {
-    let ops = [Op::PushU8(1), Op::Drop, Op::PushU8(2), Op::Drop, Op::Halt];
+fn the_budget_pauses_after_a_backward_jump_and_resumes_at_its_target() {
+    // 0: PUSH_U8 1   2: DROP   3: PUSH_U8 2   5: JUMP -7 (to 0)
+    // Each lap is four instructions and leaves one more slot on the stack.
+    let ops = [Op::PushU8(1), Op::Drop, Op::PushU8(2), Op::JumpS8(-7)];
     let code = assemble(&ops);
     let mut vm = Vm::new(TestHal::default());
     let mut cursor = RunCursor::new();
-    // Three instructions: PUSH (0), DROP (2), PUSH (3); paused at DROP (5).
+    // Budget 3 is reached inside the first lap. The lap finishes: the pause
+    // is after the jump, at its target, with the jump counted.
     assert_eq!(
         slice(&mut vm, &code, &mut cursor, 3),
-        exit(Ok(RunStatus::BudgetExceeded), 5, 3, 1)
+        exit(Ok(RunStatus::BudgetExceeded), 0, 4, 1)
     );
+    // Budget 10: laps end at 4, 8 and 12 instructions; 12 is the first that
+    // reaches it. The slice ran 2 past its budget, inside the bound
+    // (budget - 1 + code length = 16).
     assert_eq!(
         slice(&mut vm, &code, &mut cursor, 10),
-        exit(Ok(RunStatus::Halted), 7, 5, 0)
+        exit(Ok(RunStatus::BudgetExceeded), 0, 4 + 12, 4)
+    );
+}
+
+#[test]
+fn a_budget_reached_exactly_at_a_backward_jump_stops_there() {
+    let ops = [Op::Nop, Op::Nop, Op::JumpS8(-4)];
+    assert_eq!(run(&ops, 3), exit(Ok(RunStatus::BudgetExceeded), 0, 3, 0));
+    // One more unit of budget buys one more whole lap.
+    assert_eq!(run(&ops, 4), exit(Ok(RunStatus::BudgetExceeded), 0, 6, 0));
+}
+
+#[test]
+fn straight_line_code_is_not_paused_by_its_budget() {
+    let ops = [Op::PushU8(1), Op::Drop, Op::PushU8(2), Op::Drop, Op::Halt];
+    // Five instructions on a budget of three: there is no backward jump and
+    // no capability call, so there is no check point after slice entry.
+    assert_eq!(run(&ops, 3), exit(Ok(RunStatus::Halted), 7, 5, 0));
+    assert_eq!(run(&ops, 1), exit(Ok(RunStatus::Halted), 7, 5, 0));
+}
+
+#[test]
+fn a_forward_jump_is_not_a_check_point() {
+    // 0: JUMP +1 (to 3)   2: NOP   3: HALT
+    let ops = [Op::JumpS8(1), Op::Nop, Op::Halt];
+    assert_eq!(run(&ops, 1), exit(Ok(RunStatus::Halted), 4, 2, 0));
+    // Offset 0 goes to the next instruction: forward, not backward.
+    let ops = [Op::JumpS8(0), Op::Halt];
+    assert_eq!(run(&ops, 1), exit(Ok(RunStatus::Halted), 3, 2, 0));
+}
+
+#[test]
+fn a_backward_conditional_jump_is_a_check_point_only_when_taken() {
+    // Not taken: the condition is popped and the run falls through.
+    let ops = [Op::PushFalse, Op::JumpIfTrueS8(-3), Op::Halt];
+    assert_eq!(run(&ops, 1), exit(Ok(RunStatus::Halted), 4, 3, 0));
+    let ops = [Op::PushTrue, Op::JumpIfFalseS8(-3), Op::Halt];
+    assert_eq!(run(&ops, 1), exit(Ok(RunStatus::Halted), 4, 3, 0));
+
+    // Taken: the pause comes after the pop, so resuming does not need the
+    // condition again.
+    let ops = [Op::PushTrue, Op::JumpIfTrueS8(-3), Op::Halt];
+    assert_eq!(run(&ops, 1), exit(Ok(RunStatus::BudgetExceeded), 0, 2, 0));
+    let ops = [Op::PushFalse, Op::JumpIfFalseS8(-3), Op::Halt];
+    assert_eq!(run(&ops, 1), exit(Ok(RunStatus::BudgetExceeded), 0, 2, 0));
+
+    // A taken forward conditional jump is not one.
+    let ops = [Op::PushTrue, Op::JumpIfTrueS8(1), Op::Nop, Op::Halt];
+    assert_eq!(run(&ops, 1), exit(Ok(RunStatus::Halted), 5, 3, 0));
+    let ops = [Op::PushFalse, Op::JumpIfFalseS8(1), Op::Nop, Op::Halt];
+    assert_eq!(run(&ops, 1), exit(Ok(RunStatus::Halted), 5, 3, 0));
+}
+
+#[test]
+fn every_negative_offset_is_a_check_point_even_into_the_jump_itself() {
+    // JUMP -1 targets its own operand byte (offset 1), which is ahead of
+    // where the jump began. The rule is the sign of the offset.
+    let ops = [Op::JumpS8(-1)];
+    assert_eq!(run(&ops, 1), exit(Ok(RunStatus::BudgetExceeded), 1, 1, 0));
+    // With budget to spare the run goes on and finds the operand byte (0xFF)
+    // is not an instruction.
+    assert_eq!(
+        run(&ops, 2),
+        exit(Err((RuntimeErrorKind::InvalidBytecode, 1)), 1, 1, 0)
+    );
+}
+
+#[test]
+fn a_backward_jump_that_fails_is_an_error_not_a_pause() {
+    // JUMP -3 from offset 0 targets -1.
+    let ops = [Op::JumpS8(-3)];
+    assert_eq!(
+        run(&ops, 1),
+        exit(Err((RuntimeErrorKind::InvalidBytecode, 0)), 2, 1, 0)
+    );
+}
+
+#[test]
+fn a_slice_resumed_past_the_end_halts_whatever_its_budget() {
+    let code = assemble(&[Op::Nop]);
+    let mut vm = Vm::new(TestHal::default());
+    let mut cursor = RunCursor::new();
+    cursor.ip = 1;
+    cursor.instructions_executed = 9;
+    assert_eq!(
+        slice(&mut vm, &code, &mut cursor, 0),
+        exit(Ok(RunStatus::Halted), 1, 9, 0)
     );
 }
 

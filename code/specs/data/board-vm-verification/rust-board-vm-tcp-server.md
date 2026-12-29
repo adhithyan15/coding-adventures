@@ -40,7 +40,7 @@ Unit tests (14): `final_write_at_inclusive_deadline_is_rejected`,
 `close_reason_preserves_typed_adapter_failures`,
 `retry_cleanup_is_idempotent_without_pending_device`.
 
-Public tests (25): `accepted_poll_never_schedules_background_and_second_peer_waits`,
+Public tests (26): `accepted_poll_never_schedules_background_and_second_peer_waits`,
 `literal_ping_is_served_without_background_dispatch`,
 `eof_resets_before_fresh_factory_accept`,
 `clean_eof_with_live_handle_runs_cleanup_before_next_accept`,
@@ -59,12 +59,32 @@ Public tests (25): `accepted_poll_never_schedules_background_and_second_peer_wai
 `zero_and_max_plus_one_capacities_fail_before_factory`,
 `bounded_idle_and_frame_deadlines_close_exact_peer`,
 `truncated_live_handle_quarantines_then_retries_for_queued_peer`,
+`the_device_and_the_server_default_to_the_models_budget`,
 `direct_slice_clamp_rows_are_finite_and_hal_observable`,
 `max_budget_uses_independent_finite_fixture`,
 `server_scheduled_slice_is_one_bounded_step_per_poll`,
 `idle_background_failure_retains_exact_custody_without_extra_traffic`,
 `tcp_server_error_display_has_literal_public_contracts`,
 `public_state_tracks_accept_close_pending_and_listener_retirement`.
+
+The per-slice expectations of the background tests (instructions executed,
+stack depth, virtual time, open handles, ordered HAL records, the offset of
+a scripted write fault, and the wire bytes of the `RUN_REPORT`) are not
+literals. They are computed by `lap_model` in `tests/owned_lifecycle.rs`, an
+interpreter of the fixture bytes that shares no code with the runtime and
+applies three rules: a slice ends at the first taken backward jump at which
+it has executed at least its budget, it also ends when a call that may wait
+(`time.sleep_ms`, the only one the fixtures make) returns with the budget
+reached and code left (BVM03, "Instruction Budget"), and every background
+slice has a budget of 1. `the_device_and_the_server_default_to_the_models_budget`
+ties the third rule to the two crates' constants. Negative controls: with
+the model's budget set to 13, five of the public tests fail; with the
+model's second rule removed, eight fail. When the runtime gained the second
+rule, adding it to the model was enough to make six of those eight pass
+again without touching them; the other two
+(`max_budget_uses_independent_finite_fixture` and
+`idle_background_failure_retains_exact_custody_without_extra_traffic`) had
+assumed how many slices a program takes and now ask the model.
 
 The command locator for a named unit is `cargo test -p board-vm-tcp-server
 <exact-name>`; the public locator is the same command with the public test

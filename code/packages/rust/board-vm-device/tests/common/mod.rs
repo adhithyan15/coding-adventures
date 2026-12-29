@@ -303,6 +303,23 @@ pub fn blink_module() -> Vec<u8> {
     module(0, 8, &code, &[])
 }
 
+/// Open pin 2, then loop for ever doing nothing. A run of this program can
+/// only end by its budget, at the loop's backward jump, and it ends holding
+/// the pin. (BVM03, "Instruction Budget": a budget stops a run at a taken
+/// backward jump or when a waiting call returns, and this program makes no
+/// waiting call.)
+pub fn held_pin_module() -> Vec<u8> {
+    use board_vm_ir::CAP_GPIO_OPEN;
+    let code = assemble(&[
+        Op::PushU16(2),
+        Op::PushU8(1),
+        Op::CallU16(CAP_GPIO_OPEN),
+        Op::Nop,
+        Op::JumpS8(-3),
+    ]);
+    module(0, 8, &code, &[])
+}
+
 /// The "is the endpoint still usable?" probe run after every attack: a fresh
 /// HELLO, a fresh upload and a clean run that leaves nothing open.
 pub fn assert_still_usable(device: &mut Device, ctx: &str) {

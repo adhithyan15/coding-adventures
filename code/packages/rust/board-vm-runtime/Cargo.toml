@@ -9,6 +9,13 @@ description = "No-heap Rust interpreter runtime for Board VM bytecode"
 # flash through a cache (see `run_code_slice_with_const_pool`). Off by
 # default: a board crate turns it on for its own linker script.
 hot-path-in-ram = []
+# Compile the instruction-budget meter the other way round: count each
+# instruction before it decodes, and keep the meter in memory (see
+# `COUNT_BEFORE_DECODE`). Same counts, same stopping points; only the machine
+# code differs. Faster on the Xtensa LX6, slower on the Cortex-M0+ (BVM03,
+# "Two compilations of one meter"). Off by default: a board crate measures and
+# chooses.
+meter-in-memory = []
 
 [dependencies]
 board-vm-ir = { path = "../board-vm-ir" }

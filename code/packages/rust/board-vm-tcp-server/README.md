@@ -27,9 +27,26 @@ The default endpoint has fixed 1024-byte wire, 512-byte raw-frame, and
 256-byte payload buffers. Oversized input is consumed through its terminating
 zero without dispatch, one frame is served per poll, payloads above 256 bytes
 and foreground RUN budgets above 100,000 are refused before dispatch, and only
-loopback addresses are bindable. Background work is clamped to the device's
-1..=13 instruction slice; an eligible Idle or Served poll schedules at most one
-configured slice. Accepted and foreground terminal/refused transitions schedule
+loopback addresses are bindable. Background work runs in the device's slices
+of at most one lap and at most one waiting call: a slice ends at the first
+backward jump the program takes, the first call that may wait and returns
+(`time.sleep_ms`, a bus transfer, a socket), or the program's end, whatever
+budget was requested or configured (BVM03, "Instruction Budget"). So a
+background program cannot keep the server from its socket for longer than
+one such call plus one program length of instructions, and `STOP` is served
+between any two sleeps. One call sleeps at most 65.535 seconds (the retrying
+DNS calls are refused if their total backoff is more); what else it waits
+for is the HAL's, and a virtual board's HAL does not block.
+
+The foreground limit of 100,000 (`MAX_FOREGROUND_INSTRUCTIONS`) is a fuel
+limit, and the runtime rounds a fuel limit up to a check point: a foreground
+`RUN` admitted with budget `b` executes at most `b - 1 + L` instructions,
+`L` being the program's code length in bytes. The most a foreground run can
+execute is therefore `99,999 + L`, not 100,000. The limit is stated as
+rounded rather than lowered by `L`, because `L` is bounded by the endpoint's
+program capacity and the limit exists to bound work, not to count it.
+
+An eligible Idle or Served poll schedules at most one slice. Accepted and foreground terminal/refused transitions schedule
 none; an Idle or Served slice may still produce HAL effects before a background
 error closes the peer or enters CleanupPending.
 

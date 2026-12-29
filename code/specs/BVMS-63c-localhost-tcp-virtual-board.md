@@ -92,12 +92,41 @@ reply delivery, an empty observer, or a missing cursor never proves cleanup.
 The listener and accepted sockets are nonblocking. Reuse
 `DeviceStreamEndpoint` and `DeviceByteStream`: one frame dispatch per poll,
 fixed arrays, read budget `WIRE_BYTES + 1`, decoded payload admission at 256
-bytes, foreground RUN admission at 100,000, and background execution clamped
-to `clamp(request, 1, 13)` immediately (including a requested zero) plus at
-most `min(configured, 13)` per scheduled slice. The configured scheduled
-budget is positive and at most 100,000, defaulting to 13; the maximum combined
-background work is 26. Reports are cumulative, and tests compare per-slice
-deltas before saturation. No wall-time claim follows from instruction counts.
+bytes, foreground RUN admission at 100,000, and background execution in
+slices of at most one lap. The runtime checks an instruction budget only at
+slice entry, immediately after a taken backward jump, and when a capability
+call that may have waited returns (BVM03, "Instruction Budget"), and the
+device gives every background slice a budget of 1, so a slice runs from the
+program's cursor to the first backward jump it takes, the first waiting call
+that returns (`time.sleep_ms` in the fixture), or the program's end. A slice
+therefore sleeps at most once, and `STOP` is served between any two sleeps.
+One call sleeps at most 65.535 seconds, the retrying DNS calls included, and
+otherwise waits only as long as the board's HAL does (BVM03, "The wall-time
+bound"); the virtual board's HAL never blocks. A background `RUN` runs one such slice immediately,
+whatever budget it requests (a requested zero included), and each eligible
+poll schedules at most one more, whatever budget is configured. The
+configured scheduled budget must still be positive and at most 100,000, and
+defaults to 1; the device clamps it to 1. A slice executes at most `L`
+instructions, `L` being the program's code length in bytes, so the most
+background work one poll can cause is `2L`: the `RUN` slice and the slice
+scheduled after serving it. Reports are cumulative, and tests compare
+per-slice deltas before saturation. No wall-time claim follows from
+instruction counts beyond the one-waiting-call rule.
+
+The foreground admission limit of 100,000 is a fuel limit, and a fuel limit
+is rounded up to a check point: a foreground run granted `b` instructions
+executes at most `b - 1 + L`. The server caps `L` at its program capacity, so
+the most a foreground `RUN` can execute is `99,999 + L`.
+
+The tests do not carry these numbers as literals. `tests/owned_lifecycle.rs`
+holds a reference model (`lap_model`) that interprets the fixture module's
+bytes with its own opcode table and the rules above, sharing no code
+with the runtime, the IR crate or the device. Every per-slice expectation
+(instructions executed, stack depth, virtual time, open handles, the ordered
+board calls, the offset of a scripted write fault, the bytes of the
+`RUN_REPORT` on the wire) is computed from that model. A scripted write
+fault that must land in a scheduled slice is placed by asking the model how
+many writes the earlier slices make.
 
 Retain a synchronous suffix writer. One absolute response deadline spans all
 partial writes; retry only the unwritten suffix. `WouldBlock`/`Interrupted`
