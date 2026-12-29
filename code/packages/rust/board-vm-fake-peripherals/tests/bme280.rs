@@ -272,3 +272,22 @@ fn a_custom_calibration_is_stored_and_decodes() {
     let raw = measure(&mut bus, &clock);
     close(&decode(&mut bus, raw), 2500, 101_325, 45_000);
 }
+
+#[test]
+fn humidity_words_must_fit_twelve_bits() {
+    let build = |h4, h5| {
+        let calibration = Bme280Calibration {
+            h4,
+            h5,
+            ..Bme280Calibration::default()
+        };
+        std::panic::catch_unwind(|| {
+            Bme280::new(Environment::default()).with_calibration(calibration)
+        })
+        .is_ok()
+    };
+    assert!(build(-2048, 2047) && build(2047, -2048));
+    for (h4, h5) in [(2048, 0), (-2049, 0), (0, 2048), (0, -2049)] {
+        assert!(!build(h4, h5), "{h4} {h5}");
+    }
+}

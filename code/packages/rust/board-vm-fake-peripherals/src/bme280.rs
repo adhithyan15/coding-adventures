@@ -315,7 +315,18 @@ impl Bme280 {
     }
 
     /// Choose the factory calibration.
+    ///
+    /// # Panics
+    ///
+    /// If `h4` or `h5` does not fit the part's signed 12-bit fields
+    /// (-2048..=2047). Storing it would silently keep different numbers from
+    /// the ones the fake computes its readings with.
     pub fn with_calibration(mut self, calibration: Bme280Calibration) -> Self {
+        let twelve_bits = -2048..=2047;
+        assert!(
+            twelve_bits.contains(&calibration.h4) && twelve_bits.contains(&calibration.h5),
+            "h4 and h5 are 12-bit"
+        );
         self.calibration = calibration;
         self
     }
