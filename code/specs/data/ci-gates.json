@@ -647,6 +647,7 @@
     },
     "forme-release-platform": {
       "scope": "job",
+      "package_match_scope": "impact",
       "description": "FM-B072 benchmark, browser, API-v2, product, and reviewed release evidence on every supported host.",
       "packages": [
         "typescript/forme-cli",
@@ -677,6 +678,7 @@
     },
     "build-linux-os-suites": {
       "scope": "step",
+      "package_match_scope": "impact",
       "description": "Suites that require Linux kernel isolation primitives and a delegated cgroup-v2 root.",
       "packages": [
         "typescript/forme-sandbox-core",
@@ -696,6 +698,7 @@
     },
     "build-windows-os-suites": {
       "scope": "step",
+      "package_match_scope": "impact",
       "description": "Native Windows suites: Closure compiler publication/ACL regressions, native Perl XS consumers, D18S AppContainer and broker suites, and Go capability-analyzer path-ordering tests, independent of toolchain flags.",
       "packages": [
         "go/ca-capability-analyzer",

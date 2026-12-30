@@ -109,15 +109,15 @@ fn bump(f: impl FnOnce(&mut AllocStats)) {
 
 fn record_alloc(bytes: usize) {
     bump(|s| {
-        s.allocations += 1;
-        s.bytes_allocated += bytes as u64;
+        s.allocations = s.allocations.saturating_add(1);
+        s.bytes_allocated = s.bytes_allocated.saturating_add(bytes as u64);
     });
 }
 
 fn record_dealloc(bytes: usize) {
     bump(|s| {
-        s.deallocations += 1;
-        s.bytes_deallocated += bytes as u64;
+        s.deallocations = s.deallocations.saturating_add(1);
+        s.bytes_deallocated = s.bytes_deallocated.saturating_add(bytes as u64);
     });
 }
 
@@ -291,6 +291,24 @@ mod tests {
         let child_bytes = child.join().expect("join");
         assert!(child_bytes >= 4096, "the child saw its own allocation");
         assert_eq!(thread_stats().since(before).bytes_allocated, 0);
+    }
+
+    /// The allocator must never panic, so a tally at its limit stays there.
+    #[test]
+    fn a_full_tally_saturates() {
+        let full = AllocStats {
+            allocations: u64::MAX,
+            deallocations: u64::MAX,
+            bytes_allocated: u64::MAX,
+            bytes_deallocated: u64::MAX,
+        };
+        // Nothing between these lines may allocate: this thread's tally is
+        // the real one, and is put back before the assertion.
+        let before = TALLY.replace(full);
+        record_alloc(10);
+        record_dealloc(10);
+        let after = TALLY.replace(before);
+        assert_eq!(after, full);
     }
 
     #[test]

@@ -1,8 +1,8 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, it } from "@coding-adventures/test-bootstrap";
+import { expect } from "../support/expect.ts";
 import { SCRIPTS, verifiedLetterFont } from "../../src/scriptdata";
 import {
   DUCTUS,
-  ductusFor,
   ductusKey,
   joinGaps,
   penLifts,

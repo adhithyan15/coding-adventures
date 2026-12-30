@@ -18,7 +18,8 @@ fn choice_grammar_projections_regenerate_byte_identically() {
     assert!(validate_parser_grammar(&grammar, None).is_empty());
     assert!(cross_validate(&tokens, &grammar)
         .iter()
-        .all(|issue| issue.contains("Warning") && issue.contains("OTHER")));
+        .all(|issue| issue.contains("Warning")
+            && (issue.contains("OTHER") || issue.contains("UNTERMINATED"))));
     assert_eq!(
         compile_token_grammar(&tokens, "pomsky-choice.tokens").trim_end(),
         include_str!("../src/_choice_tokens.rs").trim_end()

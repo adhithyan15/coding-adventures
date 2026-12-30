@@ -18,7 +18,7 @@
  *   - Missing transitive dependency installs in BUILD files
  *   - Ruby require ordering (deps before own modules)
  *   - Rust workspace Cargo.toml not updated
- *   - Missing README.md or CHANGELOG.md
+ *   - Missing README.md or CHANGELOG.d/_meta.md
  *
  * This tool eliminates those failures. Run it, get a package that
  * compiles, lints, and passes tests. Then fill in the business logic.
@@ -915,7 +915,7 @@ Gem::Specification.new do |spec|
   spec.license       = "MIT"
   spec.required_ruby_version = ">= 3.3.0"
 
-  spec.files         = Dir["lib/**/*.rb", "README.md", "CHANGELOG.md"]
+  spec.files         = Dir["lib/**/*.rb", "README.md", "CHANGELOG.d/*.md"]
   spec.require_paths = ["lib"]
 
   spec.metadata = {
@@ -2451,11 +2451,11 @@ type ${camel}Tests() =
 }
 
 // -------------------------------------------------------------------------
-// Common files (README.md + CHANGELOG.md)
+// Common files (README.md + CHANGELOG.d/)
 // -------------------------------------------------------------------------
 
 /**
- * Generate README.md and CHANGELOG.md for any language.
+ * Generate README.md and the sharded CHANGELOG.d/ for any language.
  *
  * These files follow the same template regardless of language:
  *   - README has package name, description, layer info, deps list, and
@@ -2471,11 +2471,17 @@ export function generateCommonFiles(
 ): void {
   const today = todayISO();
 
-  const changelog = `# Changelog
+  // The changelog is sharded from the first commit: the preamble in _meta.md
+  // and one file per entry (CI-S20). The heading carries no date, so the
+  // shard name (rank, slug, SHA-256 of the heading) is a constant.
+  const changelogMeta = `# Changelog
 
 All notable changes to this package will be documented in this file.
 
-## [0.1.0] - ${today}
+`;
+  const changelog = `## [0.1.0]
+
+Released ${today}.
 
 ### Added
 
@@ -2495,7 +2501,8 @@ All notable changes to this package will be documented in this file.
   readme += "\n## Development\n\n```bash\n# Run tests\nbash BUILD\n```\n";
 
   writeFile(path.join(targetDir, "README.md"), readme);
-  writeFile(path.join(targetDir, "CHANGELOG.md"), changelog);
+  writeFile(path.join(targetDir, "CHANGELOG.d", "_meta.md"), changelogMeta);
+  writeFile(path.join(targetDir, "CHANGELOG.d", "00010-0-1-0-3ba7e5b6.md"), changelog);
 }
 
 // -------------------------------------------------------------------------
@@ -2576,7 +2583,7 @@ export function findRepoRoot(): string {
  *   2. Verifies all direct dependencies exist on disk
  *   3. Computes transitive closure and topological sort
  *   4. Generates all language-specific files
- *   5. Generates common files (README.md, CHANGELOG.md)
+ *   5. Generates common files (README.md, CHANGELOG.d/)
  *   6. Handles language-specific post-generation tasks
  */
 export function scaffoldOne(

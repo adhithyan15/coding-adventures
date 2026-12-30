@@ -20,7 +20,14 @@ fn context_for(css: &str) -> HtmlStyleContext {
 
 fn style_in(context: &HtmlStyleContext, node: &BrowserRenderNode) -> HtmlComputedStyle {
     let root = root_computed_style(context);
-    style_for_node(node, &Cascade::new(context, u64::MAX), &root, &[], None, &never_visited)
+    style_for_node(
+        node,
+        &Cascade::new(context, u64::MAX),
+        &root,
+        &[],
+        None,
+        &never_visited,
+    )
 }
 
 /// The computed style of a paragraph carrying `declarations`.
@@ -204,9 +211,11 @@ fn keyword_properties() {
         ],
         |style| style.effects.blend_mode,
     );
-    table("isolation", &[("isolate", true), ("auto", false)], |style| {
-        style.effects.isolation
-    });
+    table(
+        "isolation",
+        &[("isolate", true), ("auto", false)],
+        |style| style.effects.isolation,
+    );
 }
 
 #[test]
@@ -310,20 +319,25 @@ fn box_model_properties() {
     );
     assert!(field("width:auto;", |style| style.width_auto));
     assert_eq!(field("width:50%;", |style| style.width_percent), Some(0.5));
-    table(
-        "width",
-        &[("-1%", None)],
-        |style| style.width_percent,
-    );
+    table("width", &[("-1%", None)], |style| style.width_percent);
     table(
         "height",
         &[("10%", Some(50.0)), ("1e300px", Some(limits::MAX_LENGTH))],
         |style| style.height,
     );
-    assert_eq!(field("min-width:10%;", |style| style.min_width), Some(100.0));
+    assert_eq!(
+        field("min-width:10%;", |style| style.min_width),
+        Some(100.0)
+    );
     assert_eq!(field("max-width:2em;", |style| style.max_width), Some(28.0));
-    assert_eq!(field("min-height:10%;", |style| style.min_height), Some(50.0));
-    assert_eq!(field("max-height:3px;", |style| style.max_height), Some(3.0));
+    assert_eq!(
+        field("min-height:10%;", |style| style.min_height),
+        Some(50.0)
+    );
+    assert_eq!(
+        field("max-height:3px;", |style| style.max_height),
+        Some(3.0)
+    );
 
     let edges = |top, right, bottom, left| {
         Some(Edges {
@@ -602,7 +616,7 @@ fn flex_properties() {
             ("min-content", FlexBasis::MinContent),
             ("50%", FlexBasis::Percent(0.5)),
             ("-5%", FlexBasis::Percent(0.0)),
-                ("2em", FlexBasis::Points(28.0)),
+            ("2em", FlexBasis::Points(28.0)),
             ("huge", FlexBasis::Auto),
             ("var(--none,)", FlexBasis::Auto),
         ],
@@ -775,10 +789,7 @@ fn grid_track_properties() {
                 )],
             ),
             ("minmax(minmax(1px, 2px), 3px)", kept()),
-            (
-                "1e300fr",
-                vec![GridTrack::Fraction(limits::MAX_LENGTH)],
-            ),
+            ("1e300fr", vec![GridTrack::Fraction(limits::MAX_LENGTH)]),
             ("99999999999%", vec![GridTrack::Percent(limits::MAX_LENGTH)]),
             ("auto", vec![GridTrack::Auto]),
             ("var(--none,)", kept()),
@@ -907,7 +918,10 @@ fn visual_effect_properties() {
     );
     let transform = |value: &str| style(&format!("transform:{value};")).effects.transform;
     assert_eq!(transform("none"), IDENTITY);
-    assert_eq!(transform("matrix(1, 2, 3, 4, 5, 6)"), [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+    assert_eq!(
+        transform("matrix(1, 2, 3, 4, 5, 6)"),
+        [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    );
     assert_eq!(transform("translate(3px)"), translation(3.0, 0.0));
     assert_eq!(transform("translate(3px, 4px)"), translation(3.0, 4.0));
     assert_eq!(transform("translateX(3px)"), translation(3.0, 0.0));
@@ -919,13 +933,16 @@ fn visual_effect_properties() {
     assert_eq!(transform("rotate(90deg)"), rotation(90.0));
     assert_eq!(transform("rotate(0.25turn)"), rotation(90.0));
     assert_eq!(transform("rotate(90)"), rotation(90.0));
-    assert_eq!(
-        transform("rotate(1rad)"),
-        rotation(1.0f64.to_degrees())
-    );
+    assert_eq!(transform("rotate(1rad)"), rotation(1.0f64.to_degrees()));
     let tangent = 45.0f64.to_radians().tan();
-    assert_eq!(transform("skewX(45deg)"), [1.0, 0.0, tangent, 1.0, 0.0, 0.0]);
-    assert_eq!(transform("skewY(45deg)"), [1.0, tangent, 0.0, 1.0, 0.0, 0.0]);
+    assert_eq!(
+        transform("skewX(45deg)"),
+        [1.0, 0.0, tangent, 1.0, 0.0, 0.0]
+    );
+    assert_eq!(
+        transform("skewY(45deg)"),
+        [1.0, tangent, 0.0, 1.0, 0.0, 0.0]
+    );
     assert_eq!(
         transform("translate(1px) scale(2)"),
         multiply(translation(1.0, 0.0), scale(2.0, 2.0))
@@ -966,8 +983,14 @@ fn visual_effect_properties() {
     assert_eq!(origin("bottom"), at(percent(0.5), percent(1.0)));
     assert_eq!(origin("top wat"), at(percent(0.5), percent(0.0)));
     assert_eq!(origin("center"), at(percent(0.5), percent(0.5)));
-    assert_eq!(origin("25% 3px"), at(percent(0.25), OriginComponent::length(3.0)));
-    assert_eq!(origin("5px wat"), at(OriginComponent::length(5.0), percent(0.5)));
+    assert_eq!(
+        origin("25% 3px"),
+        at(percent(0.25), OriginComponent::length(3.0))
+    );
+    assert_eq!(
+        origin("5px wat"),
+        at(OriginComponent::length(5.0), percent(0.5))
+    );
     let unchanged = TransformOrigin::default();
     for invalid in ["wat", "var(--none,)"] {
         assert_eq!(origin(invalid), unchanged, "{invalid}");
@@ -1080,7 +1103,10 @@ fn counters_and_generated_content() {
         style,
     };
     let content = |value: &str| style(&format!("content:{value};")).generated_content;
-    assert_eq!(content("\"a\\\"b\" 'c'"), Some(vec![text("a\"b"), text("c")]));
+    assert_eq!(
+        content("\"a\\\"b\" 'c'"),
+        Some(vec![text("a\"b"), text("c")])
+    );
     assert_eq!(
         content("attr(TITLE)"),
         Some(vec![ContentPart::Attribute("title".into())])
@@ -1108,7 +1134,14 @@ fn counters_and_generated_content() {
             },
         ])
     );
-    for nothing in ["none", "normal", "open-quote", "url(x)", "var(--none,)", "5"] {
+    for nothing in [
+        "none",
+        "normal",
+        "open-quote",
+        "url(x)",
+        "var(--none,)",
+        "5",
+    ] {
         assert_eq!(content(nothing), None, "{nothing}");
     }
 }
@@ -1221,7 +1254,10 @@ fn errors_display_their_message() {
 #[test]
 fn nested_rules_inside_a_block_are_skipped() {
     assert_eq!(
-        field("color:red; & b{color:blue;} @media screen{color:green;}", |style| style.color),
+        field(
+            "color:red; & b{color:blue;} @media screen{color:green;}",
+            |style| style.color
+        ),
         rgb(255, 0, 0)
     );
 }

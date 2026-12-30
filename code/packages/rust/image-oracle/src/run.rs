@@ -63,6 +63,9 @@ pub struct RunLimits {
     pub max_pixels: u64,
     /// M7 tries every `prefix_step`-th prefix; 1 is all of them.
     pub prefix_step: usize,
+    /// M7 tries about this many prefixes of one file at most: the step grows
+    /// with the file. Real photographs are far too long for every prefix.
+    pub max_prefixes: usize,
 }
 
 impl Default for RunLimits {
@@ -71,6 +74,7 @@ impl Default for RunLimits {
             max_input_bytes: 1 << 24,
             max_pixels: 1 << 24,
             prefix_step: 1,
+            max_prefixes: usize::MAX,
         }
     }
 }
@@ -197,6 +201,7 @@ impl Run<'_> {
         let tolerance = tolerance_for(case.format);
         let verdict = judge(
             case.supported,
+            case.validity,
             &first,
             &reference,
             tolerance,
@@ -205,12 +210,18 @@ impl Run<'_> {
         let detail = match (&first, &reference) {
             (_, Err(error)) => error.to_string(),
             (Attempt::Refused(refusal), _) => refusal.message().to_string(),
-            (Attempt::Ok(decoded), Ok(Reference::Image(theirs))) => {
-                match compare(&decoded.image, theirs) {
-                    Ok(m) => format!("max={} sum={} samples={}", m.max, m.sum, m.samples),
-                    Err(error) => format!("{error:?}"),
-                }
+            (Attempt::Ok(_), Ok(Reference::Damaged | Reference::DamagedImage(_)))
+                if verdict == Verdict::FalseAccept =>
+            {
+                "silent accept of damaged input".to_string()
             }
+            (
+                Attempt::Ok(decoded),
+                Ok(Reference::Image(theirs) | Reference::DamagedImage(theirs)),
+            ) => match compare(&decoded.image, theirs) {
+                Ok(m) => format!("max={} sum={} samples={}", m.max, m.sum, m.samples),
+                Err(error) => format!("{error:?}"),
+            },
             (Attempt::Ok(_), Ok(Reference::Damaged)) => "reference reports damage".to_string(),
             (Attempt::Panicked, _) => "panic".to_string(),
         };
@@ -222,7 +233,12 @@ impl Run<'_> {
                 String::new(),
             ),
         ];
-        let found = relations::prefixes(codec, &input, self.limits.prefix_step);
+        let step = input
+            .len()
+            .checked_div(self.limits.max_prefixes)
+            .unwrap_or(1)
+            .max(self.limits.prefix_step);
+        let found = relations::prefixes(codec, &input, step);
         checks.push((CheckKind::Prefix, found.verdict, found.detail()));
         if let Some(twin) = &case.twin {
             let (verdict, detail) = match manifest.case(twin).and_then(|twin| self.input(twin)) {
@@ -238,6 +254,44 @@ impl Run<'_> {
     }
 }
 
+/// Runs every check of one case. `manifest` is where the case's twin, if it
+/// has one, is looked up.
+pub fn check_case(
+    case: &Case,
+    manifest: &Manifest,
+    store: &dyn ByteStore,
+    codecs: &[&dyn CodecUnderTest],
+    reference: &dyn ReferenceDecoder,
+    known: &KnownList,
+    limits: RunLimits,
+) -> Vec<Outcome> {
+    let run = Run {
+        codecs,
+        reference,
+        store,
+        limits,
+    };
+    run.checks(case, manifest)
+        .into_iter()
+        .map(|(check, verdict, detail)| {
+            // A row with another verdict or a worse number does not excuse:
+            // the new failure is reported as unexpected, which is the louder
+            // of the two.
+            let link = known
+                .expected(&case.id, check)
+                .filter(|row| row.covers(verdict, &detail))
+                .map(|row| row.link.clone());
+            Outcome {
+                case: case.id.clone(),
+                check,
+                verdict,
+                detail,
+                known: link,
+            }
+        })
+        .collect()
+}
+
 /// Runs every check of every case of `manifest`.
 pub fn check_corpus(
     manifest: &Manifest,
@@ -247,42 +301,37 @@ pub fn check_corpus(
     known: &KnownList,
     limits: RunLimits,
 ) -> Report {
-    let run = Run {
-        codecs,
-        reference,
-        store,
-        limits,
-    };
     let mut report = Report::default();
-    let mut happened = BTreeSet::new();
     for case in manifest.cases() {
-        for (check, verdict, detail) in run.checks(case, manifest) {
-            let row = known
-                .expected(&case.id, check)
-                .filter(|row| row.covers(verdict, &detail));
-            // With a longer step fewer prefixes are tried, so smaller numbers
-            // mean nothing.
-            if limits.prefix_step == 1 && row.is_some_and(|row| row.loose(&detail)) {
-                report.loose.push((case.id.clone(), check, detail.clone()));
+        let outcomes = check_case(case, manifest, store, codecs, reference, known, limits);
+        // With a longer step or a cap, fewer prefixes are tried, so smaller
+        // numbers mean nothing.
+        if limits.prefix_step == 1 && limits.max_prefixes == usize::MAX {
+            // `pixels` numbers move with the reference decoder; prefix and
+            // restart numbers compare the codec with itself.
+            let comparable = |o: &&Outcome| o.check != CheckKind::Pixels || reference.is_stored();
+            for o in outcomes.iter().filter(comparable) {
+                let row = known
+                    .expected(&o.case, o.check)
+                    .filter(|row| row.covers(o.verdict, &o.detail));
+                if row.is_some_and(|row| row.loose(&o.detail)) {
+                    report
+                        .loose
+                        .push((o.case.clone(), o.check, o.detail.clone()));
+                }
             }
-            let link = row.map(|row| row.link.clone());
-            // A row with another verdict is not stale: the new failure is
-            // reported as unexpected, which is the louder of the two.
-            if verdict.is_failure() {
-                happened.insert((case.id.clone(), check));
-            }
-            report.outcomes.push(Outcome {
-                case: case.id.clone(),
-                check,
-                verdict,
-                detail,
-                known: link,
-            });
         }
+        report.outcomes.extend(outcomes);
     }
+    let happened: BTreeSet<(&str, CheckKind)> = report
+        .outcomes
+        .iter()
+        .filter(|o| o.verdict.is_failure())
+        .map(|o| (o.case.as_str(), o.check))
+        .collect();
     report.stale = known
         .keys()
-        .filter(|(case, check)| !happened.contains(&(case.to_string(), *check)))
+        .filter(|key| !happened.contains(key))
         .map(|(case, check)| (case.to_string(), check))
         .collect();
     report
