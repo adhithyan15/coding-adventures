@@ -136,6 +136,9 @@ class NativeGoResolverCIGateTests(unittest.TestCase):
                     )
                     env = os.environ.copy()
                     env["GO_BUILD_TOOL_NATIVE_RESOLVER_OUTPUT"] = emitted
+                    env["BUILD_TOOL_JAVA_OUTPUT"] = "false"
+                    env["BUILD_TOOL_KOTLIN_OUTPUT"] = "false"
+                    env["BUILD_TOOL_DART_OUTPUT"] = "false"
                     env["TORCH_EMBEDDING_WARRANT_MODEL_OUTPUT"] = "false"
                     env["SAFEX_RUST_QUALIFICATION_OUTPUT"] = "false"
                     completed = subprocess.run(
@@ -170,6 +173,9 @@ class NativeGoResolverCIGateTests(unittest.TestCase):
             SAFEX_PROFILE_RESULT="skipped",
             ADJ_CONSUMER_REQUIRED="false",
             BUILD_TOOL_CONFORMANCE_REQUIRED="false",
+            BUILD_TOOL_JAVA_REQUIRED="false",
+            BUILD_TOOL_KOTLIN_REQUIRED="false",
+            BUILD_TOOL_DART_REQUIRED="false",
             BUILD_TOOL_SOURCE_REGISTRY_REQUIRED="false",
             CONSUMER_VALIDATION_RESULT="skipped",
             TORCH_EMBEDDING_WARRANT_MODEL_REQUIRED="false",
@@ -249,6 +255,9 @@ class NativeGoResolverCIGateTests(unittest.TestCase):
                 SAFEX_PROFILE_RESULT="skipped",
                 ADJ_CONSUMER_REQUIRED="false",
                 BUILD_TOOL_CONFORMANCE_REQUIRED="false",
+                BUILD_TOOL_JAVA_REQUIRED="false",
+                BUILD_TOOL_KOTLIN_REQUIRED="false",
+                BUILD_TOOL_DART_REQUIRED="false",
                 BUILD_TOOL_SOURCE_REGISTRY_REQUIRED="false",
                 CONSUMER_VALIDATION_RESULT="skipped",
                 TORCH_EMBEDDING_WARRANT_MODEL_REQUIRED="false",
