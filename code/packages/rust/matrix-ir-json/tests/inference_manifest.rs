@@ -149,6 +149,30 @@ fn manifest_closes_embedded_graph_schema_without_changing_raw_decode() {
 }
 
 #[test]
+fn malformed_manifest_does_not_invoke_panic_hook() {
+    const CHILD_ENV: &str = "MATRIX_INFERENCE_MALFORMED_CHILD";
+    if std::env::var_os(CHILD_ENV).is_some() {
+        for text in ["{invalid", r#"{"manifest_version":1,}"#] {
+            assert!(decode_inference_manifest(text).is_err());
+        }
+        return;
+    }
+
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "malformed_manifest_does_not_invoke_panic_hook"])
+        .args(["--nocapture"])
+        .env(CHILD_ENV, "1")
+        .output()
+        .unwrap();
+    assert!(child.status.success(), "{child:?}");
+    assert!(
+        child.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&child.stderr)
+    );
+}
+
+#[test]
 fn rejects_const_table_mismatch_duplicate_producers_and_undeclared_tensors() {
     let source = decode(BASE).unwrap();
     let make = |g| decode_inference_manifest(&wrap(g, r#"["x"]"#, r#"["y"]"#));
