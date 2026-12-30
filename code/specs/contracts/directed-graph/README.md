@@ -128,7 +128,7 @@ values of the failing examples have not been confirmed by running code.
 
 ## Evidence to carry into the v2 interface
 
-The current v1 document has 352 checked declarations. Its 108 examples
+The current v1 document has 367 checked declarations. Its 123 examples
 include 13 model-only cases and 95 cases that call graph operations.
 The old corpus had no example or claim referencing ten declared operations.
 The added examples cover those ten. Across examples and claims, all 45
@@ -198,7 +198,7 @@ cycle finding and escaping have **no reference model**. They rest on examples an
 ## Checking the file
 
 The checker is `coding_adventures_warrant_grammar`. It parses and type-checks this document
-(352 declarations) and evaluates the 13 model-only examples. The Rust
+(367 declarations) and evaluates the 13 model-only examples. The Rust
 Warrant suite discovers contracts under `code/specs/contracts/` in
 `warrant-grammar/tests/v0_compat.rs`.
 

@@ -1018,6 +1018,38 @@ warrant directed_graph v1
   example ascii_transition_table:
     labeled_to_ascii_table(LabeledGraph(std(), [b"61", b"62"], [LEdge(b"61", b"62", b"78")]), 16777216) == Ok(b"5374617465207c20780a2d2d2d2d2d2d2b2d2d0a6120202020207c20620a6220202020207c202d")
 
+  -- ---- error witnesses for the interface-profile migration ---------------------------------
+  example predecessors_of_missing_node:
+    predecessors(Graph(false, std(), [], [], []), b"61") == Err(GraphError.NODE_NOT_FOUND)
+  example node_properties_of_missing_node:
+    node_properties(Graph(false, std(), [], [], []), b"61") == Err(GraphError.NODE_NOT_FOUND)
+  example set_property_on_missing_node:
+    set_node_property(Graph(false, std(), [], [], []), b"61", b"6b", Null) == Err(GraphError.NODE_NOT_FOUND)
+  example remove_property_on_missing_node:
+    remove_node_property(Graph(false, std(), [], [], []), b"61", b"6b") == Err(GraphError.NODE_NOT_FOUND)
+  example edge_properties_of_missing_edge:
+    edge_properties(Graph(false, std(), [], [Node(b"61", [])], []), b"61", b"62") == Err(GraphError.EDGE_NOT_FOUND)
+  example remove_property_on_missing_edge:
+    remove_edge_property(Graph(false, std(), [], [Node(b"61", [])], []), b"61", b"62", b"6b") == Err(GraphError.EDGE_NOT_FOUND)
+  example dependents_of_missing_node:
+    transitive_dependents(Graph(false, std(), [], [], []), b"61") == Err(GraphError.NODE_NOT_FOUND)
+  example remove_missing_labeled_node:
+    remove_labeled_node(LabeledGraph(std(), [], []), b"61") == Err(GraphError.NODE_NOT_FOUND)
+  example labeled_successors_of_missing_node:
+    labeled_successors(LabeledGraph(std(), [], []), b"61", b"78") == Err(GraphError.NODE_NOT_FOUND)
+  example labeled_predecessors_of_missing_node:
+    labeled_predecessors(LabeledGraph(std(), [], []), b"61", b"78") == Err(GraphError.NODE_NOT_FOUND)
+  example mermaid_initial_must_exist:
+    to_mermaid(Graph(false, std(), [], [], []), MermaidOptions(Across, Some(b"61"), 16777216)) == Err(GraphError.NODE_NOT_FOUND)
+  example labeled_dot_initial_must_exist:
+    labeled_to_dot(LabeledGraph(std(), [], []), DotOptions(b"47", LR, [], Some(b"61"), 16777216)) == Err(GraphError.NODE_NOT_FOUND)
+  example labeled_mermaid_initial_must_exist:
+    labeled_to_mermaid(LabeledGraph(std(), [], []), MermaidOptions(Across, Some(b"61"), 16777216)) == Err(GraphError.NODE_NOT_FOUND)
+  example labeled_table_budget_exceeded:
+    labeled_to_ascii_table(LabeledGraph(std(), [b"61", b"62"], [LEdge(b"61", b"62", b"78")]), 1) == Err(GraphError.OUTPUT_LIMIT_EXCEEDED)
+  example labeled_table_budget_above_maximum:
+    labeled_to_ascii_table(LabeledGraph(std(), [], []), 268435457) == Err(GraphError.INVALID_OPTION)
+
   -- ---- checker models (these need no implementation) ---------------------------------------
   example finite_one:
     finite(b"3ff0000000000000") == true
