@@ -59,17 +59,6 @@ fixture sources into a disposable minimal workspace. This does not replace the
 real monorepo workspace validation in CI. No unrelated workspace members should
 be materialized merely to run a small local oracle.
 
-NN49's `python code/scripts/validate_neural_framework_interchange.py --c-executable PATH`
-from the repository root executes thirty directed exchanges across six native
-lanes (Python, TypeScript, Rust, Go, Ruby and C). Build C using its ISO harness,
-then supply its trusted executable path. Comparisons cover complete models,
-including return-trip comparison at step 3002. Its selected reusable CI job must
-pass before claiming required conformance delivery. Native save/reload/resume
-alone is not proof of interchange. C ABI,
-bindings, CNN/RNN/transformer training, GPU execution, and large-model performance
-are not provided here. See [NN38](../../../specs/NN38-native-rust-dense-framework.md)
-and the [framework roadmap](../../../learning/machine-learning/FRAMEWORK-ROADMAP.md).
-
 ## Scalar Elman recurrence
 
 The Rust `scalar_elman` module trains one shared recurrent cell on
@@ -92,3 +81,16 @@ let before = model.train_step(&inputs, 0.0, 0.0, 0.1).unwrap();
 assert_eq!(before.prediction, 0.75);
 assert_eq!(model.predict(&inputs, 0.0).unwrap(), 0.0);
 ```
+
+## Dense checkpoint interchange
+
+NN49's `python code/scripts/validate_neural_framework_interchange.py --c-executable PATH`
+from the repository root executes thirty directed exchanges across six native
+lanes (Python, TypeScript, Rust, Go, Ruby and C). Build C using its ISO harness,
+then supply its trusted executable path. Comparisons cover complete models,
+including return-trip comparison at step 3002. Its selected reusable CI job must
+pass before claiming required conformance delivery. Native save/reload/resume
+alone is not proof of interchange. C ABI,
+bindings, CNN and transformer training, GPU execution, and large-model performance
+are not provided here. See [NN38](../../../specs/NN38-native-rust-dense-framework.md)
+and the [framework roadmap](../../../learning/machine-learning/FRAMEWORK-ROADMAP.md).
