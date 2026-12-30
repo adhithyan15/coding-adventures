@@ -51,6 +51,10 @@ leave the iterator valid. This detects mutation between advances in sequential
 use and provides no thread-safety guarantee. If a caller retains yielded entries,
 those caller-retained objects are outside the ring budget and must be reported
 separately. The ring makes no bound claim for them.
+The iterator computes the oldest physical slot's byte offset once per
+iteration. For each advance it uses a bounded byte cursor, stepping by one
+slot width and wrapping to the first slot at the end of the retained
+image. Each returned bitmap remains an owned, fixed-width bytes value.
 There is no snapshot method that allocates an uncharged full-history copy.
 Python object/interpreter overhead is outside the byte payload budget and must
 be reported separately as measured peak `C(K,B)` overhead; it must never be
