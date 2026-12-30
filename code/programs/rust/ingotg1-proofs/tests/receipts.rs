@@ -178,13 +178,18 @@ fn the_sources_and_the_documents_carry_no_forbidden_word() {
     files.extend(
         [
             "README.md",
-            "CHANGELOG.md",
             "BUILD",
             "BUILD_windows",
             "Cargo.toml",
             "required_capabilities.json",
         ]
         .map(|f| root.join(f)),
+    );
+    // The changelog is one file per entry (CI-S20), so every shard is a document.
+    files.extend(
+        fs::read_dir(root.join("CHANGELOG.d"))
+            .unwrap()
+            .map(|e| e.unwrap().path()),
     );
     for e in fs::read_dir(root.join("tests")).unwrap() {
         let p = e.unwrap().path();
