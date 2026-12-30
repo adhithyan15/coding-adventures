@@ -238,6 +238,7 @@ export class SpecLoader {
 
     // Parse root-level flags, arguments, commands, exclusive groups
     const flags = this._parseFlagArray(raw["flags"], "flags", globalFlags);
+    const rootScopeFlags = [...globalFlags, ...flags];
     const args = this._parseArgArray(raw["arguments"], "arguments");
     const commands = this._parseCommandArray(
       raw["commands"],
@@ -248,7 +249,7 @@ export class SpecLoader {
     const mutuallyExclusiveGroups = this._parseExclusiveGroups(
       raw["mutually_exclusive_groups"],
       "mutually_exclusive_groups",
-      flags,
+      rootScopeFlags,
     );
 
     // Rule 7: at most one variadic argument per scope
@@ -256,7 +257,7 @@ export class SpecLoader {
 
     // Rule 8: check G_flag for cycles in root scope. The global flags belong
     // to it, so a cycle among them is found even if no command inherits them.
-    this._checkFlagGraphCycle([...globalFlags, ...flags], "root");
+    this._checkFlagGraphCycle(rootScopeFlags, "root");
 
     const spec: CliSpec = {
       specVersion: "1.0",

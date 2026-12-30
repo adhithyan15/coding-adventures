@@ -743,3 +743,33 @@ describe("a stacked -h is the same as a lone -h (#22609)", () => {
     expect(parse(ls, "-lh").flags["human"]).toBe(true);
   });
 });
+
+describe("global flags in root exclusive groups (D7)", () => {
+  it("accepts and enforces an exclusive group with global and local flags", () => {
+    const spec = load({
+      global_flags: [flag("verbose", "boolean")],
+      flags: [flag("quiet", "boolean")],
+      mutually_exclusive_groups: [{ id: "detail", flag_ids: ["verbose", "quiet"], required: true }],
+    });
+    expect(parse(spec, "--verbose").flags["verbose"]).toBe(true);
+    expect(parse(spec, "--quiet").flags["quiet"]).toBe(true);
+    expect(problems(spec)).toEqual(["missing_exclusive_group"]);
+    expect(problems(spec, "--verbose", "--quiet")).toEqual(["exclusive_group_violation"]);
+  });
+
+  it("refuses a group referencing a flag outside its scope", () => {
+    const spec = {
+      global_flags: [flag("verbose", "boolean")],
+      flags: [flag("quiet", "boolean")],
+      mutually_exclusive_groups: [{ id: "detail", flag_ids: ["missing"] }],
+    };
+    expect(refused(spec)).toContain('unknown flag id "missing"');
+    expect(refused({
+      global_flags: [flag("verbose", "boolean")],
+      commands: [command("child", {
+        inherit_global_flags: false,
+        mutually_exclusive_groups: [{ id: "detail", flag_ids: ["verbose"] }],
+      })],
+    })).toContain('unknown flag id "verbose"');
+  });
+});

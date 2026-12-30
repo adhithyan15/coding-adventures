@@ -77,7 +77,7 @@ What the fixes do not yet match:
 | D4 | **Fixed (#22609).** Was: Two flags may share a long or short name; the second is silently unreachable. A local flag reusing a global **id** is silently dropped | `spec-loader.ts:221-233`; `token-classifier.ts:166-176`; `parser.ts:1028-1035` | `SPEC_AMBIGUOUS_FLAG`, `SPEC_DUPLICATE_ID` | observed |
 | D5 | **Fixed (#22609).** Was: A flag requiring itself throws a plain `Error` from `directed-graph`, not `SpecError` | `spec-loader.ts:573-582` | `SPEC_REQUIRES_CYCLE` | observed |
 | D6 | **Fixed (#22609).** Was: A `requires` cycle among global flags loads at the root | `spec-loader.ts:176-177` | `SPEC_REQUIRES_CYCLE` | observed |
-| D7 | A root exclusive group naming a global flag is refused, although the format allows it | `spec-loader.ts:167-171` | loads | observed |
+| D7 | **Fixed.** A root exclusive group naming a global flag used to be refused | `spec-loader.ts:167-171` | loads | observed |
 | D8 | **Fixed (#22609).** Was: A `count` flag marked `repeatable` is never "present": its conflicts, requirements and groups are ignored | `flag-validator.ts:230-232` | present when counted | observed |
 | D9 | **Fixed (#22609).** Was: `--b=false` on a boolean yields the string `"false"`; `--c=abc` on a count yields `"abc"`; `--version=x` returns a result with flag `__builtin_version="x"` | `positional-resolver.ts:66-74`; `parser.ts:660-694` | `UNEXPECTED_VALUE` | observed |
 | D10 | **Fixed (#22609).** Was: `--n=` and blank give integer or float `0`; `0x10` gives 16; `1e3` gives 1000; `Infinity` is a float | `positional-resolver.ts:88-135` | `INVALID_VALUE` | observed |
