@@ -27,9 +27,10 @@ void main() {
 
     test('declare fn', () {
       final i = DeclareFn(
-          name: 'f',
-          argSorts: [const core.SortInt(), const core.SortBool()],
-          retSort: const core.SortInt());
+        name: 'f',
+        argSorts: [const core.SortInt(), const core.SortBool()],
+        retSort: const core.SortInt(),
+      );
       expect(i.toString(), equals('(declare-fn f (Int Bool) Int)'));
     });
 
@@ -57,8 +58,11 @@ void main() {
     test('covers all opcodes', () {
       final xs = [
         const DeclareVar(name: 'x', sort: core.SortInt()).mnemonic(),
-        DeclareFn(name: 'f', argSorts: [], retSort: const core.SortBool())
-            .mnemonic(),
+        DeclareFn(
+          name: 'f',
+          argSorts: [],
+          retSort: const core.SortBool(),
+        ).mnemonic(),
         Assert(pred: const core.PBool(true)).mnemonic(),
         const CheckSat().mnemonic(),
         const GetModel().mnemonic(),
@@ -110,11 +114,7 @@ void main() {
     test('pop after reset is rejected', () {
       // After (reset) the scope stack is cleared.
       try {
-        Program([
-          const PushScope(),
-          const Reset(),
-          const PopScope(),
-        ]);
+        Program([const PushScope(), const Reset(), const PopScope()]);
         fail('accepted pop after reset');
       } on ProgramError catch (e) {
         expect(e, equals(const UnmatchedPop(index: 2)));
@@ -133,159 +133,210 @@ void main() {
     });
 
     test('get model unsat core reset', () {
-      roundTrip(Program([
-        const GetModel(),
-        const GetUnsatCore(),
-        const Reset(),
-      ]));
+      roundTrip(
+        Program([const GetModel(), const GetUnsatCore(), const Reset()]),
+      );
     });
 
     test('declare var all sorts', () {
-      roundTrip(Program([
-        const DeclareVar(name: 'b', sort: core.SortBool()),
-        const DeclareVar(name: 'i', sort: core.SortInt()),
-        const DeclareVar(name: 'r', sort: core.SortReal()),
-        const DeclareVar(name: 'v', sort: core.SortBitVec(32)),
-        const DeclareVar(
+      roundTrip(
+        Program([
+          const DeclareVar(name: 'b', sort: core.SortBool()),
+          const DeclareVar(name: 'i', sort: core.SortInt()),
+          const DeclareVar(name: 'r', sort: core.SortReal()),
+          const DeclareVar(name: 'v', sort: core.SortBitVec(32)),
+          const DeclareVar(
             name: 'a',
-            sort: core.SortArray(idx: core.SortInt(), val: core.SortBool())),
-        const DeclareVar(name: 'u', sort: core.SortUninterpreted('Color')),
-      ]));
+            sort: core.SortArray(idx: core.SortInt(), val: core.SortBool()),
+          ),
+          const DeclareVar(name: 'u', sort: core.SortUninterpreted('Color')),
+        ]),
+      );
     });
 
     test('declare fn', () {
-      roundTrip(Program([
-        DeclareFn(
+      roundTrip(
+        Program([
+          DeclareFn(
             name: 'len',
             argSorts: [const core.SortInt(), const core.SortBool()],
-            retSort: const core.SortInt()),
-        DeclareFn(
-            name: 'nullary', argSorts: [], retSort: const core.SortBool()),
-      ]));
+            retSort: const core.SortInt(),
+          ),
+          DeclareFn(
+            name: 'nullary',
+            argSorts: [],
+            retSort: const core.SortBool(),
+          ),
+        ]),
+      );
     });
 
     test('set logic all variants', () {
-      roundTrip(Program([
-        const SetLogic(logic: core.Logic.QF_Bool),
-        const SetLogic(logic: core.Logic.QF_LIA),
-        const SetLogic(logic: core.Logic.QF_LRA),
-        const SetLogic(logic: core.Logic.QF_BV),
-        const SetLogic(logic: core.Logic.QF_AUFLIA),
-        const SetLogic(logic: core.Logic.LIA),
-        const SetLogic(logic: core.Logic.ALL),
-      ]));
+      roundTrip(
+        Program([
+          const SetLogic(logic: core.Logic.QF_Bool),
+          const SetLogic(logic: core.Logic.QF_LIA),
+          const SetLogic(logic: core.Logic.QF_LRA),
+          const SetLogic(logic: core.Logic.QF_BV),
+          const SetLogic(logic: core.Logic.QF_AUFLIA),
+          const SetLogic(logic: core.Logic.LIA),
+          const SetLogic(logic: core.Logic.ALL),
+        ]),
+      );
     });
 
     test('push pop', () {
-      roundTrip(Program([
-        const PushScope(),
-        const PopScope(),
-      ]));
+      roundTrip(Program([const PushScope(), const PopScope()]));
     });
 
     test('echo with escapes', () {
-      roundTrip(Program([
-        const Echo(msg: 'hello'),
-        const Echo(msg: 'with "quotes" and \\ slash and newline\nhere'),
-      ]));
+      roundTrip(
+        Program([
+          const Echo(msg: 'hello'),
+          const Echo(msg: 'with "quotes" and \\ slash and newline\nhere'),
+        ]),
+      );
     });
 
     test('set option all value kinds', () {
-      roundTrip(Program([
-        const SetOption(key: ':produce-models', value: OptionBool(true)),
-        const SetOption(key: ':random-seed', value: OptionInt(-7)),
-        const SetOption(key: ':status', value: OptionStr('unsat')),
-      ]));
+      roundTrip(
+        Program([
+          const SetOption(key: ':produce-models', value: OptionBool(true)),
+          const SetOption(key: ':random-seed', value: OptionInt(-7)),
+          const SetOption(key: ':status', value: OptionStr('unsat')),
+        ]),
+      );
     });
   });
 
   group('round trip predicates', () {
     test('bool lit', () {
-      roundTrip(Program([
-        assertInstr(const core.PBool(true)),
-        assertInstr(const core.PBool(false))
-      ]));
+      roundTrip(
+        Program([
+          assertInstr(const core.PBool(true)),
+          assertInstr(const core.PBool(false)),
+        ]),
+      );
     });
 
     test('var int', () {
-      roundTrip(Program([
-        assertInstr(const core.PVar('x')),
-        assertInstr(core.PInt(BigInt.from(42))),
-        assertInstr(core.PInt(BigInt.from(-100))),
-      ]));
+      roundTrip(
+        Program([
+          assertInstr(const core.PVar('x')),
+          assertInstr(core.PInt(BigInt.from(42))),
+          assertInstr(core.PInt(BigInt.from(-100))),
+        ]),
+      );
     });
 
     test('real literal', () {
-      roundTrip(Program([
-        assertInstr(
-            core.PReal(core.Rational.of(BigInt.from(3), BigInt.from(4))))
-      ]));
+      roundTrip(
+        Program([
+          assertInstr(
+            core.PReal(core.Rational.of(BigInt.from(3), BigInt.from(4))),
+          ),
+        ]),
+      );
     });
 
     test('apply', () {
-      roundTrip(Program([
-        assertInstr(core.PApply(
-            f: 'len', args: [const core.PVar('xs'), core.PInt(BigInt.zero)]))
-      ]));
+      roundTrip(
+        Program([
+          assertInstr(
+            core.PApply(
+              f: 'len',
+              args: [const core.PVar('xs'), core.PInt(BigInt.zero)],
+            ),
+          ),
+        ]),
+      );
     });
 
     test('boolean combinators', () {
       const x = core.PVar('x');
       const y = core.PVar('y');
-      roundTrip(Program([
-        assertInstr(core.PAnd([x, y])),
-        assertInstr(core.POr([x, y])),
-        assertInstr(core.PNot(x)),
-        assertInstr(core.PImplies(x, y)),
-        assertInstr(core.PIff(x, y)),
-      ]));
+      roundTrip(
+        Program([
+          assertInstr(core.PAnd([x, y])),
+          assertInstr(core.POr([x, y])),
+          assertInstr(core.PNot(x)),
+          assertInstr(core.PImplies(x, y)),
+          assertInstr(core.PIff(x, y)),
+        ]),
+      );
     });
 
     test('arithmetic and comparisons', () {
       const x = core.PVar('x');
       const y = core.PVar('y');
-      roundTrip(Program([
-        assertInstr(core.PAdd([x, y, core.PInt(BigInt.from(3))])),
-        assertInstr(core.PSub(x, y)),
-        assertInstr(core.PMul(coef: BigInt.from(5), term: x)),
-        assertInstr(core.PEq(x, y)),
-        assertInstr(core.PNEq(x, y)),
-        assertInstr(core.PLe(x, y)),
-        assertInstr(core.PLt(x, y)),
-        assertInstr(core.PGe(x, y)),
-        assertInstr(core.PGt(x, y)),
-      ]));
+      roundTrip(
+        Program([
+          assertInstr(core.PAdd([x, y, core.PInt(BigInt.from(3))])),
+          assertInstr(core.PSub(x, y)),
+          assertInstr(core.PMul(coef: BigInt.from(5), term: x)),
+          assertInstr(core.PEq(x, y)),
+          assertInstr(core.PNEq(x, y)),
+          assertInstr(core.PLe(x, y)),
+          assertInstr(core.PLt(x, y)),
+          assertInstr(core.PGe(x, y)),
+          assertInstr(core.PGt(x, y)),
+        ]),
+      );
     });
 
     test('ite', () {
-      roundTrip(Program([
-        assertInstr(core.PIte(const core.PVar('c'), core.PInt(BigInt.one),
-            core.PInt(BigInt.zero)))
-      ]));
+      roundTrip(
+        Program([
+          assertInstr(
+            core.PIte(
+              const core.PVar('c'),
+              core.PInt(BigInt.one),
+              core.PInt(BigInt.zero),
+            ),
+          ),
+        ]),
+      );
     });
 
     test('quantifiers', () {
-      roundTrip(Program([
-        assertInstr(core.PForall(
-            variable: 'x',
-            sort: const core.SortInt(),
-            body: core.PGe(const core.PVar('x'), core.PInt(BigInt.zero)))),
-        assertInstr(core.PExists(
-            variable: 'y',
-            sort: const core.SortBool(),
-            body: const core.PVar('y'))),
-      ]));
+      roundTrip(
+        Program([
+          assertInstr(
+            core.PForall(
+              variable: 'x',
+              sort: const core.SortInt(),
+              body: core.PGe(const core.PVar('x'), core.PInt(BigInt.zero)),
+            ),
+          ),
+          assertInstr(
+            core.PExists(
+              variable: 'y',
+              sort: const core.SortBool(),
+              body: const core.PVar('y'),
+            ),
+          ),
+        ]),
+      );
     });
 
     test('arrays', () {
-      roundTrip(Program([
-        assertInstr(core.PSelect(
-            arr: const core.PVar('a'), idx: core.PInt(BigInt.zero))),
-        assertInstr(core.PStore(
-            arr: const core.PVar('a'),
-            idx: core.PInt(BigInt.one),
-            val: const core.PBool(true))),
-      ]));
+      roundTrip(
+        Program([
+          assertInstr(
+            core.PSelect(
+              arr: const core.PVar('a'),
+              idx: core.PInt(BigInt.zero),
+            ),
+          ),
+          assertInstr(
+            core.PStore(
+              arr: const core.PVar('a'),
+              idx: core.PInt(BigInt.one),
+              val: const core.PBool(true),
+            ),
+          ),
+        ]),
+      );
     });
   });
 
@@ -297,12 +348,12 @@ void main() {
         const DeclareVar(name: 'x', sort: core.SortInt()),
         const DeclareVar(name: 'y', sort: core.SortInt()),
         assertInstr(core.PGe(const core.PVar('x'), core.PInt(BigInt.zero))),
-        assertInstr(core.PLe(
-            core.PAdd([
-              const core.PVar('x'),
-              const core.PVar('y'),
-            ]),
-            core.PInt(BigInt.from(100)))),
+        assertInstr(
+          core.PLe(
+            core.PAdd([const core.PVar('x'), const core.PVar('y')]),
+            core.PInt(BigInt.from(100)),
+          ),
+        ),
         const PushScope(),
         assertInstr(core.PGe(const core.PVar('y'), core.PInt(BigInt.from(50)))),
         const CheckSat(),
@@ -316,7 +367,8 @@ void main() {
 
   group('parser edge cases', () {
     test('skips comments and whitespace', () {
-      const text = '; opening comment\n'
+      const text =
+          '; opening comment\n'
           '(set-logic QF_LIA) ; inline comment\n'
           '(declare-var x Int)\n'
           '; another comment\n'
@@ -414,8 +466,10 @@ void main() {
 
   group('program error display', () {
     test('unmatched pop', () {
-      expect(const UnmatchedPop(index: 7).toString(),
-          equals('unmatched (pop) at instruction index 7'));
+      expect(
+        const UnmatchedPop(index: 7).toString(),
+        equals('unmatched (pop) at instruction index 7'),
+      );
     });
   });
 
@@ -430,41 +484,51 @@ void main() {
     }
 
     test('rejects empty identifier', () {
-      final err =
-          programError(const DeclareVar(name: '', sort: core.SortInt()));
+      final err = programError(
+        const DeclareVar(name: '', sort: core.SortInt()),
+      );
       expect(err is BadIdentifier && err.reason.contains('non-empty'), isTrue);
     });
 
     test('rejects reserved identifier', () {
       // "and" would re-parse as `PAnd` after round-trip.
-      final err =
-          programError(const DeclareVar(name: 'and', sort: core.SortInt()));
+      final err = programError(
+        const DeclareVar(name: 'and', sort: core.SortInt()),
+      );
       expect(err is BadIdentifier && err.reason.contains('reserved'), isTrue);
     });
 
     test('rejects int lookalike identifier', () {
-      final err =
-          programError(const DeclareVar(name: '123', sort: core.SortInt()));
-      expect(err is BadIdentifier && err.reason.contains('integer literal'),
-          isTrue);
+      final err = programError(
+        const DeclareVar(name: '123', sort: core.SortInt()),
+      );
+      expect(
+        err is BadIdentifier && err.reason.contains('integer literal'),
+        isTrue,
+      );
     });
 
     test('rejects negative int lookalike identifier', () {
-      final err =
-          programError(const DeclareVar(name: '-7', sort: core.SortInt()));
-      expect(err is BadIdentifier && err.reason.contains('integer literal'),
-          isTrue);
+      final err = programError(
+        const DeclareVar(name: '-7', sort: core.SortInt()),
+      );
+      expect(
+        err is BadIdentifier && err.reason.contains('integer literal'),
+        isTrue,
+      );
     });
 
     test('rejects identifier with whitespace', () {
       final err = programError(
-          const DeclareVar(name: 'with space', sort: core.SortInt()));
+        const DeclareVar(name: 'with space', sort: core.SortInt()),
+      );
       expect(err is BadIdentifier && err.reason.contains('delimiter'), isTrue);
     });
 
     test('rejects identifier with paren', () {
-      final err =
-          programError(const DeclareVar(name: 'x(y', sort: core.SortInt()));
+      final err = programError(
+        const DeclareVar(name: 'x(y', sort: core.SortInt()),
+      );
       expect(err is BadIdentifier && err.reason.contains('delimiter'), isTrue);
     });
 
@@ -478,33 +542,44 @@ void main() {
       // Apply{f: "and"} would print as `(and ...)` and re-parse as
       // PAnd.
       final err = programError(
-          assertInstr(core.PApply(f: 'and', args: [const core.PVar('x')])));
+        assertInstr(core.PApply(f: 'and', args: [const core.PVar('x')])),
+      );
       expect(err, isA<BadIdentifier>());
     });
 
     test('rejects quantifier binder collision', () {
-      final err = programError(assertInstr(core.PForall(
-          variable: 'true',
-          sort: const core.SortBool(),
-          body: const core.PBool(true))));
+      final err = programError(
+        assertInstr(
+          core.PForall(
+            variable: 'true',
+            sort: const core.SortBool(),
+            body: const core.PBool(true),
+          ),
+        ),
+      );
       expect(err, isA<BadIdentifier>());
     });
 
     test('rejects uninterpreted sort name collision', () {
       final err = programError(
-          const DeclareVar(name: 'x', sort: core.SortUninterpreted('Bool')));
+        const DeclareVar(name: 'x', sort: core.SortUninterpreted('Bool')),
+      );
       expect(err, isA<BadIdentifier>());
     });
 
     test('truncates long identifier in diagnostic', () {
       // Long bad identifier — truncated for the error message.
       final huge = List.filled(200, '(').join();
-      final err =
-          programError(DeclareVar(name: huge, sort: const core.SortInt()));
+      final err = programError(
+        DeclareVar(name: huge, sort: const core.SortInt()),
+      );
       expect(err, isA<BadIdentifier>());
       final name = (err as BadIdentifier).name;
-      expect(name.runes.length < huge.runes.length, isTrue,
-          reason: 'should truncate');
+      expect(
+        name.runes.length < huge.runes.length,
+        isTrue,
+        reason: 'should truncate',
+      );
       expect(name.endsWith('…'), isTrue, reason: 'should mark truncation');
     });
   });
@@ -520,24 +595,34 @@ void main() {
       roundTrip(p);
     });
 
-    test('rejects invalid utf8 in string', () {
-      // The reference hand-crafts invalid UTF-8 bytes inside a
-      // string literal via unchecked casts. That input is
-      // unrepresentable in Dart's String (always valid Unicode),
-      // so there is nothing to feed the parser; the BadString
-      // invalid-UTF-8 arm exists for the same shape, and its
-      // message is pinned by the edge tests.
-    }, skip: 'input unrepresentable in Dart String');
+    test(
+      'rejects invalid utf8 in string',
+      () {
+        // The reference hand-crafts invalid UTF-8 bytes inside a
+        // string literal via unchecked casts. That input is
+        // unrepresentable in Dart's String (always valid Unicode),
+        // so there is nothing to feed the parser; the BadString
+        // invalid-UTF-8 arm exists for the same shape, and its
+        // message is pinned by the edge tests.
+      },
+      skip: 'input unrepresentable in Dart String',
+    );
   });
 
   group('parse error display', () {
     test('displays', () {
       expect(
-          const UnexpectedEof().toString(), equals('unexpected end of input'));
-      expect(const UnknownOpcode('foo').toString(),
-          equals('unknown opcode `foo`'));
+        const UnexpectedEof().toString(),
+        equals('unexpected end of input'),
+      );
       expect(
-          const BadInt('abc').toString(), equals('bad integer literal `abc`'));
+        const UnknownOpcode('foo').toString(),
+        equals('unknown opcode `foo`'),
+      );
+      expect(
+        const BadInt('abc').toString(),
+        equals('bad integer literal `abc`'),
+      );
     });
   });
 }

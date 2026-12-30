@@ -91,36 +91,42 @@ FuzzOutcome _target(Uint8List input, CoverageBitmap cov) {
 }
 
 List<Uint8List> get _corpus => [
-      Uint8List(0),
-      Uint8List.fromList(List<int>.filled(16, 0x00)),
-      Uint8List.fromList(List<int>.filled(32, 0xff)),
-      Uint8List.fromList(List<int>.generate(48, (i) => (i * 7 + 3) & 0xff)),
-      Uint8List.fromList(utf8.encode('(check-sat)\n(assert (>= x 0))\n')),
-      Uint8List.fromList(utf8.encode('(echo "hi")')),
-    ];
+  Uint8List(0),
+  Uint8List.fromList(List<int>.filled(16, 0x00)),
+  Uint8List.fromList(List<int>.filled(32, 0xff)),
+  Uint8List.fromList(List<int>.generate(48, (i) => (i * 7 + 3) & 0xff)),
+  Uint8List.fromList(utf8.encode('(check-sat)\n(assert (>= x 0))\n')),
+  Uint8List.fromList(utf8.encode('(echo "hi")')),
+];
 
 /// Runs the campaign over [_corpus] with [_target].
 ///
 /// The committed test uses the defaults (2,000 iterations, seed
 /// 629); longer ad-hoc runs import this file and pass bigger budgets.
 FuzzReport runCampaign({int maxIterations = 2000, BigInt? seed}) => fuzzTarget(
-      _corpus,
-      FuzzOptions(
-          maxIterations: maxIterations,
-          maxInputLen: 128,
-          seed: seed ?? BigInt.from(629)),
-      _target,
-    );
+  _corpus,
+  FuzzOptions(
+    maxIterations: maxIterations,
+    maxInputLen: 128,
+    seed: seed ?? BigInt.from(629),
+  ),
+  _target,
+);
 
 void main() {
   group('fuzz campaign', () {
     test('bounded run: only documented errors, round trips hold', () {
       final report = runCampaign();
-      expect(report.crashes, isEmpty,
-          reason: report.crashes
-              .map((c) =>
-                  '${c.signature} ${c.kind} ${c.frames} input=${c.minimalInput}')
-              .join('; '));
+      expect(
+        report.crashes,
+        isEmpty,
+        reason: report.crashes
+            .map(
+              (c) =>
+                  '${c.signature} ${c.kind} ${c.frames} input=${c.minimalInput}',
+            )
+            .join('; '),
+      );
       expect(report.iterations, greaterThan(100));
       expect(report.totalEdges, greaterThan(5));
     });

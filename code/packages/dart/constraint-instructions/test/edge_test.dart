@@ -37,27 +37,40 @@ void main() {
       }
       expect('${errs[1]}', equals('unexpected `)` at byte offset 11'));
       expect(
-          '${const BadString('invalid UTF-8: x')}', contains('invalid UTF-8'));
-      expect('${const ProgramParseError(UnmatchedPop(index: 3))}',
-          equals('unmatched (pop) at instruction index 3'));
-      expect(const UnexpectedCloseParen(offset: 1),
-          isNot(equals(const UnexpectedCloseParen(offset: 2))));
+        '${const BadString('invalid UTF-8: x')}',
+        contains('invalid UTF-8'),
+      );
+      expect(
+        '${const ProgramParseError(UnmatchedPop(index: 3))}',
+        equals('unmatched (pop) at instruction index 3'),
+      );
+      expect(
+        const UnexpectedCloseParen(offset: 1),
+        isNot(equals(const UnexpectedCloseParen(offset: 2))),
+      );
       expect(const UnknownOpcode('a'), isNot(equals(const UnknownOpcode('b'))));
     });
 
     test('program error values', () {
-      const b =
-          BadIdentifier(index: 2, name: 'and', reason: 'identifier collides');
+      const b = BadIdentifier(
+        index: 2,
+        name: 'and',
+        reason: 'identifier collides',
+      );
       expect(
-          '$b',
-          equals(
-              'bad identifier `and` at instruction index 2: identifier collides'));
+        '$b',
+        equals(
+          'bad identifier `and` at instruction index 2: identifier collides',
+        ),
+      );
       expect(b, equals(b));
       expect(b.hashCode, equals(b.hashCode));
       expect(
-          b,
-          isNot(equals(
-              const BadIdentifier(index: 2, name: 'and', reason: 'other'))));
+        b,
+        isNot(
+          equals(const BadIdentifier(index: 2, name: 'and', reason: 'other')),
+        ),
+      );
     });
 
     test('option values compare', () {
@@ -76,9 +89,9 @@ void main() {
       // interior one lex into their atoms.
       final bom = String.fromCharCode(0xFEFF);
       expect(
-          parseErr('${bom}lone'),
-          equals(
-              const BadArgs(opcode: '<top-level>', detail: 'expected a list')));
+        parseErr('${bom}lone'),
+        equals(const BadArgs(opcode: '<top-level>', detail: 'expected a list')),
+      );
       try {
         parseProgram('(${bom}get-model)');
         fail('accepted bom opcode');
@@ -103,215 +116,334 @@ void main() {
 
     test('top level and head shapes', () {
       expect(
-          parseErr('lone-atom'),
-          equals(
-              const BadArgs(opcode: '<top-level>', detail: 'expected a list')));
+        parseErr('lone-atom'),
+        equals(const BadArgs(opcode: '<top-level>', detail: 'expected a list')),
+      );
       expect(parseErr('()'), equals(const UnexpectedEof()));
       expect(
-          parseErr('(5 x)'),
-          equals(const BadArgs(
-              opcode: '<unknown>',
-              detail: 'first element must be an opcode symbol')));
+        parseErr('(5 x)'),
+        equals(
+          const BadArgs(
+            opcode: '<unknown>',
+            detail: 'first element must be an opcode symbol',
+          ),
+        ),
+      );
       expect(parseProgram('').isEmpty, isTrue);
       expect(parseProgram('   ; nothing\n  ').isEmpty, isTrue);
     });
 
     test('declare shapes', () {
       expect(
-          parseErr('(declare-var x)'),
-          equals(const BadArgs(
-              opcode: 'declare-var',
-              detail: 'expected 2 args (name sort), got 1')));
+        parseErr('(declare-var x)'),
+        equals(
+          const BadArgs(
+            opcode: 'declare-var',
+            detail: 'expected 2 args (name sort), got 1',
+          ),
+        ),
+      );
       expect(
-          parseErr('(declare-var 5 Int)'),
-          equals(const BadArgs(
-              opcode: 'declare-var', detail: 'expected a symbol')));
+        parseErr('(declare-var 5 Int)'),
+        equals(
+          const BadArgs(opcode: 'declare-var', detail: 'expected a symbol'),
+        ),
+      );
       expect(
-          parseErr('(declare-fn f Int Int)'),
-          equals(const BadArgs(
-              opcode: 'declare-fn',
-              detail: 'second arg must be a (sort sort ...) list')));
+        parseErr('(declare-fn f Int Int)'),
+        equals(
+          const BadArgs(
+            opcode: 'declare-fn',
+            detail: 'second arg must be a (sort sort ...) list',
+          ),
+        ),
+      );
       expect(
-          parseErr('(declare-fn f (Int))'),
-          equals(const BadArgs(
-              opcode: 'declare-fn',
-              detail: 'expected 3 args (name (arg-sorts) ret-sort), got 2')));
+        parseErr('(declare-fn f (Int))'),
+        equals(
+          const BadArgs(
+            opcode: 'declare-fn',
+            detail: 'expected 3 args (name (arg-sorts) ret-sort), got 2',
+          ),
+        ),
+      );
     });
 
     test('sort shapes', () {
       expect(parseErr('(declare-var x ())'), equals(const BadSort('()')));
-      expect(parseErr('(declare-var x (BitVec))'),
-          equals(const BadSort('(BitVec) needs width')));
-      expect(parseErr('(declare-var x (BitVec 8 9))'),
-          equals(const BadSort('(BitVec) takes 1 arg')));
-      expect(parseErr('(declare-var x (BitVec eight))'),
-          equals(const BadSort('(BitVec) width must be an integer')));
-      expect(parseErr('(declare-var x (BitVec 4294967296))'),
-          equals(const BadSort('(BitVec) width 4294967296 out of u32 range')));
-      expect(parseErr('(declare-var x (BitVec -1))'),
-          equals(const BadSort('(BitVec) width -1 out of u32 range')));
-      expect(parseErr('(declare-var x (Array))'),
-          equals(const BadSort('(Array) needs idx sort')));
-      expect(parseErr('(declare-var x (Array Int))'),
-          equals(const BadSort('(Array) needs val sort')));
-      expect(parseErr('(declare-var x (Array Int Bool Bool))'),
-          equals(const BadSort('(Array) takes 2 args')));
       expect(
-          parseErr('(declare-var x (Bag Int))'), equals(const BadSort('Bag')));
-      expect(parseErr('(declare-var x 5)'),
-          equals(const BadSort('non-symbol atom')));
-      expect(parseErr('(declare-var x ((Int)))'),
-          equals(const BadArgs(opcode: 'sort', detail: 'expected a symbol')));
+        parseErr('(declare-var x (BitVec))'),
+        equals(const BadSort('(BitVec) needs width')),
+      );
+      expect(
+        parseErr('(declare-var x (BitVec 8 9))'),
+        equals(const BadSort('(BitVec) takes 1 arg')),
+      );
+      expect(
+        parseErr('(declare-var x (BitVec eight))'),
+        equals(const BadSort('(BitVec) width must be an integer')),
+      );
+      expect(
+        parseErr('(declare-var x (BitVec 4294967296))'),
+        equals(const BadSort('(BitVec) width 4294967296 out of u32 range')),
+      );
+      expect(
+        parseErr('(declare-var x (BitVec -1))'),
+        equals(const BadSort('(BitVec) width -1 out of u32 range')),
+      );
+      expect(
+        parseErr('(declare-var x (Array))'),
+        equals(const BadSort('(Array) needs idx sort')),
+      );
+      expect(
+        parseErr('(declare-var x (Array Int))'),
+        equals(const BadSort('(Array) needs val sort')),
+      );
+      expect(
+        parseErr('(declare-var x (Array Int Bool Bool))'),
+        equals(const BadSort('(Array) takes 2 args')),
+      );
+      expect(
+        parseErr('(declare-var x (Bag Int))'),
+        equals(const BadSort('Bag')),
+      );
+      expect(
+        parseErr('(declare-var x 5)'),
+        equals(const BadSort('non-symbol atom')),
+      );
+      expect(
+        parseErr('(declare-var x ((Int)))'),
+        equals(const BadArgs(opcode: 'sort', detail: 'expected a symbol')),
+      );
       // Nested arrays and uninterpreted shorthand.
       final p = parseProgram('(declare-var x (Array (Array Int Bool) Color))');
       expect(
-          (p.instructions()[0] as DeclareVar).sort,
-          equals(const core.SortArray(
-              idx: core.SortArray(idx: core.SortInt(), val: core.SortBool()),
-              val: core.SortUninterpreted('Color'))));
+        (p.instructions()[0] as DeclareVar).sort,
+        equals(
+          const core.SortArray(
+            idx: core.SortArray(idx: core.SortInt(), val: core.SortBool()),
+            val: core.SortUninterpreted('Color'),
+          ),
+        ),
+      );
     });
 
     test('set option shapes', () {
       expect(
-          parseErr('(set-option :a)'),
-          equals(const BadArgs(
-              opcode: 'set-option',
-              detail: 'expected 2 args (key value), got 1')));
+        parseErr('(set-option :a)'),
+        equals(
+          const BadArgs(
+            opcode: 'set-option',
+            detail: 'expected 2 args (key value), got 1',
+          ),
+        ),
+      );
       expect(
-          parseErr('(set-option :a (b))'),
-          equals(const BadArgs(
-              opcode: 'set-option',
-              detail: 'value must be bool / int / string')));
+        parseErr('(set-option :a (b))'),
+        equals(
+          const BadArgs(
+            opcode: 'set-option',
+            detail: 'value must be bool / int / string',
+          ),
+        ),
+      );
       // A string stays a string, even when it spells a bool.
       expect(
-          (parseProgram('(set-option :a "true")').instructions()[0]
-                  as SetOption)
-              .value,
-          equals(const OptionStr('true')));
+        (parseProgram('(set-option :a "true")').instructions()[0] as SetOption)
+            .value,
+        equals(const OptionStr('true')),
+      );
       // i64 boundaries pass; past them refuses.
       expect(
-          (parseProgram('(set-option :a 9223372036854775807)').instructions()[0]
-                  as SetOption)
-              .value,
-          equals(const OptionInt(0x7FFFFFFFFFFFFFFF)));
+        (parseProgram('(set-option :a 9223372036854775807)').instructions()[0]
+                as SetOption)
+            .value,
+        equals(const OptionInt(0x7FFFFFFFFFFFFFFF)),
+      );
       expect(
-          (parseProgram('(set-option :a -9223372036854775808)')
-                  .instructions()[0] as SetOption)
-              .value,
-          equals(const OptionInt(-0x8000000000000000)));
+        (parseProgram('(set-option :a -9223372036854775808)').instructions()[0]
+                as SetOption)
+            .value,
+        equals(const OptionInt(-0x8000000000000000)),
+      );
       expect(
-          parseErr('(set-option :a 9223372036854775808)'),
-          equals(const BadArgs(
-              opcode: 'set-option',
-              detail: "integer value 9223372036854775808 doesn't fit in i64")));
+        parseErr('(set-option :a 9223372036854775808)'),
+        equals(
+          const BadArgs(
+            opcode: 'set-option',
+            detail: "integer value 9223372036854775808 doesn't fit in i64",
+          ),
+        ),
+      );
     });
 
     test('echo shapes', () {
       expect(
-          parseErr('(echo x y)'),
-          equals(const BadArgs(
-              opcode: 'echo', detail: 'expected 1 arg (string), got 2')));
+        parseErr('(echo x y)'),
+        equals(
+          const BadArgs(
+            opcode: 'echo',
+            detail: 'expected 1 arg (string), got 2',
+          ),
+        ),
+      );
       expect(
-          parseErr('(echo x)'),
-          equals(const BadArgs(
-              opcode: 'echo', detail: 'argument must be a string literal')));
+        parseErr('(echo x)'),
+        equals(
+          const BadArgs(
+            opcode: 'echo',
+            detail: 'argument must be a string literal',
+          ),
+        ),
+      );
       // Escapes decode; other backslashes fail.
-      expect(parseProgram('(echo "a\\\\tb")').toString(),
-          equals('(echo "a\\\\tb")'));
+      expect(
+        parseProgram('(echo "a\\\\tb")').toString(),
+        equals('(echo "a\\\\tb")'),
+      );
       expect(parseErr('(echo "a\\rb")'), isA<BadString>());
       expect(parseErr('(echo "abc\\'), isA<BadString>());
     });
 
     test('predicate shapes', () {
       expect(
-          parseErr('(assert "str")'),
-          equals(const BadArgs(
-              opcode: '<predicate>',
-              detail: "string literals aren't predicates")));
-      expect(parseErr('(assert ())'),
-          equals(const BadArgs(opcode: '<predicate>', detail: 'empty list')));
+        parseErr('(assert "str")'),
+        equals(
+          const BadArgs(
+            opcode: '<predicate>',
+            detail: "string literals aren't predicates",
+          ),
+        ),
+      );
       expect(
-          parseErr('(assert (not a b))'),
-          equals(
-              const BadArgs(opcode: 'not', detail: 'expected 1 arg, got 2')));
-      expect(parseErr('(assert (= a))'),
-          equals(const BadArgs(opcode: '=', detail: 'expected 2 args, got 1')));
+        parseErr('(assert ())'),
+        equals(const BadArgs(opcode: '<predicate>', detail: 'empty list')),
+      );
       expect(
-          parseErr('(assert (<=> a))'),
-          equals(
-              const BadArgs(opcode: 'iff', detail: 'expected 2 args, got 1')),
-          reason: 'alias reports the canonical opcode');
+        parseErr('(assert (not a b))'),
+        equals(const BadArgs(opcode: 'not', detail: 'expected 1 arg, got 2')),
+      );
       expect(
-          parseErr('(assert (!= a))'),
-          equals(const BadArgs(
-              opcode: 'distinct', detail: 'expected 2 args, got 1')));
+        parseErr('(assert (= a))'),
+        equals(const BadArgs(opcode: '=', detail: 'expected 2 args, got 1')),
+      );
       expect(
-          parseErr('(assert (* a b))'),
-          equals(const BadArgs(
-              opcode: '*',
-              detail: 'first arg to (*) must be an integer literal (linear)')));
-      expect(parseErr('(assert (* 2))'),
-          equals(const BadArgs(opcode: '*', detail: 'expected 2 args, got 1')));
+        parseErr('(assert (<=> a))'),
+        equals(const BadArgs(opcode: 'iff', detail: 'expected 2 args, got 1')),
+        reason: 'alias reports the canonical opcode',
+      );
       expect(
-          parseErr('(assert (ite a b))'),
-          equals(const BadArgs(
-              opcode: 'ite',
-              detail: 'expected 3 args (cond then else), got 2')));
+        parseErr('(assert (!= a))'),
+        equals(
+          const BadArgs(opcode: 'distinct', detail: 'expected 2 args, got 1'),
+        ),
+      );
       expect(
-          parseErr('(assert (store a b))'),
-          equals(const BadArgs(
-              opcode: 'store',
-              detail: 'expected 3 args (arr idx val), got 2')));
+        parseErr('(assert (* a b))'),
+        equals(
+          const BadArgs(
+            opcode: '*',
+            detail: 'first arg to (*) must be an integer literal (linear)',
+          ),
+        ),
+      );
       expect(
-          parseErr('(assert (forall x x))'),
-          equals(const BadArgs(
-              opcode: 'forall', detail: 'binders must be a list')));
+        parseErr('(assert (* 2))'),
+        equals(const BadArgs(opcode: '*', detail: 'expected 2 args, got 1')),
+      );
       expect(
-          parseErr('(assert (forall (x) x))'),
-          equals(const BadArgs(
-              opcode: 'forall', detail: 'binder must be (name sort)')));
+        parseErr('(assert (ite a b))'),
+        equals(
+          const BadArgs(
+            opcode: 'ite',
+            detail: 'expected 3 args (cond then else), got 2',
+          ),
+        ),
+      );
       expect(
-          parseErr('(assert (forall ((x Int) (y Int)) x))'),
-          equals(const BadArgs(
-              opcode: 'forall',
-              detail:
-                  'expected exactly 1 binder (got 2); multi-binder writes as nested quantifiers')));
+        parseErr('(assert (store a b))'),
+        equals(
+          const BadArgs(
+            opcode: 'store',
+            detail: 'expected 3 args (arr idx val), got 2',
+          ),
+        ),
+      );
       expect(
-          parseErr('(assert (forall ((x)) x))'),
-          equals(const BadArgs(
-              opcode: 'forall', detail: 'binder must be (name sort)')));
+        parseErr('(assert (forall x x))'),
+        equals(
+          const BadArgs(opcode: 'forall', detail: 'binders must be a list'),
+        ),
+      );
       expect(
-          parseErr('(assert (/ x 2))'),
-          equals(const BadArgs(
-              opcode: '/',
-              detail:
-                  'both args must be integer literals (rational literal only)')));
+        parseErr('(assert (forall (x) x))'),
+        equals(
+          const BadArgs(opcode: 'forall', detail: 'binder must be (name sort)'),
+        ),
+      );
+      expect(
+        parseErr('(assert (forall ((x Int) (y Int)) x))'),
+        equals(
+          const BadArgs(
+            opcode: 'forall',
+            detail:
+                'expected exactly 1 binder (got 2); multi-binder writes as nested quantifiers',
+          ),
+        ),
+      );
+      expect(
+        parseErr('(assert (forall ((x)) x))'),
+        equals(
+          const BadArgs(opcode: 'forall', detail: 'binder must be (name sort)'),
+        ),
+      );
+      expect(
+        parseErr('(assert (/ x 2))'),
+        equals(
+          const BadArgs(
+            opcode: '/',
+            detail:
+                'both args must be integer literals (rational literal only)',
+          ),
+        ),
+      );
       // Aliases build the canonical variants.
       final p = parseProgram('(assert (<=> a b))');
-      expect((p.instructions()[0] as Assert).pred,
-          equals(core.PIff(const core.PVar('a'), const core.PVar('b'))));
+      expect(
+        (p.instructions()[0] as Assert).pred,
+        equals(core.PIff(const core.PVar('a'), const core.PVar('b'))),
+      );
       final q = parseProgram('(assert (!= a b))');
-      expect((q.instructions()[0] as Assert).pred,
-          equals(core.PNEq(const core.PVar('a'), const core.PVar('b'))));
+      expect(
+        (q.instructions()[0] as Assert).pred,
+        equals(core.PNEq(const core.PVar('a'), const core.PVar('b'))),
+      );
       // Unknown heads are function applications.
       final r = parseProgram('(assert (my-func a 1))');
       expect(
-          (r.instructions()[0] as Assert).pred,
-          equals(core.PApply(
-              f: 'my-func',
-              args: [const core.PVar('a'), core.PInt(BigInt.one)])));
+        (r.instructions()[0] as Assert).pred,
+        equals(
+          core.PApply(
+            f: 'my-func',
+            args: [const core.PVar('a'), core.PInt(BigInt.one)],
+          ),
+        ),
+      );
     });
 
     test('integers lex like the reference', () {
       // Leading zeros and signs are integers, not symbols.
       final p = parseProgram('(assert (+ +007 -0 +5))');
       expect(
-          (p.instructions()[0] as Assert).pred,
-          equals(core.PAdd([
+        (p.instructions()[0] as Assert).pred,
+        equals(
+          core.PAdd([
             core.PInt(BigInt.from(7)),
             core.PInt(BigInt.zero),
-            core.PInt(BigInt.from(5))
-          ])));
+            core.PInt(BigInt.from(5)),
+          ]),
+        ),
+      );
       // Past i128 they are symbols (and fail validation as
       // identifiers only if used as names — here they are vars).
       final big = '9' * 40;
@@ -319,11 +451,14 @@ void main() {
       expect((q.instructions()[0] as Assert).pred, equals(core.PVar(big)));
       // Huge but in-range rationals parse.
       final r = parseProgram(
-          '(assert (/ 170141183460469231731687303715884105727 1))');
+        '(assert (/ 170141183460469231731687303715884105727 1))',
+      );
       expect(
-          (r.instructions()[0] as Assert).pred,
-          equals(core.PReal(
-              core.Rational.fromInt((BigInt.one << 127) - BigInt.one))));
+        (r.instructions()[0] as Assert).pred,
+        equals(
+          core.PReal(core.Rational.fromInt((BigInt.one << 127) - BigInt.one)),
+        ),
+      );
     });
   });
 
@@ -335,9 +470,10 @@ void main() {
         const OptionStr('s'),
         const DeclareVar(name: 'x', sort: core.SortInt()),
         DeclareFn(
-            name: 'f',
-            argSorts: [const core.SortInt()],
-            retSort: const core.SortBool()),
+          name: 'f',
+          argSorts: [const core.SortInt()],
+          retSort: const core.SortBool(),
+        ),
         Assert(pred: const core.PBool(true)),
         const CheckSat(),
         const GetModel(),
@@ -371,28 +507,46 @@ void main() {
 
     test('tab escapes both ways', () {
       expect(
-          parseProgram('(echo "a\\tb")').toString(), equals('(echo "a\\tb")'));
-      expect((parseProgram('(echo "a\\tb")').instructions()[0] as Echo).msg,
-          equals('a\tb'));
+        parseProgram('(echo "a\\tb")').toString(),
+        equals('(echo "a\\tb")'),
+      );
+      expect(
+        (parseProgram('(echo "a\\tb")').instructions()[0] as Echo).msg,
+        equals('a\tb'),
+      );
     });
 
     test('assert and set logic arities', () {
       expect(
-          parseErr('(assert a b)'),
-          equals(const BadArgs(
-              opcode: 'assert', detail: 'expected 1 arg (predicate), got 2')));
+        parseErr('(assert a b)'),
+        equals(
+          const BadArgs(
+            opcode: 'assert',
+            detail: 'expected 1 arg (predicate), got 2',
+          ),
+        ),
+      );
       expect(
-          parseErr('(set-logic QF_LIA QF_BV)'),
-          equals(const BadArgs(
-              opcode: 'set-logic', detail: 'expected 1 arg (logic), got 2')));
+        parseErr('(set-logic QF_LIA QF_BV)'),
+        equals(
+          const BadArgs(
+            opcode: 'set-logic',
+            detail: 'expected 1 arg (logic), got 2',
+          ),
+        ),
+      );
     });
 
     test('quantifier arity', () {
       expect(
-          parseErr('(assert (forall a b c))'),
-          equals(const BadArgs(
-              opcode: 'forall',
-              detail: 'expected 2 args (binders body), got 3')));
+        parseErr('(assert (forall a b c))'),
+        equals(
+          const BadArgs(
+            opcode: 'forall',
+            detail: 'expected 2 args (binders body), got 3',
+          ),
+        ),
+      );
     });
   });
 
@@ -412,8 +566,10 @@ void main() {
 
     test('toString joins with newlines, no trailing', () {
       expect(Program([]).toString(), equals(''));
-      expect(Program([const CheckSat(), const Reset()]).toString(),
-          equals('(check-sat)\n(reset)'));
+      expect(
+        Program([const CheckSat(), const Reset()]).toString(),
+        equals('(check-sat)\n(reset)'),
+      );
     });
 
     test('scope check runs before identifier check', () {

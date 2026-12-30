@@ -139,11 +139,11 @@ final class DeclareVar extends ConstraintInstr {
 
 /// Introduces an uninterpreted function symbol.
 final class DeclareFn extends ConstraintInstr {
-  DeclareFn(
-      {required this.name,
-      required List<core.Sort> argSorts,
-      required this.retSort})
-      : argSorts = List<core.Sort>.of(argSorts);
+  DeclareFn({
+    required this.name,
+    required List<core.Sort> argSorts,
+    required this.retSort,
+  }) : argSorts = List<core.Sort>.of(argSorts);
 
   /// Function name (must be unique within scope).
   final String name;
@@ -471,8 +471,11 @@ String _writeBinary(String op, core.Predicate a, core.Predicate b) =>
     '($op ${_writePredicate(a)} ${_writePredicate(b)})';
 
 String _writeQuantifier(
-        String kind, String variable, core.Sort sort, core.Predicate body) =>
-    '($kind (($variable ${_writeSort(sort)})) ${_writePredicate(body)})';
+  String kind,
+  String variable,
+  core.Sort sort,
+  core.Predicate body,
+) => '($kind (($variable ${_writeSort(sort)})) ${_writePredicate(body)})';
 
 // ---------------------------------------------------------------------------
 // Program + validation
@@ -509,10 +512,10 @@ class Program {
   /// Constructs a `Program` *without* running validation. For
   /// callers that have already validated.
   Program.unchecked(List<ConstraintInstr> instrs)
-      : _instrs = List<ConstraintInstr>.of(instrs);
+    : _instrs = List<ConstraintInstr>.of(instrs);
 
   Program._internal(List<ConstraintInstr> instrs)
-      : _instrs = List<ConstraintInstr>.of(instrs);
+    : _instrs = List<ConstraintInstr>.of(instrs);
 
   final List<ConstraintInstr> _instrs;
 
@@ -580,8 +583,11 @@ final class UnmatchedPop extends ProgramError {
 
 /// An identifier is not safe to round-trip through the text format.
 final class BadIdentifier extends ProgramError {
-  const BadIdentifier(
-      {required this.index, required this.name, required this.reason});
+  const BadIdentifier({
+    required this.index,
+    required this.name,
+    required this.reason,
+  });
 
   /// Zero-based instruction index where the offender appeared.
   final int index;
@@ -679,7 +685,10 @@ void _checkId(int idx, String name) {
   final reason = _validateIdentifier(name);
   if (reason != null) {
     throw BadIdentifier(
-        index: idx, name: _truncateForDiag(name), reason: reason);
+      index: idx,
+      name: _truncateForDiag(name),
+      reason: reason,
+    );
   }
 }
 
@@ -1287,7 +1296,9 @@ ConstraintInstr _formToInstr(_Form form) {
   final head = items[0];
   if (head is! _Atom || head.token is! _Symbol) {
     throw const BadArgs(
-        opcode: '<unknown>', detail: 'first element must be an opcode symbol');
+      opcode: '<unknown>',
+      detail: 'first element must be an opcode symbol',
+    );
   }
   final opcode = (head.token as _Symbol).text;
   final args = items.sublist(1);
@@ -1322,7 +1333,10 @@ ConstraintInstr _formToInstr(_Form form) {
 }
 
 ConstraintInstr _parseNullary(
-    String op, List<_Form> args, ConstraintInstr instr) {
+  String op,
+  List<_Form> args,
+  ConstraintInstr instr,
+) {
   if (args.isNotEmpty) {
     throw BadArgs(opcode: op, detail: 'expected 0 args, got ${args.length}');
   }
@@ -1332,8 +1346,9 @@ ConstraintInstr _parseNullary(
 ConstraintInstr _parseDeclareVar(List<_Form> args) {
   if (args.length != 2) {
     throw BadArgs(
-        opcode: 'declare-var',
-        detail: 'expected 2 args (name sort), got ${args.length}');
+      opcode: 'declare-var',
+      detail: 'expected 2 args (name sort), got ${args.length}',
+    );
   }
   final name = _atomToSymbol(args[0], 'declare-var');
   final sort = _parseSort(args[1]);
@@ -1343,15 +1358,16 @@ ConstraintInstr _parseDeclareVar(List<_Form> args) {
 ConstraintInstr _parseDeclareFn(List<_Form> args) {
   if (args.length != 3) {
     throw BadArgs(
-        opcode: 'declare-fn',
-        detail:
-            'expected 3 args (name (arg-sorts) ret-sort), got ${args.length}');
+      opcode: 'declare-fn',
+      detail: 'expected 3 args (name (arg-sorts) ret-sort), got ${args.length}',
+    );
   }
   final name = _atomToSymbol(args[0], 'declare-fn');
   if (args[1] is! _List) {
     throw const BadArgs(
-        opcode: 'declare-fn',
-        detail: 'second arg must be a (sort sort ...) list');
+      opcode: 'declare-fn',
+      detail: 'second arg must be a (sort sort ...) list',
+    );
   }
   final argSorts = [for (final f in (args[1] as _List).items) _parseSort(f)];
   final retSort = _parseSort(args[2]);
@@ -1361,8 +1377,9 @@ ConstraintInstr _parseDeclareFn(List<_Form> args) {
 ConstraintInstr _parseAssert(List<_Form> args) {
   if (args.length != 1) {
     throw BadArgs(
-        opcode: 'assert',
-        detail: 'expected 1 arg (predicate), got ${args.length}');
+      opcode: 'assert',
+      detail: 'expected 1 arg (predicate), got ${args.length}',
+    );
   }
   return Assert(pred: _parsePredicate(args[0]));
 }
@@ -1370,8 +1387,9 @@ ConstraintInstr _parseAssert(List<_Form> args) {
 ConstraintInstr _parseSetLogic(List<_Form> args) {
   if (args.length != 1) {
     throw BadArgs(
-        opcode: 'set-logic',
-        detail: 'expected 1 arg (logic), got ${args.length}');
+      opcode: 'set-logic',
+      detail: 'expected 1 arg (logic), got ${args.length}',
+    );
   }
   final sym = _atomToSymbol(args[0], 'set-logic');
   final core.Logic logic;
@@ -1399,14 +1417,18 @@ ConstraintInstr _parseSetLogic(List<_Form> args) {
 ConstraintInstr _parseEcho(List<_Form> args) {
   if (args.length != 1) {
     throw BadArgs(
-        opcode: 'echo', detail: 'expected 1 arg (string), got ${args.length}');
+      opcode: 'echo',
+      detail: 'expected 1 arg (string), got ${args.length}',
+    );
   }
   final a = args[0];
   if (a is _Atom && a.token is _Str) {
     return Echo(msg: (a.token as _Str).value);
   }
   throw const BadArgs(
-      opcode: 'echo', detail: 'argument must be a string literal');
+    opcode: 'echo',
+    detail: 'argument must be a string literal',
+  );
 }
 
 const int _maxInt64 = 0x7FFFFFFFFFFFFFFF;
@@ -1415,8 +1437,9 @@ const int _minInt64 = -0x8000000000000000;
 ConstraintInstr _parseSetOption(List<_Form> args) {
   if (args.length != 2) {
     throw BadArgs(
-        opcode: 'set-option',
-        detail: 'expected 2 args (key value), got ${args.length}');
+      opcode: 'set-option',
+      detail: 'expected 2 args (key value), got ${args.length}',
+    );
   }
   final key = _atomToSymbol(args[0], 'set-option');
   final v = args[1];
@@ -1435,7 +1458,9 @@ ConstraintInstr _parseSetOption(List<_Form> args) {
     // than silently truncating.
     if (n < BigInt.from(_minInt64) || n > BigInt.from(_maxInt64)) {
       throw BadArgs(
-          opcode: 'set-option', detail: "integer value $n doesn't fit in i64");
+        opcode: 'set-option',
+        detail: "integer value $n doesn't fit in i64",
+      );
     }
     return SetOption(key: key, value: OptionInt(n.toInt()));
   }
@@ -1443,7 +1468,9 @@ ConstraintInstr _parseSetOption(List<_Form> args) {
     return SetOption(key: key, value: OptionStr((v.token as _Str).value));
   }
   throw const BadArgs(
-      opcode: 'set-option', detail: 'value must be bool / int / string');
+    opcode: 'set-option',
+    detail: 'value must be bool / int / string',
+  );
 }
 
 String _atomToSymbol(_Form form, String opcode) {
@@ -1527,7 +1554,9 @@ core.Predicate _parsePredicate(_Form form) {
     }
     if (t is _Str) {
       throw const BadArgs(
-          opcode: '<predicate>', detail: "string literals aren't predicates");
+        opcode: '<predicate>',
+        detail: "string literals aren't predicates",
+      );
     }
     throw const BadArgs(opcode: '<predicate>', detail: 'unexpected atom shape');
   }
@@ -1541,8 +1570,9 @@ core.Predicate _parsePredicateList(List<_Form> items) {
   final op = _atomToSymbol(items[0], '<predicate>');
   final args = items.sublist(1);
 
-  List<core.Predicate> parseArgs() =>
-      [for (final a in args) _parsePredicate(a)];
+  List<core.Predicate> parseArgs() => [
+    for (final a in args) _parsePredicate(a),
+  ];
 
   (core.Predicate, core.Predicate) binary(List<core.Predicate> ps, String op) {
     if (ps.length != 2) {
@@ -1560,7 +1590,9 @@ core.Predicate _parsePredicateList(List<_Form> items) {
       final ps = parseArgs();
       if (ps.length != 1) {
         throw BadArgs(
-            opcode: 'not', detail: 'expected 1 arg, got ${ps.length}');
+          opcode: 'not',
+          detail: 'expected 1 arg, got ${ps.length}',
+        );
       }
       return core.PNot(ps[0]);
     case '=>':
@@ -1587,13 +1619,16 @@ core.Predicate _parsePredicateList(List<_Form> items) {
       // literal.
       if (args.length != 2) {
         throw BadArgs(
-            opcode: '*', detail: 'expected 2 args, got ${args.length}');
+          opcode: '*',
+          detail: 'expected 2 args, got ${args.length}',
+        );
       }
       final coefForm = args[0];
       if (coefForm is! _Atom || coefForm.token is! _Int) {
         throw const BadArgs(
-            opcode: '*',
-            detail: 'first arg to (*) must be an integer literal (linear)');
+          opcode: '*',
+          detail: 'first arg to (*) must be an integer literal (linear)',
+        );
       }
       final coef = (coefForm.token as _Int).value;
       final term = _parsePredicate(args[1]);
@@ -1614,8 +1649,9 @@ core.Predicate _parsePredicateList(List<_Form> items) {
       final ps = parseArgs();
       if (ps.length != 3) {
         throw BadArgs(
-            opcode: 'ite',
-            detail: 'expected 3 args (cond then else), got ${ps.length}');
+          opcode: 'ite',
+          detail: 'expected 3 args (cond then else), got ${ps.length}',
+        );
       }
       return core.PIte(ps[0], ps[1], ps[2]);
     case 'forall':
@@ -1623,8 +1659,9 @@ core.Predicate _parsePredicateList(List<_Form> items) {
       // (forall ((x Sort)) body)
       if (args.length != 2) {
         throw BadArgs(
-            opcode: op,
-            detail: 'expected 2 args (binders body), got ${args.length}');
+          opcode: op,
+          detail: 'expected 2 args (binders body), got ${args.length}',
+        );
       }
       if (args[0] is! _List) {
         throw BadArgs(opcode: op, detail: 'binders must be a list');
@@ -1634,9 +1671,11 @@ core.Predicate _parsePredicateList(List<_Form> items) {
       // quantifiers.
       if (binders.length != 1) {
         throw BadArgs(
-            opcode: op,
-            detail: 'expected exactly 1 binder (got ${binders.length}); '
-                'multi-binder writes as nested quantifiers');
+          opcode: op,
+          detail:
+              'expected exactly 1 binder (got ${binders.length}); '
+              'multi-binder writes as nested quantifiers',
+        );
       }
       if (binders[0] is! _List || (binders[0] as _List).items.length != 2) {
         throw BadArgs(opcode: op, detail: 'binder must be (name sort)');
@@ -1655,8 +1694,9 @@ core.Predicate _parsePredicateList(List<_Form> items) {
       final ps = parseArgs();
       if (ps.length != 3) {
         throw BadArgs(
-            opcode: 'store',
-            detail: 'expected 3 args (arr idx val), got ${ps.length}');
+          opcode: 'store',
+          detail: 'expected 3 args (arr idx val), got ${ps.length}',
+        );
       }
       return core.PStore(arr: ps[0], idx: ps[1], val: ps[2]);
     case '/':
@@ -1667,8 +1707,9 @@ core.Predicate _parsePredicateList(List<_Form> items) {
         return core.PReal(core.Rational.of(a.value, b.value));
       }
       throw const BadArgs(
-          opcode: '/',
-          detail: 'both args must be integer literals (rational literal only)');
+        opcode: '/',
+        detail: 'both args must be integer literals (rational literal only)',
+      );
     default:
       // Anything else: application of a declared function.
       return core.PApply(f: op, args: parseArgs());
