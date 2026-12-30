@@ -1,17 +1,24 @@
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
-import { VERSION, renderToSvgString, createSvgContext, createSvgVM, assembleSvg } from "../src/index.js";
 import {
+  VERSION,
+  renderToSvgString,
+  createSvgContext,
+  createSvgVM,
+  assembleSvg,
   paintScene,
   paintRect,
-  paintEllipse,
   paintPath,
   paintLine,
+  paintText,
+  type PaintInstruction,
+} from "../src/index.js";
+import {
+  paintEllipse,
   paintGroup,
   paintLayer,
   paintClip,
   paintGradient,
   paintImage,
-  paintText,
   type PaintScene,
   type PixelContainer,
 } from "@coding-adventures/paint-instructions";
@@ -33,9 +40,10 @@ describe("VERSION", () => {
 
 // Simple scene with one rect for reuse
 function simpleScene(): PaintScene {
-  return paintScene(400, 300, "#ffffff", [
+  const instructions: PaintInstruction[] = [
     paintRect(10, 10, 100, 50, { fill: "#3b82f6" }),
-  ]);
+  ];
+  return paintScene(400, 300, "#ffffff", instructions);
 }
 
 // ============================================================================

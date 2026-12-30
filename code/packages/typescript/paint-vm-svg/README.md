@@ -44,6 +44,10 @@ npm install @coding-adventures/paint-vm-svg
 
 ## Usage
 
+The renderer entry point also exports `paintScene`, `paintRect`,
+`paintLine`, `paintPath`, `paintText`, and the `PaintInstruction` type
+used to build curriculum figures.
+
 ### Simple render
 
 ```typescript

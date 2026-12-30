@@ -47,6 +47,7 @@
 export const VERSION = "0.1.0";
 
 import { PaintVM, ExportNotSupportedError } from "@coding-adventures/paint-vm";
+
 import type {
   PaintRect,
   PaintEllipse,
@@ -61,6 +62,15 @@ import type {
   PaintImage,
   PaintScene,
   PathCommand,
+} from "@coding-adventures/paint-instructions";
+
+export {
+  paintLine,
+  paintPath,
+  paintRect,
+  paintScene,
+  paintText,
+  type PaintInstruction,
 } from "@coding-adventures/paint-instructions";
 
 // ============================================================================
