@@ -53,3 +53,30 @@ overflow and atomicity boundaries. The six NN43 numeric-null cases cover single,
 mixed and later-layer coordinates. Library coverage target is at least 95%.
 See [NN41](../../../specs/NN41-native-go-dense-framework.md) and the
 [lesson](../../../learning/machine-learning/native-go-dense-framework.md).
+
+## Single-channel Conv1D on the CPU
+
+`Conv1DValid` returns the complete stride-one windows of one scalar kernel,
+using its taps in authored order. `Conv1DValidBackward` takes an upstream
+feature-map derivative and returns the input, shared tap, and bias gradients.
+
+```go
+input := []float64{1, 2, 4, 8}
+kernel := []float64{3, -2}
+features, err := neuralframework.Conv1DValid(input, kernel, 0.5)
+if err != nil {
+    return err
+}
+gradients, err := neuralframework.Conv1DValidBackward(input, kernel, []float64{2, -3, 5})
+if err != nil {
+    return err
+}
+fmt.Println(features, gradients.Input, gradients.Kernel, gradients.Bias)
+// [-0.5 -1.5 -3.5] [6 -13 21 -10] [16 32] 4
+```
+
+The caller supplies activation, pooling, loss, and optimizer behavior. A
+max-pooling caller can place its upstream value at the selected output
+position and zero elsewhere. The returned slices own their data. The
+[Go Conv1D adjoint spec](../../../specs/NN06-go-valid-conv1d-adjoints.md)
+defines arithmetic order, input limits, and overflow behavior.
