@@ -396,6 +396,9 @@ fn string_prop(value: Option<&PropertyValue>) -> Option<&str> {
         _ => None,
     }
 }
+/// Bounded native causal dilated temporal convolution.
+pub mod causal_conv1d;
+
 fn number_prop(value: Option<&PropertyValue>) -> Option<f64> {
     match value {
         Some(PropertyValue::Number(value)) => Some(*value),
