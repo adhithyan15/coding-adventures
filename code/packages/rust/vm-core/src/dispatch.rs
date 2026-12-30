@@ -290,7 +290,7 @@ fn handle_const(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>
 }
 
 macro_rules! binary_arith_handler {
-    ($name:ident, $op:tt) => {
+    ($name:ident, $op:tt, $checked:expr) => {
         fn $name(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
             // Float track first: an f64-typed op (or one over float operands)
             // computes in `f64` and yields a `Value::Float` — never width-masked.
@@ -299,8 +299,16 @@ macro_rules! binary_arith_handler {
                 if let Some((a, b)) = float_srcs(frame, &instr.srcs, &instr.type_hint)? {
                     Value::Float(a $op b)
                 } else {
+                    // P0 #22826: raw `a $op b` panicked in debug and wrapped in
+                    // release. Every integer op now routes through `int_ops`:
+                    // exact-or-trap at full width, explicit wrap-and-mask at
+                    // narrow widths. Debug and release agree by construction.
                     let (a, b) = int_srcs(frame, &instr.srcs)?;
-                    mask_result(a $op b, &instr.type_hint, ctx.u8_wrap)
+                    let width =
+                        crate::int_ops::IntWidth::from_hint(&instr.type_hint, ctx.u8_wrap);
+                    $checked(a, b, width)
+                        .map(Value::Int)
+                        .map_err(crate::int_ops::trap_error)?
                 }
             };
             if let Some(dest) = &instr.dest {
@@ -311,9 +319,9 @@ macro_rules! binary_arith_handler {
     };
 }
 
-binary_arith_handler!(handle_add, +);
-binary_arith_handler!(handle_sub, -);
-binary_arith_handler!(handle_mul, *);
+binary_arith_handler!(handle_add, +, crate::int_ops::checked_add);
+binary_arith_handler!(handle_sub, -, crate::int_ops::checked_sub);
+binary_arith_handler!(handle_mul, *, crate::int_ops::checked_mul);
 
 fn handle_div(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     // Float division follows IEEE-754: `x / 0.0` is `±inf`/`NaN`, never an
@@ -326,14 +334,13 @@ fn handle_div(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
             Value::Float(a / b)
         } else {
             let (a, b) = int_srcs(frame, &instr.srcs)?;
-            if b == 0 { return Err(VMError::DivisionByZero); }
-            // `i64::MIN / -1` overflows; Rust's `/` panics on it (in every build
-            // profile), which took the whole host process down. The legacy `div`
-            // has backend-dependent edges (LANG83 "Legacy edge behaviour"), so
-            // the VM picks the JVM / generic-JIT answer — two's-complement wrap
-            // (`MIN`) — rather than inventing a trap. `i64_div_floor` is the op
-            // with a *defined* trap.
-            mask_result(a.wrapping_div(b), &instr.type_hint, ctx.u8_wrap)
+            // Owner rule (P0 #23308): `MIN / -1` traps `Trap.Overflow` at every
+            // width. This changes the legacy wrap documented here; the
+            // conformance corpus pins the new behavior on every engine.
+            let width = crate::int_ops::IntWidth::from_hint(&instr.type_hint, ctx.u8_wrap);
+            crate::int_ops::checked_div(a, b, width)
+                .map(Value::Int)
+                .map_err(crate::int_ops::trap_error)?
         }
     };
     if let Some(dest) = &instr.dest {
@@ -347,10 +354,12 @@ fn handle_mod(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
         let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
         int_srcs(frame, &instr.srcs)?
     };
-    if b == 0 { return Err(VMError::DivisionByZero); }
-    // `i64::MIN % -1` is mathematically 0 but panics with Rust's `%`;
-    // `wrapping_rem` returns the 0.
-    let result = mask_result(a.wrapping_rem(b), &instr.type_hint, ctx.u8_wrap);
+    // Routed through `int_ops`: zero divisor is `DivZero`, `MIN % -1` is 0,
+    // and the arithmetic is explicit `wrapping_rem`, so no profile can panic.
+    let width = crate::int_ops::IntWidth::from_hint(&instr.type_hint, ctx.u8_wrap);
+    let result = crate::int_ops::checked_mod(a, b, width)
+        .map(Value::Int)
+        .map_err(crate::int_ops::trap_error)?;
     if let Some(dest) = &instr.dest {
         ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
     }
@@ -522,7 +531,12 @@ fn handle_neg(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
         } else {
             let a = v.as_i64()
                 .ok_or_else(|| VMError::Custom("neg on non-integer".into()))?;
-            mask_result(-a, &instr.type_hint, ctx.u8_wrap)
+            // P0 #22826: plain `-a` panicked on `MIN` in debug, wrapped in
+            // release. Routes through `int_ops` like every other integer op.
+            let width = crate::int_ops::IntWidth::from_hint(&instr.type_hint, ctx.u8_wrap);
+            crate::int_ops::checked_neg(a, width)
+                .map(Value::Int)
+                .map_err(crate::int_ops::trap_error)?
         }
     };
     if let Some(dest) = &instr.dest {
@@ -578,12 +592,13 @@ fn handle_shl(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
         (resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0),
          resolve_src(frame, &instr.srcs, 1)?.as_i64().unwrap_or(0))
     };
-    // Clamp to 0..63 to prevent a panic in debug mode.  Rust panics on
-    // `i64 << n` when n >= 64, and `n as u32` wraps negative n to a huge value.
-    let shift = n.clamp(0, 63) as u32;
-    // A left shift can push bits past the result width — mask them off so
-    // `1u8 << 7` stays `128` and `1u8 << 8` wraps to `0`.
-    let result = mask_result(a << shift, &instr.type_hint, ctx.u8_wrap);
+    // Owner rule (P0 #23308): an amount outside `0..width` traps
+    // `Trap.Overflow`. This changes the legacy silent clamp; the conformance
+    // corpus pins the new behavior. In-range shifts still mask narrow widths.
+    let width = crate::int_ops::IntWidth::from_hint(&instr.type_hint, ctx.u8_wrap);
+    let result = crate::int_ops::checked_shl(a, n, width)
+        .map(Value::Int)
+        .map_err(crate::int_ops::trap_error)?;
     if let Some(dest) = &instr.dest {
         ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
     }
@@ -596,11 +611,12 @@ fn handle_shr(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
         (resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0),
          resolve_src(frame, &instr.srcs, 1)?.as_i64().unwrap_or(0))
     };
-    // Same clamp as shl — prevents panic for out-of-range shift amounts.
-    let shift = n.clamp(0, 63) as u32;
-    // A right shift never grows the value, but mask for consistency so the
-    // result stays canonical for its width.
-    let result = mask_result(a >> shift, &instr.type_hint, ctx.u8_wrap);
+    // Same trap rule as `shl` (P0 #23308): out-of-range amounts trap rather
+    // than clamping. In-range results stay masked for narrow widths.
+    let width = crate::int_ops::IntWidth::from_hint(&instr.type_hint, ctx.u8_wrap);
+    let result = crate::int_ops::checked_shr(a, n, width)
+        .map(Value::Int)
+        .map_err(crate::int_ops::trap_error)?;
     if let Some(dest) = &instr.dest {
         ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
     }

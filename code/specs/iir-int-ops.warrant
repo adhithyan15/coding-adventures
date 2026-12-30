@@ -1,0 +1,311 @@
+-- IO01 -- iir-int-ops: the exact observable contract of IIR integer arithmetic.
+--
+-- Warrant document for the eight integer operations every IIR execution engine
+-- implements (`add`, `sub`, `mul`, `neg`, `div`, `mod`, `shl`, `shr`): what each
+-- op observably returns at each width, when it traps, and what it never does
+-- (panic, diverge between profiles, disagree across engines). This file is the
+-- single description VER00 demands: the Rust oracle crate (`iir-int-oracle`),
+-- the `vm-core` conformance corpus, and the per-backend conformance cells are
+-- all compiled from this contract, never from each other — so two engines
+-- sharing a bug can no longer agree with each other and hide it.
+--
+-- What is covered: the eight ops at five widths (`i64`, `u32`, `u16`, `u8`,
+-- `u4`); the full-width exact-or-trap rule; the narrow wrap-and-mask rule;
+-- division by zero; `MIN / -1`; `MIN % -1`; out-of-range shift amounts.
+-- "Exhaustive" is claimed only where the binder domain is the whole input
+-- space: `u8` (256 x 256) and `u16` operands are enumerated, and the warrant
+-- claims say so in their names. `i64` is SAMPLED over the boundary domain
+-- (extremes, sign edges, powers of two, the exact P0 repro shapes); claims
+-- over `i64` say `_sampled`. Nothing here is stated about float tracks, about
+-- widths above 64, or about the JIT's compiled code (the JIT is code under
+-- test, measured against this contract like every other engine).
+--
+-- The oracles. Every expected value is computed from Warrant's own exact
+-- integers (Int: no overflow) and its total fixed-type builtins (`to_int`,
+-- `checked_add`, `div_trunc`, `rem_trunc`, `wrap`, `max_value`): the exact
+-- sum and the fits-in-64 test, the truncated quotient, the masked narrow
+-- value. Never from `vm-core`, never from the Rust oracle crate, and never
+-- by re-implementing the operation the way the crate builds it. In
+-- particular the models do NOT compute `a + b` in I64 and catch anything:
+-- I64 arithmetic in a model would be the very wrap under test. The claims
+-- state what each operation IS, so every engine's construction is the thing
+-- under test. Traps are `Err` leaves, never flag-carrying values: the engine
+-- answers every input with a value or a trap, exactly as `vm-core`'s
+-- `VMError` does.
+--
+-- Input contracts. Every engine input is hostile (the fault-injection story):
+-- operands are arbitrary machine words, amounts are arbitrary signed words,
+-- and the width comes from untrusted IR. The contract answers every input
+-- with a value or a trap. `ensures no_panic, terminates` on every op is the
+-- machine-checkable form of P0 #22826: no profile may abort the host.
+--
+-- Honest limits, recorded rather than worked around:
+--   * the `i64` claims are sampled, not exhaustive (2^128 cells cannot be
+--     enumerated); exhaustiveness lives at `u8`/`u16` and in the boundary
+--     domain, and the claim names say which is which;
+--   * the narrow wrap law is stated over the low bytes the engine masks;
+--     the masking of upper garbage bits is carried by the wrap models, not
+--     by a claim that upper bits are read;
+--   * step bounds are declarations: no step-bound prover run backs them.
+warrant iir_int_ops v1
+  error IntTrap = OVERFLOW | DIV_ZERO
+
+  -- The result width named by an IIR `type_hint` (`i64` when unhinted).
+  variant Width = W64 | W32 | W16 | W8 | W4
+
+  -- ---- models: the contract, in Warrant integers --------------------------------
+  -- Width in bits, as an exact integer for amount guards.
+  model wbits(w: Width) -> Int = match w with W64 -> 64 | W32 -> 32 | W16 -> 16 | W8 -> 8 | W4 -> 4
+  -- The i64 extremes, derived from the type's own maximum (no magic
+  -- literals for the boundary the whole contract pivots on).
+  model i64_max() -> I64 = max_value<I64>()
+  model i64_min() -> I64 = 0i64 - max_value<I64>() - 1i64
+  -- Exact (unbounded) interpretation of a machine word.
+  model xval(x: I64) -> Int = to_int(x)
+  -- Fits in a signed 64-bit word.
+  model fits64(s: Int) -> Bool = s >= xval(i64_min()) and s <= xval(i64_max())
+  -- Full-width exact-or-trap core, shared by add/sub/mul/neg/div/shifts: the
+  -- exact value when it fits, the overflow trap when it does not.
+  model exact_or_trap(s: Int) -> Result<Int, IntTrap> = if fits64(s) then Ok(s) else Err(IntTrap.OVERFLOW)
+  -- Narrow wrap-and-mask (v0.5.0 register-width contract): the exact value
+  -- reduced to the width, computed here from exact integers, never by
+  -- re-implementing the engine's mask.
+  model wrap32(s: Int) -> Int = to_nat(wrap<U32>(s))
+  model wrap16(s: Int) -> Int = to_nat(wrap<U16>(s))
+  model wrap8(s: Int) -> Int = to_nat(wrap<U8>(s))
+  model wrap4(s: Int) -> Int = to_nat(bit_and(wrap<U8>(s), 15u8))
+  model narrow(s: Int, w: Width) -> Result<Int, IntTrap> = match w with W64 -> exact_or_trap(s) | W32 -> Ok(wrap32(s)) | W16 -> Ok(wrap16(s)) | W8 -> Ok(wrap8(s)) | W4 -> Ok(wrap4(s))
+  -- Per-op models: what the operation IS.
+  model add_model(a: I64, b: I64, w: Width) -> Result<Int, IntTrap> = narrow(xval(a) + xval(b), w)
+  model sub_model(a: I64, b: I64, w: Width) -> Result<Int, IntTrap> = narrow(xval(a) - xval(b), w)
+  model mul_model(a: I64, b: I64, w: Width) -> Result<Int, IntTrap> = narrow(xval(a) * xval(b), w)
+  model neg_model(a: I64, w: Width) -> Result<Int, IntTrap> = narrow(0 - xval(a), w)
+  -- Division: zero divides nowhere; `MIN / -1` traps everywhere (owner rule,
+  -- P0 #23308); otherwise the truncated quotient. `unwrap_or`'s default is
+  -- unreachable (the guards fired first) — it exists because `div_trunc` is
+  -- total only on guarded inputs.
+  model div_model(a: I64, b: I64, w: Width) -> Result<Int, IntTrap> = if b == 0i64 then Err(IntTrap.DIV_ZERO) else if a == i64_min() and b == 0i64 - 1i64 then Err(IntTrap.OVERFLOW) else narrow(to_int(unwrap_or(div_trunc(a, b), 0i64)), w)
+  -- Remainder: zero divides nowhere; `MIN % -1` is mathematically 0 (the
+  -- quotient overflowed, not this operation).
+  model mod_model(a: I64, b: I64, w: Width) -> Result<Int, IntTrap> = if b == 0i64 then Err(IntTrap.DIV_ZERO) else narrow(to_int(unwrap_or(rem_trunc(a, b), 0i64)), w)
+  -- Shifts: the amount is a signed word; outside `0..width` it traps at
+  -- every width (owner rule, P0 #23308). In range, the shift is exact and
+  -- the width rule decides value-vs-mask. `to_nat` rejects signed inputs,
+  -- so the guarded amount crosses through the `U64` bit pattern (identity
+  -- for non-negative values, which the sign guard guarantees); `sar` shifts
+  -- right arithmetically.
+  model shift_ok(n: I64, w: Width) -> Bool = xval(n) >= 0 and xval(n) < wbits(w)
+  model nat_amount(n: I64) -> Nat = to_nat(wrap<U64>(xval(n)))
+  model shl_model(a: I64, n: I64, w: Width) -> Result<Int, IntTrap> = if shift_ok(n, w) then narrow(xval(a) * pow2(nat_amount(n)), w) else Err(IntTrap.OVERFLOW)
+  model shr_model(a: I64, n: I64, w: Width) -> Result<Int, IntTrap> = if shift_ok(n, w) then narrow(xval(sar(a, nat_amount(n))), w) else Err(IntTrap.OVERFLOW)
+  -- Powers of two, as exact integers. `shl(1u64, n)` is exact for every
+  -- allowed amount (call sites guarantee `n < 64` through `shift_ok`, so the
+  -- shift never wraps) — no recursion, which the checker refuses.
+  model pow2(n: Nat) -> Int = to_nat(shl(1u64, n))
+
+  -- ---- the operations -----------------------------------------------------------
+  op iir_add(a: I64, b: I64, w: Width) -> Result<Int, IntTrap>
+  op iir_sub(a: I64, b: I64, w: Width) -> Result<Int, IntTrap>
+  op iir_mul(a: I64, b: I64, w: Width) -> Result<Int, IntTrap>
+  op iir_neg(a: I64, w: Width) -> Result<Int, IntTrap>
+  op iir_div(a: I64, b: I64, w: Width) -> Result<Int, IntTrap>
+  op iir_mod(a: I64, b: I64, w: Width) -> Result<Int, IntTrap>
+  op iir_shl(a: I64, n: I64, w: Width) -> Result<Int, IntTrap>
+  op iir_shr(a: I64, n: I64, w: Width) -> Result<Int, IntTrap>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels iir_add:
+    a public
+    b public
+    w public
+  labels iir_sub:
+    a public
+    b public
+    w public
+  labels iir_mul:
+    a public
+    b public
+    w public
+  labels iir_neg:
+    a public
+    w public
+  labels iir_div:
+    a public
+    b public
+    w public
+  labels iir_mod:
+    a public
+    b public
+    w public
+  labels iir_shl:
+    a public
+    n public
+    w public
+  labels iir_shr:
+    a public
+    n public
+    w public
+
+  -- Every input hostile; every op terminates without panicking, in every
+  -- build profile. This is P0 #22826 as a machine-checked input contract.
+  input iir_add.a:
+    hostile
+    ensures no_panic, terminates
+  input iir_add.b:
+    hostile
+    ensures no_panic, terminates
+  input iir_sub.a:
+    hostile
+    ensures no_panic, terminates
+  input iir_sub.b:
+    hostile
+    ensures no_panic, terminates
+  input iir_mul.a:
+    hostile
+    ensures no_panic, terminates
+  input iir_mul.b:
+    hostile
+    ensures no_panic, terminates
+  input iir_neg.a:
+    hostile
+    ensures no_panic, terminates
+  input iir_div.a:
+    hostile
+    ensures no_panic, terminates
+  input iir_div.b:
+    hostile
+    ensures no_panic, terminates
+  input iir_mod.a:
+    hostile
+    ensures no_panic, terminates
+  input iir_mod.b:
+    hostile
+    ensures no_panic, terminates
+  input iir_shl.a:
+    hostile
+    ensures no_panic, terminates
+  input iir_shl.n:
+    hostile
+    ensures no_panic, terminates
+  input iir_shr.a:
+    hostile
+    ensures no_panic, terminates
+  input iir_shr.n:
+    hostile
+    ensures no_panic, terminates
+
+  -- Declared bounds (declarations: no step-bound prover run backs them).
+  bound iir_add:
+    steps <= 64
+    depth <= 64
+  bound iir_sub:
+    steps <= 64
+    depth <= 64
+  bound iir_mul:
+    steps <= 128
+    depth <= 64
+  bound iir_neg:
+    steps <= 64
+    depth <= 64
+  bound iir_div:
+    steps <= 256
+    depth <= 64
+  bound iir_mod:
+    steps <= 256
+    depth <= 64
+  bound iir_shl:
+    steps <= 64
+    depth <= 64
+  bound iir_shr:
+    steps <= 64
+    depth <= 64
+
+  -- ---- examples: the P0 repro shapes and the width edges, as worked rows ---
+  example add_max_plus_1_traps:
+    iir_add(9223372036854775807i64, 1i64, W64) == Err(IntTrap.OVERFLOW)
+  example sub_min_minus_1_traps:
+    iir_sub(0i64 - 9223372036854775807i64 - 1i64, 1i64, W64) == Err(IntTrap.OVERFLOW)
+  example mul_max_times_2_traps:
+    iir_mul(9223372036854775807i64, 2i64, W64) == Err(IntTrap.OVERFLOW)
+  example neg_min_traps:
+    iir_neg(0i64 - 9223372036854775807i64 - 1i64, W64) == Err(IntTrap.OVERFLOW)
+  example add_u8_wraps_to_44:
+    iir_add(200i64, 100i64, W8) == Ok(44)
+  example div_min_by_minus_1_traps:
+    iir_div(0i64 - 9223372036854775807i64 - 1i64, 0i64 - 1i64, W64) == Err(IntTrap.OVERFLOW)
+  example mod_min_by_minus_1_is_zero:
+    iir_mod(0i64 - 9223372036854775807i64 - 1i64, 0i64 - 1i64, W64) == Ok(0)
+  example div_by_zero_traps:
+    iir_div(1i64, 0i64, W64) == Err(IntTrap.DIV_ZERO)
+  example shl_1_by_64_traps:
+    iir_shl(1i64, 64i64, W64) == Err(IntTrap.OVERFLOW)
+  example shl_1_by_8_in_u8_traps:
+    iir_shl(1i64, 8i64, W8) == Err(IntTrap.OVERFLOW)
+  example shl_1_by_7_in_u8_is_128:
+    iir_shl(1i64, 7i64, W8) == Ok(128)
+
+  -- ---- claims -------------------------------------------------------------------
+  -- Order is deliberate: cheap trap laws first, large enumerations last, so a
+  -- negative control stops at the first claim its fault breaks. Claim names
+  -- are STABLE: later layers link them as `contract.iir_int_ops.<name>`.
+
+  -- Full width, sampled over the boundary domain: each op equals its model.
+  claim add_w64_sampled:
+    forall a: I64, b: I64. iir_add(a, b, W64) == add_model(a, b, W64)
+  claim sub_w64_sampled:
+    forall a: I64, b: I64. iir_sub(a, b, W64) == sub_model(a, b, W64)
+  claim mul_w64_sampled:
+    forall a: I64, b: I64. iir_mul(a, b, W64) == mul_model(a, b, W64)
+  claim neg_w64_sampled:
+    forall a: I64. iir_neg(a, W64) == neg_model(a, W64)
+  claim div_w64_sampled:
+    forall a: I64, b: I64. iir_div(a, b, W64) == div_model(a, b, W64)
+  claim mod_w64_sampled:
+    forall a: I64, b: I64. iir_mod(a, b, W64) == mod_model(a, b, W64)
+  claim shl_w64_sampled:
+    forall a: I64, n: I64. iir_shl(a, n, W64) == shl_model(a, n, W64)
+  claim shr_w64_sampled:
+    forall a: I64, n: I64. iir_shr(a, n, W64) == shr_model(a, n, W64)
+
+  -- The four P0 trap laws, stated separately so a regression names its op.
+  claim add_overflow_traps_w64:
+    forall a: I64, b: I64 | not fits64(xval(a) + xval(b)). iir_add(a, b, W64) == Err(IntTrap.OVERFLOW)
+  claim sub_overflow_traps_w64:
+    forall a: I64, b: I64 | not fits64(xval(a) - xval(b)). iir_sub(a, b, W64) == Err(IntTrap.OVERFLOW)
+  claim mul_overflow_traps_w64:
+    forall a: I64, b: I64 | not fits64(xval(a) * xval(b)). iir_mul(a, b, W64) == Err(IntTrap.OVERFLOW)
+  claim neg_min_traps_w64:
+    forall a: I64 | a == i64_min(). iir_neg(a, W64) == Err(IntTrap.OVERFLOW)
+
+  -- Division edges: zero traps everywhere, `MIN / -1` traps at every width,
+  -- `MIN % -1` is zero.
+  claim div_by_zero_traps_every_width:
+    forall a: I64, b: I64, w: Width | b == 0i64. iir_div(a, b, w) == Err(IntTrap.DIV_ZERO)
+  claim div_min_by_minus_1_traps_every_width:
+    forall a: I64, b: I64, w: Width | a == i64_min() and b == 0i64 - 1i64. iir_div(a, b, w) == Err(IntTrap.OVERFLOW)
+  claim mod_min_by_minus_1_is_zero_every_width:
+    forall a: I64, b: I64, w: Width | a == i64_min() and b == 0i64 - 1i64. iir_mod(a, b, w) == Ok(0)
+
+  -- Shift edges: out-of-range amounts trap at every width.
+  claim shift_amount_out_of_range_traps:
+    forall a: I64, n: I64, w: Width | not shift_ok(n, w). iir_shl(a, n, w) == Err(IntTrap.OVERFLOW)
+  claim shift_right_amount_out_of_range_traps:
+    forall a: I64, n: I64, w: Width | not shift_ok(n, w). iir_shr(a, n, w) == Err(IntTrap.OVERFLOW)
+
+  -- Narrow widths, exhaustive over the binder domains: `u8` fully, `u16`
+  -- fully, `u4` over the low byte (the mask reads only the low 4 bits, so
+  -- the low byte enumerates every case), `u32` over the boundary domain.
+  claim add_u8_exhaustive:
+    forall a: U8, b: U8. iir_add(widen<I64>(a), widen<I64>(b), W8) == Ok(wrap8(to_nat(a) + to_nat(b)))
+  claim sub_u8_exhaustive:
+    forall a: U8, b: U8. iir_sub(widen<I64>(a), widen<I64>(b), W8) == Ok(wrap8(to_nat(a) + 256 - to_nat(b)))
+  claim add_u16_exhaustive:
+    forall a: U16, b: U16. iir_add(widen<I64>(a), widen<I64>(b), W16) == Ok(wrap16(to_nat(a) + to_nat(b)))
+  claim add_u4_low_byte_exhaustive:
+    forall a: U8, b: U8. iir_add(widen<I64>(a), widen<I64>(b), W4) == Ok(wrap4(to_nat(a) + to_nat(b)))
+  claim add_u32_sampled:
+    forall a: I64, b: I64. iir_add(a, b, W32) == Ok(wrap32(xval(a) + xval(b)))

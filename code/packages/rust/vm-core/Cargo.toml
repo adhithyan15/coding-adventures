@@ -11,3 +11,6 @@ path = "src/lib.rs"
 [dependencies]
 gc-core         = { path = "../gc-core" }
 interpreter-ir  = { path = "../interpreter-ir" }
+
+[dev-dependencies]
+iir-int-oracle  = { path = "../iir-int-oracle" }

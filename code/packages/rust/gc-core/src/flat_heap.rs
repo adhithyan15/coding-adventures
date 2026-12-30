@@ -358,6 +358,25 @@ pub struct FlatHeap {
     /// moving path — so an embedder attesting here is attesting to the moving cycle's
     /// stricter bar too, not just the non-moving one's, from the moment it opts in.
     auto_minor: bool,
+    /// **Allocation-fault injection** (test seam): when `Some(n)`, the next `n`
+    /// allocations succeed and the one after is *forced* to fail — returned as
+    /// null, exactly the fail-to-null contract a real OOM produces — then the
+    /// hook disarms itself to `None`. `Some(0)` fails the very next alloc.
+    /// `None` (the default) disables injection: every failure is a real one.
+    ///
+    /// The forced failure is indistinguishable from a genuine OOM downstream:
+    /// no new error mode, no panic, no flag on the heap — which is the point.
+    /// `vm-core`'s `handle_gc_alloc` turns the null into a typed
+    /// `VMError::Custom("gc_alloc: allocation failed")`, and the
+    /// `fault_injection` conformance test walks a program failing each
+    /// successive alloc to prove every site handles it. See
+    /// [`Self::set_alloc_fault_after`] and [`Self::faults_injected`].
+    alloc_fault_after: Option<u64>,
+    /// Cumulative count of forced allocation failures injected by
+    /// [`Self::set_alloc_fault_after`]. Lets a test assert the hook fired
+    /// exactly as often as armed — a silent no-fire would otherwise pass a
+    /// test that expects an error for a different reason.
+    faults_injected: u64,
 }
 
 /// The resumable state of an incremental sweep — the sweep-phase analogue of the mark's
@@ -540,7 +559,30 @@ impl FlatHeap {
             minor_streak: 0,
             max_minor_streak: DEFAULT_MAX_MINOR_STREAK,
             auto_minor: false,
+            alloc_fault_after: None,
+            faults_injected: 0,
         }
+    }
+
+    /// Arm the allocation-fault hook: the next `after` allocations succeed,
+    /// the following one is forced to fail (null, like a real OOM), then the
+    /// hook disarms. `after = 0` fails the very next alloc.
+    ///
+    /// Single-shot by design: to cover every alloc site in a program, arm,
+    /// run, and re-arm with the next index — the `fault_injection`
+    /// conformance test in `vm-core` does exactly this walk.
+    pub fn set_alloc_fault_after(&mut self, after: u64) {
+        self.alloc_fault_after = Some(after);
+    }
+
+    /// Disarm the hook without firing. Returns `true` if a hook was armed.
+    pub fn clear_alloc_fault(&mut self) -> bool {
+        self.alloc_fault_after.take().is_some()
+    }
+
+    /// How many forced failures have been injected over this heap's life.
+    pub fn faults_injected(&self) -> u64 {
+        self.faults_injected
     }
 
     /// Set the **tenuring threshold** — how many collections a young object must
@@ -608,6 +650,17 @@ impl FlatHeap {
     /// Allocate with an opaque class that follows the object through compaction.
     /// The class is independent of the tracing layout identified by `kind`.
     pub fn alloc_with_class(&mut self, n: usize, kind: u16, class: u8) -> *mut u8 {
+        // Allocation-fault injection (test seam): a forced failure returns
+        // null through the exact same path as a real OOM — no new error
+        // mode, no panic. Single-shot: firing disarms the hook.
+        if let Some(remaining) = self.alloc_fault_after {
+            if remaining == 0 {
+                self.alloc_fault_after = None;
+                self.faults_injected += 1;
+                return ptr::null_mut();
+            }
+            self.alloc_fault_after = Some(remaining - 1);
+        }
         if n == 0 {
             return ptr::null_mut();
         }

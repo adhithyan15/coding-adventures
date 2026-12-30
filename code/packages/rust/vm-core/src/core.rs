@@ -668,6 +668,16 @@ impl VMCore {
         &self.heap
     }
 
+    /// Mutable view of the shared GC heap: the fault-injection seam.
+    ///
+    /// Tests arm `set_alloc_fault_after` here to force allocation failures
+    /// and prove every `gc_alloc` site in a program returns a typed error
+    /// instead of panicking or corrupting memory — vm-core runs standalone,
+    /// with no other component in the loop.
+    pub fn gc_heap_mut(&mut self) -> &mut gc_core::FlatHeap {
+        &mut self.heap
+    }
+
     // ── LANG17: branch / loop / hot-function introspection ────────────────
 
     /// Names of functions called at least `threshold` times.
@@ -1687,6 +1697,24 @@ mod tests {
         VMCore::new().execute(&mut m, "main", &[]).unwrap().unwrap().as_i64().unwrap()
     }
 
+    /// Run `r = op(a, b)` with the given result `type_hint`, returning the
+    /// raw outcome so trapping edges can assert the trap kind.
+    fn run_binop_result(op: &str, a: i64, b: i64, ty: &str) -> Result<Value, crate::errors::VMError> {
+        let fn_ = IIRFunction::new(
+            "main", vec![], "i64",
+            vec![
+                IIRInstr::new("const", Some("a".into()), vec![Operand::Int(a)], "i64"),
+                IIRInstr::new("const", Some("b".into()), vec![Operand::Int(b)], "i64"),
+                IIRInstr::new(op, Some("r".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("b".into())], ty),
+                IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
+            ],
+        );
+        let mut m = IIRModule::new("test", "test");
+        m.add_or_replace(fn_);
+        VMCore::new().execute(&mut m, "main", &[]).map(|o| o.unwrap())
+    }
+
     /// Run `op a` (unary) with the given result `type_hint`.
     fn run_unop(op: &str, a: i64, ty: &str) -> i64 {
         let fn_ = IIRFunction::new(
@@ -1719,7 +1747,12 @@ mod tests {
     #[test]
     fn u8_left_shift_masks_off_high_bits() {
         assert_eq!(run_binop("shl", 1, 7, "u8"), 128);
-        assert_eq!(run_binop("shl", 1, 8, "u8"), 0);        // shifted past the byte
+        // Owner rule (P0 #23308): an amount outside `0..width` traps instead
+        // of clamping, so `1u8 << 8` no longer wraps to 0.
+        assert!(matches!(
+            run_binop_result("shl", 1, 8, "u8"),
+            Err(crate::errors::VMError::Trap { kind }) if kind == "Trap.Overflow"
+        ));
         assert_eq!(run_binop("shl", 3, 6, "u8"), 192);      // 0b11000000
     }
 
@@ -2094,7 +2127,13 @@ mod tests {
     #[test]
     fn legacy_div_and_mod_no_longer_panic_on_min_by_minus_one() {
         // Used to abort the host with "attempt to divide with overflow".
-        assert_eq!(run_i64_op("div", i64::MIN, -1).unwrap(), Value::Int(i64::MIN));
+        // Owner rule (P0 #23308): legacy `div` no longer wraps `MIN / -1`;
+        // it traps `Trap.Overflow` like every other full-width overflow.
+        // `mod` is unaffected (`MIN % -1` is mathematically 0).
+        assert!(matches!(
+            run_i64_op("div", i64::MIN, -1),
+            Err(crate::errors::VMError::Trap { kind }) if kind == "Trap.Overflow"
+        ));
         assert_eq!(run_i64_op("mod", i64::MIN, -1).unwrap(), Value::Int(0));
         assert!(matches!(run_i64_op("div", 1, 0), Err(crate::errors::VMError::DivisionByZero)));
     }

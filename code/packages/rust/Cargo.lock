@@ -8682,6 +8682,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "iir-int-oracle"
+version = "0.1.0"
+
+[[package]]
 name = "iir-linker"
 version = "0.1.0"
 dependencies = [
@@ -17283,6 +17287,7 @@ name = "vm-core"
 version = "0.33.0"
 dependencies = [
  "gc-core",
+ "iir-int-oracle",
  "interpreter-ir",
 ]
 

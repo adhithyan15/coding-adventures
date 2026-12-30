@@ -1,0 +1,11 @@
+[package]
+name = "iir-int-oracle"
+version = "0.1.0"
+edition = "2021"
+description = "Independent integer-operation oracle for IIR engines: the observable contract for add/sub/mul/neg/div/mod/shl/shr that every engine (vm-core, jit, iir-to-*, fake VM, fake backend) is measured against, so two engines sharing a bug can no longer agree with each other and hide it."
+
+[lib]
+name = "iir_int_oracle"
+path = "src/lib.rs"
+
+[dev-dependencies]

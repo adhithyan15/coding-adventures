@@ -4417,3 +4417,55 @@ fn collect_minor_compacting_pins_child_reached_only_via_interior_pointer() {
          (an interior pointer to it can never be rewritten by fixup)"
     );
 }
+
+/// Fault injection, `fail_next` shape: arming with `after = 0` fails the very
+/// next alloc with a null — the same null a real OOM returns — and disarms,
+/// so the alloc after succeeds again. The counter proves the hook fired
+/// exactly once (a silent no-fire must fail loudly, not pass vacuously).
+#[test]
+fn alloc_fault_after_zero_fails_exactly_the_next_alloc() {
+    let mut heap = FlatHeap::new();
+    heap.set_alloc_fault_after(0);
+    assert!(heap.alloc(16, 0).is_null(), "armed fault must fail the next alloc");
+    assert_eq!(heap.faults_injected(), 1);
+    assert!(!heap.alloc(16, 0).is_null(), "hook is single-shot: it disarms after firing");
+    assert_eq!(heap.faults_injected(), 1);
+}
+
+/// Fault injection, sequencing: `after = k` lets `k` allocs succeed, fails
+/// the next, and leaves the heap fully usable afterwards.
+#[test]
+fn alloc_fault_after_k_succeeds_k_then_fails_one() {
+    let mut heap = FlatHeap::new();
+    heap.set_alloc_fault_after(2);
+    assert!(!heap.alloc(16, 0).is_null());
+    assert!(!heap.alloc(16, 0).is_null());
+    assert_eq!(heap.faults_injected(), 0, "no failure before the countdown ends");
+    assert!(heap.alloc(16, 0).is_null(), "the (k+1)th alloc must fail");
+    assert_eq!(heap.faults_injected(), 1);
+    assert!(!heap.alloc(16, 0).is_null(), "heap is usable after the forced failure");
+}
+
+/// Disarming without firing: nothing fails, nothing is counted.
+#[test]
+fn clear_alloc_fault_disarms_without_firing() {
+    let mut heap = FlatHeap::new();
+    heap.set_alloc_fault_after(0);
+    assert!(heap.clear_alloc_fault(), "a hook was armed");
+    assert!(!heap.clear_alloc_fault(), "second clear finds nothing armed");
+    assert!(!heap.alloc(16, 0).is_null());
+    assert_eq!(heap.faults_injected(), 0);
+}
+
+/// A forced failure disturbs nothing: live-byte and object accounting skip
+/// the failed alloc exactly as they skip a real OOM null.
+#[test]
+fn alloc_fault_leaves_accounting_untouched() {
+    let mut heap = FlatHeap::new();
+    heap.alloc(16, 0);
+    let (bytes, count) = (heap.live_bytes(), heap.object_count());
+    heap.set_alloc_fault_after(0);
+    assert!(heap.alloc(16, 0).is_null());
+    assert_eq!(heap.live_bytes(), bytes, "failed alloc adds no live bytes");
+    assert_eq!(heap.object_count(), count, "failed alloc adds no object");
+}
