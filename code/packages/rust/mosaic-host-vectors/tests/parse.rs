@@ -3,7 +3,7 @@
 mod common;
 
 use common::{json, FULL};
-use mosaic_host_vectors::corpus::COUNTER;
+use mosaic_host_vectors::corpus::{BUTTON_DISABLED_INVOKE, COUNTER};
 use mosaic_host_vectors::parse::*;
 use mosaic_host_vectors::schema::*;
 use mosaic_host_vectors::JsonValue;
@@ -64,6 +64,36 @@ fn the_counter_corpus_parses_under_its_own_names_and_drives_both_ways() {
         let vector = parse(source.as_bytes()).unwrap();
         assert_eq!(vector.name, name);
         assert_eq!(vector.drive, Drive::Both);
+    }
+}
+
+#[test]
+fn disabled_agent_refusal_is_limited_to_one_exact_both_mode_invoke() {
+    let source = BUTTON_DISABLED_INVOKE.1;
+    let valid = parse(source.as_bytes()).unwrap();
+    assert!(matches!(
+        valid.steps.as_slice(),
+        [Step::InvokeDisabled { .. }]
+    ));
+
+    for (from, to) in [
+        (
+            "\"vector\": \"button_disabled_invoke\",",
+            "\"vector\": \"button_disabled_invoke\", \"drive\": \"agent\",",
+        ),
+        ("\"action\": \"invoke\"", "\"action\": \"focus\""),
+        ("\"states\": [\"disabled\"]", "\"states\": []"),
+        (
+            "\"portCalls\": []",
+            "\"portCalls\": [{\"port\":\"p\",\"operation\":\"o\"}]",
+        ),
+    ] {
+        let changed = source.replacen(from, to, 1);
+        assert_ne!(changed, source, "test mutation was not applied: {from}");
+        assert!(
+            parse(changed.as_bytes()).is_err(),
+            "mutation should be refused: {from}"
+        );
     }
 }
 

@@ -387,6 +387,14 @@ fn vector(value: &JsonValue) -> Result<Vector, ParseError> {
     if vector.class() == Class::Core && vector.drive != Drive::Both {
         return fail("$.drive", ErrorKind::Contradiction);
     }
+    if vector
+        .steps
+        .iter()
+        .any(|step| matches!(step, Step::InvokeDisabled { .. }))
+        && !vector.valid_disabled_refusal()
+    {
+        return fail("$.steps", ErrorKind::Contradiction);
+    }
     Ok(vector)
 }
 
@@ -470,7 +478,11 @@ fn step(value: &JsonValue, path: &str) -> Result<Step, ParseError> {
 }
 
 fn act(value: &JsonValue, path: &str) -> Result<Step, ParseError> {
-    let object = Object::new(value, path, &["role", "name", "action", "value"])?;
+    let object = Object::new(
+        value,
+        path,
+        &["role", "name", "action", "value", "agentRefusal"],
+    )?;
     let action = object.word("action", Action::from_text)?;
     let new_value = match object.get("value") {
         Some(value) => Some(scalar(value, &object.path_of("value"))?),
@@ -479,14 +491,27 @@ fn act(value: &JsonValue, path: &str) -> Result<Step, ParseError> {
     if new_value.is_some() != (action == Action::SetValue) {
         return fail(&object.path_of("value"), ErrorKind::Contradiction);
     }
-    Ok(Step::Act {
-        target: Target {
-            role: object.word("role", Role::from_text)?,
-            name: object.name("name", accessible_name)?,
-        },
-        action,
-        value: new_value,
-    })
+    let target = Target {
+        role: object.word("role", Role::from_text)?,
+        name: object.name("name", accessible_name)?,
+    };
+    let refusal = match object.get("agentRefusal") {
+        None => None,
+        Some(value) => Some(word(value, &object.path_of("agentRefusal"), |text| {
+            (text == "disabled").then_some(())
+        })?),
+    };
+    match refusal {
+        Some(()) if action == Action::Invoke && new_value.is_none() => {
+            Ok(Step::InvokeDisabled { target })
+        }
+        Some(_) => fail(&object.path_of("agentRefusal"), ErrorKind::Contradiction),
+        None => Ok(Step::Act {
+            target,
+            action,
+            value: new_value,
+        }),
+    }
 }
 
 /// A typed node value: text, number or toggle.

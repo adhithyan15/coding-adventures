@@ -33,6 +33,13 @@ pub const BUTTON: [(&str, &str); 2] = [
     ),
 ];
 
+/// The disabled Button invocation refusal vector, kept separate so `BUTTON`
+/// retains its original public array length.
+pub const BUTTON_DISABLED_INVOKE: (&str, &str) = (
+    "button_disabled_invoke",
+    include_str!("../vectors/button_disabled_invoke.json"),
+);
+
 /// Committed vectors allowed a `drive` other than `both`, each with why.
 ///
 /// Every UI vector is meant to be driven by input **and** by an agent, from

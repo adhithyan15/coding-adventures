@@ -409,6 +409,7 @@
 //!         DriveError::Unavailable => {}
 //!         DriveError::Unsupported => {}
 //!         DriveError::Refused => {}
+//!         DriveError::RefusedDisabled => {}
 //!         DriveError::Failed => {}
 //!         _ => {}
 //!     }

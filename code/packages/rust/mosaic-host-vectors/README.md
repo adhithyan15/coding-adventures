@@ -107,15 +107,18 @@ apart from "required but did not run" (`NotLive`). `Summary` counts the two
 classes separately.
 
 The three counter vectors are **core** vectors and pass as such
-(`tests/counter.rs`). `corpus::BUTTON` contains two UI vectors for the toolkit
-Button. Primary invokes the named button and expects one `onClick`. Disabled
-observes the named, disabled button at mount and expects zero dispatch.
+(`tests/counter.rs`). `corpus::BUTTON` contains two UI vectors for the
+toolkit Button; `corpus::BUTTON_DISABLED_INVOKE` exposes the disabled invoke
+case separately. Primary invokes the named button and expects one `onClick`.
+Disabled mount observes the named, disabled button and expects zero dispatch.
+Disabled invoke passes the normal invoke step to both drivers, accepts only the
+typed `DriveError::RefusedDisabled` from the agent, then compares each driver's
+observation and the two modes' results.
 `tests/button.rs` checks both driver slots and exercises wrong observations and
 injected failures using scripted drivers.
 
 Platform coverage requires an adapter that actually mounts the fixture and
-records what happened. Disabled activation needs a separate adapter test
-because V1 has no expected refusal outcome.
+records what happened.
 
 ## Weakness matrix (UI96 rule F13)
 

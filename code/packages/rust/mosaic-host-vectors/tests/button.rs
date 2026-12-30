@@ -4,14 +4,15 @@
 mod common;
 
 use common::{FakeClock, FakeDriver, Fault};
-use mosaic_host_vectors::corpus::BUTTON;
+use mosaic_host_vectors::corpus::{BUTTON, BUTTON_DISABLED_INVOKE};
 use mosaic_host_vectors::parse::parse;
 use mosaic_host_vectors::run::{
     run, Actor, Dispatch, DriveError, Driver, Drivers, Failure, FailureKind, NotLive, Observation,
     Report, RunLimits, Status,
 };
 use mosaic_host_vectors::schema::{
-    Action, Class, DriveMode, Node, Profile, Role, State, Step, Target, Vector,
+    Action, Class, DriveMode, Fixture, Node, Profile, Role, State, Step, Target, TreeAssertion,
+    Vector,
 };
 use mosaic_host_vectors::JsonValue;
 
@@ -131,6 +132,218 @@ fn disabled_mount_requires_both_drivers_and_positive_accessibility_evidence() {
         assert_eq!(report.status, Status::Fail(Failure { kind, at: Some(0) }));
         assert_eq!(report.agent, Some(Status::Pass));
     }
+}
+
+#[test]
+fn disabled_invoke_accepts_only_typed_agent_refusal_and_still_compares_observations() {
+    let vector = parse(BUTTON_DISABLED_INVOKE.1.as_bytes()).unwrap();
+    let clock = FakeClock::default();
+    let observed = button("Disabled", true, vec![]);
+    let mut input = FakeDriver::new(DriveMode::Input, observed.clone(), &clock);
+    let mut agent = FakeDriver::new(DriveMode::Agent, observed.clone(), &clock)
+        .with(Fault::Perform(DriveError::RefusedDisabled));
+    let report = drive(&vector, &mut input, Some(&mut agent), &clock);
+    assert_eq!(report.input, Some(Status::Pass));
+    assert_eq!(report.agent, Some(Status::Pass));
+    assert_eq!(report.status, Status::Pass);
+    assert_eq!(input.performed, [invoke("Disabled")]);
+    assert_eq!(agent.performed, [invoke("Disabled")]);
+
+    agent.fault = Fault::None;
+    let report = drive(&vector, &mut input, Some(&mut agent), &clock);
+    assert_eq!(
+        report.agent,
+        Some(Status::Fail(Failure {
+            kind: FailureKind::MissingExpectedRefusal,
+            at: Some(0),
+        }))
+    );
+
+    input.fault = Fault::Perform(DriveError::RefusedDisabled);
+    agent.fault = Fault::Perform(DriveError::RefusedDisabled);
+    let report = drive(&vector, &mut input, Some(&mut agent), &clock);
+    assert_eq!(
+        report.input,
+        Some(Status::Fail(Failure {
+            kind: FailureKind::RefusedDisabled,
+            at: Some(0),
+        }))
+    );
+    input.fault = Fault::None;
+
+    // A refusal from a pending poll is the same typed outcome, and still
+    // requires observation and exact comparison after the refusal.
+    agent.performed.clear();
+    agent.fault = Fault::Poll(DriveError::RefusedDisabled);
+    let report = drive(&vector, &mut input, Some(&mut agent), &clock);
+    assert_eq!(report.status, Status::Pass);
+
+    agent.fault = Fault::Perform(DriveError::Refused);
+    let report = drive(&vector, &mut input, Some(&mut agent), &clock);
+    assert_eq!(
+        report.agent,
+        Some(Status::Fail(Failure {
+            kind: FailureKind::Refused,
+            at: Some(0),
+        }))
+    );
+
+    agent.fault = Fault::Perform(DriveError::RefusedDisabled);
+    agent.observation = button("Other", true, vec![]);
+    let report = drive(&vector, &mut input, Some(&mut agent), &clock);
+    assert_eq!(
+        report.agent,
+        Some(Status::Fail(Failure {
+            kind: FailureKind::NodeUnexpected,
+            at: None,
+        }))
+    );
+
+    agent.observation = Observation {
+        tree: vec![
+            Node {
+                role: Role::Button,
+                name: Some("Disabled".into()),
+                value: None,
+                states: vec![State::Disabled],
+            },
+            Node {
+                role: Role::Button,
+                name: Some("Disabled".into()),
+                value: None,
+                states: vec![State::Disabled],
+            },
+        ],
+        ..Observation::default()
+    };
+    let report = drive(&vector, &mut input, Some(&mut agent), &clock);
+    assert_eq!(
+        report.agent,
+        Some(Status::Fail(Failure {
+            kind: FailureKind::NodeUnexpected,
+            at: None,
+        }))
+    );
+
+    agent.observation = button("Disabled", true, vec![click(Actor::Agent)]);
+    let report = drive(&vector, &mut input, Some(&mut agent), &clock);
+    assert_eq!(
+        report.agent,
+        Some(Status::Fail(Failure {
+            kind: FailureKind::Dispatched,
+            at: Some(0),
+        }))
+    );
+
+    agent.observation = Observation {
+        port_calls: vec![mosaic_host_vectors::schema::PortCall {
+            port: "storage".into(),
+            operation: "write".into(),
+            args: JsonValue::Null,
+        }],
+        ..button("Disabled", true, vec![])
+    };
+    let report = drive(&vector, &mut input, Some(&mut agent), &clock);
+    assert_eq!(
+        report.agent,
+        Some(Status::Fail(Failure {
+            kind: FailureKind::PortCalls,
+            at: Some(0),
+        }))
+    );
+}
+
+#[test]
+fn runner_rejects_hand_built_disabled_refusal_with_wrong_drive() {
+    let mut vector = parse(BUTTON_DISABLED_INVOKE.1.as_bytes()).unwrap();
+    vector.drive = mosaic_host_vectors::schema::Drive::Agent;
+    let clock = FakeClock::default();
+    let mut input = FakeDriver::new(DriveMode::Input, button("Disabled", true, vec![]), &clock);
+    let mut agent = FakeDriver::new(DriveMode::Agent, button("Disabled", true, vec![]), &clock);
+    let report = drive(&vector, &mut input, Some(&mut agent), &clock);
+    assert_eq!(
+        report.status,
+        Status::Fail(Failure {
+            kind: FailureKind::InvalidVector,
+            at: None
+        })
+    );
+    assert_eq!(agent.starts, 0);
+    assert_eq!(input.starts, 0);
+}
+
+#[test]
+fn runner_rejects_hand_built_duplicate_fixture_keys() {
+    let mut vector = parse(BUTTON_DISABLED_INVOKE.1.as_bytes()).unwrap();
+    let mosaic_host_vectors::schema::Fixture::Component { props, .. } = &mut vector.fixture else {
+        panic!("Button vector must use a component fixture");
+    };
+    let JsonValue::Object(fields) = props else {
+        panic!("component props must be an object");
+    };
+    fields.push(("disabled".into(), JsonValue::Bool(false)));
+
+    let clock = FakeClock::default();
+    let mut input = FakeDriver::new(DriveMode::Input, button("Disabled", true, vec![]), &clock);
+    let mut agent = FakeDriver::new(DriveMode::Agent, button("Disabled", true, vec![]), &clock);
+    let report = drive(&vector, &mut input, Some(&mut agent), &clock);
+    assert_eq!(
+        report.status,
+        Status::Fail(Failure {
+            kind: FailureKind::InvalidVector,
+            at: None,
+        })
+    );
+    assert_eq!(input.starts, 0);
+    assert_eq!(agent.starts, 0);
+
+    let mut vector = parse(BUTTON_DISABLED_INVOKE.1.as_bytes()).unwrap();
+    let duplicate = vector.expect.tree[0].clone();
+    vector.expect.tree.push(duplicate);
+    let report = drive(&vector, &mut input, Some(&mut agent), &clock);
+    assert_eq!(
+        report.status,
+        Status::Fail(Failure {
+            kind: FailureKind::InvalidVector,
+            at: None,
+        })
+    );
+}
+
+#[test]
+fn runner_rejects_hand_built_disabled_refusal_with_invalid_target_name() {
+    let mut vector = parse(BUTTON_DISABLED_INVOKE.1.as_bytes()).unwrap();
+    let invalid = "\u{200b}".to_string();
+    let Step::InvokeDisabled { target } = &mut vector.steps[0] else {
+        panic!("expected disabled invoke marker");
+    };
+    target.name = invalid.clone();
+    let Fixture::Component { props, .. } = &mut vector.fixture else {
+        panic!("expected Button component fixture");
+    };
+    let JsonValue::Object(fields) = props else {
+        panic!("expected object props");
+    };
+    fields.iter_mut().find(|(key, _)| key == "label").unwrap().1 =
+        JsonValue::String(invalid.clone());
+    let TreeAssertion::Present(node) = &mut vector.expect.tree[0] else {
+        panic!("expected positive tree assertion");
+    };
+    node.name = Some(invalid);
+
+    let clock = FakeClock::default();
+    let mut input = FakeDriver::new(DriveMode::Input, button("Disabled", true, vec![]), &clock);
+    let mut agent = FakeDriver::new(DriveMode::Agent, button("Disabled", true, vec![]), &clock);
+    let report = drive(&vector, &mut input, Some(&mut agent), &clock);
+    assert_eq!(
+        report.status,
+        Status::Fail(Failure {
+            kind: FailureKind::InvalidVector,
+            at: None,
+        })
+    );
+    assert_eq!(input.starts, 0);
+    assert_eq!(agent.starts, 0);
 }
 
 #[test]

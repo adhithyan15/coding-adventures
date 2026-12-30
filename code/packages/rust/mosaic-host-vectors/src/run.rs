@@ -140,6 +140,8 @@ pub enum DriveError {
     Unsupported,
     /// The fixture refused the step (stale, disabled, not permitted). A failure.
     Refused,
+    /// The agent explicitly refused an invoke because its target is disabled.
+    RefusedDisabled,
     /// The fixture or the driver broke. A failure.
     Failed,
 }
@@ -222,10 +224,16 @@ pub enum NotLive {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FailureKind {
+    /// A hand-built vector violates the closed disabled-refusal constraints.
+    InvalidVector,
     /// The driver in this slot says it implements the other mode.
     WrongDriver,
     /// The fixture refused.
     Refused,
+    /// The expected typed disabled refusal occurred outside its designated agent step.
+    RefusedDisabled,
+    /// The designated agent invoke completed without its expected typed refusal.
+    MissingExpectedRefusal,
     /// The driver or fixture broke.
     Broke,
     /// The driver panicked.
@@ -398,6 +406,11 @@ pub fn run(
 ) -> Report {
     let applies = vector.profiles.includes(profile);
     let mixed = vector.mixed_at().is_some();
+    let has_disabled_step = vector
+        .steps
+        .iter()
+        .any(|step| matches!(step, Step::InvokeDisabled { .. }));
+    let invalid_refusal = has_disabled_step && !vector.valid_disabled_refusal();
     // Only the two user-facing runs are compared with each other.
     let mut seen: Vec<Observation> = Vec::new();
     let mut run_mode = |mode: DriveMode, driver: Option<&mut dyn Driver>| {
@@ -405,6 +418,9 @@ pub fn run(
             return None;
         }
         // Before the profile: a malformed vector is reported everywhere.
+        if invalid_refusal {
+            return Some(Status::Fail(failure(FailureKind::InvalidVector, None)));
+        }
         if mixed {
             return Some(Status::NotLive(NotLive::MixedClasses));
         }
@@ -494,6 +510,7 @@ impl Session<'_, '_> {
             DriveError::Unavailable => Status::NotLive(NotLive::Unavailable),
             DriveError::Unsupported => Status::NotLive(NotLive::Unsupported),
             DriveError::Refused => fail(FailureKind::Refused),
+            DriveError::RefusedDisabled => fail(FailureKind::RefusedDisabled),
             DriveError::Failed => fail(FailureKind::Broke),
         })
     }
@@ -502,19 +519,39 @@ impl Session<'_, '_> {
     fn settle(
         &mut self,
         at: Option<usize>,
+        accept_disabled: bool,
         begin: impl FnOnce(&mut dyn Driver) -> Result<Progress, DriveError>,
     ) -> Result<(), Status> {
         let since = self.clock.now_millis();
-        let mut progress = self.call(since, at, begin)?;
+        let mut progress = match self.call(since, at, begin) {
+            Err(Status::Fail(Failure {
+                kind: FailureKind::RefusedDisabled,
+                ..
+            })) if accept_disabled => return Ok(()),
+            result => result?,
+        };
         let mut polls = 0;
         while progress == Progress::Pending {
             if polls >= self.limits.max_polls {
                 return Err(Status::Fail(failure(FailureKind::TimedOut, at)));
             }
             polls += 1;
-            progress = self.call(since, at, |driver| driver.poll())?;
+            progress = match self.call(since, at, |driver| driver.poll()) {
+                Err(Status::Fail(Failure {
+                    kind: FailureKind::RefusedDisabled,
+                    ..
+                })) if accept_disabled => return Ok(()),
+                result => result?,
+            };
         }
-        Ok(())
+        if accept_disabled {
+            Err(Status::Fail(failure(
+                FailureKind::MissingExpectedRefusal,
+                at,
+            )))
+        } else {
+            Ok(())
+        }
     }
 
     fn run(
@@ -528,9 +565,22 @@ impl Session<'_, '_> {
         if claimed != mode {
             return Err(Status::Fail(failure(FailureKind::WrongDriver, None)));
         }
-        self.settle(None, |driver| driver.start(&vector.fixture, profile))?;
+        self.settle(None, false, |driver| driver.start(&vector.fixture, profile))?;
         for (index, step) in vector.steps.iter().enumerate() {
-            self.settle(Some(index), |driver| driver.perform(step))?;
+            let normalized;
+            let step = if let Step::InvokeDisabled { target } = step {
+                normalized = Step::Act {
+                    target: target.clone(),
+                    action: Action::Invoke,
+                    value: None,
+                };
+                &normalized
+            } else {
+                step
+            };
+            let accept_disabled = mode == DriveMode::Agent
+                && matches!(vector.steps.get(index), Some(Step::InvokeDisabled { .. }));
+            self.settle(Some(index), accept_disabled, |driver| driver.perform(step))?;
         }
         let since = self.clock.now_millis();
         // Screened inside the call, so that no later path (a timeout, say)
@@ -542,6 +592,22 @@ impl Session<'_, '_> {
                 None,
             )));
         };
+        if let Some(Step::InvokeDisabled { target }) = vector
+            .steps
+            .iter()
+            .find(|step| matches!(step, Step::InvokeDisabled { .. }))
+        {
+            let target_count = observation
+                .tree
+                .iter()
+                .filter(|node| {
+                    node.role == target.role && node.name.as_deref() == Some(&target.name)
+                })
+                .count();
+            if target_count != 1 {
+                return Err(Status::Fail(failure(FailureKind::NodeUnexpected, None)));
+            }
+        }
         compare(&vector.expect, &observation, mode).map_err(Status::Fail)?;
         Ok(observation)
     }

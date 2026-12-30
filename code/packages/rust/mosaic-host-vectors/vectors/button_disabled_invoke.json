@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "vector": "button_disabled_invoke",
+  "profiles": ["all"],
+  "fixture": {
+    "component": "Button",
+    "props": { "label": "Disabled", "variant": "primary", "size": "md", "disabled": true }
+  },
+  "steps": [{ "act": { "role": "button", "name": "Disabled", "action": "invoke", "agentRefusal": "disabled" } }],
+  "expect": {
+    "dispatched": [],
+    "portCalls": [],
+    "tree": [{ "present": { "role": "button", "name": "Disabled", "states": ["disabled"] } }]
+  },
+  "realizable": true,
+  "origin": "profile"
+}
