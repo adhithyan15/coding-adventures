@@ -651,7 +651,7 @@ class HostileNames(unittest.TestCase):
             crate_dir = R + name
             with self.subTest(name):
                 self.assertEqual(policy.select_crates([crate_dir], [crate_dir + "/src/lib.rs"]), ("full", []))
-                self.assertEqual(policy.select_crates([], [], {crate_dir}), ("full", []))
+                self.assertEqual(policy.select_crates([], [], {crate_dir}, redirected=True), ("full", []))
 
     def test_printable(self) -> None:
         self.assertEqual(policy.printable("a\n::error::b\x1b"), "a\\n::error::b\\x1b")
@@ -944,6 +944,33 @@ class SelectingDrift(Repository):
         manifest = (self.root / FIXTURE / "Cargo.toml").read_text()
         self.write(FIXTURE + "/Cargo.toml", manifest + '[dependencies]\nplain = { path = "../plain" }\n')
         self.assertIn(R + "plain", self.verdict())
+
+    def test_inherited_drift_does_not_block_unrelated_changes(self) -> None:
+        broken = self.add_crate("mosaic-inherited")
+        self.commit()
+
+        self.write("code/specs/radio.md", "# Radio\n")
+        self.assertEqual(self.verdict(), "mode=none\ncrates=\n")
+
+        analyzer = self.fake(CLEAN_STUB)
+        self.write(FIXTURE + "/src/lib.rs", CLEAN_SOURCE + "// local change\n")
+        self.assertEqual(self.verdict(), f"mode=crates\ncrates={FIXTURE}\n")
+        code, out = self.gate(analyzer, f"--crates={FIXTURE}", "--base-ref", "HEAD~1")
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 crates", out)
+
+        self.write(broken + "/src/lib.rs", CLEAN_SOURCE + "// local change\n")
+        self.assertEqual(self.verdict(), f"mode=crates\ncrates={broken}\n")
+        code, out = self.gate(analyzer, f"--crates={broken}", "--base-ref", "HEAD~1")
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"{broken}: in the Mosaic set but has no", out)
+
+    def test_manifest_edits_still_select_drift_outside_the_changed_crate(self) -> None:
+        broken = self.add_crate("mosaic-inherited")
+        self.commit()
+        manifest = FIXTURE + "/Cargo.toml"
+        self.write(manifest, (self.root / manifest).read_text() + "# Metadata change\n")
+        self.assertEqual(self.verdict(), f"mode=setcheck\ncrates={FIXTURE} {broken}\n")
 
     def test_a_patch_in_the_workspace_root(self) -> None:
         manifest = (self.root / FIXTURE / "Cargo.toml").read_text()
