@@ -15,6 +15,7 @@ from __future__ import annotations
 import itertools
 import math
 import os
+import random
 import re
 import subprocess
 import sys
@@ -573,6 +574,50 @@ class TestConnectedComponents:
 # ---------------------------------------------------------------------------
 
 
+def _indexed_cycle_oracle(node_count: int, edges: set[tuple[int, int]]) -> bool:
+    """Detect a cycle in an independent integer-indexed edge set.
+
+    Union-find does not traverse the Graph or compare its Python labels. In
+    particular, a NaN label is an integer slot here, not a NaN equality test.
+    """
+    parent = list(range(node_count))
+
+    def root(node: int) -> int:
+        while parent[node] != node:
+            node = parent[node]
+        return node
+
+    for left, right in sorted(edges):
+        left_root, right_root = root(left), root(right)
+        if left_root == right_root:
+            return True
+        parent[right_root] = left_root
+    return False
+
+
+def _cycle_answer_accepted(
+    answer: bool, node_count: int, edges: set[tuple[int, int]]
+) -> bool:
+    """Apply one model predicate to live and deliberately fabricated answers."""
+    return answer is _indexed_cycle_oracle(node_count, edges)
+
+
+class _SameReprCycleLabel:
+    """Two unequal labels can render alike without becoming one graph node."""
+
+    def __init__(self, key: int) -> None:
+        self.key = key
+
+    def __hash__(self) -> int:
+        return self.key
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _SameReprCycleLabel) and self.key == other.key
+
+    def __repr__(self) -> str:
+        return "same-rendering"
+
+
 class TestHasCycle:
     @_parametrize("repr", list(GraphRepr))
     def test_triangle_has_cycle(self, repr: GraphRepr) -> None:
@@ -609,6 +654,111 @@ class TestHasCycle:
         for leaf in "BCDE":
             g.add_edge("A", leaf)
         assert not has_cycle(g)
+
+    @_parametrize("repr", list(GraphRepr))
+    def test_none_self_loop_is_cycle(self, repr: GraphRepr) -> None:
+        graph: Graph[object] = Graph(repr=repr)
+        graph.add_edge(None, None, weight=0.0)
+        before_nodes, before_edges = graph.nodes(), graph.edges()
+        assert has_cycle(graph)
+        assert (graph.nodes(), graph.edges()) == (before_nodes, before_edges)
+
+    @_parametrize("repr", list(GraphRepr))
+    def test_same_nan_object_as_parent_is_not_back_edge(self, repr: GraphRepr) -> None:
+        nan = float("nan")
+        graph: Graph[object] = Graph(repr=repr)
+        graph.add_edge("left", nan)
+        graph.add_edge(nan, "right")
+        assert len(graph.nodes()) == 3
+        assert not has_cycle(graph)
+
+    @_parametrize("repr", list(GraphRepr))
+    def test_distinct_nan_and_equal_rendering_labels(self, repr: GraphRepr) -> None:
+        first_nan, second_nan = float("nan"), float("nan")
+        first_label, second_label = _SameReprCycleLabel(1), _SameReprCycleLabel(2)
+        graph: Graph[object] = Graph(repr=repr)
+        graph.add_edge(first_nan, first_label)
+        graph.add_edge(first_label, second_label, weight=0.0)
+        graph.add_edge(second_label, second_nan)
+        assert len(graph.nodes()) == 4
+        assert not has_cycle(graph)
+        graph.add_edge(second_nan, first_nan)
+        assert has_cycle(graph)
+
+    def test_finite_indexed_edge_sets_match_independent_oracle(self) -> None:
+        """Enumerate all 1,024 simple edge sets over four label identities."""
+        nan = float("nan")
+        labels: tuple[object, ...] = (None, nan, "left", "right")
+        possible = tuple(itertools.combinations_with_replacement(range(4), 2))
+        for mask in range(1 << len(possible)):
+            edges = {pair for bit, pair in enumerate(possible) if mask & (1 << bit)}
+            for repr in GraphRepr:
+                graph: Graph[object] = Graph(repr=repr)
+                for label in labels:
+                    graph.add_node(label)
+                for left, right in sorted(edges):
+                    graph.add_edge(labels[left], labels[right], weight=0.0)
+                assert _cycle_answer_accepted(has_cycle(graph), 4, edges), (
+                    mask,
+                    repr.name,
+                )
+
+    def test_seeded_byte_mutations_match_independent_oracle(self) -> None:
+        """Replay 128 fixed byte streams, 64 mutations each, in both stores."""
+        nan = float("nan")
+        labels: tuple[object, ...] = (None, nan, "left", "right")
+        for seed in range(128):
+            actions = random.Random(0xC1C1E + seed).randbytes(64 * 3)
+            edges: set[tuple[int, int]] = set()
+            graphs = [Graph[object](repr=repr) for repr in GraphRepr]
+            for graph in graphs:
+                for label in labels:
+                    graph.add_node(label)
+            for step in range(64):
+                left, right, operation = actions[3 * step : 3 * step + 3]
+                u, v = sorted((left % 4, right % 4))
+                pair = (u, v)
+                if operation % 3 == 2:
+                    # Graph.remove_edge has a separate NaN self-loop deletion
+                    # defect (same object still satisfies nan != nan). Keep
+                    # this cycle-query replay within supported mutations.
+                    if pair in edges and pair != (1, 1):
+                        edges.remove(pair)
+                        for graph in graphs:
+                            graph.remove_edge(labels[u], labels[v])
+                else:
+                    edges.add(pair)
+                    for graph in graphs:
+                        graph.add_edge(
+                            labels[u], labels[v], weight=float(operation % 2)
+                        )
+                for repr, graph in zip(GraphRepr, graphs, strict=True):
+                    assert _cycle_answer_accepted(has_cycle(graph), 4, edges), (
+                        seed,
+                        step,
+                        repr.name,
+                    )
+
+    def test_fabricated_stale_and_extra_answers_fail_same_model(self) -> None:
+        edges = {(0, 1), (1, 2)}
+        graph: Graph[int] = Graph()
+        graph.add_edge(0, 1)
+        graph.add_edge(1, 2)
+        stale_answer = has_cycle(graph)
+        assert _cycle_answer_accepted(stale_answer, 3, edges)
+        assert not _cycle_answer_accepted(True, 3, edges)  # fabricated extra
+        graph.add_edge(2, 0)
+        edges.add((0, 2))
+        assert not _cycle_answer_accepted(stale_answer, 3, edges)
+        assert _cycle_answer_accepted(has_cycle(graph), 3, edges)
+
+    def test_twelve_thousand_node_chain_is_depth_safe(self) -> None:
+        graph: Graph[int] = Graph(repr=GraphRepr.ADJACENCY_LIST)
+        for node in range(11_999):
+            graph.add_edge(node, node + 1)
+        assert not has_cycle(graph)
+        graph.add_edge(0, 11_999)
+        assert has_cycle(graph)
 
 
 # ---------------------------------------------------------------------------

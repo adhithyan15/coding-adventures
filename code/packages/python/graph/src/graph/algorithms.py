@@ -218,19 +218,22 @@ def has_cycle[T](graph: Graph[T]) -> bool:
     for start in graph.nodes():
         if start in visited:
             continue
-        # Stack holds (node, parent) pairs.
-        stack: list[tuple[T, T | None]] = [(start, None)]
+        # A node label may itself be None.  Keep parent *presence* separate
+        # from its value instead of using a label as the root's sentinel.
+        stack: list[tuple[T, T | None, bool]] = [(start, None, False)]
         while stack:
-            node, par = stack.pop()
+            node, par, has_parent = stack.pop()
             if node in visited:
                 # Already processed from a different push; skip.
                 continue
             visited.add(node)
             for neighbour in graph.neighbors(node):
                 if neighbour not in visited:
-                    stack.append((neighbour, node))
-                elif neighbour != par:
+                    stack.append((neighbour, node, True))
+                elif not has_parent or not (neighbour is par or neighbour == par):
                     # Back edge: visited neighbour that isn't our parent → cycle.
+                    # Identity handles a NaN label passed back as the same
+                    # object; equality covers ordinary equal hash keys.
                     return True
     return False
 
