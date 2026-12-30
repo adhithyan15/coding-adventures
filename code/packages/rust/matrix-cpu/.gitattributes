@@ -1,0 +1,2 @@
+# Preserve historical blank lines in byte-exact changelog shards.
+CHANGELOG.d/*.md whitespace=-blank-at-eof
