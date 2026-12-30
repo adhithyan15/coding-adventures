@@ -175,6 +175,7 @@ build_output.txt
 /code/packages/typescript/grammar-tools/CHANGELOG.md
 /code/packages/typescript/lexer/CHANGELOG.md
 /code/packages/typescript/parser/CHANGELOG.md
+/code/packages/typescript/graph/CHANGELOG.md
 /code/programs/typescript/language-ladder/CHANGELOG.md
 /code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md
 /code/packages/rust/lang-aot/CHANGELOG.md
