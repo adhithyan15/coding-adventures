@@ -156,9 +156,22 @@ recorded rather than glossed:
 | Language | Confidence | Why |
 |---|---|---|
 | Go | **High**, with gaps | The analyzer walks `go/ast`. Hand-written assembly (`.s`), `//go:cgo_import_dynamic`, and direct `syscall`/`x/sys` calls are outside its view. |
-| Rust | **Unassessed** | No analyzer exists in this repo. `build.rs` and procedural macros execute arbitrary code *at build time*, before any manifest is meaningful. |
+| Rust | **Best-effort, lexical** | `ca-capability-analyzer` ([VER08a](VER08a-rust-capability-analyzer.md)) reads one package's source: it does not expand macros, resolve types or analyze dependencies, and it does not enforce a capability's `target`. `build.rs` and procedural macros execute arbitrary code *at build time*, before any manifest is meaningful. |
 | Python, JS, Ruby | **Best-effort** | `getattr`, `eval`, `__import__`, `globalThis[x]`, dynamic `import()` are idiom, not escape hatches. Banning them rejects the ecosystem. |
 | Any language with native extensions | **None for the native part** | A C extension calls `open(2)` directly. No source analysis sees it. |
+
+Which Chief of Staff crates run the Rust analyzer in their build (#22142):
+`chief-of-staff-agent-manifest`, `-broker-callbacks`, `-broker-protocol`,
+`-channel-epoch-activation`, `-cli-core`, `-daemon-authority-provisioning`,
+`-daemon-config`, `-daemon-service-files`, `-host-control-protocol`,
+`-secure-host-channel`, `-service-reconciler` and `-skill-parser`. The other
+Chief of Staff crates do not run it yet, so nothing checks their manifests
+against their source. This build-time check is not the sign-time gate.
+
+That build step has two blind spots. The analyzer skips the crate's root
+`tests/`, `benches/` and `examples/` folders. And a PASS does not cover
+dependencies: authority reached through one only produces a warning, and the
+step still succeeds (VER08a G-1).
 
 Two problems compound this and are not solvable by better parsing: the analyzer
 must cover the **whole third-party dependency closure**, not just the agent's
