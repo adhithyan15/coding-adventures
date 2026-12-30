@@ -1,0 +1,3 @@
+go vet ./...
+go test -race -count=1 ./... -cover
+go test -run=^$ -fuzz=FuzzCompilerAgainstSAT -fuzztime=4096x -parallel=1 .

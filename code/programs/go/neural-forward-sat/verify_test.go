@@ -57,6 +57,29 @@ func TestSolverFaultsFailClosed(t *testing.T) {
 	}
 }
 
+func TestRetryAfterSolverFaults(t *testing.T) {
+	network := example(1 | 2 | 8)
+	failures := 2
+	solve := func(clauses [][]sat.Lit) (sat.SolveResult, []bool, error) {
+		if failures > 0 {
+			failures--
+			// This input belongs to the call. A broken provider can mutate
+			// it, but the next verification must get fresh constraints.
+			clauses[0][0] ^= 1
+			return sat.SolveUnknown, nil, errors.New("transient solver failure")
+		}
+		return solveWithSAT(clauses)
+	}
+	for range 2 {
+		if _, err := verify(network, solve); err == nil {
+			t.Fatal("a fault counted as solver evidence")
+		}
+	}
+	if acyclic, err := verify(network, solve); err != nil || !acyclic {
+		t.Fatalf("fresh verification after two faults: acyclic=%t, err=%v", acyclic, err)
+	}
+}
+
 func FuzzCompilerAgainstSAT(f *testing.F) {
 	f.Add(uint8(0), []byte{}, int8(-2))
 	f.Add(uint8(1|4), []byte{2, 3, 5}, int8(1))
