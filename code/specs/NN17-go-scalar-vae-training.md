@@ -31,6 +31,16 @@ the duration of a call. Model parameters and results own no shared
 storage. Concurrent callers can reuse parameter values and keep their
 batch slices immutable while making calls.
 
+```go
+parameters := neuralframework.ScalarVAEParameters{
+    MeanWeight: 0.4, DecoderWeight: 1,
+}
+examples := []neuralframework.ScalarVAEExample{
+    {Input: 1, Epsilon: 0.5},
+}
+next, snapshot, err := parameters.SGD(examples, 0.1, 0.1)
+```
+
 ## Arithmetic and admission
 
 Use NN17's half squared reconstruction error and beta-weighted KL

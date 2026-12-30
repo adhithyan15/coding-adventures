@@ -51,5 +51,7 @@ Tests consume the shared paper/seed/XOR fixture and all 55 NN40/NN43 checkpoint
 cases, central finite differences for every parameter/activation, ownership,
 overflow and atomicity boundaries. The six NN43 numeric-null cases cover single,
 mixed and later-layer coordinates. Library coverage target is at least 95%.
-See [NN41](../../../specs/NN41-native-go-dense-framework.md) and the
+See [NN17](../../../specs/NN17-go-scalar-vae-training.md) for scalar
+variational autoencoder training with saved noise,
+[NN41](../../../specs/NN41-native-go-dense-framework.md) for dense training, and the
 [lesson](../../../learning/machine-learning/native-go-dense-framework.md).
