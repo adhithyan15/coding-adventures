@@ -57,12 +57,14 @@ impl AddDriver for Fake {
             return Err(error);
         }
         assert_eq!(plan.byte_len(), inputs[0].len());
-        let expected = inputs[0]
-            .chunks_exact(4)
-            .zip(inputs[1].chunks_exact(4))
-            .flat_map(|(a, b)| {
-                let a = i32::from_le_bytes(a.try_into().unwrap());
-                let b = i32::from_le_bytes(b.try_into().unwrap());
+        let (left, _) = inputs[0].as_chunks::<4>();
+        let (right, _) = inputs[1].as_chunks::<4>();
+        let expected = left
+            .iter()
+            .zip(right)
+            .flat_map(|(&a, &b)| {
+                let a = i32::from_le_bytes(a);
+                let b = i32::from_le_bytes(b);
                 a.wrapping_add(b).to_le_bytes()
             })
             .collect();
