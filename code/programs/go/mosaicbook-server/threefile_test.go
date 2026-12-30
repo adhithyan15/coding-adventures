@@ -376,7 +376,7 @@ func TestDiscoverLegacy_RejectsNonIdentifierNames(t *testing.T) {
 // an executing script block, so this invariant belongs where it is used.
 func TestWrapForBackend_RefusesNonIdentifierComponentName(t *testing.T) {
 	for _, backend := range []string{"react", "webcomponent", "html"} {
-		got := wrapForBackend("console.log(1)", backend, "alert(document.domain)||X")
+		got := wrapForBackend("console.log(1)", backend, Component{ID: "alert(document.domain)||X"}, nil)
 		if strings.Contains(got, "alert(document.domain)||X, null") ||
 			strings.Contains(got, "<alert(") {
 			t.Errorf("backend %s: payload reached the sink:\n%s", backend, got)
@@ -597,5 +597,40 @@ func TestCompile_WritesStoryFixturesAsJSONObject(t *testing.T) {
 	}
 	if round["variant"] != "danger" {
 		t.Fatalf("fixture value lost: %v", round)
+	}
+}
+
+func TestBrowserPreviewStoryFixtures(t *testing.T) {
+	component := Component{ID: "toolkit/src/Button", InterfacePath: "Button.mil"}
+	label := `Literal </ScRiPt><b>fixture</b>`
+	story := &Story{Name: "Disabled", Fixtures: map[string]interface{}{
+		"label": label, "disabled": true, "size": "md",
+	}}
+	for _, backend := range []string{"webcomponent", "react"} {
+		t.Run(backend, func(t *testing.T) {
+			output := wrapForBackend(`const label = "</ScRiPt>";`, backend, component, story)
+			_, afterOpen, found := strings.Cut(output, `<script id="mosaic-fixtures" type="application/json">`)
+			data, _, closed := strings.Cut(afterOpen, "</script>")
+			if !found || !closed {
+				t.Fatalf("fixture script missing: %s", output)
+			}
+			var fixtures map[string]interface{}
+			if err := json.Unmarshal([]byte(data), &fixtures); err != nil {
+				t.Fatal(err)
+			}
+			if fixtures["label"] != label || fixtures["disabled"] != true || fixtures["size"] != "md" {
+				t.Fatalf("wrong fixture payload: %#v", fixtures)
+			}
+			if strings.Contains(output, "</ScRiPt>") {
+				t.Fatal("mixed-case script closer reached the preview markup")
+			}
+			if backend == "webcomponent" && !strings.Contains(output, `const tag = "mos-button";`) {
+				t.Fatal("preview did not mount the emitted custom element")
+			}
+			if backend == "react" && (!strings.Contains(output, `filename: "preview.tsx"`) ||
+				!strings.Contains(output, `const component = exports["Button"];`)) {
+				t.Fatal("preview did not transpile and mount the emitted component")
+			}
+		})
 	}
 }

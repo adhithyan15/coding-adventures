@@ -37,9 +37,11 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"html"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
@@ -151,8 +153,10 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Wrap the compiled output in the appropriate HTML page for this backend.
-	fmt.Fprint(w, wrapForBackend(compiled, backend, found.ID))
+	fmt.Fprint(w, wrapForBackend(compiled, backend, *found, story))
 }
+
+var scriptEndTag = regexp.MustCompile(`(?i)</script`)
 
 // safeForScriptTag escapes a string so it cannot break out of a <script> block.
 //
@@ -168,17 +172,14 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 // html backend because the output is placed in <body>, not inside a script,
 // and the html backend already adds a `script-src 'none'` CSP header.
 func safeForScriptTag(s string) string {
-	// Replace </script (case-insensitive) with <\/script.
-	// We handle both lower and upper case to be thorough.
-	s = strings.ReplaceAll(s, "</script", `<\/script`)
-	s = strings.ReplaceAll(s, "</Script", `<\/Script`)
-	s = strings.ReplaceAll(s, "</SCRIPT", `<\/SCRIPT`)
-	return s
+	return scriptEndTag.ReplaceAllStringFunc(s, func(tag string) string {
+		return `<\/` + tag[2:]
+	})
 }
 
 // wrapForBackend wraps compiled output in a self-contained HTML page for iframe
-// display.  componentID is used to derive the component name for react/webcomponent
-// wrapper usage tags.
+// display. The catalogue component identifies the emitter's entry point, and
+// the resolved story provides the fixture data for browser-native controls.
 //
 // # Security
 //
@@ -190,8 +191,8 @@ func safeForScriptTag(s string) string {
 // For the webcomponent and react backends, script execution is intentional.
 // We apply safeForScriptTag to the compiled output to prevent `</script>` in
 // the compiler's output from prematurely closing the enclosing <script> block.
-func wrapForBackend(compiled string, backend string, componentID string) string {
-	// Derive a component name from the ID (last path segment, PascalCase).
+func wrapForBackend(compiled string, backend string, component Component, story *Story) string {
+	componentID := component.ID
 	compName := componentNameFromID(componentID)
 
 	// The name is interpolated into an *executing* script block below, so it
@@ -227,34 +228,66 @@ func wrapForBackend(compiled string, backend string, componentID string) string 
 </head>
 <body>%s</body></html>`, compiled)
 
-	case "webcomponent":
-		// The compiler emits a JS module that registers a Custom Element.
-		// We derive the kebab-case tag name from the PascalCase component name.
-		// e.g. "ProfileCard" → "profile-card"
-		//
-		// Security: safeForScriptTag prevents `</script>` in the compiled output
-		// from prematurely closing the enclosing <script type="module"> block.
-		kebab := toKebabCase(compName)
-		return fmt.Sprintf(`<!DOCTYPE html>
+	case "webcomponent", "react":
+		fixtures := map[string]interface{}{}
+		if story != nil && story.Fixtures != nil {
+			fixtures = story.Fixtures
+		}
+		// json.Marshal escapes the HTML delimiter characters, including those
+		// in fixture keys. Keep this data outside the executable script.
+		encodedFixtures, err := json.Marshal(fixtures)
+		if err != nil {
+			return errorPage("could not encode story fixtures", backend, componentID, "")
+		}
+		if backend == "webcomponent" {
+			tag := toKebabCase(compName)
+			if component.InterfacePath != "" {
+				tag = "mos-" + tag
+			}
+			return wrapWebComponent(compiled, encodedFixtures, tag)
+		}
+		return wrapReact(compiled, encodedFixtures, compName)
+
+	default:
+		// Should never reach here because handlePreview validates the backend.
+		return fmt.Sprintf(`<!DOCTYPE html><html><body>Unknown backend: %s</body></html>`, html.EscapeString(backend))
+	}
+}
+
+// The generated element's own attribute contract determines which fixtures
+// may be set. In particular, never turn arbitrary fixture keys into handlers.
+func wrapWebComponent(compiled string, fixtures []byte, tag string) string {
+	return fmt.Sprintf(`<!DOCTYPE html>
 <html><head><meta charset="utf-8"></head>
 <body>
+<div id="root"></div>
+<script id="mosaic-fixtures" type="application/json">%s</script>
 <script type="module">
 %s
+const previewRoot = document.getElementById("root");
+try {
+  const tag = %q;
+  const elementType = customElements.get(tag);
+  if (!elementType) throw new Error("The generated module did not register " + tag);
+  const preview = document.createElement(tag);
+  const fixtures = JSON.parse(document.getElementById("mosaic-fixtures").textContent);
+  for (const name of elementType.observedAttributes || []) {
+    if (!Object.hasOwn(fixtures, name)) continue;
+    const value = fixtures[name];
+    preview.setAttribute(name, typeof value === "string" ? value : JSON.stringify(value));
+  }
+  previewRoot.replaceChildren(preview);
+} catch (error) {
+  previewRoot.textContent = error.message;
+}
 </script>
-<%s></%s>
-</body></html>`, safeForScriptTag(compiled), kebab, kebab)
+</body></html>`, fixtures, safeForScriptTag(compiled), tag)
+}
 
-	case "react":
-		// The compiler emits JSX/TSX.  We use the Babel in-browser transform
-		// (unpkg CDN) so there is no build step required.  The component is
-		// rendered into #root using ReactDOM.createRoot.
-		//
-		// Caveat: in-browser Babel is slow (~2 s on first load) but perfectly
-		// fine for Phase 1 development previews.
-		//
-		// Security: safeForScriptTag prevents `</script>` in the compiled output
-		// from breaking out of the <script type="text/babel"> block.
-		return fmt.Sprintf(`<!DOCTYPE html>
+// The standalone Babel compiler handles both the generated TSX and the legacy
+// React import. The preview resolves the React package to its browser runtime.
+func wrapReact(compiled string, fixtures []byte, componentName string) string {
+	return fmt.Sprintf(`<!DOCTYPE html>
 <html><head>
 <meta charset="utf-8">
 <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
@@ -263,17 +296,49 @@ func wrapForBackend(compiled string, backend string, componentID string) string 
 </head>
 <body>
 <div id="root"></div>
-<script type="text/babel">
-%s
-const root = ReactDOM.createRoot(document.getElementById('root'));
-root.render(React.createElement(%s, null));
+<script id="mosaic-fixtures" type="application/json">%s</script>
+<script id="mosaic-source" type="text/plain">%s
+const fixtureProps = Object.fromEntries(Object.entries(
+  JSON.parse(document.getElementById("mosaic-fixtures").textContent)
+).map(([name, value]) => [
+  name.replace(/-+([a-zA-Z0-9_])/g, (_, character) => character.toUpperCase())
+      .replace(/^[A-Z]/, character => character.toLowerCase()),
+  value
+]));
+const component = exports[%q];
+const previewRoot = ReactDOM.createRoot(document.getElementById("root"));
+previewRoot.render(React.createElement(component, { ...fixtureProps, dispatch: () => {} }));
 </script>
-</body></html>`, safeForScriptTag(compiled), compName)
-
-	default:
-		// Should never reach here because handlePreview validates the backend.
-		return fmt.Sprintf(`<!DOCTYPE html><html><body>Unknown backend: %s</body></html>`, html.EscapeString(backend))
-	}
+<script>
+const previewRoot = document.getElementById("root");
+try {
+  if (!window.Babel || !window.React || !window.ReactDOM) {
+    throw new Error("Could not load the React preview runtime.");
+  }
+  const source = document.getElementById("mosaic-source").textContent;
+  const transformed = Babel.transform(source, {
+    filename: "preview.tsx",
+    presets: ["typescript", ["react", { runtime: "classic" }]],
+    plugins: ["transform-modules-commonjs"]
+  }).code;
+  const module = document.createElement("script");
+  module.type = "module";
+  module.textContent = [
+    "try {",
+    "const exports = {};",
+    "const require = name => {",
+    "  if (name === 'react') return window.React;",
+    "  throw new Error('Module unavailable in this preview: ' + name);",
+    "};",
+    transformed,
+    "} catch (error) { document.getElementById('root').textContent = error.message; }"
+  ].join("\n");
+  previewRoot.after(module);
+} catch (error) {
+  previewRoot.textContent = error.message;
+}
+</script>
+</body></html>`, fixtures, safeForScriptTag(compiled), componentName)
 }
 
 // errorPage returns a styled HTML error page for display inside the preview

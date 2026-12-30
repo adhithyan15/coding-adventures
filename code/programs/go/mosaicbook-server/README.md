@@ -7,6 +7,11 @@ to browser-native backends (HTML, Web Component, React) or a toolchain-free
 Paint PNG snapshot, and serves an interactive preview UI in your browser. File
 changes are detected automatically and the preview reloads within one second.
 
+Web Component previews mount the generated custom element and set its declared
+fixture attributes. React previews transpile the generated TSX and pass story
+fixtures as props. The React iframe loads React and Babel from unpkg and
+displays an error if the runtime or an imported module is unavailable.
+
 For three-file components, populated story fixtures are checked against the
 actual `.mil` contract through `mosaic-compile --describe`. An undeclared slot,
 wrong JSON type, invalid list element, or value outside a `one-of` set is
