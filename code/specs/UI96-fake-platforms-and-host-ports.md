@@ -1368,11 +1368,23 @@ record, stamped from the grant (§5.5), never from the driver's report.
 - Rust drivers build numbers with `JsonValue::from`, which gives each number
   its one canonical form.
 
-**Brick 1's exit.** The three counter vectors are core vectors and pass in
-`core` mode. No input or agent coverage is claimed: there is no committed UI
-vector until the kit (brick 7) and the agent surface (brick 8) exist. §15's
-"can be driven by input or by agent" is met by the format and the runner, not
-yet by a driver.
+**Initial corpus.** The three counter vectors are core vectors and pass in
+`core` mode. Two portable toolkit Button vectors describe the Primary and
+Disabled fixtures and require both input and agent runs. Primary asks each
+driver to invoke the named button once, observe its role and name, and report
+exactly one `onClick` dispatch. Disabled mounts the fixture and checks its
+role, name, disabled state, and empty dispatch transcript at mount.
+
+A disabled activation is a separate check. Version 1 treats a driver's
+refusal as a failure because it cannot express an expected denial cause.
+The Disabled mount vector leaves this behavior intact. Tests of disabled
+activation belong in the platform adapter until a vector can assert the
+outcome of an individual step.
+
+The Button vectors have scripted runner tests. Those tests show that both
+driver slots are required and that missing or incorrect observations and
+injected host failures are reported. Platform conformance requires observations
+from the corresponding input and agent drivers on that platform.
 
 ### 10.2 Who runs it
 
