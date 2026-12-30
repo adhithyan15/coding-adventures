@@ -521,6 +521,30 @@ when clicked. The shipped pilot supports inspection using standard macOS
 accessibility tools. A reusable test driver and control on additional platform
 runtimes remain follow-up work.
 
+#### macOS developer preview releases (#24368)
+
+The first release artifact is an Apple Silicon app bundle for macOS 14 or
+later, containing the generated SwiftUI toolkit Button and its authored
+stories. The bundle metadata records the candidate version. The ZIP stores
+the source commit, version, target, signature status and SHA-256 of each
+bundled file. A separate `SHA256SUMS` records the ZIP digest. Archive entry
+ordering, timestamps and file modes are fixed for identical input bytes.
+
+A PR may build and verify the package with read-only credentials. A fresh
+macOS job checks the downloaded archive against both levels of checksums,
+verifies the ad hoc signature and architecture, and runs the extracted
+app executable's catalogue check. This covers the packaged executable and
+its enabled and disabled story data. Native Button actions and accessibility
+remain an acceptance run of the extracted app.
+
+An explicit workflow dispatch from main may create a draft GitHub prerelease
+using a preview version and the exact reviewed main commit. A separate write
+job uses the verified ZIP digest and creates the version tag atomically at
+that commit before creating the draft. The draft identifies the bundle as
+ad hoc signed and not notarized. Promotion requires the downloaded-artifact
+acceptance evidence and an appropriate Developer ID signing and notarization
+path for public distribution.
+
 ### 8.1 Electron shell
 
 In v2, MosaicBook is wrapped in an **Electron** application. Electron gives
