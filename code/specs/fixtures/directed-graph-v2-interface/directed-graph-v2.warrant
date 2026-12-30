@@ -211,3 +211,15 @@ port DirectedGraphFactory
   op create_labeled_queries() -> LabeledQueries
   op create_graph_renderer() -> GraphRenderer
   op create_labeled_renderer() -> LabeledRenderer
+
+example has_cycle_true:
+  has_cycle(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", []), Edge(b"63", b"61", b"3ff0000000000000", [])])) == true
+
+example has_cycle_false:
+  has_cycle(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", []), Node(b"64", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"64", b"3ff0000000000000", []), Edge(b"63", b"64", b"3ff0000000000000", [])])) == false
+
+example successors_of_missing_node:
+  successors(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"61") == Err(GraphError.NODE_NOT_FOUND)
+
+example topological_sort_cycle:
+  topological_sort(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", []), Edge(b"63", b"61", b"3ff0000000000000", [])])) == Err(GraphError.CYCLE)
