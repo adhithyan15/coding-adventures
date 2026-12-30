@@ -6,15 +6,23 @@ Metal GPU.
 
 ## What works in V1
 
+With a healthy CPU and Metal registered through `matrix_metal::register`,
+the fallback below applies to operation forms and dtypes outside the
+supported set.
+
 | Op | F32 | U8 | I32 |
 |----|-----|-----|-----|
 | Neg, Abs, Sqrt, Exp, Log, Tanh, Recip | ✓ | — | — |
 | Add, Sub, Mul, Div, Max, Min, Pow | ✓ | — | — |
 | ReduceSum, ReduceMax, ReduceMean (one explicit axis) | ✓ | — | — |
+| Reshape, Transpose, Broadcast (through rank 4) | ✓ | — | — |
+| Cast (F32 output) | ✓ | — | — |
 | MatMul (rank-2) | ✓ | — | — |
 | Const | ✓ | ✓ | ✓ |
 
-Operation and dtype availability depend on the registered backend capabilities.
+Everything else (integer dtypes, casts, reductions, shape ops,
+comparisons, `Where`) falls back to `matrix-cpu` automatically — that's
+the cost-model planner working as designed.
 
 ## What this proves
 
