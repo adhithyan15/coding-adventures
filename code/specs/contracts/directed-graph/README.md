@@ -11,8 +11,9 @@ uses for `affected_nodes`, and the other ports are later runs of the same exerci
 
 ## What it covers
 
-45 operations, grouped by the port each belongs to. The current v1 contract records the port grouping in this table and in the source comments (VER37 W3706: at most 8
-operations per port and 5 parameters per operation).
+The current v1 contract groups its 45 operations in this table and in the
+source comments. VER37 W3706 warns when a port has more than eight
+operations or an operation has more than five parameters.
 
 | Port | Operations |
 |---|---|
@@ -197,9 +198,9 @@ cycle finding and escaping have **no reference model**. They rest on examples an
 ## Checking the file
 
 The checker is `coding_adventures_warrant_grammar`. It parses and type-checks this document
-(352 declarations) and evaluates the 13 model-only examples. The repository tests that scan
-`code/specs/contracts/` arrive with the lz77 contract (PR #22598); until that merges, no CI job
-reads this file.
+(352 declarations) and evaluates the 13 model-only examples. The Rust
+Warrant suite discovers contracts under `code/specs/contracts/` in
+`warrant-grammar/tests/v0_compat.rs`.
 
 ## Open questions
 
