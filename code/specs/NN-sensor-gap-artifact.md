@@ -491,6 +491,13 @@ keys, extra or missing fields, noncanonical encoding, nonfinite numbers,
 trailing or truncated input, and a digest mismatch. Do not normalize malformed
 input into an accepted artifact.
 
+The structural scan may consume the existing ASCII number alphabet in one
+bounded match, stopping at the first other character or after 129 characters.
+The 129th character is enough to refuse an overlong token before JSON parsing.
+The match advances by index without extracting the lexeme or scanning the
+remaining input. JSON grammar, finite-value checks, and canonical encoding
+continue to determine whether a scanned token is accepted.
+
 Validate all structural and semantic constraints, including positive finite
 scales, exact feature ordering and units, the allowed selected arm and seed,
 layer shapes and activations, and the exact 0/128/256 checkpoint sequence.
