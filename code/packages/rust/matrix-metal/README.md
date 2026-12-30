@@ -6,9 +6,10 @@ Metal GPU.
 
 ## What works in V1
 
-With a healthy CPU and Metal registered through `matrix_metal::register`,
-the fallback below applies to operation forms and dtypes outside the
-supported set.
+This table lists native kernel forms. The planner uses the advertised
+profile, and `matrix_metal::register` adds the reduction checks below.
+With a healthy CPU, the fallback summary applies to work these planner
+checks exclude from Metal.
 
 | Op | F32 | U8 | I32 |
 |----|-----|-----|-----|
@@ -16,7 +17,7 @@ supported set.
 | Add, Sub, Mul, Div, Max, Min, Pow | ✓ | — | — |
 | ReduceSum, ReduceMax, ReduceMean (one explicit axis) | ✓ | — | — |
 | Reshape, Transpose, Broadcast (through rank 4) | ✓ | — | — |
-| Cast (F32 output) | ✓ | — | — |
+| Cast from F32/U8/I32 to F32 | ✓ | — | — |
 | MatMul (rank-2) | ✓ | — | — |
 | Const | ✓ | ✓ | ✓ |
 
