@@ -9,7 +9,7 @@
     "dist/cli.mjs",
     "dist/*.js",
     "dist/*.d.ts",
-    "dist/fixtures/test-bootstrap-v1/cases.tfv"
+    "dist/fixtures/test-bootstrap-v1/cases.json"
   ],
   "bin": {
     "test-bootstrap": "./dist/cli.mjs"

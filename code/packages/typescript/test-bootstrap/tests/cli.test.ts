@@ -118,6 +118,31 @@ describe("CLI Builder integration for test-bootstrap (TF01b)", () => {
       });
       expect(result.status).toBe(0);
       expect(result.stdout).toContain("1..85");
+
+      const staged = path.join(installed, "dist", "fixtures", "test-bootstrap-v1", "cases.json");
+      const override = path.join(installed, "override.tfv");
+      const tfv = JSON.parse(fs.readFileSync(staged, "utf-8"));
+      fs.writeFileSync(override, tfv);
+      const invalidUtf8 = Buffer.from(JSON.stringify(tfv + "# malformed-utf8-placeholder\n"));
+      const marker = invalidUtf8.indexOf("malformed-utf8-placeholder");
+      expect(marker > 0).toBe(true);
+      invalidUtf8[marker] = 0xff;
+      for (const corrupt of [
+        invalidUtf8, JSON.stringify(tfv + "# \uD800\n"), '{"case":"hidden"}', "not-json", '"not-tfv"',
+      ]) {
+        fs.writeFileSync(staged, corrupt);
+        const refused = spawnSync(process.execPath, [path.join(installed, entry), "--self-corpus"], {
+          cwd: installed, env, encoding: "utf-8",
+        });
+        expect(refused.status).toBe(1);
+        expect(refused.stdout).toBe("");
+        expect(refused.stderr).toBe("invalid staged test-bootstrap corpus\n");
+      }
+      const rawCorpus = spawnSync(process.execPath, [path.join(installed, entry), "--self-corpus"], {
+        cwd: installed, env: { ...env, TF_CORPUS: override }, encoding: "utf-8",
+      });
+      expect(rawCorpus.status).toBe(0);
+      expect(rawCorpus.stdout).toBe(result.stdout);
     } finally {
       fs.rmSync(installed, { recursive: true, force: true });
     }

@@ -15,6 +15,19 @@ import {
   reportLine,
 } from "../dist/index.js";
 
+function readStagedSuite(file) {
+  try {
+    const stored = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(file));
+    const corpus = JSON.parse(stored);
+    if (typeof corpus === "string" && !/[\uD800-\uDFFF]/u.test(corpus)) {
+      return buildSelfCorpusSuite(parseFile(corpus));
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 async function main() {
   let parseResult;
   try {
@@ -117,24 +130,28 @@ async function main() {
     process.exit(USAGE_EXIT);
   }
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const candidatePaths = [
-    process.env.TF_CORPUS,
-    path.resolve(__dirname, "../dist/fixtures/test-bootstrap-v1/cases.tfv"),
-    path.resolve(__dirname, "../../../../specs/fixtures/test-bootstrap-v1/cases.tfv"),
-    path.resolve(process.cwd(), "specs/fixtures/test-bootstrap-v1/cases.tfv"),
-    path.resolve(process.cwd(), "code/specs/fixtures/test-bootstrap-v1/cases.tfv"),
+  const candidates = [
+    { file: process.env.TF_CORPUS, json: false },
+    { file: path.resolve(__dirname, "../dist/fixtures/test-bootstrap-v1/cases.json"), json: true },
+    { file: path.resolve(__dirname, "../../../../specs/fixtures/test-bootstrap-v1/cases.tfv"), json: false },
+    { file: path.resolve(process.cwd(), "specs/fixtures/test-bootstrap-v1/cases.tfv"), json: false },
+    { file: path.resolve(process.cwd(), "code/specs/fixtures/test-bootstrap-v1/cases.tfv"), json: false },
   ];
 
-  const foundPath = candidatePaths.find((p) => p !== undefined && fs.existsSync(p));
+  const corpus = candidates.find(({ file }) => file !== undefined && fs.existsSync(file));
 
-  if (!foundPath) {
+  if (!corpus) {
     console.error("test-bootstrap-v1/cases.tfv could not be found");
     process.exit(1);
   }
 
-  const content = fs.readFileSync(foundPath, "utf-8");
-  const records = parseFile(content);
-  const suite = buildSelfCorpusSuite(records);
+  const suite = corpus.json
+    ? readStagedSuite(corpus.file)
+    : buildSelfCorpusSuite(parseFile(fs.readFileSync(corpus.file, "utf-8")));
+  if (suite === undefined) {
+    console.error("invalid staged test-bootstrap corpus");
+    process.exit(1);
+  }
 
   const summary = await suite.run({
     seed: BigInt(seed),

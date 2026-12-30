@@ -124,6 +124,8 @@ found, a repeated count, a count outside a record, one file under two spellings)
 fails. `bin/cli.mjs` is not yet gated. `BUILD` also checks that the `files` list
 in `tsconfig.json` matches `src/`. The build stages the CLI in `dist/cli.mjs`
 and uses it for the CLI smoke checks. That is the entry point npm installs.
+The archive stores the canonical TFV self-corpus as a JSON string. The CLI
+decodes it before parsing TFV. A `TF_CORPUS` override is still a raw TFV file.
 
 ## Host services
 
