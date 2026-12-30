@@ -5670,7 +5670,6 @@ code/programs/go/hello-world
 code/programs/go/ircd
 code/programs/go/microbenchmark-experiments
 code/programs/go/mosaic-docs
-code/programs/go/mosaicbook-server
 code/programs/go/neural-fixture-consumer
 code/programs/go/parrot
 code/programs/go/unix-tools
