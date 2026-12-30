@@ -32,3 +32,13 @@ pub fn highest(s: Cells) -> Pick {
         None => Pick::Idle,
     }
 }
+
+/// VOS-D101: the state-producing step. An out-of-range position leaves the
+/// state unchanged, matching `set_matches_the_model`.
+pub fn set(s: Cells, i: u8, on: bool) -> Cells {
+    let mut cells = s.cells;
+    if (i as usize) < cells.len() {
+        cells[i as usize] = u8::from(on);
+    }
+    Cells { cells }
+}

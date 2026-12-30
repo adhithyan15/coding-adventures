@@ -15,6 +15,9 @@ warrant wxf v1
   op tally(s: Cells) -> Total
   op lowest(s: Cells) -> Pick
   op highest(s: Cells) -> Pick
+  -- VOS-D101: the state-producing step, restored. Its result is a record of a
+  -- byte array alone, so only the `bytes-field-flip` fault can bind it.
+  op set(s: Cells, i: U8, on: Bool) -> Cells
 
   labels highest:
     s public
@@ -22,6 +25,10 @@ warrant wxf v1
     s public
   labels lowest:
     s public
+  labels set:
+    s public
+    i public
+    on public
 
   model b2u(b: Bool) -> U8 = if b then 1u8 else 0u8
   model cells_of(b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool) -> Bytes<8> = (
@@ -51,6 +58,22 @@ warrant wxf v1
     lowest(Cells(b"0000010000000100")) == Run(2u8)
   example highest_of_none_is_idle:
     highest(Cells(b"0000000000000000")) == Idle
+  example set_position_two:
+    set(Cells(b"0000000000000000"), 2u8, true) == Cells(b"0000010000000000")
+  example set_out_of_range_is_unchanged:
+    set(Cells(b"0100000000000000"), 9u8, true) == Cells(b"0100000000000000")
+
+  -- VOS-D101: the state step is stated through the builder, so no byte
+  -- surgery is needed in the model: position `i` takes `on`, every other
+  -- position keeps its builder bit, and an out-of-range `i` changes nothing.
+  -- 256 states times 256 positions times 2 values, exhaustively.
+  claim set_matches_the_model:
+    forall b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, b7: Bool, i: U8, on: Bool. (
+      set(build(b0, b1, b2, b3, b4, b5, b6, b7), i, on) == build(
+        if i == 0u8 then on else b0, if i == 1u8 then on else b1,
+        if i == 2u8 then on else b2, if i == 3u8 then on else b3,
+        if i == 4u8 then on else b4, if i == 5u8 then on else b5,
+        if i == 6u8 then on else b6, if i == 7u8 then on else b7))
 
   -- The builder is exercised by every claim: 256 states, exhaustively.
   claim tally_matches_the_model:

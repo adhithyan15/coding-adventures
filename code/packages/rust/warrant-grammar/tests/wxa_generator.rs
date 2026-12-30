@@ -408,6 +408,40 @@ fn field_flip_is_emitted_only_for_a_binding_that_names_it() {
 }
 
 #[test]
+fn bytes_field_flip_binds_byte_records_and_brings_the_attack_switch() {
+    // VOS-D101: an operation whose result is a record of a byte array alone
+    // can now be bound, and the fault shares the `field-flip` sabotage
+    // infrastructure (`WARRANT_EVIDENCE_ATTACK`).
+    let src = "warrant t v1\n  record Blob(cells: Bytes)\n  record FixedBlob(cells: Bytes<8>)\n  record NoBytes(flag: Bool)\n  variant Vr = A | B(x: U8)\n  op h(a: U8) -> Blob\n  claim c:\n    forall a: U8. h(a) == h(a)\n";
+    let lines = [
+        "struct Blob path=subject::Blob fields=cells:bytes",
+        "struct FixedBlob path=subject::FixedBlob fields=cells:bytes<8>",
+        "struct NoBytes path=subject::NoBytes fields=flag:bool",
+        "enum Vr path=subject::Vr ctors=A,B(x:u8)",
+        "op h export=h faults=bytes-field-flip",
+    ];
+    for ret in ["Blob", "FixedBlob"] {
+        let doc = src.replace("-> Blob\n", &format!("-> {ret}\n"));
+        let text = generate(&doc, REFERENCE, &lines).unwrap_or_else(|e| panic!("{ret}: {e:?}"));
+        assert!(text.contains("fn fault_bytes_field_flip(v: V) -> V {"));
+        assert!(text.contains("Fault::BytesFieldFlip => fault_bytes_field_flip(v),"));
+        assert!(text.contains("BytesFieldFlip,") && text.contains("\"bytes-field-flip\""));
+        // The sabotage switch read by `fault_for`, like field-flip.
+        assert!(text.contains("WARRANT_EVIDENCE_ATTACK") && text.contains("None if sabotage_op()"));
+        assert!(text.contains("const HARNESS_OPS: &[&str]"));
+        // The corruption itself: first byte `^ 1`, `0x01` onto an empty field.
+        assert!(text.contains("*first ^= 1;") && text.contains("bs.push(0x01);"));
+    }
+    // No byte-string field, or not a record at all: refused at generation
+    // (W0701), never a silently inert fault.
+    for ret in ["NoBytes", "Vr", "U8"] {
+        let doc = src.replace("-> Blob\n", &format!("-> {ret}\n"));
+        let (code, msg) = generate(&doc, REFERENCE, &lines).unwrap_err();
+        assert_eq!(code, DiagnosticCode::W0701, "{ret}: {msg}");
+    }
+}
+
+#[test]
 fn bool_field_flip_accepts_only_declared_records_with_direct_bool_fields_and_one_wrapper() {
     let src = "warrant t v1\n  error E = X\n  model FlagAlias = Bool\n  model RecAlias = Rec\n  record Rec(first: FlagAlias, second: Bool, nested: Child)\n  record Child(flag: Bool)\n  record NoBool(value: U8)\n  record NestedOnly(child: Child)\n  variant Single = Only(flag: Bool) | Other\n  op h(a: U8) -> RecAlias\n  labels h:\n    a public\n  claim c:\n    forall a: U8. h(a) == h(a)\n";
     let lines = [

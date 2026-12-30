@@ -40,6 +40,7 @@ fn the_exhaustive_property_and_fuzz_suites_all_ran_on_the_builder_claims() {
         "tally_matches_the_model",
         "lowest_matches_the_model",
         "highest_matches_the_model",
+        "set_matches_the_model",
     ] {
         for kind in ["exhaustive", "property", "fuzz"] {
             let o = outcome(&format!("{kind}/{claim}"));
@@ -47,7 +48,12 @@ fn the_exhaustive_property_and_fuzz_suites_all_ran_on_the_builder_claims() {
         }
     }
     // Eight Bool binders: the 256 builder states are enumerated, not sampled.
+    // VOS-D101: 256 states times 256 positions times 2 values, enumerated.
     let m = &run_once().manifest;
+    let at = m.find("exhaustive/set_matches_the_model").expect("entry");
+    let start = m[..at].rfind('{').unwrap();
+    let entry = &m[start..at + m[at..].find('}').unwrap()];
+    assert!(entry.contains("\"cases\": 131072"), "{entry}");
     let at = m.find("exhaustive/tally_matches_the_model").expect("entry");
     // Keys are sorted, so `cases` precedes `id`: take the whole object.
     let start = m[..at].rfind('{').unwrap();
@@ -65,6 +71,9 @@ fn each_fault_is_caught_by_every_suite_that_attacks_the_operation() {
         "negctl/property/lowest/wrong-ctor",
         "negctl/fuzz/lowest/wrong-ctor",
         "negctl/exhaustive/highest/wrong-ctor",
+        "negctl/exhaustive/set/bytes-field-flip",
+        "negctl/property/set/bytes-field-flip",
+        "negctl/fuzz/set/bytes-field-flip",
     ] {
         let o = outcome(target);
         assert!(o.passed(), "{target} must catch its fault: {}", message(o));
@@ -78,6 +87,8 @@ fn the_examples_over_literal_cells_pass() {
         "two_set",
         "lowest_of_cells_two_and_five",
         "highest_of_none_is_idle",
+        "set_position_two",
+        "set_out_of_range_is_unchanged",
     ] {
         let o = outcome(&format!("example/{id}"));
         assert!(o.passed(), "{id}: {}", message(o));

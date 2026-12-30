@@ -641,6 +641,7 @@ to an earlier constructor with minimal fields, then field-wise; `Option` toward
 | `field-flip` | record results (applicable exactly where `field-zero` is) | lowest bit of the first numeric field flipped |
 | `bool-field-flip` | declared record result (direct, `Result<Record, E>`, or `Option<Record>`) with a direct Boolean field | first direct Boolean field toggled |
 | `field-flip-last` | a single-constructor record with at least TWO numeric fields | lowest bit of the LAST numeric field flipped |
+| `bytes-field-flip` | a single-constructor record with a byte-string field | lowest bit of the first byte of the first byte-string field flipped (`0x01` pushed onto an empty field) |
 | `wrong-ctor` | variant results | constructor replaced by its predecessor |
 | `ok-as-err` | `Result` of a composite | success reported as the first error case |
 | `off-by-one-consumed` | `(value, consumed)` pairs | `consumed + 1` / `- 1` |

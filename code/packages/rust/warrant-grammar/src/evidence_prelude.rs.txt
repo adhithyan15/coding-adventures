@@ -1257,6 +1257,32 @@ fn fault_field_flip_last(v: V) -> V {
 }
 
 //@endif
+//@if bytesfieldflip
+/// Fault `bytes-field-flip` (VOS-D101): the lowest bit of the first byte of
+/// the first byte-string field of a record result is flipped.  Like
+/// `field-flip` it is never inert: `b ^ 1 != b` for every byte, and an empty
+/// field gains `0x01` (there is no byte to flip, so the corruption is a
+/// length change — still a visible change, never a silent pass).
+/// Emitted only for documents that bind the fault.
+fn fault_bytes_field_flip(v: V) -> V {
+    map_payload(v, |x| match x {
+        V::Con(t, i, c, mut vs) => {
+            if let Some(slot) = vs.iter_mut().find(|f| matches!(f, V::Bytes(_))) {
+                if let V::Bytes(bs) = slot {
+                    if let Some(first) = bs.first_mut() {
+                        *first ^= 1;
+                    } else {
+                        bs.push(0x01);
+                    }
+                }
+            }
+            V::Con(t, i, c, vs)
+        }
+        other => other,
+    })
+}
+
+//@endif
 //@if tuplefaults
 /// Apply an existing direct-record field mutator to one component of a tuple.
 fn fault_tuple_component(v: V, index: usize, mutate: fn(V) -> V) -> V {

@@ -1612,6 +1612,9 @@ const WXA_FAULTS: &[(&str, &str)] = &[
     // VOS-039c: `field-flip` aimed at the LAST numeric field, so the oracle
     // register of an `-any` (the last field of `Impl`) can be corrupted.
     ("field-flip-last", "FieldFlipLast"),
+    // VOS-D101: `field-flip` for the first byte-string field, so an operation
+    // whose result is a record of a byte array alone can be bound at all.
+    ("bytes-field-flip", "BytesFieldFlip"),
     ("tuple0-wrong-ctor", "Tuple0WrongCtor"),
     ("tuple1-wrong-ctor", "Tuple1WrongCtor"),
     ("tuple1-field-zero", "Tuple1FieldZero"),
@@ -2901,6 +2904,11 @@ fn is_numeric(t: &Ty) -> bool {
     matches!(t, Ty::Fx(_) | Ty::FxEdge(_) | Ty::Nat | Ty::NatCount)
 }
 
+/// VOS-D101: a byte-string field, plain or fixed-width.
+fn is_bytes(t: &Ty) -> bool {
+    matches!(t, Ty::Bytes | Ty::BytesN(_))
+}
+
 /// Rust source converting the model value at `place` (an expression of type
 /// `&V`) into host type `h`.  A scalar the host integer cannot hold raises
 /// `Unreachable` (see `host`), never narrows.  `top` marks a parameter, which
@@ -3371,6 +3379,11 @@ fn composite_metadata<'file, 'context>(
             }
             "field-zero" | "field-flip" => matches!(&core, Ty::Data { ctors, .. }
                 if ctors.len() == 1 && ctors[0].1.iter().any(is_numeric)),
+            // VOS-D101: applicable exactly where a byte-string field exists
+            // to flip. Like `field-flip` it is never inert at runtime: the
+            // first byte is `^ 1`, and an empty field gains `0x01`.
+            "bytes-field-flip" => matches!(&core, Ty::Data { ctors, .. }
+                if ctors.len() == 1 && ctors[0].1.iter().any(is_bytes)),
             "bool-field-flip" => bool_field_flip_applies(&full),
             // VOS-039c: the last numeric field is a different field from the
             // first only when there are two, so a record with one numeric
@@ -3595,6 +3608,7 @@ fn composite_adapter<'file, 'context>(
             "field-flip" => "fault_field_flip(v)".to_string(),
             "bool-field-flip" => "fault_bool_field_flip(v)".to_string(),
             "field-flip-last" => "fault_field_flip_last(v)".to_string(),
+            "bytes-field-flip" => "fault_bytes_field_flip(v)".to_string(),
             "off-by-one-consumed" => "fault_off_by_one_consumed(v)".to_string(),
             "wrong-ctor" => format!("fault_wrong_ctor(v, {})", core.rust()),
             "tuple0-wrong-ctor" | "tuple1-wrong-ctor" => {
@@ -7733,8 +7747,17 @@ fn generate_evidence_harness_with_tables_checked(
             features.insert("lastflip");
         }
     }
+    // VOS-D101: `fault_bytes_field_flip` is emitted only for a binding that
+    // names it, and it shares the `fieldflip` targeted-sabotage
+    // infrastructure (`WARRANT_EVIDENCE_ATTACK`), so no other harness
+    // changes by a byte.
+    if used_faults.contains("bytes-field-flip") {
+        features.insert("fieldflip");
+        features.insert("bytesfieldflip");
+    }
     if used_faults.contains("field-flip")
         || used_faults.contains("bool-field-flip")
+        || used_faults.contains("bytes-field-flip")
         || D021_FAULTS.iter().any(|fault| used_faults.contains(*fault))
     {
         // `fieldflip` is the shared, existing targeted-sabotage infrastructure.

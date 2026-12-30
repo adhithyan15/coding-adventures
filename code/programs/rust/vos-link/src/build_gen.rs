@@ -56,7 +56,7 @@ pub const TOLERANCE_SCRIPT: &str = "warrant/check_evidence.sh";
 const EVIDENCE_TEST_PROFILE: &str = "--config profile.test.opt-level=3";
 /// The record fault that cancels itself when two operations list it (VER04j 4.8).
 pub const FIELD_FLIP: &str = "field-flip";
-const TARGETED_FAULTS: &[&str] = &["tuple0-wrong-ctor", "tuple1-wrong-ctor", "tuple1-field-zero", "tuple1-field-flip", "tuple1-bool-field-flip", "tuple1-field-flip-last", "record-change", "tuple1-record-change", "drop-state-update"];
+const TARGETED_FAULTS: &[&str] = &["tuple0-wrong-ctor", "tuple1-wrong-ctor", "tuple1-field-zero", "tuple1-field-flip", "tuple1-bool-field-flip", "tuple1-field-flip-last", "bytes-field-flip", "record-change", "tuple1-record-change", "drop-state-update"];
 fn requires_attack(fault: &str) -> bool { fault == FIELD_FLIP || TARGETED_FAULTS.contains(&fault) }
 
 const PLAN_MAX_BYTES: usize = 64 * 1024;
