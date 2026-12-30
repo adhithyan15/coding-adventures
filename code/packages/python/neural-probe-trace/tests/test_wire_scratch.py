@@ -4,6 +4,7 @@ import gc
 import sys
 import tracemalloc
 import unittest
+from types import FrameType
 
 from test_public_api import reference_encode
 
@@ -21,9 +22,37 @@ def budget(capacity: int, probes: int) -> int:
 
 
 @unittest.skipUnless(
-    sys.implementation.name == "cpython", "CPython allocation diagnostic"
+    sys.implementation.name == "cpython", "CPython scratch and call diagnostics"
 )
 class WireScratchTests(unittest.TestCase):
+    def test_decode_scans_empty_wide_slots_without_python_iteration(self) -> None:
+        wire = reference_encode(budget(9, 256), 256, RUN, PROBES, [])
+        for source in (wire, bytearray(wire)):
+            with self.subTest(source=type(source).__name__):
+                bitmap_iterations = 0
+
+                def profile(frame: FrameType, event: str, argument: object) -> None:
+                    nonlocal bitmap_iterations
+                    if (
+                        event == "c_call"
+                        and argument is any
+                        and frame.f_globals.get("__name__") == "neural_probe_trace.ring"
+                    ):
+                        bitmap_iterations += 1
+
+                previous_profile = sys.getprofile()
+                sys.setprofile(profile)
+                try:
+                    ring = decode(source)
+                finally:
+                    sys.setprofile(previous_profile)
+
+                exported = bytearray(len(wire))
+                self.assertEqual(ring.encode_into(exported), len(wire))
+                self.assertEqual(exported, wire)
+                self.assertEqual(list(ring.iter_entries()), [])
+                self.assertEqual(bitmap_iterations, 0)
+
     def test_reset_peak_does_not_grow_with_wire_size(self) -> None:
         peaks = []
         for capacity in (64, 65_535):
@@ -97,6 +126,29 @@ class WireIdentityTests(unittest.TestCase):
                     list(ring.iter_entries()),
                     [(7, (3).to_bytes(32, "little")), (10, (2).to_bytes(32, "little"))],
                 )
+
+    def test_decode_checks_bitmap_boundaries_in_both_ownership_paths(self) -> None:
+        bits = (1 << 254) | 1
+        wire = reference_encode(budget(4, 255), 255, RUN, PROBES, [(0, bits)])
+        last_occupied_byte = 52 + 8 + 31
+        first_empty_byte = 52 + 40 + 8
+        alterations = (
+            (last_occupied_byte, 0x80, "occupied bitmap has nonzero unused bits"),
+            (first_empty_byte, 1, "unoccupied slot"),
+            (len(wire) - 1, 1, "unoccupied slot"),
+        )
+        for source_type in (bytes, bytearray):
+            with self.subTest(source=source_type.__name__):
+                ring = decode(source_type(wire))
+                self.assertEqual(
+                    list(ring.iter_entries()), [(0, bits.to_bytes(32, "little"))]
+                )
+                for offset, mask, error in alterations:
+                    with self.subTest(offset=offset):
+                        malformed = bytearray(wire)
+                        malformed[offset] |= mask
+                        with self.assertRaisesRegex(ValueError, error):
+                            decode(source_type(malformed))
 
     def test_near_and_max_capacity_keep_canonical_v1_bytes(self) -> None:
         for capacity, probes in ((65_534, 255), (65_535, 256)):
