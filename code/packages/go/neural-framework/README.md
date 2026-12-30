@@ -37,6 +37,37 @@ go run ./cmd/xor
 python ../../../scripts/validate_neural_framework_go.py
 ```
 
+## Position-wise feed-forward
+
+A [feed-forward row](../../../specs/NN15-go-positionwise-feed-forward.md)
+applies one shared two-layer ReLU-linear block to each token independently.
+Keep the forward result for backward and sum the returned parameter gradients
+across positions before applying an optimizer.
+
+```go
+block, err := neuralframework.NewFeedForwardRow(
+    neuralframework.Layer{
+        Activation: neuralframework.ReLU,
+        Weights: neuralframework.Grid{{2, -1}},
+        Biases: []float64{0, 0},
+    },
+    neuralframework.Layer{
+        Activation: neuralframework.Linear,
+        Weights: neuralframework.Grid{{3}, {4}},
+        Biases: []float64{1},
+    },
+)
+if err != nil { panic(err) }
+row, err := block.Forward([]float64{2})
+if err != nil { panic(err) }
+fmt.Println(row.Output()) // [13]
+gradients, err := block.Backward(row, []float64{1})
+if err != nil { panic(err) }
+fmt.Println(gradients.Input) // [6]
+```
+
+## Native checkpoint replay
+
 `go run ./cmd/xor --resume` accepts only a checkpoint JSON document on stdin
 and advances exactly one step. The receipt contains `checkpoint`,
 `predictions`, `initial_loss`, and `final_loss`. This proves native training
