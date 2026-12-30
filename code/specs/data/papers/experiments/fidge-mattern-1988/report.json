@@ -1,0 +1,2527 @@
+{
+  "adversarial_controls": [
+    {
+      "control_id": "omitted-transitive-message-merge",
+      "full_disagrees_with_graph": true,
+      "graph_relation": "before",
+      "left_event": "A1",
+      "mutated_vector_relation": "concurrent",
+      "right_event": "C2",
+      "short_disagrees_with_graph": true
+    },
+    {
+      "control_id": "stale-local-successor",
+      "full_disagrees_with_graph": true,
+      "graph_relation": "before",
+      "left_event": "A1",
+      "mutated_vector_relation": "equal",
+      "right_event": "A2",
+      "short_disagrees_with_graph": true
+    },
+    {
+      "control_id": "reversed-local-predecessor",
+      "full_disagrees_with_graph": true,
+      "graph_relation": "before",
+      "left_event": "A1",
+      "mutated_vector_relation": "after",
+      "right_event": "A2",
+      "short_disagrees_with_graph": true
+    },
+    {
+      "control_id": "single-coordinate-perturbation",
+      "full_disagrees_with_graph": true,
+      "graph_relation": "before",
+      "left_event": "A1",
+      "mutated_vector_relation": "after",
+      "right_event": "A2",
+      "short_disagrees_with_graph": true
+    },
+    {
+      "control_id": "equal-vector-distinct-ids",
+      "full_disagrees_with_graph": true,
+      "graph_relation": "concurrent",
+      "left_event": "A1",
+      "mutated_vector_relation": "equal",
+      "right_event": "C1",
+      "short_disagrees_with_graph": true
+    }
+  ],
+  "baseline": {
+    "full_comparison_probes": 64,
+    "ordered_pair_rows": [
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "graph_relation": "equal",
+        "left_event": "A1",
+        "left_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "right_event": "A1",
+        "right_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "baseline",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "A1",
+        "left_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "right_event": "B1",
+        "right_vector": [
+          0,
+          1,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 2,
+        "scope": "baseline",
+        "short_circuit": {
+          "comparison_probes": 2,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "A1",
+        "left_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "right_event": "C1",
+        "right_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "baseline",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "A1",
+        "left_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "right_event": "D1",
+        "right_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "baseline",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "B1",
+        "left_vector": [
+          0,
+          1,
+          0,
+          0
+        ],
+        "right_event": "A1",
+        "right_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 2,
+        "scope": "baseline",
+        "short_circuit": {
+          "comparison_probes": 2,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "graph_relation": "equal",
+        "left_event": "B1",
+        "left_vector": [
+          0,
+          1,
+          0,
+          0
+        ],
+        "right_event": "B1",
+        "right_vector": [
+          0,
+          1,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "baseline",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "B1",
+        "left_vector": [
+          0,
+          1,
+          0,
+          0
+        ],
+        "right_event": "C1",
+        "right_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "baseline",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "B1",
+        "left_vector": [
+          0,
+          1,
+          0,
+          0
+        ],
+        "right_event": "D1",
+        "right_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "baseline",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "C1",
+        "left_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "right_event": "A1",
+        "right_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "baseline",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "C1",
+        "left_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "right_event": "B1",
+        "right_vector": [
+          0,
+          1,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "baseline",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "graph_relation": "equal",
+        "left_event": "C1",
+        "left_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "right_event": "C1",
+        "right_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "baseline",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "C1",
+        "left_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "right_event": "D1",
+        "right_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "baseline",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "D1",
+        "left_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "right_event": "A1",
+        "right_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "baseline",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "D1",
+        "left_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "right_event": "B1",
+        "right_vector": [
+          0,
+          1,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "baseline",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "D1",
+        "left_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "right_event": "C1",
+        "right_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "baseline",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "graph_relation": "equal",
+        "left_event": "D1",
+        "left_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "right_event": "D1",
+        "right_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "baseline",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      }
+    ],
+    "ordered_pairs": 16,
+    "saved_comparison_probes": 8,
+    "short_circuit_comparison_probes": 56,
+    "vectors": {
+      "A1": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "B1": [
+        0,
+        1,
+        0,
+        0
+      ],
+      "C1": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "D1": [
+        0,
+        0,
+        0,
+        1
+      ]
+    }
+  },
+  "causal_fixture": {
+    "aggregate_full_comparison_probes": 104192,
+    "aggregate_saved_comparison_probes": 11396,
+    "aggregate_short_circuit_comparison_probes": 92796,
+    "canonical_vectors": {
+      "A1": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "A2": [
+        2,
+        0,
+        0,
+        0
+      ],
+      "B1": [
+        1,
+        1,
+        0,
+        0
+      ],
+      "B2": [
+        1,
+        2,
+        0,
+        0
+      ],
+      "C1": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "C2": [
+        1,
+        2,
+        2,
+        0
+      ],
+      "D1": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "D2": [
+        0,
+        0,
+        1,
+        2
+      ]
+    },
+    "edges": [
+      {
+        "after": "A2",
+        "before": "A1"
+      },
+      {
+        "after": "B1",
+        "before": "A1"
+      },
+      {
+        "after": "B2",
+        "before": "B1"
+      },
+      {
+        "after": "C2",
+        "before": "B2"
+      },
+      {
+        "after": "C2",
+        "before": "C1"
+      },
+      {
+        "after": "D2",
+        "before": "C1"
+      },
+      {
+        "after": "D2",
+        "before": "D1"
+      }
+    ],
+    "event_ids": [
+      "A1",
+      "A2",
+      "B1",
+      "B2",
+      "C1",
+      "C2",
+      "D1",
+      "D2"
+    ],
+    "event_pair_rows": [
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "graph_relation": "equal",
+        "left_event": "A1",
+        "left_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "right_event": "A1",
+        "right_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "graph_relation": "before",
+        "left_event": "A1",
+        "left_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "right_event": "A2",
+        "right_vector": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "graph_relation": "before",
+        "left_event": "A1",
+        "left_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "right_event": "B1",
+        "right_vector": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "graph_relation": "before",
+        "left_event": "A1",
+        "left_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "right_event": "B2",
+        "right_vector": [
+          1,
+          2,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "A1",
+        "left_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "right_event": "C1",
+        "right_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "graph_relation": "before",
+        "left_event": "A1",
+        "left_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "right_event": "C2",
+        "right_vector": [
+          1,
+          2,
+          2,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "A1",
+        "left_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "right_event": "D1",
+        "right_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "A1",
+        "left_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "right_event": "D2",
+        "right_vector": [
+          0,
+          0,
+          1,
+          2
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "graph_relation": "after",
+        "left_event": "A2",
+        "left_vector": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "right_event": "A1",
+        "right_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "graph_relation": "equal",
+        "left_event": "A2",
+        "left_vector": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "right_event": "A2",
+        "right_vector": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "A2",
+        "left_vector": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "right_event": "B1",
+        "right_vector": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 2,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 2,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "A2",
+        "left_vector": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "right_event": "B2",
+        "right_vector": [
+          1,
+          2,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 2,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 2,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "A2",
+        "left_vector": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "right_event": "C1",
+        "right_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "A2",
+        "left_vector": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "right_event": "C2",
+        "right_vector": [
+          1,
+          2,
+          2,
+          0
+        ],
+        "saved_comparison_probes": 2,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 2,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "A2",
+        "left_vector": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "right_event": "D1",
+        "right_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "A2",
+        "left_vector": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "right_event": "D2",
+        "right_vector": [
+          0,
+          0,
+          1,
+          2
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "graph_relation": "after",
+        "left_event": "B1",
+        "left_vector": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "right_event": "A1",
+        "right_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "B1",
+        "left_vector": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "right_event": "A2",
+        "right_vector": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 2,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 2,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "graph_relation": "equal",
+        "left_event": "B1",
+        "left_vector": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "right_event": "B1",
+        "right_vector": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "graph_relation": "before",
+        "left_event": "B1",
+        "left_vector": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "right_event": "B2",
+        "right_vector": [
+          1,
+          2,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "B1",
+        "left_vector": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "right_event": "C1",
+        "right_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "graph_relation": "before",
+        "left_event": "B1",
+        "left_vector": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "right_event": "C2",
+        "right_vector": [
+          1,
+          2,
+          2,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "B1",
+        "left_vector": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "right_event": "D1",
+        "right_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "B1",
+        "left_vector": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "right_event": "D2",
+        "right_vector": [
+          0,
+          0,
+          1,
+          2
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "graph_relation": "after",
+        "left_event": "B2",
+        "left_vector": [
+          1,
+          2,
+          0,
+          0
+        ],
+        "right_event": "A1",
+        "right_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "B2",
+        "left_vector": [
+          1,
+          2,
+          0,
+          0
+        ],
+        "right_event": "A2",
+        "right_vector": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 2,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 2,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "graph_relation": "after",
+        "left_event": "B2",
+        "left_vector": [
+          1,
+          2,
+          0,
+          0
+        ],
+        "right_event": "B1",
+        "right_vector": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "graph_relation": "equal",
+        "left_event": "B2",
+        "left_vector": [
+          1,
+          2,
+          0,
+          0
+        ],
+        "right_event": "B2",
+        "right_vector": [
+          1,
+          2,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "B2",
+        "left_vector": [
+          1,
+          2,
+          0,
+          0
+        ],
+        "right_event": "C1",
+        "right_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "graph_relation": "before",
+        "left_event": "B2",
+        "left_vector": [
+          1,
+          2,
+          0,
+          0
+        ],
+        "right_event": "C2",
+        "right_vector": [
+          1,
+          2,
+          2,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "B2",
+        "left_vector": [
+          1,
+          2,
+          0,
+          0
+        ],
+        "right_event": "D1",
+        "right_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "B2",
+        "left_vector": [
+          1,
+          2,
+          0,
+          0
+        ],
+        "right_event": "D2",
+        "right_vector": [
+          0,
+          0,
+          1,
+          2
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "C1",
+        "left_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "right_event": "A1",
+        "right_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "C1",
+        "left_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "right_event": "A2",
+        "right_vector": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "C1",
+        "left_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "right_event": "B1",
+        "right_vector": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "C1",
+        "left_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "right_event": "B2",
+        "right_vector": [
+          1,
+          2,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "graph_relation": "equal",
+        "left_event": "C1",
+        "left_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "right_event": "C1",
+        "right_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "graph_relation": "before",
+        "left_event": "C1",
+        "left_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "right_event": "C2",
+        "right_vector": [
+          1,
+          2,
+          2,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "C1",
+        "left_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "right_event": "D1",
+        "right_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "graph_relation": "before",
+        "left_event": "C1",
+        "left_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "right_event": "D2",
+        "right_vector": [
+          0,
+          0,
+          1,
+          2
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "graph_relation": "after",
+        "left_event": "C2",
+        "left_vector": [
+          1,
+          2,
+          2,
+          0
+        ],
+        "right_event": "A1",
+        "right_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "C2",
+        "left_vector": [
+          1,
+          2,
+          2,
+          0
+        ],
+        "right_event": "A2",
+        "right_vector": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 2,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 2,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "graph_relation": "after",
+        "left_event": "C2",
+        "left_vector": [
+          1,
+          2,
+          2,
+          0
+        ],
+        "right_event": "B1",
+        "right_vector": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "graph_relation": "after",
+        "left_event": "C2",
+        "left_vector": [
+          1,
+          2,
+          2,
+          0
+        ],
+        "right_event": "B2",
+        "right_vector": [
+          1,
+          2,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "graph_relation": "after",
+        "left_event": "C2",
+        "left_vector": [
+          1,
+          2,
+          2,
+          0
+        ],
+        "right_event": "C1",
+        "right_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "graph_relation": "equal",
+        "left_event": "C2",
+        "left_vector": [
+          1,
+          2,
+          2,
+          0
+        ],
+        "right_event": "C2",
+        "right_vector": [
+          1,
+          2,
+          2,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "C2",
+        "left_vector": [
+          1,
+          2,
+          2,
+          0
+        ],
+        "right_event": "D1",
+        "right_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "C2",
+        "left_vector": [
+          1,
+          2,
+          2,
+          0
+        ],
+        "right_event": "D2",
+        "right_vector": [
+          0,
+          0,
+          1,
+          2
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "D1",
+        "left_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "right_event": "A1",
+        "right_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "D1",
+        "left_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "right_event": "A2",
+        "right_vector": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "D1",
+        "left_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "right_event": "B1",
+        "right_vector": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "D1",
+        "left_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "right_event": "B2",
+        "right_vector": [
+          1,
+          2,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "D1",
+        "left_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "right_event": "C1",
+        "right_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "D1",
+        "left_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "right_event": "C2",
+        "right_vector": [
+          1,
+          2,
+          2,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "graph_relation": "equal",
+        "left_event": "D1",
+        "left_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "right_event": "D1",
+        "right_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "graph_relation": "before",
+        "left_event": "D1",
+        "left_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "right_event": "D2",
+        "right_vector": [
+          0,
+          0,
+          1,
+          2
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "before"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "D2",
+        "left_vector": [
+          0,
+          0,
+          1,
+          2
+        ],
+        "right_event": "A1",
+        "right_vector": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "D2",
+        "left_vector": [
+          0,
+          0,
+          1,
+          2
+        ],
+        "right_event": "A2",
+        "right_vector": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "D2",
+        "left_vector": [
+          0,
+          0,
+          1,
+          2
+        ],
+        "right_event": "B1",
+        "right_vector": [
+          1,
+          1,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "D2",
+        "left_vector": [
+          0,
+          0,
+          1,
+          2
+        ],
+        "right_event": "B2",
+        "right_vector": [
+          1,
+          2,
+          0,
+          0
+        ],
+        "saved_comparison_probes": 1,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 3,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "graph_relation": "after",
+        "left_event": "D2",
+        "left_vector": [
+          0,
+          0,
+          1,
+          2
+        ],
+        "right_event": "C1",
+        "right_vector": [
+          0,
+          0,
+          1,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "graph_relation": "concurrent",
+        "left_event": "D2",
+        "left_vector": [
+          0,
+          0,
+          1,
+          2
+        ],
+        "right_event": "C2",
+        "right_vector": [
+          1,
+          2,
+          2,
+          0
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "concurrent"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "graph_relation": "after",
+        "left_event": "D2",
+        "left_vector": [
+          0,
+          0,
+          1,
+          2
+        ],
+        "right_event": "D1",
+        "right_vector": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "after"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      },
+      {
+        "full": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "graph_relation": "equal",
+        "left_event": "D2",
+        "left_vector": [
+          0,
+          0,
+          1,
+          2
+        ],
+        "right_event": "D2",
+        "right_vector": [
+          0,
+          0,
+          1,
+          2
+        ],
+        "saved_comparison_probes": 0,
+        "scope": "causal-fixture",
+        "short_circuit": {
+          "comparison_probes": 4,
+          "relation": "equal"
+        },
+        "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+      }
+    ],
+    "full_comparison_probes_per_schedule": 256,
+    "linear_extensions": 407,
+    "ordered_pairs_per_schedule": 64,
+    "process_count": 4,
+    "relation_counts_per_schedule": {
+      "after": 10,
+      "before": 10,
+      "concurrent": 36,
+      "equal": 8
+    },
+    "saved_comparison_probes_per_schedule": 28,
+    "short_circuit_comparison_probes_per_schedule": 228
+  },
+  "claims": [
+    {
+      "claim_id": "short_circuit_saves_for_every_concurrent_pair",
+      "counterexample_pair": [
+        "C1",
+        "D1"
+      ],
+      "graph_relation": "concurrent",
+      "saved_comparison_probes": 0,
+      "value": false
+    },
+    {
+      "claim_id": "short_circuit_saves_two_for_early_ab_pair",
+      "graph_relation": "concurrent",
+      "saved_comparison_probes": 2,
+      "value": true,
+      "witness_pair": [
+        "A1",
+        "B1"
+      ]
+    }
+  ],
+  "comparison_policy": {
+    "comparison_probe_unit": "one coordinate-pair relation probe after common four-value validation",
+    "full": "all four coordinate pairs",
+    "short_circuit": "stop after both less and greater witnesses"
+  },
+  "fixture": "four-process-vector-time/v1",
+  "format": "fidge-mattern-vector-time-experiment/v1",
+  "historical_source_policy": "citation-metadata-only; synthetic events only",
+  "limitations": [
+    "coordinate-pair comparison counts are not runtime benchmarks",
+    "the event graph oracle is separate from vector timestamps",
+    "the fixture does not claim physical-time or production-system behavior"
+  ],
+  "witnesses": {
+    "early_ab": {
+      "full": {
+        "comparison_probes": 4,
+        "relation": "concurrent"
+      },
+      "graph_relation": "concurrent",
+      "left_event": "A1",
+      "left_vector": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "right_event": "B1",
+      "right_vector": [
+        0,
+        1,
+        0,
+        0
+      ],
+      "saved_comparison_probes": 2,
+      "scope": "baseline",
+      "short_circuit": {
+        "comparison_probes": 2,
+        "relation": "concurrent"
+      },
+      "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL",
+      "witness_id": "early_ab"
+    },
+    "late_cd": {
+      "full": {
+        "comparison_probes": 4,
+        "relation": "concurrent"
+      },
+      "graph_relation": "concurrent",
+      "left_event": "C1",
+      "left_vector": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "right_event": "D1",
+      "right_vector": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "saved_comparison_probes": 0,
+      "scope": "baseline",
+      "short_circuit": {
+        "comparison_probes": 4,
+        "relation": "concurrent"
+      },
+      "source_label": "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL",
+      "witness_id": "late_cd"
+    }
+  }
+}
