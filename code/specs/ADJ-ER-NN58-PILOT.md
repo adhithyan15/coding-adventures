@@ -31,3 +31,7 @@ For temporal controls, store the original findings from each source. A typed cor
 The first selective pass suppresses spurious findings and misses many findings with novel symptom wording, negation, and uncertainty. Preserve the 48,000-row original TRAIN layout and add a separate 36,000-note training curriculum for those DEV failures. Include matched positive, negative, and uncertain statements, contextual lookalikes without current-patient annotations, and mixed cues. Verify all added gold byte spans and check for exact phrase overlap against frozen evaluation splits.
 
 Keep the same architecture and per-head VM update budget. Refit the byte-feature statistics and all NN58 heads, then recalibrate on the original DEV. Record the overlay digest before scoring. The original TEST and first challenge are reused diagnostics. Freeze a new, independently authored audit set before candidate scoring and report both missed and extra findings.
+
+## Local release record
+
+Prepare local model and dataset repository layouts and a reproducibility archive. Copy the exact DEV-selected model pages and overlay, validated original data and curriculum splits, independent audits, curated aggregate results, and the Python source. Map dataset splits explicitly. Verify source and artifact hashes, a deterministic archive round trip, and offline hosted-interpreter-free Python extraction plus local native ADJ replay. Publication is a separate action.
