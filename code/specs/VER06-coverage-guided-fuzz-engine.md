@@ -304,6 +304,38 @@ the target:
    clean (`GuardedReport::is_clean`).
 4. An optional cap on distinct crash records counts the excess in
    `unrecorded_crashes`.
+5. **Hang witnesses (#22650 §4).** `Timeout` and `Oom` are counted as before,
+   and each also keeps one witness input (`timeout_witness`, `oom_witness`):
+   the first input with that outcome, or a shorter one found later. The first
+   is minimized by the §5.3 minimizer while the outcome stays the same, using
+   at most `Budgets::hang_shrink_probes` further executions. The default is
+   0: the witness is kept as found and the target is called exactly as often
+   as without the field. Probes stop at the wall-clock budget.
+   When the probes or the clock run out the minimizer stops at once and
+   builds no further candidate. A witness
+   records `shrink_complete`, true only if the minimizer stopped by itself;
+   that is not a proof that no smaller input fails. A witness's `Debug` form
+   redacts the input, as a `CrashRecord`'s does.
+6. **Private inputs (#22650 §4).** With `Budgets::private_inputs` the engine
+   runs no minimization probe (for crashes, timeouts or OOMs), stops the
+   campaign at the first panic that unwinds out of the target, and gives
+   every captured panic the constant frame `msg:private`. "Unwinds out of the
+   target" is deliberately wider than "is reported as a crash": a target that
+   swallows a budget trip and then panics is a `Timeout` by the precedence of
+   item 2, but its panic went through the hook, so the campaign ends there
+   too. Only the engine's own budget unwind, which never runs the hook, does
+   not count. A panic the target catches itself and does not re-raise never
+   reaches the engine: the hook has printed it, the engine cannot know, and
+   keeping such panics out of a private log is the target's responsibility. The reason is the known leak below: each
+   probe that panics hands the hook another candidate, and a printed
+   signature that is an unkeyed 32-bit hash of a message quoting the input
+   would confirm a guess at that input. One panic therefore reaches the hook,
+   once. All panics of a private campaign share one signature. A `Crash` the
+   target returns keeps its own kind and frames and does not stop the
+   campaign. Probes that are not run read no clock.
+
+Items 5 and 6 are off by default; with both off the campaign makes the same
+target calls, clock reads and PRNG draws as before they existed.
 
 `CrashRecord`'s `Debug` form now redacts `minimal_input` (§6.1).
 
@@ -311,5 +343,21 @@ the target:
 std's own panics (char boundary, index, slice length) quote input-derived
 data, so this can publish input whenever a crash is found, contrary to §6.1;
 public logs must not carry it. The engine does not replace the process-global
-hook. Also still open: a loop that never ticks is not stopped, and no private
-artifact store exists (§9.4 item 8).
+hook; `private_inputs` (item 6) limits the leak to one panic. Also still open:
+a loop that never ticks is not stopped, and no private artifact store exists
+(§9.4 item 8).
+
+**Not provided** (each was asked for under #22650 §4; listed so that none
+reads as a promise):
+
+- A per-execution time limit. The wall-clock budget is checked between
+  executions only; the step budget is the deterministic way to stop one.
+- The panic message itself. Only its hash is kept; there is no accessor.
+- Distinct signatures for messages that end inside an open `"` or `[`
+  (everything after the opener is collapsed, so `unexpected [ in alpha` and
+  `unexpected [ in beta` share a signature), and for a non-string payload as
+  against the string `non-string panic payload`.
+- A default bound on crash records (`max_crash_records` is opt-in), and a
+  per-record "minimization was cut" flag for crashes (`stopped_by_time` says
+  so for the whole campaign).
+- Panic capture in plain `fuzz_target`.
