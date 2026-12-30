@@ -1,0 +1,21 @@
+  -- One concrete state per abstract state: build after dec after alpha_w
+  -- is the identity
+  -- on every successor the operations produce.
+  claim canon_init:
+    forall b: Bool. init() == build(empty())
+  claim canon_put_post:
+    forall txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool, b: U8. (
+      build(dec(alpha_w(put(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)), b).1))) ==
+      put(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)), b).1)
+  claim canon_tx_ready_post:
+    forall txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool. (
+      build(dec(alpha_w(on_tx_ready(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun))).1))) ==
+      on_tx_ready(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun))).1)
+  claim canon_rx_post:
+    forall txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool, b: U8. (
+      build(dec(alpha_w(on_rx(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)), b).1))) ==
+      on_rx(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)), b).1)
+  claim canon_get_post:
+    forall txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool. (
+      build(dec(alpha_w(get(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun))).1))) ==
+      get(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun))).1)

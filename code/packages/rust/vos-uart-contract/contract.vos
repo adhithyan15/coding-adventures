@@ -1,6 +1,7 @@
 vos-contract 1
 name vos-uart-contract
 iface uart
+tier canonical
 tier safety
 ceiling get depth 2
 ceiling get heap 0

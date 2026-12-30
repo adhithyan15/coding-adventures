@@ -1,9 +1,13 @@
-  -- Shape A: every invariant concrete state is related, operations refine the
-  -- contract tuple, and each concrete successor remains invariant. `Impl`,
-  -- `inv_impl`, `AbsW`, `dec`, `alpha_w` and the five operations are provided
-  -- by the first implementation (VOS-C02i pattern); the claims pin their
-  -- refinement meaning now. Operations are natural tuples (VOS02 4.4): the
-  -- (Reply, Impl) shape is bindable by `drop-state-update`.
+  -- Shape A: every abstract state builds to an invariant concrete state;
+  -- operations on built states refine the contract tuple, and each concrete
+  -- successor remains invariant. `Impl`, `inv_impl`, `AbsW`, `dec`, `alpha_w`
+  -- and the five operations are provided by the first implementation
+  -- (VOS-C02i pattern); the claims pin their refinement meaning now.
+  -- Operations are natural tuples (VOS02 4.4): the (Reply, Impl) shape is
+  -- bindable by `drop-state-update`. States are quantified as the seven
+  -- abstract bits (128 cases) built by `uart_of`, never as raw `Impl`
+  -- (two whole U8 fields: 524288 states, over the evidence budget); the
+  -- byte argument ranges over all 256 values, in and out of the alphabet.
   claim safety_init:
     forall b: Bool. (
       inv_impl(init()) and
@@ -12,37 +16,45 @@
   -- put stores the byte or refuses with its reason; the state is unchanged
   -- on any refusal. No byte is invented or dropped.
   claim safety_put:
-    forall s: Impl, b: U8. (
-      inv_impl(s) =>
-      (put(s, b).0 == abs_put(dec(alpha_w(s)), b).0 and
-       dec(alpha_w(put(s, b).1)) == abs_put(dec(alpha_w(s)), b).1 and
-       inv_impl(put(s, b).1)))
+    forall txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool, b: U8. (
+      inv_impl(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun))) and
+      put(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)), b).0 ==
+        abs_put(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun), b).0 and
+      dec(alpha_w(put(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)), b).1)) ==
+        abs_put(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun), b).1 and
+      inv_impl(put(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)), b).1))
 
   -- on_tx_ready emits exactly the oldest queued byte, then drops it from
   -- the queue; an empty queue emits nothing and changes nothing.
   claim safety_tx_ready:
-    forall s: Impl. (
-      inv_impl(s) =>
-      (on_tx_ready(s).0 == abs_tx_ready(dec(alpha_w(s))).0 and
-       dec(alpha_w(on_tx_ready(s).1)) == abs_tx_ready(dec(alpha_w(s))).1 and
-       inv_impl(on_tx_ready(s).1)))
+    forall txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool. (
+      inv_impl(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun))) and
+      on_tx_ready(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun))).0 ==
+        abs_tx_ready(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)).0 and
+      dec(alpha_w(on_tx_ready(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun))).1)) ==
+        abs_tx_ready(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)).1 and
+      inv_impl(on_tx_ready(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun))).1))
 
   -- on_rx queues the byte or reports the overrun; a refused byte sets the
   -- sticky flag (counted, never silent) and nothing else changes.
   claim safety_rx:
-    forall s: Impl, b: U8. (
-      inv_impl(s) =>
-      (on_rx(s, b).0 == abs_rx(dec(alpha_w(s)), b).0 and
-       dec(alpha_w(on_rx(s, b).1)) == abs_rx(dec(alpha_w(s)), b).1 and
-       inv_impl(on_rx(s, b).1)))
+    forall txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool, b: U8. (
+      inv_impl(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun))) and
+      on_rx(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)), b).0 ==
+        abs_rx(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun), b).0 and
+      dec(alpha_w(on_rx(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)), b).1)) ==
+        abs_rx(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun), b).1 and
+      inv_impl(on_rx(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)), b).1))
 
   -- get takes the oldest byte or reports the empty queue with no change.
   claim safety_get:
-    forall s: Impl. (
-      inv_impl(s) =>
-      (get(s).0 == abs_get(dec(alpha_w(s))).0 and
-       dec(alpha_w(get(s).1)) == abs_get(dec(alpha_w(s))).1 and
-       inv_impl(get(s).1)))
+    forall txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool. (
+      inv_impl(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun))) and
+      get(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun))).0 ==
+        abs_get(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)).0 and
+      dec(alpha_w(get(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun))).1)) ==
+        abs_get(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)).1 and
+      inv_impl(get(build(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun))).1))
 
   -- alpha is onto M: build and alpha agree on every abstract state. It pins
   -- alpha and dec for EVERY implementation, present and future.
