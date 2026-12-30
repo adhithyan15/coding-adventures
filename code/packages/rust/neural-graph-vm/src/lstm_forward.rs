@@ -8,6 +8,13 @@ const MAX_STEPS: u32 = 16;
 const MAX_WIDTH: usize = 8;
 const MAX_MAGNITUDE: f32 = 2.0;
 
+/// Maximum initial raw cell magnitude for a continuation.
+///
+/// At this binary32 endpoint the next outward word is two units away.
+/// The largest possible write has magnitude one. Adding it to a retained
+/// endpoint rounds back to the endpoint with round-to-nearest, ties-to-even.
+pub const MAX_LSTM_CELL_MAGNITUDE: f32 = 16_777_216.0;
+
 /// Borrowed coefficients for one affine projection.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LstmGateParameters<'a> {
@@ -44,6 +51,76 @@ pub struct LstmForwardGraph {
     /// Exposed `[batch, width]` hidden states after each timestep.
     pub hidden: Vec<TensorId>,
 }
+
+/// A bounded LSTM graph with caller-owned initial and final state bindings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LstmContinuationGraph {
+    /// The sample inputs and chronological state outputs.
+    pub forward: LstmForwardGraph,
+    /// First graph input, a row-major F32 `[batch, width]` raw cell.
+    pub initial_cell: TensorId,
+    /// Second graph input, a row-major F32 `[batch, width]` exposed hidden state.
+    pub initial_hidden: TensorId,
+    /// Final existing raw cell output, for the next chunk's initial cell.
+    pub next_cell: TensorId,
+    /// Final existing exposed hidden output, for the next chunk's initial hidden state.
+    pub next_hidden: TensorId,
+    state_words: usize,
+}
+
+impl LstmContinuationGraph {
+    /// Validate and encode initial state in graph input order, cell then hidden.
+    ///
+    /// Each slice has `batch * width` finite row-major F32 words. Cell
+    /// magnitude is at most [`MAX_LSTM_CELL_MAGNITUDE`]; hidden magnitude
+    /// is at most one. The encoding preserves each word's bits.
+    pub fn encode_initial_state(
+        &self,
+        cell: &[f32],
+        hidden: &[f32],
+    ) -> Result<[Vec<u8>; 2], LstmInitialStateError> {
+        if cell.len() != self.state_words || hidden.len() != self.state_words {
+            return Err(LstmInitialStateError::Length);
+        }
+        if !cell
+            .iter()
+            .all(|value| (-MAX_LSTM_CELL_MAGNITUDE..=MAX_LSTM_CELL_MAGNITUDE).contains(value))
+        {
+            return Err(LstmInitialStateError::CellValue);
+        }
+        if !hidden.iter().all(|value| (-1.0..=1.0).contains(value)) {
+            return Err(LstmInitialStateError::HiddenValue);
+        }
+        Ok([f32_bytes(cell), f32_bytes(hidden)])
+    }
+}
+
+/// Rejected caller-provided initial state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LstmInitialStateError {
+    /// A slice does not have batch times width words.
+    Length,
+    /// A raw cell word is nonfinite or outside the cell domain.
+    CellValue,
+    /// A hidden word is nonfinite or outside [−1, 1].
+    HiddenValue,
+}
+
+impl fmt::Display for LstmInitialStateError {
+    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Length => output.write_str("LSTM state lengths must equal batch times width"),
+            Self::CellValue => {
+                output.write_str("LSTM cell must be finite and in [-16777216, 16777216]")
+            }
+            Self::HiddenValue => {
+                output.write_str("LSTM hidden state must be finite and in [-1, 1]")
+            }
+        }
+    }
+}
+
+impl std::error::Error for LstmInitialStateError {}
 
 /// Rejected dimensions, coefficients, samples, or MatrixIR graph.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,6 +202,41 @@ pub fn build_lstm_forward_graph(
     steps: u32,
     parameters: &LstmForwardParameters<'_>,
 ) -> Result<LstmForwardGraph, LstmForwardError> {
+    build_lstm_graph(batch, steps, parameters, false).map(|(forward, _)| forward)
+}
+
+/// Lower a frozen LSTM chunk whose initial state is supplied by the caller.
+///
+/// The first two graph inputs are cell and hidden, followed by chronological
+/// sample columns from [`encode_lstm_input_columns`]. Use
+/// [`LstmContinuationGraph::encode_initial_state`] for admitted initial
+/// tensors. The final bindings can be used as the next chunk's state after
+/// successful execution and readback. Dimension and coefficient limits
+/// match [`build_lstm_forward_graph`].
+pub fn build_lstm_continuation_graph(
+    batch: u32,
+    steps: u32,
+    parameters: &LstmForwardParameters<'_>,
+) -> Result<LstmContinuationGraph, LstmForwardError> {
+    let (forward, initial) = build_lstm_graph(batch, steps, parameters, true)?;
+    let [initial_cell, initial_hidden] = initial.expect("explicit initial state inputs");
+    let last = steps as usize - 1;
+    Ok(LstmContinuationGraph {
+        initial_cell,
+        initial_hidden,
+        next_cell: forward.cells[last],
+        next_hidden: forward.hidden[last],
+        state_words: batch as usize * parameters.input.input_weights.len(),
+        forward,
+    })
+}
+
+fn build_lstm_graph(
+    batch: u32,
+    steps: u32,
+    parameters: &LstmForwardParameters<'_>,
+    explicit_state: bool,
+) -> Result<(LstmForwardGraph, Option<[TensorId; 2]>), LstmForwardError> {
     validate_counts(batch, steps)?;
     let width = parameters.input.input_weights.len();
     if !(1..=MAX_WIDTH).contains(&width) {
@@ -154,18 +266,20 @@ pub fn build_lstm_forward_graph(
     }
 
     let mut builder = GraphBuilder::new();
+    let width = width as u32;
+    let state_shape = Shape::from(&[batch, width]);
+    let initial: Option<[Tensor; 2]> = explicit_state
+        .then(|| std::array::from_fn(|_| builder.input(DType::F32, state_shape.clone())));
+    let initial_bindings = initial.as_ref().map(|[cell, hidden]| [cell.id, hidden.id]);
     let sample_shape = Shape::from(&[batch, 1]);
     let samples: Vec<_> = (0..steps)
         .map(|_| builder.input(DType::F32, sample_shape.clone()))
         .collect();
-    let width = width as u32;
-    let state_shape = Shape::from(&[batch, width]);
     let [input, forget, candidate, read] =
         gates.map(|gate| AffineGate::pack(&mut builder, width, &state_shape, gate));
     let zero = scalar(&mut builder, 0.0, &state_shape);
     let one = scalar(&mut builder, 1.0, &state_shape);
-    let mut cell = zero.clone();
-    let mut hidden = zero.clone();
+    let [mut cell, mut hidden] = initial.unwrap_or_else(|| [zero.clone(), zero.clone()]);
 
     let mut cells = Vec::with_capacity(samples.len());
     let mut hiddens = Vec::with_capacity(samples.len());
@@ -192,12 +306,15 @@ pub fn build_lstm_forward_graph(
         cells.push(cell.id);
         hiddens.push(hidden.id);
     }
-    Ok(LstmForwardGraph {
-        graph: builder.build().map_err(LstmForwardError::InvalidGraph)?,
-        samples: samples.into_iter().map(|sample| sample.id).collect(),
-        cells,
-        hidden: hiddens,
-    })
+    Ok((
+        LstmForwardGraph {
+            graph: builder.build().map_err(LstmForwardError::InvalidGraph)?,
+            samples: samples.into_iter().map(|sample| sample.id).collect(),
+            cells,
+            hidden: hiddens,
+        },
+        initial_bindings,
+    ))
 }
 
 fn validate_counts(batch: u32, steps: u32) -> Result<(), LstmForwardError> {
