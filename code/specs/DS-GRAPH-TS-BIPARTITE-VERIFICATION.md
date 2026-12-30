@@ -102,8 +102,27 @@ changed / ten affected, with only human corpus true, orphan OK
 No native Windows recipe ran; unchanged `BUILD_windows` uses the same test
 glob. A finite two-color SAT encoding is feasible, but no solver run or
 certificate is claimed. Independent exact-tree correctness/security review
-passed at `32d5dd844ff67ee4549fad20b204943b1fb1b0e4`. CI-S19,
-warehouse upload and fresh remote verification remain pending. PR, hosted
-CI, merge and any second queue request remain held for the P0 corpus
-release sequence; the shared index export also needs later restack with
-held articulation.
+passed at `32d5dd844ff67ee4549fad20b204943b1fb1b0e4`. Exact-SHA
+CI-S19/security review passed implementation
+`7500face86b3c75e7ce5f98d9320f8eb03ed2980`: its full scan log
+SHA-256 `1a0a211caa5e869910ae6757460ef608a1a0775397b4eccaa2c6770e9ce49530`
+contains eight generated Codex author/committer mail hits over four
+commits and no other output. Private, trigger and open-PR checks passed.
+The one-time authorized warehouse push and fresh independent fetch
+matched that implementation SHA and reviewed tree `ab223512124bc890c08c2f50f66d08a6021f11a7`
+byte-for-byte. This docs-only metadata pin and its final remote check
+remain pending. PR, hosted CI, merge and any second queue request
+remain held for the P0 corpus release sequence; the shared index
+export also needs later restack with held articulation.
+
+The docs-only metadata simulation `96a276ee8b8a183dd08d62f8a47c38f9cb20a157`
+has exact implementation parent `7500face86b3c75e7ce5f98d9320f8eb03ed2980`
+and tree `bf5f072a205a9233e79f72e359e5a81abc04e42d`; the live stage
+differs only in this receipt's plan account. Its normal validated
+plan found 6,538 packages, no changed package files, zero affected,
+all 33 special jobs false and orphan checks OK (log/JSON SHA-256
+`ecf3333a9d9ece51ab0bac7abed6b1a08e46285f2c50cbf5c4dcac0806ef1eef` /
+`a3e4194a01a2f7fc8ce5f451d7d1afccc47a8d98c6ab8be6e090e5c31d756600`).
+Independent final docs-only review passed at staged tree
+`74e10dd31cc1c59aebf2e103464dba26aca5e2ab`; metadata CI-S19
+and final remote verification are pending at this review boundary.
