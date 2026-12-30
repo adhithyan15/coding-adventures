@@ -16,7 +16,7 @@ defmodule NeuralNetwork.CausalConv1DTest do
         -1.5 -> {:ok, %{loss: 0.4, delayed_weight: 0.5, current_weight: 0.0, bias: 0.0}}
         -1.0 -> {:ok, %Gradient{loss: 0.4, delayed_weight: 8.1, current_weight: 0.0, bias: 0.0}}
         -0.5 -> {:ok, %Gradient{loss: -0.1, delayed_weight: 0.5, current_weight: 0.0, bias: 0.0}}
-        0.0 -> raise ArgumentError, "fixture raise"
+        zero when zero == 0.0 -> raise ArgumentError, "fixture raise"
         0.5 -> throw(:fixture_throw)
         1.0 -> exit(:fixture_exit)
         1.5 -> {:ok, %Gradient{loss: 0.4, delayed_weight: 0.5, current_weight: -0.25, bias: -1.0}}
@@ -124,8 +124,10 @@ defmodule NeuralNetwork.CausalConv1DTest do
     p = model(dilation: 8)
     assert {:ok, result} = CausalConv1D.gradients(p, [1.25], [-0.2])
     assert result.delayed_weight == 0.0
-    assert abs(result.current_weight) > 0.1
-    assert abs(result.bias) > 0.1
+    predicted = :math.tanh(-0.3)
+    expected_bias = (predicted + 0.2) * (1 - predicted * predicted)
+    assert_in_delta result.current_weight, 1.25 * expected_bias, 1.0e-15
+    assert_in_delta result.bias, expected_bias, 1.0e-15
 
     edge = model(delayed_weight: 4, current_weight: 4, bias: 4, dilation: 1)
     signal = List.duplicate(2, 128)
