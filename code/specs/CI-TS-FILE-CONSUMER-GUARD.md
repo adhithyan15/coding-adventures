@@ -40,13 +40,14 @@ violation fingerprint. An unchanged legacy front can remain under the
 trusted-base ratchet; a new/changed unsupported form fails until the parser
 models it or the front is repaired.
 
-For a local provider with a source consumer, resolve the plain ESM entry with
+For the directed-graph anchor with a source consumer, resolve its plain ESM entry with
 Node's condition priority: an applicable `exports.import`/`exports.default`
 takes precedence over `main`, and an unused `main` does not create a
 violation. If the selected entry resolves under `dist/` or a literal
 package-local `compilerOptions.outDir` in a tracked `tsconfig.json`, every
-transitive consumer front must build the provider after its prerequisites and
-before consumer install/load. A name mentioned in a comment or a command
+transitive consumer front must build directed-graph after its prerequisites
+and before each intervening dependent's install/load, as well as before the
+final consumer's install/load. A name mentioned in a comment or a command
 that does not build the provider is insufficient. An inherited `outDir`
 alone is not evidence that a selected source entry is build output; stage 1
 does not guess it. Unresolvable selected ESM entry syntax is a ratcheted
@@ -92,7 +93,8 @@ package contracts. Run global doc-shard, boundary, corpus, CI-S19/security
 and normal plans on the final exact tree. SAT feasibility receives a bounded
 note; finite tests do not prove every possible shell command.
 
-Issue #24083 still owns the broader repo-wide metadata generalization,
+Issue #24083 still owns the broader repo-wide metadata and other-provider
+dist-entry generalization,
 stage 2 (clean ignored output before selected consumer BUILDs and scheduled
 census), and the distinct pack-time entry
 rewrite before publication. Neither is implemented or claimed here.
