@@ -57,6 +57,7 @@ jobs:
       - name: Install dependencies (packages)
         run: |
           (cd code/packages/typescript/analog-waveform && npm install)
+          (cd code/packages/typescript/analog-waveform && npm run build)
           (cd code/packages/typescript/pixel-container && npm install)
           (cd code/packages/typescript/paint-instructions && npm install)
           (cd code/packages/typescript/paint-vm && npm install)
