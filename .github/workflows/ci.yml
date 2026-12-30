@@ -7,14 +7,9 @@
 #      --detect-languages to determine which toolchains are needed.
 #   2. phy00-phy01-fixture-consumers: proves external corpus changes against
 #      the Dart packages without granting their tests filesystem authority.
-#   3. d18f-message-conformance: runs the one D18F manifest through all six
-#      language packages and rejects stale generated vectors.
-#   4. d18p-channel-conformance: runs the D18P durable-channel manifest through
-#      all six language packages and rejects stale generated transitions.
-#   5. d18q-channel-key-grant-conformance: same shape, for the D18Q manifest.
-#   6. d18t-durable-epoch-activation-conformance: same shape, for the D18T
-#      manifest -- the epoch-activation transaction all six languages share.
-#   7. ruby-grammar-regen-check: regenerates every Ruby _grammar.rb from its
+#   3. d18-fp-conformance and d18-qt-conformance: share toolchain setup across
+#      D18 suites while retaining two parallel runners and individual outcomes.
+#   4. ruby-grammar-regen-check: regenerates every Ruby _grammar.rb from its
 #      .tokens/.grammar source and rejects a stale committed file.
 #   8. unicode17-elixir-conformance: compiles the generated Elixir tables and
 #      exercises every official Unicode 17 normalization/casing vector.
@@ -2020,12 +2015,17 @@ jobs:
         /code/learning/human-languages/_fonts/
       full_build: ${{ inputs.full_build == true }}
 
-  d18f-message-conformance:
-    name: D18F message conformance
+  d18-fp-conformance:
+    name: D18F/P conformance
     needs: detect
-    if: needs.detect.outputs.run_d18f_message_conformance == 'true'
+    if: >-
+      needs.detect.outputs.run_d18f_message_conformance == 'true' ||
+      needs.detect.outputs.run_d18p_channel_conformance == 'true'
+    outputs:
+      d18f_result: ${{ steps.d18f.outcome }}
+      d18p_result: ${{ steps.d18p.outcome }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -2081,81 +2081,31 @@ jobs:
           ruby-version: '3.4.12'
           bundler-cache: false
 
-      - name: Run every D18F manifest consumer and verify regeneration
+      - name: Confirm shared D18 toolchains are ready
+        id: shared_toolchains
+        run: echo "shared D18 toolchains are ready"
+
+      - name: D18F message conformance
+        id: d18f
+        if: ${{ !cancelled() && steps.shared_toolchains.outcome == 'success' && needs.detect.outputs.run_d18f_message_conformance == 'true' }}
         run: python3 code/scripts/validate_d18f_message_conformance.py
 
-  # ── Job 4: D18P six-language channel conformance ───────────────
-  d18p-channel-conformance:
-    name: D18P channel conformance
-    needs: detect
-    if: needs.detect.outputs.run_d18p_channel_conformance == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          sparse-checkout: ${{ env.LEAN_SPARSE_PATTERNS }}
-          sparse-checkout-cone-mode: false
-          filter: blob:none
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.13.17'
-          allow-prereleases: true
-
-      - name: Install uv
-        uses: ./.github/actions/setup-uv
-        with:
-          version: "0.13.7"
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version: '1.26.1'
-          cache-dependency-path: 'code/**/go.sum'
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22.23.5'
-
-      - name: Use npm with the peer dependency resolver fix
-        run: npm install --global npm@11.13.0
-
-      - name: Set up Rust
-        uses: ./.github/actions/rust-toolchain
-        with:
-          toolchain: "1.100.0"
-
-      - name: Set up Elixir
-        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
-        with:
-          elixir-version: '1.18.4'
-          otp-version: '27.3.4.11'
-          version-type: strict
-
-      # Keep Ruby last in multi-language jobs: later toolchain actions can
-      # prepend the runner's system Ruby and defeat setup-ruby's selection.
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
-        with:
-          ruby-version: '3.4.12'
-          bundler-cache: false
-
-      - name: Run every D18P manifest consumer and verify regeneration
+      - name: D18P channel conformance
+        id: d18p
+        if: ${{ !cancelled() && steps.shared_toolchains.outcome == 'success' && needs.detect.outputs.run_d18p_channel_conformance == 'true' }}
         run: python3 code/scripts/validate_d18p_channel_conformance.py
 
-  # ── Job 5: D18Q six-language channel-key grant conformance ────
-  d18q-channel-key-grant-conformance:
-    name: D18Q channel-key grant conformance
+  d18-qt-conformance:
+    name: D18Q/T conformance
     needs: detect
-    if: needs.detect.outputs.run_d18q_channel_key_grant_conformance == 'true'
+    if: >-
+      needs.detect.outputs.run_d18q_channel_key_grant_conformance == 'true' ||
+      needs.detect.outputs.run_d18t_durable_epoch_activation_conformance == 'true'
+    outputs:
+      d18q_result: ${{ steps.d18q.outcome }}
+      d18t_result: ${{ steps.d18t.outcome }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -2211,93 +2161,19 @@ jobs:
           ruby-version: '3.4.12'
           bundler-cache: false
 
-      - name: Run every D18Q manifest consumer and verify regeneration
+      - name: Confirm shared D18 toolchains are ready
+        id: shared_toolchains
+        run: echo "shared D18 toolchains are ready"
+
+      - name: D18Q channel-key grant conformance
+        id: d18q
+        if: ${{ !cancelled() && steps.shared_toolchains.outcome == 'success' && needs.detect.outputs.run_d18q_channel_key_grant_conformance == 'true' }}
         run: python3 code/scripts/validate_d18q_channel_key_grant_conformance.py
 
-  # ── Job 6: D18T six-language durable epoch-activation conformance ────
-  #
-  # D18T is the transaction that makes a rotated channel key current. Six
-  # languages implement it against one Rust-authored manifest, and this job is
-  # what makes their agreement enforced rather than asserted: it validates the
-  # shared contract, proves the generator has not drifted from its output,
-  # runs every package's own BUILD front door, and regenerates the manifest
-  # byte for byte.
-  d18t-durable-epoch-activation-conformance:
-    name: D18T durable epoch-activation conformance
-    needs: detect
-    if: needs.detect.outputs.run_d18t_durable_epoch_activation_conformance == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          sparse-checkout: ${{ env.LEAN_SPARSE_PATTERNS }}
-          sparse-checkout-cone-mode: false
-          filter: blob:none
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.13.17'
-          allow-prereleases: true
-
-      - name: Install uv
-        uses: ./.github/actions/setup-uv
-        with:
-          version: "0.13.7"
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version: '1.26.1'
-          cache-dependency-path: 'code/**/go.sum'
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22.23.5'
-
-      - name: Use npm with the peer dependency resolver fix
-        run: npm install --global npm@11.13.0
-
-      - name: Set up Rust
-        uses: ./.github/actions/rust-toolchain
-        with:
-          toolchain: "1.100.0"
-
-      - name: Set up Elixir
-        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
-        with:
-          elixir-version: '1.18.4'
-          otp-version: '27.3.4.11'
-          version-type: strict
-
-      # Keep Ruby last in multi-language jobs: later toolchain actions can
-      # prepend the runner's system Ruby and defeat setup-ruby's selection.
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
-        with:
-          ruby-version: '3.4.12'
-          bundler-cache: false
-
-      - name: Run every D18T manifest consumer and verify regeneration
+      - name: D18T durable epoch-activation conformance
+        id: d18t
+        if: ${{ !cancelled() && steps.shared_toolchains.outcome == 'success' && needs.detect.outputs.run_d18t_durable_epoch_activation_conformance == 'true' }}
         run: python3 code/scripts/validate_d18t_durable_epoch_activation_conformance.py
-
-  # ── Job 7: Ruby compiled-grammar regeneration check ─────────────
-  #
-  # Ruby lexer/parser packages ship a pre-compiled _grammar.rb (grammar
-  # data baked into native Ruby structures) instead of parsing the raw
-  # .tokens/.grammar text at runtime. That _grammar.rb is generated code,
-  # hand-committed alongside its source -- nothing enforced that the two
-  # stayed in sync, and they drifted apart more than once (see
-  # coding_adventures_ruby_parser's CHANGELOG). This job regenerates every
-  # Ruby _grammar.rb from the current .tokens/.grammar source and fails if
-  # that produces any diff, so a grammar-source change without the
-  # matching regenerated output can't merge silently. Ruby-only regen
-  # needs no Go/Rust/Python/Node toolchain (see generator.rb#run_ruby_only).
   ruby-grammar-regen-check:
     name: Ruby compiled-grammar regeneration check
     needs: detect
@@ -8066,7 +7942,7 @@ jobs:
   # accepts skipped required checks.
   ci-gate:
     name: ${{ github.event_name == 'pull_request' && 'CI gate' || 'CI push gate' }}
-    needs: [detect, contracts, consumer-validation, ocaml-capability-gate, phy00-phy01-fixture-consumers, kiln-sandbox, kiln-pilot, d18f-message-conformance, d18p-channel-conformance, d18q-channel-key-grant-conformance, d18t-durable-epoch-activation-conformance, ruby-grammar-regen-check, mosaic-grammar-regen-check, rust-grammar-regen-check, swift-grammar-regen-check, unicode17-elixir-conformance, unicode17-lua-conformance, unicode17-perl-conformance, unicode17-haskell-conformance, unicode17-swift-conformance, unicode17-dart-conformance, mosaic-flutter-platform-library, forme-release-platform, forme-release-verdict, build, mosaic-linux-runtime, neural-framework-conformance, go-build-tool-native-resolver, torch-embedding-warrant-model, safex-rust-qualification]
+    needs: [detect, contracts, consumer-validation, ocaml-capability-gate, phy00-phy01-fixture-consumers, kiln-sandbox, kiln-pilot, d18-fp-conformance, d18-qt-conformance, ruby-grammar-regen-check, mosaic-grammar-regen-check, rust-grammar-regen-check, swift-grammar-regen-check, unicode17-elixir-conformance, unicode17-lua-conformance, unicode17-perl-conformance, unicode17-haskell-conformance, unicode17-swift-conformance, unicode17-dart-conformance, mosaic-flutter-platform-library, forme-release-platform, forme-release-verdict, build, mosaic-linux-runtime, neural-framework-conformance, go-build-tool-native-resolver, torch-embedding-warrant-model, safex-rust-qualification]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -8098,10 +7974,16 @@ jobs:
           PHY_RESULT: ${{ needs['phy00-phy01-fixture-consumers'].result }}
           KILN_SANDBOX_RESULT: ${{ needs['kiln-sandbox'].result }}
           KILN_PILOT_RESULT: ${{ needs['kiln-pilot'].result }}
-          D18F_RESULT: ${{ needs['d18f-message-conformance'].result }}
-          D18P_RESULT: ${{ needs['d18p-channel-conformance'].result }}
-          D18Q_RESULT: ${{ needs['d18q-channel-key-grant-conformance'].result }}
-          D18T_RESULT: ${{ needs['d18t-durable-epoch-activation-conformance'].result }}
+          D18_FP_BUNDLE_RESULT: ${{ needs['d18-fp-conformance'].result }}
+          D18_QT_BUNDLE_RESULT: ${{ needs['d18-qt-conformance'].result }}
+          D18F_REQUIRED: ${{ needs.detect.outputs.run_d18f_message_conformance }}
+          D18P_REQUIRED: ${{ needs.detect.outputs.run_d18p_channel_conformance }}
+          D18Q_REQUIRED: ${{ needs.detect.outputs.run_d18q_channel_key_grant_conformance }}
+          D18T_REQUIRED: ${{ needs.detect.outputs.run_d18t_durable_epoch_activation_conformance }}
+          D18F_RESULT: ${{ (needs['d18-fp-conformance'].outputs.d18f_result || 'skipped') }}
+          D18P_RESULT: ${{ (needs['d18-fp-conformance'].outputs.d18p_result || 'skipped') }}
+          D18Q_RESULT: ${{ (needs['d18-qt-conformance'].outputs.d18q_result || 'skipped') }}
+          D18T_RESULT: ${{ (needs['d18-qt-conformance'].outputs.d18t_result || 'skipped') }}
           RUBY_GRAMMAR_REGEN_RESULT: ${{ needs['ruby-grammar-regen-check'].result }}
           MOSAIC_GRAMMAR_REGEN_RESULT: ${{ needs['mosaic-grammar-regen-check'].result }}
           RUST_GRAMMAR_REGEN_RESULT: ${{ needs['rust-grammar-regen-check'].result }}
@@ -8158,6 +8040,53 @@ jobs:
           echo "detect=$DETECT_RESULT contracts=$CONTRACTS_RESULT consumer_validation=$CONSUMER_VALIDATION_RESULT ocaml_capability=$OCAML_CAPABILITY_RESULT phy=$PHY_RESULT kiln_sandbox=$KILN_SANDBOX_RESULT d18f=$D18F_RESULT d18p=$D18P_RESULT d18q=$D18Q_RESULT d18t=$D18T_RESULT ruby_grammar_regen=$RUBY_GRAMMAR_REGEN_RESULT mosaic_grammar_regen=$MOSAIC_GRAMMAR_REGEN_RESULT rust_grammar_regen=$RUST_GRAMMAR_REGEN_RESULT swift_grammar_regen=$SWIFT_GRAMMAR_REGEN_RESULT unicode17_elixir=$UNICODE17_ELIXIR_RESULT unicode17_lua=$UNICODE17_LUA_RESULT unicode17_perl=$UNICODE17_PERL_RESULT unicode17_haskell=$UNICODE17_HASKELL_RESULT unicode17_swift=$UNICODE17_SWIFT_RESULT unicode17_dart=$UNICODE17_DART_RESULT mosaic_flutter_platform_library=$MOSAIC_FLUTTER_PLATFORM_LIBRARY_RESULT forme_release_platform=$FORME_RELEASE_PLATFORM_RESULT forme_release_verdict=$FORME_RELEASE_VERDICT_RESULT build=$BUILD_RESULT mosaic_linux_runtime=$MOSAIC_LINUX_RUNTIME_RESULT go_build_tool_native_resolver=$GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT torch_embedding_warrant_model=$TORCH_EMBEDDING_WARRANT_MODEL_RESULT (required: $TORCH_EMBEDDING_WARRANT_MODEL_REQUIRED) safex_rust_qualification=$SAFEX_PROFILE_RESULT (required: $SAFEX_PROFILE_REQUIRED)"
           echo "kiln_pilot=$KILN_PILOT_RESULT"
           fail=0
+          # Preserve each selected D18 verdict after consolidating setup.
+          d18_fp_selected=false
+          d18_qt_selected=false
+          for name in D18F D18P D18Q D18T; do
+            required_var="${name}_REQUIRED"
+            result_var="${name}_RESULT"
+            required="${!required_var}"
+            result="${!result_var}"
+            case "$required" in
+              true)
+                case "$name" in
+                  D18F|D18P) d18_fp_selected=true ;;
+                  D18Q|D18T) d18_qt_selected=true ;;
+                esac
+                if [ "$result" != success ]; then
+                  echo "::error::$name was selected but did not pass (result: $result)"
+                  fail=1
+                fi
+                ;;
+              false)
+                if [ "$result" != skipped ]; then
+                  echo "::error::$name was not selected but ran (result: $result)"
+                  fail=1
+                fi
+                ;;
+              *)
+                echo "::error::$name selector is missing or malformed ($required)"
+                fail=1
+                ;;
+            esac
+          done
+          expected_d18_fp_bundle=skipped
+          if [ "$d18_fp_selected" = true ]; then
+            expected_d18_fp_bundle=success
+          fi
+          if [ "$D18_FP_BUNDLE_RESULT" != "$expected_d18_fp_bundle" ]; then
+            echo "::error::D18F/P job result disagrees with selected suites (expected: $expected_d18_fp_bundle, result: $D18_FP_BUNDLE_RESULT)"
+            fail=1
+          fi
+          expected_d18_qt_bundle=skipped
+          if [ "$d18_qt_selected" = true ]; then
+            expected_d18_qt_bundle=success
+          fi
+          if [ "$D18_QT_BUNDLE_RESULT" != "$expected_d18_qt_bundle" ]; then
+            echo "::error::D18Q/T job result disagrees with selected suites (expected: $expected_d18_qt_bundle, result: $D18_QT_BUNDLE_RESULT)"
+            fail=1
+          fi
           # The Kiln pilot always runs (KILN22 section 8.2 rule 6), so only
           # `success` passes: a skipped or missing pilot is not a green check.
           case "$KILN_PILOT_RESULT" in

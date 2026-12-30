@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import copy
+import os
+import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -112,17 +115,159 @@ class D18QChannelKeyGrantConformanceTests(unittest.TestCase):
                 run.call_args_list,
             )
 
+
+    def run_d18_gate_verdict(
+        self,
+        fp_bundle_result: str,
+        qt_bundle_result: str,
+        selections: dict[str, str],
+        outcomes: dict[str, str],
+    ) -> subprocess.CompletedProcess[str]:
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(
+            encoding="utf-8"
+        )
+        start = workflow.index("          # Preserve each selected D18 verdict")
+        end = workflow.index("          # The Kiln pilot always runs", start)
+        gate_shell = textwrap.dedent(workflow[start:end])
+        environment = os.environ.copy()
+        environment["D18_FP_BUNDLE_RESULT"] = fp_bundle_result
+        environment["D18_QT_BUNDLE_RESULT"] = qt_bundle_result
+        for suite in ("D18F", "D18P", "D18Q", "D18T"):
+            environment[f"{suite}_REQUIRED"] = selections.get(suite, "")
+            environment[f"{suite}_RESULT"] = outcomes.get(suite, "")
+        return subprocess.run(
+            ["bash", "-c", f"set -euo pipefail\nfail=0\n{gate_shell}\nexit \"$fail\""],
+            check=False,
+            capture_output=True,
+            env=environment,
+            text=True,
+        )
+
+    def test_d18_gate_rejects_missing_selected_outcome(self) -> None:
+        result = self.run_d18_gate_verdict(
+            "success",
+            "skipped",
+            {"D18F": "true", "D18P": "false", "D18Q": "false", "D18T": "false"},
+            {"D18P": "skipped", "D18Q": "skipped", "D18T": "skipped"},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("D18F was selected but did not pass", result.stdout)
+
+    def test_d18_gate_rejects_skipped_bundle_for_selected_suite(self) -> None:
+        result = self.run_d18_gate_verdict(
+            "skipped",
+            "skipped",
+            {"D18F": "true", "D18P": "false", "D18Q": "false", "D18T": "false"},
+            {
+                "D18F": "success",
+                "D18P": "skipped",
+                "D18Q": "skipped",
+                "D18T": "skipped",
+            },
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("D18F/P job result disagrees", result.stdout)
+
+    def test_d18_gate_rejects_shared_setup_failure(self) -> None:
+        result = self.run_d18_gate_verdict(
+            "failure",
+            "skipped",
+            {"D18F": "true", "D18P": "true", "D18Q": "false", "D18T": "false"},
+            {
+                "D18F": "skipped",
+                "D18P": "skipped",
+                "D18Q": "skipped",
+                "D18T": "skipped",
+            },
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("D18F was selected but did not pass", result.stdout)
+        self.assertIn("D18P was selected but did not pass", result.stdout)
+        self.assertIn("D18F/P job result disagrees", result.stdout)
+
+    def test_d18_gate_rejects_cancelled_bundle_and_suite(self) -> None:
+        result = self.run_d18_gate_verdict(
+            "cancelled",
+            "skipped",
+            {"D18F": "true", "D18P": "false", "D18Q": "false", "D18T": "false"},
+            {
+                "D18F": "cancelled",
+                "D18P": "skipped",
+                "D18Q": "skipped",
+                "D18T": "skipped",
+            },
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("D18F was selected but did not pass", result.stdout)
+        self.assertIn("D18F/P job result disagrees", result.stdout)
+
+    def test_d18_gate_accepts_selected_suite_success(self) -> None:
+        result = self.run_d18_gate_verdict(
+            "success",
+            "skipped",
+            {"D18F": "true", "D18P": "false", "D18Q": "false", "D18T": "false"},
+            {
+                "D18F": "success",
+                "D18P": "skipped",
+                "D18Q": "skipped",
+                "D18T": "skipped",
+            },
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_d18_gate_accepts_all_unselected_suites_as_skipped(self) -> None:
+        result = self.run_d18_gate_verdict(
+            "skipped",
+            "skipped",
+            {"D18F": "false", "D18P": "false", "D18Q": "false", "D18T": "false"},
+            {
+                "D18F": "skipped",
+                "D18P": "skipped",
+                "D18Q": "skipped",
+                "D18T": "skipped",
+            },
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_d18_qt_bundle_accepts_selected_suite_success(self) -> None:
+        result = self.run_d18_gate_verdict(
+            "skipped",
+            "success",
+            {"D18F": "false", "D18P": "false", "D18Q": "false", "D18T": "true"},
+            {
+                "D18F": "skipped",
+                "D18P": "skipped",
+                "D18Q": "skipped",
+                "D18T": "success",
+            },
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_ci_workflow_has_stable_job_and_aggregate_dependency(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(
             encoding="utf-8"
         )
-        self.assertIn("d18q-channel-key-grant-conformance:", workflow)
+        self.assertIn("d18-fp-conformance:", workflow)
+        self.assertIn("d18-qt-conformance:", workflow)
         self.assertIn("D18Q channel-key grant conformance", workflow)
+        self.assertIn("d18q_result: ${{ steps.d18q.outcome }}", workflow)
+        self.assertIn(
+            "needs['d18-qt-conformance'].outputs.d18q_result || 'skipped'",
+            workflow,
+        )
+        self.assertIn(
+            "D18_QT_BUNDLE_RESULT: ${{ needs['d18-qt-conformance'].result }}",
+            workflow,
+        )
         self.assertIn(
             "python3 code/scripts/validate_d18q_channel_key_grant_conformance.py",
             workflow,
         )
         self.assertIn("D18Q_RESULT:", workflow)
+        gate = workflow[workflow.index("  ci-gate:"):]
+        self.assertNotIn("actions/checkout", gate)
+        self.assertIn("steps.shared_toolchains.outcome == 'success'", workflow)
+        self.assertIn("!cancelled()", workflow)
 
 
 if __name__ == "__main__":
