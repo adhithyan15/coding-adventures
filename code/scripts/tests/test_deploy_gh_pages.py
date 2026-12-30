@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import runpy
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -169,7 +170,7 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(self.sleeps, [2, 4])
 
     def test_a_rival_in_the_same_directory_is_not_overwritten(self) -> None:
-        with self.assertRaisesRegex(DeployError, "another deploy changed site/"):
+        with self.assertRaisesRegex(DeployError, "another deploy changed 'site/'"):
             self.publish(git=self.racing({"site/index.html": "newer"}))
         self.assertEqual(self.server.read("site/index.html"), "newer")
 
@@ -324,6 +325,178 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(main(argv, environment), 1)
         # Missing workflow variables fail rather than guess.
         self.assertEqual(main([*argv, "--remote", self.server.url], ENVIRONMENT), 1)
+
+
+#: Each tries to get a GitHub Actions command into the log. None holds a "/", so
+#: each can also be part of one file name.
+HOSTILE = (
+    "\n::error::x",
+    "\r::error::x",
+    "\u2028::error::x",
+    "\x85::error::x",
+    "##[add-mask]zz",
+    "###[add-mask]:::zz",
+)
+
+
+class LogInjectionTests(unittest.TestCase):
+    """Untrusted text never becomes a log command, whatever message quotes it."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.server = Server(self.root)
+        self.runs = 0
+        self.logged: list[str] = []
+
+    def build(self, files: dict[str, str]) -> Path:
+        self.runs += 1
+        site = self.root / f"build-{self.runs}"
+        site.mkdir()
+        for name, text in files.items():
+            (site / name).write_text(text)
+        return site
+
+    def publish(self, site: Path, destination: str = "site", **options) -> bool:
+        self.runs += 1
+        work = self.root / f"work-{self.runs}"
+        work.mkdir()
+        return deploy(
+            publish_dir=site,
+            destination=destination,
+            remote=self.server.url,
+            revision=SHA,
+            author=Author("octo", "octo@users.noreply.github.com"),
+            environment=ENVIRONMENT,
+            token="secret-token",
+            work_root=work,
+            sleep=lambda _seconds: None,
+            log=self.logged.append,
+            **options,
+        )
+
+    def harmless(self, message: str) -> None:
+        self.assertNotIn("##[", message)
+        self.assertNotIn("::", message)
+        self.assertEqual(len(message.splitlines()), 1, repr(message))
+
+    def message(self, pattern: str, site: Path, *arguments, **options) -> None:
+        with self.assertRaisesRegex(DeployError, pattern) as caught:
+            self.publish(site, *arguments, **options)
+        self.harmless(str(caught.exception))
+
+    def test_an_unsafe_destination_and_a_missing_or_empty_build(self) -> None:
+        for value in HOSTILE:
+            with self.subTest(value=value):
+                site = self.build({"a": "x"})
+                self.message("unsafe destination", site, f"../{value}")
+                self.message("does not exist", self.root / f"gone {value}")
+                empty = self.root / f"empty {value}"
+                empty.mkdir()
+                self.message("nothing to publish", empty)
+
+    def test_a_symbolic_link_name_from_the_build(self) -> None:
+        for value in HOSTILE:
+            with self.subTest(value=value):
+                site = self.build({"a": "x"})
+                (site / value).symlink_to("a")
+                self.message("refusing a symbolic link", site)
+
+    def test_a_symbolic_link_name_on_the_branch(self) -> None:
+        work = self.root / "linker"
+        self.server.git(self.root, "clone", "--quiet", self.server.url, str(work))
+        for value in HOSTILE:
+            (work / "site" / value).symlink_to("old.js")
+        self.server.git(work, "add", "--all")
+        self.server.git(
+            work,
+            *("-c", "user.name=w", "-c", "user.email=w@example.invalid"),
+            *("commit", "--quiet", "-m", "links"),
+        )
+        self.server.git(work, "push", "--quiet", "origin", "HEAD:gh-pages")
+        for value in HOSTILE:
+            with self.subTest(value=value):
+                self.message("symbolic link on gh-pages", self.build({value: "x"}))
+
+    def test_a_destination_in_progress_and_refusal_messages(self) -> None:
+        for value in HOSTILE:
+            with self.subTest(value=value):
+                site = self.build({"a": value})
+                self.logged.clear()
+                self.assertTrue(self.publish(site, value))
+                self.assertFalse(self.publish(site, value))
+                self.assertEqual(len(self.logged), 2)
+                for line in self.logged:
+                    self.harmless(line)
+
+                def rival(arguments, cwd, environment, name=value):
+                    if arguments[0] == "push":
+                        self.server.push({f"{name}/a": "rival"}, "rival")
+                    return run_git(arguments, cwd, environment)
+
+                self.message(
+                    "another deploy changed",
+                    self.build({"a": "newer"}),
+                    value,
+                    git=rival,
+                )
+
+    def test_a_publish_that_landed_despite_an_error(self) -> None:
+        for value in HOSTILE:
+            with self.subTest(value=value):
+
+                def lost(arguments, cwd, environment):
+                    result = run_git(arguments, cwd, environment)
+                    if arguments[0] == "push":
+                        return subprocess.CompletedProcess([], 1, "", "reset")
+                    return result
+
+                self.logged.clear()
+                self.assertTrue(
+                    self.publish(self.build({"a": "x"}), value, git=lost)
+                )
+                self.assertEqual(len(self.logged), 1)
+                self.harmless(self.logged[0])
+
+    def test_what_git_writes_to_stderr(self) -> None:
+        for command, pattern in (("clone", "git clone failed"), ("push", "gave up")):
+            for value in HOSTILE:
+                with self.subTest(command=command, value=value):
+
+                    def git(arguments, cwd, environment, command=command, text=value):
+                        if arguments[0] == command:
+                            return subprocess.CompletedProcess(arguments, 1, "", text)
+                        return run_git(arguments, cwd, environment)
+
+                    self.message(pattern, self.build({"a": "new"}), git=git)
+
+    def test_what_the_command_line_prints(self) -> None:
+        script = Path(__file__).resolve().parents[1] / "deploy_gh_pages.py"
+
+        def stderr(site: Path) -> str:
+            result = subprocess.run(
+                [sys.executable, "-I", str(script),
+                 "--publish-dir", str(site), "--destination-dir", "site",
+                 "--remote", self.server.url],
+                cwd=self.root, capture_output=True, check=False,
+                env={**ENVIRONMENT, "GITHUB_ACTOR": "bot", "GITHUB_SHA": SHA},
+            )
+            self.assertEqual(result.returncode, 1)
+            return result.stderr.decode("utf-8").removesuffix("\n")
+
+        for value in HOSTILE:
+            with self.subTest(value=value):
+                # A system error that quotes a file name: the build has a file
+                # where the branch has a directory.
+                self.server.push({f"site/{value}/f": "x"}, "a directory")
+                printed = stderr(self.build({value: "x"}))
+                self.assertIn("Is a directory", printed)
+                self.harmless(printed)
+                # And one of the script's own messages.
+                printed = stderr(self.root / f"gone {value}")
+                self.assertIn("does not exist", printed)
+                self.harmless(printed)
 
 
 if __name__ == "__main__":
