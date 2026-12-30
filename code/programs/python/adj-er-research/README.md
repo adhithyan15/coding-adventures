@@ -66,3 +66,26 @@ The [extraction metrics](baseline/metrics.json) and [ADJ agreement metrics](base
 ## Scope and limits
 
 Use trusted working directories, interpreter binaries and experiment inputs. The application reads and writes native files, invokes the selected CLI and verifies source hashes. These checks provide reproducibility and do not isolate the process. All encounters are synthetic. Do not use this program for patient care.
+
+## Selective reader comparison
+
+Use the same NN58 weights and original corpus. Fit the overlay on DEV before evaluating TEST.
+
+```sh
+adj-er-calibrate --model-root run --dev run/dev.jsonl \
+  --output-dir run/selective --test-to-copy run/test.jsonl
+adj-er-evaluate --model-dir run/selective/model --adj-cli "$ADJ_LANG_CLI" \
+  --output run/selective/test-adj.json
+```
+
+DEV selected minimum reliability 0.50 and winner margin 0.45. The decoder retained 7,849 exact findings against 7,066 for the baseline on 4,000 DEV notes. It pages the same five model files and retains only scalar scores between specialist loads. [Frozen selection](baseline/selective_dev.json).
+
+| Metric on 8,000 TEST notes using learned routing | Baseline | Selective |
+| --- | ---: | ---: |
+| Findings outside gold | 17,937 | 4,072 |
+| Missed gold findings | 15,440 | 17,555 |
+| Exact finding and span sets | 314 | 1,102 |
+| Exact ADJ hypothesis, uncertainty, and follow-up sets | 499 | 1,645 |
+| Notes with an extra hypothesis | 226 | 102 |
+
+The selective decoder reduced extra findings but missed more gold findings on TEST. Its DEV recall improvement did not carry over to the held-out wording. This comparison uses the same previously scored pilot TEST split. A single post-selection runtime smoke read one TEST row before aggregate scoring and did not change the overlay. [Aggregate selective TEST results](baseline/selective_adj_metrics.json).
