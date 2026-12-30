@@ -54,13 +54,15 @@ Explicit reduction axes must be distinct. The limits apply to this
 container only. They estimate neither executor resident memory nor
 kernel work.
 
-Decode first checks the document budget, then rejects unknown or
-repeated object keys, unsupported versions, and invalid names or
-counts. Repeated keys in the inline graph are also rejected, so JSON
-readers with different duplicate-key policies cannot interpret the
-same frozen artifact differently. Graph admission checks input and literal declarations against
-the tensor table, refuses duplicate producers and unproduced tensor
-entries, and calls MatrixIR semantic validation. Input IDs occupy the
+Decode first checks the document budget, then rejects unsupported
+versions and invalid names or counts. V1 closes the wrapper and every
+embedded object to the fields emitted by the canonical MatrixIR JSON
+encoder for the declared record or operation kind. It rejects unknown
+and repeated member names. Object member order is immaterial, and
+the legacy decoder's value forms, including either case for hexadecimal
+digits, are accepted. Graph admission checks input and literal
+declarations against the tensor table, refuses duplicate producers and
+unproduced tensor entries, and calls MatrixIR semantic validation. Input IDs occupy the
 lowest contiguous ID block, with declaration order carried explicitly.
 Graph encoders and decoders used outside this manifest retain their
 existing contracts. The manifest preserves owned constant bytes without
