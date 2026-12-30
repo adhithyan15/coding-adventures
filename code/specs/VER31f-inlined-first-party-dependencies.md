@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | r3, 2026-12-30. Draft for owner review. Gate, workflow and package changes require separate implementation PRs. |
+| **Status** | r4, 2026-12-30. Draft for owner review. Gate, workflow and package changes require separate implementation PRs. |
 | **Amends** | [VER31](VER31-tiered-release-standard.md) §5: F8 on the tree, F8b on the artifact, F4's required set; new checks F8c–F8g; a new `rebuild` job beside `gate`, `judge` and `attest`. [VER31a](VER31a-registry-publishing.md) §2.3 (the first-party name map gains `path`) and §2.4 (the disclosure names what is inlined). |
 | **Implements** | [VER31d](VER31d-typescript-contract-package-releases.md) §4.3 (approved: "a published package MUST NOT declare any runtime dependency, first-party included", with first-party code inlined at pack time). This spec says how. |
 | **Meets** | [REPO01](REPO01-extract-human-languages.md) step 1d, "Publishing with first-party dependencies inlined". Its requirements are restated in §3, each mapped to a check. |
@@ -125,6 +125,15 @@ implementations. Closure qualification checks the source graph before inlining,
 including implementation and contract roles. Inlining grants no additional
 source dependency edges.
 
+Protected tooling verifies the first-party edges in the checkout, manifests
+and lockfiles. Each runtime and development resolution record MUST identify
+the exact mapped working-tree source at the verified commit. Refuse a missing
+or inconsistent lock record, an alias, a registry copy, a different source
+path, or a link whose final real path does not equal the mapped path. Apply
+the check again to the module tree each build will use. The controlled build
+MUST resolve first-party names from that checked tree. Matching artifact
+bytes do not substitute for matching source-resolution evidence.
+
 ## 5. The pack step (TypeScript)
 
 ### 5.1 Preconditions
@@ -167,7 +176,10 @@ Everything else is a refusal until a later amendment allows its type: `.cjs`, `.
 `.map`, `.sh`, an extensionless file, and so on.
 
 Paths that differ only by case, or only by Unicode normalization (NFC/NFD), are a refusal, because
-they extract to one file on macOS and Windows. The tar layer's existing refusals (symlinks, hard
+they extract to one file on macOS and Windows. Refuse reserved Windows
+device names, including when followed by an extension, final dots or
+spaces in a segment, and aliases on the supported extraction and launcher
+platforms. The tar layer's existing refusals (symlinks, hard
 links, devices, duplicate paths) are a precondition and are not restated here.
 
 ### 5.3 The shipped manifest
@@ -186,6 +198,10 @@ It drops every other key. That includes:
 - `gypfile`, `os`, `cpu`;
 - `overrides`, `workspaces`, `publishConfig`;
 - every dependency key.
+
+The protected release profile identifies expected command names and platforms.
+The judge compares the manifest's command keys with that profile before
+scheduling their installed-launcher checks.
 
 For `bin`, the pack step accepts a literal object from the root manifest.
 Each command name MUST match `^[a-z0-9][a-z0-9-]*$`. Each target MUST name a
@@ -276,8 +292,11 @@ would run in the only trusted job. This spec therefore adds one job:
   over an injected file view) on the `rebuild` job's outputs. It then runs F8b–F8f. The parser that
   F8e, F8f and §5.5 need runs as a pinned, vendored, reviewed tool. It is a bucket-(c) tool in
   VER31's terms, not package code.
-- **`observe`** runs F8g in its own fresh job (§6.6). Only its verdict digest is trusted, through
-  `judge`.
+- **`observe`** runs F8g in its own fresh job (§6.6). Protected-base
+  instrumentation supervises the untrusted installation and executable in a
+  restricted child. That child cannot control the observer or write its
+  evidence. The judge authenticates the protected observer's receipt and
+  verifies its bound inputs.
 
 A package that does not reproduce under these conditions is not releasable. It is not exempted, and
 no difference is normalized away.
@@ -343,7 +362,13 @@ expressions and heuristic tokenizers are not acceptable here. For every module s
 the literal, escapes included, and allows only two forms:
 - `node:<builtin>`, from a pinned list;
 - a relative specifier (`./` or `../`). Resolved against the file's own path, with POSIX
-  normalization and no case folding, it MUST name a regular file in the artifact, under `package/`.
+  normalization and no case folding, it MUST name a regular file in the
+  artifact, under `package/`. Decoded specifiers use slash-separated paths.
+  Refuse encoded URL segments, backslashes, queries, fragments and
+  noncanonical aliases before any path comparison. The pinned, inert Node
+  and TypeScript resolution checks MUST agree with the archive comparison,
+  including the declaration's source-to-built extension mapping. An unknown
+  or ambiguous resolution is a refusal.
 
 Everything else is a refusal:
 - a bare specifier;
@@ -410,22 +435,41 @@ Each MUST be refused, and the report MUST name the check that refused it.
 The checks above read the artifact. F8g watches it run:
 
 1. The `observe` job installs the packed tarball with `--ignore-scripts` into a fresh project. That
-   project's `node_modules` holds a **canary** package under every first-party name, and under case
-   variants of each. Each canary records and throws when loaded or resolved. The npm registry
-   configuration points at an empty registry.
+   project's `node_modules` holds a **canary** package under each other
+   first-party name. Test case variants in separate installations on
+   filesystems where the names collide. Each canary records and throws when
+   loaded or resolved. The npm registry configuration points at an empty
+   registry.
 2. *P*'s packed-artifact tests then run under a Node resolve hook. The hook refuses any resolution
    that lands outside the artifact, other than `node:` built-ins.
 
 A canary hit, or a resolution outside the artifact, is a refusal. The job
-records the exact tarball digest, installation platform, exercised entry
-points, and verdict. The judge accepts the receipt only for the same bytes it
-reproduced and approved.
+records tarball and installed file-set digests, platform and pinned
+toolchain, protected observer and policy identities, exercised entry points
+and verdict. The judge accepts the authenticated receipt only for the bytes
+it reproduced and approved and the protected identities it expected.
 
-If the manifest declares a command, the check MUST invoke its installed npm
+Use [VER31d §5.2–§5.4](VER31d-typescript-contract-package-releases.md#52-arming)
+and the independent [VER35d §3](VER35d-required-capability-floor.md#3-qualified-follow-up)
+handoff. Arm the protected observer before candidate or dependency
+initialization and follow the entire candidate process tree through launcher
+and subprocess boundaries. Verify this continuity independently. Candidate
+tests cannot decide whether observation is complete or create its receipt.
+A missing arm marker, unresolved operation, partial run or unproven tooling
+identity leaves the corresponding check unrun and the artifact unqualified.
+Neither the candidate installer nor the command receives registry write,
+repository write or attestation credentials.
+
+For every command the protected profile requires, the check MUST invoke its installed npm
 launcher. Exercise stdout, stderr and status for a success, a usage refusal
 and an operation refusal, including Linux symlink and Windows launcher
 behavior for packages that support both platforms. The doc-shard acceptance
-fixture binds a root and registered document plans in a separate checkout.
+fixture runs the installed `doc-shard-cli` command from the
+`doc-shard-composition` artifact. This composer owns and justifies the CLI
+Builder implementation closure under VER37 R5/R6. Its document operations
+are wired through contracts, and its public types expose only those
+contracts. The fixture binds a root and registered plans in a separate
+checkout.
 Invoke the launcher from an unrelated working directory, then check that an
 absent binding and an out-of-plan document cannot access neighboring files.
 Use the same package's emitted declarations in a clean TypeScript consumer.
@@ -452,8 +496,11 @@ requires the following to equal the judged tarball's `package.json`, including t
 - `scripts`;
 - `bin`, `os`, `cpu`, `gypfile`.
 
-It also requires `dist.integrity` to equal the judged digest. A mismatch fails the job, and the owner
-deprecates or unpublishes the version, as VER31 does for crates.io.
+It also requires `dist.integrity` to equal the npm SRI value independently
+computed over the judged bytes. Fetch the registry tarball and compare its
+length and SHA-256 with the judged artifact. This detects mismatches after
+publication. A mismatch fails the job, and the owner deprecates or
+unpublishes the version, as VER31 does for crates.io.
 
 ## 7. Each inlined package meets the floor itself
 
@@ -593,3 +640,7 @@ Nothing is published by any of these steps. First publication stays with the own
 - r3, 2026-12-30: reconciles the inlining graph with VER31d/e and VER37,
   binds the observed-install receipt to the judged tarball, and requires the
   doc-shard command, manifest entries and refusal cases to survive packing.
+- r4, 2026-12-30: adds checked lock and build-time source resolution, protected
+  observation and pinned loader checks. It binds command requirements to
+  the release profile and assigns the released doc-shard binary to its VER37
+  composer.
