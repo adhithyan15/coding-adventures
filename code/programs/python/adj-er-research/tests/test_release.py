@@ -119,3 +119,17 @@ def test_release_is_deterministic_and_runs_without_installed_package(tmp_path):
     assert result["id"] == "challenge"
     assert result["routes"] == ["symptom", "measurement"]
     assert result["facts"]
+
+
+def test_aggregate_preserves_only_schema_routing_totals():
+    from adj_er_research.release import _aggregate
+
+    value = {
+        "routing_recall": {
+            "symptom": [2, 3],
+            "measurement": [5, 3],
+            "record-0": [1, 1],
+        },
+        "record-0": {"notes": 2},
+    }
+    assert _aggregate(value) == {"routing_recall": {"symptom": [2, 3]}}

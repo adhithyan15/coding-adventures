@@ -154,6 +154,11 @@ _COUNT_KEYS = frozenset(
     native_replays native_semantic_inputs notes notes_with_extra_hypotheses
     notes_with_findings_outside_gold notes_with_missed_hypotheses precision predictions recall
     sampling seed specificity test_used_for_selection tp unique_inputs unique_interpreter_calls
+    expert_activations parameters wall_seconds calls_per_note calls required represented
+    training_gold windows distinct params positives seconds finding_emissions
+    citation_spans_utf8_decodable citation_spans_with_valid_bounds max_resident_expert_pages
+    notes_with_findings cue_stratum_quota total_data_rows rows_with_nonempty_narratives
+    median_ms p95_ms
     vm_optimizer_steps
 """.split()
 )
@@ -161,7 +166,7 @@ _HASH_KEYS = frozenset(
     """
     case_sha256 corpus_sha256 dev.jsonl er.adj freeze_sha interpreter_sha256 measurement.json
     neuro.json overlay_sha256 primary_selection_freeze queries.adj revision router.json
-    sha256 symptom.json test.jsonl test_sha256 timeline.json
+    sha256 source_sha256 train_prose_sha256 symptom.json test.jsonl test_sha256 timeline.json
 """.split()
 )
 _METRIC_GROUPS = frozenset(
@@ -175,6 +180,10 @@ _METRIC_GROUPS = frozenset(
     no_evidence_control novel_wording policies possible_acs possible_hypoglycemia possible_stroke
     prior_selective_audit prior_selective_test pure_noise_control query_sets_exact results
     routing_recall rules_sha256 selected_policy selective splits stroke_focal stroke_language
+    router_fit router_dev ordinary ordinary_check long long_check hybrid compact split micro
+    span_fit span_dev cue_guard original_router prose_audit reused_test external_neiss source
+    literal_cue_proxy random_ood models selection cohorts sampling hybrid_regular compact_regular
+    hybrid_prose cpu_timing fit refit_dev guard_dev guard_disjoint_dev target by_target
     stroke_mimic_uncertain systems temporal test train uncertainty vm
 """.split()
 ).union(
@@ -182,14 +191,23 @@ _METRIC_GROUPS = frozenset(
 )
 
 
-def _aggregate(value):
+def _aggregate(value, group=None):
     """Project documented aggregate keys and digest fields without raw payloads."""
     if not isinstance(value, dict):
         raise ValueError("study result must be an aggregate JSON object")
     clean = {}
     for key, child in value.items():
         if key in _METRIC_GROUPS and isinstance(child, dict):
-            clean[key] = _aggregate(child)
+            clean[key] = _aggregate(child, key)
+        elif (
+            group == "routing_recall"
+            and key in GROUPS
+            and isinstance(child, list)
+            and len(child) == 2
+            and all(type(count) is int for count in child)
+            and 0 <= child[0] <= child[1]
+        ):
+            clean[key] = child
         elif (key in _COUNT_KEYS or key in _METRIC_GROUPS) and (
             type(child) in (int, float, bool) or child is None
         ):
@@ -288,7 +306,30 @@ def _verify_archive(archive: Path, expected_root: Path) -> None:
             )
 
 
-def _model_card(train_count: int) -> str:
+def _model_card(train_count: int, prose: bool, aggregate: dict) -> str:
+    features = (
+        "The compact path uses the NN58 Neural VM heads plus a learned symptom overlay. "
+        "The prose path uses a sentence-aware multilabel router and four independent CPU-trained "
+        "span readers. All extra expert weights page in with their respective readers."
+        if prose
+        else "The five JSON pages contain a router and four independent NN58 readers."
+    )
+    comparison = aggregate["files"].get("prose-results", {})
+    audit = comparison.get("prose_audit", {}).get("hybrid", {})
+    learned = audit.get("policies", {}).get("learned", {})
+    always_all = audit.get("policies", {}).get("always_all", {})
+    audit_summary = ""
+    if audit.get("notes") and all(
+        "all_queries_exact" in policy and "expert_calls" in policy
+        for policy in (learned, always_all)
+    ):
+        audit_summary = (
+            f"On a frozen {audit['notes']}-note synthetic prose audit, learned routing achieved "
+            f"{learned['all_queries_exact']} exact ADJ outputs with {learned['expert_calls']} expert calls. "
+            f"Running every expert achieved {always_all['all_queries_exact']} exact outputs with "
+            f"{always_all['expert_calls']} calls. Exact output means agreement with the same ADJ rules "
+            "run on the synthetic gold findings."
+        )
     return f"""---
 license: mit
 library_name: custom
@@ -300,14 +341,14 @@ tags:
 
 # ADJ ER research model
 
-This snapshot packages the model selected from a run with {train_count:,} synthetic training notes. The five JSON pages contain a router and four independent NN58 readers.
+This snapshot packages the model selected from a run with {train_count:,} synthetic training notes. {features}
 `selective.json` records DEV-calibrated confidence and winner-margin thresholds.
 The CPU interpreter derives hypotheses and evidence requests from the cited findings.
 
 ## Offline run
 
 Use Python 3.12 or newer and the pinned official ADJ interpreter documented
-at revision 153ddb14f32e057d6f71bb45a67d33c54ace94c4.
+from the [pinned Rust source](https://github.com/adhithyan15/coding-adventures/tree/153ddb14f32e057d6f71bb45a67d33c54ace94c4/code/packages/rust/adj-lang-cli).
 Run from this folder.
 
 ```sh
@@ -315,11 +356,23 @@ python -B offline_replay.py --model-dir . --input examples.jsonl \\
   --output report.jsonl --adj-cli "$ADJ_LANG_CLI" --evidence-dir evidence
 ```
 
-Each run records routes, actual paging events, source spans, and native proof results.
-The evidence directories contain the original bytes and executable `case.adj` files.
-For replay with only a saved program, use `adj_er_research.adj replay` from the bundled source.
+Each JSONL response contains the original input, chosen expert routes,
+observed page events, and findings. Every finding has a field, a value,
+and a half-open UTF-8 byte range into the original input. The optional
+native stage writes `case.adj`, the original bytes, and `evidence.json`,
+then returns hypotheses, uncertainty, follow-up labels, and proofs that
+refer back to those source ranges.
+The release was exercised on Apple M2 Max macOS arm64 with CPython 3.12.13.
+Python standard-library inference is independent of the training environment.
+The Neural VM dependencies and optional NumPy 2.2.6 trainer can reproduce the
+hybrid pages with `python -m adj_er_research.reproduce --output run/rebuilt` when
+the source package is on PYTHONPATH and the pinned VM dependencies are available.
+To rerun a saved program, use
+`PYTHONPATH=source python -m adj_er_research.adj --adj-cli "$ADJ_LANG_CLI" replay /path/to/case.adj`.
 
 ## Evaluation
+
+{audit_summary}
 
 See `results.json` for aggregate study comparisons and `model-provenance.json`
 for the digests of the selected pages.
@@ -450,6 +503,7 @@ def build_release(
     metadata_path=None,
     curriculum_run=None,
     audit_folder=None,
+    examples_path=None,
 ) -> dict:
     """Stage both HF folders and a deterministic source/data/model archive."""
     baseline_run, selective_model, challenge_folder, source_package = map(
@@ -591,9 +645,6 @@ def build_release(
     hf_dataset = output_dir / "huggingface" / "dataset"
     for name in SELECTIVE_FILES:
         _copy_file(selective_model / name, hf_model / name)
-    (hf_model / "README.md").write_text(
-        _model_card(augmented_count or counts["train"]), encoding="utf-8"
-    )
     (hf_model / "LICENSE").write_text(MIT, encoding="utf-8")
     _write_json(
         hf_model / "model-provenance.json",
@@ -603,8 +654,15 @@ def build_release(
             "training_sha256": sha256(augmented_train or split_sources["train"]),
         },
     )
+    examples = (
+        challenge_rows[:4]
+        if examples_path is None
+        else _validate_notes(Path(examples_path))[0]
+    )
+    if not examples:
+        raise ValueError("the exported example set must contain synthetic notes")
     with (hf_model / "examples.jsonl").open("w", encoding="utf-8") as stream:
-        for row in challenge_rows[:4]:
+        for row in examples:
             stream.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
     data_names = {
         "train": "train.jsonl",
@@ -685,6 +743,7 @@ def build_release(
         source_package, package / "source" / source_package.name
     )
     (package / "offline_replay.py").write_text(replay, encoding="utf-8")
+    _copy_file(hf_model / "examples.jsonl", package / "examples.jsonl")
 
     aggregate = {"files": {}}
     result_paths = [Path(path) for path in study_results]
@@ -709,6 +768,15 @@ def build_release(
         )
     _write_json(package / "metrics" / "aggregate-public.json", aggregate)
     _write_json(hf_model / "results.json", aggregate)
+    (hf_model / "README.md").write_text(
+        _model_card(
+            augmented_count or counts["train"],
+            "prose_reader"
+            in json.loads((selective_model / "selective.json").read_bytes()),
+            aggregate,
+        ),
+        encoding="utf-8",
+    )
 
     (package / "README.md").write_text(
         f"""# ADJ ER synthetic research reproducibility package
@@ -721,7 +789,7 @@ Run Python 3.12 or newer with the locally installed official ADJ interpreter:
 
 ```sh
 python -B offline_replay.py --source-package source/{source_package.name} \\
-  --model-dir models/selective --input data/test.jsonl --output replay.jsonl --adj-cli "$ADJ_LANG_CLI" --evidence-dir evidence
+  --model-dir models/selective --input examples.jsonl --output replay.jsonl --adj-cli "$ADJ_LANG_CLI" --evidence-dir evidence
 ```
 
 See `metrics/aggregate-public.json` for synthetic agreement results. The clinical hypotheses have no clinical validation.
@@ -796,6 +864,9 @@ def main(argv=None):
         type=Path,
         help="optional local fresh-audit folder with audit.jsonl and manifest.json",
     )
+    parser.add_argument(
+        "--examples-jsonl", type=Path, help="optional annotated synthetic demo sequence"
+    )
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args(argv)
     result = build_release(
@@ -808,6 +879,7 @@ def main(argv=None):
         args.metadata,
         args.curriculum_run,
         args.audit_folder,
+        args.examples_jsonl,
     )
     print(json.dumps(result, indent=2, sort_keys=True))
     return 0

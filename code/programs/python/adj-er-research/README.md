@@ -325,3 +325,20 @@ and 237 findings. Every citation passed the structural UTF-8 check.
 Review activation on real notes independently of exact synthetic agreement.
 The combined JSON pages and config total 12.70 MB. [Aggregate routing, span,
 native ADJ and external stress results](baseline/prose_results.json).
+
+## Rebuild the hybrid release
+
+Use `run/rebuilt/baseline` for the original split. Stage the six JSON files
+from `run/rebuilt/model` and the complete synthetic `run/rebuilt/train.jsonl`
+together in `run/rebuilt/release-input` for the packager's curriculum input.
+Use the frozen 90-note prose audit and the independent challenge. The
+packager checks every synthetic evidence span, the audit digest, and the
+byte-identical TRAIN prefix and page hashes. Only the enumerated aggregate
+metrics pass through to the release. Use `--examples-jsonl` to add a small
+synthetic paging sequence without exposing the study's sample selection.
+
+The exported replay command works from a directory containing the model
+bundle with Python 3.12 and the offline native CLI. Reuse the same input
+with a resident limit of one and two and compare the `cache_events`,
+`facts`, and `results` fields. A page hit changes observed memory traffic
+while the ADJ results and cited source bytes stay identical.
