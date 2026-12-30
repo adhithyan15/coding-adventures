@@ -262,6 +262,39 @@ class Parsing(unittest.TestCase):
         with self.assertRaisesRegex(queue.QueueError, "cannot fund different receipt actions"):
             queue.read_queue([first, second], NOW)
 
+    def test_same_merge_and_pr_cannot_fund_different_reviewed_heads_or_branches(self):
+        event_number, event_sha = queue.ACTIVATION_MERGE
+        marker = f"Merge-trigger: #{event_number}@{event_sha}"
+        first = comment(
+            1,
+            f"coordinator-note v1\n\nReleased: work/alpha is now #24317\n"
+            f"Reviewed head {SHA}\n{marker}",
+        )
+        variants = (
+            f"Released: work/alpha is now #24317\nReviewed head {'2' * 40}",
+            f"Released: work/beta is now #24317\nReviewed head {SHA}",
+        )
+        for index, action in enumerate(variants, start=2):
+            with self.subTest(action=action):
+                second = comment(index, f"coordinator-note v1\n\n{action}\n{marker}")
+                with self.assertRaisesRegex(queue.QueueError, "cannot fund different receipt actions"):
+                    queue.read_queue([first, second], NOW)
+        case_variants = [
+            comment(
+                3,
+                f"coordinator-note v1\n\nReleased: work/alpha is now #24317\n"
+                f"Reviewed head {'A' * 40}\n{marker}",
+            ),
+            comment(
+                4,
+                f"coordinator-note v1\n\nReleased: work/alpha is now #24317\n"
+                f"Reviewed head {'a' * 40}\n{marker}",
+            ),
+        ]
+        state = queue.read_queue(case_variants, NOW)
+        self.assertEqual(state.merge_trigger_actions[(event_number, event_sha)],
+                         ("release", 24317, "a" * 40, "work/alpha"))
+
     def test_cli_holds_require_an_exact_head_and_unambiguous_reason(self):
         for value in (
             "work/alpha=missing SHA",

@@ -68,7 +68,7 @@ class Queue:
     slot_receipts: list[tuple[datetime, tuple[int, str] | None]]
     merge_triggers: set[tuple[int, str]]
     merge_triggers_by_pr: dict[int, str]
-    merge_trigger_actions: dict[tuple[int, str], tuple[str, int]]
+    merge_trigger_actions: dict[tuple[int, str], tuple[str, int, str, str | None]]
 
 
 @dataclass(frozen=True)
@@ -161,7 +161,11 @@ def read_queue(comments: list[dict], now: datetime, *, tick_based: bool = True) 
                     raise QueueError("Merge-trigger receipt must name one reviewed head")
                 if len(releases) + len(slot_numbers) != 1:
                     raise QueueError("Merge-trigger receipt must contain one release or update action")
-                action = ("release", releases[0][1]) if releases else ("update", slot_numbers[0])
+                reviewed_head = reviewed_heads[0].lower()
+                if releases:
+                    action = ("release", releases[0][1], reviewed_head, releases[0][0])
+                else:
+                    action = ("update", slot_numbers[0], reviewed_head, None)
                 previous_action = queue.merge_trigger_actions.get((number, sha))
                 if previous_action is not None and previous_action != action:
                     raise QueueError("one merge credit cannot fund different receipt actions")
