@@ -198,3 +198,28 @@ fn output_aliases_count_at_each_readback_position() {
     too_many.push("extra".into());
     assert!(InferenceManifest::new(above, vec!["slab".into()], too_many).is_err());
 }
+
+#[test]
+fn binding_names_have_portable_equality_across_languages() {
+    let mut graph = decode(BASE).unwrap();
+    graph.outputs.push(graph.outputs[0]);
+    let ambiguous = wrap(&graph, r#"["input"]"#, r#"["é","e\u0301"]"#);
+    assert!(decode_inference_manifest(&ambiguous).is_err());
+
+    assert!(InferenceManifest::new(
+        graph.clone(),
+        vec!["input with space".into()],
+        vec!["sample.out".into(), "sample_out".into()],
+    )
+    .is_err());
+
+    let portable = wrap(&graph, r#"["input.1"]"#, r#"["Output-main","output_main"]"#);
+    let artifact = decode_inference_manifest(&portable).unwrap();
+    assert_eq!(
+        artifact
+            .output_bindings()
+            .map(|binding| binding.name)
+            .collect::<Vec<_>>(),
+        ["Output-main", "output_main"]
+    );
+}
