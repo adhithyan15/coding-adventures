@@ -36,6 +36,7 @@ jobs:
     outputs:
       version: ${{ steps.source.outputs.version }}
       commit: ${{ steps.source.outputs.commit }}
+      archive_sha256: ${{ steps.archive.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -89,6 +90,17 @@ jobs:
             --input "$RUNNER_TEMP/MosaicBook Native.app" --output "$RUNNER_TEMP/release-assets" \
             --version "$RELEASE_VERSION" --commit "$RELEASE_COMMIT"
 
+      - id: archive
+        name: Capture the packaged archive digest before upload
+        working-directory: ${{ runner.temp }}/release-assets
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.source.outputs.version }}
+        run: |
+          set -euo pipefail
+          archive="mosaicbook-native-v${RELEASE_VERSION}-macos-arm64.zip"
+          printf 'sha256=%s\n' "$(shasum -a 256 "$archive" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mosaicbook-native-macos-arm64
@@ -122,12 +134,16 @@ jobs:
         env:
           RELEASE_VERSION: ${{ needs.build.outputs.version }}
           RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
+          EXPECTED_ARCHIVE_SHA256: ${{ needs.build.outputs.archive_sha256 }}
         run: |
           set -euo pipefail
           sha256="$(python3 -I code/programs/swift/mosaicbook-native/scripts/preview-release.py verify \
             --input release-assets --output "$RUNNER_TEMP/verified-preview" \
-            --version "$RELEASE_VERSION" --commit "$RELEASE_COMMIT")"
+            --version "$RELEASE_VERSION" --commit "$RELEASE_COMMIT" \
+            --archive-sha256 "$EXPECTED_ARCHIVE_SHA256")"
           [[ "$sha256" =~ ^[0-9a-f]{64}$ ]]
+          "$RUNNER_TEMP/verified-preview/MosaicBook Native.app/Contents/MacOS/MosaicBookNative" \
+            --verify-bundle
           printf 'sha256=%s\n' "$sha256" >> "$GITHUB_OUTPUT"
 
   draft:
@@ -165,6 +181,7 @@ jobs:
           RELEASE_TAG: mosaicbook-native-v${{ needs.build.outputs.version }}
           RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
           RELEASE_VERSION: ${{ needs.build.outputs.version }}
+          VERIFIED_SHA256: ${{ needs.verify.outputs.sha256 }}
         run: |
           set -euo pipefail
           gh api --method POST "repos/$REPOSITORY/git/refs" \
@@ -173,6 +190,7 @@ jobs:
           [[ "$tagged_commit" == "$RELEASE_COMMIT" ]]
           printf 'MosaicBook Native v%s developer preview\n\nSource commit: %s\n' \
             "$RELEASE_VERSION" "$RELEASE_COMMIT" > release-notes.md
+          printf 'Archive SHA-256: %s\n' "$VERIFIED_SHA256" >> release-notes.md
           cat >> release-notes.md <<'EOF'
 
           This Apple Silicon candidate requires macOS 14 or later. It is ad hoc

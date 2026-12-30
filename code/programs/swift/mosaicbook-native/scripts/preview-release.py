@@ -27,7 +27,6 @@ PREVIEW = re.compile(
     r"(0\.(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3}))-preview\.([1-9][0-9]{0,3})"
 )
 COMMIT = re.compile(r"[0-9a-f]{40}")
-PROBE = "Verified the packaged Primary and Disabled Button stories."
 
 
 def sha256(data: bytes) -> str:
@@ -153,10 +152,21 @@ def pack(bundle: Path, output: Path, version: str, commit: str) -> None:
         )
 
 
-def verify(assets: Path, output: Path, version: str, commit: str) -> None:
+def verify(
+    assets: Path,
+    output: Path,
+    version: str,
+    commit: str,
+    archive_sha256: str | None = None,
+) -> None:
     name = artifact_name(version)
     archive = read_bounded(assets / name)
     digest = sha256(archive)
+    if archive_sha256 is not None:
+        if re.fullmatch(r"[0-9a-f]{64}", archive_sha256) is None:
+            raise ValueError("expected a lowercase archive SHA-256 digest")
+        if digest != archive_sha256:
+            raise ValueError("archive SHA-256 differs from supplied digest")
     if read_bounded(assets / "SHA256SUMS") != checksum_line(digest, name).encode():
         raise ValueError("ZIP checksum differs")
     files = read_archive(archive, version, commit)
@@ -185,15 +195,6 @@ def verify(assets: Path, output: Path, version: str, commit: str) -> None:
     )
     if "Signature=adhoc" not in signature.stderr.splitlines():
         raise ValueError("expected an ad hoc bundle signature")
-    probe = subprocess.run(
-        [str(executable.absolute()), "--verify-bundle"],
-        check=True,
-        text=True,
-        capture_output=True,
-        timeout=20,
-    )
-    if probe.stdout.strip() != PROBE:
-        raise ValueError("extracted app did not confirm its bundled story catalogue")
     print(digest)
 
 
@@ -204,12 +205,22 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--commit", required=True)
+    parser.add_argument("--archive-sha256")
     args = parser.parse_args()
     if COMMIT.fullmatch(args.commit) is None:
         parser.error("expected a complete lowercase Git source commit")
     try:
         command = pack if args.mode == "pack" else verify
-        command(args.input, args.output, args.version, args.commit)
+        if args.mode == "pack":
+            command(args.input, args.output, args.version, args.commit)
+        else:
+            command(
+                args.input,
+                args.output,
+                args.version,
+                args.commit,
+                args.archive_sha256,
+            )
     except (BadZipFile, OSError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f"MosaicBook preview {args.mode} failed: {error}\n")
 

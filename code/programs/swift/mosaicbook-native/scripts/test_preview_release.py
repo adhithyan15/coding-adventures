@@ -72,6 +72,37 @@ class PreviewReleaseTests(unittest.TestCase):
             with self.subTest(version=version), self.assertRaises(ValueError):
                 RELEASE["artifact_name"](version)
 
+    def test_external_digest_guard_rejects_before_extraction(self):
+        archive = self.archive(
+            "mosaicbook-native-v0.1.0-preview.1-macos-arm64.zip", self.payload
+        )
+        assets = self.root / "assets"
+        assets.mkdir()
+        archive.rename(assets / archive.name)
+        (assets / "SHA256SUMS").write_text("not used\n")
+        output = self.root / "extracted"
+
+        with self.assertRaisesRegex(ValueError, "supplied digest"):
+            RELEASE["verify"](assets, output, VERSION, COMMIT, "b" * 64)
+        self.assertFalse(output.exists())
+
+    def test_external_digest_guard_is_independent_of_checksum_file(self):
+        archive = self.archive(
+            "mosaicbook-native-v0.1.0-preview.1-macos-arm64.zip", self.payload
+        )
+        digest = RELEASE["sha256"](archive.read_bytes())
+        assets = self.root / "assets"
+        assets.mkdir()
+        archive.rename(assets / archive.name)
+        (assets / "SHA256SUMS").write_text("wrong\n")
+
+        with self.assertRaisesRegex(ValueError, "ZIP checksum"):
+            RELEASE["verify"](assets, self.root / "extracted", VERSION, COMMIT, digest)
+
+    def test_local_verifier_does_not_execute_the_extracted_app(self):
+        source = Path(__file__).with_name("preview-release.py").read_text()
+        self.assertNotIn('"--verify-bundle"', source)
+
 
 if __name__ == "__main__":
     unittest.main()

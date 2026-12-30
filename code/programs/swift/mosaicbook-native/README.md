@@ -43,9 +43,10 @@ SHA-256 digests. `SHA256SUMS` verifies the ZIP.
 Pull requests run build and package verification with read-only permissions.
 Once the release workflow and app are merged, dispatch **MosaicBook Native
 preview release** from `main` with the reviewed commit and an unused version such
-as `0.1.0-preview.1`. A fresh macOS job checks the candidate and runs the
-extracted app executable's bundled catalogue probe. Only the verified archive
-can be attached to the new draft GitHub prerelease.
+as `0.1.0-preview.1`. The build job records the archive SHA-256 before upload;
+a fresh macOS job requires that digest, checks the candidate, and then runs the
+fixed-path extracted app executable's bundled catalogue probe. Only the verified
+archive can be attached to the new draft GitHub prerelease.
 
 If a run stops after creating the tag or a partial draft, inspect what exists
 and choose a new unused preview version for a fresh run. Preserve the existing
@@ -67,17 +68,39 @@ python3 -I scripts/preview-release.py verify \
   --version "$preview_version" --commit "$source_commit"
 ```
 
-### Accept the downloaded preview
-
-Download the draft ZIP and `SHA256SUMS` into one directory. Use the verifier
-from the release source to check the ZIP, its internal hashes and source
-identity, then launch the extracted bundle on an Apple Silicon Mac.
+Local `verify` is intentionally data-only: it never launches the extracted app.
+For a trusted CI-style check, supply the digest captured from the packaged ZIP,
+then run the fixed-path executable explicitly after verification:
 
 ```sh
+archive="mosaicbook-native-v$preview_version-macos-arm64.zip"
+archive_sha256="$(shasum -a 256 "$preview_dir/assets/$archive" | cut -d' ' -f1)"
+python3 -I scripts/preview-release.py verify \
+  --input "$preview_dir/assets" --output "$preview_dir/ci-extracted" \
+  --version "$preview_version" --commit "$source_commit" \
+  --archive-sha256 "$archive_sha256" && \
+  "$preview_dir/ci-extracted/MosaicBook Native.app/Contents/MacOS/MosaicBookNative" \
+    --verify-bundle
+```
+
+### Accept the downloaded preview
+
+Download the draft ZIP and `SHA256SUMS` into one directory. Before touching the
+files, copy the **Archive SHA-256** from the authenticated GitHub release notes
+or the verified CI record. Do not derive the expected digest from the downloaded
+ZIP. Use the verifier from the release source to check the ZIP, its internal
+hashes and source identity. The verifier does not launch the app; launch the
+extracted bundle separately on an Apple Silicon Mac when interactive acceptance
+is needed.
+
+```sh
+archive="mosaicbook-native-v$preview_version-macos-arm64.zip"
+archive_sha256="<trusted-archive-sha256-from-release-notes-or-ci>"
 python3 -I scripts/preview-release.py verify \
   --input /path/to/downloads --output "$preview_dir/downloaded" \
-  --version "$preview_version" --commit "$source_commit"
-open "$preview_dir/downloaded/MosaicBook Native.app"
+  --version "$preview_version" --commit "$source_commit" \
+  --archive-sha256 "$archive_sha256" && \
+  open "$preview_dir/downloaded/MosaicBook Native.app"
 ```
 
 Run both Button stories using **Verify platform behavior** above. Record the
