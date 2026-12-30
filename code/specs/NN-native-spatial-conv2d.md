@@ -49,7 +49,9 @@ column = (y*OW + x)*Cout + co
 ```
 
 Every other coefficient is zero. A single MatrixIR MatMul produces `[B,C]`.
-Reshape to `[B*OH*OW,Cout]`, add the broadcast bias, and reshape to NHWC.
+Reshape directly to NHWC and add the `[1,1,1,Cout]` bias broadcast across
+batch and both spatial axes. The direct reshape keeps every tensor extent
+at most 2,048, within the native executor profiles.
 Processing image rows separately preserves batch independence. Each dense
 product stays finite under the stated bounds.
 
@@ -61,8 +63,8 @@ with a 2×2 kernel, one input channel, and two output channels this uses 800
 terms per image; an explicit selector plus kernel uses 1,728.
 
 Count inputs, outputs, temporaries, both sides of each reshape, and both
-descriptors for each constant. The eight operators use exactly
-`2*B*I + 5*B*C + 2*I*C + 2*Cout` F32 words in the logical graph, capped at
+descriptors for each constant. The seven operators use exactly
+`2*B*I + 4*B*C + 2*I*C + 2*Cout` F32 words in the logical graph, capped at
 2,097,152 words (8 MiB), inclusive. Every individual tensor consequently
 fits within 4 MiB. These bounds are checked before graph allocation and
 describe logical graph storage rather than executor resident memory.
