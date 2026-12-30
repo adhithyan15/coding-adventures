@@ -15,8 +15,9 @@ use crate::tensor::{Tensor, TensorId};
 /// tensor.dtype.size_bytes()`.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Constant {
-    /// The tensor the constant produces.  Its [`TensorId`] is the
-    /// output id of the [`Op::Const`] that materialises it.
+    /// The canonical declaration of the literal tensor. A builder-created
+    /// [`Op::Const`] materializes its bytes into a separate output tensor
+    /// with the same dtype and shape.
     pub tensor: Tensor,
     /// Dtype-encoded little-endian bytes.
     pub bytes: Vec<u8>,
