@@ -66,6 +66,7 @@
 //! `__twig_gc_collect`) live in the `gc-core-capi` crate and a follow-up PR
 //! respectively.
 
+use crate::faults::{AllocationFaults, NoFaults};
 use crate::policy::{AdaptivePolicy, GcAlgorithm, GcPolicy, PolicyDecision};
 use crate::profile::{GcCycleStats, GcProfile};
 use std::alloc::{alloc, alloc_zeroed, dealloc, Layout};
@@ -358,6 +359,11 @@ pub struct FlatHeap {
     /// moving path — so an embedder attesting here is attesting to the moving cycle's
     /// stricter bar too, not just the non-moving one's, from the moment it opts in.
     auto_minor: bool,
+    /// Allocation fault source, consulted on every `alloc` before any memory
+    /// is touched. Production heaps carry [`NoFaults`]; tests install a
+    /// [`CountdownFaults`](crate::faults::CountdownFaults) to force the
+    /// fail-to-null path deterministically.
+    faults: Box<dyn AllocationFaults>,
 }
 
 /// The resumable state of an incremental sweep — the sweep-phase analogue of the mark's
@@ -540,7 +546,16 @@ impl FlatHeap {
             minor_streak: 0,
             max_minor_streak: DEFAULT_MAX_MINOR_STREAK,
             auto_minor: false,
+            faults: Box::new(NoFaults),
         }
+    }
+
+    /// Install the allocation fault source (see [`crate::faults`]).
+    ///
+    /// A faulting allocation returns null with no other heap effect, exactly
+    /// like a genuine OOM — the same contract callers already handle.
+    pub fn set_fault_source(&mut self, faults: Box<dyn AllocationFaults>) {
+        self.faults = faults;
     }
 
     /// Set the **tenuring threshold** — how many collections a young object must
@@ -609,6 +624,12 @@ impl FlatHeap {
     /// The class is independent of the tracing layout identified by `kind`.
     pub fn alloc_with_class(&mut self, n: usize, kind: u16, class: u8) -> *mut u8 {
         if n == 0 {
+            return ptr::null_mut();
+        }
+        // Fault injection runs before any memory is touched: a programmed
+        // failure is indistinguishable from genuine OOM further down, and a
+        // zero-size request never consumes a fault (it fails closed anyway).
+        if self.faults.fail_next(n) {
             return ptr::null_mut();
         }
         // Overflow guard: a caller-controlled `n` near usize::MAX must not wrap

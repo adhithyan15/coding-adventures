@@ -4417,3 +4417,97 @@ fn collect_minor_compacting_pins_child_reached_only_via_interior_pointer() {
          (an interior pointer to it can never be rewritten by fixup)"
     );
 }
+/// Fault injection: a countdown source fails exactly the armed allocations,
+/// then the heap recovers with no intervention.
+#[test]
+fn countdown_faults_fail_armed_allocs_then_recover() {
+    use crate::faults::CountdownFaults;
+
+    let mut heap = FlatHeap::new();
+    let live = heap.alloc(16, 0);
+    assert!(!live.is_null());
+    heap.set_fault_source(Box::new(CountdownFaults::new(2)));
+    assert!(heap.alloc(16, 0).is_null(), "first armed fault must fail");
+    assert!(heap.alloc(16, 0).is_null(), "second armed fault must fail");
+    let after = heap.alloc(16, 0);
+    assert!(!after.is_null(), "heap recovers once faults are spent");
+    assert_ne!(after, live);
+    assert_eq!(heap.object_count(), 2, "failed allocs leave no blocks behind");
+}
+
+/// A faulting allocation has no heap effect: live bytes, object count, and a
+/// subsequent full collection are exactly as if the call never happened.
+#[test]
+fn failed_allocs_are_invisible_to_collection() {
+    use crate::faults::CountdownFaults;
+
+    let mut heap = FlatHeap::new();
+    let keeper = heap.alloc(16, 0) as usize;
+    let before_bytes = heap.live_bytes();
+    let before_objects = heap.object_count();
+    heap.set_fault_source(Box::new(CountdownFaults::new(3)));
+    for _ in 0..3 {
+        assert!(heap.alloc(32, 0).is_null());
+    }
+    // Zero-size requests fail closed without consuming a fault: still armed.
+    assert!(heap.alloc(0, 0).is_null());
+    assert_eq!(heap.live_bytes(), before_bytes);
+    assert_eq!(heap.object_count(), before_objects);
+    // The keeper survives a full collection taken while faults are armed.
+    let stats = heap.collect(&[keeper]);
+    assert_eq!(stats.freed, 0);
+    assert_eq!(heap.object_count(), before_objects);
+    // Disarm (fresh source) and allocate again.
+    heap.set_fault_source(Box::new(CountdownFaults::new(0)));
+    assert!(!heap.alloc(32, 0).is_null());
+}
+
+/// A faulted allocation mid-mark cannot corrupt the incremental cycle: the
+/// failed call queues nothing, shades nothing, and the finish still reclaims
+/// exactly the unreachable.
+#[test]
+fn fault_during_incremental_mark_aborts_nothing() {
+    use crate::faults::CountdownFaults;
+
+    let mut heap = FlatHeap::new();
+    let keeper = heap.alloc(16, 0) as usize;
+    let garbage = heap.alloc(16, 0);
+    assert!(!garbage.is_null());
+    heap.set_fault_source(Box::new(CountdownFaults::new(1)));
+    // Roots are slot addresses: the start reads the word each slot holds.
+    let mut keeper_slot = keeper;
+    let slots = [&mut keeper_slot as *mut usize as usize];
+    unsafe {
+        heap.incremental_start(&slots, &[]);
+    }
+    // This allocation would be born grey mid-mark; the fault turns it to null
+    // before any queueing or shading can happen.
+    assert!(heap.alloc(16, 0).is_null());
+    let stats = unsafe { heap.incremental_finish() };
+    assert_eq!(stats.freed, 1, "only the unreachable block is reclaimed");
+    assert_eq!(heap.object_count(), 1);
+    // The heap still allocates after a faulted mark.
+    heap.set_fault_source(Box::new(CountdownFaults::new(0)));
+    assert!(!heap.alloc(16, 0).is_null());
+}
+
+/// `arm`/`remaining` let chaos scripts stage failures across phases: arm, run
+/// to exhaustion, re-arm, run again — all observable without a heap.
+#[test]
+fn countdown_faults_arm_and_remaining_are_exact() {
+    use crate::faults::CountdownFaults;
+
+    let faults = CountdownFaults::new(1);
+    assert_eq!(faults.remaining(), 1);
+    assert!(faults.fail_next(8));
+    assert_eq!(faults.remaining(), 0);
+    assert!(!faults.fail_next(8));
+    faults.arm(2);
+    assert_eq!(faults.remaining(), 2);
+    assert!(faults.fail_next(8));
+    assert!(faults.fail_next(16));
+    assert!(!faults.fail_next(16));
+    assert_eq!(faults.remaining(), 0);
+    faults.arm(0);
+    assert_eq!(faults.remaining(), 0);
+}
