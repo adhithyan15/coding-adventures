@@ -3970,20 +3970,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/programs/typescript/build-tool/tests/reporter.test.ts::JS2",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "JS2 seed (CI-S16 phase 1): write to a global, built-in or host object; inject the host capability instead (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/programs/typescript/build-tool/tests/setup-cli.mjs::JS2",
-      "count": 3,
-      "category": "tracked-follow-up",
-      "reason": "JS2 seed (CI-S16 phase 1): write to a global, built-in or host object; inject the host capability instead (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/programs/typescript/code39-visualizer/tests/App.test.tsx::JS1",
       "count": 1,
       "category": "tracked-follow-up",
