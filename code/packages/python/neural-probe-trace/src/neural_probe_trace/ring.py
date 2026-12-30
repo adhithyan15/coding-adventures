@@ -248,16 +248,19 @@ def _validate_slots(
         previous = _validate_occupied_spans(
             image, start, count, capacity, width, final_byte_bits
         )
-    else:
-        for offset in range(count):
-            index = (start + offset) % capacity
-            position = _HEADER.size + index * width
+    elif count:
+        position = _HEADER.size + start * width
+        wire_end = len(image)
+        for _ in range(count):
             step = struct.unpack_from("<Q", image, position)[0]
             if previous is not None and step <= previous:
                 raise ValueError("occupied step IDs are not strictly increasing")
             if final_byte_bits and image[position + width - 1] >> final_byte_bits:
                 raise ValueError("occupied bitmap has nonzero unused bits")
             previous = step
+            position += width
+            if position == wire_end:
+                position = _HEADER.size
     if count < capacity:
         # The header check enforces head == count for a partial ring. Every
         # unused step and bitmap therefore belongs to the same zero suffix.
