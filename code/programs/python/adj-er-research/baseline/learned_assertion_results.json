@@ -1,0 +1,792 @@
+{
+  "disjoint_stress_dev": {
+    "all_queries_exact": 288,
+    "by_target": {
+      "confusion:present": {
+        "fn": 14,
+        "fp": 0,
+        "reader": 8,
+        "route": 6,
+        "segment": 0,
+        "tp": 34
+      },
+      "dyspnea:uncertain": {
+        "fn": 2,
+        "fp": 0,
+        "reader": 0,
+        "route": 2,
+        "segment": 0,
+        "tp": 40
+      },
+      "sweating:present": {
+        "fn": 4,
+        "fp": 0,
+        "reader": 0,
+        "route": 4,
+        "segment": 0,
+        "tp": 44
+      }
+    },
+    "exact_findings": 211,
+    "expert_calls": 795,
+    "extra_hypothesis_notes": 2,
+    "f1": 0.6384905660377358,
+    "fn": 363,
+    "fp": 116,
+    "hypothesis_exact": 485,
+    "learned": 118,
+    "precision": 0.7847866419294991,
+    "recall": 0.5381679389312977,
+    "symbolic": 0,
+    "target": {
+      "f1": 0.921875,
+      "fn": 20,
+      "fp": 0,
+      "precision": 1.0,
+      "reader": 8,
+      "recall": 0.855072463768116,
+      "route": 12,
+      "segment": 0,
+      "tp": 118
+    },
+    "tp": 423
+  },
+  "fit": {
+    "architecture": [
+      524,
+      64,
+      4
+    ],
+    "balanced": true,
+    "batch": 256,
+    "compile_and_features_seconds": 2.1400129160028882,
+    "counts": [
+      9359,
+      363,
+      363,
+      363
+    ],
+    "distinct_pairs": 9373,
+    "epochs": 16,
+    "hash_dropout": 0.65,
+    "machine": "arm64",
+    "max_export_error": 2.5251112811819354e-07,
+    "new_hard_negatives": 1089,
+    "numpy": "2.2.6",
+    "optimizer": "NumPy float32 Adam",
+    "parameters": 33860,
+    "python": "3.12.13",
+    "seed": 12541,
+    "sources": {
+      "contrast.jsonl": {
+        "notes": 36000,
+        "sha256": "272764adadf971c5c5ba10d4e30af439978ac0ea6c5757d96183ced62446c159"
+      },
+      "train.jsonl": {
+        "notes": 84000,
+        "sha256": "f431e384e2b8b4f6cf7ac1f2aa920f7440fd3a8488e8318931b6b3a3e5714b0c"
+      }
+    },
+    "train_clauses": 487715,
+    "train_loss": [
+      0.8930246738708403,
+      0.4714159826772319,
+      0.34525468484548477,
+      0.28455807823134416,
+      0.278796183204943,
+      0.26020584537278274,
+      0.24317622768933703,
+      0.2517785503889846,
+      0.2299756061793469,
+      0.22427476748573105,
+      0.22479275065213214,
+      0.21299452730561472,
+      0.23403879621310036,
+      0.22223654968997786,
+      0.21098583033037405,
+      0.20875211331599705
+    ],
+    "train_samples": 10448,
+    "training_seconds": 0.24435391701990739,
+    "updates": 656,
+    "wall_seconds": 2.589853583020158
+  },
+  "paged_freeze_sha256": "ee22b9297ed0830e40b79612bd04c71952dc177311691cf826c278bb06735d53",
+  "prose_audit": {
+    "frozen-router": {
+      "notes": 90,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 20,
+          "expert_calls": 360,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 0,
+          "missed_findings": 184,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 0,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              20,
+              20
+            ],
+            "neuro": [
+              20,
+              20
+            ],
+            "symptom": [
+              30,
+              30
+            ],
+            "timeline": [
+              20,
+              20
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 20,
+          "expert_calls": 27,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 0,
+          "missed_findings": 184,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 0,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              14,
+              20
+            ],
+            "neuro": [
+              2,
+              20
+            ],
+            "symptom": [
+              10,
+              30
+            ],
+            "timeline": [
+              1,
+              20
+            ]
+          }
+        }
+      },
+      "test_sha256": "9e9d60638cf58ffcd1900bbc0150153443dac7cd6e5785d434b46ec89bd781ad"
+    },
+    "prior-selective": {
+      "notes": 90,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 20,
+          "expert_calls": 360,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 1,
+          "missed_findings": 184,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 1,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              20,
+              20
+            ],
+            "neuro": [
+              20,
+              20
+            ],
+            "symptom": [
+              30,
+              30
+            ],
+            "timeline": [
+              20,
+              20
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 20,
+          "expert_calls": 27,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 1,
+          "missed_findings": 184,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 1,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              14,
+              20
+            ],
+            "neuro": [
+              2,
+              20
+            ],
+            "symptom": [
+              10,
+              30
+            ],
+            "timeline": [
+              1,
+              20
+            ]
+          }
+        }
+      },
+      "test_sha256": "9e9d60638cf58ffcd1900bbc0150153443dac7cd6e5785d434b46ec89bd781ad"
+    },
+    "r1": {
+      "notes": 90,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 20,
+          "expert_calls": 360,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 0,
+          "missed_findings": 184,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 0,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              20,
+              20
+            ],
+            "neuro": [
+              20,
+              20
+            ],
+            "symptom": [
+              30,
+              30
+            ],
+            "timeline": [
+              20,
+              20
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 20,
+          "expert_calls": 27,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 0,
+          "missed_findings": 184,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 0,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              14,
+              20
+            ],
+            "neuro": [
+              2,
+              20
+            ],
+            "symptom": [
+              10,
+              30
+            ],
+            "timeline": [
+              1,
+              20
+            ]
+          }
+        }
+      },
+      "test_sha256": "9e9d60638cf58ffcd1900bbc0150153443dac7cd6e5785d434b46ec89bd781ad"
+    },
+    "r2": {
+      "notes": 90,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 20,
+          "expert_calls": 360,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 0,
+          "missed_findings": 184,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 0,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              20,
+              20
+            ],
+            "neuro": [
+              20,
+              20
+            ],
+            "symptom": [
+              30,
+              30
+            ],
+            "timeline": [
+              20,
+              20
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 20,
+          "expert_calls": 27,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 0,
+          "missed_findings": 184,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 0,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              14,
+              20
+            ],
+            "neuro": [
+              2,
+              20
+            ],
+            "symptom": [
+              10,
+              30
+            ],
+            "timeline": [
+              1,
+              20
+            ]
+          }
+        }
+      },
+      "test_sha256": "9e9d60638cf58ffcd1900bbc0150153443dac7cd6e5785d434b46ec89bd781ad"
+    },
+    "r3": {
+      "notes": 90,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 20,
+          "expert_calls": 360,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 0,
+          "missed_findings": 184,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 0,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              20,
+              20
+            ],
+            "neuro": [
+              20,
+              20
+            ],
+            "symptom": [
+              30,
+              30
+            ],
+            "timeline": [
+              20,
+              20
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 20,
+          "expert_calls": 27,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 0,
+          "missed_findings": 184,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 0,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              14,
+              20
+            ],
+            "neuro": [
+              2,
+              20
+            ],
+            "symptom": [
+              10,
+              30
+            ],
+            "timeline": [
+              1,
+              20
+            ]
+          }
+        }
+      },
+      "test_sha256": "9e9d60638cf58ffcd1900bbc0150153443dac7cd6e5785d434b46ec89bd781ad"
+    }
+  },
+  "reused_test": {
+    "notes": 8000,
+    "policies": {
+      "always_all": {
+        "all_queries_exact": 2726,
+        "expert_calls": 32000,
+        "findings_and_queries_exact": 2264,
+        "findings_exact": 2264,
+        "findings_outside_gold": 2653,
+        "missed_findings": 13024,
+        "notes_with_extra_hypotheses": 0,
+        "notes_with_findings_outside_gold": 2254,
+        "notes_with_missed_hypotheses": 795,
+        "routing_recall": {
+          "measurement": [
+            6399,
+            6399
+          ],
+          "neuro": [
+            2667,
+            2667
+          ],
+          "symptom": [
+            5866,
+            5866
+          ],
+          "timeline": [
+            2134,
+            2134
+          ]
+        }
+      },
+      "learned": {
+        "all_queries_exact": 2726,
+        "expert_calls": 19973,
+        "findings_and_queries_exact": 2264,
+        "findings_exact": 2264,
+        "findings_outside_gold": 2665,
+        "missed_findings": 13024,
+        "notes_with_extra_hypotheses": 0,
+        "notes_with_findings_outside_gold": 2136,
+        "notes_with_missed_hypotheses": 795,
+        "routing_recall": {
+          "measurement": [
+            6271,
+            6399
+          ],
+          "neuro": [
+            2667,
+            2667
+          ],
+          "symptom": [
+            5866,
+            5866
+          ],
+          "timeline": [
+            2134,
+            2134
+          ]
+        }
+      }
+    },
+    "test_sha256": "fd0670512e7ce9de9f1d45a03e2f944656f151afe993572c01e090fae5e050db"
+  },
+  "second_audit": {
+    "notes": 56,
+    "policies": {
+      "always_all": {
+        "all_queries_exact": 20,
+        "expert_calls": 224,
+        "findings_and_queries_exact": 0,
+        "findings_exact": 0,
+        "findings_outside_gold": 15,
+        "missed_findings": 102,
+        "notes_with_extra_hypotheses": 1,
+        "notes_with_findings_outside_gold": 12,
+        "notes_with_missed_hypotheses": 2,
+        "routing_recall": {
+          "measurement": [
+            17,
+            17
+          ],
+          "neuro": [
+            4,
+            4
+          ],
+          "symptom": [
+            56,
+            56
+          ],
+          "timeline": [
+            4,
+            4
+          ]
+        }
+      },
+      "learned": {
+        "all_queries_exact": 20,
+        "expert_calls": 66,
+        "findings_and_queries_exact": 0,
+        "findings_exact": 0,
+        "findings_outside_gold": 14,
+        "missed_findings": 102,
+        "notes_with_extra_hypotheses": 1,
+        "notes_with_findings_outside_gold": 12,
+        "notes_with_missed_hypotheses": 2,
+        "routing_recall": {
+          "measurement": [
+            17,
+            17
+          ],
+          "neuro": [
+            4,
+            4
+          ],
+          "symptom": [
+            39,
+            56
+          ],
+          "timeline": [
+            4,
+            4
+          ]
+        }
+      }
+    },
+    "test_sha256": "a5a37ba4a7a321ec74c46c5697bc9c3337e33a703ce44bc4336b870812d4c4c4"
+  },
+  "selection_report": {
+    "dev": {
+      "base": {
+        "all_queries_exact": 2157,
+        "by_target": {
+          "confusion:present": {
+            "fn": 272,
+            "fp": 0,
+            "reader": 272,
+            "route": 0,
+            "segment": 0,
+            "tp": 262
+          },
+          "dyspnea:uncertain": {
+            "fn": 0,
+            "fp": 0,
+            "reader": 0,
+            "route": 0,
+            "segment": 0,
+            "tp": 532
+          },
+          "sweating:present": {
+            "fn": 0,
+            "fp": 0,
+            "reader": 0,
+            "route": 0,
+            "segment": 0,
+            "tp": 801
+          }
+        },
+        "exact_findings": 1682,
+        "expert_calls": 9149,
+        "extra_hypothesis_notes": 0,
+        "f1": 0.8373759171342253,
+        "fn": 3629,
+        "fp": 139,
+        "hypothesis_exact": 3725,
+        "learned": 0,
+        "precision": 0.9858739837398374,
+        "recall": 0.7277569392348087,
+        "symbolic": 0,
+        "target": {
+          "f1": 0.9214326978625073,
+          "fn": 272,
+          "fp": 0,
+          "precision": 1.0,
+          "reader": 272,
+          "recall": 0.8543117300482057,
+          "route": 0,
+          "segment": 0,
+          "tp": 1595
+        },
+        "tp": 9701
+      },
+      "guard": {
+        "all_queries_exact": 2429,
+        "by_target": {
+          "confusion:present": {
+            "fn": 0,
+            "fp": 0,
+            "reader": 0,
+            "route": 0,
+            "segment": 0,
+            "tp": 534
+          },
+          "dyspnea:uncertain": {
+            "fn": 0,
+            "fp": 0,
+            "reader": 0,
+            "route": 0,
+            "segment": 0,
+            "tp": 532
+          },
+          "sweating:present": {
+            "fn": 0,
+            "fp": 0,
+            "reader": 0,
+            "route": 0,
+            "segment": 0,
+            "tp": 801
+          }
+        },
+        "exact_findings": 1954,
+        "expert_calls": 9149,
+        "extra_hypothesis_notes": 0,
+        "f1": 0.8508659670676564,
+        "fn": 3357,
+        "fp": 139,
+        "hypothesis_exact": 3859,
+        "learned": 1867,
+        "precision": 0.9862539556962026,
+        "recall": 0.7481620405101276,
+        "symbolic": 0,
+        "target": {
+          "f1": 1.0,
+          "fn": 0,
+          "fp": 0,
+          "precision": 1.0,
+          "reader": 0,
+          "recall": 1.0,
+          "route": 0,
+          "segment": 0,
+          "tp": 1867
+        },
+        "tp": 9973
+      },
+      "notes": 4000,
+      "sha256": "73f7ba8da4bf2f1bce42c3b33c0db71bc012303ac9fc9abcd853767f42f10fe6"
+    },
+    "gates": {
+      "exact_adj": true,
+      "exact_hypotheses": true,
+      "precision": true,
+      "stress_f1": true,
+      "stress_fp": true
+    },
+    "passed": true,
+    "stress": {
+      "base": {
+        "all_queries_exact": 243,
+        "by_target": {
+          "confusion:present": {
+            "fn": 48,
+            "fp": 0,
+            "reader": 19,
+            "route": 2,
+            "segment": 27,
+            "tp": 0
+          },
+          "dyspnea:uncertain": {
+            "fn": 44,
+            "fp": 0,
+            "reader": 13,
+            "route": 1,
+            "segment": 30,
+            "tp": 4
+          },
+          "sweating:present": {
+            "fn": 36,
+            "fp": 26,
+            "reader": 8,
+            "route": 2,
+            "segment": 26,
+            "tp": 12
+          }
+        },
+        "exact_findings": 143,
+        "expert_calls": 867,
+        "extra_hypothesis_notes": 5,
+        "f1": 0.5077574047954866,
+        "fn": 508,
+        "fp": 190,
+        "hypothesis_exact": 524,
+        "learned": 0,
+        "precision": 0.6545454545454545,
+        "recall": 0.4147465437788018,
+        "symbolic": 0,
+        "target": {
+          "f1": 0.17204301075268819,
+          "fn": 128,
+          "fp": 26,
+          "precision": 0.38095238095238093,
+          "reader": 40,
+          "recall": 0.1111111111111111,
+          "route": 5,
+          "segment": 83,
+          "tp": 16
+        },
+        "tp": 360
+      },
+      "guard": {
+        "all_queries_exact": 324,
+        "by_target": {
+          "confusion:present": {
+            "fn": 14,
+            "fp": 0,
+            "reader": 8,
+            "route": 6,
+            "segment": 0,
+            "tp": 34
+          },
+          "dyspnea:uncertain": {
+            "fn": 2,
+            "fp": 0,
+            "reader": 0,
+            "route": 2,
+            "segment": 0,
+            "tp": 46
+          },
+          "sweating:present": {
+            "fn": 4,
+            "fp": 0,
+            "reader": 0,
+            "route": 4,
+            "segment": 0,
+            "tp": 44
+          }
+        },
+        "exact_findings": 229,
+        "expert_calls": 867,
+        "extra_hypothesis_notes": 2,
+        "f1": 0.6337169939065673,
+        "fn": 400,
+        "fp": 141,
+        "hypothesis_exact": 533,
+        "learned": 124,
+        "precision": 0.7684729064039408,
+        "recall": 0.5391705069124424,
+        "symbolic": 0,
+        "target": {
+          "f1": 0.9253731343283582,
+          "fn": 20,
+          "fp": 0,
+          "precision": 1.0,
+          "reader": 8,
+          "recall": 0.8611111111111112,
+          "route": 12,
+          "segment": 0,
+          "tp": 124
+        },
+        "tp": 468
+      },
+      "notes": 576,
+      "sha256": "4898e3636187626a86e835cfe4e6fe17ff2435457daca1d02cec822fe558be2c"
+    },
+    "unique_native_calls": 131
+  }
+}

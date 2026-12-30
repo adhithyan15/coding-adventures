@@ -147,12 +147,26 @@ def read_selective(pool, text, always_all=False):
     # Keep only scalar scores between pages: with a one-page limit, no previous
     # specialist dictionary remains referenced while the next page is loaded.
     per_span = [{} for _ in spans]
+    assertion_rows = []
+    use_mlp = "assertion_threshold" in pool.selective and "symptom" in routes
 
     def score_expert(expert):
         page = pool.page(expert, events)
+        if expert == "symptom" and use_mlp:
+            from .assertion_mlp import score_proposals
+
+            # Only scalar summaries escape this function. Even a cached closure
+            # over the page would keep the MLP alive past a one-slot eviction.
+            weights = page["_assertion_mlp"]
+            for span, _ in spans:
+                assertion_rows.append(score_proposals(weights, raw, span))
         for i, (_, grams) in enumerate(spans):
             per_span[i].update(
-                {label: score(head, grams) for label, head in page.items()}
+                {
+                    label: score(head, grams)
+                    for label, head in page.items()
+                    if label != "_assertion_mlp"
+                }
             )
 
     for expert in routes:
@@ -162,7 +176,13 @@ def read_selective(pool, text, always_all=False):
         row = {"span": list(span), "scores": per_span[i]}
         selected = predict_row(row, tables, confidence_threshold, margin_threshold)
         decisions = [selected] if selected is not None else []
-        if pool.selective.get("assertion_guard") == 1 and "symptom" in routes:
+        if use_mlp:
+            from .assertion_mlp import adjust as adjust_mlp
+
+            decisions = adjust_mlp(
+                assertion_rows[i], selected, pool.selective["assertion_threshold"]
+            )
+        elif pool.selective.get("assertion_guard") == 1 and "symptom" in routes:
             from .assertion import adjust
 
             decisions = adjust(raw, span, selected)
@@ -174,6 +194,15 @@ def read_selective(pool, text, always_all=False):
                     "span": selected["span"],
                 }
             )
+            if selected.get("method") == "assertion_mlp":
+                diagnostics.append(
+                    {
+                        "span": selected["span"],
+                        "method": selected["method"],
+                        "score": selected["score"],
+                    }
+                )
+                continue
             if selected.get("method") == "symbolic_assertion":
                 diagnostics.append(
                     {"span": selected["span"], "method": selected["method"]}

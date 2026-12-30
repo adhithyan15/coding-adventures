@@ -221,3 +221,38 @@ matched ten of sixteen sweating spans there and still missed all nine
 confusion-present spans. On the 528 boundary stress DEV notes whose gold
 phrases were absent from prior TRAIN and DEV, target F1 rose from 0.178
 to 0.828. [Frozen aggregate comparisons](baseline/span_refinement_results.json).
+
+## Learned assertion architecture
+
+The second option uses a 524-input, 64-hidden-unit classifier with four
+outputs and 33,860 trainable parameters. It shares the symbolic proposal
+stage, then scores candidate spans using hashed byte features and assertion
+context features. The MLP trains on sampled TRAIN clauses and scoped hard
+negatives. DEV compares an unweighted fit with balanced loss and feature
+masking. NumPy Adam trained the MLP on CPU in 3.02 seconds including
+preparation and export. The other weights use the earlier Neural VM fit.
+
+```sh
+uv pip install "numpy==2.2.6"
+VECLIB_MAXIMUM_THREADS=2 python -m adj_er_research.train_assertion --balanced \
+  --train run/curriculum/train.jsonl --contrast run/target-refit/contrast.jsonl \
+  --base run/target-refit/model --output run/paged-assertion
+```
+
+Inference uses Python alone. Loading the symptom page loads the MLP matrix.
+Eviction releases that matrix, leaving only scalar scores and citation offsets
+for the current request. The paged export reproduced the same 4,579 inference
+traces and native DEV report as the initial comparison layout.
+
+| Measure | NN58 refit | Symbolic guard | Learned MLP |
+| --- | ---: | ---: | ---: |
+| Target span F1, 528 phrase-disjoint stress DEV notes | 0.178 | 0.828 | 0.922 |
+| Exact native ADJ, 528 stress DEV notes | 212 | 271 | 288 |
+| Exact native ADJ, 56-note independent audit | 14 | 19 | 20 |
+| Exact native ADJ, reused 8,000-note TEST | 1,661 | 3,121 | 2,726 |
+
+A separately frozen 90-note prose audit exposed a broader failure. All three
+readers found zero of 184 exact evidence spans even when all four pages
+ran on every input. Learned routing called just 27 experts across that set.
+The two failures motivate separate work on prose routing and evidence
+boundaries. [Frozen aggregate comparisons](baseline/learned_assertion_results.json).

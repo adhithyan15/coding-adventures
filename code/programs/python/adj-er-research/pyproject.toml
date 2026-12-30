@@ -16,6 +16,7 @@ train = [
     "coding-adventures-neural-network==0.1.0",
     "coding-adventures-neural-graph-vm==0.1.0",
 ]
+architecture = ["numpy==2.2.6"]
 dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.4"]
 
 [project.scripts]

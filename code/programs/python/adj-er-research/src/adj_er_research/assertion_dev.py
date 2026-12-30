@@ -29,7 +29,10 @@ def _summary(counts):
 
 def measure(records, model, labels):
     pool = Pool(model, limit=4)
-    guard = pool.selective.get("assertion_guard") == 1
+    guard = (
+        pool.selective.get("assertion_guard") == 1
+        or "assertion_threshold" in pool.selective
+    )
     counts = Counter()
     details = {
         label: Counter(tp=0, fp=0, fn=0, segment=0, route=0, reader=0)
@@ -58,6 +61,9 @@ def measure(records, model, labels):
             expert_calls=len(read["routes"]),
             extra_hypothesis_notes=int(
                 bool(set(predictions["hypothesis"]) - set(refs["hypothesis"]))
+            ),
+            learned=sum(
+                d.get("method") == "assertion_mlp" for d in read["selective_scores"]
             ),
             symbolic=sum(
                 d.get("method") == "symbolic_assertion"
@@ -95,13 +101,28 @@ def compare(base, model, dev, stress, cli):
         (model / f).read_bytes() == (base / f).read_bytes()
         for f in (
             "router.json",
-            "symptom.json",
             "measurement.json",
             "timeline.json",
             "neuro.json",
         )
     ):
         raise ValueError("R1 weights must stay fixed")
+    # R3 adds only a reserved MLP payload to the symptom page.
+    symptom = json.loads((model / "symptom.json").read_bytes())
+    symptom.pop("_assertion_mlp", None)
+    if symptom != json.loads((base / "symptom.json").read_bytes()):
+        raise ValueError("R1 symptom heads must stay fixed")
+    del symptom
+    base_policy = json.loads((base / "selective.json").read_bytes())
+    candidate_policy = json.loads((model / "selective.json").read_bytes())
+    enabled = candidate_policy.pop("assertion_guard", None)
+    threshold = candidate_policy.pop("assertion_threshold", None)
+    symbolic = enabled == 1 and threshold is None
+    learned = (
+        enabled is None and type(threshold) in (float, int) and 0 <= threshold <= 1
+    )
+    if base_policy != candidate_policy or not (symbolic or learned):
+        raise ValueError("Only the assertion option may change in the DEV comparison")
     results = {}
     cache = {}
 

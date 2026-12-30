@@ -31,6 +31,10 @@ class Pool:
         self.router = load(root / "router.json")
         overlay = root / "selective.json"
         self.selective = load(overlay) if overlay.is_file() else None
+        if self.selective is not None and "assertion_mlp" in self.selective:
+            raise ValueError(
+                "Legacy resident MLP export. Re-export with the paged trainer."
+            )
         self.resident = OrderedDict()
         self.loaded = set()
 
@@ -60,6 +64,7 @@ class Pool:
             margin, label = max(
                 (score(head, grams) - head["threshold"], label)
                 for label, head in reader.items()
+                if label != "_assertion_mlp"
             )
             if margin >= 0:
                 field, value = label.split(":")
