@@ -129,7 +129,7 @@ values of the failing examples have not been confirmed by running code.
 ## Evidence to carry into the v2 interface
 
 The current v1 document has 367 checked declarations. Its 123 examples
-include 13 model-only cases and 95 cases that call graph operations.
+include 13 model-only cases and 110 cases that call graph operations.
 The old corpus had no example or claim referencing ten declared operations.
 The added examples cover those ten. Across examples and claims, all 45
 operations now have at least one direct reference.
@@ -137,7 +137,7 @@ operations now have at least one direct reference.
 | Evidence | Acceptance for the v2 pilot |
 |---|---|
 | Eight models and 13 model-only examples | Evaluate the same cases independently of the adjacency implementation. Retain a v1 fixture replay for a model that still has no equivalent v2 declaration. |
-| 95 operation examples and 20 claims | Keep names and expected values when moving the operations to ports. Bind all operation examples to generated conformance. Replay the 20 claims with reachable graphs and preserve insertion-order variations. |
+| 110 operation examples and 20 claims | Keep names and expected values when moving the operations to ports. Bind all operation examples to generated conformance. Replay the 20 claims with reachable graphs and preserve insertion-order variations. |
 | 63 hostile input declarations | Keep the declared target, predicates and expected error case. Test ties between refusals so the existing precedence rules survive. |
 | 45 bound declarations, 45 label declarations and two assumption blocks | Retain the rows and declared effects. Replay the v1 evidence until equivalent v2 checks exist and record which checks are still unrun. |
 
