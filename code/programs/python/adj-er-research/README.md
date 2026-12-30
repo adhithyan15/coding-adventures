@@ -172,3 +172,52 @@ Use the pinned Rust CLI to execute and record ADJ proof queries. Omitting
 the CLI and evidence arguments runs the reader with only the Python standard
 library. The original release candidate was staged and checked on arm64
 macOS on an M2 Max with Python 3.12.
+
+## Targeted refit and span boundary control
+
+The next 36,000 TRAIN notes contrast present, absent, and uncertain mentions
+with history and attribution. Across the three curriculum rounds there are
+120,000 TRAIN notes. The refit updates three NN58 symptom heads in 49,152
+optimizer steps. The original router, nine other symptom heads, and the
+three remaining expert pages stay fixed.
+
+```sh
+python -m adj_er_research.refine --base run/original-router-selective/model \
+  --train run/curriculum/train.jsonl --dev run/dev.jsonl --out run/target-refit
+python -m adj_er_research.refine_dev --base run/original-router-selective/model \
+  --candidate run/target-refit/model --dev run/dev.jsonl --cli "$ADJ_LANG_CLI"
+python -m adj_er_research.assertion_stress run/span-dev.jsonl
+```
+
+The comparison guard is enabled by copying the refit model directory and
+setting `"assertion_guard": 1` in the copy's `selective.json`. With that
+copy at `run/span-guard`, run the following check.
+
+```sh
+python -m adj_er_research.assertion_dev --base run/target-refit/model \
+  --model run/span-guard --dev run/dev.jsonl --stress run/span-dev.jsonl \
+  --cli "$ADJ_LANG_CLI"
+```
+
+The guard can propose embedded byte spans and block contextual lookalikes.
+The JSON trace identifies findings supplied by the explicit assertion
+patterns. The router and every NN58 coefficient match the refit. The symbolic
+guard runs in the reader after paging. Native ADJ executes the final rulebook
+and emits the proofs.
+
+| Learned routing | Prior frozen router | Three-head refit | Symbolic guard |
+| --- | ---: | ---: | ---: |
+| Original DEV exact native ADJ agreement, 4,000 notes | 1,695 | 2,157 | 2,429 |
+| Reused TEST exact native ADJ agreement, 8,000 notes | 1,859 | 1,661 | 3,121 |
+| Reused TEST notes with an extra hypothesis | 348 | 348 | 0 |
+| Independent 56-note audit exact native ADJ agreement | 13 | 14 | 19 |
+| Independent audit missed findings | 110 | 110 | 101 |
+
+The refit matched all 1,066 uncertain-dyspnea spans on reused TEST. It also
+lost 814 sweating spans and lowered overall TEST agreement. Before guard
+evaluation, the delimiter stage could represent 85 of 135 gold spans on the
+56-note audit, including zero of nine confusion-present spans. The guard
+matched ten of sixteen sweating spans there and still missed all nine
+confusion-present spans. On the 528 boundary stress DEV notes whose gold
+phrases were absent from prior TRAIN and DEV, target F1 rose from 0.178
+to 0.828. [Frozen aggregate comparisons](baseline/span_refinement_results.json).

@@ -161,7 +161,12 @@ def read_selective(pool, text, always_all=False):
     for i, (span, _) in enumerate(spans):
         row = {"span": list(span), "scores": per_span[i]}
         selected = predict_row(row, tables, confidence_threshold, margin_threshold)
-        if selected is not None:
+        decisions = [selected] if selected is not None else []
+        if pool.selective.get("assertion_guard") == 1 and "symptom" in routes:
+            from .assertion import adjust
+
+            decisions = adjust(raw, span, selected)
+        for selected in decisions:
             facts.append(
                 {
                     "field": selected["field"],
@@ -169,6 +174,11 @@ def read_selective(pool, text, always_all=False):
                     "span": selected["span"],
                 }
             )
+            if selected.get("method") == "symbolic_assertion":
+                diagnostics.append(
+                    {"span": selected["span"], "method": selected["method"]}
+                )
+                continue
             diagnostics.append(
                 {
                     "span": selected["span"],

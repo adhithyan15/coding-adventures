@@ -1,0 +1,1188 @@
+{
+  "audit": {
+    "frozen_router": {
+      "notes": 56,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 13,
+          "by_target": {
+            "confusion:present": {
+              "fn": 9,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 15,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:present": {
+              "fn": 14,
+              "fp": 3,
+              "precision": 0.4,
+              "recall": 0.125,
+              "tp": 2
+            }
+          },
+          "expert_calls": 224,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 17,
+          "missed_findings": 110,
+          "notes_with_extra_hypotheses": 1,
+          "notes_with_findings_outside_gold": 12,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              17,
+              17
+            ],
+            "neuro": [
+              4,
+              4
+            ],
+            "symptom": [
+              56,
+              56
+            ],
+            "timeline": [
+              4,
+              4
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 13,
+          "by_target": {
+            "confusion:present": {
+              "fn": 9,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 15,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:present": {
+              "fn": 14,
+              "fp": 3,
+              "precision": 0.4,
+              "recall": 0.125,
+              "tp": 2
+            }
+          },
+          "expert_calls": 66,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 16,
+          "missed_findings": 110,
+          "notes_with_extra_hypotheses": 1,
+          "notes_with_findings_outside_gold": 12,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              17,
+              17
+            ],
+            "neuro": [
+              4,
+              4
+            ],
+            "symptom": [
+              39,
+              56
+            ],
+            "timeline": [
+              4,
+              4
+            ]
+          }
+        }
+      },
+      "test_sha256": "a5a37ba4a7a321ec74c46c5697bc9c3337e33a703ce44bc4336b870812d4c4c4"
+    },
+    "guard": {
+      "notes": 56,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 21,
+          "by_target": {
+            "confusion:present": {
+              "fn": 9,
+              "fp": 3,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 14,
+              "fp": 3,
+              "precision": 0.25,
+              "recall": 0.06666666666666667,
+              "tp": 1
+            },
+            "sweating:present": {
+              "fn": 6,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.625,
+              "tp": 10
+            }
+          },
+          "expert_calls": 224,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 20,
+          "missed_findings": 101,
+          "notes_with_extra_hypotheses": 1,
+          "notes_with_findings_outside_gold": 15,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              17,
+              17
+            ],
+            "neuro": [
+              4,
+              4
+            ],
+            "symptom": [
+              56,
+              56
+            ],
+            "timeline": [
+              4,
+              4
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 19,
+          "by_target": {
+            "confusion:present": {
+              "fn": 9,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 14,
+              "fp": 3,
+              "precision": 0.25,
+              "recall": 0.06666666666666667,
+              "tp": 1
+            },
+            "sweating:present": {
+              "fn": 6,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.625,
+              "tp": 10
+            }
+          },
+          "expert_calls": 66,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 17,
+          "missed_findings": 101,
+          "notes_with_extra_hypotheses": 1,
+          "notes_with_findings_outside_gold": 13,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              17,
+              17
+            ],
+            "neuro": [
+              4,
+              4
+            ],
+            "symptom": [
+              39,
+              56
+            ],
+            "timeline": [
+              4,
+              4
+            ]
+          }
+        }
+      },
+      "test_sha256": "a5a37ba4a7a321ec74c46c5697bc9c3337e33a703ce44bc4336b870812d4c4c4"
+    },
+    "prior_selective": {
+      "notes": 56,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 15,
+          "by_target": {
+            "confusion:present": {
+              "fn": 9,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 15,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:present": {
+              "fn": 15,
+              "fp": 1,
+              "precision": 0.5,
+              "recall": 0.0625,
+              "tp": 1
+            }
+          },
+          "expert_calls": 224,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 13,
+          "missed_findings": 106,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 12,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              17,
+              17
+            ],
+            "neuro": [
+              4,
+              4
+            ],
+            "symptom": [
+              56,
+              56
+            ],
+            "timeline": [
+              4,
+              4
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 15,
+          "by_target": {
+            "confusion:present": {
+              "fn": 9,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 15,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:present": {
+              "fn": 15,
+              "fp": 1,
+              "precision": 0.5,
+              "recall": 0.0625,
+              "tp": 1
+            }
+          },
+          "expert_calls": 66,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 14,
+          "missed_findings": 106,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 13,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              17,
+              17
+            ],
+            "neuro": [
+              4,
+              4
+            ],
+            "symptom": [
+              39,
+              56
+            ],
+            "timeline": [
+              4,
+              4
+            ]
+          }
+        }
+      },
+      "test_sha256": "a5a37ba4a7a321ec74c46c5697bc9c3337e33a703ce44bc4336b870812d4c4c4"
+    },
+    "refit": {
+      "notes": 56,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 14,
+          "by_target": {
+            "confusion:present": {
+              "fn": 9,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 14,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.06666666666666667,
+              "tp": 1
+            },
+            "sweating:present": {
+              "fn": 15,
+              "fp": 2,
+              "precision": 0.3333333333333333,
+              "recall": 0.0625,
+              "tp": 1
+            }
+          },
+          "expert_calls": 224,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 17,
+          "missed_findings": 110,
+          "notes_with_extra_hypotheses": 1,
+          "notes_with_findings_outside_gold": 11,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              17,
+              17
+            ],
+            "neuro": [
+              4,
+              4
+            ],
+            "symptom": [
+              56,
+              56
+            ],
+            "timeline": [
+              4,
+              4
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 14,
+          "by_target": {
+            "confusion:present": {
+              "fn": 9,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 14,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.06666666666666667,
+              "tp": 1
+            },
+            "sweating:present": {
+              "fn": 15,
+              "fp": 2,
+              "precision": 0.3333333333333333,
+              "recall": 0.0625,
+              "tp": 1
+            }
+          },
+          "expert_calls": 66,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 16,
+          "missed_findings": 110,
+          "notes_with_extra_hypotheses": 1,
+          "notes_with_findings_outside_gold": 11,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              17,
+              17
+            ],
+            "neuro": [
+              4,
+              4
+            ],
+            "symptom": [
+              39,
+              56
+            ],
+            "timeline": [
+              4,
+              4
+            ]
+          }
+        }
+      },
+      "test_sha256": "a5a37ba4a7a321ec74c46c5697bc9c3337e33a703ce44bc4336b870812d4c4c4"
+    }
+  },
+  "audit_candidates": {
+    "by_target": {
+      "confusion:present": {
+        "covered": 0,
+        "required": 9
+      },
+      "dyspnea:uncertain": {
+        "covered": 3,
+        "required": 15
+      },
+      "sweating:present": {
+        "covered": 16,
+        "required": 16
+      }
+    },
+    "exact_candidates": 85,
+    "findings": 135,
+    "notes": 56,
+    "sha256": "a5a37ba4a7a321ec74c46c5697bc9c3337e33a703ce44bc4336b870812d4c4c4"
+  },
+  "fit": {
+    "new_clauses": 144000,
+    "new_train_sha256": "272764adadf971c5c5ba10d4e30af439978ac0ea6c5757d96183ced62446c159",
+    "targets": [
+      "confusion:present",
+      "dyspnea:uncertain",
+      "sweating:present"
+    ],
+    "total_clauses": 487715,
+    "vm_steps": 49152
+  },
+  "guard_dev": {
+    "dev": {
+      "base": {
+        "all_queries_exact": 2157,
+        "by_target": {
+          "confusion:present": {
+            "fn": 272,
+            "fp": 0,
+            "reader": 272,
+            "route": 0,
+            "segment": 0,
+            "tp": 262
+          },
+          "dyspnea:uncertain": {
+            "fn": 0,
+            "fp": 0,
+            "reader": 0,
+            "route": 0,
+            "segment": 0,
+            "tp": 532
+          },
+          "sweating:present": {
+            "fn": 0,
+            "fp": 0,
+            "reader": 0,
+            "route": 0,
+            "segment": 0,
+            "tp": 801
+          }
+        },
+        "exact_findings": 1682,
+        "expert_calls": 9149,
+        "extra_hypothesis_notes": 0,
+        "f1": 0.8373759171342253,
+        "fn": 3629,
+        "fp": 139,
+        "hypothesis_exact": 3725,
+        "precision": 0.9858739837398374,
+        "recall": 0.7277569392348087,
+        "symbolic": 0,
+        "target": {
+          "f1": 0.9214326978625073,
+          "fn": 272,
+          "fp": 0,
+          "precision": 1.0,
+          "reader": 272,
+          "recall": 0.8543117300482057,
+          "route": 0,
+          "segment": 0,
+          "tp": 1595
+        },
+        "tp": 9701
+      },
+      "guard": {
+        "all_queries_exact": 2429,
+        "by_target": {
+          "confusion:present": {
+            "fn": 0,
+            "fp": 0,
+            "reader": 0,
+            "route": 0,
+            "segment": 0,
+            "tp": 534
+          },
+          "dyspnea:uncertain": {
+            "fn": 0,
+            "fp": 0,
+            "reader": 0,
+            "route": 0,
+            "segment": 0,
+            "tp": 532
+          },
+          "sweating:present": {
+            "fn": 0,
+            "fp": 0,
+            "reader": 0,
+            "route": 0,
+            "segment": 0,
+            "tp": 801
+          }
+        },
+        "exact_findings": 1954,
+        "expert_calls": 9149,
+        "extra_hypothesis_notes": 0,
+        "f1": 0.8508659670676564,
+        "fn": 3357,
+        "fp": 139,
+        "hypothesis_exact": 3859,
+        "precision": 0.9862539556962026,
+        "recall": 0.7481620405101276,
+        "symbolic": 272,
+        "target": {
+          "f1": 1.0,
+          "fn": 0,
+          "fp": 0,
+          "precision": 1.0,
+          "reader": 0,
+          "recall": 1.0,
+          "route": 0,
+          "segment": 0,
+          "tp": 1867
+        },
+        "tp": 9973
+      },
+      "notes": 4000,
+      "sha256": "73f7ba8da4bf2f1bce42c3b33c0db71bc012303ac9fc9abcd853767f42f10fe6"
+    },
+    "gates": {
+      "exact_adj": true,
+      "exact_hypotheses": true,
+      "precision": true,
+      "stress_f1": true,
+      "stress_fp": true
+    },
+    "passed": true,
+    "stress": {
+      "base": {
+        "all_queries_exact": 243,
+        "by_target": {
+          "confusion:present": {
+            "fn": 48,
+            "fp": 0,
+            "reader": 19,
+            "route": 2,
+            "segment": 27,
+            "tp": 0
+          },
+          "dyspnea:uncertain": {
+            "fn": 44,
+            "fp": 0,
+            "reader": 13,
+            "route": 1,
+            "segment": 30,
+            "tp": 4
+          },
+          "sweating:present": {
+            "fn": 36,
+            "fp": 26,
+            "reader": 8,
+            "route": 2,
+            "segment": 26,
+            "tp": 12
+          }
+        },
+        "exact_findings": 143,
+        "expert_calls": 867,
+        "extra_hypothesis_notes": 5,
+        "f1": 0.5077574047954866,
+        "fn": 508,
+        "fp": 190,
+        "hypothesis_exact": 524,
+        "precision": 0.6545454545454545,
+        "recall": 0.4147465437788018,
+        "symbolic": 0,
+        "target": {
+          "f1": 0.17204301075268819,
+          "fn": 128,
+          "fp": 26,
+          "precision": 0.38095238095238093,
+          "reader": 40,
+          "recall": 0.1111111111111111,
+          "route": 5,
+          "segment": 83,
+          "tp": 16
+        },
+        "tp": 360
+      },
+      "guard": {
+        "all_queries_exact": 307,
+        "by_target": {
+          "confusion:present": {
+            "fn": 14,
+            "fp": 0,
+            "reader": 8,
+            "route": 6,
+            "segment": 0,
+            "tp": 34
+          },
+          "dyspnea:uncertain": {
+            "fn": 14,
+            "fp": 0,
+            "reader": 12,
+            "route": 2,
+            "segment": 0,
+            "tp": 34
+          },
+          "sweating:present": {
+            "fn": 9,
+            "fp": 5,
+            "reader": 5,
+            "route": 4,
+            "segment": 0,
+            "tp": 39
+          }
+        },
+        "exact_findings": 212,
+        "expert_calls": 867,
+        "extra_hypothesis_notes": 3,
+        "f1": 0.6061827956989247,
+        "fn": 417,
+        "fp": 169,
+        "hypothesis_exact": 531,
+        "precision": 0.7274193548387097,
+        "recall": 0.5195852534562212,
+        "symbolic": 96,
+        "target": {
+          "f1": 0.8359375,
+          "fn": 37,
+          "fp": 5,
+          "precision": 0.9553571428571429,
+          "reader": 25,
+          "recall": 0.7430555555555556,
+          "route": 12,
+          "segment": 0,
+          "tp": 107
+        },
+        "tp": 451
+      },
+      "notes": 576,
+      "sha256": "4898e3636187626a86e835cfe4e6fe17ff2435457daca1d02cec822fe558be2c"
+    },
+    "unique_native_calls": 131
+  },
+  "guard_disjoint_dev": {
+    "base": {
+      "all_queries_exact": 212,
+      "by_target": {
+        "confusion:present": {
+          "fn": 48,
+          "fp": 0,
+          "reader": 19,
+          "route": 2,
+          "segment": 27,
+          "tp": 0
+        },
+        "dyspnea:uncertain": {
+          "fn": 38,
+          "fp": 0,
+          "reader": 10,
+          "route": 1,
+          "segment": 27,
+          "tp": 4
+        },
+        "sweating:present": {
+          "fn": 36,
+          "fp": 26,
+          "reader": 8,
+          "route": 2,
+          "segment": 26,
+          "tp": 12
+        }
+      },
+      "exact_findings": 130,
+      "expert_calls": 795,
+      "extra_hypothesis_notes": 5,
+      "f1": 0.5047169811320755,
+      "fn": 465,
+      "fp": 165,
+      "hypothesis_exact": 476,
+      "precision": 0.6604938271604939,
+      "recall": 0.4083969465648855,
+      "symbolic": 0,
+      "target": {
+        "f1": 0.17777777777777778,
+        "fn": 122,
+        "fp": 26,
+        "precision": 0.38095238095238093,
+        "reader": 37,
+        "recall": 0.11594202898550725,
+        "route": 5,
+        "segment": 80,
+        "tp": 16
+      },
+      "tp": 321
+    },
+    "guard": {
+      "all_queries_exact": 271,
+      "by_target": {
+        "confusion:present": {
+          "fn": 14,
+          "fp": 0,
+          "reader": 8,
+          "route": 6,
+          "segment": 0,
+          "tp": 34
+        },
+        "dyspnea:uncertain": {
+          "fn": 14,
+          "fp": 0,
+          "reader": 12,
+          "route": 2,
+          "segment": 0,
+          "tp": 28
+        },
+        "sweating:present": {
+          "fn": 9,
+          "fp": 5,
+          "reader": 5,
+          "route": 4,
+          "segment": 0,
+          "tp": 39
+        }
+      },
+      "exact_findings": 194,
+      "expert_calls": 795,
+      "extra_hypothesis_notes": 3,
+      "f1": 0.6077844311377245,
+      "fn": 380,
+      "fp": 144,
+      "hypothesis_exact": 483,
+      "precision": 0.7381818181818182,
+      "recall": 0.5165394402035624,
+      "symbolic": 90,
+      "target": {
+        "f1": 0.8278688524590164,
+        "fn": 37,
+        "fp": 5,
+        "precision": 0.9528301886792453,
+        "reader": 25,
+        "recall": 0.7318840579710145,
+        "route": 12,
+        "segment": 0,
+        "tp": 101
+      },
+      "tp": 406
+    },
+    "notes": 528,
+    "sha256": "a77777a9b4a43a673c14124a18b4cbf07f917422371d11082bd5c04b42bd8abd"
+  },
+  "guard_freeze_sha256": "c64029e50f10de49b26ce7eb27725dcb24d6f0146e4fb02277c7a36ea28900eb",
+  "refit_dev": {
+    "baseline": {
+      "all_queries_exact": 1695,
+      "exact_findings": 1220,
+      "expert_calls": 9149,
+      "extra_hypothesis_notes": 0,
+      "f1": 0.7739292704018934,
+      "fn": 4828,
+      "fp": 139,
+      "hypothesis_exact": 3330,
+      "precision": 0.9839138988542993,
+      "recall": 0.6378094523630907,
+      "target_hits": {
+        "confusion:present": 0,
+        "dyspnea:uncertain": 0,
+        "sweating:present": 396
+      },
+      "tp": 8502
+    },
+    "candidate": {
+      "all_queries_exact": 2157,
+      "exact_findings": 1682,
+      "expert_calls": 9149,
+      "extra_hypothesis_notes": 0,
+      "f1": 0.8373759171342253,
+      "fn": 3629,
+      "fp": 139,
+      "hypothesis_exact": 3725,
+      "precision": 0.9858739837398374,
+      "recall": 0.7277569392348087,
+      "target_hits": {
+        "confusion:present": 262,
+        "dyspnea:uncertain": 532,
+        "sweating:present": 801
+      },
+      "tp": 9701
+    },
+    "dev_sha256": "73f7ba8da4bf2f1bce42c3b33c0db71bc012303ac9fc9abcd853767f42f10fe6",
+    "gates": {
+      "all_queries_non_decrease": true,
+      "at_least_300_more_true_findings": true,
+      "at_most_50_extra_false_findings": true,
+      "hypothesis_non_decrease": true,
+      "no_target_decline": true,
+      "precision_at_least_98pct": true
+    },
+    "notes": 4000,
+    "passed": true,
+    "unique_adj_calls": 107
+  },
+  "refit_freeze_sha256": "dbd1c5557636cf18d799d2e7b6a78de0bf70117646a8a176ae0ffab4c7aa583f",
+  "reused_test": {
+    "frozen_router": {
+      "notes": 8000,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 2067,
+          "by_target": {
+            "confusion:present": {
+              "fn": 1067,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 1066,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:present": {
+              "fn": 786,
+              "fp": 543,
+              "precision": 0.599852616064849,
+              "recall": 0.50875,
+              "tp": 814
+            }
+          },
+          "expert_calls": 32000,
+          "findings_and_queries_exact": 1605,
+          "findings_exact": 1605,
+          "findings_outside_gold": 3196,
+          "missed_findings": 15408,
+          "notes_with_extra_hypotheses": 283,
+          "notes_with_findings_outside_gold": 2537,
+          "notes_with_missed_hypotheses": 1581,
+          "routing_recall": {
+            "measurement": [
+              6399,
+              6399
+            ],
+            "neuro": [
+              2667,
+              2667
+            ],
+            "symptom": [
+              5866,
+              5866
+            ],
+            "timeline": [
+              2134,
+              2134
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 1859,
+          "by_target": {
+            "confusion:present": {
+              "fn": 1067,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 1066,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:present": {
+              "fn": 786,
+              "fp": 1652,
+              "precision": 0.33008921330089214,
+              "recall": 0.50875,
+              "tp": 814
+            }
+          },
+          "expert_calls": 19973,
+          "findings_and_queries_exact": 1363,
+          "findings_exact": 1363,
+          "findings_outside_gold": 4317,
+          "missed_findings": 15408,
+          "notes_with_extra_hypotheses": 348,
+          "notes_with_findings_outside_gold": 3237,
+          "notes_with_missed_hypotheses": 1352,
+          "routing_recall": {
+            "measurement": [
+              6271,
+              6399
+            ],
+            "neuro": [
+              2667,
+              2667
+            ],
+            "symptom": [
+              5866,
+              5866
+            ],
+            "timeline": [
+              2134,
+              2134
+            ]
+          }
+        }
+      },
+      "test_sha256": "fd0670512e7ce9de9f1d45a03e2f944656f151afe993572c01e090fae5e050db"
+    },
+    "guard": {
+      "notes": 8000,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 3121,
+          "by_target": {
+            "confusion:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1067
+            },
+            "dyspnea:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1066
+            },
+            "sweating:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1600
+            }
+          },
+          "expert_calls": 32000,
+          "findings_and_queries_exact": 2659,
+          "findings_exact": 2659,
+          "findings_outside_gold": 2653,
+          "missed_findings": 12489,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 2254,
+          "notes_with_missed_hypotheses": 526,
+          "routing_recall": {
+            "measurement": [
+              6399,
+              6399
+            ],
+            "neuro": [
+              2667,
+              2667
+            ],
+            "symptom": [
+              5866,
+              5866
+            ],
+            "timeline": [
+              2134,
+              2134
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 3121,
+          "by_target": {
+            "confusion:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1067
+            },
+            "dyspnea:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1066
+            },
+            "sweating:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1600
+            }
+          },
+          "expert_calls": 19973,
+          "findings_and_queries_exact": 2659,
+          "findings_exact": 2659,
+          "findings_outside_gold": 2665,
+          "missed_findings": 12489,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 2136,
+          "notes_with_missed_hypotheses": 526,
+          "routing_recall": {
+            "measurement": [
+              6271,
+              6399
+            ],
+            "neuro": [
+              2667,
+              2667
+            ],
+            "symptom": [
+              5866,
+              5866
+            ],
+            "timeline": [
+              2134,
+              2134
+            ]
+          }
+        }
+      },
+      "test_sha256": "fd0670512e7ce9de9f1d45a03e2f944656f151afe993572c01e090fae5e050db"
+    },
+    "refit": {
+      "notes": 8000,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 1792,
+          "by_target": {
+            "confusion:present": {
+              "fn": 1067,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1066
+            },
+            "sweating:present": {
+              "fn": 1600,
+              "fp": 543,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            }
+          },
+          "expert_calls": 32000,
+          "findings_and_queries_exact": 1330,
+          "findings_exact": 1330,
+          "findings_outside_gold": 3196,
+          "missed_findings": 15156,
+          "notes_with_extra_hypotheses": 283,
+          "notes_with_findings_outside_gold": 2537,
+          "notes_with_missed_hypotheses": 2134,
+          "routing_recall": {
+            "measurement": [
+              6399,
+              6399
+            ],
+            "neuro": [
+              2667,
+              2667
+            ],
+            "symptom": [
+              5866,
+              5866
+            ],
+            "timeline": [
+              2134,
+              2134
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 1661,
+          "by_target": {
+            "confusion:present": {
+              "fn": 1067,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1066
+            },
+            "sweating:present": {
+              "fn": 1600,
+              "fp": 1652,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            }
+          },
+          "expert_calls": 19973,
+          "findings_and_queries_exact": 1165,
+          "findings_exact": 1165,
+          "findings_outside_gold": 4317,
+          "missed_findings": 15156,
+          "notes_with_extra_hypotheses": 348,
+          "notes_with_findings_outside_gold": 3237,
+          "notes_with_missed_hypotheses": 1779,
+          "routing_recall": {
+            "measurement": [
+              6271,
+              6399
+            ],
+            "neuro": [
+              2667,
+              2667
+            ],
+            "symptom": [
+              5866,
+              5866
+            ],
+            "timeline": [
+              2134,
+              2134
+            ]
+          }
+        }
+      },
+      "test_sha256": "fd0670512e7ce9de9f1d45a03e2f944656f151afe993572c01e090fae5e050db"
+    }
+  }
+}
