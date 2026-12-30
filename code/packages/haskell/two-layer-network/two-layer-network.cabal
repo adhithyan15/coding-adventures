@@ -30,5 +30,5 @@ test-suite two-layer-network-cold-start
     hs-source-dirs:   test
     main-is:          ColdStartProductSpec.hs
     other-modules:    MultiplicationTraining
-    build-depends:    base >= 4.7 && < 5
+    build-depends:    base >= 4.8 && < 5
                     , two-layer-network

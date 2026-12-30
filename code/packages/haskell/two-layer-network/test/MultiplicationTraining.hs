@@ -130,14 +130,15 @@ proof = do
         ++ ",\"product_feature_mse\":" ++ show productMse
         ++ ",\"split_checkpoint_matches\":true}")
 
-checkpointAt :: Int -> Either String String
-checkpointAt step
-    | step `elem` [0, midpoint, midpoint + 1, updates] =
-        let model = fit step initial
-        in if all finite (parameterValues model)
-           then Right (renderCheckpoint step model)
-           else Left "nonfinite checkpoint parameters"
-    | otherwise = Left "checkpoint step must be 0, 1024, 1025, or 2048"
+checkpointAt :: String -> Either String String
+checkpointAt argument =
+    case lookup argument [(show step, step) | step <- [0, midpoint, midpoint + 1, updates]] of
+        Nothing -> Left "checkpoint step must be 0, 1024, 1025, or 2048"
+        Just step ->
+            let model = fit step initial
+            in if all finite (parameterValues model)
+               then Right (renderCheckpoint step model)
+               else Left "nonfinite checkpoint parameters"
 
 renderCheckpoint :: Int -> Network.Parameters -> String
 renderCheckpoint step model =
