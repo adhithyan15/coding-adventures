@@ -312,7 +312,8 @@ Rules:
 4. **Chip select** is a slave parameter `chip_select = Any | Id(n)`. `Any` ignores `src[7:6]` (F2).
    `Id(n)` needs **a select flop per RAM chip** (and one for each ROM-port chip), recording that
    this chip was addressed by the last `SRC`.
-5. Contracts (assumption ids): `gate.memory.external-rom-combinational` (exists),
+5. Contracts (assumption ids): `cut.rom.function-of-address` (proposed; the `rom-cut` contract,
+   `brick-proofs/contracts/rom-cut.md`), `gate.memory.external-rom-combinational` (exists),
    `gate.memory.external-ram-contract` (proposed, ING01 section 9), `gate.port.latch-contract` (new).
    These are **assumptions** about deployed slaves, not checked results.
 
@@ -326,7 +327,7 @@ Names are those of ING05. All are parameterised; "new" means no code exists toda
 | Brick | Behaviour | Parameters | State (flops) | Today |
 |---|---|---|---:|---|
 | **`port-latch`** | 4-bit output latch with reset and write strobe, plus an input read path | `width` (4), `has_input`, reset value | 4 | **new** (`datapath::register` is the builder) |
-| **`rom-cut`** | **a contract, a reference model and an assumption id, with no rung**: "`data` is a pure function of `addr`, valid in the same clock; unprogrammed reads `0x00`". It is an *assumption* about the deployed memory | `addr_bits` (8..12), `data_bits` (8) | 0 | new as a named item; the behaviour exists as the `TopCpu` slice |
+| **`rom-cut`** | **a contract, a reference model and an assumption id, with no rung**, defined once in `code/programs/rust/brick-proofs/contracts/rom-cut.md` (ING05 4.1; id `cut.rom.function-of-address`, proposed). This chip's deployment adds: the read is combinational (`gate.memory.external-rom-combinational`) and unprogrammed words read `0x00` (the deployment's image says so) | `addr_bits` (8..12), `data_bits` (8) | 0 | new as a named item; the behaviour exists as the `TopCpu` slice |
 | **`rom-image`** | a small ROM *built from our gates* from an image, same port as `rom-cut`, for tiny on-die programs | `addr_bits`, image | 0 flops, logic | **new** |
 | **`rom-port-chip`** | a ROM (`rom-cut` or `rom-image`, 256 bytes) + a `port-latch` pair + page select (`A3`) and ROM-chip select from `src[7:4]` | `chip_id`, `rom` source | 4 (+1 select flop with `Id(n)`) | **new** (composition) |
 | **`ram-flops`** | the storage: a flop array that **implements `sram-port`**, the on-chip memory cut with a stated read/write contract (`sram-port`'s alternative implementation is an external macro) | `words`, `bits` | `words*bits`, **with reset** | **new** (`datapath::regfile` is the nearest builder) |
@@ -493,7 +494,7 @@ Brick-level proof templates, sabotage sets and claims belong to ING05; the table
 | `bcd-adjust` | exhaustive (`ACC` 4 x `CY` 1), SAT agreement | `exhaustive` | wrong threshold, carry cleared |
 | `onehot-encode` | exhaustive over 16 inputs | `exhaustive` | one table entry wrong |
 | `rom-image` | exhaustive over the address space | `exhaustive` | one byte flipped |
-| `rom-cut` | **an assumption** (`gate.memory.external-rom-combinational`) discharged for a deployment by a port-cut statement; **not a checked result and no rung** | none | n/a |
+| `rom-cut` | **assumptions** (`cut.rom.function-of-address`, defined in `brick-proofs/contracts/rom-cut.md`, and `gate.memory.external-rom-combinational`) discharged for a deployment by a port-cut statement; **not a checked result and no rung** | none | n/a |
 | `ram-flops` / `ram-reg-chip` | `step-equiv` by SAT on the whole brick: write-then-read, status vs main isolation, address latch, bank/chip select, `src_latch` modes; an **inductive invariant** (reset state all zero; no aliasing). **Size caution:** 324 state bits is about **5x** the 64-bit register file that runs today, not "comparable". **Fallback if the monolithic miter exceeds budget: a symbolic-address argument per word** (check one arbitrary word's behaviour with a symbolic address and show other words unaffected), plus the instance-size SAT at a reduced instance | `checked` at *exactly the instance checked* | stuck address bit (aliasing), status/main swap, write enable on read, chip-select ignored, `Selected` latch broadcast |
 | `shift-register` (w=10) | exhaustive (state 10 bits plus inputs) | `exhaustive` | off-by-one shift, wrong end |
 | `cbus4` | **"checked" here covers:** the protocol monitor (strobes one clock wide; `exec` qualifies `cm_*`; master outputs independent of `rdata`; `rdata = OR` of slaves with unselected slaves driving 0) checked against the brick's reference master/slave models by miter, at the stated parameters. It does **not** cover any real slave or core instance, which cite the claim, and slave purity on a deployed slave remains an assumption | `checked` (monitor vs models) | a slave whose `rdata` depends on `wdata` in a read; a master output that depends on `rdata`; an unselected slave driving non-zero |

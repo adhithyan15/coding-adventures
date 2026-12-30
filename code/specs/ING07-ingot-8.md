@@ -432,14 +432,16 @@ chip does not know the split.
   is assumption ids, **proposals** (not checked results; they carry no rung):
   `gate.memory.external-ram-contract` (ING01 section 3.4: a read returns the value of the last
   write to the same address, or the loaded image if none; the ING05 `sram-port` + `ram-model`
-  contract, oracle `block-ram`), `gate.memory.external-rom-combinational` (ING00 section 6.2,
+  contract, oracle `block-ram`), `cut.rom.function-of-address` (the ING05 `rom-cut` contract,
+  defined once in `code/programs/rust/brick-proofs/contracts/rom-cut.md`; proposed),
+  `gate.memory.external-rom-combinational` (ING00 section 6.2,
   extended to "answers within the bus cycle") and `gate.bus.ready-synchronous` (4.3). They are
   discharged **per deployment** by a port-cut statement, not by this repository's proofs. I/O ports
   are part of the same cut: the 8 input ports and 24 output latches are environment (F10),
   modelled by a `port-model`.
-* **Not on `main`.** The ING05 bricks `rom-cut` (slice B2), `sram-port` and `ram-model` (B3) and
-  `input-sync` (B4) are **planned, not present**; every statement below that cites them is
-  conditional on those slices.
+* **Slice status.** The `rom-cut` contract and its model are ING05 slice B2 and `input-sync` is B4;
+  `sram-port` and `ram-model` (B3) are **planned, not present**, and every statement below that
+  cites them is conditional on that slice.
 * **Optional later: an on-die RAM window** (128 bytes of `ram-flops` at `0x2000`) is Ingot-8M's
   business (ING01 section 5), not part of this spec's default (question Q8).
 
@@ -589,8 +591,7 @@ means no builder exists. Brick names are ING05's (sections 4.1, 4.4).
 | operand paths: ALU `B` select, write-data mux, `dec_in` mux, `IR` and operand latch | `mux_tree`, `register` | reuse | 8-bit | 130 | 16 |
 | **Total (estimate)** | | | | **about 1,250** (range 1,100 to 1,650) | **about 197** |
 
-**ING05 gaps (planned, not on `main`).** `rom-cut` (B2), `sram-port` and `ram-model` (B3),
-`input-sync` (B4), `reset-sync` (B9) and `port-model` (no ING05 home yet; slice I8-25a proposes B4
+**ING05 gaps (planned).** `sram-port` and `ram-model` (B3), `reset-sync` (B9) and `port-model` (no ING05 home yet; slice I8-25a proposes B4
 as its home) are not present. They are needed only by the composition proof, the tape-out wrapper
 and the FPGA profile, not by the core's own blocks.
 
@@ -918,7 +919,8 @@ use `gate/brick/<name>/<slug>/<obligation>` (ING00 6.1 amendment). Assumption id
 proposed: `gate.model.is-netlist`, `gate.primitives.correct`, `gate.sequential.ideal-dff`,
 `gate.isa-equivalence`, `gate.clocking.bounded-cycles-per-instruction` (replaces
 `gate.clocking.one-instruction-per-cycle`, false here, ING00 6.2), `gate.reset.all-state-flops-reset`,
-`gate.memory.external-ram-contract`, `gate.memory.external-rom-combinational`, and for the bus
+`gate.memory.external-ram-contract`, `cut.rom.function-of-address` (the `rom-cut` contract, 4.2),
+`gate.memory.external-rom-combinational`, and for the bus
 `gate.bus.read-data-sampled-end-of-t3` and `gate.bus.ready-synchronous` (**new**, proposed). The
 published contract id is **`contract.ingot8-isa.step`** (VER29 shape, ING00 6.4); it stays open
 until a netlist is bound to it by digest (#20812).
