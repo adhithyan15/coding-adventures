@@ -125,6 +125,7 @@ impl std::error::Error for MetalError {}
 pub enum MetalCommandError {
     CommandBufferUnavailable,
     EncoderUnavailable,
+    AutoreleasePoolUnavailable,
     Aborted,
     CompletionStatus(u64),
 }
@@ -134,6 +135,7 @@ impl std::fmt::Display for MetalCommandError {
         match self {
             Self::CommandBufferUnavailable => write!(f, "Metal refused command buffer allocation"),
             Self::EncoderUnavailable => write!(f, "Metal refused compute encoder allocation"),
+            Self::AutoreleasePoolUnavailable => write!(f, "could not create a Metal autorelease pool"),
             Self::Aborted => write!(f, "Metal command buffer was aborted during encoding"),
             Self::CompletionStatus(status) => write!(f, "Metal command buffer stopped with status {status}"),
         }
@@ -153,7 +155,7 @@ mod apple {
         Id, MTLSize, MTL_RESOURCE_OPTIONS_DEFAULT, NIL,
         MTLCreateSystemDefaultDevice,
         msg, msg_ptr, msg_u64,
-        cfstring, sel, release, retain,
+        cfstring, objc_getClass, sel, release, retain,
         CFRelease,
     };
     use std::ffi::c_void;
@@ -165,6 +167,28 @@ mod apple {
         fn drop(&mut self) {
             unsafe { release(self.0) };
         }
+    }
+
+    // Drain the factories' original autorelease while keeping our retained
+    // owner. An uncommitted batch must release promptly even on a Rust thread
+    // that never entered an application autorelease scope.
+    fn retain_factory_result(factory: impl FnOnce() -> Id) -> Result<Id, MetalCommandError> {
+        struct Pool(Id);
+        impl Drop for Pool {
+            fn drop(&mut self) {
+                unsafe { msg!(self.0, "drain") };
+            }
+        }
+
+        let pool = unsafe {
+            let class = objc_getClass(c"NSAutoreleasePool".as_ptr());
+            msg!(msg!(class, "alloc"), "init")
+        };
+        if pool.is_null() {
+            return Err(MetalCommandError::AutoreleasePoolUnavailable);
+        }
+        let _pool = Pool(pool);
+        Ok(unsafe { retain(factory()) })
     }
 
     // ------------------------------------------------------------------
@@ -586,7 +610,7 @@ mod apple {
     impl MetalCommandQueue {
         /// Open a command buffer with Metal's normal retained-resource mode.
         pub fn begin_commands(&self) -> Result<MetalCommandBatch<'_>, MetalCommandError> {
-            let buffer = unsafe { retain(msg!(self.queue, "commandBuffer")) };
+            let buffer = retain_factory_result(|| unsafe { msg!(self.queue, "commandBuffer") })?;
             if buffer.is_null() {
                 return Err(MetalCommandError::CommandBufferUnavailable);
             }
@@ -606,7 +630,7 @@ mod apple {
         ) -> Result<(), MetalCommandError> {
             // Unwinding out of the callback must drop the entire recording.
             let buffer = self.buffer.take().ok_or(MetalCommandError::Aborted)?;
-            let raw = unsafe { retain(msg!(buffer.0, "computeCommandEncoder")) };
+            let raw = retain_factory_result(|| unsafe { msg!(buffer.0, "computeCommandEncoder") })?;
             if raw.is_null() {
                 return Err(MetalCommandError::EncoderUnavailable);
             }
