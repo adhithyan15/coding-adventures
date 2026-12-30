@@ -32,6 +32,8 @@ RELEASE = re.compile(
 UPDATE_SLOT = re.compile(
     r"(?im)^(?:- )?(?:Update-push slot granted|Used the .*? update-push slot)[^\n]*?#(\d+)"
 )
+MERGE_TRIGGER = re.compile(r"(?m)^Merge-trigger: #([1-9][0-9]*)@([0-9a-f]{40})$")
+ACTIVATION_MERGE = (23720, "2d8ed52c1f3924ec4028b43f1f5b3f7d831a8e68")
 TICK_MINUTES = 20
 WAITING = {"QUEUED", "PENDING", "REQUESTED", "WAITING", "EXPECTED"}
 
@@ -63,6 +65,15 @@ class Queue:
     releases: dict[str, int]
     update_slots: set[int]
     slot_used: bool
+    slot_receipts: list[tuple[datetime, tuple[int, str] | None]]
+    merge_triggers: set[tuple[int, str]]
+
+
+@dataclass(frozen=True)
+class MergeEvent:
+    number: int
+    sha: str
+    merged_at: datetime
 
 
 def valid_branch(branch: str) -> bool:
@@ -90,6 +101,14 @@ def parse_hold(value: str) -> tuple[str, str, str]:
     return branch, head, reason
 
 
+def parse_merge_event(value: str) -> tuple[int, str]:
+    """Parse one exact pull request and merge commit as an admission event."""
+    number, separator, sha = value.partition("@")
+    if not separator or not number.isdecimal() or int(number) < 1 or not SHA.fullmatch(sha):
+        raise argparse.ArgumentTypeError("--after-merge requires PR@FULL_MERGE_SHA")
+    return int(number), sha
+
+
 def release_tick(moment: datetime) -> datetime:
     """Return the start of the UTC 20-minute tick containing a timestamp."""
     if moment.tzinfo is None:
@@ -100,7 +119,7 @@ def release_tick(moment: datetime) -> datetime:
 
 def read_queue(comments: list[dict], now: datetime) -> Queue:
     """Interpret owner comments in creation order. A change of head keeps a turn."""
-    queue = Queue({}, defaultdict(set), {}, set(), False)
+    queue = Queue({}, defaultdict(set), {}, set(), False, [], set())
     current_tick = release_tick(now)
     for row in sorted(comments, key=lambda row: (row["created_at"], row["id"])):
         if row["author_association"] != "OWNER":
@@ -117,10 +136,31 @@ def read_queue(comments: list[dict], now: datetime) -> Queue:
                 number = match["plain_number"] or link_number
                 releases.append((match[1], int(number)))
             slots = {int(number) for number in UPDATE_SLOT.findall(body)}
+            triggers = []
+            for line in body.splitlines():
+                if line.startswith("Merge-trigger:"):
+                    match = MERGE_TRIGGER.fullmatch(line)
+                    if match is None:
+                        raise QueueError("invalid Merge-trigger receipt")
+                    triggers.append((int(match[1]), match[2]))
+            if len(set(triggers)) > 1:
+                raise QueueError("a release receipt cannot claim multiple merge credits")
             queue.releases.update(releases)
             queue.update_slots.update(slots)
             created_at = datetime.fromisoformat(row["created_at"])
-            queue.slot_used |= release_tick(created_at) == current_tick and bool(releases or slots)
+            if releases or slots:
+                if created_at.tzinfo is None:
+                    raise QueueError("release timestamps must include a timezone")
+                updated_at = datetime.fromisoformat(row.get("updated_at") or row["created_at"])
+                if updated_at.tzinfo is None:
+                    raise QueueError("release timestamps must include a timezone")
+                trigger = triggers[0] if triggers else None
+                queue.slot_receipts.append((max(created_at, updated_at).astimezone(UTC), trigger))
+                if trigger is not None:
+                    queue.merge_triggers.add(trigger)
+                queue.slot_used |= release_tick(created_at) == current_tick
+            elif triggers:
+                raise QueueError("Merge-trigger receipt does not name a release or update slot")
             continue
         if kind not in {"queue-request v1", "queue-withdraw v1"}:
             continue
@@ -248,6 +288,28 @@ class Reader:
             raise QueueError(f"GitHub returned an invalid SHA for {branch}")
         return sha
 
+    def merge_event(self, number: int, sha: str, main: str) -> MergeEvent:
+        """Verify the named PR's exact merge commit is present on actual main."""
+        pull = self.api(f"pulls/{number}")
+        if not isinstance(pull, dict) or type(pull.get("number")) is not int or pull["number"] != number:
+            raise QueueError("GitHub did not return the requested merge event")
+        merged_sha = pull.get("merge_commit_sha")
+        base = pull.get("base")
+        merged_at = pull.get("merged_at")
+        if not isinstance(base, dict) or base.get("ref") != "main" or not merged_at:
+            raise QueueError("the admission PR is not confirmed merged into main")
+        if merged_sha != sha or not SHA.fullmatch(merged_sha or ""):
+            raise QueueError("the admission merge SHA differs from GitHub")
+        try:
+            instant = datetime.fromisoformat(merged_at)
+        except (TypeError, ValueError) as error:
+            raise QueueError("GitHub returned an invalid merge timestamp") from error
+        if instant.tzinfo is None:
+            raise QueueError("GitHub returned a timezone-free merge timestamp")
+        if not self.ancestor(sha, main):
+            raise QueueError("the admission merge is not an ancestor of current main")
+        return MergeEvent(number, sha, instant.astimezone(UTC))
+
     def merged_head(self, number: int, head: str) -> None:
         if not self.git_test("rev-parse", "--verify", "--quiet", f"{head}^{{commit}}"):
             self.run([
@@ -343,13 +405,38 @@ def merged_dependency(
 
 
 def capacity(reader: Reader, now: datetime, queue: Queue, pulls: list[dict]) -> dict:
+    return capacity_for_slot(reader, now, queue, pulls, queue.slot_used)
+
+
+def capacity_for_slot(
+    reader: Reader, now: datetime, queue: Queue, pulls: list[dict], slot_used: bool,
+) -> dict:
     queued, running = reader.run_count("queued", now), reader.run_count("in_progress", now)
     tracked = set(queue.releases.values()) | queue.update_slots
     waiting = sorted(p["number"] for p in pulls if p["number"] in tracked and check_waiting(p))
     return {
         "queued": queued, "running": running,
-        "reasons": gate_reasons(queued, running, len(pulls), waiting, queue.slot_used),
+        "reasons": gate_reasons(queued, running, len(pulls), waiting, slot_used),
     }
+
+
+def merge_event_spent(queue: Queue, event: MergeEvent) -> bool:
+    """Tagged receipts spend one event; untagged later receipts spend it conservatively."""
+    return (event.number, event.sha) in queue.merge_triggers or any(
+        receipt >= event.merged_at and trigger is None
+        for receipt, trigger in queue.slot_receipts
+    )
+
+
+def verify_admission_event(reader: Reader, main: str, requested: tuple[int, str]) -> MergeEvent:
+    """Reject pre-cutover merges and bind the credit to exact GitHub merge data."""
+    baseline = reader.merge_event(*ACTIVATION_MERGE, main)
+    event = reader.merge_event(*requested, main)
+    if event.number == baseline.number and event.sha == baseline.sha:
+        return event
+    if event.merged_at <= baseline.merged_at:
+        raise QueueError("the admission merge predates the #23720 activation baseline")
+    return event
 
 
 def active_heads(pulls: list[dict], tracked: set[int]) -> dict[str, str]:
@@ -374,6 +461,7 @@ def plan(
     reader: Reader, now: datetime, priority: str = "", limit: int = 3,
     owners: dict[int, str] | None = None, *, preview: bool = False,
     holds: dict[str, str] | None = None, clock: Callable[[], datetime] | None = None,
+    after_merge: tuple[int, str] | None = None,
 ) -> dict:
     """Return a ranked set that can proceed in parallel without Git conflicts."""
     queue = read_queue(reader.comments(), now)
@@ -385,7 +473,16 @@ def plan(
     released_numbers = set(queue.releases.values())
     tracked_numbers = released_numbers | queue.update_slots
     tracked = [p for p in pulls if p["number"] in tracked_numbers]
-    gate = capacity(reader, now, queue, pulls)
+    event = None
+    if after_merge is None:
+        gate = capacity(reader, now, queue, pulls)
+    else:
+        reader.objects(refs, ["main"])
+        event = verify_admission_event(reader, main, after_merge)
+        spent = merge_event_spent(queue, event)
+        gate = capacity_for_slot(reader, now, queue, pulls, spent)
+        if spent:
+            gate["reasons"][-1] = f"verified merge #{event.number} has already funded a release"
     same_repo = [p for p in pulls if not p["isCrossRepository"]]
     open_branches = {p["headRefName"] for p in same_repo}
     open_counts = Counter()
@@ -416,6 +513,7 @@ def plan(
             "main": main, "next": None, "eligible": [], "blocked": [],
             "waiting_requests": len(eligible), "unexamined": len(eligible),
             "gate": gate,
+            "admission_event": admission_record(event),
         }
 
     initial_active = active_heads(pulls, tracked_numbers)
@@ -463,24 +561,46 @@ def plan(
             raise QueueError("a selected head moved during planning")
     if ready and not gate["reasons"]:
         current_time = clock() if clock else now
-        if release_tick(current_time) != release_tick(now):
+        if after_merge is None and release_tick(current_time) != release_tick(now):
             raise QueueError("the release tick changed during planning")
         fresh_queue = read_queue(reader.comments(), current_time)
         fresh_pulls = reader.open_pulls()
         if fresh_queue != queue or pull_heads(fresh_pulls) != pull_heads(pulls):
             raise QueueError("the queue or open PRs changed during planning")
-        gate = capacity(reader, current_time, fresh_queue, fresh_pulls)
+        if after_merge is None:
+            gate = capacity(reader, current_time, fresh_queue, fresh_pulls)
+        else:
+            fresh_event = verify_admission_event(reader, main, after_merge)
+            if fresh_event != event:
+                raise QueueError("the admission merge changed during planning")
+            spent = merge_event_spent(fresh_queue, fresh_event)
+            gate = capacity_for_slot(reader, current_time, fresh_queue, fresh_pulls, spent)
+            if spent:
+                gate["reasons"][-1] = f"verified merge #{fresh_event.number} has already funded a release"
         if not gate["reasons"] and active_heads(fresh_pulls, tracked_numbers) != initial_active:
             raise QueueError("the PRs with running checks changed during planning")
         if reader.github_head("main") != main:
             raise QueueError("main moved during planning")
-        if not gate["reasons"] and clock and release_tick(clock()) != release_tick(now):
+        if after_merge is None and not gate["reasons"] and clock and release_tick(clock()) != release_tick(now):
             raise QueueError("the release tick changed during the final recheck")
     return {
         "main": main, "next": ready[0] if ready and not gate["reasons"] else None,
         "eligible": ready, "blocked": blocked,
         "waiting_requests": len(eligible), "unexamined": len(eligible) - len(ready) - len(blocked),
         "gate": gate,
+        "admission_event": admission_record(event),
+    }
+
+
+def admission_record(event: MergeEvent | None) -> dict | None:
+    """Give the coordinator the exact marker to include in a spending receipt."""
+    if event is None:
+        return None
+    return {
+        "pull_request": event.number,
+        "merge_sha": event.sha,
+        "merged_at": event.merged_at.isoformat(),
+        "receipt_marker": f"Merge-trigger: #{event.number}@{event.sha}",
     }
 
 
@@ -546,6 +666,10 @@ def preflight(
 def arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--main-fix", default="", metavar="BRANCH@SHA")
+    parser.add_argument(
+        "--after-merge", type=parse_merge_event, metavar="PR@FULL_MERGE_SHA",
+        help="use one verified post-activation merge into main as an admission credit",
+    )
     parser.add_argument("--limit", type=int, default=3, help="maximum mutually independent choices")
     parser.add_argument("--preview", action="store_true", help="show candidates even while the gate is closed")
     parser.add_argument(
@@ -603,7 +727,7 @@ def main(
 
         document = plan(
             reader, clock(), args.main_fix, args.limit, args.owner,
-            preview=args.preview, holds=args.hold, clock=clock,
+            preview=args.preview, holds=args.hold, clock=clock, after_merge=args.after_merge,
         )
     except (QueueError, OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
         reason = str(error) if isinstance(error, QueueError) else type(error).__name__

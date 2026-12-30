@@ -196,9 +196,25 @@ class Parsing(unittest.TestCase):
             queue.arguments(["--hold", f"work/alpha@{SHA}=known CI failure"]).hold,
             {f"work/alpha@{SHA}": "known CI failure"},
         )
+        self.assertEqual(queue.arguments(["--after-merge", f"23720@{queue.ACTIVATION_MERGE[1]}"]).after_merge,
+                         queue.ACTIVATION_MERGE)
         for argv in (["--limit", "0"], ["--main-fix", "work/alpha"], ["--owner", "alice"]):
             with self.assertRaises(SystemExit), redirect_stderr(StringIO()):
                 queue.arguments(argv)
+        for value in ("23720", "0@" + SHA, "23720@short", "23720@" + "A" * 40):
+            with self.assertRaises(SystemExit), redirect_stderr(StringIO()):
+                queue.arguments(["--after-merge", value])
+
+    def test_merge_trigger_receipts_are_owner_only_and_exact(self):
+        event = queue.ACTIVATION_MERGE
+        marker = f"Merge-trigger: #{event[0]}@{event[1]}"
+        tagged = comment(1, f"coordinator-note v1\n\nReleased: work/alpha is now #38\n{marker}")
+        self.assertIn(event, queue.read_queue([tagged], NOW).merge_triggers)
+        tagged["author_association"] = "CONTRIBUTOR"
+        self.assertNotIn(event, queue.read_queue([tagged], NOW).merge_triggers)
+        malformed = comment(2, "coordinator-note v1\n\nReleased: work/alpha is now #38\nMerge-trigger: #23720@short")
+        with self.assertRaisesRegex(queue.QueueError, "invalid Merge-trigger"):
+            queue.read_queue([malformed], NOW)
 
     def test_cli_holds_require_an_exact_head_and_unambiguous_reason(self):
         for value in (
@@ -234,6 +250,21 @@ class LivePlan(unittest.TestCase):
         self.comments = []
         self.pulls = []
         self.histories = {}
+        self.merge_events = {
+            queue.ACTIVATION_MERGE[0]: {
+                "number": queue.ACTIVATION_MERGE[0],
+                "merge_commit_sha": queue.ACTIVATION_MERGE[1],
+                "merged_at": "2026-12-29T02:50:02Z",
+                "base": {"ref": "main", "sha": self.base},
+            },
+            24316: {
+                "number": 24316,
+                "merge_commit_sha": "d65dbbe250ab59845da927bf2b9a7f9d8af14d3b",
+                "merged_at": "2026-12-29T03:01:54Z",
+                "base": {"ref": "main", "sha": self.base},
+            },
+        }
+        self.unreachable_merges = set()
         self.queued, self.running = 0, 4
         self.main_ci = []
         self.jobs = []
@@ -256,6 +287,13 @@ class LivePlan(unittest.TestCase):
 
     def run_command(self, command):
         if command[0] == "git":
+            if "merge-base" in command and "--is-ancestor" in command:
+                candidate_sha, main_sha = command[-2:]
+                known_merges = {row["merge_commit_sha"] for row in self.merge_events.values()}
+                if candidate_sha in known_merges and main_sha == self.git("rev-parse", "main").strip():
+                    if candidate_sha in self.unreachable_merges:
+                        raise subprocess.CalledProcessError(1, command)
+                    return ""
             return self.git(*command[1:])
         if command[1:3] == ["pr", "list"]:
             return json.dumps(self.pulls)
@@ -265,6 +303,9 @@ class LivePlan(unittest.TestCase):
         if endpoint.endswith("/comments"):
             page = int(data["page"][0])
             return json.dumps(self.comments[(page - 1) * 100:page * 100])
+        if endpoint.startswith("pulls/") and endpoint.removeprefix("pulls/").isdecimal():
+            number = int(endpoint.removeprefix("pulls/"))
+            return json.dumps(self.merge_events.get(number))
         if endpoint == "pulls":
             branch = data["head"][0].split(":", 1)[1]
             return json.dumps(self.histories.get(branch, []))
@@ -284,6 +325,14 @@ class LivePlan(unittest.TestCase):
 
     def ready(self, **options):
         return queue.plan(self.reader, NOW, **options)
+
+    def add_candidate_event(self, number=24316, sha=None, merged_at=None):
+        row = self.merge_events[number].copy()
+        if sha is not None:
+            row["merge_commit_sha"] = sha
+        if merged_at is not None:
+            row["merged_at"] = merged_at
+        self.merge_events[number] = row
 
     def open_pr(self, number, branch, head, status="IN_PROGRESS"):
         self.pulls.append({
@@ -550,6 +599,105 @@ class LivePlan(unittest.TestCase):
         with redirect_stdout(stream):
             self.assertEqual(queue.main([], run=broken, now=NOW), 2)
         self.assertIn("valid Actions count", stream.getvalue())
+
+    def test_verified_merge_events_activate_admission_without_the_utc_tick(self):
+        head = self.branch("work/candidate", {"candidate": "ready"})
+        self.comments.append(request(1, "work/candidate", head))
+        for event in (queue.ACTIVATION_MERGE, (24316, self.merge_events[24316]["merge_commit_sha"])):
+            with self.subTest(event=event):
+                result = self.ready(after_merge=event, clock=lambda: NOW + timedelta(minutes=20))
+                self.assertEqual(result["next"]["head"], head)
+                self.assertEqual(result["admission_event"]["pull_request"], event[0])
+                self.assertEqual(
+                    result["admission_event"]["receipt_marker"],
+                    f"Merge-trigger: #{event[0]}@{event[1]}",
+                )
+
+    def test_missing_incorrect_unmerged_and_pre_activation_events_fail_closed(self):
+        with self.assertRaisesRegex(queue.QueueError, "requested merge event"):
+            self.reader.merge_event(99999, SHA, self.base)
+        with self.assertRaisesRegex(queue.QueueError, "differs from GitHub"):
+            self.reader.merge_event(23720, SHA, self.base)
+        self.merge_events[23720]["merged_at"] = None
+        with self.assertRaisesRegex(queue.QueueError, "not confirmed merged"):
+            self.reader.merge_event(*queue.ACTIVATION_MERGE, self.base)
+        self.merge_events[23720]["merged_at"] = "2026-12-29T02:50:02Z"
+        self.add_candidate_event(merged_at="2026-12-29T02:49:59Z")
+        with self.assertRaisesRegex(queue.QueueError, "predates.*activation baseline"):
+            queue.verify_admission_event(self.reader, self.base, (24316, self.merge_events[24316]["merge_commit_sha"]))
+        self.unreachable_merges.add(self.merge_events[24316]["merge_commit_sha"])
+        with self.assertRaisesRegex(queue.QueueError, "not an ancestor"):
+            self.reader.merge_event(24316, self.merge_events[24316]["merge_commit_sha"], self.base)
+        def unknown_git_result(command):
+            if command[:3] == ["git", "merge-base", "--is-ancestor"]:
+                raise subprocess.CalledProcessError(128, command)
+            return self.run_command(command)
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            queue.Reader(unknown_git_result).merge_event(
+                *queue.ACTIVATION_MERGE, self.base
+            )
+
+    def test_event_credit_ignores_older_receipts_and_blocks_newer_or_duplicate_receipts(self):
+        head = self.branch("work/candidate", {"candidate": "ready"})
+        self.comments.append(request(1, "work/candidate", head))
+        event = (24316, self.merge_events[24316]["merge_commit_sha"])
+        self.comments.append(comment(
+            2, "coordinator-note v1\n\nReleased: work/older is now #24315",
+            when="2026-12-29T02:43:00Z",
+        ))
+        self.assertEqual(self.ready(after_merge=event)["next"]["head"], head)
+        self.comments.append(comment(
+            3, "coordinator-note v1\n\nReleased: work/newer is now #24317",
+            when="2026-12-29T03:02:00Z",
+        ))
+        spent = self.ready(after_merge=event)
+        self.assertIsNone(spent["next"])
+        self.assertIn("already funded", spent["gate"]["reasons"][-1])
+        self.comments.pop()
+        edited_old_receipt = comment(
+            4, "coordinator-note v1\n\nReleased: work/edited is now #24318",
+            when="2026-12-29T02:43:00Z",
+        )
+        edited_old_receipt["updated_at"] = "2026-12-29T03:02:00Z"
+        self.comments.append(edited_old_receipt)
+        self.assertIsNone(self.ready(after_merge=event)["next"])
+        self.comments.pop()
+        marker = f"Merge-trigger: #{event[0]}@{event[1]}"
+        self.comments.append(comment(
+            5, f"coordinator-note v1\n\nReleased: work/tagged is now #24319\n{marker}",
+            when="2026-12-29T02:43:00Z",
+        ))
+        self.assertIsNone(self.ready(after_merge=event)["next"])
+
+    def test_claim_receipt_race_aborts_the_fresh_plan(self):
+        head = self.branch("work/candidate", {"candidate": "ready"})
+        self.comments.append(request(1, "work/candidate", head))
+        marker = f"Merge-trigger: #{queue.ACTIVATION_MERGE[0]}@{queue.ACTIVATION_MERGE[1]}"
+
+        def race(command):
+            if command[0] == "gh" and command[-1].endswith("git/ref/heads/work/candidate"):
+                self.comments.append(comment(
+                    2, f"coordinator-note v1\n\nReleased: work/claimed is now #24320\n{marker}",
+                    when="2026-12-29T02:51:00Z",
+                ))
+            return self.run_command(command)
+
+        with self.assertRaisesRegex(queue.QueueError, "queue or open PRs changed"):
+            queue.plan(queue.Reader(race), NOW, after_merge=queue.ACTIVATION_MERGE)
+
+    def test_merge_event_change_during_freshness_check_aborts_the_plan(self):
+        head = self.branch("work/candidate", {"candidate": "ready"})
+        self.comments.append(request(1, "work/candidate", head))
+        event = (24316, self.merge_events[24316]["merge_commit_sha"])
+
+        def race(command):
+            if command[0] == "gh" and command[-1].endswith("git/ref/heads/work/candidate"):
+                self.merge_events[24316]["merged_at"] = "2026-12-29T03:02:01Z"
+            return self.run_command(command)
+
+        with self.assertRaisesRegex(queue.QueueError, "admission merge changed during planning"):
+            queue.plan(queue.Reader(race), NOW, after_merge=event)
 
     def test_pagination_and_malformed_reads(self):
         self.comments.extend(comment(i, "unstructured") for i in range(130))
