@@ -123,7 +123,7 @@ class ProbeRing:
         if self._last_step is not None and step <= self._last_step:
             raise ValueError("step_id must strictly increase within a run")
         if type(success_bitmap) is int:
-            if not 0 <= success_bitmap < (1 << self._probes):
+            if success_bitmap < 0 or success_bitmap.bit_length() > self._probes:
                 raise ValueError("success bitmap has bits outside probe_count")
             bitmap = success_bitmap.to_bytes(self._bitmap_width, "little")
         elif (
