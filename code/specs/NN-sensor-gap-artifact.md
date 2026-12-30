@@ -42,6 +42,12 @@ The quotes and every payload chunk pass through the existing aggregate cap.
 Short strings and strings containing escapes or non-ASCII characters keep
 the same canonical emission rules and validation order.
 
+An input whose type is exactly `float` is checked for finiteness before
+the writer emits its built-in representation as one token through the
+aggregate byte cap. CPython's JSON encoder uses that same representation
+for finite floats, preserving signed zero and exponent spelling without a
+separate JSON encoder call. Boolean values retain their own JSON literals.
+
 The reader retains its lexical, canonical, and digest checks. During lexical scanning, advance across each contiguous run
 of unescaped ASCII from 0x20 through 0x7F, excluding the quote and
 backslash, using its matched span as its UTF-8 byte count. The scanner
