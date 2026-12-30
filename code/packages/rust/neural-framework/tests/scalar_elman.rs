@@ -243,3 +243,59 @@ fn tanh_training_changes_shared_parameters_and_reduces_loss() {
     assert_ne!(trained.recurrent_weight, initial.recurrent_weight);
     assert_ne!(trained.bias, initial.bias);
 }
+
+#[test]
+fn bounded_float_faults_preserve_committed_state() {
+    let inputs = [0.25, -0.2, 0.5];
+    let mut committed = ScalarElman::new(3, parameters(0.2, 0.4, 0.1), Activation::Tanh).unwrap();
+    committed.train_step(&inputs, 0.1, 0.3, 0.125).unwrap();
+
+    let mut seed = 173_u64;
+    let mut accepted = 0;
+    let mut discarded = 0;
+    for index in 0..512 {
+        seed = seed
+            .wrapping_mul(2_862_933_555_777_941_757)
+            .wrapping_add(3_037_000_493);
+        let value = match index % 31 {
+            0 => f64::NAN,
+            1 => f64::INFINITY,
+            2 => f64::NEG_INFINITY,
+            _ => f64::from_bits(seed),
+        };
+        let mut inputs = inputs;
+        let mut initial_state = 0.1;
+        let mut target = 0.3;
+        let mut rate = 0.125;
+        match index % 4 {
+            0 => inputs[(index / 4) % inputs.len()] = value,
+            1 => initial_state = value,
+            2 => target = value,
+            _ => rate = value,
+        }
+
+        let mut candidate = committed.clone();
+        let result = candidate.train_step(&inputs, initial_state, target, rate);
+        if !rate.is_finite() || rate <= 0.0 {
+            assert_eq!(result, Err(Error::Rate));
+        } else if !value.is_finite() {
+            assert_eq!(result, Err(Error::NonFinite));
+        }
+        match result {
+            Ok(report) => {
+                accepted += 1;
+                assert_eq!(
+                    report,
+                    committed.gradients(&inputs, initial_state, target).unwrap()
+                );
+                assert!(candidate.gradients(&inputs, initial_state, target).is_ok());
+            }
+            Err(error) => {
+                discarded += 1;
+                assert!(matches!(error, Error::Rate | Error::NonFinite));
+                assert_eq!(candidate, committed);
+            }
+        }
+    }
+    assert!(accepted > 0 && discarded > 0);
+}
