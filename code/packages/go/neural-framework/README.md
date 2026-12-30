@@ -47,6 +47,34 @@ with Node/TypeScript dependencies, Cargo, Go and Ruby installed, plus
 directed exchanges among Go, Python, TypeScript, Rust, Ruby and C through step 3002.
 Selected required CI must pass before recording conformance delivery.
 
+## Scaled attention logits
+
+`ScaledDotProductLogits` computes the query-by-key score grid for one head.
+Both inputs use the same feature width. The output scale is the square root
+of that width. Supply one upstream derivative per score to
+`ScaledDotProductLogitsBackward` to get the query and key derivatives.
+
+```go
+query := neuralframework.Grid{{1, 0}, {0, 1}}
+key := neuralframework.Grid{{1, 1}, {-1, 1}, {0, 2}}
+logits, err := neuralframework.ScaledDotProductLogits(query, key)
+if err != nil {
+    return err
+}
+gradients, err := neuralframework.ScaledDotProductLogitsBackward(
+    query, key, neuralframework.Grid{{1, 0, 0}, {0, 0, 1}},
+)
+if err != nil {
+    return err
+}
+fmt.Println(len(logits), len(logits[0]), len(gradients.Query), len(gradients.Key)) // 2 3 2 3
+```
+
+The [NN12 Go score spec](../../../specs/NN12-go-scaled-attention-logits.md)
+defines the arithmetic order, owned outputs, and work limits.
+
+## Dense fixture coverage
+
 Tests consume the shared paper/seed/XOR fixture and all 55 NN40/NN43 checkpoint
 cases, central finite differences for every parameter/activation, ownership,
 overflow and atomicity boundaries. The six NN43 numeric-null cases cover single,
