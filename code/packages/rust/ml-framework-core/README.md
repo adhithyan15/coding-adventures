@@ -35,7 +35,7 @@ let y = x.matmul(&w.tensor);
 let loss = y.sum(None, false);
 
 // Backpropagate
-loss.backward(None);
+loss.backward(None).unwrap();
 ```
 
 ## How Autograd Works
@@ -43,6 +43,11 @@ loss.backward(None);
 Every operation on tensors creates a node in a computation graph. When you call
 `backward()`, the engine walks the graph in reverse topological order, applying
 the chain rule to compute gradients for all leaf tensors.
+
+For a tensor with multiple output elements, pass one gradient value per output
+element in row-major order to `backward(Some(gradient))`. The engine rejects a
+length mismatch before updating any leaf gradients. A one-element output can
+use `backward(None)` for a unit gradient.
 
 ## Storage Layout
 

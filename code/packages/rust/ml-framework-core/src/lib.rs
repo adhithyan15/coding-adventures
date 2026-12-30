@@ -833,6 +833,10 @@ impl Tensor {
     ///
     /// After backward(), every leaf tensor with requires_grad=true has
     /// its gradient populated, ready for optimizer.step().
+    ///
+    /// An explicit output gradient must have one entry per output element
+    /// in row-major order. A length mismatch returns `TensorError::ShapeMismatch`
+    /// before any leaf gradient is changed.
     pub fn backward(&self, gradient: Option<Vec<f64>>) -> Result<(), TensorError> {
         let inner = self.inner.borrow();
         if !inner.requires_grad {
@@ -840,18 +844,22 @@ impl Tensor {
                 "backward() called on a tensor that doesn't require grad".to_string()
             ));
         }
+        let output_elements = numel(&inner.shape);
         drop(inner);
 
         let gradient = match gradient {
+            Some(g) if g.len() != output_elements => {
+                return Err(TensorError::ShapeMismatch(format!(
+                    "Backward gradient has {} elements, but the output has {}",
+                    g.len(), output_elements
+                )));
+            }
             Some(g) => g,
+            None if output_elements == 1 => vec![1.0],
             None => {
-                let inner = self.inner.borrow();
-                if numel(&inner.shape) != 1 {
-                    return Err(TensorError::NonScalarBackward(
-                        "backward() requires a gradient argument for non-scalar tensors".to_string()
-                    ));
-                }
-                vec![1.0]
+                return Err(TensorError::NonScalarBackward(
+                    "backward() requires a gradient argument for non-scalar tensors".to_string()
+                ));
             }
         };
 
