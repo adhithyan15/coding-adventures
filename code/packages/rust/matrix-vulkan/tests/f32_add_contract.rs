@@ -3,7 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use matrix_ir::{DType, Graph, GraphBuilder, Op, Shape, TensorId};
 use matrix_vulkan::{
     AddDriver, CommandError, DriverError, F32AddDriver, F32AddError, F32AddExecutor, F32AddPlan,
-    FenceState, I32AddPlan, Readback,
+    F32AffineDriver, F32AffineError, F32AffineExecutor, F32AffinePlan, FenceState, I32AddPlan,
+    Readback,
 };
 
 const REJECTED: DriverError = DriverError::Call {
@@ -107,6 +108,26 @@ impl F32AddDriver for Fake {
         Ok(Command {
             state: Rc::clone(&self.0),
             result: (a + b).to_le_bytes(),
+        })
+    }
+}
+
+impl F32AffineDriver for Fake {
+    fn prepare_affine(
+        &mut self,
+        plan: F32AffinePlan,
+        inputs: [&[u8]; 3],
+    ) -> Result<Command, DriverError> {
+        self.0
+            .borrow_mut()
+            .visit(Stage::Prepare, "prepare F32 Affine")?;
+        assert_eq!(plan.word_count(), 1);
+        let [sample, coefficient, intercept] =
+            inputs.map(|word| f32::from_le_bytes(word.try_into().unwrap()));
+        let scaled = sample * coefficient;
+        Ok(Command {
+            state: Rc::clone(&self.0),
+            result: (scaled + intercept).to_le_bytes(),
         })
     }
 }
@@ -230,5 +251,109 @@ fn busy_timeout_and_mismatched_readback_keep_the_single_command_boundary() {
     assert_eq!(
         executor.wait(0),
         Ok(Readback::Complete(1.75f32.to_le_bytes().to_vec()))
+    );
+}
+
+fn affine(words: u32) -> Graph {
+    let mut builder = GraphBuilder::new();
+    let shape = Shape::from(&[words]);
+    let sample = builder.input(DType::F32, shape.clone());
+    let coefficient = builder.input(DType::F32, shape.clone());
+    let intercept = builder.input(DType::F32, shape);
+    let scaled = builder.mul(&sample, &coefficient);
+    let prediction = builder.add(&scaled, &intercept);
+    builder.output(&prediction);
+    builder.build().unwrap()
+}
+
+#[test]
+fn affine_validates_all_declarations_and_payloads_before_recording() {
+    assert_eq!(
+        F32AffinePlan::from_graph(&affine(65_536))
+            .unwrap()
+            .byte_len(),
+        262_144
+    );
+    for malformed in [
+        affine(0),
+        affine(65_537),
+        {
+            let mut graph = affine(3);
+            graph.outputs.push(TensorId(3));
+            graph
+        },
+        {
+            let mut graph = affine(3);
+            graph.inputs[2].shape = Shape::from(&[1, 3]);
+            graph
+        },
+        {
+            let mut graph = affine(3);
+            graph.ops[1] = Op::Add {
+                lhs: TensorId(0),
+                rhs: TensorId(2),
+                output: TensorId(4),
+            };
+            graph
+        },
+    ] {
+        assert_eq!(
+            F32AffinePlan::from_graph(&malformed),
+            Err(F32AffineError::InvalidGraph)
+        );
+    }
+    let calls = Rc::new(RefCell::new(State::default()));
+    let mut executor = F32AffineExecutor::new(Fake(Rc::clone(&calls)));
+    let plan = F32AffinePlan::from_graph(&affine(1)).unwrap();
+    for index in 0..3 {
+        let mut inputs: [&[u8]; 3] = [&FIRST, &SECOND, &FIRST];
+        inputs[index] = &[0; 3];
+        assert_eq!(
+            executor.submit(plan, inputs),
+            Err(F32AffineError::Command(CommandError::InputLength {
+                input: index,
+                expected: 4,
+                actual: 3
+            }))
+        );
+    }
+    assert!(calls.borrow().events.is_empty());
+}
+
+#[test]
+fn affine_reuses_pending_and_retired_command_rules() {
+    let calls = Rc::new(RefCell::new(State::default()));
+    let mut executor = F32AffineExecutor::new(Fake(Rc::clone(&calls)));
+    let plan = F32AffinePlan::from_graph(&affine(1)).unwrap();
+    let inputs: [&[u8]; 3] = [&FIRST, &SECOND, &FIRST];
+    calls.borrow_mut().failure = Some((Stage::Prepare, REJECTED));
+    assert_eq!(
+        executor.submit(plan, inputs),
+        Err(F32AffineError::Command(CommandError::Prepare(REJECTED)))
+    );
+    assert_eq!(calls.borrow().events, ["prepare F32 Affine"]);
+    calls.borrow_mut().timeout = true;
+    executor.submit(plan, inputs).unwrap();
+    assert_eq!(executor.wait(0), Ok(Readback::Pending));
+    assert_eq!(
+        executor.submit(plan, inputs),
+        Err(F32AffineError::Command(CommandError::Busy))
+    );
+    assert_eq!(
+        executor.wait(0),
+        Ok(Readback::Complete(1.875f32.to_le_bytes().to_vec()))
+    );
+    executor.submit(plan, inputs).unwrap();
+    calls.borrow_mut().failure = Some((Stage::Wait, DriverError::DeviceLost));
+    assert_eq!(
+        executor.wait(0),
+        Err(F32AffineError::Command(CommandError::Wait(
+            DriverError::DeviceLost
+        )))
+    );
+    assert_eq!(calls.borrow().events.last(), Some(&"release"));
+    assert_eq!(
+        executor.submit(plan, inputs),
+        Err(F32AffineError::Command(CommandError::Retired))
     );
 }

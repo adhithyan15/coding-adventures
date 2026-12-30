@@ -4,11 +4,11 @@ use std::{
     io::{BufReader, BufWriter, Read, Write},
 };
 
-pub fn replay_corpus(
+pub fn replay_corpus<const INPUTS: usize>(
     source: &OsStr,
     expected_setting: &str,
     observed_setting: &str,
-    mut dispatch: impl FnMut(u32, [&[u8]; 2]) -> Vec<u8>,
+    mut dispatch: impl FnMut(u32, [&[u8]; INPUTS]) -> Vec<u8>,
 ) {
     let expected = std::env::var_os(expected_setting).expect("expected words path");
     let observed = std::env::var_os(observed_setting).expect("observed words path");
@@ -31,16 +31,17 @@ pub fn replay_corpus(
         let count = u32::from_le_bytes(length);
         assert!((1..=65_536).contains(&count));
         let extent = count as usize * 4;
-        let mut lhs = vec![0; extent];
-        let mut rhs = vec![0; extent];
-        corpus.read_exact(&mut lhs).unwrap();
-        corpus.read_exact(&mut rhs).unwrap();
-        let received = dispatch(count, [&lhs, &rhs]);
-        oracle.read_exact(&mut lhs).unwrap();
+        let mut inputs: [Vec<u8>; INPUTS] = std::array::from_fn(|_| vec![0; extent]);
+        for column in &mut inputs {
+            corpus.read_exact(column).unwrap();
+        }
+        let received = dispatch(count, inputs.each_ref().map(Vec::as_slice));
+        let expected = &mut inputs[0];
+        oracle.read_exact(expected).unwrap();
         assert_eq!(received.len(), extent);
         if let Some(offset) = received
             .iter()
-            .zip(&lhs)
+            .zip(expected.iter())
             .position(|(actual, expected)| actual != expected)
         {
             panic!(
