@@ -38,12 +38,14 @@
 
 mod cost;
 mod local_execution;
+mod mixed_execution;
 mod planner;
 mod registry;
 mod runtime;
 
 pub use cost::{compute_cost, estimate_flops, transfer_cost_ns};
 pub use local_execution::{run_local_graph, LocalGraphOutput, LocalRunError, LocalRunFailure};
+pub use mixed_execution::{MixedGraphOutput, MixedIoStage, MixedRunError, MixedRunFailure};
 pub use planner::{plan, PlanError};
 pub use registry::{RegisteredExecutor, Registry};
 pub use runtime::{Runtime, RuntimeError};

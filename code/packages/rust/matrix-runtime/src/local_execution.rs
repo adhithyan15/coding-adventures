@@ -14,12 +14,12 @@ use compute_ir::{
 use executor_protocol::{
     BackendProfile, ExecutorRequest as Request, ExecutorResponse as Reply, OpTiming,
 };
-use matrix_ir::{Graph, Op, TensorId};
+use matrix_ir::{Graph, Op, Tensor, TensorId};
 
 const TABLE_LIMIT: usize = 4_096;
 const RANK_LIMIT: usize = 16;
 const TENSOR_LIMIT: u64 = 16 * 1024 * 1024;
-const BYTE_LIMIT: u64 = 64 * 1024 * 1024;
+pub(crate) const BYTE_LIMIT: u64 = 64 * 1024 * 1024;
 
 /// Output bytes in graph declaration order and optional executor telemetry.
 #[derive(Debug, PartialEq, Eq)]
@@ -90,7 +90,7 @@ pub fn run_local_graph(
     job_id: u64,
     mut exchange: impl FnMut(Request) -> Reply,
 ) -> Result<LocalGraphOutput, LocalRunError> {
-    let (sizes, initial) = preflight(graph, inputs, profile)?;
+    let (sizes, initial) = preflight(graph, inputs, Some(profile))?;
     let mut reservations = Vec::with_capacity(graph.tensors.len());
     let result = (|| {
         let mut unique = HashSet::with_capacity(graph.tensors.len());
@@ -128,10 +128,10 @@ pub fn run_local_graph(
 
 /// MatrixIR tables are public, so check declaration identity before calling the
 /// semantic validator or indexing by tensor ID. Each ID is introduced only once.
-fn preflight(
+pub(crate) fn preflight(
     graph: &Graph,
     inputs: &[&[u8]],
-    profile: &BackendProfile,
+    profile: Option<&BackendProfile>,
 ) -> Result<(Vec<u64>, Vec<bool>), LocalRunFailure> {
     use LocalRunFailure::{GraphLimit, InputCount, InputLength, InvalidGraph, UnsupportedProfile};
 
@@ -153,13 +153,7 @@ fn preflight(
         if tensor.shape.rank() > RANK_LIMIT {
             return Err(GraphLimit);
         }
-        let dtype_mask = 1_u8
-            .checked_shl(u32::from(tensor.dtype.wire_tag()))
-            .unwrap_or(0);
-        if dtype_mask & profile.supported_dtypes == 0
-            || tensor.shape.rank() > profile.max_tensor_rank as usize
-            || tensor.shape.dims.iter().any(|&dim| dim > profile.max_dim)
-        {
+        if profile.is_some_and(|profile| !supports_tensor(profile, tensor)) {
             return Err(UnsupportedProfile);
         }
         let bytes = tensor
@@ -191,8 +185,7 @@ fn preflight(
     }
     let mut declared = initial.clone();
     for op in &graph.ops {
-        let op_mask = 1_u32.checked_shl(u32::from(op.wire_tag())).unwrap_or(0);
-        if op_mask & profile.supported_ops == 0 {
+        if profile.is_some_and(|profile| !supports_op(profile, op)) {
             return Err(UnsupportedProfile);
         }
         match op {
@@ -246,6 +239,19 @@ fn preflight(
         }
     }
     Ok((sizes, initial))
+}
+
+pub(crate) fn supports_tensor(profile: &BackendProfile, tensor: &Tensor) -> bool {
+    let dtype = 1_u8
+        .checked_shl(u32::from(tensor.dtype.wire_tag()))
+        .unwrap_or(0);
+    dtype & profile.supported_dtypes != 0
+        && tensor.shape.rank() <= profile.max_tensor_rank as usize
+        && tensor.shape.dims.iter().all(|&dim| dim <= profile.max_dim)
+}
+
+pub(crate) fn supports_op(profile: &BackendProfile, op: &Op) -> bool {
+    1_u32.checked_shl(u32::from(op.wire_tag())).unwrap_or(0) & profile.supported_ops != 0
 }
 
 fn mark(seen: &mut [bool], tensor: TensorId) -> Result<(), LocalRunFailure> {

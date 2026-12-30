@@ -123,6 +123,15 @@ arrives.  The `Runtime` API exposes:
 - `Runtime::update_profile(id, profile)` — refresh on `ProfileUpdated`
 - `Runtime::executors()` — inspect the registry
 
+## Local mixed execution
+
+`Runtime::run_local_mixed_graph` plans a MatrixIR inference graph and executes it
+through a synchronous request callback routed by executor ID. Transfers use
+exact byte copies through the host. Outputs are returned after confirmed
+cleanup. An error identifies the first failed stage and any unresolved
+reservations by executor and buffer ID. The callback must report every
+successful allocation or recover it before reporting a failure.
+
 ## Testing
 
 ```
