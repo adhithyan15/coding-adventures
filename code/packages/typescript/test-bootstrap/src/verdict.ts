@@ -1,7 +1,7 @@
-import { Value, Verdict, REGISTERED_FAILURE_IDS } from "./types.js";
+import { type Value, type Verdict, REGISTERED_FAILURE_IDS } from "./types.js";
 import { valuesEqual, encodeValue } from "./deep_equal.js";
 
-export { Verdict };
+export type { Verdict };
 
 /**
  * Checks if a failure ID belongs to the closed TF01 vocabulary (§5.3).

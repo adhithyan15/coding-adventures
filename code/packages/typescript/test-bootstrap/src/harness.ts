@@ -1,5 +1,5 @@
-import { Verdict, pass, isRegisteredFailureId, fail } from "./verdict.js";
-import { Value } from "./types.js";
+import { type Verdict, pass, isRegisteredFailureId, fail } from "./verdict.js";
+import type { Value } from "./types.js";
 import { deepEqual as coreDeepEqual, errorIs as coreErrorIs } from "./verdict.js";
 import { subSeed, shuffleOrder } from "./prng.js";
 import { neverPass, NEVER_PASS_MESSAGE } from "./sabotage.js";

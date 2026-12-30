@@ -1,4 +1,4 @@
-import { Value, Record } from "./types.js";
+import type { Value, Record } from "./types.js";
 import { valuesEqual } from "./deep_equal.js";
 
 export const HEADER = "tfv 1";

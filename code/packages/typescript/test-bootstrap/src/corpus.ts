@@ -1,5 +1,5 @@
-import { Ctx, Suite } from "./harness.js";
-import { Record, Value, Verdict } from "./types.js";
+import { type Ctx, Suite } from "./harness.js";
+import type { Record, Value, Verdict } from "./types.js";
 import { pass, fail, isRegisteredFailureId } from "./verdict.js";
 import { SplitMix64, fnv1a64, shuffleOrder, subSeed } from "./prng.js";
 import { parseFile, TfvError } from "./tfv.js";

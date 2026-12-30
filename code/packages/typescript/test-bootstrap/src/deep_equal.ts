@@ -1,4 +1,4 @@
-import { Value } from "./types.js";
+import type { Value } from "./types.js";
 
 const CANONICAL_NAN = 0x7ff8_0000_0000_0000n;
 

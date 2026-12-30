@@ -6,7 +6,7 @@
  * budgets, closed failure vocabulary, and privacy-preserving failure reporting.
  */
 
-import { Value, Verdict } from "./types.js";
+import type { Value, Verdict } from "./types.js";
 import { SplitMix64, fnv1a64 } from "./prng.js";
 import { isRegisteredFailureId } from "./verdict.js";
 import { AssertionError } from "./matchers.js";
