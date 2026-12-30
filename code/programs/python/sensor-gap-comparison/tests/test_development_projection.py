@@ -1,6 +1,7 @@
 """Prefix admission and projection using only fabricated indoor rows."""
 
 import struct
+import sys
 from dataclasses import replace
 from hashlib import sha256
 
@@ -122,6 +123,40 @@ def test_projects_exact_development_schedule_and_independent_scalar_oracle(owned
                 0.0,
             )
             assert target == 18 + 3 / 8 + ((window.start_step + offset) % 64) / 16
+
+
+def test_prefix_framing_packs_in_place_and_updates_once_per_row(owned_rows):
+    # A shorter frame between two full frames must not hash stale bytes.
+    rows = _changed(owned_rows, 1, t4=None, rh4=None)
+    pin = _pin(rows)
+    allocating_packs = 0
+    digest_updates = 0
+
+    def observe(frame, event, argument):
+        nonlocal allocating_packs, digest_updates
+        if (
+            event != "c_call"
+            or frame.f_globals["__name__"]
+            != "sensor_gap_comparison.development_projection"
+        ):
+            return
+        if argument.__name__ == "pack" and isinstance(
+            getattr(argument, "__self__", None), struct.Struct
+        ):
+            allocating_packs += 1
+        elif argument.__name__ == "update":
+            digest_updates += 1
+
+    previous = sys.getprofile()
+    sys.setprofile(observe)
+    try:
+        result = _project(rows, pin)
+    finally:
+        sys.setprofile(previous)
+
+    assert result.prefix == pin
+    assert len(result.windows) == len(result.labels) == len(_STARTS)
+    assert (allocating_packs, digest_updates) == (0, len(rows))
 
 
 def test_84_uses_step_81_only_when_immediate_context_is_missing(owned_rows):
