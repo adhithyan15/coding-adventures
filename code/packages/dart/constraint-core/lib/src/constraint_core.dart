@@ -50,7 +50,11 @@ final class SortBool extends Sort {
   String toString() => 'Bool';
 }
 
-/// Integer (arbitrary range; the engine uses i128 internally).
+/// Integer (arbitrary range; the reference engine uses i128 internally).
+/// Dart carries values as [BigInt] (Dart `int` is 64-bit), so values
+/// outside the i128 range are representable here with Dart-defined
+/// semantics; the reference cannot express them. Port behavior on
+/// in-i128 values is byte-identical to the reference by differential test.
 final class SortInt extends Sort {
   const SortInt();
 
@@ -241,6 +245,10 @@ final class Rational {
   }
 
   /// The rational `n / 1`.
+  ///
+  /// Mirrors the reference `Rational::from_int`, which likewise bypasses
+  /// the `i128::MIN` guard: only [Rational.of] enforces it. Callers with
+  /// untrusted numerators must validate or use [Rational.of].
   factory Rational.fromInt(BigInt n) => Rational._(num: n, den: BigInt.one);
 
   @override
