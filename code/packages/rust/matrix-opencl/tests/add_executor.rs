@@ -524,3 +524,140 @@ fn device_calls_start_only_after_admission() {
         ExecutorResponse::DispatchDone { job_id: 33, .. }
     ));
 }
+
+fn reserve<D: AddDevice>(executor: &OpenClExecutor<D>, bytes: u64) -> BufferId {
+    let request = executor.handle(ExecutorRequest::AllocBuffer { bytes });
+    let ExecutorResponse::BufferAllocated { buffer } = request else {
+        panic!("reservation refused: {request:?}");
+    };
+    buffer
+}
+
+fn reserved_outputs(graph: &mut ComputeGraph, literal: BufferId, result: BufferId) {
+    graph.constants[0].residency.buffer = literal;
+    graph.tensors[1].residency.buffer = literal;
+    graph.tensors[2].residency.buffer = result;
+    for output in &mut graph.outputs {
+        output.residency.buffer = result;
+    }
+    let PlacedOp::Alloc { residency, .. } = &mut graph.ops[0] else {
+        unreachable!()
+    };
+    residency.buffer = result;
+    graph.validate().unwrap();
+}
+
+#[test]
+fn reserved_literal_and_output_resize_only_commit_after_success() {
+    let counters = Arc::new(Counters::default());
+    let device = make(&counters);
+    let (input, mut graph) = fixture(&device, 2);
+    let literal = reserve(&device, 8);
+    let result = reserve(&device, 1);
+    let unrelated = reserve(&device, 8);
+    for (buffer, values) in [(input, [3.0, 4.0]), (unrelated, [50.0, 60.0])] {
+        assert_eq!(
+            device.handle(ExecutorRequest::UploadBuffer {
+                buffer,
+                offset: 0,
+                data: bytes(&values)
+            }),
+            ExecutorResponse::BufferUploaded { buffer }
+        );
+    }
+    reserved_outputs(&mut graph, literal, result);
+
+    counters.fail_on_add.store(1, Ordering::Relaxed);
+    assert!(matches!(
+        device.handle(ExecutorRequest::Dispatch {
+            job_id: 41,
+            graph: graph.clone()
+        }),
+        ExecutorResponse::Error {
+            job_id: Some(41),
+            ..
+        }
+    ));
+    assert_eq!(counters.calls.load(Ordering::Relaxed), 1);
+    assert_eq!(counters.releases.load(Ordering::Relaxed), 2);
+    let download = |buffer, len| ExecutorRequest::DownloadBuffer {
+        buffer,
+        offset: 0,
+        len,
+    };
+    assert_eq!(
+        device.handle(download(literal, 8)),
+        ExecutorResponse::BufferData {
+            buffer: literal,
+            data: vec![0; 8]
+        }
+    );
+    assert_eq!(
+        device.handle(download(result, 1)),
+        ExecutorResponse::BufferData {
+            buffer: result,
+            data: vec![0]
+        }
+    );
+    assert!(matches!(
+        device.handle(download(result, 8)),
+        ExecutorResponse::Error { .. }
+    ));
+
+    counters.fail_on_add.store(0, Ordering::Relaxed);
+    assert!(matches!(
+        device.handle(ExecutorRequest::Dispatch { job_id: 42, graph }),
+        ExecutorResponse::DispatchDone { job_id: 42, .. }
+    ));
+    assert_eq!(
+        device.handle(download(result, 8)),
+        ExecutorResponse::BufferData {
+            buffer: result,
+            data: bytes(&[5.0, 6.0])
+        }
+    );
+    assert_eq!(
+        device.handle(download(unrelated, 8)),
+        ExecutorResponse::BufferData {
+            buffer: unrelated,
+            data: bytes(&[50.0, 60.0])
+        }
+    );
+}
+
+#[test]
+fn uploaded_unrelated_buffer_cannot_be_taken_as_a_result_reservation() {
+    let counters = Arc::new(Counters::default());
+    let device = make(&counters);
+    let (_, mut graph) = fixture(&device, 2);
+    let literal = reserve(&device, 8);
+    let unrelated = reserve(&device, 8);
+    assert_eq!(
+        device.handle(ExecutorRequest::UploadBuffer {
+            buffer: unrelated,
+            offset: 0,
+            data: bytes(&[50.0, 60.0])
+        }),
+        ExecutorResponse::BufferUploaded { buffer: unrelated }
+    );
+    reserved_outputs(&mut graph, literal, unrelated);
+    assert!(matches!(
+        device.handle(ExecutorRequest::Dispatch { job_id: 43, graph }),
+        ExecutorResponse::Error {
+            job_id: Some(43),
+            ..
+        }
+    ));
+    assert_eq!(counters.calls.load(Ordering::Relaxed), 0);
+    assert_eq!(
+        device.handle(ExecutorRequest::DownloadBuffer {
+            buffer: unrelated,
+            offset: 0,
+            len: 8
+        }),
+        ExecutorResponse::BufferData {
+            buffer: unrelated,
+            data: bytes(&[50.0, 60.0])
+        }
+    );
+}
