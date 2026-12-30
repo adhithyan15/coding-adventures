@@ -771,10 +771,18 @@ proof, about the transcription**:
 
 **What is probably not available: SAT on Rust source.** `warrant-ir`'s Rust
 front end refuses every real source tried; only `ct-compare` lowers. A
-branch-free helper such as `clz8` might lower. This is a **spike with a
-`lowering-blocker` test** (VOS-040d), and nothing is promised on it. Its result
-is not read from the README: section 8 item 2 records that only the README was
-read. **Amended by VOS-040-0 (owner/coordinator decision, 2026-11-25):** a successful lowering is reported as **"lowered helper"** and is
+branch-free helper such as `clz8` was tried as a **spike with a
+`lowering-blocker` test** (VOS-040d), and nothing was promised on it.
+**As run on 2026-12-30: refused.** The whole
+`vos-sched-fp-bitmap` file refuses at parse on the `#![deny(...)]`
+path-argument attribute (`Unexpected attribute argument: ColonColon`);
+`clz8` and `bit_of`, extracted by span from the real file, refuse at parse
+on the `const fn` item qualifier (`Expected item, found Const` — the
+subset grammar has no `const fn` items). Diagnostic, not a target: with
+`const` stripped, both reach lowering and refuse on `wrapping_shl`. No
+lowered helper, no miter, no SAT control, no differential. Its result
+is not read from the README: section 8 item 2 records the as-run result.
+**Amended by VOS-040-0 (owner/coordinator decision, 2026-11-25):** a successful lowering is reported as **"lowered helper"** and is
 **not evidence yet** (owner: "Not evidence yet (Recommended)"): the implementation
 keeps "no SAT evidence", and VOS-D146 decides whether the template's line 10
 changes. The time box, the success, failure and not-acceptable criteria are in
@@ -2370,9 +2378,12 @@ the row, not the rule.
    per-interface `cfg` line in the lock, which suggests it can, but the
    grammar's treatment of two uses of one interface was not checked. Settled by
    VOS-D071, before `pool` is used twice.
-2. **Whether `warrant-ir`'s Rust front end can lower any class K helper.** Only
-   its README was read. Settled by the lowering spike in VOS-040d, with a
-   `lowering-blocker` test that fails loudly on the day it can.
+2. **Whether `warrant-ir`'s Rust front end can lower any class K helper.**
+   Settled by the lowering spike in VOS-040d, run 2026-12-30: refused —
+   the whole file at parse (attribute-argument shape), `clz8` and `bit_of`
+   at parse (no `const fn` items in the subset grammar). Three
+   `lowering-blocker` tests assert the refusal kinds structurally and fail
+   loudly on the day the front end can lower any of them.
    **Amended by VOS-040-0 (owner/coordinator decision, 2026-11-25):** the blocker test asserts the refusal's kind and never its message text,
    the helper is extracted by span from the real file, no front-end or component
    change is allowed, and a success is "lowered helper", not evidence

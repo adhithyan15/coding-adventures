@@ -368,17 +368,26 @@ dependencies = [
  "cdcl-sat",
  "coding_adventures_sha256",
  "coding_adventures_warrant_grammar",
+ "coding_adventures_warrant_ir",
  "drat-check",
  "vos-link",
  "vos-manifest",
  "vos-model-sat",
  "vos-sched-contract",
+ "vos-sched-fp-bitmap",
  "vos-shape-check",
 ]
 
 [[package]]
 name = "vos-sched-contract"
 version = "0.1.0"
+
+[[package]]
+name = "vos-sched-fp-bitmap"
+version = "0.1.0"
+dependencies = [
+ "vos-sched-contract",
+]
 
 [[package]]
 name = "vos-shape-check"

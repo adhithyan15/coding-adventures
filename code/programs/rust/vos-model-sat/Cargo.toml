@@ -46,6 +46,11 @@ vos-sched-contract = { path = "../../../packages/rust/vos-sched-contract" }
 # proof exist only behind this feature, which only this crate's own tests enable (the
 # self-dependency below), so no released build can reach them.
 vos-model-sat = { path = ".", features = ["test-hooks"] }
+# VOS-040d (VOS31 13.3): the lowering spike reaches the component and the front
+# end only through these test-only edges, and edits neither's `src` nor
+# `Cargo.toml` (an edit to either selects the spike tests: the VOS-D058 pattern).
+vos-sched-fp-bitmap = { path = "../../../packages/rust/vos-sched-fp-bitmap" }
+coding_adventures_warrant_ir = { path = "../../../packages/rust/warrant-ir" }
 
 [features]
 test-hooks = []
