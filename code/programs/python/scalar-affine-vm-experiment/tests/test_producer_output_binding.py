@@ -3544,10 +3544,6 @@ class SourceCapturePlatformSelectionTests(unittest.TestCase):
                 CapturedProducerOutputTests.doClassCleanups()
 
 
-@unittest.skipUnless(
-    cli_tests.HAS_POSIX_PINNED_FILESYSTEM,
-    "current-commit source binding controls require the POSIX pinned-directory adapter",
-)
 class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
     """Owned-repository controls for current-commit source binding.
 
@@ -3571,6 +3567,15 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
         "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/release_read_http.py",
         "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/release_state.py",
     )
+
+    def setUp(self) -> None:
+        if (
+            not cli_tests.HAS_POSIX_PINNED_FILESYSTEM
+            and self._testMethodName != "test_tree_parser_rejects_malformed_nonblob_and_bad_blob_ids"
+        ):
+            self.skipTest(
+                "current-commit source binding controls require the POSIX pinned-directory adapter"
+            )
     test_paths = (TEST_PATH, INSTRUMENT_PATH, CONTROLLER_PATH)
     input_paths: ClassVar[dict[str, str]] = {
         "dataset.jsonl": "code/datasets/scalar-threshold-v1/rows.jsonl",
