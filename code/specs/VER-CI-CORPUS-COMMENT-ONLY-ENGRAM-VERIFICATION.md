@@ -82,6 +82,20 @@ registry self-change at `5569fd3a16` selected all 33 special jobs (normal
 plan log/JSON `b4547ce7`/`b53763c4`). All four plans discovered 6,538
 packages and passed orphan checks. These synthetic commits were never
 uploaded. Independent final correctness/security review passed at exact staged
-tree `211c78dd607a4cb5bfb834673e96d7f423b950bc`. CI-S19, remote
-verification, hosted CI and PR remain pending; no second queue request is
-authorized while the Java edge slot is occupied.
+tree `211c78dd607a4cb5bfb834673e96d7f423b950bc`. CI-S19 passed for
+implementation `de4ac7ef853a6a9f60aaa7d83fb1d6ae6b0a651a`, and an
+independent fresh fetch matched its reviewed tree
+`1fbdf3d7b018ffd839fc9ed3c113ae6123c4cb07` byte-for-byte. Hosted CI,
+PR and merge remain pending; no second queue request is authorized while the
+Java edge slot is occupied.
+
+A disposable metadata simulation `884c79ad1b01936c34895c816e7acb60fb11c5f3`
+on actual implementation parent `de4ac7ef853a6a9f60aaa7d83fb1d6ae6b0a651a`
+has exact pre-plan staged docs tree `ae2758e0d34d2c7070f1ddc27eae8a24dcba7c84`.
+Its nonshallow normal validated plan discovered 6,538 packages, zero changed
+and 62 affected via unknown/products inputs; all 33 special jobs were false,
+including the corpus job, and orphan checks passed (log/JSON SHA-256
+`8d3ff36a`/`85beb7de`). These are selections, not executed package BUILDs.
+Independent final metadata review passed at exact staged tree
+`22410b265285222c215d691806415ad84208bdc4`. Metadata CI-S19 and
+remote verification remain pending.
