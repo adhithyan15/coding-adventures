@@ -1,0 +1,19 @@
+{
+  "overlay_sha256": "d71f8c25b49c0d72b048305613910e7bde4b492e53151090271190791a5c33c7",
+  "policy": {
+    "confidence_threshold": 0.6,
+    "exact_span_f": 8502,
+    "f1": 0.7739292704018934,
+    "fn": 4828,
+    "fp": 139,
+    "gold": 13330,
+    "margin_threshold": 0.15,
+    "precision": 0.9839138988542993,
+    "predictions": 8641,
+    "recall": 0.6378094523630907,
+    "specificity": 0.99971652322878,
+    "tp": 8502
+  },
+  "router_sha256": "c2e747f4c9b717de241f448c75eff62d9c1fd5f8ae93bdd6544515ef1163acb6",
+  "scope": "Follow-up control after the audit exposed a routing regression; the audit is reused."
+}
