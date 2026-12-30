@@ -2,8 +2,8 @@
 
 Shared test vectors for Mosaic hosts
 ([UI96](../../../specs/UI96-fake-platforms-and-host-ports.md) section 10,
-brick 1): the vector format, a bounded parser, the runner, and the first three
-vectors.
+brick 1): the vector format, a bounded parser, the runner, and the shared
+core and UI cases.
 
 A vector is data. The same file is meant to be run by the Rust simulator, by a
 fake written in each target language, and against real devices, so that a fake
@@ -107,8 +107,15 @@ apart from "required but did not run" (`NotLive`). `Summary` counts the two
 classes separately.
 
 The three counter vectors are **core** vectors and pass as such
-(`tests/counter.rs`). There are no committed UI vectors yet: input waits for
-the kit (UI96 brick 7) and agent for the agent surface (brick 8).
+(`tests/counter.rs`). `corpus::BUTTON` contains two UI vectors for the toolkit
+Button. Primary invokes the named button and expects one `onClick`. Disabled
+observes the named, disabled button at mount and expects zero dispatch.
+`tests/button.rs` checks both driver slots and exercises wrong observations and
+injected failures using scripted drivers.
+
+Platform coverage requires an adapter that actually mounts the fixture and
+records what happened. Disabled activation needs a separate adapter test
+because V1 has no expected refusal outcome.
 
 ## Weakness matrix (UI96 rule F13)
 
@@ -150,6 +157,7 @@ the kit (UI96 brick 7) and agent for the agent surface (brick 8).
 | driver reports a value nested 200,000 deep, on time or late | `Fail`, no stack overflow |
 | transcript differs (events, port calls, props, tree) | `Fail` naming the first differing index |
 | a host that loses events | `Fail` (negative control in `tests/counter.rs`) |
+| a Button mount fails, or an activation step is refused | `Fail(Broke)` or `Fail(Refused)` (scripted checks in `tests/button.rs`) |
 
 ## Compatibility
 
@@ -176,10 +184,11 @@ grow, so match them with a `_` arm. `src/growth.rs` checks this.
 - A driver that reports exactly what was expected without doing anything cannot
   be detected here. Real drivers need their own negative controls.
 - A caught driver panic still prints its message through the panic hook.
-- No committed vector gives input or agent coverage yet.
+- No platform Button driver is supplied here. The committed UI vectors have
+  scripted runner checks.
 - Accessibility and agent parity are **shaped** here (equal input and agent slots,
-  semantic targets, closed roles and actions) but not exercised: there is no
-  `Kit`, semantic tree or agent surface yet.
+  semantic targets, closed roles and actions). Actual platform parity still
+  needs observations from platform adapters and the agent surface.
 - Line coverage is not measured or gated.
 
 ## Committed vectors

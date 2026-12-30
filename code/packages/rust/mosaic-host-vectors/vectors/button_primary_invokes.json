@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "vector": "button_primary_invokes",
+  "profiles": ["all"],
+  "fixture": {
+    "component": "Button",
+    "props": { "label": "Primary", "variant": "primary", "size": "md", "disabled": false }
+  },
+  "steps": [
+    { "act": { "role": "button", "name": "Primary", "action": "invoke" } }
+  ],
+  "expect": {
+    "dispatched": [{ "name": "onClick" }],
+    "portCalls": [],
+    "tree": [{ "present": { "role": "button", "name": "Primary" } }]
+  },
+  "realizable": true,
+  "origin": "profile"
+}

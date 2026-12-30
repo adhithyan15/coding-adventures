@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "vector": "button_disabled_mount",
+  "profiles": ["all"],
+  "fixture": {
+    "component": "Button",
+    "props": { "label": "Disabled", "variant": "primary", "size": "md", "disabled": true }
+  },
+  "steps": [],
+  "expect": {
+    "dispatched": [],
+    "portCalls": [],
+    "tree": [{ "present": { "role": "button", "name": "Disabled", "states": ["disabled"] } }]
+  },
+  "realizable": true,
+  "origin": "profile"
+}

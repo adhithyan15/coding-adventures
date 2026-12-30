@@ -21,6 +21,18 @@ pub const COUNTER: [(&str, &str); 3] = [
     ),
 ];
 
+/// The Primary and Disabled toolkit Button vectors, as `(name, source)` pairs.
+pub const BUTTON: [(&str, &str); 2] = [
+    (
+        "button_primary_invokes",
+        include_str!("../vectors/button_primary_invokes.json"),
+    ),
+    (
+        "button_disabled_mount",
+        include_str!("../vectors/button_disabled_mount.json"),
+    ),
+];
+
 /// Committed vectors allowed a `drive` other than `both`, each with why.
 ///
 /// Every UI vector is meant to be driven by input **and** by an agent, from
