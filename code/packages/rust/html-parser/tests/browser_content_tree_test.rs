@@ -396,7 +396,7 @@ fn browser_content_tree_cases_extract_renderable_body_structure() {
             .unwrap_or_else(|error| panic!("{} should parse: {error}", case.id));
 
         assert_eq!(
-            actual,
+            unnumbered(actual),
             case.expected.into_browser_content_tree(),
             "{} extracted browser content tree should match",
             case.id
@@ -404,9 +404,23 @@ fn browser_content_tree_cases_extract_renderable_body_structure() {
     }
 }
 
+/// The fixtures do not write where each element sits in its source.
+fn unnumbered(mut tree: BrowserContentTree) -> BrowserContentTree {
+    fn clear(nodes: &mut [BrowserContentNode]) {
+        for node in nodes {
+            node.source_node = None;
+            node.form_index = None;
+            clear(&mut node.children);
+        }
+    }
+    clear(&mut tree.children);
+    tree
+}
+
 impl ExpectedContentTree {
     fn into_browser_content_tree(self) -> BrowserContentTree {
         BrowserContentTree {
+            diagnostics: Vec::new(),
             children: self
                 .children
                 .into_iter()
@@ -420,6 +434,8 @@ impl ExpectedContentNode {
     fn into_browser_content_node(self) -> BrowserContentNode {
         let effective_target = self.target.clone();
         BrowserContentNode {
+            source_node: None,
+            form_index: None,
             role: self.role,
             authored_role: self.authored_role,
             name: self.name,
@@ -548,7 +564,7 @@ impl ExpectedContentNode {
             cols: self.cols,
             control_name: self.control_name,
             list: self.list,
-            datalist_options: Vec::new(),
+            datalist_options: Default::default(),
             output_for: Vec::new(),
             form_action: self.form_action,
             resolved_form_action: self.resolved_form_action,

@@ -24,7 +24,7 @@
  *      rebuild, and the CLI honours it.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { execFile, execFileSync, spawn, spawnSync, type SpawnSyncReturns } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
@@ -153,7 +153,8 @@ describe("arguments and environment", () => {
       "process.exit(0);",
     ].join("\n"));
     const child = spawn(process.execPath, [tsxCli(), script], {
-      env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+      // NODE_V8_COVERAGE "": keep the tsx child out of the coverage report.
+      env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", NODE_V8_COVERAGE: "" },
       stdio: ["pipe", "pipe", "pipe"],
     });
     let out = "";
@@ -2362,7 +2363,8 @@ describe("fail closed", () => {
     const result = spawnSync(process.execPath, [
       tsxCli(), path.join(packageRoot, "src", "index.ts"),
       "--root", h.dir, "--diff-base", "base", "--emit-plan", "--plan-file", plan,
-    ], { encoding: "utf-8", timeout: 60_000 });
+      // Keep the tsx child out of this run's coverage report (see plan.test.ts).
+    ], { encoding: "utf-8", env: { ...process.env, NODE_V8_COVERAGE: "" }, timeout: 60_000 });
     expect(result.error).toBeUndefined();
     expect(result.status, result.stderr).toBe(0);
     const emitted = JSON.parse(fs.readFileSync(plan, "utf-8"));

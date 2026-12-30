@@ -1,6 +1,6 @@
 // store.test.ts
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi } from "@coding-adventures/test-bootstrap";
 import { MosaicStore } from "../src/store.js";
 import type { MosaicAction } from "../src/action.js";
 

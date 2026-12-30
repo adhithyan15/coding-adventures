@@ -1,0 +1,21 @@
+{
+  "schema": "venture-hardening-v1",
+  "package": "rust/html-tree-builder",
+  "kinds": ["decoder"],
+  "limits_type": "TreeBuilderLimits",
+  "limits_note": "max_input_bytes 64 MiB of decoded UTF-8 (source.len()); max_diagnostics 4096 each for the lexer and the tree builder. Output depth is capped at arena::MAX_TREE_DEPTH (512). max_copy_bytes 8 MiB bounds what reconstruction and the adoption agency copy. The limits do not bound the DOM below a multiple of the input.",
+  "api_shape": "one-shot",
+  "aggregate_budget": "caller",
+  "coverage_note": "This declares only the classes with an exploit test today. The rest of the BR10 decoder profile, the fault plans, and the no-panic and numeric lint sets are not yet done for this crate.",
+  "cwe": [
+    { "id": 20, "status": "discharged", "control": "reference-succeeds" },
+    { "id": 400, "status": "discharged", "control": "limit-exceeded" },
+    { "id": 674, "status": "discharged", "control": "none",
+      "control_reason": "the unguarded form aborts the process; the guard-deletion check shows it" },
+    { "id": 416, "status": "excluded", "reason": "forbid-unsafe" },
+    { "id": 770, "status": "discharged", "control": "limit-exceeded" },
+    { "id": 776, "status": "discharged", "control": "limit-exceeded" }
+  ],
+  "collaborators": [],
+  "expects": []
+}

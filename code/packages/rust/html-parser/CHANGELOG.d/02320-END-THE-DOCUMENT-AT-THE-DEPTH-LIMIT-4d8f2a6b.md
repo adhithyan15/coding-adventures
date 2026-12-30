@@ -1,0 +1,1 @@
+- At the depth limit the document now ends: the parser ignores what follows instead of moving or leaving out single elements, and a tree you built that is too deep is cut at the first element past the limit, with everything after it. Content past the limit is therefore never moved out of a disabled `fieldset`, `template` or `datalist`.

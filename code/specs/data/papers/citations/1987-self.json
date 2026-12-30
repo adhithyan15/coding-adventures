@@ -1,0 +1,67 @@
+{
+  "paper_id": "paper_self_1987",
+  "title": "Self: The Power of Simplicity",
+  "authors": [
+    "David Ungar",
+    "Randall B. Smith"
+  ],
+  "publication_records": [
+    {
+      "edition_id": "self-oopsla-1987",
+      "venue": "OOPSLA '87 proceedings",
+      "location": "Orlando, Florida",
+      "date": "1987-10",
+      "pages_reported": [
+        227,
+        242
+      ],
+      "pages_alternative": [
+        227,
+        241
+      ],
+      "pagination_status": "unresolved; catalog/proceedings and bibliography/author footnote disagree",
+      "source_url": "https://doi.org/10.1145/38765.38828"
+    },
+    {
+      "edition_id": "self-sigplan-notices-1987",
+      "venue": "SIGPLAN Notices",
+      "volume": 22,
+      "issue": 12,
+      "date": "1987-12",
+      "pages_reported": [
+        227,
+        242
+      ],
+      "pages_alternative": [
+        227,
+        241
+      ],
+      "pagination_status": "unresolved; retain both ranges pending print verification",
+      "source_url": "https://doi.org/10.1145/38807.38828"
+    },
+    {
+      "edition_id": "self-journal-revision-1991",
+      "venue": "Lisp and Symbolic Computation",
+      "volume": 4,
+      "issue": 3,
+      "year": 1991,
+      "publisher": "Kluwer",
+      "edition_status": "substantial revision explicitly identified by its p. 1; not the 1987 original",
+      "source_urls": [
+        "https://bibliography.selflanguage.org/_static/self-power.pdf",
+        "https://www.cs.tufts.edu/~nr/cs257/archive/david-ungar/selfPower.pdf"
+      ]
+    }
+  ],
+  "metadata_sources": {
+    "acm_crossref": "https://api.crossref.org/works/10.1145/38765.38828",
+    "self_bibliography": "https://bibliography.selflanguage.org/self-power.html",
+    "conference_abstract_index": "https://api.openalex.org/works/W2045723688",
+    "notices_abstract_index": "https://api.openalex.org/works/W239634878"
+  },
+  "rights_status": "citation-only; no affirmative redistribution clearance for the 1987 proceedings article or the 1991 revision",
+  "full_text_included": false,
+  "access_note": "The 1987 ACM PDF endpoints returned HTTP 403 during intake; no separately verified contemporary full text was located. Abstract-level indexes support only broad topic descriptions. The available Self-project and Tufts PDFs are the 1991 revision.",
+  "locator_policy": "Do not claim 1987 page-level reading or byte anchors. Pages cited for the 1991 revision are navigation locators only. Synthetic experiment bytes are separate from historical sources.",
+  "claims": []
+}

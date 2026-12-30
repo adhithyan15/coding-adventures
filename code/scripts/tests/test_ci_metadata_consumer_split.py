@@ -176,13 +176,17 @@ class MetadataConsumerSplitTests(unittest.TestCase):
             "sdk: '3.12.2'",
             "cache: false",
             "package-manager-cache: false",
-            "enable-cache: false",
             "cache-read-only: true",
         ):
             with self.subTest(setting=exact):
                 self.assertIn(exact, self.consumer)
         self.assertIn("distribution: 'temurin'", self.consumer)
         self.assertNotIn("setup-python@", self.consumer)
+        # uv comes from our own action, which has no cache to write: it is one
+        # composite action with no `uses:` step at all.
+        self.assertIn("uses: ./.github/actions/setup-uv\n", step(self.consumer, "Install uv"))
+        action = Path(__file__).resolve().parents[3] / ".github/actions/setup-uv/action.yml"
+        self.assertNotIn("uses:", action.read_text(encoding="utf-8"))
         self.assertIn("needs.detect.outputs." + ADJ_FLAG + " == 'true'", self.consumer)
         self.assertIn(
             "needs.detect.outputs." + CONFORMANCE_FLAG + " == 'true'", self.consumer

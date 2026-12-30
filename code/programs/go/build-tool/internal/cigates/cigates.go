@@ -136,6 +136,9 @@ var machineryPrefixes = []string{
 const (
 	ScopeJob  = "job"
 	ScopeStep = "step"
+	// PackageMatchImpact opts a gate into source impact rather than the larger
+	// prerequisite-closed set scheduled for fresh-worker BUILD execution.
+	PackageMatchImpact = "impact"
 )
 
 // Gate is one job's (or step's) declaration of what makes it necessary.
@@ -150,10 +153,11 @@ const (
 // Paths are repo-root-relative globs matched with internal/globmatch, which
 // understands ** as "zero or more complete path segments".
 type Gate struct {
-	Scope       string   `json:"scope"`
-	Description string   `json:"description"`
-	Packages    []string `json:"packages"`
-	Paths       []string `json:"paths"`
+	Scope             string   `json:"scope"`
+	Description       string   `json:"description"`
+	Packages          []string `json:"packages"`
+	Paths             []string `json:"paths"`
+	PackageMatchScope string   `json:"package_match_scope,omitempty"`
 }
 
 // EffectiveScope defaults an unset scope to "job", which is the common case.
@@ -252,6 +256,12 @@ func validateRegistry(reg *Registry) error {
 		case ScopeJob, ScopeStep:
 		default:
 			return fmt.Errorf("gate %q has unknown scope %q (want %q or %q)", id, gate.Scope, ScopeJob, ScopeStep)
+		}
+		if gate.PackageMatchScope != "" && gate.PackageMatchScope != PackageMatchImpact {
+			return errors.New("package_match_scope must be impact or omitted")
+		}
+		if gate.PackageMatchScope == PackageMatchImpact && len(gate.Packages) == 0 {
+			return errors.New("package_match_scope impact requires a nonempty packages list")
 		}
 		if len(gate.Packages) == 0 && len(gate.Paths) == 0 {
 			return fmt.Errorf("gate %q declares neither packages nor paths, so it could never fire", id)
@@ -449,12 +459,38 @@ func Evaluate(
 	changedFiles []string,
 	force bool,
 ) (map[string]bool, error) {
-	return evaluateWithMatcher(reg, affected, changedFiles, force, globmatch.MatchPath)
+	return EvaluateWithImpact(reg, affected, affected, changedFiles, force)
+}
+
+// EvaluateWithImpact keeps the prerequisite-closed affected set for default
+// gates and uses the narrower pre-prerequisite impact set only for gates that
+// explicitly request it. The old Evaluate entry point passes the same set for
+// both arguments, preserving existing callers and the neutral gate corpus.
+// A nil impact set is unavailable evidence, never an empty negative verdict.
+func EvaluateWithImpact(
+	reg *Registry,
+	affected map[string]bool,
+	impact map[string]bool,
+	changedFiles []string,
+	force bool,
+) (map[string]bool, error) {
+	return evaluateWithMatcherAndImpact(reg, affected, impact, changedFiles, force, globmatch.MatchPath)
 }
 
 func evaluateWithMatcher(
 	reg *Registry,
 	affected map[string]bool,
+	changedFiles []string,
+	force bool,
+	matcher func(string, string) bool,
+) (map[string]bool, error) {
+	return evaluateWithMatcherAndImpact(reg, affected, affected, changedFiles, force, matcher)
+}
+
+func evaluateWithMatcherAndImpact(
+	reg *Registry,
+	affected map[string]bool,
+	impact map[string]bool,
 	changedFiles []string,
 	force bool,
 	matcher func(string, string) bool,
@@ -470,10 +506,12 @@ func evaluateWithMatcher(
 	//     always does, which is what makes gating pull requests safe: anything a
 	//     PR gate gets wrong is still caught on merge.
 	//   nil affected      — git diff failed; we have no idea what changed.
+	//   nil impact        — an opted-in gate's impact cannot be narrowed.
 	//   nil changedFiles  — same, from the raw-path side.
 	//   ci.yml / registry — a change to the gating machinery self-tests.
 	runEverything := force ||
 		affected == nil ||
+		impact == nil ||
 		changedFiles == nil ||
 		touchesGatingMachinery(changedFiles)
 
@@ -509,7 +547,7 @@ func evaluateWithMatcher(
 	}
 
 	for _, id := range SortedGateIDs(reg) {
-		result[id] = gateFires(reg.Gates[id], affected, matchPattern)
+		result[id] = gateFires(reg.Gates[id], affected, impact, matchPattern)
 	}
 	return result, nil
 }
@@ -678,11 +716,17 @@ func touchesGatingMachinery(changedFiles []string) bool {
 func gateFires(
 	gate Gate,
 	affected map[string]bool,
+	impact map[string]bool,
 	matchPattern func(string) bool,
 ) bool {
-	// Package clause: any declared package inside the affected closure.
+	// Package clause: use source impact only when the gate opts in. The default
+	// retains build-scheduling semantics for gates that need prerequisites.
+	packageSet := affected
+	if gate.PackageMatchScope == PackageMatchImpact {
+		packageSet = impact
+	}
 	for _, pkg := range gate.Packages {
-		if affected[pkg] {
+		if packageSet[pkg] {
 			return true
 		}
 	}

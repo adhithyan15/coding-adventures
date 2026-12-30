@@ -107,6 +107,37 @@ in the repo (`build-plan.json`, `.build-cache.json`, the conformance corpus).
   supports `**` for "zero or more complete path segments".
 - Both lists may be empty individually, but a gate with neither can never fire
   and is rejected at load time.
+- Package clauses normally match the prerequisite-closed `affected_packages`
+  set used by BUILD scheduling. The optional typed
+  `"package_match_scope": "impact"` matches changed packages, their downstream
+  dependents and test-trigger dependents, plus direct repository-input and
+  package-local consumers, before build-only prerequisites are added. Only the
+  Linux/Windows OS suites and Forme release gate opt in. Path clauses and
+  force/self-change fail-open behavior are unchanged; an unavailable impact
+  set selects all gates. See [VER-CI-DOCS-SUITE-SELECTOR](VER-CI-DOCS-SUITE-SELECTOR.md).
+
+The `build-linux-os-suites` gate keeps that impact scope for deciding whether
+its Linux package tests run. The delegated Forme cgroup root is also a host
+prerequisite of the affected-package build step, so setup must run when either
+the gate is selected or the current Linux worker's scheduled package closure
+contains `typescript/forme-sandbox-core` or `typescript/forme-sandbox-linux`.
+The existing Windows MSVC setup must likewise run when its existing toolchain
+or OS-suite conditions select it, or the current Windows worker's closure
+contains `typescript/forme-sandbox-windows`.
+
+Read the downloaded build plan before either setup: a Linux PR-shard worker
+reads its indexed `pr_shards` entry; a Windows PR-shard worker reads its
+indexed `windows_pr_shards` entry; a full-build worker reads its indexed
+`shards` entry; an unsharded worker reads the current platform's
+`platform_overrides[os].affected_packages` when present, otherwise
+`affected_packages`. A null affected-package set means all packages in the
+plan. For shard entries,
+`package_names` is the exact package closure executed by that worker. A missing
+or malformed plan or selected shard is an error, not evidence that setup is
+unnecessary. These host setups do not broaden the impact-scoped test gate or
+change their existing privilege and toolchain behavior. The Windows selector
+runs only on workers where the Windows package build runs, after Python setup;
+it uses isolated mode so it only needs the Python standard library.
 
 ## Why every gate needs BOTH lists
 

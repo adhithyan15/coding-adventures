@@ -1,6 +1,6 @@
 //! A bounded reader of the Netpbm formats the reference tools write: PPM
-//! (`P6`) and PGM (`P5`) with maxval 255, PBM (`P4`), and PAM (`P7`) as RGB
-//! with alpha.
+//! (`P6`) and PGM (`P5`) with maxval 255, PBM (`P4`), and PAM (`P7`) as RGB or
+//! grey with alpha at any maxval.
 //!
 //! ```text
 //! P6 <ws> width <ws> height <ws> 255 <one ws byte> width*height*3 bytes
@@ -129,24 +129,86 @@ fn bitmap(bytes: &[u8], max_pixels: u64) -> Result<PixelContainer, PnmError> {
     })
 }
 
-/// PAM (`P7`), only as RGB with alpha and only with the header lines in the
-/// usual order. Committed references for transparent pictures use it.
+/// PAM (`P7`): RGB or grey, each with alpha, header lines in the usual order.
+/// Committed references for transparent pictures and `pngtopam -alphapam` use
+/// it. Samples are scaled to eight bits, rounding to nearest, because a PNG of
+/// one or sixteen bits keeps its own maxval here:
+///
+/// ```text
+/// out = (sample * 255 + maxval / 2) / maxval      maxval 1:     0, 255
+///                                                 maxval 65535: 0x8080 -> 128
+/// ```
 fn arbitrary(bytes: &[u8], max_pixels: u64) -> Result<PixelContainer, PnmError> {
     let mut at = 2;
     keyword(bytes, &mut at, b"WIDTH")?;
     let width = number(bytes, &mut at)?;
     keyword(bytes, &mut at, b"HEIGHT")?;
     let height = number(bytes, &mut at)?;
-    keyword(bytes, &mut at, b"DEPTH 4")?;
-    keyword(bytes, &mut at, b"MAXVAL 255")?;
-    keyword(bytes, &mut at, b"TUPLTYPE RGB_ALPHA")?;
+    keyword(bytes, &mut at, b"DEPTH")?;
+    let depth = number(bytes, &mut at)?;
+    keyword(bytes, &mut at, b"MAXVAL")?;
+    let maxval = number(bytes, &mut at)?;
+    if !(1..=65_535).contains(&maxval) {
+        return Err(PnmError::Maxval);
+    }
+    let (kind, channels): (&[u8], usize) = match depth {
+        2 => (b"TUPLTYPE GRAYSCALE_ALPHA", 2),
+        4 => (b"TUPLTYPE RGB_ALPHA", 4),
+        _ => return Err(PnmError::Header),
+    };
+    keyword(bytes, &mut at, kind)?;
     keyword(bytes, &mut at, b"ENDHDR")?;
     if bytes.get(at) != Some(&b'\n') {
         return Err(PnmError::Header);
     }
     at = at.saturating_add(1);
     let raster = bytes.get(at..).unwrap_or_default();
-    from_raster(width, height, 4, raster, max_pixels)
+
+    let pixels = u64::from(width).saturating_mul(u64::from(height));
+    if pixels == 0 || pixels > max_pixels {
+        return Err(PnmError::Size);
+    }
+    let size = if maxval > 255 { 2usize } else { 1 };
+    let pixel = channels.checked_mul(size).ok_or(PnmError::Size)?;
+    let pixels = usize::try_from(pixels).map_err(|_| PnmError::Size)?;
+    if pixels.checked_mul(pixel) != Some(raster.len()) {
+        return Err(PnmError::Length);
+    }
+    let mut samples = Vec::new();
+    samples
+        .try_reserve_exact(pixels.checked_mul(channels).ok_or(PnmError::Size)?)
+        .map_err(|_| PnmError::Memory)?;
+    for sample in raster.chunks_exact(size) {
+        let value = match *sample {
+            [byte] => u32::from(byte),
+            [high, low] => u32::from(u16::from_be_bytes([high, low])),
+            _ => return Err(PnmError::Length),
+        };
+        if value > maxval {
+            return Err(PnmError::Maxval);
+        }
+        let scaled = value
+            .saturating_mul(255)
+            .saturating_add(maxval >> 1)
+            .checked_div(maxval)
+            .and_then(|v| u8::try_from(v).ok());
+        samples.push(scaled.ok_or(PnmError::Maxval)?);
+    }
+    if channels == 2 {
+        let mut rgba = Vec::new();
+        rgba.try_reserve_exact(pixels.checked_mul(4).ok_or(PnmError::Size)?)
+            .map_err(|_| PnmError::Memory)?;
+        let (pairs, _) = samples.as_chunks::<2>();
+        for &[grey, alpha] in pairs {
+            rgba.extend([grey, grey, grey, alpha]);
+        }
+        samples = rgba;
+    }
+    Ok(PixelContainer {
+        width,
+        height,
+        data: samples,
+    })
 }
 
 /// Reads one decimal header token after optional whitespace and comments.

@@ -41,7 +41,8 @@
 // the e hook above it, so nothing says in which order the two parts are
 // written. ృ and ౌ have no class in the recognizer at all.
 import { createHash } from "node:crypto";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, it } from "@coding-adventures/test-bootstrap";
+import { expect } from "../support/expect.ts";
 import { verifiedLetterFont } from "../../src/scriptdata";
 import {
   DUCTUS,

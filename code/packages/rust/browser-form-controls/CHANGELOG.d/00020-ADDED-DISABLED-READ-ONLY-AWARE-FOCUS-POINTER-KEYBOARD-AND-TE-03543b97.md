@@ -1,0 +1,1 @@
+- Added disabled/read-only-aware focus, pointer, keyboard, and text editing.
