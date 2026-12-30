@@ -1,0 +1,1224 @@
+{
+  "cpu_timing": {
+    "compact_regular": {
+      "median_ms": 47.87495800000001,
+      "modes": {
+        "compact": 128
+      },
+      "notes": 128,
+      "p95_ms": 75.634833
+    },
+    "hybrid_prose": {
+      "median_ms": 53.8444585,
+      "modes": {
+        "prose": 128
+      },
+      "notes": 128,
+      "p95_ms": 91.659042
+    },
+    "hybrid_regular": {
+      "median_ms": 49.9136465,
+      "modes": {
+        "compact": 128
+      },
+      "notes": 128,
+      "p95_ms": 82.810709
+    },
+    "model_page_bytes": {
+      "compact": 9652231,
+      "hybrid": 12699991
+    }
+  },
+  "external_neiss": {
+    "catalog_limitations": [
+      "NEISS narratives are brief coded injury-surveillance narrative comments, not complete clinical notes.",
+      "NEISS is a probability sample of hospital emergency-department injury cases tied to consumer products; it is not a representative sample of all ED encounters.",
+      "The cohort has no labels for the reader's evidence fields, so this report makes no accuracy or false-positive claims."
+    ],
+    "cohorts": {
+      "literal_cue_proxy": {
+        "models": {
+          "hybrid": {
+            "cache_events": {
+              "evict": 762,
+              "hit": 196,
+              "load": 4,
+              "reload": 759
+            },
+            "citation_integrity_rate": 1.0,
+            "citation_spans_utf8_decodable": 237,
+            "citation_spans_with_valid_bounds": 237,
+            "expert_activation_notes": {
+              "measurement": 205,
+              "neuro": 136,
+              "symptom": 452,
+              "timeline": 166
+            },
+            "finding_emissions": 237,
+            "finding_emissions_by_field": {
+              "chest_pressure": 105,
+              "confusion": 26,
+              "dyspnea": 54,
+              "sudden_onset": 7,
+              "sweating": 39,
+              "unilateral_weakness": 6
+            },
+            "max_resident_expert_pages": 1,
+            "notes": 512,
+            "notes_with_findings": 185
+          }
+        },
+        "selection": {
+          "cue_proxy_record_counts": {
+            "chest_pressure": 181,
+            "confusion": 148,
+            "dyspnea": 150,
+            "sweating": 134
+          },
+          "notes": 512
+        }
+      },
+      "random_ood": {
+        "models": {
+          "hybrid": {
+            "cache_events": {
+              "evict": 804,
+              "hit": 112,
+              "load": 4,
+              "reload": 801
+            },
+            "citation_integrity_rate": 1.0,
+            "citation_spans_utf8_decodable": 32,
+            "citation_spans_with_valid_bounds": 32,
+            "expert_activation_notes": {
+              "measurement": 213,
+              "neuro": 171,
+              "symptom": 366,
+              "timeline": 167
+            },
+            "finding_emissions": 32,
+            "finding_emissions_by_field": {
+              "chest_pressure": 8,
+              "confusion": 2,
+              "dyspnea": 5,
+              "sudden_onset": 2,
+              "unilateral_weakness": 15
+            },
+            "max_resident_expert_pages": 1,
+            "notes": 512,
+            "notes_with_findings": 27
+          }
+        },
+        "selection": {
+          "cue_proxy_record_counts": null,
+          "notes": 512
+        }
+      }
+    },
+    "format": "cpsc-neiss-reader-stress-aggregate-v1",
+    "interpretation": "OOD activation, page/cache behavior, and byte-span citation integrity only. Literal cue presence is a selection proxy, not a clinical gold label. Finding emissions are not classified as true or false positives.",
+    "literal_cue_proxy_fields": [
+      "chest_pressure",
+      "confusion",
+      "dyspnea",
+      "sweating"
+    ],
+    "sampling": {
+      "algorithm": "reservoir sampling without replacement by TSV row index",
+      "cohorts_disjoint_by_record": true,
+      "cue_eligible_nonrandom_rows_by_field": {
+        "chest_pressure": 5900,
+        "confusion": 5926,
+        "dyspnea": 2508,
+        "sweating": 357
+      },
+      "cue_match_normalization": "ASCII lowercase bytes, then exact byte substring match",
+      "cue_stratum_quota": 128,
+      "random_sample_rows": 512,
+      "seed": 20260417,
+      "size_per_cohort": 512
+    },
+    "source": {
+      "catalog": "CPSC NEISS 2024 public TSV",
+      "column": "Narrative_1",
+      "rows_with_nonempty_narratives": 361672,
+      "source_sha256": "2583a8d6b1f65525109c0dff9bff1c9dba930697b7e5e10094eee390f1b50dde",
+      "total_data_rows": 361672
+    }
+  },
+  "prose_audit": {
+    "compact": {
+      "notes": 90,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 20,
+          "expert_calls": 360,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 0,
+          "missed_findings": 184,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 0,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              20,
+              20
+            ],
+            "neuro": [
+              20,
+              20
+            ],
+            "symptom": [
+              30,
+              30
+            ],
+            "timeline": [
+              20,
+              20
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 20,
+          "expert_calls": 27,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 0,
+          "missed_findings": 184,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 0,
+          "notes_with_missed_hypotheses": 2,
+          "routing_recall": {
+            "measurement": [
+              14,
+              20
+            ],
+            "neuro": [
+              2,
+              20
+            ],
+            "symptom": [
+              10,
+              30
+            ],
+            "timeline": [
+              1,
+              20
+            ]
+          }
+        }
+      },
+      "test_sha256": "9e9d60638cf58ffcd1900bbc0150153443dac7cd6e5785d434b46ec89bd781ad"
+    },
+    "hybrid": {
+      "notes": 90,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 44,
+          "expert_calls": 360,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 79,
+          "missed_findings": 129,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 65,
+          "notes_with_missed_hypotheses": 0,
+          "routing_recall": {
+            "measurement": [
+              20,
+              20
+            ],
+            "neuro": [
+              20,
+              20
+            ],
+            "symptom": [
+              30,
+              30
+            ],
+            "timeline": [
+              20,
+              20
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 35,
+          "expert_calls": 57,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 45,
+          "missed_findings": 152,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 37,
+          "notes_with_missed_hypotheses": 0,
+          "routing_recall": {
+            "measurement": [
+              13,
+              20
+            ],
+            "neuro": [
+              9,
+              20
+            ],
+            "symptom": [
+              15,
+              30
+            ],
+            "timeline": [
+              8,
+              20
+            ]
+          }
+        }
+      },
+      "test_sha256": "9e9d60638cf58ffcd1900bbc0150153443dac7cd6e5785d434b46ec89bd781ad"
+    },
+    "original_router": {
+      "notes": 90,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 44,
+          "expert_calls": 360,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 79,
+          "missed_findings": 129,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 65,
+          "notes_with_missed_hypotheses": 0,
+          "routing_recall": {
+            "measurement": [
+              20,
+              20
+            ],
+            "neuro": [
+              20,
+              20
+            ],
+            "symptom": [
+              30,
+              30
+            ],
+            "timeline": [
+              20,
+              20
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 32,
+          "expert_calls": 27,
+          "findings_and_queries_exact": 0,
+          "findings_exact": 0,
+          "findings_outside_gold": 28,
+          "missed_findings": 164,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 24,
+          "notes_with_missed_hypotheses": 1,
+          "routing_recall": {
+            "measurement": [
+              14,
+              20
+            ],
+            "neuro": [
+              2,
+              20
+            ],
+            "symptom": [
+              10,
+              30
+            ],
+            "timeline": [
+              1,
+              20
+            ]
+          }
+        }
+      },
+      "test_sha256": "9e9d60638cf58ffcd1900bbc0150153443dac7cd6e5785d434b46ec89bd781ad"
+    }
+  },
+  "reused_test": {
+    "notes": 8000,
+    "policies": {
+      "always_all": {
+        "all_queries_exact": 2726,
+        "expert_calls": 32000,
+        "findings_and_queries_exact": 2264,
+        "findings_exact": 2264,
+        "findings_outside_gold": 2653,
+        "missed_findings": 13024,
+        "notes_with_extra_hypotheses": 0,
+        "notes_with_findings_outside_gold": 2254,
+        "notes_with_missed_hypotheses": 795,
+        "routing_recall": {
+          "measurement": [
+            6399,
+            6399
+          ],
+          "neuro": [
+            2667,
+            2667
+          ],
+          "symptom": [
+            5866,
+            5866
+          ],
+          "timeline": [
+            2134,
+            2134
+          ]
+        }
+      },
+      "learned": {
+        "all_queries_exact": 2726,
+        "expert_calls": 19973,
+        "findings_and_queries_exact": 2264,
+        "findings_exact": 2264,
+        "findings_outside_gold": 2665,
+        "missed_findings": 13024,
+        "notes_with_extra_hypotheses": 0,
+        "notes_with_findings_outside_gold": 2136,
+        "notes_with_missed_hypotheses": 795,
+        "routing_recall": {
+          "measurement": [
+            6271,
+            6399
+          ],
+          "neuro": [
+            2667,
+            2667
+          ],
+          "symptom": [
+            5866,
+            5866
+          ],
+          "timeline": [
+            2134,
+            2134
+          ]
+        }
+      }
+    },
+    "test_sha256": "fd0670512e7ce9de9f1d45a03e2f944656f151afe993572c01e090fae5e050db"
+  },
+  "router_dev": {
+    "baseline": {
+      "long": {
+        "measurement": {
+          "calls": 18,
+          "calls_per_note": 0.0045,
+          "precision": 0.83333,
+          "recall": 0.00469,
+          "required": 3200,
+          "tp": 15
+        },
+        "micro": {
+          "calls": 21,
+          "calls_per_note": 0.00525,
+          "precision": 0.85714,
+          "recall": 0.00211,
+          "required": 8533,
+          "tp": 18
+        },
+        "neuro": {
+          "calls": 0,
+          "calls_per_note": 0.0,
+          "precision": 0.0,
+          "recall": 0.0,
+          "required": 1333,
+          "tp": 0
+        },
+        "symptom": {
+          "calls": 2,
+          "calls_per_note": 0.0005,
+          "precision": 1.0,
+          "recall": 0.00068,
+          "required": 2933,
+          "tp": 2
+        },
+        "timeline": {
+          "calls": 1,
+          "calls_per_note": 0.00025,
+          "precision": 1.0,
+          "recall": 0.00094,
+          "required": 1067,
+          "tp": 1
+        }
+      },
+      "long_check": {
+        "measurement": {
+          "calls": 11,
+          "calls_per_note": 0.0055,
+          "precision": 0.81818,
+          "recall": 0.00562,
+          "required": 1601,
+          "tp": 9
+        },
+        "micro": {
+          "calls": 12,
+          "calls_per_note": 0.006,
+          "precision": 0.83333,
+          "recall": 0.00234,
+          "required": 4267,
+          "tp": 10
+        },
+        "neuro": {
+          "calls": 0,
+          "calls_per_note": 0.0,
+          "precision": 0.0,
+          "recall": 0.0,
+          "required": 666,
+          "tp": 0
+        },
+        "symptom": {
+          "calls": 1,
+          "calls_per_note": 0.0005,
+          "precision": 1.0,
+          "recall": 0.00068,
+          "required": 1467,
+          "tp": 1
+        },
+        "timeline": {
+          "calls": 0,
+          "calls_per_note": 0.0,
+          "precision": 0.0,
+          "recall": 0.0,
+          "required": 533,
+          "tp": 0
+        }
+      },
+      "ordinary": {
+        "measurement": {
+          "calls": 3200,
+          "calls_per_note": 0.8,
+          "precision": 1.0,
+          "recall": 1.0,
+          "required": 3200,
+          "tp": 3200
+        },
+        "micro": {
+          "calls": 9149,
+          "calls_per_note": 2.28725,
+          "precision": 0.93267,
+          "recall": 1.0,
+          "required": 8533,
+          "tp": 8533
+        },
+        "neuro": {
+          "calls": 1463,
+          "calls_per_note": 0.36575,
+          "precision": 0.91114,
+          "recall": 1.0,
+          "required": 1333,
+          "tp": 1333
+        },
+        "symptom": {
+          "calls": 3419,
+          "calls_per_note": 0.85475,
+          "precision": 0.85785,
+          "recall": 1.0,
+          "required": 2933,
+          "tp": 2933
+        },
+        "timeline": {
+          "calls": 1067,
+          "calls_per_note": 0.26675,
+          "precision": 1.0,
+          "recall": 1.0,
+          "required": 1067,
+          "tp": 1067
+        }
+      },
+      "ordinary_check": {
+        "measurement": {
+          "calls": 1601,
+          "calls_per_note": 0.8005,
+          "precision": 1.0,
+          "recall": 1.0,
+          "required": 1601,
+          "tp": 1601
+        },
+        "micro": {
+          "calls": 4586,
+          "calls_per_note": 2.293,
+          "precision": 0.93044,
+          "recall": 1.0,
+          "required": 4267,
+          "tp": 4267
+        },
+        "neuro": {
+          "calls": 732,
+          "calls_per_note": 0.366,
+          "precision": 0.90984,
+          "recall": 1.0,
+          "required": 666,
+          "tp": 666
+        },
+        "symptom": {
+          "calls": 1720,
+          "calls_per_note": 0.86,
+          "precision": 0.85291,
+          "recall": 1.0,
+          "required": 1467,
+          "tp": 1467
+        },
+        "timeline": {
+          "calls": 533,
+          "calls_per_note": 0.2665,
+          "precision": 1.0,
+          "recall": 1.0,
+          "required": 533,
+          "tp": 533
+        }
+      }
+    },
+    "candidate": {
+      "long": {
+        "measurement": {
+          "calls": 3234,
+          "calls_per_note": 0.8085,
+          "precision": 0.96599,
+          "recall": 0.97625,
+          "required": 3200,
+          "tp": 3124
+        },
+        "micro": {
+          "calls": 9077,
+          "calls_per_note": 2.26925,
+          "precision": 0.90415,
+          "recall": 0.9618,
+          "required": 8533,
+          "tp": 8207
+        },
+        "neuro": {
+          "calls": 1238,
+          "calls_per_note": 0.3095,
+          "precision": 0.979,
+          "recall": 0.90923,
+          "required": 1333,
+          "tp": 1212
+        },
+        "symptom": {
+          "calls": 3560,
+          "calls_per_note": 0.89,
+          "precision": 0.81067,
+          "recall": 0.98398,
+          "required": 2933,
+          "tp": 2886
+        },
+        "timeline": {
+          "calls": 1045,
+          "calls_per_note": 0.26125,
+          "precision": 0.94258,
+          "recall": 0.92315,
+          "required": 1067,
+          "tp": 985
+        }
+      },
+      "long_check": {
+        "measurement": {
+          "calls": 1633,
+          "calls_per_note": 0.8165,
+          "precision": 0.96265,
+          "recall": 0.98189,
+          "required": 1601,
+          "tp": 1572
+        },
+        "micro": {
+          "calls": 4566,
+          "calls_per_note": 2.283,
+          "precision": 0.89969,
+          "recall": 0.96274,
+          "required": 4267,
+          "tp": 4108
+        },
+        "neuro": {
+          "calls": 617,
+          "calls_per_note": 0.3085,
+          "precision": 0.97893,
+          "recall": 0.90691,
+          "required": 666,
+          "tp": 604
+        },
+        "symptom": {
+          "calls": 1795,
+          "calls_per_note": 0.8975,
+          "precision": 0.80613,
+          "recall": 0.98637,
+          "required": 1467,
+          "tp": 1447
+        },
+        "timeline": {
+          "calls": 521,
+          "calls_per_note": 0.2605,
+          "precision": 0.9309,
+          "recall": 0.90994,
+          "required": 533,
+          "tp": 485
+        }
+      },
+      "ordinary": {
+        "measurement": {
+          "calls": 3760,
+          "calls_per_note": 0.94,
+          "precision": 0.85106,
+          "recall": 1.0,
+          "required": 3200,
+          "tp": 3200
+        },
+        "micro": {
+          "calls": 9939,
+          "calls_per_note": 2.48475,
+          "precision": 0.85854,
+          "recall": 1.0,
+          "required": 8533,
+          "tp": 8533
+        },
+        "neuro": {
+          "calls": 1386,
+          "calls_per_note": 0.3465,
+          "precision": 0.96176,
+          "recall": 1.0,
+          "required": 1333,
+          "tp": 1333
+        },
+        "symptom": {
+          "calls": 3453,
+          "calls_per_note": 0.86325,
+          "precision": 0.84941,
+          "recall": 1.0,
+          "required": 2933,
+          "tp": 2933
+        },
+        "timeline": {
+          "calls": 1340,
+          "calls_per_note": 0.335,
+          "precision": 0.79627,
+          "recall": 1.0,
+          "required": 1067,
+          "tp": 1067
+        }
+      },
+      "ordinary_check": {
+        "measurement": {
+          "calls": 1874,
+          "calls_per_note": 0.937,
+          "precision": 0.85432,
+          "recall": 1.0,
+          "required": 1601,
+          "tp": 1601
+        },
+        "micro": {
+          "calls": 4962,
+          "calls_per_note": 2.481,
+          "precision": 0.85994,
+          "recall": 1.0,
+          "required": 4267,
+          "tp": 4267
+        },
+        "neuro": {
+          "calls": 693,
+          "calls_per_note": 0.3465,
+          "precision": 0.96104,
+          "recall": 1.0,
+          "required": 666,
+          "tp": 666
+        },
+        "symptom": {
+          "calls": 1726,
+          "calls_per_note": 0.863,
+          "precision": 0.84994,
+          "recall": 1.0,
+          "required": 1467,
+          "tp": 1467
+        },
+        "timeline": {
+          "calls": 669,
+          "calls_per_note": 0.3345,
+          "precision": 0.79671,
+          "recall": 1.0,
+          "required": 533,
+          "tp": 533
+        }
+      }
+    },
+    "hybrid": {
+      "long": {
+        "measurement": {
+          "calls": 3234,
+          "calls_per_note": 0.8085,
+          "precision": 0.96599,
+          "recall": 0.97625,
+          "required": 3200,
+          "tp": 3124
+        },
+        "micro": {
+          "calls": 9077,
+          "calls_per_note": 2.26925,
+          "precision": 0.90415,
+          "recall": 0.9618,
+          "required": 8533,
+          "tp": 8207
+        },
+        "neuro": {
+          "calls": 1238,
+          "calls_per_note": 0.3095,
+          "precision": 0.979,
+          "recall": 0.90923,
+          "required": 1333,
+          "tp": 1212
+        },
+        "symptom": {
+          "calls": 3560,
+          "calls_per_note": 0.89,
+          "precision": 0.81067,
+          "recall": 0.98398,
+          "required": 2933,
+          "tp": 2886
+        },
+        "timeline": {
+          "calls": 1045,
+          "calls_per_note": 0.26125,
+          "precision": 0.94258,
+          "recall": 0.92315,
+          "required": 1067,
+          "tp": 985
+        }
+      },
+      "long_check": {
+        "measurement": {
+          "calls": 1633,
+          "calls_per_note": 0.8165,
+          "precision": 0.96265,
+          "recall": 0.98189,
+          "required": 1601,
+          "tp": 1572
+        },
+        "micro": {
+          "calls": 4566,
+          "calls_per_note": 2.283,
+          "precision": 0.89969,
+          "recall": 0.96274,
+          "required": 4267,
+          "tp": 4108
+        },
+        "neuro": {
+          "calls": 617,
+          "calls_per_note": 0.3085,
+          "precision": 0.97893,
+          "recall": 0.90691,
+          "required": 666,
+          "tp": 604
+        },
+        "symptom": {
+          "calls": 1795,
+          "calls_per_note": 0.8975,
+          "precision": 0.80613,
+          "recall": 0.98637,
+          "required": 1467,
+          "tp": 1447
+        },
+        "timeline": {
+          "calls": 521,
+          "calls_per_note": 0.2605,
+          "precision": 0.9309,
+          "recall": 0.90994,
+          "required": 533,
+          "tp": 485
+        }
+      },
+      "ordinary": {
+        "measurement": {
+          "calls": 3200,
+          "calls_per_note": 0.8,
+          "precision": 1.0,
+          "recall": 1.0,
+          "required": 3200,
+          "tp": 3200
+        },
+        "micro": {
+          "calls": 9149,
+          "calls_per_note": 2.28725,
+          "precision": 0.93267,
+          "recall": 1.0,
+          "required": 8533,
+          "tp": 8533
+        },
+        "neuro": {
+          "calls": 1463,
+          "calls_per_note": 0.36575,
+          "precision": 0.91114,
+          "recall": 1.0,
+          "required": 1333,
+          "tp": 1333
+        },
+        "symptom": {
+          "calls": 3419,
+          "calls_per_note": 0.85475,
+          "precision": 0.85785,
+          "recall": 1.0,
+          "required": 2933,
+          "tp": 2933
+        },
+        "timeline": {
+          "calls": 1067,
+          "calls_per_note": 0.26675,
+          "precision": 1.0,
+          "recall": 1.0,
+          "required": 1067,
+          "tp": 1067
+        }
+      },
+      "ordinary_check": {
+        "measurement": {
+          "calls": 1601,
+          "calls_per_note": 0.8005,
+          "precision": 1.0,
+          "recall": 1.0,
+          "required": 1601,
+          "tp": 1601
+        },
+        "micro": {
+          "calls": 4586,
+          "calls_per_note": 2.293,
+          "precision": 0.93044,
+          "recall": 1.0,
+          "required": 4267,
+          "tp": 4267
+        },
+        "neuro": {
+          "calls": 732,
+          "calls_per_note": 0.366,
+          "precision": 0.90984,
+          "recall": 1.0,
+          "required": 666,
+          "tp": 666
+        },
+        "symptom": {
+          "calls": 1720,
+          "calls_per_note": 0.86,
+          "precision": 0.85291,
+          "recall": 1.0,
+          "required": 1467,
+          "tp": 1467
+        },
+        "timeline": {
+          "calls": 533,
+          "calls_per_note": 0.2665,
+          "precision": 1.0,
+          "recall": 1.0,
+          "required": 533,
+          "tp": 533
+        }
+      }
+    },
+    "split": {
+      "long": {
+        "measurement": {
+          "calls": 3153,
+          "calls_per_note": 0.78825,
+          "precision": 0.95021,
+          "recall": 0.93625,
+          "required": 3200,
+          "tp": 2996
+        },
+        "micro": {
+          "calls": 9415,
+          "calls_per_note": 2.35375,
+          "precision": 0.8308,
+          "recall": 0.91668,
+          "required": 8533,
+          "tp": 7822
+        },
+        "neuro": {
+          "calls": 1630,
+          "calls_per_note": 0.4075,
+          "precision": 0.66258,
+          "recall": 0.8102,
+          "required": 1333,
+          "tp": 1080
+        },
+        "symptom": {
+          "calls": 3450,
+          "calls_per_note": 0.8625,
+          "precision": 0.83072,
+          "recall": 0.97716,
+          "required": 2933,
+          "tp": 2866
+        },
+        "timeline": {
+          "calls": 1182,
+          "calls_per_note": 0.2955,
+          "precision": 0.7445,
+          "recall": 0.82474,
+          "required": 1067,
+          "tp": 880
+        }
+      },
+      "long_check": {
+        "measurement": {
+          "calls": 1570,
+          "calls_per_note": 0.785,
+          "precision": 0.95032,
+          "recall": 0.93192,
+          "required": 1601,
+          "tp": 1492
+        },
+        "micro": {
+          "calls": 4715,
+          "calls_per_note": 2.3575,
+          "precision": 0.82757,
+          "recall": 0.91446,
+          "required": 4267,
+          "tp": 3902
+        },
+        "neuro": {
+          "calls": 824,
+          "calls_per_note": 0.412,
+          "precision": 0.64927,
+          "recall": 0.8033,
+          "required": 666,
+          "tp": 535
+        },
+        "symptom": {
+          "calls": 1720,
+          "calls_per_note": 0.86,
+          "precision": 0.83256,
+          "recall": 0.97614,
+          "required": 1467,
+          "tp": 1432
+        },
+        "timeline": {
+          "calls": 601,
+          "calls_per_note": 0.3005,
+          "precision": 0.7371,
+          "recall": 0.83114,
+          "required": 533,
+          "tp": 443
+        }
+      },
+      "ordinary": {
+        "measurement": {
+          "calls": 3200,
+          "calls_per_note": 0.8,
+          "precision": 1.0,
+          "recall": 1.0,
+          "required": 3200,
+          "tp": 3200
+        },
+        "micro": {
+          "calls": 9149,
+          "calls_per_note": 2.28725,
+          "precision": 0.93267,
+          "recall": 1.0,
+          "required": 8533,
+          "tp": 8533
+        },
+        "neuro": {
+          "calls": 1463,
+          "calls_per_note": 0.36575,
+          "precision": 0.91114,
+          "recall": 1.0,
+          "required": 1333,
+          "tp": 1333
+        },
+        "symptom": {
+          "calls": 3419,
+          "calls_per_note": 0.85475,
+          "precision": 0.85785,
+          "recall": 1.0,
+          "required": 2933,
+          "tp": 2933
+        },
+        "timeline": {
+          "calls": 1067,
+          "calls_per_note": 0.26675,
+          "precision": 1.0,
+          "recall": 1.0,
+          "required": 1067,
+          "tp": 1067
+        }
+      },
+      "ordinary_check": {
+        "measurement": {
+          "calls": 1601,
+          "calls_per_note": 0.8005,
+          "precision": 1.0,
+          "recall": 1.0,
+          "required": 1601,
+          "tp": 1601
+        },
+        "micro": {
+          "calls": 4586,
+          "calls_per_note": 2.293,
+          "precision": 0.93044,
+          "recall": 1.0,
+          "required": 4267,
+          "tp": 4267
+        },
+        "neuro": {
+          "calls": 732,
+          "calls_per_note": 0.366,
+          "precision": 0.90984,
+          "recall": 1.0,
+          "required": 666,
+          "tp": 666
+        },
+        "symptom": {
+          "calls": 1720,
+          "calls_per_note": 0.86,
+          "precision": 0.85291,
+          "recall": 1.0,
+          "required": 1467,
+          "tp": 1467
+        },
+        "timeline": {
+          "calls": 533,
+          "calls_per_note": 0.2665,
+          "precision": 1.0,
+          "recall": 1.0,
+          "required": 533,
+          "tp": 533
+        }
+      }
+    }
+  },
+  "router_fit": {
+    "parameters": 196732,
+    "wall_seconds": 11.67083208396798
+  },
+  "span_dev": {
+    "compact": {
+      "by_expert": {
+        "measurement": {
+          "fn": 3732
+        },
+        "neuro": {
+          "fn": 1599
+        },
+        "symptom": {
+          "fn": 6132,
+          "fp": 1361
+        },
+        "timeline": {
+          "fn": 1867
+        }
+      },
+      "elapsed": 29.12243758299155,
+      "exact": 266,
+      "expert_calls": 16000,
+      "f1": 0.0,
+      "fn": 13330,
+      "fp": 1361,
+      "notes": 4000,
+      "precision": 0.0,
+      "recall": 0.0,
+      "represented": 0,
+      "tp": 0
+    },
+    "cue_guard": {
+      "by_expert": {
+        "measurement": {
+          "fn": 774,
+          "fp": 514,
+          "tp": 2958
+        },
+        "neuro": {
+          "tp": 1599
+        },
+        "symptom": {
+          "fn": 266,
+          "fp": 139,
+          "tp": 5866
+        },
+        "timeline": {
+          "fn": 542,
+          "fp": 149,
+          "tp": 1325
+        }
+      },
+      "elapsed": 16.702609625004698,
+      "exact": 2646,
+      "expert_calls": 16000,
+      "f1": 0.9078825347758888,
+      "fn": 1582,
+      "fp": 802,
+      "notes": 4000,
+      "precision": 0.9360956175298805,
+      "recall": 0.8813203300825206,
+      "represented": 13330,
+      "tp": 11748
+    },
+    "hybrid": {
+      "by_expert": {
+        "measurement": {
+          "fn": 816,
+          "fp": 514,
+          "tp": 2916
+        },
+        "neuro": {
+          "fn": 121,
+          "tp": 1478
+        },
+        "symptom": {
+          "fn": 313,
+          "fp": 137,
+          "tp": 5819
+        },
+        "timeline": {
+          "fn": 650,
+          "fp": 123,
+          "tp": 1217
+        }
+      },
+      "elapsed": 19.992398499976844,
+      "exact": 2519,
+      "expert_calls": 9077,
+      "f1": 0.8952768857209995,
+      "fn": 1900,
+      "fp": 774,
+      "notes": 4000,
+      "precision": 0.9365781710914455,
+      "recall": 0.8574643660915229,
+      "represented": 13330,
+      "tp": 11430
+    }
+  },
+  "span_fit": {
+    "distinct": 128521,
+    "models": {
+      "measurement": {
+        "params": 11527,
+        "positives": 510,
+        "seconds": 0.8268683340284042,
+        "steps": 2520
+      },
+      "neuro": {
+        "params": 11527,
+        "positives": 1005,
+        "seconds": 0.8288091670256108,
+        "steps": 2520
+      },
+      "symptom": {
+        "params": 11773,
+        "positives": 2866,
+        "seconds": 0.9669072499964386,
+        "steps": 2520
+      },
+      "timeline": {
+        "params": 11527,
+        "positives": 615,
+        "seconds": 0.823180790990591,
+        "steps": 2520
+      }
+    },
+    "represented": 37920,
+    "seconds": 17.12989091698546,
+    "training_gold": 39559,
+    "windows": 801336
+  },
+  "train_prose_sha256": "afce51480e552e5305117b5fc1986c393ef6263933510a6f45698d6ac13df586"
+}

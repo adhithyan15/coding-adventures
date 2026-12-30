@@ -35,6 +35,7 @@ class Pool:
             raise ValueError(
                 "Legacy resident MLP export. Re-export with the paged trainer."
             )
+        self.prose_reader = (self.selective or {}).get("prose_reader")
         self.resident = OrderedDict()
         self.loaded = set()
 
@@ -64,7 +65,7 @@ class Pool:
             margin, label = max(
                 (score(head, grams) - head["threshold"], label)
                 for label, head in reader.items()
-                if label != "_assertion_mlp"
+                if not label.startswith("_")
             )
             if margin >= 0:
                 field, value = label.split(":")
@@ -72,6 +73,19 @@ class Pool:
         return facts
 
     def read(self, text, *, always_all=False):
+        if self.prose_reader is not None:
+            from .prose import read_prose
+            from .prose_router import route, segments
+
+            if len(list(segments(text))) > len(list(candidates(text.encode("utf-8")))):
+                routed, scores = route(text, self.router["_prose_router"])
+                routes = list(GROUPS) if always_all else routed
+                return {
+                    **read_prose(self, text, routes),
+                    "router_scores": scores,
+                    "reader": "prose",
+                }
+
         if self.selective is not None:
             from .selective import read_selective
 

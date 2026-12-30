@@ -283,3 +283,45 @@ and zero for P3 selective. The separately sampled 512 cue-proxy records
 produced 60 and one. The symbolic guard and paged MLP produced different
 activation counts on the same cohorts. All emitted evidence spans passed
 the UTF-8 byte and bounds checks. [Aggregate results](baseline/neiss_results.json).
+
+## Prose routing and span readers
+
+Run from this package with the local NN58 dependencies on `PYTHONPATH` as
+above. The optional architecture training dependency is NumPy 2.2.6.
+
+```sh
+VECLIB_MAXIMUM_THREADS=2 python -m adj_er_research.reproduce --output run/rebuilt
+```
+
+The pipeline creates the original and targeted TRAIN splits, trains the
+compact stack, renders 12,000 additional prose variants from 84,000
+synthetic TRAIN notes, trains the prose models, and exports six JSON files
+under `run/rebuilt/model`. It does not score TEST before exporting. The
+prose router adds 196,732 parameters and took 11.67 seconds to train on CPU
+in the integrated run. Four independent prose MLPs add 46,354 parameters
+and took 17.13 seconds to generate and fit in the initial run. The runtime
+uses sentence segmentation to switch both routing and extraction on prose.
+The legacy and prose expert weights live together in each on-demand page.
+Native ADJ still executes the same byte-cited rulebook.
+
+On 4,000 independently rendered prose DEV notes, the hybrid router reached
+96.18% recall and 90.42% precision. The original router with the same
+sentence segmentation reached 91.67% recall and 83.08% precision. The
+prose span classifiers reached 0.895 exact-span F1 with the new router.
+The prose DEV uses 60 distinct evidence phrases and includes handcrafted
+cue and historical context filters.
+
+| Frozen 90-note prose audit | Compact learned | Prose learned | Prose always all |
+| --- | ---: | ---: | ---: |
+| Recovered exact evidence spans | 0 | 32 | 55 |
+| Extra or incorrect evidence spans | 0 | 45 | 79 |
+| Exact native ADJ outputs | 20 | 35 | 44 |
+| Expert calls | 27 | 57 | 360 |
+
+No architecture recovered a complete exact finding set on this audit.
+The hybrid saved 84.2% of expert calls versus always all, missing 23
+additional gold spans. Its NEISS random and cue-proxy cohorts yielded 32
+and 237 findings. Every citation passed the structural UTF-8 check.
+Review activation on real notes independently of exact synthetic agreement.
+The combined JSON pages and config total 12.70 MB. [Aggregate routing, span,
+native ADJ and external stress results](baseline/prose_results.json).

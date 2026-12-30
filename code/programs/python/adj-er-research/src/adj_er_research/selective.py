@@ -126,8 +126,10 @@ def read_selective(pool, text, always_all=False):
     raw = text.encode("utf-8")
     spans = [(span, features(raw[span[0] : span[1]])) for span in candidates(raw)]
     router_scores = {
-        expert: max((score(head, grams) for _, grams in spans), default=None)
-        for expert, head in pool.router.items()
+        expert: max(
+            (score(pool.router[expert], grams) for _, grams in spans), default=None
+        )
+        for expert in GROUPS
     }
     routes = (
         list(GROUPS)
@@ -165,7 +167,7 @@ def read_selective(pool, text, always_all=False):
                 {
                     label: score(head, grams)
                     for label, head in page.items()
-                    if label != "_assertion_mlp"
+                    if not label.startswith("_")
                 }
             )
 
