@@ -2,7 +2,7 @@
 
 Status: independent correctness/security review passed exact staged tree
 `462964a85c75582c815e973da7628cecb5a441d6` for warehouse-only
-delivery. CI-S19, upload, hosted CI and merge remain pending.
+delivery. Implementation `7a72a6d827a917ce0affcb08dc4690cdc023f572` passed exact-history CI-S19 review and independent fresh remote verification; its scan SHA-256 `0ea9c2a439040f72e96a3911af9d4564e880350cbbf8ecf0ce16c1334c877131` contained only six generated Codex author/committer mail hits. Docs-only durable pin review passed exact staged tree `589bdb136cf4fbc0d5f75e252c4a49be72edea32`; metadata CI-S19/upload and final remote remain pending. Hosted CI and merge are unrun.
 
 ## Source and scoped change
 
@@ -74,6 +74,14 @@ changed/16 affected, all 33 special true, orphan OK and no fallback
 (log/JSON SHA-256 `b5ac2db4` / `94dcd28a`). The selector and test blobs
 are identical to the full-Go-tested source sim.
 
-Independent review passed the exact staged tree above. CI-S19 scan, remote
-upload and fresh remote check remain pending. No hosted CI, PR or merge is
-claimed.
+Independent review passed the exact staged tree above. The implementation
+warehouse ref was independently fetched at the SHA above, with exact source
+blobs and trailers. The docs-only metadata sim
+`c674013bd621c12c272c8182eb3b363cc6534fcc` has exact implementation
+parent `7a72a6d827a917ce0affcb08dc4690cdc023f572` and staged tree
+`71a7e48fd95e293305b01042668b1a897c7dbe07`. Its normal validated
+plan found 6,538 packages, no changed package files/62 affected through
+`unknown/products`, all 33 special jobs false, orphan OK and no fallback
+(log/JSON SHA-256 `2c837384` / `22cb3104`). This is planner selection,
+not an executed BUILD. Metadata CI-S19/upload and final remote remain
+pending. No hosted CI, PR, queue request or merge is claimed.
