@@ -1,10 +1,10 @@
 # matrix-vulkan
 
-`matrix-vulkan` runs a MatrixIR graph with one wrapping I32 Add on a selected
-Vulkan 1.1 compute queue. It accepts two equal vectors of 1 to 65,536 words
-encoded as little-endian bytes. The default build provides graph validation
-and the driver interface. The `native-vulkan` feature adds the offscreen
-Vulkan adapter.
+`matrix-vulkan` runs a MatrixIR graph with one wrapping I32 Add or binary32
+Mul on a selected Vulkan 1.1 compute queue. It accepts two equal vectors of
+1 to 65,536 words encoded as little-endian bytes. The default build provides
+graph validation and the driver interface. The `native-vulkan` feature adds
+the offscreen Vulkan adapter.
 
 ## Run on a selected device
 
@@ -24,6 +24,13 @@ Dropping a pending native command drains the device. If the driver cannot
 confirm completion, the adapter retires the device and retains the bounded
 native resources until process exit. See the [Vulkan Add specification](../../../specs/MX-vulkan-i32-add.md).
 
+For multiplication, build the graph with two F32 inputs and one `Mul`, then
+call `F32MulPlan::from_graph`. Use `NativeMulDevice::from_entry` and
+`F32MulExecutor::new(device)`. Submission and readback use the same graph
+input order and completion contract as Add. The native device shares one
+command slot across both kernels. Exact rounding, signed zeros, and the
+canonical quiet NaN are specified in the [Vulkan Mul specification](../../../specs/MX-vulkan-f32-mul.md).
+
 ## Test
 
 Run both Cargo recipes in `BUILD` to exercise admission, target selection,
@@ -39,3 +46,12 @@ cargo test -p matrix-vulkan --locked --features native-vulkan --test native -- -
 Set `MATRIX_VULKAN_TEST_ALLOW_CPU=1` for a selected software Vulkan
 implementation. The fixture prints the device type and checks every output
 word against the native CPU executor.
+
+With the same device settings, run the named F32 fixture with
+`--test native_mul selected_device_replays_named_signal_and_gain_and_shares_the_command_slot -- --ignored --nocapture`.
+The same fixture also runs an external corpus when the caller sets
+`MATRIX_VULKAN_MUL_TEST_CORPUS`, `MATRIX_VULKAN_MUL_TEST_EXPECTED`, and
+`MATRIX_VULKAN_MUL_TEST_OBSERVED`. Each corpus dispatch contains a
+little-endian u32 word count followed by that many left and right words in
+separate contiguous columns. The expected and observed files hold the
+concatenated output words. The observed path must be new.
