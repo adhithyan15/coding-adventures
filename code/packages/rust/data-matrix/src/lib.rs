@@ -5,6 +5,7 @@
 // grid's owned type across the module (the outer Vec is never resized).
 // `doc_overindented_list_items`: the doc blocks use intentional ASCII alignment
 // mirroring the ISO/IEC 16022 tables.
+#![forbid(unsafe_code)]
 #![allow(
     clippy::needless_range_loop,
     clippy::type_complexity,
@@ -39,8 +40,8 @@
 //!   → symbol selection   (smallest symbol whose capacity ≥ codeword count)
 //!   → pad to capacity    (scrambled-pad codewords fill unused slots)
 //!   → RS blocks + ECC    (GF(256)/0x12D, b=1 convention)
-//!   → interleave blocks  (data round-robin then ECC round-robin)
-//!   → grid init          (L-finder + timing border + alignment borders)
+//!   → interleave ECC     (data keeps its order; check symbols round-robin)
+//!   → grid init          (a finder + clock frame around every data region)
 //!   → Utah placement     (diagonal codeword placement, no masking!)
 //!   → ModuleGrid
 //! ```
@@ -55,7 +56,10 @@
 //! | Data placement | Two-column zigzag | **Utah diagonal zigzag** |
 //! | Masking | 8 patterns evaluated | **No masking** |
 
-pub const VERSION: &str = "0.2.0";
+/// Generated from `required_capabilities.json`: this crate holds none.
+pub mod capabilities;
+
+pub const VERSION: &str = "0.3.0";
 
 use barcode_2d::{layout, Barcode2DLayoutConfig, ModuleGrid, ModuleShape};
 use paint_instructions::PaintScene;
@@ -69,12 +73,16 @@ use paint_instructions::PaintScene;
 pub enum DataMatrixError {
     /// The encoded codeword count exceeds the 144×144 symbol capacity (1558 codewords).
     InputTooLong(String),
+    /// The caller's [`Barcode2DLayoutConfig`] was refused by `barcode-2d`
+    /// (a module size of zero or less, or a non-square module shape).
+    InvalidLayout(String),
 }
 
 impl std::fmt::Display for DataMatrixError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             DataMatrixError::InputTooLong(msg) => write!(f, "InputTooLong: {msg}"),
+            DataMatrixError::InvalidLayout(msg) => write!(f, "InvalidLayout: {msg}"),
         }
     }
 }
@@ -190,6 +198,11 @@ struct SymbolSizeEntry {
 
 /// All 24 square symbol sizes for Data Matrix ECC200.
 /// Source: ISO/IEC 16022:2006, Table 7.
+///
+/// The block counts are part of the wire format, not a tuning choice: a scanner
+/// reads them from the symbol size, so splitting a 32×32 symbol into two blocks
+/// instead of one produces check symbols that no decoder can verify.  Every size
+/// up to 48×48 is a single block; `ecc_cw == num_blocks * ecc_per_block`.
 pub(crate) static SQUARE_SIZES: &[SymbolSizeEntry] = &[
     SymbolSizeEntry { symbol_rows: 10,  symbol_cols: 10,  region_rows: 1, region_cols: 1, data_region_height:  8, data_region_width:  8, data_cw:   3, ecc_cw:   5, num_blocks: 1, ecc_per_block:  5 },
     SymbolSizeEntry { symbol_rows: 12,  symbol_cols: 12,  region_rows: 1, region_cols: 1, data_region_height: 10, data_region_width: 10, data_cw:   5, ecc_cw:   7, num_blocks: 1, ecc_per_block:  7 },
@@ -200,13 +213,13 @@ pub(crate) static SQUARE_SIZES: &[SymbolSizeEntry] = &[
     SymbolSizeEntry { symbol_rows: 22,  symbol_cols: 22,  region_rows: 1, region_cols: 1, data_region_height: 20, data_region_width: 20, data_cw:  30, ecc_cw:  20, num_blocks: 1, ecc_per_block: 20 },
     SymbolSizeEntry { symbol_rows: 24,  symbol_cols: 24,  region_rows: 1, region_cols: 1, data_region_height: 22, data_region_width: 22, data_cw:  36, ecc_cw:  24, num_blocks: 1, ecc_per_block: 24 },
     SymbolSizeEntry { symbol_rows: 26,  symbol_cols: 26,  region_rows: 1, region_cols: 1, data_region_height: 24, data_region_width: 24, data_cw:  44, ecc_cw:  28, num_blocks: 1, ecc_per_block: 28 },
-    SymbolSizeEntry { symbol_rows: 32,  symbol_cols: 32,  region_rows: 2, region_cols: 2, data_region_height: 14, data_region_width: 14, data_cw:  62, ecc_cw:  36, num_blocks: 2, ecc_per_block: 18 },
-    SymbolSizeEntry { symbol_rows: 36,  symbol_cols: 36,  region_rows: 2, region_cols: 2, data_region_height: 16, data_region_width: 16, data_cw:  86, ecc_cw:  42, num_blocks: 2, ecc_per_block: 21 },
-    SymbolSizeEntry { symbol_rows: 40,  symbol_cols: 40,  region_rows: 2, region_cols: 2, data_region_height: 18, data_region_width: 18, data_cw: 114, ecc_cw:  48, num_blocks: 2, ecc_per_block: 24 },
-    SymbolSizeEntry { symbol_rows: 44,  symbol_cols: 44,  region_rows: 2, region_cols: 2, data_region_height: 20, data_region_width: 20, data_cw: 144, ecc_cw:  56, num_blocks: 4, ecc_per_block: 14 },
-    SymbolSizeEntry { symbol_rows: 48,  symbol_cols: 48,  region_rows: 2, region_cols: 2, data_region_height: 22, data_region_width: 22, data_cw: 174, ecc_cw:  68, num_blocks: 4, ecc_per_block: 17 },
-    SymbolSizeEntry { symbol_rows: 52,  symbol_cols: 52,  region_rows: 2, region_cols: 2, data_region_height: 24, data_region_width: 24, data_cw: 204, ecc_cw:  84, num_blocks: 4, ecc_per_block: 21 },
-    SymbolSizeEntry { symbol_rows: 64,  symbol_cols: 64,  region_rows: 4, region_cols: 4, data_region_height: 14, data_region_width: 14, data_cw: 280, ecc_cw: 112, num_blocks: 4, ecc_per_block: 28 },
+    SymbolSizeEntry { symbol_rows: 32,  symbol_cols: 32,  region_rows: 2, region_cols: 2, data_region_height: 14, data_region_width: 14, data_cw:  62, ecc_cw:  36, num_blocks: 1, ecc_per_block: 36 },
+    SymbolSizeEntry { symbol_rows: 36,  symbol_cols: 36,  region_rows: 2, region_cols: 2, data_region_height: 16, data_region_width: 16, data_cw:  86, ecc_cw:  42, num_blocks: 1, ecc_per_block: 42 },
+    SymbolSizeEntry { symbol_rows: 40,  symbol_cols: 40,  region_rows: 2, region_cols: 2, data_region_height: 18, data_region_width: 18, data_cw: 114, ecc_cw:  48, num_blocks: 1, ecc_per_block: 48 },
+    SymbolSizeEntry { symbol_rows: 44,  symbol_cols: 44,  region_rows: 2, region_cols: 2, data_region_height: 20, data_region_width: 20, data_cw: 144, ecc_cw:  56, num_blocks: 1, ecc_per_block: 56 },
+    SymbolSizeEntry { symbol_rows: 48,  symbol_cols: 48,  region_rows: 2, region_cols: 2, data_region_height: 22, data_region_width: 22, data_cw: 174, ecc_cw:  68, num_blocks: 1, ecc_per_block: 68 },
+    SymbolSizeEntry { symbol_rows: 52,  symbol_cols: 52,  region_rows: 2, region_cols: 2, data_region_height: 24, data_region_width: 24, data_cw: 204, ecc_cw:  84, num_blocks: 2, ecc_per_block: 42 },
+    SymbolSizeEntry { symbol_rows: 64,  symbol_cols: 64,  region_rows: 4, region_cols: 4, data_region_height: 14, data_region_width: 14, data_cw: 280, ecc_cw: 112, num_blocks: 2, ecc_per_block: 56 },
     SymbolSizeEntry { symbol_rows: 72,  symbol_cols: 72,  region_rows: 4, region_cols: 4, data_region_height: 16, data_region_width: 16, data_cw: 368, ecc_cw: 144, num_blocks: 4, ecc_per_block: 36 },
     SymbolSizeEntry { symbol_rows: 80,  symbol_cols: 80,  region_rows: 4, region_cols: 4, data_region_height: 18, data_region_width: 18, data_cw: 456, ecc_cw: 192, num_blocks: 4, ecc_per_block: 48 },
     SymbolSizeEntry { symbol_rows: 88,  symbol_cols: 88,  region_rows: 4, region_cols: 4, data_region_height: 20, data_region_width: 20, data_cw: 576, ecc_cw: 224, num_blocks: 4, ecc_per_block: 56 },
@@ -402,12 +415,26 @@ pub(crate) fn select_symbol(
 // Block splitting and interleaving
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Split padded data into RS blocks, compute ECC, and return interleaved stream.
+/// Split padded data into RS blocks, compute ECC, and return the codeword stream.
 ///
-/// Interleaving convention (ISO/IEC 16022):
-///   - Data codewords interleaved round-robin across blocks.
-///   - ECC codewords interleaved round-robin across blocks.
-///   - Earlier blocks get one extra codeword if data_cw is not evenly divisible.
+/// Interleaving in ECC200 works on positions, not on slices.  With `n` blocks,
+/// block `b` owns data codewords `b, b+n, b+2n, ...`:
+///
+/// ```text
+/// stream:  d0 d1 d2 d3 d4 d5 ...        (stored unchanged)
+/// block 0: d0    d2    d4    ...
+/// block 1:    d1    d3    d5 ...
+/// ```
+///
+/// So the data codewords are written out in their original order.  Cutting the
+/// data into contiguous chunks and then interleaving those chunks reorders the
+/// message, and a decoder reads it back scrambled.  The check symbols of the
+/// blocks are then appended round-robin.
+///
+/// 144×144 is irregular.  Its 1558 data codewords make eight blocks of 156 and
+/// two of 155, and its check symbols are interleaved starting from block 8
+/// (blocks 8, 9, 0, 1, ..., 7).  Decoders such as ZXing and libdmtx expect this,
+/// and a symbol written in plain 0..10 order does not scan.
 fn compute_interleaved(data: &[u8], entry: &SymbolSizeEntry) -> Vec<u8> {
     let &SymbolSizeEntry {
         data_cw,
@@ -418,42 +445,25 @@ fn compute_interleaved(data: &[u8], entry: &SymbolSizeEntry) -> Vec<u8> {
 
     let generator = build_generator(ecc_per_block);
 
-    // Split data into blocks (earlier blocks get ceiling, later get floor)
-    let base_len = data_cw / num_blocks;
-    let extra_blocks = data_cw % num_blocks; // first extra_blocks blocks get base_len+1
-
-    let mut data_blocks: Vec<Vec<u8>> = Vec::with_capacity(num_blocks);
-    let mut offset = 0;
-    for b in 0..num_blocks {
-        let len = if b < extra_blocks {
-            base_len + 1
-        } else {
-            base_len
-        };
-        data_blocks.push(data[offset..offset + len].to_vec());
-        offset += len;
-    }
-
-    // Compute ECC for each block
-    let ecc_blocks: Vec<Vec<u8>> = data_blocks
-        .iter()
-        .map(|d| rs_encode_block(d, &generator))
+    let ecc_blocks: Vec<Vec<u8>> = (0..num_blocks)
+        .map(|b| {
+            let block: Vec<u8> = data.iter().skip(b).step_by(num_blocks).copied().collect();
+            rs_encode_block(&block, &generator)
+        })
         .collect();
 
-    // Interleave: data round-robin
-    let max_data_len = data_blocks.iter().map(|b| b.len()).max().unwrap_or(0);
     let mut interleaved = Vec::with_capacity(data_cw + num_blocks * ecc_per_block);
-    for pos in 0..max_data_len {
-        for b in 0..num_blocks {
-            if pos < data_blocks[b].len() {
-                interleaved.push(data_blocks[b][pos]);
-            }
-        }
-    }
+    interleaved.extend_from_slice(data);
 
     // Interleave: ECC round-robin
     for pos in 0..ecc_per_block {
-        for b in 0..num_blocks {
+        for slot in 0..num_blocks {
+            // Only 144×144 has ten blocks; see the rotation described above.
+            let b = if num_blocks == 10 {
+                (slot + 8) % num_blocks
+            } else {
+                slot
+            };
             interleaved.push(ecc_blocks[b][pos]);
         }
     }
@@ -467,15 +477,24 @@ fn compute_interleaved(data: &[u8], entry: &SymbolSizeEntry) -> Vec<u8> {
 
 /// Initialize the physical module grid with structural elements.
 ///
-/// Writing order (last-write-wins for corners and intersections):
-///   1. Alignment borders (written first)
-///   2. Top row timing (alternating, c%2==0 → dark)
-///   3. Right column timing (alternating, r%2==0 → dark)
-///   4. Left column L-finder (all dark)
-///   5. Bottom row L-finder (all dark — highest precedence, written last)
+/// A multi-region symbol is a tiling of small frames: **every** data region has
+/// its own border, identical to the border of a single-region symbol.
 ///
-/// The L-finder takes final precedence because it overrides timing and
-/// alignment border values at corner intersections.
+/// ```text
+///   # . # . # .     top:    clock, dark at even offsets
+///   # ? ? ? ? #     right:  clock, dark at odd offsets
+///   # ? ? ? ? .     left:   solid
+///   # ? ? ? ? #     bottom: solid
+///   # ? ? ? ? .     (`?` = data, filled in by placement)
+///   # # # # # #
+/// ```
+///
+/// The solid edges are written last so they win at the corners.  The clocks
+/// meet in the top-right corner, which is therefore light; a scanner relies on
+/// that module to tell the orientation and the module count.
+///
+/// Version 0.2.0 drew the right-hand clock dark at *even* rows and placed each
+/// internal border solid line first, so no scanner could lock onto the symbol.
 fn init_grid(entry: &SymbolSizeEntry) -> Vec<Vec<bool>> {
     let &SymbolSizeEntry {
         symbol_rows,
@@ -489,43 +508,22 @@ fn init_grid(entry: &SymbolSizeEntry) -> Vec<Vec<bool>> {
 
     let mut grid = vec![vec![false; symbol_cols]; symbol_rows];
 
-    // 1. Alignment borders (written first — outer border overrides at edges)
-    for rr in 0..region_rows.saturating_sub(1) {
-        let ab_row0 = 1 + (rr + 1) * data_region_height + rr * 2;
-        let ab_row1 = ab_row0 + 1;
+    let (block_h, block_w) = (data_region_height + 2, data_region_width + 2);
+    for r in 0..symbol_rows {
         for c in 0..symbol_cols {
-            grid[ab_row0][c] = true;             // all dark
-            grid[ab_row1][c] = c % 2 == 0;      // alternating
+            let (y, x) = (r % block_h, c % block_w);
+            if y == 0 {
+                grid[r][c] = c % 2 == 0;
+            }
+            if x == block_w - 1 {
+                grid[r][c] = r % 2 == 1;
+            }
+            if x == 0 || y == block_h - 1 {
+                grid[r][c] = true;
+            }
         }
     }
-    for rc in 0..region_cols.saturating_sub(1) {
-        let ab_col0 = 1 + (rc + 1) * data_region_width + rc * 2;
-        let ab_col1 = ab_col0 + 1;
-        for r in 0..symbol_rows {
-            grid[r][ab_col0] = true;             // all dark
-            grid[r][ab_col1] = r % 2 == 0;      // alternating
-        }
-    }
-
-    // 2. Top row timing: alternating, dark at even columns
-    for c in 0..symbol_cols {
-        grid[0][c] = c % 2 == 0;
-    }
-
-    // 3. Right column timing: alternating, dark at even rows
-    for r in 0..symbol_rows {
-        grid[r][symbol_cols - 1] = r % 2 == 0;
-    }
-
-    // 4. Left column: all dark (L-finder left leg)
-    for r in 0..symbol_rows {
-        grid[r][0] = true;
-    }
-
-    // 5. Bottom row: all dark (L-finder bottom leg — overrides all other writes)
-    for c in 0..symbol_cols {
-        grid[symbol_rows - 1][c] = true;
-    }
+    debug_assert_eq!((region_rows * block_h, region_cols * block_w), (symbol_rows, symbol_cols));
 
     grid
 }
@@ -534,41 +532,44 @@ fn init_grid(entry: &SymbolSizeEntry) -> Vec<Vec<bool>> {
 // Utah placement algorithm
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Apply boundary wrap rules for out-of-bounds logical positions.
+/// Wrap an out-of-bounds position back into the logical matrix.
 ///
-/// From ISO/IEC 16022:2006 Annex F:
-///   row < 0 and col == 0:      → (1, 3)
-///   row < 0 and col == nCols:  → (0, col-2)
-///   row < 0:                   → (row+nRows, col-4)
-///   col < 0:                   → (row-4, col+nCols)
-fn apply_wrap(row: i32, col: i32, n_rows: i32, n_cols: i32) -> (i32, i32) {
-    if row < 0 && col == 0 {
-        return (1, 3);
-    }
-    if row < 0 && col == n_cols {
-        return (0, col - 2);
-    }
+/// From the placement program in ISO/IEC 16022:2006 Annex F.  A shape that
+/// sticks out of the top re-enters at the bottom, and one that sticks out of the
+/// left re-enters at the right, each shifted by an amount that depends on the
+/// matrix size modulo 8 so that no two codewords collide:
+///
+/// ```text
+///   if row < 0:  row += nRows;  col += 4 - ((nRows + 4) % 8)
+///   if col < 0:  col += nCols;  row += 4 - ((nCols + 4) % 8)
+/// ```
+///
+/// The two steps are sequential: a position can need both.
+fn apply_wrap(mut row: i32, mut col: i32, n_rows: i32, n_cols: i32) -> (i32, i32) {
     if row < 0 {
-        return (row + n_rows, col - 4);
+        row += n_rows;
+        col += 4 - ((n_rows + 4) % 8);
     }
     if col < 0 {
-        return (row - 4, col + n_cols);
+        col += n_cols;
+        row += 4 - ((n_cols + 4) % 8);
     }
     (row, col)
 }
 
 /// Place one 8-bit codeword using the standard "Utah" shape.
 ///
-/// The Utah shape (named for its resemblance to the US state of Utah):
+/// The Utah shape (named for its resemblance to the US state of Utah), with
+/// bits numbered 1 = MSB to 8 = LSB as in the standard:
 ///
 /// ```text
 /// col: c-2  c-1   c
-/// r-2:  .   [1]  [2]   bit 1 = LSB, bit 8 = MSB
+/// r-2: [1]  [2]   .
 /// r-1: [3]  [4]  [5]
 /// r  : [6]  [7]  [8]
 /// ```
 ///
-/// MSB (bit 8) is placed at (row, col), LSB (bit 1) at (row-2, col-1).
+/// (row, col) is the bottom-right cell and receives the least significant bit.
 fn place_utah(
     codeword: u8,
     row: i32, col: i32,
@@ -578,14 +579,14 @@ fn place_utah(
 ) {
     // (offset_row, offset_col, bit_index 7=MSB, 0=LSB)
     let placements: [(i32, i32, u8); 8] = [
-        (0,  0,  7),  // bit 8
-        (0, -1,  6),  // bit 7
-        (0, -2,  5),  // bit 6
-        (-1, 0,  4),  // bit 5
-        (-1,-1,  3),  // bit 4
-        (-1,-2,  2),  // bit 3
-        (-2, 0,  1),  // bit 2
-        (-2,-1,  0),  // bit 1
+        (-2, -2, 7),
+        (-2, -1, 6),
+        (-1, -2, 5),
+        (-1, -1, 4),
+        (-1, 0, 3),
+        (0, -2, 2),
+        (0, -1, 1),
+        (0, 0, 0),
     ];
     for (dr, dc, bit) in placements {
         let (wr, wc) = apply_wrap(row + dr, col + dc, n_rows, n_cols);
@@ -599,7 +600,11 @@ fn place_utah(
     }
 }
 
-/// Corner pattern 1 — top-left wrap.
+/// Corner pattern 1.
+///
+/// Where a diagonal runs off a corner the Utah shape cannot wrap cleanly, so
+/// the standard defines four fixed shapes.  Cells are listed MSB first: three
+/// or more in the bottom-left corner of the matrix, the rest in the top-right.
 fn place_corner1(
     codeword: u8,
     n_rows: i32, n_cols: i32,
@@ -607,14 +612,14 @@ fn place_corner1(
     used: &mut Vec<Vec<bool>>,
 ) {
     let positions: [(i32, i32, u8); 8] = [
-        (0,          n_cols - 2, 7),
-        (0,          n_cols - 1, 6),
-        (1,          0,          5),
-        (2,          0,          4),
-        (n_rows - 2, 0,          3),
-        (n_rows - 1, 0,          2),
-        (n_rows - 1, 1,          1),
-        (n_rows - 1, 2,          0),
+        (n_rows - 1, 0,          7),
+        (n_rows - 1, 1,          6),
+        (n_rows - 1, 2,          5),
+        (0,          n_cols - 2, 4),
+        (0,          n_cols - 1, 3),
+        (1,          n_cols - 1, 2),
+        (2,          n_cols - 1, 1),
+        (3,          n_cols - 1, 0),
     ];
     for (r, c, bit) in positions {
         if r >= 0 && r < n_rows && c >= 0 && c < n_cols {
@@ -627,7 +632,7 @@ fn place_corner1(
     }
 }
 
-/// Corner pattern 2 — top-right wrap.
+/// Corner pattern 2.
 fn place_corner2(
     codeword: u8,
     n_rows: i32, n_cols: i32,
@@ -635,14 +640,14 @@ fn place_corner2(
     used: &mut Vec<Vec<bool>>,
 ) {
     let positions: [(i32, i32, u8); 8] = [
-        (0,          n_cols - 2, 7),
-        (0,          n_cols - 1, 6),
-        (1,          n_cols - 1, 5),
-        (2,          n_cols - 1, 4),
-        (n_rows - 1, 0,          3),
-        (n_rows - 1, 1,          2),
-        (n_rows - 1, 2,          1),
-        (n_rows - 1, 3,          0),
+        (n_rows - 3, 0,          7),
+        (n_rows - 2, 0,          6),
+        (n_rows - 1, 0,          5),
+        (0,          n_cols - 4, 4),
+        (0,          n_cols - 3, 3),
+        (0,          n_cols - 2, 2),
+        (0,          n_cols - 1, 1),
+        (1,          n_cols - 1, 0),
     ];
     for (r, c, bit) in positions {
         if r >= 0 && r < n_rows && c >= 0 && c < n_cols {
@@ -655,7 +660,7 @@ fn place_corner2(
     }
 }
 
-/// Corner pattern 3 — bottom-left wrap.
+/// Corner pattern 3.
 fn place_corner3(
     codeword: u8,
     n_rows: i32, n_cols: i32,
@@ -663,14 +668,14 @@ fn place_corner3(
     used: &mut Vec<Vec<bool>>,
 ) {
     let positions: [(i32, i32, u8); 8] = [
-        (0,          n_cols - 1, 7),
-        (1,          0,          6),
-        (2,          0,          5),
-        (n_rows - 2, 0,          4),
-        (n_rows - 1, 0,          3),
-        (n_rows - 1, 1,          2),
-        (n_rows - 1, 2,          1),
-        (n_rows - 1, 3,          0),
+        (n_rows - 3, 0,          7),
+        (n_rows - 2, 0,          6),
+        (n_rows - 1, 0,          5),
+        (0,          n_cols - 2, 4),
+        (0,          n_cols - 1, 3),
+        (1,          n_cols - 1, 2),
+        (2,          n_cols - 1, 1),
+        (3,          n_cols - 1, 0),
     ];
     for (r, c, bit) in positions {
         if r >= 0 && r < n_rows && c >= 0 && c < n_cols {
@@ -683,7 +688,7 @@ fn place_corner3(
     }
 }
 
-/// Corner pattern 4 — right-edge wrap for odd-dimension matrices.
+/// Corner pattern 4 — used when the column count is a multiple of 8.
 fn place_corner4(
     codeword: u8,
     n_rows: i32, n_cols: i32,
@@ -691,14 +696,14 @@ fn place_corner4(
     used: &mut Vec<Vec<bool>>,
 ) {
     let positions: [(i32, i32, u8); 8] = [
-        (n_rows - 3, n_cols - 1, 7),
-        (n_rows - 2, n_cols - 1, 6),
-        (n_rows - 1, n_cols - 3, 5),
-        (n_rows - 1, n_cols - 2, 4),
-        (n_rows - 1, n_cols - 1, 3),
-        (0,          0,          2),
-        (1,          0,          1),
-        (2,          0,          0),
+        (n_rows - 1, 0,          7),
+        (n_rows - 1, n_cols - 1, 6),
+        (0,          n_cols - 3, 5),
+        (0,          n_cols - 2, 4),
+        (0,          n_cols - 1, 3),
+        (1,          n_cols - 3, 2),
+        (1,          n_cols - 2, 1),
+        (1,          n_cols - 1, 0),
     ];
     for (r, c, bit) in positions {
         if r >= 0 && r < n_rows && c >= 0 && c < n_cols {
@@ -743,7 +748,7 @@ pub(crate) fn utah_placement(codewords: &[u8], n_rows: usize, n_cols: usize) -> 
 
     loop {
         // Corner patterns
-        if row == nr && col == 0 && (nr % 4 == 0 || nc % 4 == 0) {
+        if row == nr && col == 0 {
             place_one(place_corner1, &mut cw_idx, &mut grid, &mut used);
         }
         if row == nr - 2 && col == 0 && nc % 4 != 0 {
@@ -806,13 +811,16 @@ pub(crate) fn utah_placement(codewords: &[u8], n_rows: usize, n_cols: usize) -> 
         }
     }
 
-    // Fill residual unset modules with (r + c) % 2 == 1 (dark at odd positions)
-    for r in 0..n_rows {
-        for c in 0..n_cols {
-            if !used[r][c] {
-                grid[r][c] = (r + c) % 2 == 1;
-            }
-        }
+    // Some sizes leave a 2×2 square in the bottom-right corner that no codeword
+    // reaches.  The standard fills it with a dark diagonal:
+    //
+    //     # .
+    //     . #
+    //
+    // Every other module has been assigned by now.
+    if !used[n_rows - 1][n_cols - 1] {
+        grid[n_rows - 1][n_cols - 1] = true;
+        grid[n_rows - 2][n_cols - 2] = true;
     }
 
     grid
@@ -974,9 +982,9 @@ pub fn encode_and_layout(
     if cfg.quiet_zone_modules == 0 {
         cfg.quiet_zone_modules = 1;
     }
-    // layout() returns Result<PaintScene, Barcode2DError>; we expect it to
-    // succeed for a valid grid (invalid config would be a programming error).
-    Ok(layout(&grid, &cfg).expect("layout failed for valid data-matrix grid"))
+    // The config comes from the caller, so a refusal is bad input: report it.
+    // (Up to 0.2.0 this was an `expect`, and a zero module size panicked.)
+    layout(&grid, &cfg).map_err(|e| DataMatrixError::InvalidLayout(e.to_string()))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1198,23 +1206,13 @@ mod tests {
         for c in 0..cols {
             assert!(grid.modules[rows - 1][c], "bottom row[{c}] should be dark for '{input}'");
         }
-        // Timing: top row alternating (skip last col — right-col overrides to dark)
-        for c in 0..cols - 1 {
-            let expected = c % 2 == 0;
-            assert_eq!(
-                grid.modules[0][c], expected,
-                "top row[{c}] expected {expected} for '{input}'"
-            );
+        // Timing: top row alternating, ending light in the top-right corner.
+        for c in 0..cols {
+            assert_eq!(grid.modules[0][c], c % 2 == 0, "top row[{c}] for '{input}'");
         }
-        // Top-right corner: dark (right-col timing: row 0 → even → dark)
-        assert!(grid.modules[0][cols - 1], "top-right corner should be dark for '{input}'");
-        // Timing: right col alternating (skip last row — L-finder overrides to dark)
-        for r in 0..rows - 1 {
-            let expected = r % 2 == 0;
-            assert_eq!(
-                grid.modules[r][cols - 1], expected,
-                "right col[{r}] expected {expected} for '{input}'"
-            );
+        // Timing: right col alternating, dark at odd rows.
+        for r in 0..rows {
+            assert_eq!(grid.modules[r][cols - 1], r % 2 == 1, "right col[{r}] for '{input}'");
         }
         // Corners
         assert!(grid.modules[0][0], "top-left corner should be dark");

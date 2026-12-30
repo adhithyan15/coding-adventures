@@ -82,6 +82,7 @@ dependencies = [
 name = "hnl-bricks-mem"
 version = "0.1.1"
 dependencies = [
+ "coding_adventures_sha256",
  "hnl-bricks-comb",
  "hnl-builder",
 ]
@@ -119,6 +120,7 @@ dependencies = [
  "drat-check",
  "hnl-aig",
  "hnl-flat",
+ "lrat-check",
 ]
 
 [[package]]
@@ -187,6 +189,10 @@ version = "0.2.0"
 dependencies = [
  "transistors",
 ]
+
+[[package]]
+name = "lrat-check"
+version = "0.1.0"
 
 [[package]]
 name = "memchr"

@@ -1,0 +1,217 @@
+{
+  "schema_version": 1,
+  "profile": "rosie-v1.4.1-r0d-choice-syntax",
+  "upstream_commit": "24dd25e12e650595bb9d37e2d4d12eb45408487a",
+  "provenance": "Independently authored syntax structures and byte ranges; matching observations are separate and do not generate these expected trees.",
+  "grammars": [
+    {
+      "path": "code/grammars/rosie/rosie-choice.tokens",
+      "sha256": "0511ec8f948c48160095da81559718691d0180b662aa1ce0fddb11005f2a4ae0"
+    },
+    {
+      "path": "code/grammars/rosie/rosie-choice.grammar",
+      "sha256": "177090aeb5420eaa2f41a77e9028afa5548d1f449a11a293c6883ace626b16f4"
+    }
+  ],
+  "source_evidence": [
+    {
+      "url": "https://gitlab.com/rosie-pattern-language/rosie/-/raw/24dd25e12e650595bb9d37e2d4d12eb45408487a/doc/rpl.md",
+      "bytes": 40034,
+      "sha256": "0608553164389deca91cc91bd6646b3fb4c696eb796cee21b33f1e32a162748f"
+    },
+    {
+      "url": "https://gitlab.com/rosie-pattern-language/rosie/-/raw/24dd25e12e650595bb9d37e2d4d12eb45408487a/rpl/rosie/rpl_1_3.rpl",
+      "bytes": 9285,
+      "sha256": "222d99f6d8e6c0de220d21adc78da75840b9e9d29b6a0a856a1e2ba55ab59caa"
+    },
+    {
+      "url": "https://gitlab.com/rosie-pattern-language/rosie/-/raw/24dd25e12e650595bb9d37e2d4d12eb45408487a/src/lua/compile.lua",
+      "bytes": 31175,
+      "sha256": "94b1b24670fb05d6446551b4afe5547b07057acf0d6d38d2d02fd7abd110fff0"
+    },
+    {
+      "url": "https://gitlab.com/rosie-pattern-language/rosie/-/raw/24dd25e12e650595bb9d37e2d4d12eb45408487a/src/lua/expand.lua",
+      "bytes": 25316,
+      "sha256": "128659b5b84f9db76a0a3e4ef95a60421c71eb545425c12846fd1f84abf9198e"
+    }
+  ],
+  "cases": [
+    {
+      "id": "literal-choice",
+      "source": "{\"a\" / \"b\"}",
+      "tree": {
+        "choice": [
+          {
+            "value": "a",
+            "span": [
+              1,
+              4
+            ]
+          },
+          {
+            "value": "b",
+            "span": [
+              7,
+              10
+            ]
+          }
+        ],
+        "span": [
+          0,
+          11
+        ]
+      }
+    },
+    {
+      "id": "class-arm",
+      "source": "{\"a\" / [bc]}",
+      "tree": {
+        "choice": [
+          {
+            "value": "a",
+            "span": [
+              1,
+              4
+            ]
+          },
+          {
+            "list": [
+              98,
+              99
+            ],
+            "span": [
+              7,
+              11
+            ]
+          }
+        ],
+        "span": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "id": "choice-in-sequence",
+      "source": "{\"x\" {\"a\" / [bc]} \"y\"}",
+      "tree": {
+        "raw": [
+          {
+            "value": "x",
+            "span": [
+              1,
+              4
+            ]
+          },
+          {
+            "choice": [
+              {
+                "value": "a",
+                "span": [
+                  6,
+                  9
+                ]
+              },
+              {
+                "list": [
+                  98,
+                  99
+                ],
+                "span": [
+                  12,
+                  16
+                ]
+              }
+            ],
+            "span": [
+              5,
+              17
+            ]
+          },
+          {
+            "value": "y",
+            "span": [
+              18,
+              21
+            ]
+          }
+        ],
+        "span": [
+          0,
+          22
+        ]
+      }
+    },
+    {
+      "id": "nested-arm",
+      "source": "{\"a\" / {\"b\" / \"c\"}}",
+      "tree": {
+        "choice": [
+          {
+            "value": "a",
+            "span": [
+              1,
+              4
+            ]
+          },
+          {
+            "choice": [
+              {
+                "value": "b",
+                "span": [
+                  8,
+                  11
+                ]
+              },
+              {
+                "value": "c",
+                "span": [
+                  14,
+                  17
+                ]
+              }
+            ],
+            "span": [
+              7,
+              18
+            ]
+          }
+        ],
+        "span": [
+          0,
+          19
+        ]
+      }
+    },
+    {
+      "id": "bare",
+      "source": "\"a\" / \"b\"",
+      "error": "SFX-ROS-003"
+    },
+    {
+      "id": "mixed-precedence",
+      "source": "{\"a\" \"b\" / \"c\" \"d\"}",
+      "error": "SFX-ROS-003"
+    },
+    {
+      "id": "empty-arm",
+      "source": "{\"a\" /}",
+      "error": "SFX-ROS-005"
+    },
+    {
+      "id": "empty-literal",
+      "source": "{\"a\" / \"\"}",
+      "error": "SFX-ROS-004"
+    },
+    {
+      "id": "unicode",
+      "source": "{\"a\" / \"\u00e9\"}",
+      "error": "SFX-ROS-004"
+    },
+    {
+      "id": "duplicate-class",
+      "source": "{\"a\" / [aa]}",
+      "error": "SFX-ROS-014"
+    }
+  ]
+}

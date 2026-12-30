@@ -11,7 +11,7 @@
  *   BUILD_windows, BUILD_mac_and_linux)
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from "@coding-adventures/test-bootstrap";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
@@ -26,6 +26,7 @@ import {
   getBuildFile,
   SKIP_DIRS,
 } from "../src/discovery.js";
+import { buildCli } from "./setup-cli.mjs";
 
 // ---------------------------------------------------------------------------
 // Test helpers
@@ -304,6 +305,13 @@ describe("getBuildFile", () => {
 // Tests: discoverPackages
 // ---------------------------------------------------------------------------
 
+// The compiled CLI, built once for this file (see setup-cli.mjs).
+let cli: ReturnType<typeof buildCli> | undefined;
+beforeAll(() => {
+  cli = buildCli();
+});
+afterAll(() => cli?.dispose());
+
 describe("discoverPackages", () => {
   let tmpDir: string;
 
@@ -534,9 +542,9 @@ describe("discoverPackages", () => {
     );
     const root = materializeSharedDiscoveryFixture(fixture);
     try {
-      expect(process.env.BUILD_TOOL_TEST_CLI_DIR).toBeDefined();
+      expect(cli?.dir).toBeDefined();
       const entrypoint = path.join(
-        process.env.BUILD_TOOL_TEST_CLI_DIR!,
+        cli!.dir,
         "index.js",
       );
       const result = spawnSync(

@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "scope": "Four finite official compile-only observations to locate newline normalization; no matcher and no inferred normalization model.",
+  "executable": "/workspace/safex-research/pomsky-official-v0.12.0/pomsky-bin-x86_64-unknown-linux-gnu/pomsky",
+  "executable_sha256": "afe0362508ec10ff0952c494273dd7f799a9979533dd401d0a78dd349998f2e9",
+  "runner_sha256": "5c8dd56c633d8488bd29bde67c76ecef4bd62f4ffea18fcffa7d0fe44d9d99fb",
+  "argv": [
+    "/workspace/safex-research/pomsky-official-v0.12.0/pomsky-bin-x86_64-unknown-linux-gnu/pomsky",
+    "--flavor",
+    "rust",
+    "--json"
+  ],
+  "limits": {
+    "input_bytes": 65536,
+    "stdout_bytes": 262144,
+    "stderr_bytes": 65536,
+    "wall_seconds": 3,
+    "cpu_seconds": 2,
+    "address_space_bytes": 536870912,
+    "stack_bytes": 8388608,
+    "open_files": 32,
+    "file_bytes": 1048576,
+    "core_bytes": 0
+  },
+  "original_fixture_sha256": "3e4c3572e80c8decf65523455de87fa3786a60c2df79f75947d44b3f5e157f55",
+  "cases": [
+    {
+      "id": "bare-cr-comment",
+      "source": "'a' #comment\r'b'",
+      "source_sha256": "e9935d84a72424614600617841da9cc5ffd09eb44f49dcc6bc1ca4217bf36a56",
+      "status": 0,
+      "stdout_sha256": "2e3c33301543490fdc533630104b87c497cca8919141f4bc811c86304742ac3f",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response": {
+        "version": "1",
+        "success": true,
+        "path": null,
+        "output": "a",
+        "diagnostics": [],
+        "timings": {
+          "all": 48,
+          "tests": 0
+        }
+      },
+      "rust_regex": "a",
+      "rust_regex_sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+    },
+    {
+      "id": "crlf-in-literal",
+      "source": "\"a\r\nb\"",
+      "source_sha256": "6d43686a6f9373a89671ac07215e8af25eee2e781f56b81ffd5dade3d71598be",
+      "status": 0,
+      "stdout_sha256": "59bcb0af4a9868e1b1ad06b6ccd53c9afa811d5702938f35df71ef2c1376a3bf",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response": {
+        "version": "1",
+        "success": true,
+        "path": null,
+        "output": "a\\nb",
+        "diagnostics": [],
+        "timings": {
+          "all": 135,
+          "tests": 0
+        }
+      },
+      "rust_regex": "a\\nb",
+      "rust_regex_sha256": "b5b65540b7c88230a6d62d928cd450d3be458c25e870d4750f754404324797b4"
+    },
+    {
+      "id": "cr-lf-across-literals",
+      "source": "'a\r''\nb'",
+      "source_sha256": "34a973995a8e9fabe5889e2f33aad3aaa27db92764abb783a6eb991ad775af03",
+      "status": 0,
+      "stdout_sha256": "de8d5be7f1d1cfd26c90593bff69b4ba959bc749ce418284c3931cf44c49cd26",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response": {
+        "version": "1",
+        "success": true,
+        "path": null,
+        "output": "a\\n\\nb",
+        "diagnostics": [],
+        "timings": {
+          "all": 47,
+          "tests": 0
+        }
+      },
+      "rust_regex": "a\\n\\nb",
+      "rust_regex_sha256": "4b3865fe7e43a614699f1a67533451a319a805651db1c70985090b4c2c7816b5"
+    },
+    {
+      "id": "consecutive-cr-in-literal",
+      "source": "\"a\r\rb\"",
+      "source_sha256": "d8d262917264f1f741c4cd3fbc33ae3b6d25f793a3b9e67364043466d8c9455d",
+      "status": 0,
+      "stdout_sha256": "502c1aecbcd4b7a0a46d140c91d0e29b3e00f9aa243c457dc630200ffd78d056",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response": {
+        "version": "1",
+        "success": true,
+        "path": null,
+        "output": "a\\n\\rb",
+        "diagnostics": [],
+        "timings": {
+          "all": 46,
+          "tests": 0
+        }
+      },
+      "rust_regex": "a\\n\\rb",
+      "rust_regex_sha256": "085cc05b80c5c47bd4b4d831a1a9271984546503db85efeaa3dee51c68287e32"
+    }
+  ]
+}

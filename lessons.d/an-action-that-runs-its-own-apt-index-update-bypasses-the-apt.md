@@ -24,3 +24,7 @@ pins this, and it found two deploy workflows with the same exposure.
 Do differently: when a contract test scans workflow text for a command, also
 ask which pinned actions run that command internally, and guard them by step
 shape (`uses:` plus inputs) instead of by command text.
+
+Later: `setup-chrome` was replaced by the local `.github/actions/setup-chrome`,
+which installs its libraries through `apt-install.sh`. The prune-first test was
+replaced by `test_setup_chrome_installs_its_libraries_through_the_wrapper`.

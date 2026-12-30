@@ -1,0 +1,1 @@
+- Added `LinkRegion` values in logical document-content coordinates.

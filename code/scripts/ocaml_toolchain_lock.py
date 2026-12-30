@@ -1296,9 +1296,10 @@ def _require_generic_ci_runs_lock_tests(workflow_text: str) -> None:
     build-ocaml.yml no longer runs when ci.yml changes, so the only check of
     ci.yml's OCaml bootstrap on such a change is this test, run by ci.yml's own
     ``contracts`` job. The workflow-extracted Windows probe regression is also
-    scheduled there. A ci.yml edit that dropped either line, or gated the job
-    or step behind a condition, would otherwise pass unchecked. Text-level on
-    purpose: the contracts job uses YAML the restricted parser does not accept.
+    scheduled there. The metadata selector includes all workflow edits. The
+    metadata step must use that selector inside an unconditional contracts
+    job; ci-gate checks both the job and selected step outcomes.
+    The contracts job uses YAML the restricted parser does not accept.
     """
 
     lines = workflow_text.splitlines()
@@ -1320,14 +1321,13 @@ def _require_generic_ci_runs_lock_tests(workflow_text: str) -> None:
     )
     if steps_at is None:
         raise ContractError("generic CI jobs.contracts has no steps")
-    # Job keys sit at four spaces wherever they appear (YAML key order is free),
-    # so the whole job is scanned: a condition or a tolerated failure makes the
-    # test's result meaningless.
-    for key in ("if:", "continue-on-error:"):
-        if any(line.startswith(f"    {key}") for line in job):
-            raise ContractError(
-                f"generic CI jobs.contracts must not set {key[:-1]}"
-            )
+    # Scan the entire job because YAML job keys can appear after the steps.
+    if any(line.startswith("    if:") for line in job):
+        raise ContractError("generic CI jobs.contracts must not set a job-level if")
+    if any(line.startswith("    env:") for line in job):
+        raise ContractError("generic CI jobs.contracts must not set a job-level env")
+    if any(line.startswith("    continue-on-error:") for line in job):
+        raise ContractError("generic CI jobs.contracts must not set continue-on-error")
 
     step_header = f"      - name: {GENERIC_CI_LOCK_TEST_STEP}"
     try:
@@ -1345,10 +1345,20 @@ def _require_generic_ci_runs_lock_tests(workflow_text: str) -> None:
         len(job),
     )
     step = job[step_start:step_end]
-    # A condition skips the test; continue-on-error ignores its failure; a
+    # Only the exact package-local selector may skip the test;
+    # continue-on-error ignores its failure; a
     # custom shell (e.g. `bash {0}`) drops `-e`, so a failing command no longer
     # fails the step.
-    for key in ("if:", "continue-on-error:", "shell:"):
+    selectors = [line for line in step if line.startswith("        if:")]
+    if selectors != ["        if: needs.detect.outputs.contracts_required == 'true'"]:
+        raise ContractError(
+            f"generic CI {GENERIC_CI_LOCK_TEST_STEP!r} step must use the metadata selector"
+        )
+    if any(line.startswith("        continue-on-error:") for line in step):
+        raise ContractError(
+            f"generic CI {GENERIC_CI_LOCK_TEST_STEP!r} step must not set continue-on-error"
+        )
+    for key in ("shell:",):
         if any(line.startswith(f"        {key}") for line in step):
             raise ContractError(
                 f"generic CI {GENERIC_CI_LOCK_TEST_STEP!r} step must not set {key[:-1]}"

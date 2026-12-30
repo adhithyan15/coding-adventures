@@ -1,0 +1,14 @@
+{
+  "private_source_sha256": "1c82e5c2bac38306cafc5b6894845a99e371236863bc0da185de06ba836a7efc",
+  "extraction_changes": [
+    "Model-specific admission import replaced by mandatory launch_decision parameter without a default.",
+    "Docstring states provider obligations; explicit mode transmission is an intentional lifecycle correction, not a frozen-source replacement.",
+    "Transmit and persist explicit fresh/resume mode; #23918 logged before correction. Providers must independently enforce durable freshness and complete-checkpoint-only resume."
+  ],
+  "qualification_scope": "Portable owned-collaborator controls, not automatic transfer of original private native/full-model qualification.",
+  "references": [
+    23828,
+    23823,
+    23918
+  ]
+}

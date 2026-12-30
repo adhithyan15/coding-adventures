@@ -1,7 +1,8 @@
 mod common;
 
+use coding_adventures_test_bootstrap::Limits;
 use coding_adventures_test_bootstrap::{
-    pbt::{check_property, PbtOptions},
+    pbt::{check_property_with, PbtOptions},
     prng::SplitMix64,
     Verdict,
 };
@@ -27,11 +28,12 @@ fn seeded_graphs_match_independent_floyd_warshall_oracle() {
         max_shrink_steps: 256,
         is_ci: false,
     };
-    let verdict = check_property(
+    let verdict = check_property_with(
         SEED,
         &options,
+        Limits::default(),
         generate_case,
-        |case| check_graph_case(case).is_ok(),
+        |case, _| check_graph_case(case).is_ok(),
         |candidate, property| {
             let mut current = candidate;
             let mut steps = 0;

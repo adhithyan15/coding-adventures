@@ -10,7 +10,8 @@
  * - Sorts packages alphabetically
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, fn } from "@coding-adventures/test-bootstrap";
+import { spawnSync } from "node:child_process";
 import {
   formatReport,
   formatDuration,
@@ -170,20 +171,29 @@ describe("formatReport", () => {
 });
 
 describe("printReport", () => {
-  it("writes the formatted report to stdout", () => {
+  it("hands the formatted report to the injected writer", () => {
     const results = new Map<string, BuildResult>();
     results.set("python/a", makeResult("python/a", "built", 1.5));
-    const original = process.stdout.write;
-    let captured = "";
-    process.stdout.write = ((chunk: string | Uint8Array): boolean => {
-      captured += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf-8");
-      return true;
-    }) as typeof process.stdout.write;
-    try {
-      printReport(results);
-    } finally {
-      process.stdout.write = original;
-    }
-    expect(captured).toContain("python/a");
+    const write = fn<(text: string) => void>();
+    printReport(results, write);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledWith(formatReport(results));
+  });
+
+  it("writes to standard output when no writer is given", () => {
+    // Read the real stream of a child process rather than replacing
+    // process.stdout.write in this one.
+    const reporter = new URL("../src/reporter.ts", import.meta.url).href;
+    const hook = new URL("./resolve-ts.mjs", import.meta.url).href;
+    const script = `const { printReport } = await import(${JSON.stringify(reporter)});
+      printReport(new Map([["python/a", { packageName: "python/a", status: "built", duration: 1.5 }]]));`;
+    const child = spawnSync(
+      process.execPath,
+      ["--experimental-transform-types", "--import", hook, "--input-type=module", "-e", script],
+      { encoding: "utf-8", env: { ...process.env, NODE_V8_COVERAGE: "" }, timeout: 30_000 },
+    );
+    expect(child.status, child.stderr).toBe(0);
+    expect(child.stdout).toContain("Build Report");
+    expect(child.stdout).toContain("python/a");
   });
 });

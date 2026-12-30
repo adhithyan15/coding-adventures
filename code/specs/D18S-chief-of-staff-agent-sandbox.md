@@ -1033,7 +1033,7 @@ them, with or without the capability:
 
 | Platform | What the base grants every agent |
 |---|---|
-| Linux | seccomp allows `getrandom`, `clock_gettime`, `clock_getres`, `gettimeofday`, `nanosleep`, `clock_nanosleep`, `clone` with `CLONE_THREAD` and `futex` (`clone3` answers `ENOSYS`, so libc falls back to `clone`); Landlock grants read of `/dev/urandom` |
+| Linux | seccomp allows `getrandom`, `clock_gettime`, `clock_getres`, `gettimeofday`, `nanosleep`, `clock_nanosleep`, `clone` with `CLONE_THREAD` and no `CLONE_NEW*` bit, and `futex` (`clone3` answers `ENOSYS`, so libc falls back to `clone`); Landlock grants read of `/dev/urandom` |
 | macOS | Seatbelt allows reading `/dev/urandom` and `/dev/random`; it does not mediate the clock, `getentropy` or thread creation |
 | Windows, FreeBSD, OpenBSD | AppContainer (and a job that limits processes, not threads), Capsicum capability mode and `pledge("stdio")` all leave randomness, the clock and threads available |
 
@@ -1404,8 +1404,13 @@ through S-I3 before two weeks are spent on Windows.
      memory, signals, futexes, time, reading and writing its descriptors,
      opening files (which Landlock then decides), and exiting.
    - Argument filters:
-     - `clone` only with `CLONE_THREAD`, so threads are allowed but processes
-       are not;
+     - `clone` only with `CLONE_THREAD` and none of the namespace flags
+       `CLONE_NEWNS`, `CLONE_NEWCGROUP`, `CLONE_NEWUTS`, `CLONE_NEWIPC`,
+       `CLONE_NEWUSER`, `CLONE_NEWPID` and `CLONE_NEWNET`, so threads are
+       allowed but processes and new namespaces are not. The kernel's own
+       refusals are not relied on: it rejects only the user and PID flags
+       beside `CLONE_THREAD`, and the rest only for a caller without
+       `CAP_SYS_ADMIN` (#22726);
      - `clone3` returns `ENOSYS`, so libc falls back to `clone`;
      - `ioctl` never with `TIOCSTI` or `TIOCLINUX`;
      - `prctl` only to get or set a thread name;
@@ -1607,6 +1612,13 @@ through S-I3 before two weeks are spent on Windows.
          host's hello and its Ready (issue 22138).
      - Length bounds already exist on every frame and field, and are
        unchanged.
+     - The request budget does not bound the CPU a host can cost: heartbeats
+       are not requests, and a refusal is still a decryption and an
+       encryption. Since issue 22506 every frame is also charged to a frame
+       budget (256 at once, 128 a second), and the host's pump waits, rather
+       than refusing, until it has a token. D18R (**Frame budget**) describes
+       it. It supersedes the 64-records-per-`refresh` bound above, which went
+       when the pump took over from `refresh`.
    - **P2.6c, beneath-resolution (S-K5).** It lives in
      `chief-of-staff-broker-roots`. No brokered `fs:*` operation exists
      yet; when one does, it must go through this crate.
@@ -1804,7 +1816,11 @@ through S-I3 before two weeks are spent on Windows.
        that agent's write channels. There is at most one live broker per
        agent. The order matters: the old broker is killed *and reaped*
        (P2.6b's kill-before-reap) before the abandon. A slow old broker
-       must not commit after its reservation was abandoned.
+       must not commit after its reservation was abandoned. The abandon runs
+       on the new broker's relay thread, off the control-plane lock (issue
+       22681); until that thread finishes, no other broker is launched for the
+       agent or for a channel it may write, so it cannot clear a newer
+       broker's reservation (D18R).
      - The daemon still mints message ids and timestamps, so timestamps
        share one origin. That makes the receiver's duplicate-id check (a
        message id must not come back at another sequence) the broker's own
@@ -2023,13 +2039,17 @@ through S-I3 before two weeks are spent on Windows.
         - The broker is verified and launched on its relay's thread, off the
           daemon's control-plane lock (issue 22659), and the supervisor does
           not wait for it or for its Ready (issue 22645): the host's process
-          is spawned at once and is offered its secure channel only after
+          is spawned without waiting for the broker and is offered its secure channel only after
           Ready has passed (D18R). The host's end ends the
           broker; the broker's end, or a violation, ends the host. Both are
           killed and reaped.
-        - At most one live broker per agent: a relaunch waits until the old
-          relay thread has joined. Only then are pending reservations
-          abandoned.
+        - At most one live broker per agent, and per writable channel: a
+          relaunch waits until the old relay thread has joined. Only then does
+          the new relay thread abandon pending reservations (issue 22681).
+        - The agent package is verified on a preparation thread, off the lock
+          (issue 22681). The host is spawned by a later `start`, under the
+          lock, after the bindings are read (D18R). The host's own
+          verification against the registered digest is unchanged.
         - The relay thread answers the host itself, through a shared host
           link (the secure channel and the writer behind one lock). So a
           channel operation does not wait for the next refresh.
@@ -2224,6 +2244,51 @@ through S-I3 before two weeks are spent on Windows.
         holds the supervisor: another host's requests and heartbeats are
         served meanwhile (tested with a dispatcher that blocks until
         released).
+
+        **Tool deadlines (#22545).** A tool handler is synchronous and
+        cannot be stopped from outside, so a hung one used to hold its
+        host's dispatch worker for ever. The daemon, the application
+        boundary that may own threads, enforces each tool's timeout:
+        - **Deadline.** Every model-tool call, smart-home and agent tools
+          alike, carries `deadline_at = requested_at + timeout_seconds *
+          1000` (saturating, Unix ms). A definition with no
+          `timeout_seconds` gets 60 s, which is above every timeout declared
+          by a tool the daemon offers (the longest is `net.fetch`'s 45 s).
+          Handlers see it as `ToolExecutionContext::deadline_at`, and
+          `net.fetch` takes the earlier of it and its own 45 s (D18V V-R5).
+        - **Bounded pool.** The call runs on one of a fixed number of tool
+          workers, shared by all hosts: `[data_plane] tool_workers`, 16 by
+          default, 1 to 256. The dispatch worker waits for it no longer than
+          the timeout.
+        - **Abandoned results.** A call still running at its deadline is
+          answered `ToolTimeout` (`details.reason = "deadline_exceeded"`).
+          The handler keeps running and what it returns is dropped, never
+          delivered. Its worker rejoins the pool when it returns.
+        - **Refusal when full.** With every worker busy, a new call is
+          refused at once and never run: `ToolConflict`
+          (`details.reason = "tool_workers_busy"`), the kind already used
+          when a bounded resource such as the lease table is full. Not
+          `ToolTimeout`, which would leave open whether the call happened.
+          Nothing is queued and no thread is added.
+        - **Panics.** A handler that panics gives the host an internal
+          failure for that call, and the worker survives. (The host is no
+          longer ended for it: the panic is no longer on its dispatch
+          worker.)
+
+        **Residuals, recorded.**
+        - `ToolTimeout` does not mean nothing happened. A call with side
+          effects may complete after it, and records its handler writes
+          itself (the smart-home authorization audit) then show the late
+          outcome.
+        - `CancellationToken` is a plain copied flag that nothing outside
+          the handler can set, so a timed-out handler is not asked to stop.
+        - The system DNS lookup in `net.fetch` cannot be interrupted. The
+          caller gets its answer on time, but a hung resolver keeps one tool
+          worker occupied until the operating system gives up.
+        - The pool has no per-host share. One host whose calls hang can fill
+          it, after which every host's tool calls are refused until a
+          handler returns. The same holds for handlers queued on one lock,
+          such as the smart-home controller's.
 7. **macOS Seatbelt** (Tier A). macOS has none of the three things the
    Linux applier (steps 4 and 5) is built on:
    - there is no `execveat`, so every exec is by path;

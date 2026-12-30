@@ -44,8 +44,15 @@
  * - **Group** (``( A )``): Just a parenthesized sub-expression.
  */
 
-import { LEX_ERROR, type Token, type Trivia } from "@coding-adventures/lexer";
+import {
+  LEX_ERROR,
+  TOKEN_PRECEDED_BY_NEWLINE,
+  TOKEN_PRECEDED_BY_SPACE,
+  type Token,
+  type Trivia,
+} from "@coding-adventures/lexer";
 import type {
+  AdjacencyPredicate,
   GrammarElement,
   GrammarRule,
   ParserGrammar,
@@ -1202,6 +1209,9 @@ export class GrammarParser {
       case "negative_lookahead":
         result = this.matchLookahead(element.element) ? null : [];
         break;
+      case "adjacency_predicate":
+        result = this.adjacencyHolds(element.predicate) ? [] : null;
+        break;
       // Extension: one required match, then zero or more.
       case "one_or_more":
         result = this.matchOneOrMore(element.element);
@@ -1261,8 +1271,12 @@ export class GrammarParser {
   ): Array<ASTNode | Token> {
     while (true) {
       const saveRep = this.pos;
+      const repMark = this.undoLog.length;
       const result = this.matchElement(element);
-      if (result === null) {
+      // A zero-width success provides no starting position for another
+      // iteration. Undo its speculation just as for a failed match.
+      if (result === null || this.pos === saveRep) {
+        this.rollback(repMark);
         this.pos = saveRep;
         break;
       }
@@ -1329,6 +1343,46 @@ export class GrammarParser {
   }
 
   /**
+   * Find the next significant token and its leading gap without moving the
+   * cursor. Token-source reads count toward the memoized lookahead extent.
+   */
+  private nextTokenGap(from: number): { index: number; flags: number } {
+    let index = from;
+    let flags = 0;
+    let token = this.hasToken(index) ? this.tokenAt(index) : undefined;
+    while (!this.newlinesSignificant && token?.type === "NEWLINE") {
+      flags |= TOKEN_PRECEDED_BY_SPACE | TOKEN_PRECEDED_BY_NEWLINE;
+      index++;
+      if (this.source !== null) this.charge(1);
+      token = this.hasToken(index) ? this.tokenAt(index) : undefined;
+    }
+    // Token sources already return their terminal EOF past the end. An
+    // array can do the same if it actually contains an EOF token.
+    if (token === undefined && this.tokens[this.tokens.length - 1]?.type === "EOF") {
+      token = this.tokenAt(index);
+    }
+    return { index, flags: flags | (token?.flags ?? 0) };
+  }
+
+  private adjacencyHolds(predicate: AdjacencyPredicate): boolean {
+    const next = this.nextTokenGap(this.pos);
+    switch (predicate) {
+      case "space_before":
+        return (next.flags & TOKEN_PRECEDED_BY_SPACE) !== 0;
+      case "no_space_before":
+        return (next.flags & TOKEN_PRECEDED_BY_SPACE) === 0;
+      case "newline_before":
+        return (next.flags & TOKEN_PRECEDED_BY_NEWLINE) !== 0;
+      case "no_newline_before":
+        return (next.flags & TOKEN_PRECEDED_BY_NEWLINE) === 0;
+      case "space_after_next":
+        return (this.nextTokenGap(next.index + 1).flags & TOKEN_PRECEDED_BY_SPACE) !== 0;
+      case "no_space_after_next":
+        return (this.nextTokenGap(next.index + 1).flags & TOKEN_PRECEDED_BY_SPACE) === 0;
+    }
+  }
+
+  /**
    * `element { separator element }`, or with `atLeastOne` false
    * `[ element { separator element } ]`.
    */
@@ -1355,7 +1409,7 @@ export class GrammarParser {
         break;
       }
       const next = this.matchElement(element);
-      if (next === null) {
+      if (next === null || this.pos === saveSep) {
         this.rollback(sepMark);
         this.pos = saveSep;
         break;
