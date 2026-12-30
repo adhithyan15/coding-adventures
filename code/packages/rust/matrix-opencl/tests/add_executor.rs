@@ -661,3 +661,42 @@ fn uploaded_unrelated_buffer_cannot_be_taken_as_a_result_reservation() {
         }
     );
 }
+
+#[test]
+fn freeing_a_staged_replacement_also_releases_the_original_reservation() {
+    let counters = Arc::new(Counters::default());
+    let device = make(&counters);
+    let (_, mut graph) = fixture(&device, 2);
+    let literal = reserve(&device, 8);
+    let result = reserve(&device, 8);
+    reserved_outputs(&mut graph, literal, result);
+    graph.ops.push(PlacedOp::Free {
+        residency: graph.constants[0].residency,
+    });
+    graph.validate().unwrap();
+
+    assert!(matches!(
+        device.handle(ExecutorRequest::Dispatch { job_id: 44, graph }),
+        ExecutorResponse::DispatchDone { job_id: 44, .. }
+    ));
+    assert!(matches!(
+        device.handle(ExecutorRequest::DownloadBuffer {
+            buffer: literal,
+            offset: 0,
+            len: 8
+        }),
+        ExecutorResponse::Error { .. }
+    ));
+    assert_eq!(counters.releases.load(Ordering::Relaxed), 3);
+    assert_eq!(
+        device.handle(ExecutorRequest::DownloadBuffer {
+            buffer: result,
+            offset: 0,
+            len: 8
+        }),
+        ExecutorResponse::BufferData {
+            buffer: result,
+            data: bytes(&[2.0, 2.0])
+        }
+    );
+}

@@ -15,6 +15,7 @@ type ContextNotify = unsafe extern "system" fn(*const c_char, *const c_void, usi
 type BuildNotify = unsafe extern "system" fn(Handle, Handle);
 
 const GPU_DEVICE: u64 = 4;
+const CONTEXT_PLATFORM: isize = 0x1084;
 const CPU_DEVICE: u64 = 2;
 const BLOCKING: u32 = 1;
 const READ_WRITE: u64 = 1;
@@ -71,8 +72,9 @@ opencl_api! {
         => b"clSetKernelArg\0",
     dispatch: unsafe extern "system" fn(Handle, Handle, u32, *const usize, *const usize, *const usize, u32, *const Handle, *mut Handle) -> i32
         => b"clEnqueueNDRangeKernel\0",
-    finish: unsafe extern "system" fn(Handle) -> i32
-        => b"clFinish\0",
+    wait: unsafe extern "system" fn(u32, *const Handle) -> i32
+        => b"clWaitForEvents\0",
+    release_event: Release => b"clReleaseEvent\0",
     release_context: Release => b"clReleaseContext\0",
     release_queue: Release => b"clReleaseCommandQueue\0",
     release_program: Release => b"clReleaseProgram\0",
@@ -128,6 +130,7 @@ pub struct NativeDevice {
     api: Arc<Api>,
     owner: Arc<()>,
     name: String,
+    usable: bool,
 }
 
 pub struct NativeBuffer {
@@ -149,13 +152,21 @@ impl NativeDevice {
         gpu_index: usize,
     ) -> Result<Self, DeviceError> {
         let api = unsafe { Api::load(library)? };
-        let device = select_gpu(&api, platform_index, gpu_index)?;
+        let (platform, device) = select_gpu(&api, platform_index, gpu_index)?;
+        let properties = [CONTEXT_PLATFORM, platform as isize, 0];
         let context = Owned::create(
             &api,
             api.release_context,
             "create context",
             |status| unsafe {
-                (api.create_context)(ptr::null(), 1, &device, None, ptr::null_mut(), status)
+                (api.create_context)(
+                    properties.as_ptr(),
+                    1,
+                    &device,
+                    None,
+                    ptr::null_mut(),
+                    status,
+                )
             },
         )?;
         let queue = Owned::create(&api, api.release_queue, "create queue", |status| unsafe {
@@ -216,6 +227,7 @@ impl NativeDevice {
             api,
             owner: Arc::new(()),
             name,
+            usable: true,
         })
     }
 
@@ -245,11 +257,41 @@ impl NativeDevice {
         Ok(())
     }
 
-    fn finish(&self) -> Result<(), DeviceError> {
-        check(
-            unsafe { (self.api.finish)(self.queue.raw()) },
-            "finish queue",
-        )
+    fn ensure_usable(&self) -> Result<(), DeviceError> {
+        if self.usable {
+            Ok(())
+        } else {
+            Err(DeviceError::Unavailable("OpenCL queue completion failed"))
+        }
+    }
+
+    fn complete(
+        &mut self,
+        operation: &'static str,
+        enqueue: impl FnOnce(&Api, Handle, *mut Handle) -> i32,
+    ) -> Result<(), DeviceError> {
+        self.ensure_usable()?;
+        let mut raw = ptr::null_mut();
+        check(enqueue(&self.api, self.queue.raw(), &mut raw), operation)?;
+        let Some(raw) = NonNull::new(raw) else {
+            self.usable = false;
+            return Err(DeviceError::Unavailable(
+                "driver returned no completion event",
+            ));
+        };
+        let event = Owned {
+            raw,
+            release: self.api.release_event,
+            _api: Arc::clone(&self.api),
+        };
+        let result = check(
+            unsafe { (self.api.wait)(1, &event.raw()) },
+            "wait for OpenCL command",
+        );
+        if result.is_err() {
+            self.usable = false;
+        }
+        result
     }
 }
 
@@ -260,6 +302,7 @@ impl AddDevice for NativeDevice {
         if !(1..=MAX_BUFFER).contains(&bytes) {
             return Err(DeviceError::Unavailable("invalid OpenCL allocation size"));
         }
+        self.ensure_usable()?;
         let memory = Owned::create(
             &self.api,
             self.api.release_memory,
@@ -276,23 +319,19 @@ impl AddDevice for NativeDevice {
         )?;
         // Clear undefined device bytes before making a buffer downloadable.
         let zero = 0_u8;
-        check(
-            unsafe {
-                (self.api.fill)(
-                    self.queue.raw(),
-                    memory.raw(),
-                    ptr::from_ref(&zero).cast(),
-                    1,
-                    0,
-                    bytes,
-                    0,
-                    ptr::null(),
-                    ptr::null_mut(),
-                )
-            },
-            "clear buffer",
-        )?;
-        self.finish()?;
+        self.complete("clear buffer", |api, queue, event| unsafe {
+            (api.fill)(
+                queue,
+                memory.raw(),
+                ptr::from_ref(&zero).cast(),
+                1,
+                0,
+                bytes,
+                0,
+                ptr::null(),
+                event,
+            )
+        })?;
         Ok(NativeBuffer {
             memory,
             owner: Arc::clone(&self.owner),
@@ -311,22 +350,19 @@ impl AddDevice for NativeDevice {
             return Ok(());
         }
         // Blocking writes finish reading the borrowed host bytes before return.
-        check(
-            unsafe {
-                (self.api.write)(
-                    self.queue.raw(),
-                    buffer.memory.raw(),
-                    BLOCKING,
-                    offset,
-                    data.len(),
-                    data.as_ptr().cast(),
-                    0,
-                    ptr::null(),
-                    ptr::null_mut(),
-                )
-            },
-            "upload buffer",
-        )
+        self.complete("upload buffer", |api, queue, event| unsafe {
+            (api.write)(
+                queue,
+                buffer.memory.raw(),
+                BLOCKING,
+                offset,
+                data.len(),
+                data.as_ptr().cast(),
+                0,
+                ptr::null(),
+                event,
+            )
+        })
     }
 
     fn download(
@@ -339,22 +375,19 @@ impl AddDevice for NativeDevice {
         if data.is_empty() {
             return Ok(());
         }
-        check(
-            unsafe {
-                (self.api.read)(
-                    self.queue.raw(),
-                    buffer.memory.raw(),
-                    BLOCKING,
-                    offset,
-                    data.len(),
-                    data.as_mut_ptr().cast(),
-                    0,
-                    ptr::null(),
-                    ptr::null_mut(),
-                )
-            },
-            "download buffer",
-        )
+        self.complete("download buffer", |api, queue, event| unsafe {
+            (api.read)(
+                queue,
+                buffer.memory.raw(),
+                BLOCKING,
+                offset,
+                data.len(),
+                data.as_mut_ptr().cast(),
+                0,
+                ptr::null(),
+                event,
+            )
+        })
     }
 
     fn add(
@@ -378,6 +411,7 @@ impl AddDevice for NativeDevice {
         if elements == 0 {
             return Ok(());
         }
+        self.ensure_usable()?;
         for (index, buffer) in [lhs, rhs, output].into_iter().enumerate() {
             let handle = buffer.memory.raw();
             check(
@@ -392,27 +426,28 @@ impl AddDevice for NativeDevice {
                 "bind tensor",
             )?;
         }
-        check(
-            unsafe {
-                (self.api.dispatch)(
-                    self.queue.raw(),
-                    self.kernel.raw(),
-                    1,
-                    ptr::null(),
-                    &elements,
-                    ptr::null(),
-                    0,
-                    ptr::null(),
-                    ptr::null_mut(),
-                )
-            },
-            "dispatch Add",
-        )?;
-        self.finish()
+        let kernel = self.kernel.raw();
+        self.complete("dispatch Add", |api, queue, event| unsafe {
+            (api.dispatch)(
+                queue,
+                kernel,
+                1,
+                ptr::null(),
+                &elements,
+                ptr::null(),
+                0,
+                ptr::null(),
+                event,
+            )
+        })
     }
 }
 
-fn select_gpu(api: &Api, platform_index: usize, gpu_index: usize) -> Result<Handle, DeviceError> {
+fn select_gpu(
+    api: &Api,
+    platform_index: usize,
+    gpu_index: usize,
+) -> Result<(Handle, Handle), DeviceError> {
     if platform_index >= MAX_DEVICES || gpu_index >= MAX_DEVICES {
         return Err(DeviceError::Unavailable(
             "platform or GPU index exceeds discovery bound",
@@ -463,7 +498,7 @@ fn select_gpu(api: &Api, platform_index: usize, gpu_index: usize) -> Result<Hand
             "selected GPU does not meet the OpenCL Add profile",
         ));
     }
-    Ok(device)
+    Ok((platform, device))
 }
 
 fn selected(

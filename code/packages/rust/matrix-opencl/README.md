@@ -22,3 +22,15 @@ the graph bounds, transactional buffer ownership, and signed-zero and
 subnormal behavior. The feature tests use a mock device by default.
 The ignored native test requires an explicit trusted library path and
 platform/GPU indices.
+
+Build the mock OpenCL driver on macOS to test command-completion failures
+at the driver interface. Run these commands from the package directory.
+
+```sh
+mock_dir=$(mktemp -d)
+cc -dynamiclib -Wall -Wextra -Werror -o "$mock_dir/libMockOpenCL.dylib" tests/fixtures/mock_opencl.c
+OPENCL_MOCK_LIBRARY="$mock_dir/libMockOpenCL.dylib" cargo test --features native-opencl --test native_completion -- --ignored
+```
+
+The same fixture can be built with `cc -shared -fPIC` on Linux. It models
+failed command completion independently of the physical GPU test.

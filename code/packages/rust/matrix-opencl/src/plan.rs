@@ -32,6 +32,7 @@ struct Admission<'a> {
     commands: Vec<Command<'a>>,
     capacities: HashMap<BufferId, usize>,
     staged: HashSet<BufferId>,
+    replaceable: HashSet<BufferId>,
     tensors: HashMap<TensorId, BufferId>,
     declared: HashSet<TensorId>,
     bytes_budgeted: usize,
@@ -42,7 +43,7 @@ impl<'a> DispatchPlan<'a> {
     pub(super) fn new(
         id: ExecutorId,
         graph: &'a ComputeGraph,
-        existing: HashMap<BufferId, usize>,
+        existing: HashMap<BufferId, (usize, bool)>,
     ) -> Result<Self, Failure> {
         if [
             graph.tensors.len(),
@@ -91,9 +92,16 @@ impl<'a> DispatchPlan<'a> {
             .map_err(|_| Failure::invalid("invalid placed OpenCL graph"))?;
         let mut admission = Admission {
             commands: Vec::new(),
-            bytes_budgeted: existing.values().sum(),
+            bytes_budgeted: existing.values().map(|&(length, _)| length).sum(),
             buffers_budgeted: existing.len(),
-            capacities: existing,
+            replaceable: existing
+                .iter()
+                .filter_map(|(&id, &(_, reserved))| reserved.then_some(id))
+                .collect(),
+            capacities: existing
+                .into_iter()
+                .map(|(id, (length, _))| (id, length))
+                .collect(),
             staged: HashSet::new(),
             tensors: HashMap::new(),
             declared: HashSet::new(),
@@ -155,7 +163,7 @@ impl<'a> Admission<'a> {
         length: usize,
         initial: Option<&'a [u8]>,
     ) -> Result<(), Failure> {
-        if self.capacities.contains_key(&buffer) {
+        if self.capacities.contains_key(&buffer) && !self.replaceable.remove(&buffer) {
             return Err(Failure::invalid("OpenCL allocation already live"));
         }
         self.bytes_budgeted += length;
@@ -178,6 +186,7 @@ impl<'a> Admission<'a> {
             .remove(&buffer)
             .ok_or_else(Failure::missing)?;
         self.staged.remove(&buffer);
+        self.replaceable.remove(&buffer);
         self.tensors.retain(|_, live| *live != buffer);
         self.commands.push(Command::Free(buffer));
         Ok(())
@@ -187,6 +196,7 @@ impl<'a> Admission<'a> {
         if !self.declared.insert(tensor) {
             return Err(Failure::invalid("tensor is defined twice"));
         }
+        self.replaceable.remove(&buffer);
         self.tensors.insert(tensor, buffer);
         Ok(())
     }

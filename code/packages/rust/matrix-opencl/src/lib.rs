@@ -111,6 +111,7 @@ struct State<D: AddDevice> {
 
 struct Buffer<B> {
     length: usize,
+    reserved: bool,
     storage: Option<B>,
 }
 
@@ -208,8 +209,9 @@ impl<D: AddDevice> State<D> {
                 }
                 let buffer = BufferId(self.next_buffer);
                 self.next_buffer = self.next_buffer.checked_add(1).ok_or_else(Failure::limit)?;
-                self.buffers
-                    .insert(buffer, allocate(&mut self.device, length)?);
+                let mut allocation = allocate(&mut self.device, length)?;
+                allocation.reserved = true;
+                self.buffers.insert(buffer, allocation);
                 Ok(ExecutorResponse::BufferAllocated { buffer })
             }
             ExecutorRequest::UploadBuffer {
@@ -217,9 +219,11 @@ impl<D: AddDevice> State<D> {
                 offset,
                 data,
             } => {
-                let target = self.buffers.get(&buffer).ok_or_else(Failure::missing)?;
+                let target = self.buffers.get_mut(&buffer).ok_or_else(Failure::missing)?;
                 let offset = checked_range(target.length, offset, data.len())?;
                 if !data.is_empty() {
+                    // A failed write can still have modified the device buffer.
+                    target.reserved = false;
                     self.device.upload(target.storage()?, offset, &data)?;
                 }
                 Ok(ExecutorResponse::BufferUploaded { buffer })
@@ -246,10 +250,15 @@ impl<D: AddDevice> State<D> {
                 let existing = self
                     .buffers
                     .iter()
-                    .map(|(&id, buffer)| (id, buffer.length))
+                    .map(|(&id, buffer)| (id, (buffer.length, buffer.reserved)))
                     .collect();
                 let plan = DispatchPlan::new(id, &graph, existing)?;
                 let timings = self.execute(plan)?;
+                for input in &graph.inputs {
+                    if let Some(buffer) = self.buffers.get_mut(&input.residency.buffer) {
+                        buffer.reserved = false;
+                    }
+                }
                 Ok(ExecutorResponse::DispatchDone { job_id, timings })
             }
             ExecutorRequest::Shutdown => {
@@ -279,7 +288,8 @@ impl<D: AddDevice> State<D> {
                     staged.insert(buffer, value);
                 }
                 Command::Free(buffer) => {
-                    if staged.remove(&buffer).is_none() {
+                    staged.remove(&buffer);
+                    if self.buffers.contains_key(&buffer) {
                         freed.insert(buffer);
                     }
                 }
@@ -328,7 +338,11 @@ fn allocate<D: AddDevice>(device: &mut D, length: usize) -> Result<Buffer<D::Buf
     } else {
         Some(device.allocate(length)?)
     };
-    Ok(Buffer { length, storage })
+    Ok(Buffer {
+        length,
+        reserved: false,
+        storage,
+    })
 }
 
 fn extent(bytes: u64) -> Result<usize, Failure> {
