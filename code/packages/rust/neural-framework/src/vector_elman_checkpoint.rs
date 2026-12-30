@@ -113,9 +113,10 @@ impl VectorElmanCheckpoint {
 
         // Header and exact extent are established before allocating. Every
         // chunk here is one complete binary64 word in the admitted payload.
-        let mut parameters = Vec::with_capacity(payload.len() / 8);
-        for word in payload.chunks_exact(8) {
-            let value = f64::from_le_bytes(word.try_into().expect("complete V1 word"));
+        let (words, _) = payload.as_chunks::<8>();
+        let mut parameters = Vec::with_capacity(words.len());
+        for word in words {
+            let value = f64::from_le_bytes(*word);
             if !value.is_finite() {
                 return Err(Error::Parameters);
             }

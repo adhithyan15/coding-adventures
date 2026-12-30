@@ -14,9 +14,10 @@ const GOLDEN: &str = concat!(
 );
 
 fn golden() -> Vec<u8> {
-    GOLDEN
-        .as_bytes()
-        .chunks_exact(2)
+    let (pairs, remainder) = GOLDEN.as_bytes().as_chunks::<2>();
+    assert!(remainder.is_empty());
+    pairs
+        .iter()
         .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
         .collect()
 }
