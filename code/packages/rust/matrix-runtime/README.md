@@ -167,3 +167,17 @@ Reserved for later:
 - **Auto-tuning** — V2 microbenchmarks per (op, shape, dtype).
 - **Speculative execution** — V2 runs small graphs on multiple executors.
 - **Within-graph parallelism** — V1 executes ops in topological order.
+
+## Execute on a selected device
+
+Use `run_local_graph(&graph, &inputs, executor_id, &profile, job_id, exchange)`
+when an application has selected a local CPU or GPU. Supply one
+little-endian byte slice per input tensor. The exchange can forward
+directly to the chosen executor's request handler. Use its advertised
+profile to check operation and tensor compatibility before allocation. The result contains
+output byte vectors in declaration order and optional executor timings.
+
+The helper bounds storage, checks reply identities and lengths, and
+releases its buffers before publishing outputs. An error includes the
+first failing stage and any buffer IDs with unconfirmed release. Use
+the same endpoint when explicitly recovering those IDs.

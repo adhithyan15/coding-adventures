@@ -17,12 +17,9 @@
 //!    minimisation, transfer insertion, lifetime annotation).
 //! 3. **Exposes a `Runtime` API** that domain libraries call.
 //!
-//! V1 ships the **planner** as the load-bearing piece.  Execution
-//! (driving ComputeGraphs through transports to executors and
-//! collecting outputs) is left as a seam: the runtime exposes
-//! `plan()` for inspection and `executors()` for registry access;
-//! the actual `run()` end-to-end loop lands when the first executor
-//! crate (`matrix-cpu`) lands.
+//! Use `Runtime::plan()` to inspect cost-based placement. When the
+//! caller has chosen one local device, `run_local_graph()` executes
+//! with a caller-supplied MX03 endpoint and owns buffer cleanup.
 //!
 //! ## Naming
 //!
@@ -40,11 +37,13 @@
 #![warn(rust_2018_idioms)]
 
 mod cost;
+mod local_execution;
 mod planner;
 mod registry;
 mod runtime;
 
 pub use cost::{compute_cost, estimate_flops, transfer_cost_ns};
+pub use local_execution::{run_local_graph, LocalGraphOutput, LocalRunError, LocalRunFailure};
 pub use planner::{plan, PlanError};
 pub use registry::{RegisteredExecutor, Registry};
 pub use runtime::{Runtime, RuntimeError};

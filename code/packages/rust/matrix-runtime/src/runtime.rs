@@ -1,10 +1,7 @@
 //! `Runtime` — the public API surface domain libraries call.
 //!
-//! V1 ships the planner and registry surface.  The execution loop
-//! (driving `ComputeGraph`s through transports and collecting outputs)
-//! is left as a seam: callers can call `runtime.plan(graph)` to get a
-//! `ComputeGraph` and inspect or hand-execute it.  The `run()` end-to-end
-//! method lands when the first executor crate (`matrix-cpu`) is in.
+//! This module owns cost-based placement and registration. For a single
+//! device already selected by the caller, see [`crate::run_local_graph`].
 
 use crate::planner::{plan, PlanError};
 use crate::registry::{RegisteredExecutor, Registry};
