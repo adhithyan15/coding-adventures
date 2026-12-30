@@ -574,8 +574,9 @@ cannot loosen a gate this spec defines. Agreed on 2026-12-26:
 - fewer than **50 live** queued runs (a run queued more than 24 hours is a
   ghost, holds no runner and is not counted);
 - at least one run in progress;
-- no PR the coordinator opened still has queued checks;
-- one PR per 20-minute tick;
+- no open coordinator release or granted-update PR has queued or unreported
+  checks;
+- one ordinary release or reviewed update per verified PR merge into `main`;
 - anything that cannot be read means closed.
 
 For now the coordinator also opens nothing while 50 or more PRs are open
@@ -584,6 +585,34 @@ For now the coordinator also opens nothing while 50 or more PRs are open
 Warehouse pushes are never gated. CI refusing to start jobs is backpressure on
 release only. The owner: "In that case, keep working locally and warehousing
 changes until CI is ready."
+
+#### Merge receipts and activation
+
+There is no timed release slot or periodic release guarantee. A watcher may
+process a verified PR merge event as it occurs; a missed or delayed event does
+not create a heartbeat or an assumed slot. Each verified merge can authorize
+one ordinary release or one reviewed update. Identify that allowance by the
+distinct merged PR number and its full merge commit SHA. Verify the PR is
+merged and that the merge commit is on `origin/main` before using it.
+
+The coordinator records consumption in the existing owner-authored
+`coordinator-note v1` issue comment. It must contain the established canonical
+`Released:` or `Update-push slot granted` action line and a separate
+`Merge-trigger: #NUMBER@FULL_SHA` line naming the trigger PR and its exact full
+merge commit SHA. It also identifies the released or updated PR and exact
+reviewed head. A merge identity may appear in only one receipt. A duplicate,
+incomplete, or non-owner receipt authorizes nothing. A correction justified by
+new evidence may accompany the same release turn under the existing exact-review
+and CI controls; it does not create a second allowance.
+
+If the capacity gate is closed, leave the allowance unspent and available for
+later use. Preserve fair queue order when selecting among available allowances
+and eligible requests. The issue body remains authoritative for the live gate
+and cutover: before activating this mechanism, the owner records an activation
+baseline as a verified merge PR number and full merge commit SHA. The baseline
+can seed one allowance only if no release or reviewed update has already
+followed that merge; otherwise it is already spent. No pre-baseline merge can
+be reused.
 
 ### Before enqueueing
 
