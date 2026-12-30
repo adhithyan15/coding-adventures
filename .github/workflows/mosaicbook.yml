@@ -7,6 +7,9 @@ on:
       - '.github/workflows/mosaicbook.yml'
       - 'code/packages/mosaic/**'
       - 'code/packages/rust/mosaic-*/**'
+      - 'code/packages/rust/mosmodel-compiler/**'
+      - 'code/packages/rust/moslayout-compiler/**'
+      - 'code/packages/rust/mosstyle-compiler/**'
       - 'code/programs/go/mosaicbook-server/**'
   pull_request:
     branches: [main]
@@ -14,6 +17,9 @@ on:
       - '.github/workflows/mosaicbook.yml'
       - 'code/packages/mosaic/**'
       - 'code/packages/rust/mosaic-*/**'
+      - 'code/packages/rust/mosmodel-compiler/**'
+      - 'code/packages/rust/moslayout-compiler/**'
+      - 'code/packages/rust/mosstyle-compiler/**'
       - 'code/programs/go/mosaicbook-server/**'
 
 concurrency:
@@ -73,3 +79,17 @@ jobs:
             --check-degradations ../../../packages/mosaic/mosaicbook-degradations.json \
             --check-workers 4 \
             --check-timeout 10m
+
+      - name: Set up Node for rendered Button tests
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Verify rendered Button stories
+        working-directory: code/programs/go/mosaicbook-server/preview-tests
+        env:
+          MOSAICBOOK_COMPILER: ${{ github.workspace }}/code/packages/rust/target/release/mosaic-compile
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps --only-shell chromium
+          npm test

@@ -308,8 +308,12 @@ const fixtureProps = Object.fromEntries(Object.entries(
   value
 ]).filter(([name]) => !reservedProps.has(name)));
 const component = exports[%q];
-const previewRoot = ReactDOM.createRoot(document.getElementById("root"));
-previewRoot.render(React.createElement(component, { ...fixtureProps, dispatch: () => {} }));
+const mount = document.getElementById("root");
+const dispatch = event => mount.dispatchEvent(
+  new CustomEvent("mosaic:" + event.type, {detail: event, bubbles: true})
+);
+const previewRoot = ReactDOM.createRoot(mount);
+previewRoot.render(React.createElement(component, { ...fixtureProps, dispatch }));
 </script>
 <script>
 const previewRoot = document.getElementById("root");
