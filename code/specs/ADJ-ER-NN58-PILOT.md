@@ -13,3 +13,9 @@ Each finding has one of ten field names, a normalized value and a half-open byte
 Generate disjoint TRAIN, DEV and TEST wording catalogs of 48,000, 4,000 and 8,000 records. Fit byte n-gram statistics on TRAIN and use the pinned NN58 scalar interpreter for every affine gradient and optimizer update. Select routing and reader thresholds on DEV. Report expert calls, finding recall, exact value-and-span sets, and exact hypothesis, uncertainty and follow-up sets. Evaluate ADJ outputs against the frozen rules supplied with gold findings. Keep source-level citation checks separate from memoized comparisons of semantic label sets.
 
 Validate proof behavior against the independent rule oracle. Report false and missed findings alongside successful demos. Freeze novel combinations and temporal controls before candidate scoring.
+
+## Selective reader comparison
+
+The baseline can emit several competing labels for one fragment. The selective reader uses the same NN58 pages. Fit monotone score reliability tables for each finding label on DEV. Choose a minimum reliability and winner margin that minimize extra findings while retaining at least 90% of exact baseline DEV findings. Emit the winning finding or abstain. Retain only scalar scores across page loads. The method assumes one gold finding per fragment and preserves the router, source offsets, and ADJ rules.
+
+Freeze the calibration selection before scoring TEST. Compare both decoders under learned and always-all routing. Report finding recall, extra findings and whole-program agreement. Reliability values describe DEV examples and carry no clinical interpretation.
