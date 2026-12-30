@@ -2,7 +2,7 @@
 
 Plan 9 constructs per-process name spaces from mounted file hierarchies; an ordered union directory is one feature of that model. This small synthetic study compares reinstalling the active view on each switch with retaining one immutable mapping per view. It does not access a host filesystem or implement a kernel namespace.
 
-The primary citation is *Plan 9 from Bell Labs*, Computing Systems 8(3), Summer 1995, pp. 221–254, §§9–10, pp. 237–239. The article builds on the earlier *The Use of Name Spaces in Plan 9*, presented at the 5th ACM SIGOPS European Workshop in 1992 and reprinted in *Operating Systems Review* 27(2), 1993, pp. 72–76, DOI 10.1145/155848.155861. The verified primary and alternate copies are recorded as citation metadata only. No source text, screenshots, or source bytes are included.
+The primary citation is *Plan 9 from Bell Labs*, Computing Systems 8(3), Summer 1995, pp. 221–254. Section 10, “Implementation of Name Spaces,” pp. 238–239 (PDF sheet 18), describes ordered union-directory lookup. The article builds on the earlier *The Use of Name Spaces in Plan 9*, presented at the 5th ACM SIGOPS European Workshop in 1992 and reprinted in *Operating Systems Review* 27(2), 1993, pp. 72–76, DOI 10.1145/155848.155861. The verified primary and alternate copies are recorded as citation metadata only. No source text, screenshots, or source bytes are included.
 
 ## Reproduction
 

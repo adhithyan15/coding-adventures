@@ -4,8 +4,8 @@
 
 Rob Pike, Dave Presotto, Sean Dorward, Bob Flandrena, Ken Thompson, Howard
 Trickey and Phil Winterbottom, *Plan 9 from Bell Labs*, *Computing Systems*
-8(3), Summer 1995, pp. 221–254. Sections 9–10, pp. 237–239, describe
-namespace construction and ordered union-directory lookup. The USENIX-hosted
+8(3), Summer 1995, pp. 221–254. Section 10, “Implementation of Name Spaces,”
+pp. 238–239 (PDF sheet 18), describes ordered union-directory lookup. The USENIX-hosted
 copy is identified by 2,048,548 bytes and SHA-256
 `2b5552075f8b9368dd0a3110d3b12d7356aabd61a15f7bdc6ea209988318a29e`; its
 reprint note records AT&T copyright and permission for that reprint. The

@@ -13,8 +13,7 @@
       "pages": "221-254",
       "doi": null,
       "relevant_sections": [
-        {"section": "9", "pages": "237-238", "topic": "name spaces and union directories"},
-        {"section": "10", "pages": "238-239", "topic": "namespace construction and ordered lookup"}
+        {"section": "10", "title": "Implementation of Name Spaces", "pages": "238-239", "pdf_sheet": 18, "topic": "ordered union-directory lookup"}
       ],
       "verified_copy": "https://www.usenix.org/publications/compsystems/1995/sum_pike.pdf",
       "verified_copy_identity": {
