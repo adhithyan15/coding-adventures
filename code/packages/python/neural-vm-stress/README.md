@@ -31,7 +31,8 @@ the original fit. The forward-only graph matrix exercises all four supported
 legacy activations, multiple outputs, parallel and skip edges, and an empty
 weighted sum.
 
-Use the explicit package `BUILD` test entry point in a checkout with Python 3.10
+Use the explicit package `BUILD` test entry point with Python 3.12 or newer on
+PATH, as required by the TAP harness. The runtime library supports Python 3.10
 or later. For installed use, install the matching repository wheels for
 multi-directed-graph, neural-network, neural-graph-vm and neural-vm-stress.
 The caller owns timing, process memory measurement, provenance and artifact
