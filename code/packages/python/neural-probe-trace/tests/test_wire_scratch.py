@@ -152,6 +152,46 @@ class WireScratchTests(unittest.TestCase):
                     )
                     self.assertLessEqual(step_reads, len(entries))
 
+    def test_large_decode_uses_one_batch_reader_per_occupied_span(self) -> None:
+        capacity = 40
+        for probes in (1, 8, 9, 255, 256):
+            for count, expected_spans in ((32, 1), (40, 1), (47, 2)):
+                entries = [
+                    (step * 3 + 1, (1 << probes) - 1 if step % 2 else 0)
+                    for step in range(count)
+                ]
+                wire = reference_encode(
+                    budget(capacity, probes), probes, RUN, PROBES, entries
+                )
+                for source_type in (bytes, bytearray):
+                    with self.subTest(
+                        probes=probes, count=count, source=source_type.__name__
+                    ):
+                        profile = cProfile.Profile()
+                        ring = profile.runcall(decode, source_type(wire))
+                        calls = {
+                            entry.code: entry.callcount for entry in profile.getstats()
+                        }
+                        exported = bytearray(len(wire))
+                        self.assertEqual(ring.encode_into(exported), len(wire))
+                        self.assertEqual(exported, wire)
+                        self.assertEqual(
+                            list(ring.iter_entries()),
+                            [
+                                (step, bitmap.to_bytes((probes + 7) // 8, "little"))
+                                for step, bitmap in entries[-capacity:]
+                            ],
+                        )
+                        self.assertEqual(
+                            calls.get("<built-in method _struct.unpack_from>", 0), 0
+                        )
+                        self.assertEqual(
+                            calls.get(
+                                "<method 'iter_unpack' of '_struct.Struct' objects>", 0
+                            ),
+                            expected_spans,
+                        )
+
     def test_decode_copies_wire_without_writing_an_empty_header(self) -> None:
         wire = reference_encode(budget(2, 9), 9, RUN, PROBES, [(3, 1), (7, 2), (9, 4)])
         for source in (wire, bytearray(wire)):
@@ -345,6 +385,50 @@ class WireIdentityTests(unittest.TestCase):
                         malformed[offset] |= mask
                         with self.assertRaisesRegex(ValueError, error):
                             decode(source_type(malformed))
+
+    def test_wrapped_decode_preserves_first_error_across_span_boundary(self) -> None:
+        capacity = 40
+        probes = 9
+        slot_bytes = 10
+        header_bytes = 52
+        entries = [(step, 1) for step in range(capacity + 7)]
+        wire = reference_encode(budget(capacity, probes), probes, RUN, PROBES, entries)
+        last_of_first_span = header_bytes + (capacity - 1) * slot_bytes
+        wrapped_start = header_bytes
+
+        for source_type in (bytes, bytearray):
+            with self.subTest(source=source_type.__name__):
+                malformed = bytearray(wire)
+                duplicate_step = (39).to_bytes(8, "little")
+                malformed[wrapped_start : wrapped_start + 8] = duplicate_step
+                malformed[wrapped_start + slot_bytes - 1] = 0x80
+                with self.assertRaisesRegex(
+                    ValueError, "^occupied step IDs are not strictly increasing$"
+                ):
+                    decode(source_type(malformed))
+                malformed[last_of_first_span + slot_bytes - 1] = 0x80
+                with self.assertRaisesRegex(
+                    ValueError, "^occupied bitmap has nonzero unused bits$"
+                ):
+                    decode(source_type(malformed))
+
+    def test_large_decode_refusal_releases_caller_buffer(self) -> None:
+        capacity = 64
+        probes = 9
+        entries = [(step, 1) for step in range(capacity + 3)]
+        wire = bytearray(
+            reference_encode(budget(capacity, probes), probes, RUN, PROBES, entries)
+        )
+        wire[-1] = 0x80
+        try:
+            decode(wire)
+        except ValueError as retained_error:
+            self.assertEqual(
+                str(retained_error), "occupied bitmap has nonzero unused bits"
+            )
+            wire.extend(bytes(1))
+        else:
+            self.fail("noncanonical bitmap was accepted")
 
     def test_decode_checks_every_padding_byte_after_occupied_slots(self) -> None:
         probes = 255
