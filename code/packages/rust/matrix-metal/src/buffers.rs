@@ -95,6 +95,10 @@ impl BufferStore {
     pub fn contains(&self, id: BufferId) -> bool {
         self.buffers.contains_key(&id)
     }
+
+    pub(super) fn allocation_bytes(&self, id: BufferId) -> Option<usize> {
+        self.buffers.get(&id).map(MetalBuffer::len)
+    }
 }
 
 #[cfg(target_vendor = "apple")]

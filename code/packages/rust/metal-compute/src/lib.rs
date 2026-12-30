@@ -120,13 +120,35 @@ impl std::fmt::Display for MetalError {
 
 impl std::error::Error for MetalError {}
 
+/// Failures reported by the fallible Metal command-buffer interface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MetalCommandError {
+    CommandBufferUnavailable,
+    EncoderUnavailable,
+    Aborted,
+    CompletionStatus(u64),
+}
+
+impl std::fmt::Display for MetalCommandError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::CommandBufferUnavailable => write!(f, "Metal refused command buffer allocation"),
+            Self::EncoderUnavailable => write!(f, "Metal refused compute encoder allocation"),
+            Self::Aborted => write!(f, "Metal command buffer was aborted during encoding"),
+            Self::CompletionStatus(status) => write!(f, "Metal command buffer stopped with status {status}"),
+        }
+    }
+}
+
+impl std::error::Error for MetalCommandError {}
+
 // --------------------------------------------------------------------------
 // Apple-only implementation
 // --------------------------------------------------------------------------
 
 #[cfg(target_vendor = "apple")]
 mod apple {
-    use super::MetalError;
+    use super::{MetalCommandError, MetalError};
     use objc_bridge::{
         Id, MTLSize, MTL_RESOURCE_OPTIONS_DEFAULT, NIL,
         MTLCreateSystemDefaultDevice,
@@ -554,6 +576,71 @@ mod apple {
         }
     }
 
+    /// Records compute passes into one retained command buffer. Dropping an
+    /// unfinished batch discards it. The queue remains borrowed until then.
+    pub struct MetalCommandBatch<'queue> {
+        buffer: Option<AutoRelease>,
+        _queue: std::marker::PhantomData<&'queue MetalCommandQueue>,
+    }
+
+    impl MetalCommandQueue {
+        /// Open a command buffer with Metal's normal retained-resource mode.
+        pub fn begin_commands(&self) -> Result<MetalCommandBatch<'_>, MetalCommandError> {
+            let buffer = unsafe { retain(msg!(self.queue, "commandBuffer")) };
+            if buffer.is_null() {
+                return Err(MetalCommandError::CommandBufferUnavailable);
+            }
+            Ok(MetalCommandBatch {
+                buffer: Some(AutoRelease(buffer)),
+                _queue: std::marker::PhantomData,
+            })
+        }
+    }
+
+    impl MetalCommandBatch<'_> {
+        /// Record one pass. Earlier passes share this buffer and its hazard tracking.
+        /// A failure creating the encoder invalidates the whole uncommitted batch.
+        pub fn encode_compute(
+            &mut self,
+            encode: impl FnOnce(&mut MetalComputeEncoder),
+        ) -> Result<(), MetalCommandError> {
+            let buffer = self.buffer.as_ref().ok_or(MetalCommandError::Aborted)?;
+            let raw = unsafe { retain(msg!(buffer.0, "computeCommandEncoder")) };
+            if raw.is_null() {
+                self.buffer = None;
+                return Err(MetalCommandError::EncoderUnavailable);
+            }
+
+            struct EndCompute(Id);
+            impl Drop for EndCompute {
+                fn drop(&mut self) {
+                    unsafe { msg!(self.0, "endEncoding") };
+                }
+            }
+
+            let _owner = AutoRelease(raw);
+            let _end = EndCompute(raw);
+            encode(&mut MetalComputeEncoder { encoder: raw });
+            Ok(())
+        }
+
+        /// Submit exactly once and wait for a successful terminal status.
+        pub fn finish(self) -> Result<(), MetalCommandError> {
+            // MTLCommandBufferStatusCompleted in Metal/MTLCommandBuffer.h.
+            const COMPLETED: u64 = 4;
+            let buffer = self.buffer.ok_or(MetalCommandError::Aborted)?;
+            unsafe {
+                msg!(buffer.0, "commit");
+                msg!(buffer.0, "waitUntilCompleted");
+                let status = msg_u64!(buffer.0, "status");
+                if status != COMPLETED {
+                    return Err(MetalCommandError::CompletionStatus(status));
+                }
+            }
+            Ok(())
+        }
+    }
+
     // ------------------------------------------------------------------
     // MetalComputeEncoder
     // ------------------------------------------------------------------
@@ -770,7 +857,7 @@ mod apple {
 
 #[cfg(target_vendor = "apple")]
 pub use apple::{
-    MetalBuffer, MetalCommandQueue, MetalComputeEncoder, MetalComputePipeline,
+    MetalBuffer, MetalCommandBatch, MetalCommandQueue, MetalComputeEncoder, MetalComputePipeline,
     MetalDevice, MetalFunction, MetalLibrary,
 };
 
@@ -928,6 +1015,40 @@ mod tests {
         });
 
         assert_eq!(dst_buf.to_vec(), expected);
+    }
+
+    #[test]
+    fn command_batch_orders_dependencies_and_only_submits_on_finish() {
+        let device = MetalDevice::new().unwrap();
+        let queue = device.command_queue();
+        let input = [17u8, 41, 83, 156];
+        let sentinel = [73u8; 4];
+        let result = device.alloc_with_bytes(&sentinel).unwrap();
+        let source = device.alloc_with_bytes(&input).unwrap();
+        let library = device.compile(MSL_INVERT).unwrap();
+        let pipeline = device.pipeline(&library.function("invert").unwrap()).unwrap();
+        let count = (input.len() as u32).to_le_bytes();
+        let encode = |enc: &mut MetalComputeEncoder, src: &MetalBuffer, dst: &MetalBuffer| {
+            enc.set_pipeline(&pipeline);
+            enc.set_buffer(src, 0);
+            enc.set_buffer(dst, 1);
+            enc.set_bytes(&count, 2);
+            enc.dispatch_threads_1d(input.len() as u32, pipeline.preferred_threads_1d());
+        };
+
+        let mut cancelled = queue.begin_commands().unwrap();
+        cancelled.encode_compute(|enc| encode(enc, &source, &result)).unwrap();
+        drop(cancelled);
+        assert_eq!(result.as_slice(), sentinel);
+
+        let mut commands = queue.begin_commands().unwrap();
+        {
+            let intermediate = device.alloc(input.len()).unwrap();
+            commands.encode_compute(|enc| encode(enc, &source, &intermediate)).unwrap();
+            commands.encode_compute(|enc| encode(enc, &intermediate, &result)).unwrap();
+        }
+        commands.finish().unwrap();
+        assert_eq!(result.as_slice(), input);
     }
 
     #[test]

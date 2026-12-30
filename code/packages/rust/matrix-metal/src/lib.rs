@@ -39,6 +39,8 @@
 #![cfg_attr(not(target_vendor = "apple"), allow(clippy::type_complexity))]
 
 mod buffers;
+#[cfg(any(target_vendor = "apple", test))]
+mod command_batch;
 #[cfg(target_vendor = "apple")]
 pub mod dispatch;
 #[cfg(target_vendor = "apple")]

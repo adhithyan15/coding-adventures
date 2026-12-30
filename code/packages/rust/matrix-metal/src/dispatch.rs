@@ -15,10 +15,11 @@
 #![cfg(target_vendor = "apple")]
 
 use crate::buffers::BufferStore;
+use crate::command_batch::{Batch, Submissions};
 use compute_ir::{ComputeGraph, PlacedOp, Residency, CPU_EXECUTOR};
 use executor_protocol::OpTiming;
 use matrix_ir::{Op, TensorId};
-use metal_compute::{MetalCommandQueue, MetalComputePipeline, MetalDevice};
+use metal_compute::{MetalCommandBatch, MetalCommandError, MetalCommandQueue, MetalComputeEncoder, MetalComputePipeline, MetalDevice};
 use std::collections::HashMap;
 
 pub struct DispatchCtx<'a> {
@@ -29,7 +30,46 @@ pub struct DispatchCtx<'a> {
     pub our_id: compute_ir::ExecutorId,
 }
 
+struct GraphDispatch<'context, 'queue> {
+    context: &'context mut DispatchCtx<'queue>,
+    pending: Submissions<MetalCommandBatch<'queue>>,
+}
+
+impl Batch for MetalCommandBatch<'_> {
+    type Error = MetalCommandError;
+
+    fn finish(self) -> Result<(), Self::Error> {
+        MetalCommandBatch::finish(self)
+    }
+}
+
+fn record<'queue>(
+    pending: &mut Submissions<MetalCommandBatch<'queue>>,
+    queue: &'queue MetalCommandQueue,
+    encode: impl FnOnce(&mut MetalComputeEncoder),
+) -> Result<(), String> {
+    pending.encode(|| queue.begin_commands(), |batch| batch.encode_compute(encode))
+        .map_err(|error| error.to_string())
+}
+
+impl GraphDispatch<'_, '_> {
+    fn finish_pending(&mut self) -> Result<(), String> {
+        self.pending.finish().map_err(|error| error.to_string())
+    }
+
+    fn retire(&mut self, buffer: compute_ir::BufferId) -> Result<(), String> {
+        if let Some(bytes) = self.context.buffers.allocation_bytes(buffer) {
+            self.pending.retire(bytes).map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+}
+
 pub fn run(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<Vec<OpTiming>, String> {
+    execute(&mut GraphDispatch { context: ctx, pending: Submissions::default() }, graph)
+}
+
+fn execute(ctx: &mut GraphDispatch<'_, '_>, graph: &ComputeGraph) -> Result<Vec<OpTiming>, String> {
     // ──── Up-front validation pass (mirrors matrix-cpu) ────
     const MAX_TENSOR_BYTES: u64 = 16 * 1024 * 1024;
     for t in &graph.tensors {
@@ -52,11 +92,11 @@ pub fn run(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<Vec<OpTimi
     }
     for c in &graph.constants {
         residency.insert(c.tensor, c.residency);
-        if !ctx.buffers.contains(c.residency.buffer) {
-            ctx.buffers
-                .alloc(ctx.device, c.residency.buffer, c.bytes.len())?;
+        if !ctx.context.buffers.contains(c.residency.buffer) {
+            ctx.context.buffers
+                .alloc(ctx.context.device, c.residency.buffer, c.bytes.len())?;
         }
-        ctx.buffers.write(c.residency.buffer, 0, &c.bytes)?;
+        ctx.context.buffers.write(c.residency.buffer, 0, &c.bytes)?;
     }
 
     let mut timings = Vec::new();
@@ -64,10 +104,12 @@ pub fn run(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<Vec<OpTimi
     for (op_idx, pop) in graph.ops.iter().enumerate() {
         match pop {
             PlacedOp::Alloc { residency: r, bytes } => {
-                ctx.buffers.alloc(ctx.device, r.buffer, *bytes as usize)?;
+                ctx.retire(r.buffer)?;
+                ctx.context.buffers.alloc(ctx.context.device, r.buffer, *bytes as usize)?;
             }
             PlacedOp::Free { residency: r } => {
-                ctx.buffers.free(r.buffer);
+                ctx.retire(r.buffer)?;
+                ctx.context.buffers.free(r.buffer);
             }
             PlacedOp::Transfer {
                 tensor,
@@ -76,12 +118,13 @@ pub fn run(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<Vec<OpTimi
                 bytes,
                 ..
             } => {
-                let data = ctx.buffers.read(src.buffer, 0, *bytes as usize)?;
-                if !ctx.buffers.contains(dst.buffer) {
-                    ctx.buffers
-                        .alloc(ctx.device, dst.buffer, *bytes as usize)?;
+                ctx.finish_pending()?;
+                let data = ctx.context.buffers.read(src.buffer, 0, *bytes as usize)?;
+                if !ctx.context.buffers.contains(dst.buffer) {
+                    ctx.context.buffers
+                        .alloc(ctx.context.device, dst.buffer, *bytes as usize)?;
                 }
-                ctx.buffers.write(dst.buffer, 0, &data)?;
+                ctx.context.buffers.write(dst.buffer, 0, &data)?;
                 residency.insert(*tensor, *dst);
             }
             PlacedOp::Compute {
@@ -95,7 +138,7 @@ pub fn run(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<Vec<OpTimi
                         op_idx
                     ));
                 }
-                // V1 ran a stricter `*executor != ctx.our_id` check
+                // V1 ran a stricter `*executor != ctx.context.our_id` check
                 // here, but the runtime never actually calls
                 // `MetalExecutor::set_our_id`, so `our_id` stays at
                 // `u32::MAX` and every dispatch failed once a runtime
@@ -107,7 +150,7 @@ pub fn run(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<Vec<OpTimi
                 // V2 work: have the runtime push the assigned id into
                 // each executor at registration time so this check
                 // can come back as a real one.
-                let _ = ctx.our_id;
+                let _ = ctx.context.our_id;
                 exec_compute(ctx, graph, op)?;
                 timings.push(OpTiming {
                     op_index: op_idx as u32,
@@ -117,26 +160,28 @@ pub fn run(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<Vec<OpTimi
         }
     }
 
+    ctx.finish_pending()?;
     Ok(timings)
 }
 
 fn exec_compute(
-    ctx: &mut DispatchCtx<'_>,
+    ctx: &mut GraphDispatch<'_, '_>,
     graph: &ComputeGraph,
     op: &Op,
 ) -> Result<(), String> {
     match op {
         Op::Const { constant, output } => {
+            ctx.finish_pending()?;
             let c = graph
                 .constants
                 .get(*constant as usize)
                 .ok_or_else(|| format!("constant index {} out of range", constant))?;
             let out_residency = lookup_residency(graph, *output)?;
-            if !ctx.buffers.contains(out_residency.buffer) {
-                ctx.buffers
-                    .alloc(ctx.device, out_residency.buffer, c.bytes.len())?;
+            if !ctx.context.buffers.contains(out_residency.buffer) {
+                ctx.context.buffers
+                    .alloc(ctx.context.device, out_residency.buffer, c.bytes.len())?;
             }
-            ctx.buffers.write(out_residency.buffer, 0, &c.bytes)?;
+            ctx.context.buffers.write(out_residency.buffer, 0, &c.bytes)?;
             Ok(())
         }
 
@@ -223,7 +268,7 @@ fn exec_compute(
 }
 
 fn unary_dispatch(
-    ctx: &mut DispatchCtx<'_>,
+    ctx: &mut GraphDispatch<'_, '_>,
     graph: &ComputeGraph,
     kernel_name: &str,
     input: TensorId,
@@ -242,15 +287,15 @@ fn unary_dispatch(
     if n == 0 {
         return Ok(());
     }
-    let pipeline = ctx
+    let pipeline = ctx.context
         .pipelines
         .get(kernel_name)
         .ok_or_else(|| format!("pipeline {} not in cache", kernel_name))?;
 
     let n_bytes = n.to_le_bytes();
-    let in_buf = ctx.buffers.get(in_residency.buffer)?;
-    let out_buf_ptr = ctx.buffers.get(out_residency.buffer)? as *const _;
-    // SAFETY: we hold &BufferStore via ctx.buffers, so both buffers
+    let in_buf = ctx.context.buffers.get(in_residency.buffer)?;
+    let out_buf_ptr = ctx.context.buffers.get(out_residency.buffer)? as *const _;
+    // SAFETY: we hold &BufferStore via ctx.context.buffers, so both buffers
     // live for the dispatch call.  Using a raw-pointer aliasing to
     // pass two buffer refs into the closure (HashMap::get returns refs
     // tied to the HashMap, so we can have two immutable refs alive).
@@ -260,18 +305,18 @@ fn unary_dispatch(
     let out_buf = unsafe { &*out_buf_ptr };
     let tg = pipeline.preferred_threads_1d();
 
-    ctx.queue.dispatch(|enc| {
+    record(&mut ctx.pending, ctx.context.queue, |enc| {
         enc.set_pipeline(pipeline);
         enc.set_buffer(in_buf, 0);
         enc.set_buffer(out_buf, 1);
         enc.set_bytes(&n_bytes, 2);
         enc.dispatch_threads_1d(n, tg);
-    });
+    })?;
     Ok(())
 }
 
 fn binary_dispatch(
-    ctx: &mut DispatchCtx<'_>,
+    ctx: &mut GraphDispatch<'_, '_>,
     graph: &ComputeGraph,
     kernel_name: &str,
     lhs: TensorId,
@@ -292,14 +337,14 @@ fn binary_dispatch(
     if n == 0 {
         return Ok(());
     }
-    let pipeline = ctx
+    let pipeline = ctx.context
         .pipelines
         .get(kernel_name)
         .ok_or_else(|| format!("pipeline {} not in cache", kernel_name))?;
 
-    let a_ptr = ctx.buffers.get(lhs_t.residency.buffer)? as *const _;
-    let b_ptr = ctx.buffers.get(rhs_t.residency.buffer)? as *const _;
-    let out_ptr = ctx.buffers.get(out_residency.buffer)? as *const _;
+    let a_ptr = ctx.context.buffers.get(lhs_t.residency.buffer)? as *const _;
+    let b_ptr = ctx.context.buffers.get(rhs_t.residency.buffer)? as *const _;
+    let out_ptr = ctx.context.buffers.get(out_residency.buffer)? as *const _;
     // SAFETY: see unary_dispatch.
     let a_buf = unsafe { &*a_ptr };
     let b_buf = unsafe { &*b_ptr };
@@ -307,19 +352,19 @@ fn binary_dispatch(
     let n_bytes = n.to_le_bytes();
     let tg = pipeline.preferred_threads_1d();
 
-    ctx.queue.dispatch(|enc| {
+    record(&mut ctx.pending, ctx.context.queue, |enc| {
         enc.set_pipeline(pipeline);
         enc.set_buffer(a_buf, 0);
         enc.set_buffer(b_buf, 1);
         enc.set_buffer(out_buf, 2);
         enc.set_bytes(&n_bytes, 3);
         enc.dispatch_threads_1d(n, tg);
-    });
+    })?;
     Ok(())
 }
 
 fn matmul_dispatch(
-    ctx: &mut DispatchCtx<'_>,
+    ctx: &mut GraphDispatch<'_, '_>,
     graph: &ComputeGraph,
     a: TensorId,
     b: TensorId,
@@ -338,14 +383,14 @@ fn matmul_dispatch(
         return Ok(());
     }
 
-    let pipeline = ctx
+    let pipeline = ctx.context
         .pipelines
         .get("matmul_f32")
         .ok_or_else(|| "matmul_f32 pipeline not in cache".to_string())?;
 
-    let a_ptr = ctx.buffers.get(a_t.residency.buffer)? as *const _;
-    let b_ptr = ctx.buffers.get(b_t.residency.buffer)? as *const _;
-    let out_ptr = ctx.buffers.get(out_residency.buffer)? as *const _;
+    let a_ptr = ctx.context.buffers.get(a_t.residency.buffer)? as *const _;
+    let b_ptr = ctx.context.buffers.get(b_t.residency.buffer)? as *const _;
+    let out_ptr = ctx.context.buffers.get(out_residency.buffer)? as *const _;
     // SAFETY: see unary_dispatch.
     let a_buf = unsafe { &*a_ptr };
     let b_buf = unsafe { &*b_ptr };
@@ -364,14 +409,14 @@ fn matmul_dispatch(
     let tg_x = 8u32;
     let tg_y = 8u32;
 
-    ctx.queue.dispatch(|enc| {
+    record(&mut ctx.pending, ctx.context.queue, |enc| {
         enc.set_pipeline(pipeline);
         enc.set_buffer(a_buf, 0);
         enc.set_buffer(b_buf, 1);
         enc.set_buffer(out_buf, 2);
         enc.set_bytes(&dims_bytes, 3);
         enc.dispatch_threads_2d(m, n, tg_x, tg_y);
-    });
+    })?;
     Ok(())
 }
 
@@ -384,7 +429,7 @@ fn matmul_dispatch(
 /// else returns an error — the planner shouldn't route those to us
 /// once it sees our profile, but the dispatch defends in depth.
 fn transpose_dispatch(
-    ctx: &mut DispatchCtx<'_>,
+    ctx: &mut GraphDispatch<'_, '_>,
     graph: &ComputeGraph,
     input: TensorId,
     perm: &[u32],
@@ -409,12 +454,13 @@ fn transpose_dispatch(
         if n_bytes == 0 {
             return Ok(());
         }
-        let data = ctx.buffers.read(in_residency.buffer, 0, n_bytes as usize)?;
-        if !ctx.buffers.contains(out_residency.buffer) {
-            ctx.buffers
-                .alloc(ctx.device, out_residency.buffer, n_bytes as usize)?;
+        ctx.finish_pending()?;
+        let data = ctx.context.buffers.read(in_residency.buffer, 0, n_bytes as usize)?;
+        if !ctx.context.buffers.contains(out_residency.buffer) {
+            ctx.context.buffers
+                .alloc(ctx.context.device, out_residency.buffer, n_bytes as usize)?;
         }
-        ctx.buffers.write(out_residency.buffer, 0, &data)?;
+        ctx.context.buffers.write(out_residency.buffer, 0, &data)?;
         return Ok(());
     }
     if rank > 4 {
@@ -439,14 +485,14 @@ fn transpose_dispatch(
         return Ok(());
     }
 
-    let pipeline = ctx
+    let pipeline = ctx.context
         .pipelines
         .get("transpose_f32")
         .ok_or_else(|| "transpose_f32 pipeline not in cache".to_string())?;
 
-    let in_buf_ptr = ctx.buffers.get(in_residency.buffer)? as *const _;
-    let out_buf_ptr = ctx.buffers.get(out_residency.buffer)? as *const _;
-    // SAFETY: we hold `&BufferStore` via ctx.buffers; both buffer
+    let in_buf_ptr = ctx.context.buffers.get(in_residency.buffer)? as *const _;
+    let out_buf_ptr = ctx.context.buffers.get(out_residency.buffer)? as *const _;
+    // SAFETY: we hold `&BufferStore` via ctx.context.buffers; both buffer
     // references live for the dispatch call.  See `unary_dispatch`
     // for the same pattern.
     let in_buf = unsafe { &*in_buf_ptr };
@@ -483,13 +529,13 @@ fn transpose_dispatch(
 
     let tg = pipeline.preferred_threads_1d();
 
-    ctx.queue.dispatch(|enc| {
+    record(&mut ctx.pending, ctx.context.queue, |enc| {
         enc.set_pipeline(pipeline);
         enc.set_buffer(in_buf, 0);
         enc.set_buffer(out_buf, 1);
         enc.set_bytes(&args, 2);
         enc.dispatch_threads_1d(numel, tg);
-    });
+    })?;
     Ok(())
 }
 
@@ -506,7 +552,7 @@ fn transpose_dispatch(
 /// V1 dtype set advertised in this backend's profile).  Out-of-range
 /// inputs return an error — defence in depth.
 fn broadcast_dispatch(
-    ctx: &mut DispatchCtx<'_>,
+    ctx: &mut GraphDispatch<'_, '_>,
     graph: &ComputeGraph,
     input: TensorId,
     output: TensorId,
@@ -536,12 +582,13 @@ fn broadcast_dispatch(
         if n_bytes == 0 {
             return Ok(());
         }
-        let data = ctx.buffers.read(in_residency.buffer, 0, n_bytes as usize)?;
-        if !ctx.buffers.contains(out_residency.buffer) {
-            ctx.buffers
-                .alloc(ctx.device, out_residency.buffer, n_bytes as usize)?;
+        ctx.finish_pending()?;
+        let data = ctx.context.buffers.read(in_residency.buffer, 0, n_bytes as usize)?;
+        if !ctx.context.buffers.contains(out_residency.buffer) {
+            ctx.context.buffers
+                .alloc(ctx.context.device, out_residency.buffer, n_bytes as usize)?;
         }
-        ctx.buffers.write(out_residency.buffer, 0, &data)?;
+        ctx.context.buffers.write(out_residency.buffer, 0, &data)?;
         return Ok(());
     }
     if rank > 4 {
@@ -559,14 +606,14 @@ fn broadcast_dispatch(
         return Ok(());
     }
 
-    let pipeline = ctx
+    let pipeline = ctx.context
         .pipelines
         .get("broadcast_f32")
         .ok_or_else(|| "broadcast_f32 pipeline not in cache".to_string())?;
 
-    let in_buf_ptr = ctx.buffers.get(in_residency.buffer)? as *const _;
-    let out_buf_ptr = ctx.buffers.get(out_residency.buffer)? as *const _;
-    // SAFETY: we hold `&BufferStore` via ctx.buffers; both buffer
+    let in_buf_ptr = ctx.context.buffers.get(in_residency.buffer)? as *const _;
+    let out_buf_ptr = ctx.context.buffers.get(out_residency.buffer)? as *const _;
+    // SAFETY: we hold `&BufferStore` via ctx.context.buffers; both buffer
     // references live for the dispatch call.  Same pattern as
     // `unary_dispatch`.
     let in_buf = unsafe { &*in_buf_ptr };
@@ -598,13 +645,13 @@ fn broadcast_dispatch(
 
     let tg = pipeline.preferred_threads_1d();
 
-    ctx.queue.dispatch(|enc| {
+    record(&mut ctx.pending, ctx.context.queue, |enc| {
         enc.set_pipeline(pipeline);
         enc.set_buffer(in_buf, 0);
         enc.set_buffer(out_buf, 1);
         enc.set_bytes(&args, 2);
         enc.dispatch_threads_1d(numel, tg);
-    });
+    })?;
     Ok(())
 }
 
@@ -616,7 +663,7 @@ fn broadcast_dispatch(
 /// host-side read/write which on Apple Silicon's unified memory is
 /// essentially `memcpy` anyway.
 fn reshape_dispatch(
-    ctx: &mut DispatchCtx<'_>,
+    ctx: &mut GraphDispatch<'_, '_>,
     graph: &ComputeGraph,
     input: TensorId,
     output: TensorId,
@@ -633,12 +680,13 @@ fn reshape_dispatch(
     if n_bytes == 0 {
         return Ok(());
     }
-    let data = ctx.buffers.read(in_residency.buffer, 0, n_bytes as usize)?;
-    if !ctx.buffers.contains(out_residency.buffer) {
-        ctx.buffers
-            .alloc(ctx.device, out_residency.buffer, n_bytes as usize)?;
+    ctx.finish_pending()?;
+    let data = ctx.context.buffers.read(in_residency.buffer, 0, n_bytes as usize)?;
+    if !ctx.context.buffers.contains(out_residency.buffer) {
+        ctx.context.buffers
+            .alloc(ctx.context.device, out_residency.buffer, n_bytes as usize)?;
     }
-    ctx.buffers.write(out_residency.buffer, 0, &data)?;
+    ctx.context.buffers.write(out_residency.buffer, 0, &data)?;
     Ok(())
 }
 
@@ -647,7 +695,7 @@ fn reshape_dispatch(
 /// restricts on output dtype, and matrix-metal advertises F32 only).
 /// Three input dtypes are handled: F32, U8, I32.
 fn cast_dispatch(
-    ctx: &mut DispatchCtx<'_>,
+    ctx: &mut GraphDispatch<'_, '_>,
     graph: &ComputeGraph,
     input: TensorId,
     output_dtype: matrix_ir::DType,
@@ -689,13 +737,13 @@ fn cast_dispatch(
             ))
         }
     };
-    let pipeline = ctx
+    let pipeline = ctx.context
         .pipelines
         .get(kernel_name)
         .ok_or_else(|| format!("pipeline {} not in cache", kernel_name))?;
 
-    let in_buf_ptr = ctx.buffers.get(in_t.residency.buffer)? as *const _;
-    let out_buf_ptr = ctx.buffers.get(out_residency.buffer)? as *const _;
+    let in_buf_ptr = ctx.context.buffers.get(in_t.residency.buffer)? as *const _;
+    let out_buf_ptr = ctx.context.buffers.get(out_residency.buffer)? as *const _;
     // SAFETY: see `unary_dispatch` — same pattern, both buffers live
     // for the duration of the dispatch call via `&BufferStore`.
     let in_buf = unsafe { &*in_buf_ptr };
@@ -704,13 +752,13 @@ fn cast_dispatch(
     let n_bytes = n.to_le_bytes();
     let tg = pipeline.preferred_threads_1d();
 
-    ctx.queue.dispatch(|enc| {
+    record(&mut ctx.pending, ctx.context.queue, |enc| {
         enc.set_pipeline(pipeline);
         enc.set_buffer(in_buf, 0);
         enc.set_buffer(out_buf, 1);
         enc.set_bytes(&n_bytes, 2);
         enc.dispatch_threads_1d(n, tg);
-    });
+    })?;
     Ok(())
 }
 
@@ -729,7 +777,7 @@ fn cast_dispatch(
 /// arithmetic; this Rust function packs the args struct, validates
 /// inputs, and launches the kernel.
 fn reduce_dispatch(
-    ctx: &mut DispatchCtx<'_>,
+    ctx: &mut GraphDispatch<'_, '_>,
     graph: &ComputeGraph,
     kernel_name: &str,
     input: TensorId,
@@ -777,13 +825,13 @@ fn reduce_dispatch(
         return Ok(());
     }
 
-    let pipeline = ctx
+    let pipeline = ctx.context
         .pipelines
         .get(kernel_name)
         .ok_or_else(|| format!("pipeline {} not in cache", kernel_name))?;
 
-    let in_buf_ptr = ctx.buffers.get(in_residency.buffer)? as *const _;
-    let out_buf_ptr = ctx.buffers.get(out_residency.buffer)? as *const _;
+    let in_buf_ptr = ctx.context.buffers.get(in_residency.buffer)? as *const _;
+    let out_buf_ptr = ctx.context.buffers.get(out_residency.buffer)? as *const _;
     // SAFETY: see `unary_dispatch`.
     let in_buf = unsafe { &*in_buf_ptr };
     let out_buf = unsafe { &*out_buf_ptr };
@@ -826,13 +874,13 @@ fn reduce_dispatch(
 
     let tg = pipeline.preferred_threads_1d();
 
-    ctx.queue.dispatch(|enc| {
+    record(&mut ctx.pending, ctx.context.queue, |enc| {
         enc.set_pipeline(pipeline);
         enc.set_buffer(in_buf, 0);
         enc.set_buffer(out_buf, 1);
         enc.set_bytes(&args, 2);
         enc.dispatch_threads_1d(numel_out, tg);
-    });
+    })?;
     Ok(())
 }
 

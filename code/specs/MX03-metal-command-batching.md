@@ -6,11 +6,11 @@ passes before committing a command buffer. Each pass binds the concrete
 buffers and pipeline while recording. The normal tracked command buffer
 retains those resources and resolves dependencies between passes.
 
-A submission contains at most 64 compute passes. At most 64 MiB of buffers
-retired from the executor's logical buffer store can be held by the pending
-submission. Replacing or freeing a logical buffer ID retires the current
-allocation. A replacement begins with a new allocation even when a previously
-recorded pass still refers to the old allocation.
+A submission contains at most 64 compute passes. Before retiring buffers past
+256 allocations or 64 MiB of requested storage, the executor completes the
+pending submission. Replacing or freeing a logical buffer ID retires the
+current allocation. A replacement begins with a new allocation even when a
+previously recorded pass still refers to the old allocation.
 
 Before the CPU reads or writes graph data, the executor completes the
 pending submission. This includes transfers, constant writes and operations

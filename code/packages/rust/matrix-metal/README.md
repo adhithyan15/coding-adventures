@@ -63,6 +63,11 @@ Silicon's unified memory means the buffer is both GPU-visible and
 CPU-readable — `as_slice()` and `as_slice_mut()` work directly without
 explicit transfers.
 
+The executor groups consecutive GPU passes in a Metal command buffer. Host
+buffer access and successful graph completion wait for the recorded work.
+The pass and retired-buffer limits are specified in
+[MX03 Metal command batching](../../../specs/MX03-metal-command-batching.md).
+
 ## Platform support
 
 - **macOS / Apple Silicon / Apple Intel / iOS**: full GPU dispatch via

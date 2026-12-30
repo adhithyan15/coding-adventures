@@ -60,6 +60,12 @@ fn invert_pixels(pixels: &[u8], pixel_count: usize) -> Result<Vec<u8>, MetalErro
 }
 ```
 
+Use `begin_commands()` for a series of dependent passes. Record one pass
+with each `encode_compute` call, then call `finish()` to submit and wait for
+successful completion. Dropping the recording before `finish()` discards
+the unsubmitted work. CPU access to a buffer written by the submitted work
+should follow a successful `finish()`.
+
 ## Key types
 
 | Type | Description |
