@@ -30,6 +30,8 @@ final class MatrixIRExportTests: XCTestCase {
         let decoded = try JSONDecoder().decode(WireGraph.self, from: exported.graphJSON)
         XCTAssertEqual(decoded.version, 1)
         XCTAssertEqual(exported.inputNames, ["primary", "secondary"])
+        // An earlier compiled constant must not split the runtime input ID block.
+        XCTAssertEqual(decoded.inputs, [0, 1])
         XCTAssertEqual(Set(exported.outputNames), ["relu", "relu-alias", "tanh", "signed-zero", "default-zero-out"])
         let outputs = Dictionary(uniqueKeysWithValues: zip(exported.outputNames, decoded.outputs))
         XCTAssertEqual(outputs["relu"], outputs["relu-alias"])

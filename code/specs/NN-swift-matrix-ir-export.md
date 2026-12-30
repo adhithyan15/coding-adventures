@@ -19,7 +19,8 @@ returns a value `NeuralMatrixIRExport` with three immutable fields.
 Every tensor has dtype F32 and shape `[batchSize, 1]`. The batch size
 is 1 through 16. Inputs are submitted as a column per name, one value per
 sample, and outputs return a column in the same sample order. Repeated
-input names share one tensor. Distinct output names can reference the
+input names share one tensor. Runtime inputs use the lowest contiguous
+tensor IDs. Distinct output names can reference the
 same tensor. If an output name is stored several times, the last value
 wins and the name keeps its first position in `outputNames`. Binding
 order otherwise follows the compiled Swift instructions. Names travel

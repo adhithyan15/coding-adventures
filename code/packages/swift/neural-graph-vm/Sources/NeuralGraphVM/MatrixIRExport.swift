@@ -51,7 +51,21 @@ public func exportNeuralGraphToMatrixIRJSON(
 
     var builder = MatrixIRJSONBuilder(shape: [batchSize, 1])
     var registers: [String: Int] = [:]
+
+    // MatrixIR reserves the first contiguous tensor IDs for runtime inputs.
+    // Register them before the forward stream introduces literals or results.
+    for instruction in forward.instructions where instruction.op == "LOAD_INPUT" {
+        guard let name = instruction.inputName, let destination = instruction.dst else {
+            throw NeuralMatrixIRExportError.invalidBytecode
+        }
+        try validateName(name)
+        registers[destination] = builder.addInput(name)
+    }
+
     for instruction in forward.instructions {
+        if instruction.op == "LOAD_INPUT" {
+            continue
+        }
         if instruction.op == "STORE_OUTPUT" {
             let name = instruction.outputName ?? "output"
             try validateName(name)
@@ -64,12 +78,6 @@ public func exportNeuralGraphToMatrixIRJSON(
         }
         let result: Int
         switch instruction.op {
-        case "LOAD_INPUT":
-            guard let name = instruction.inputName else {
-                throw NeuralMatrixIRExportError.invalidBytecode
-            }
-            try validateName(name)
-            result = builder.addInput(name)
         case "LOAD_CONST":
             result = try builder.addLiteral(instruction.value ?? 0)
         case "LOAD_EDGE_WEIGHT":
