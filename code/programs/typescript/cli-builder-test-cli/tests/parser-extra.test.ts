@@ -544,6 +544,17 @@ describe("Parser — traditional mode edge cases", () => {
     expect(result.flags["file"]).toBe("out.tar.gz");
   });
 
+  it("traditional mode: the first token may be one bare short flag", () => {
+    const spec = loadSpec(TAR_SPEC_RAW);
+    const switched = parseAs(spec, ["tar", "x"]);
+    expect(switched.flags["extract"]).toBe(true);
+    const valued = parseAs(spec, ["tar", "f", "archive.tar", "-x"]);
+    expect(valued.flags["file"]).toBe("archive.tar");
+    const later = parseAs(spec, ["tar", "-x", "v"]);
+    expect(later.flags["verbose"]).toBe(false);
+    expect(later.arguments["paths"]).toEqual(["v"]);
+  });
+
   it("traditional mode: token that is not a command and can be stacked → stacked", () => {
     const spec = loadSpec(TAR_SPEC_RAW);
     const result = parseAs(spec, ["tar", "xvf", "archive.tar"]);

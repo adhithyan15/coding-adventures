@@ -622,6 +622,10 @@ export class Parser {
             // Try to classify as stacked flags
             const fakeToken = `-${token}`;
             const classified = classifier.classify(fakeToken);
+            if (classified.type === "SHORT_FLAG") {
+              handleStack({ type: "STACKED_FLAGS", chars: [classified.char] }, argv[i + 1]);
+              continue;
+            }
             if (classified.type === "STACKED_FLAGS") {
               handleStack(classified, argv[i + 1]);
               continue;
