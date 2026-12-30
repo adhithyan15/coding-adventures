@@ -1365,6 +1365,23 @@ record, stamped from the grant (§5.5), never from the driver's report.
 - Planned additive extensions: containment, focus order, reader transcripts, a
   disambiguator for targets that share a role and name, and the agent outcomes
   `Stale`, `Blocked` and `NeedsConfirmation`.
+- **Disabled agent refusal (schema 1).** An `act` may add the closed optional
+  field `agentRefusal: "disabled"` only for exactly one `invoke` of a uniquely
+  named disabled Button node in a Button component fixture whose `label` prop
+  matches the target and whose `disabled` prop is `true`. It carries no value,
+  requires `drive: both`, and requires a positive exact `disabled` node
+  assertion plus empty `dispatched` and `portCalls`. The parser and runner both
+  enforce these constraints, including duplicate props and vectors constructed
+  in Rust. The typed step is
+  normalized to an ordinary `act` before either driver sees it. Only the
+  selected agent step, or a poll pending that step, may answer with the typed
+  `RefusedDisabled` error. If the selected step completes without that typed
+  refusal, the runner fails. After a refusal, it still observes the agent and
+  compares the full tree, dispatches and port calls; the input run
+  also completes and both observations must agree. Generic refusal, refusal
+  during setup or another step, an effect leak, or an ambiguous/wrong node is
+  a failure; the observed target must be unique. The driver trait's method
+  signatures do not change.
 - Rust drivers build numbers with `JsonValue::from`, which gives each number
   its one canonical form.
 
@@ -1375,11 +1392,9 @@ driver to invoke the named button once, observe its role and name, and report
 exactly one `onClick` dispatch. Disabled mounts the fixture and checks its
 role, name, disabled state, and empty dispatch transcript at mount.
 
-A disabled activation is a separate check. Version 1 treats a driver's
-refusal as a failure because it cannot express an expected denial cause.
-The Disabled mount vector leaves this behavior intact. Tests of disabled
-activation belong in the platform adapter until a vector can assert the
-outcome of an individual step.
+Disabled activation is expressed as one typed agent refusal while both modes
+still produce and compare observations. The Disabled mount vector remains a
+separate check of the mounted state.
 
 The Button vectors have scripted runner tests. Those tests show that both
 driver slots are required and that missing or incorrect observations and
