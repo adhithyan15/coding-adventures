@@ -4,6 +4,11 @@ All notable changes to the `hnl-verilog-votes` program will be documented in thi
 
 ## [Unreleased]
 
+### Added
+- A 23rd corpus design: the registered `rom-image` brick (ING05 B2, #21578). Its gold model is a
+  Verilog `case` table written from the image, so the Yosys equivalence compares the gates with the
+  image. Entries may now bring their own gold model.
+
 ### Documentation
 - README: the sky130 vote is a logic-equivalence check and records no slew or timing result (A5, #22228).
 
