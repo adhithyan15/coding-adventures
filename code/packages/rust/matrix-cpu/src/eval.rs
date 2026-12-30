@@ -479,6 +479,22 @@ pub fn reduce_i32(
     (out, out_dims)
 }
 
+/// A single axis selection determines both declared output shape validation
+/// and group routing. Empty axes selects every dimension.
+pub fn u8_reduced_dims<'a>(
+    in_dims: &'a [u32],
+    axes: &'a [u32],
+    keep_dims: bool,
+) -> impl Iterator<Item = u32> + 'a {
+    in_dims.iter().enumerate().filter_map(move |(axis, &dim)| {
+        if axes.is_empty() || axes.contains(&(axis as u32)) {
+            keep_dims.then_some(1)
+        } else {
+            Some(dim)
+        }
+    })
+}
+
 // `flat` is the flat input index consumed by `unravel_with_strides`; the range
 // loop reflects the stride arithmetic, so iterating by value would obscure it.
 #[allow(clippy::needless_range_loop)]
@@ -491,26 +507,18 @@ pub fn reduce_u8<T: Copy>(
     fold: impl Fn(T, u8) -> T,
 ) -> (Vec<T>, Vec<u32>) {
     let rank = in_dims.len();
-    let n_in = numel(in_dims);
     let reduce_all = axes.is_empty();
-    let mut out_dims: Vec<u32> = Vec::new();
-    if reduce_all {
-        if keep_dims {
-            out_dims = vec![1; rank];
-        }
+    let out_dims: Vec<_> = u8_reduced_dims(in_dims, axes, keep_dims).collect();
+    let n_in = if in_dims.contains(&0) {
+        0
     } else {
-        for (i, &d) in in_dims.iter().enumerate() {
-            let i = i as u32;
-            if axes.contains(&i) {
-                if keep_dims {
-                    out_dims.push(1);
-                }
-            } else {
-                out_dims.push(d);
-            }
-        }
-    }
-    let n_out = numel(&out_dims).max(1);
+        numel(in_dims)
+    };
+    let n_out = if out_dims.contains(&0) {
+        1
+    } else {
+        numel(&out_dims)
+    };
     let mut acc = vec![init; n_out];
     if n_in == 0 {
         return (acc, out_dims);
@@ -556,13 +564,16 @@ pub fn reduce_mean_u8(
     let (sums, out_dims) = reduce_u8(input, in_dims, axes, keep_dims, 0u32, |sum, value| {
         sum + u32::from(value)
     });
-    let groups = numel(&out_dims);
-    if groups == 0 {
+    if out_dims.contains(&0) {
         return (Vec::new(), out_dims);
     }
     // Kept coordinates form equal-sized groups. Count actual members so
     // repetitions in the axis list agree with the shared routing.
-    let count = (numel(in_dims) / groups) as u32;
+    let count = if in_dims.contains(&0) {
+        0
+    } else {
+        (numel(in_dims) / sums.len()) as u32
+    };
     let means = sums
         .into_iter()
         .map(|sum| sum.checked_div(count).unwrap_or(0) as u8)

@@ -774,6 +774,19 @@ fn reduce_op(
                 if axes.iter().any(|&axis| axis as usize >= in_dims.len()) {
                     return Err("U8 ReduceMean axis out of range".to_owned());
                 }
+                let declared = lookup_meta(graph, output)?;
+                // The dispatch tensor cap applies to declared shape sizes.
+                // Match the derived groups before the evaluator reserves its
+                // wide scratch, including for an input with zero elements.
+                if declared.dtype != DType::U8
+                    || !eval::u8_reduced_dims(in_dims, axes, keep_dims).eq(declared
+                        .shape
+                        .dims
+                        .iter()
+                        .copied())
+                {
+                    return Err("U8 ReduceMean output dtype or shape mismatch".to_owned());
+                }
                 eval::reduce_mean_u8(&in_buf, in_dims, axes, keep_dims)
             }
         },

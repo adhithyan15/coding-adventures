@@ -108,8 +108,8 @@ fn routes_noncontiguous_groups_and_preserves_keep_dims() {
         let g = mean_graph(&dims, axes, keep);
         assert_eq!(g.tensor(g.outputs[0]).unwrap().shape.dims, shape);
         assert_eq!(
-            run_graph_on_cpu(&g, &[bytes.clone()]).unwrap(),
-            [want.clone()]
+            run_graph_on_cpu(&g, std::slice::from_ref(&bytes)).unwrap(),
+            std::slice::from_ref(&want)
         );
     }
 }
@@ -119,7 +119,10 @@ fn all_axes_scalar_and_zero_sized_groups_are_distinct() {
     let bytes = vec![240, 250, 244, 255];
     let g = mean_graph(&[2, 2], &[], true);
     assert_eq!(g.tensor(g.outputs[0]).unwrap().shape.dims, [1, 1]);
-    assert_eq!(run_graph_on_cpu(&g, &[bytes.clone()]).unwrap(), [[247]]);
+    assert_eq!(
+        run_graph_on_cpu(&g, std::slice::from_ref(&bytes)).unwrap(),
+        [[247]]
+    );
     assert_eq!(execute_mean(&[2, 2], &[1, 0], false, bytes), [247]);
     assert_eq!(execute_mean(&[], &[], false, vec![251]), [251]);
     assert_eq!(execute_mean(&[2, 0, 3], &[1], false, vec![]), [0; 6]);
@@ -178,6 +181,32 @@ fn mean_matches_independent_groups_for_seeded_shapes() {
     eprintln!("512 graph settings, {checked_groups} exact reference group means");
 }
 
+fn dispatch_u8_mean(
+    executor: &CpuExecutor,
+    input: &PlacedTensor,
+    output: &PlacedTensor,
+    axes: Vec<u32>,
+) -> ExecutorResponse {
+    let graph = ComputeGraph {
+        format_version: compute_ir::WIRE_FORMAT_VERSION,
+        inputs: vec![input.clone()],
+        outputs: vec![output.clone()],
+        constants: vec![],
+        ops: vec![PlacedOp::Compute {
+            op: Op::ReduceMean {
+                input: input.id,
+                axes,
+                keep_dims: false,
+                output: output.id,
+            },
+            executor: CPU_EXECUTOR,
+            timing: OpTiming { estimated_ns: 0 },
+        }],
+        tensors: vec![input.clone(), output.clone()],
+    };
+    executor.handle(ExecutorRequest::Dispatch { job_id: 1, graph })
+}
+
 #[test]
 fn directly_dispatched_mean_keeps_valid_bytes_after_axis_refusal() {
     let executor = CpuExecutor::new();
@@ -213,26 +242,7 @@ fn directly_dispatched_mean_keeps_valid_bytes_after_axis_refusal() {
         }),
         ExecutorResponse::BufferUploaded { .. }
     ));
-    let dispatch = |axes| {
-        let graph = ComputeGraph {
-            format_version: compute_ir::WIRE_FORMAT_VERSION,
-            inputs: vec![input.clone()],
-            outputs: vec![output.clone()],
-            constants: vec![],
-            ops: vec![PlacedOp::Compute {
-                op: Op::ReduceMean {
-                    input: input.id,
-                    axes,
-                    keep_dims: false,
-                    output: output.id,
-                },
-                executor: CPU_EXECUTOR,
-                timing: OpTiming { estimated_ns: 0 },
-            }],
-            tensors: vec![input.clone(), output.clone()],
-        };
-        executor.handle(ExecutorRequest::Dispatch { job_id: 1, graph })
-    };
+    let dispatch = |axes| dispatch_u8_mean(&executor, &input, &output, axes);
     let read = || match executor.handle(ExecutorRequest::DownloadBuffer {
         buffer: output.residency.buffer,
         offset: 0,
@@ -256,4 +266,62 @@ fn directly_dispatched_mean_keeps_valid_bytes_after_axis_refusal() {
         ExecutorResponse::DispatchDone { .. }
     ));
     assert_eq!(read(), [255, 193]);
+}
+
+#[test]
+fn directly_dispatched_empty_mean_rejects_wrong_output_metadata() {
+    let executor = CpuExecutor::new();
+    let allocate = |bytes| match executor.handle(ExecutorRequest::AllocBuffer { bytes }) {
+        ExecutorResponse::BufferAllocated { buffer } => Residency {
+            executor: CPU_EXECUTOR,
+            buffer,
+        },
+        other => panic!("allocate: {other:?}"),
+    };
+    let input = PlacedTensor {
+        id: TensorId(0),
+        dtype: DType::U8,
+        shape: Shape::from(&[2, 0]),
+        residency: allocate(0),
+    };
+    let mut output = PlacedTensor {
+        id: TensorId(1),
+        dtype: DType::U8,
+        shape: Shape::from(&[1, 2]),
+        residency: allocate(8),
+    };
+    assert!(matches!(
+        executor.handle(ExecutorRequest::UploadBuffer {
+            buffer: output.residency.buffer,
+            offset: 0,
+            data: vec![31, 47],
+        }),
+        ExecutorResponse::BufferUploaded { .. }
+    ));
+    let read = || match executor.handle(ExecutorRequest::DownloadBuffer {
+        buffer: output.residency.buffer,
+        offset: 0,
+        len: 2,
+    }) {
+        ExecutorResponse::BufferData { data, .. } => data,
+        other => panic!("download: {other:?}"),
+    };
+    assert!(matches!(
+        dispatch_u8_mean(&executor, &input, &output, vec![1]),
+        ExecutorResponse::Error { message, .. } if message.contains("output dtype or shape")
+    ));
+    assert_eq!(read(), [31, 47]);
+    output.shape = Shape::from(&[2]);
+    output.dtype = DType::I32;
+    assert!(matches!(
+        dispatch_u8_mean(&executor, &input, &output, vec![1]),
+        ExecutorResponse::Error { message, .. } if message.contains("output dtype or shape")
+    ));
+    assert_eq!(read(), [31, 47]);
+    output.dtype = DType::U8;
+    assert!(matches!(
+        dispatch_u8_mean(&executor, &input, &output, vec![1]),
+        ExecutorResponse::DispatchDone { .. }
+    ));
+    assert_eq!(read(), [0, 0]);
 }
