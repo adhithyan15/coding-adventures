@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - `BUILD_windows` now runs `cabal test` unconditionally. It used to run Cabal only if
