@@ -419,6 +419,9 @@ fn single_input_value(
         .ok_or_else(|| format!("source node has no value: {}", incoming[0].from))
 }
 
+/// Fixed-step scalar Elman state readback in MatrixIR.
+pub mod elman_forward;
+
 #[cfg(test)]
 mod tests {
     use super::*;
