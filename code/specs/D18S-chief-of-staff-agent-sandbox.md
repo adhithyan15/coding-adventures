@@ -2637,7 +2637,10 @@ through S-I3 before two weeks are spent on Windows.
    **Reading its own image.** An LPAC token cannot read a file merely
    because ALL APPLICATION PACKAGES may. The applier adds one ACE to the
    agent's image: its AppContainer SID may read and execute it. The ACE
-   stays, since it grants that agent only what every launch of it needs.
+   is removed once the agent has exited (issue 22162; it used to stay, one
+   per agent id, on a broker binary that every agent's broker shares).
+   Removal names one SID, so it leaves the entries of brokers still
+   running from that image, whose SIDs differ.
    It is added by reading the list, adding to it and writing it back
    through a handle reopened from the held one, never by path. That
    read-modify-write is serialized within the supervisor, so two agents
@@ -2731,16 +2734,102 @@ through S-I3 before two weeks are spent on Windows.
    means the child's drop has ended its job and seen the exit, or a
    spawn failed after the ACEs were added. If the process has not exited
    within the drop's ten seconds, the ACEs are removed anyway: removing
-   access early only denies more. The image keeps its ACE (above).
+   access early only denies more. The image's ACE is removed with them.
+
+   *The grant ledger (issue 22162).* A supervisor that dies while the
+   agent runs cannot remove anything, and a removal can fail. The SID is
+   the same on the next launch, so a later run could read a file its plan
+   no longer grants. A file's list cannot be searched for by SID across a
+   disk, so the applied grants are recorded:
+   - **Where.** One record per AppContainer name, in storage the
+     supervisor injects (`GrantLedgerStore`); the applier opens no file for
+     it. The daemon uses its state storage: namespace
+     `chief-of-staff/windows-grants`, key the container's name. It builds
+     the store itself (`StorageGrantLedger`) and gives the launcher only
+     that, which reaches no other namespace.
+   - **Format.** UTF-8 text: the line `chief-of-staff-grants 1`, one drive
+     path per line (sorted, no repeats, both checked on reading), then
+     `end <number of paths>`; at most 64 KiB. A path is `X:\` and names: no
+     `.` or `..` component, no `/`, no other `:` (so no alternate data
+     stream).
+   - **Network drives.** A drive letter may name a share, so the letter's
+     type is asked (`GetDriveTypeW`) before the ledger's code opens a path. A
+     remote drive, or one of unknown type, is not opened and counts as a
+     removal that failed. This checks only the letter (residuals).
+   - **Order.** A path is saved before its ACE is added, and leaves the
+     record only once the file there is opened and the SID has no entry on
+     it, read back.
+   - **One writer.** Every save is conditional on the revision last read or
+     written (`if_revision`, or `if_absent` for a first record). A record
+     someone else changed or removed is read again, reported, and never
+     written over; the launch is refused. The condition is atomic only within
+     one process, so **one daemon per state directory is assumed**: the daemon
+     takes no single-instance lock, and a second daemon on the same directory
+     can lose a recorded path.
+   - **Reconcile at preparation.** After claiming the agent, and before
+     granting anything, the applier removes the SID's explicit allow
+     entries from every recorded path and every path the plan grants (the
+     image included), so the SID then holds exactly what this launch adds,
+     with exactly those rights.
+   - **A corrupt record**, one of another version, or one over 64 KiB,
+     refuses the launch and is left as it is. It is never read as empty.
+     The operator recovers it (below).
+   - **A removal that fails** keeps its path in the record.
+     `ConfinedChild::release` returns the failure; a drop cannot, so the
+     next preparation retries, and refuses the launch (`Revoke`) while it
+     still fails: an agent never starts with more than its plan. The
+     broker launcher releases every broker it ends, and the supervisor
+     reports a failure (`BrokerRevoke`); a refused launch is `BrokerLedger`
+     or `BrokerStaleAccess`, and `LaunchError::Confinement` names the
+     container, and the path or namespace.
+   - **A path with nothing at it** (the file, a directory or the drive is
+     missing) does not block, and is kept; recorded paths whose file was
+     renamed away cannot be swept until it returns to the same path;
+     file-identity tracking is a follow-up. So the record grows by one path
+     for each distinct path left empty, such as one per broker image version,
+     until it is over 64 KiB and the launch is refused (recovery below).
+   - A recorded path no longer held is opened for its access list alone,
+     with a reparse point not followed. Only this SID's entries are ever
+     removed, so a record that was tampered with can only take access away.
+
+   *Recovering a ledger record.* Needed when a launch is refused for the
+   ledger (corrupt, too many paths, or unreadable):
+   1. Stop the daemon.
+   2. Find the record. It is under the daemon's state directory, in the
+      storage namespace `chief-of-staff/windows-grants`, key the container's
+      name (`chief-of-staff-broker.<32 hex>`, named in the refusal). The
+      file storage hex-encodes both: the file is
+      `<state dir>\63686965662d6f662d73746166662f77696e646f77732d6772616e7473\<hex of the container name's bytes>`.
+   3. Read it (a short binary header, then the text above) and keep a copy.
+   4. Remove that one file, and no other.
+   5. **Check by hand the access list of every file it named**
+      (`icacls <path>`), and remove any entry for the container's SID. A
+      removed record is read as "nothing recorded", so nothing else will.
+      If the record was too damaged to read, check the broker image and
+      every file any agent was granted.
+   6. Start the daemon.
 
    *Residuals.*
-   - A supervisor that dies while the agent runs leaves the ACE, and so
-     does a removal that fails. The entry admits only that agent's SID,
-     which only that agent's own later runs hold, one at a time. But any
-     such run can read the file, even one whose plan no longer grants
-     it, until a run that does grant it ends and removes the entry. A
-     record of applied grants, swept at the next preparation, would
-     close this; it is not built.
+   - A granted file, or a broker image, renamed or moved after its
+     supervisor died keeps its ACE: the record names paths, not file
+     identities. Its old path is kept; recorded paths whose file was renamed
+     away cannot be swept until it returns to the same path; file-identity
+     tracking is a follow-up.
+   - A path is dropped when what is there now has no entry. So if a file is
+     replaced at the same path, or the path is redirected through a junction,
+     the path leaves the record, and the original file, if it still exists
+     elsewhere, keeps its ACE.
+   - The drive-type check covers only the drive letter: an intermediate
+     symlink or junction to a share is still followed, and planned grant
+     files are opened before the check.
+   - The conditional write is atomic only within one process: the file
+     storage does not make its `if_revision` check and rename one step across
+     processes, and the daemon has no single-instance lock. One daemon per
+     state directory is assumed; a second daemon on the same directory can
+     lose a recorded path.
+   - An agent that is never prepared again keeps what a crash left, until
+     a sweep at daemon start exists. So do image ACEs added before the
+     ledger, on agents not launched since.
    - The list is serialized only within this process. A second
      supervisor, or someone editing the list at the same moment, could
      restore an entry just removed, or drop one. The daemon is the only
@@ -2772,7 +2861,8 @@ through S-I3 before two weeks are spent on Windows.
    - *One agent, two instances.* Two launches of one `agent_id` would share
      a SID, and processes of one AppContainer can open each other; either
      could also write into the profile the other's spawn registers. So a
-     supervisor runs one instance of an agent at a time (above). Before 8b
+     supervisor runs one instance of an agent at a time (above), claimed
+     at preparation, since preparation removes the SID's entries. Before 8b
      a broker runs under a SID of its own (P2.8b-1: a `chief-of-staff-broker.`
      container over the agent's digest). The claim is per agent id, but
      the supervisor's busy check is per pipeline and agent. So a second
@@ -2789,8 +2879,8 @@ through S-I3 before two weeks are spent on Windows.
      shared-SID window above, caught then only by the folder check (the
      profile's registry key is not re-checked). The daemon is the only
      supervisor.
-   - *Old image ACEs.* An agent's image keeps the ACE for its SID after
-     the agent is gone; reinstalling the agent reuses it.
+   - *Old image ACEs.* Removed at release, and by the ledger at the next
+     preparation after a crash (above).
    - *Grants.* Until 8c no `Direct` grant could run, and a plan with one
      was refused (`Unsupported`). From 8c a read grant runs (above), and
      every other `Direct` rule is still refused.
