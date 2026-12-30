@@ -223,3 +223,246 @@ example successors_of_missing_node:
 
 example topological_sort_cycle:
   topological_sort(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", []), Edge(b"63", b"61", b"3ff0000000000000", [])])) == Err(GraphError.CYCLE)
+
+example new_is_empty:
+  new_graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216)) == Ok(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []))
+
+example add_node_to_empty:
+  add_node(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"61", []) == Ok(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", [])], []))
+
+example add_node_twice_is_one:
+  add_node(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", [])], []), b"61", []) == Ok(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", [])], []))
+
+example add_edge_adds_both_ends:
+  add_edge(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"62", b"61", b"3ff0000000000000", []) == Ok(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"62", b"61", b"3ff0000000000000", [])]))
+
+example add_edge_again_replaces_the_weight:
+  add_edge(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]), b"61", b"62", b"4000000000000000", []) == Ok(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"4000000000000000", [])]))
+
+example remove_node_drops_its_edges:
+  remove_node(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", [])]), b"62") == Ok(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"63", [])], []))
+
+example remove_missing_node:
+  remove_node(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"61") == Err(GraphError.NODE_NOT_FOUND)
+
+example remove_edge_keeps_nodes:
+  remove_edge(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]), b"61", b"62") == Ok(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", [])], []))
+
+example remove_edge_with_missing_nodes:
+  remove_edge(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"61", b"62") == Err(GraphError.EDGE_NOT_FOUND)
+
+example edge_direction_matters:
+  has_edge(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]), b"62", b"61") == false
+
+example successors_sorted:
+  successors(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", [])]), b"61") == Ok([b"62", b"63"])
+
+example predecessors_sorted:
+  predecessors(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", [])]), b"63") == Ok([b"61", b"62"])
+
+example edge_weight_of_missing_edge:
+  edge_weight(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", [])], []), b"61", b"62") == Err(GraphError.EDGE_NOT_FOUND)
+
+example empty_name:
+  add_node(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"", []) == Err(GraphError.INVALID_NAME)
+
+example nul_in_name:
+  add_node(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"610062", []) == Err(GraphError.INVALID_NAME)
+
+example newline_in_name:
+  add_node(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"610a62", []) == Err(GraphError.INVALID_NAME)
+
+example c1_control_in_name:
+  add_node(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"61c285", []) == Err(GraphError.INVALID_NAME)
+
+example line_separator_in_name:
+  add_node(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"61e280a8", []) == Err(GraphError.INVALID_NAME)
+
+example malformed_utf8_name:
+  add_node(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"c328", []) == Err(GraphError.INVALID_NAME)
+
+example nan_weight:
+  add_edge(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"61", b"62", b"7ff8000000000000", []) == Err(GraphError.INVALID_WEIGHT)
+
+example infinite_weight:
+  add_edge(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"61", b"62", b"7ff0000000000000", []) == Err(GraphError.INVALID_WEIGHT)
+
+example self_loop_refused:
+  add_edge(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"61", b"61", b"3ff0000000000000", []) == Err(GraphError.SELF_LOOP)
+
+example self_loop_allowed:
+  add_edge(Graph(true, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"61", b"61", b"3ff0000000000000", []) == Ok(Graph(true, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", [])], [Edge(b"61", b"61", b"3ff0000000000000", [])]))
+
+example node_limit:
+  add_node(Graph(false, Limits(2, 1, 4, 4, 1, 4, 16), [], [Node(b"61", []), Node(b"62", [])], []), b"63", []) == Err(GraphError.NODE_LIMIT_EXCEEDED)
+
+example existing_node_at_the_limit:
+  add_node(Graph(false, Limits(2, 1, 4, 4, 1, 4, 16), [], [Node(b"61", []), Node(b"62", [])], []), b"61", []) == Ok(Graph(false, Limits(2, 1, 4, 4, 1, 4, 16), [], [Node(b"61", []), Node(b"62", [])], []))
+
+example edge_limit:
+  add_edge(Graph(false, Limits(2, 1, 4, 4, 1, 4, 16), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]), b"62", b"61", b"3ff0000000000000", []) == Err(GraphError.EDGE_LIMIT_EXCEEDED)
+
+example name_over_limit:
+  add_node(Graph(false, Limits(2, 1, 4, 4, 1, 4, 16), [], [], []), b"6162636465", []) == Err(GraphError.INVALID_NAME)
+
+example property_count_limit:
+  add_node(Graph(false, Limits(2, 1, 4, 4, 1, 4, 16), [], [], []), b"61", [Property(b"6b", Null), Property(b"6c", Null)]) == Err(GraphError.PROPERTY_LIMIT_EXCEEDED)
+
+example limit_above_hard_maximum:
+  new_graph(false, Limits(1048577, 1, 1, 1, 1, 1, 1)) == Err(GraphError.INVALID_LIMIT)
+
+example reserved_graph_property_proto:
+  set_graph_property(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"5f5f70726f746f5f5f", Str(b"76")) == Ok(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [Property(b"5f5f70726f746f5f5f", Str(b"76"))], [], []))
+
+example reserved_graph_property_constructor:
+  set_graph_property(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"636f6e7374727563746f72", Str(b"76")) == Ok(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [Property(b"636f6e7374727563746f72", Str(b"76"))], [], []))
+
+example reserved_node_property_proto:
+  set_node_property(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", [])], []), b"61", b"5f5f70726f746f5f5f", Null) == Ok(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", [Property(b"5f5f70726f746f5f5f", Null)])], []))
+
+example separator_in_name_refused:
+  add_labeled_edge(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], []), b"610062", b"63", b"78") == Err(GraphError.INVALID_NAME)
+
+example edge_properties_include_the_weight:
+  edge_properties(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"4000000000000000", [])]), b"61", b"62") == Ok([Property(b"776569676874", Number(b"4000000000000000"))])
+
+example set_weight_property_sets_the_weight:
+  set_edge_property(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]), b"61", b"62", b"776569676874", Number(b"4000000000000000")) == Ok(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"4000000000000000", [])]))
+
+example text_weight_property_refused:
+  set_edge_property(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]), b"61", b"62", b"776569676874", Str(b"32")) == Err(GraphError.INVALID_WEIGHT)
+
+example remove_weight_property_resets:
+  remove_edge_property(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"4000000000000000", [])]), b"61", b"62", b"776569676874") == Ok(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]))
+
+example add_edge_refuses_weight_property:
+  add_edge(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"61", b"62", b"3ff0000000000000", [Property(b"776569676874", Number(b"4000000000000000"))]) == Err(GraphError.INVALID_PROPERTY)
+
+example topological_sort_empty:
+  topological_sort(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], [])) == Ok([])
+
+example topological_sort_takes_the_smallest_ready_node:
+  topological_sort(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])])) == Ok([b"61", b"62", b"63"])
+
+example topological_sort_diamond:
+  topological_sort(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", []), Node(b"64", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"64", b"3ff0000000000000", []), Edge(b"63", b"64", b"3ff0000000000000", [])])) == Ok([b"61", b"62", b"63", b"64"])
+
+example independent_groups_diamond:
+  independent_groups(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", []), Node(b"64", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"64", b"3ff0000000000000", []), Edge(b"63", b"64", b"3ff0000000000000", [])])) == Ok([[b"61"], [b"62", b"63"], [b"64"]])
+
+example independent_groups_cycle:
+  independent_groups(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", []), Edge(b"63", b"61", b"3ff0000000000000", [])])) == Err(GraphError.CYCLE)
+
+example find_cycle_closes_once:
+  find_cycle(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", []), Edge(b"63", b"61", b"3ff0000000000000", [])])) == Ok(Some([b"61", b"62", b"63", b"61"]))
+
+example find_cycle_none:
+  find_cycle(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", []), Node(b"64", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"64", b"3ff0000000000000", []), Edge(b"63", b"64", b"3ff0000000000000", [])])) == Ok(None)
+
+example closure_diamond:
+  transitive_closure(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", []), Node(b"64", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"64", b"3ff0000000000000", []), Edge(b"63", b"64", b"3ff0000000000000", [])]), b"61") == Ok([b"62", b"63", b"64"])
+
+example closure_excludes_the_start_on_a_cycle:
+  transitive_closure(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", []), Edge(b"63", b"61", b"3ff0000000000000", [])]), b"61") == Ok([b"62", b"63"])
+
+example dependents_diamond:
+  transitive_dependents(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", []), Node(b"64", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"64", b"3ff0000000000000", []), Edge(b"63", b"64", b"3ff0000000000000", [])]), b"64") == Ok([b"61", b"62", b"63"])
+
+example dependents_excludes_the_start_on_a_cycle:
+  transitive_dependents(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", []), Edge(b"63", b"61", b"3ff0000000000000", [])]), b"61") == Ok([b"62", b"63"])
+
+example closure_missing_node:
+  transitive_closure(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), b"61") == Err(GraphError.NODE_NOT_FOUND)
+
+example affected_includes_changed_and_dependents:
+  affected_nodes(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", []), Node(b"64", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"64", b"3ff0000000000000", []), Edge(b"63", b"64", b"3ff0000000000000", [])]), [b"62"]) == Ok([b"61", b"62"])
+
+example affected_ignores_unknown:
+  affected_nodes(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", []), Node(b"64", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"61", b"63", b"3ff0000000000000", []), Edge(b"62", b"64", b"3ff0000000000000", []), Edge(b"63", b"64", b"3ff0000000000000", [])]), [b"7a7a"]) == Ok([])
+
+example affected_on_a_cycle:
+  affected_nodes(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", []), Edge(b"62", b"63", b"3ff0000000000000", []), Edge(b"63", b"61", b"3ff0000000000000", [])]), [b"61"]) == Ok([b"61", b"62", b"63"])
+
+example labeled_two_labels_one_pair:
+  add_labeled_edge(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"62"], [LEdge(b"61", b"62", b"79")]), b"61", b"62", b"78") == Ok(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"62"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")]))
+
+example labeled_self_loop:
+  add_labeled_edge(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], []), b"61", b"61", b"78") == Ok(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61"], [LEdge(b"61", b"61", b"78")]))
+
+example labeled_empty_label:
+  add_labeled_edge(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], []), b"61", b"62", b"") == Err(GraphError.INVALID_LABEL)
+
+example labeled_remove_one_label:
+  remove_labeled_edge(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"62"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")]), b"61", b"62", b"78") == Ok(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"62"], [LEdge(b"61", b"62", b"79")]))
+
+example labeled_remove_missing_label:
+  remove_labeled_edge(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"62"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")]), b"61", b"62", b"7a") == Err(GraphError.EDGE_NOT_FOUND)
+
+example labeled_remove_with_missing_nodes:
+  remove_labeled_edge(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], []), b"61", b"62", b"78") == Err(GraphError.EDGE_NOT_FOUND)
+
+example labels_of_a_pair:
+  edge_labels(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"62"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")]), b"61", b"62") == Ok([b"78", b"79"])
+
+example labels_of_an_unconnected_pair:
+  edge_labels(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"62"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")]), b"62", b"61") == Ok([])
+
+example labeled_successors_filtered:
+  labeled_successors(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"62", b"63"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"63", b"79")]), b"61", b"79") == Ok([b"63"])
+
+example dot_simple:
+  to_dot(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]), DotOptions(b"47", LR, [], None, 16777216)) == Ok(b"6469677261706820224722207b0a2020202072616e6b6469723d4c523b0a202020202261223b0a202020202262223b0a20202020226122202d3e202262223b0a7d")
+
+example dot_hostile_name_stays_one_string:
+  to_dot(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61223b2078205b55524c3d226a225d3b2022", [])], []), DotOptions(b"47", LR, [], None, 16777216)) == Ok(b"6469677261706820224722207b0a2020202072616e6b6469723d4c523b0a2020202022615c223b2078205b55524c3d5c226a5c225d3b205c22223b0a7d")
+
+example dot_backslash_cannot_end_a_string:
+  to_dot(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"615c", [])], []), DotOptions(b"47", LR, [], None, 16777216)) == Ok(b"6469677261706820224722207b0a2020202072616e6b6469723d4c523b0a2020202022615c5c223b0a7d")
+
+example dot_hostile_graph_name:
+  to_dot(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), DotOptions(b"47207b7d2078", LR, [], None, 16777216)) == Ok(b"64696772617068202247207b7d207822207b0a2020202072616e6b6469723d4c523b0a7d")
+
+example dot_initial_and_attrs:
+  to_dot(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", [])], []), DotOptions(b"47", LR, [NodeAttr(b"61", [Attr(Shape, b"636972636c65")])], Some(b"61"), 16777216)) == Ok(b"6469677261706820224722207b0a2020202072616e6b6469723d4c523b0a202020202222205b73686170653d226e6f6e65225d3b0a202020202222202d3e202261223b0a20202020226122205b73686170653d22636972636c65225d3b0a7d")
+
+example dot_initial_must_exist:
+  to_dot(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [], []), DotOptions(b"47", LR, [], Some(b"61"), 16777216)) == Err(GraphError.NODE_NOT_FOUND)
+
+example dot_labeled:
+  labeled_to_dot(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"62"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")]), DotOptions(b"47", LR, [], None, 16777216)) == Ok(b"6469677261706820224722207b0a2020202072616e6b6469723d4c523b0a202020202261223b0a202020202262223b0a20202020226122202d3e20226222205b6c6162656c3d22782c2079225d3b0a7d")
+
+example dot_over_budget:
+  to_dot(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", [])], []), DotOptions(b"47", LR, [], None, 4)) == Err(GraphError.OUTPUT_LIMIT_EXCEEDED)
+
+example mermaid_declares_every_node:
+  to_mermaid(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", []), Node(b"63", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]), MermaidOptions(Across, None, 16777216)) == Ok(b"6772617068204c520a202020206e305b2261225d0a202020206e315b2262225d0a202020206e325b2263225d0a202020206e30202d2d3e206e31")
+
+example mermaid_hostile_name_is_entity_coded:
+  to_mermaid(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"617c225d", [])], []), MermaidOptions(Across, None, 16777216)) == Ok(b"6772617068204c520a202020206e305b2261233132343b2333343b2339333b225d")
+
+example mermaid_hostile_label:
+  labeled_to_mermaid(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"62"], [LEdge(b"61", b"62", b"787c3e")]), MermaidOptions(Across, Some(b"61"), 16777216)) == Ok(b"6772617068204c520a2020202073746172742828202929202d2d3e206e300a202020206e305b2261225d0a202020206e315b2262225d0a202020206e30202d2d3e7c2278233132343b2336323b227c206e31")
+
+example ascii_adjacency:
+  to_ascii_table(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]), 16777216) == Ok(b"4e6f6465207c20537563636573736f72730a2d2d2d2d2d2b2d2d2d2d2d2d2d2d2d2d2d0a61202020207c20622020202020202020200a62202020207c202d202020202020202020")
+
+example ascii_pipe_in_a_name:
+  to_ascii_table(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"617c62", [])], []), 16777216) == Ok(b"4e6f6465207c20537563636573736f72730a2d2d2d2d2d2b2d2d2d2d2d2d2d2d2d2d2d0a615c7c62207c202d202020202020202020")
+
+example ascii_over_budget:
+  to_ascii_table(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", [])], []), 4) == Err(GraphError.OUTPUT_LIMIT_EXCEEDED)
+
+example ascii_transition_table:
+  labeled_to_ascii_table(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"62"], [LEdge(b"61", b"62", b"78")]), 16777216) == Ok(b"5374617465207c20780a2d2d2d2d2d2d2b2d2d0a6120202020207c20620a6220202020207c202d")
+
+example nodes_are_sorted_bytewise:
+  nodes(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"42", []), Node(b"61", []), Node(b"c3a9", []), Node(b"efbd81", []), Node(b"f0908080", [])], [])) == Ok([b"42", b"61", b"c3a9", b"efbd81", b"f0908080"])
+
+example reserved_node_names:
+  nodes(Graph(false, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"5f5f70726f746f5f5f", []), Node(b"636f6e7374727563746f72", []), Node(b"746f537472696e67", [])], [])) == Ok([b"5f5f70726f746f5f5f", b"636f6e7374727563746f72", b"746f537472696e67"])
+
+example find_cycle_self_loop:
+  find_cycle(Graph(true, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", [])], [Edge(b"61", b"61", b"3ff0000000000000", [])])) == Ok(Some([b"61", b"61"]))
+
+example underlying_collapses_labels:
+  underlying(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"62"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")])) == Ok(Graph(true, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]))
