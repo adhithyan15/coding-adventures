@@ -229,13 +229,48 @@ do not require a system call. Start Node with an explicitly scoped environment
 and require separate, independently checked evidence for the environment
 access rule. A syscall trace alone leaves that check unrun.
 
+#### Node environment evidence
+
+One candidate observer is Node's runtime trace of environment operations
+(`--trace-env` and `--trace-env-js-stack`). A local Linux check on Node
+v22.23.5 observed a top-level environment read with its module location.
+It also observed queries, enumeration, writes and deletion. This is a
+feasibility result. Qualification requires an independently verifiable
+handoff.
+
+An observer implementation using this trace must satisfy the following
+requirements.
+
+1. The trusted launcher starts the trace before loading the candidate, its
+   closure or its test program. It pins the Node executable, trace profile
+   and scoped initial environment. It checks the trace's continuity through
+   initialization and test completion.
+2. The verifier classifies each attempt by operation, key or enumeration,
+   and origin. A Node baseline grant identifies an exact runtime origin and
+   phase under the pinned executable. Reading the same key from candidate
+   code requires a separate declaration. A record whose origin or scope
+   cannot be resolved leaves the lane incomplete.
+3. A trusted observer collects the records outside the candidate's write
+   scope. The verifier accepts only records that it can attribute to the
+   pinned tracer. Candidate output claiming success, an omitted or
+   truncated trace, and an unverified trace channel cannot satisfy the
+   check. Evidence records operation names, keys and origin where relevant,
+   without environment values.
+4. The VER35d handoff binds these records and the result of each control to
+   the exact artifact, its capability declaration, the runtime and the
+   observer policy. The environment trace supplies only the independently
+   observed environment part of the full F13 decision.
+
 ### 5.4 Negative controls
 
 Run a deliberate violation for each category covered by the policy. A file,
 network, process or write violation must be refused by ring 1 and reported
 by the observer. An environment access control must fail under the independent
 check specified for that surface. Include a control at module initialization
-and require the same recorded refusal. Missing observations leave the
+and require the same recorded refusal. For an observer using Node's trace,
+also exercise an undeclared read of a key used by the runtime baseline,
+a presence query, enumeration, a write and deletion. Reusing a baseline
+key must not inherit the runtime grant. Missing observations leave the
 corresponding check unrun and block qualification.
 
 ### 5.5 Platforms
