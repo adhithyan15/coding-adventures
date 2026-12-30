@@ -429,6 +429,177 @@ class ShellTests(RepoCase):
         self.assertEqual(self.messages(), [])
 
 
+class GapTests(RepoCase):
+    """One group per gap of issue #23746; each passes a bad pin to the old checker."""
+
+    def workflow(self, steps: str, head: str = "") -> list[str]:
+        self.write(".github/workflows/a.yml",
+                   f"{head}jobs:\n x:\n  steps:\n{textwrap.indent(steps, '   ')}\n")
+        return self.messages()
+
+    def run_step(self, script: str, head: str = "") -> list[str]:
+        return self.workflow(f"- run: |\n{textwrap.indent(script, '    ')}", head)
+
+    def action_step(self, uses: str) -> str:
+        return f'- uses: {uses}\n  with:\n    toolchain: "1.98.0"'
+
+    def assert_reports(self, messages: list[str], wanted: str) -> None:
+        self.assertTrue(any(wanted in m for m in messages), messages)
+
+    def test_gap_1_the_action_path_in_another_case(self) -> None:
+        for uses in ("./.github/actions/Rust-Toolchain", "./.GitHub/Actions/RUST-TOOLCHAIN",
+                     "./.github/actions/rust-toolchain."):
+            with self.subTest(uses=uses):
+                self.assert_reports(self.workflow(self.action_step(uses)), "differs from rust")
+
+    def test_gap_2_the_action_path_with_backslashes(self) -> None:
+        for uses in (".\\.github\\actions\\rust-toolchain",
+                     "./.github\\actions\\rust-toolchain",
+                     ".\\.github\\actions\\x\\..\\rust-toolchain"):
+            with self.subTest(uses=uses):
+                self.assert_reports(self.workflow(self.action_step(uses)), "differs from rust")
+
+    def test_gap_3_a_repository_qualified_self_reference(self) -> None:
+        for uses in (
+            "adhithyan15/coding-adventures/.github/actions/rust-toolchain@main",
+            "Adhithyan15/Coding-Adventures/.github//actions/./Rust-Toolchain@0123abc",
+        ):
+            with self.subTest(uses=uses):
+                self.assert_reports(self.workflow(self.action_step(uses)), "differs from rust")
+        self.assertEqual(self.workflow(self.action_step(
+            "someone/coding-adventures/.github/actions/rust-toolchain@main")), [])
+
+    def test_gap_4_rust_version_written_to_github_env(self) -> None:
+        for script in (
+            "echo RUST_VERSION=1.98.0 >> $GITHUB_ENV",
+            'echo "RUST_VERSION=1.98.0" >> "$GITHUB_ENV"',
+            "echo rust_version=1.98.0 >> ${GITHUB_ENV}",
+            '{\n  echo "RUST_VERSION<<E"\n  echo 1.98.0\n  echo E\n} >> "$GITHUB_ENV"',
+            '"RUST_VERSION=1.98.0" >> $env:GITHUB_ENV',
+            'echo "RUSTUP_TOOLCHAIN=1.100.0" >> "${{ github.env }}"',
+        ):
+            with self.subTest(script=script):
+                self.assert_reports(self.run_step(script), "overrides the checked pin")
+        indirect = ('- env:\n    LINE: RUST_VERSION=1.98.0\n'
+                    '  run: echo "$LINE" >> "$GITHUB_ENV"')
+        self.assert_reports(self.workflow(indirect), "overrides the checked pin")
+
+    def test_gap_4_a_name_built_at_run_time_cannot_precede_a_reader(self) -> None:
+        head = 'env:\n RUST_VERSION: "1.99.1"\n'
+        writer = '- run: echo "$A$B" >> "$GITHUB_ENV"\n'
+        for reader in (
+            f"- uses: {pins.RUST_ACTION}\n  with:\n    toolchain: ${{{{ env.RUST_VERSION }}}}",
+            '- run: rustup default "$RUST_VERSION"',
+        ):
+            with self.subTest(reader=reader):
+                self.assert_reports(self.workflow(writer + reader, head), "cannot be checked")
+                self.assertEqual(self.workflow(reader + "\n" + writer, head), [])
+
+    def test_gap_5_merge_key_expansion_is_capped(self) -> None:
+        # Each level merges the previous one ten times: 10**12 pairs in 13 lines.
+        bomb = "a0: &a0 {k: v}\n" + "".join(
+            f"a{n}: &a{n}\n  <<: [{', '.join([f'*a{n - 1}'] * 10)}]\n" for n in range(1, 13))
+        for text in (bomb, "a: &a\n  <<: *a\n"):
+            with self.subTest(size=len(text)):
+                self.write(".github/workflows/a.yml", text)
+                (message,) = self.messages()
+                self.assertIn("cannot parse this workflow: merge keys", message)
+
+    def test_gap_5_deep_nesting_is_reported_not_crashed_on(self) -> None:
+        self.write(".github/workflows/a.yml", "a: " + "[" * 5000 + "]" * 5000 + "\n")
+        (message,) = self.messages()
+        self.assertIn("cannot parse this workflow", message)
+
+    def test_gap_6_inline_rustup_versions(self) -> None:
+        for script in (
+            "rustup toolchain install 1.98.0 --profile minimal",
+            "rustup default 1.98.0",
+            "rustup toolchain install 1.99.1 1.98.0",
+            "rustup toolchain install --profile minimal \\\n  1.98.0",
+            "RUSTUP_TOOLCHAIN=1.98.0 cargo build",
+            "cargo +1.98.0 build",
+        ):
+            with self.subTest(script=script):
+                self.assert_reports(self.run_step(script), "'1.98.0' is not the pinned")
+        env = "- run: cargo build\n  env:\n    RUSTUP_TOOLCHAIN: '1.98.0'"
+        self.assert_reports(self.workflow(env), "'1.98.0' is not the pinned")
+
+    def test_gap_7_unpinned_rustup_invocations(self) -> None:
+        for script in (
+            "rustup default stable",
+            "rustup override set nightly",
+            "rustup toolchain add beta",
+            "rustup update",
+            "rustup install stable",
+            "rustup toolchain install",
+            "rustup -q default stable",
+            '"rustup" default \'stable\'',
+            "ru\\\nstup default stable",
+            "# note \\\nrustup default stable",
+            "sudo /root/.cargo/bin/rustup default stable",
+            'bash -c "rustup default stable"',
+            "true && (rustup default stable) 2>&1",
+            "& rustup.exe default stable",
+            "rustup run beta cargo build",
+            "rustup component add clippy --toolchain stable",
+            "curl x | sh -s -- -y --default-toolchain=stable",
+            "cargo +beta build",
+            '"$CARGO" +beta build',
+            "rustc +nightly -V",
+            'rustup default "$CHANNEL"',
+            "rustup default ${{ matrix.rust }}",
+            "rustup default $(cat channel)",
+            'rustup "$VERB" stable',
+            "cat channel | xargs rustup default",
+            '$env:RUSTUP_TOOLCHAIN = "stable"',
+            'rustup default "$RUST_VERSION"',  # not defined in any env:
+        ):
+            with self.subTest(script=script):
+                self.assert_reports(self.run_step(script), "rustup: toolchain")
+        shell = "- run: echo\n  shell: rustup run beta bash {0}"
+        self.assert_reports(self.workflow(shell), "'beta'")
+
+    def test_gap_7_pinned_and_harmless_commands_pass(self) -> None:
+        script = textwrap.dedent("""\
+            # rustup default stable
+            rustup toolchain install 1.99.1 --profile minimal --component clippy,llvm-tools 2>&1
+            rustup default 1.99.1  # then stable never
+            rustup default 1.99.1-x86_64-pc-windows-gnu >> log
+            rustup +nightly-2026-11-10 component add rust-src
+            rustup target add wasm32-unknown-unknown
+            rustup default "$RUST_VERSION"
+            cargo +${{ env.RUST_VERSION }} build
+            command -v rustup && rustup show && date +%s && chmod +x f
+            """)
+        self.assertEqual(self.run_step(script, 'env:\n RUST_VERSION: "1.99.1"\n'), [])
+
+    def test_gap_7_an_expression_env_hides_rust_version(self) -> None:
+        head = 'env:\n RUST_VERSION: "1.99.1"\n'
+        step = '- run: rustup default "$RUST_VERSION"\n  env: ${{ fromJSON(x) }}'
+        self.assert_reports(self.workflow(step, head), "'$RUST_VERSION'")
+        unset = "- run: cargo build\n  env:\n    RUSTUP_TOOLCHAIN: ${{ env.RUST_VERSION }}"
+        self.assert_reports(self.workflow(unset), "which is not set")
+
+    def test_composite_actions_are_read_too(self) -> None:
+        self.write(".github/actions/mine/action.yml", """
+            runs:
+              using: composite
+              steps:
+                - run: rustup default stable
+                  shell: bash
+                - uses: ./.github/actions/rust-toolchain
+            """)
+        messages = self.messages()
+        self.assert_reports(messages, "rustup: toolchain 'stable'")
+        self.assert_reports(messages, "without `toolchain:`")
+
+    def test_an_inline_version_may_be_a_reasoned_deviation(self) -> None:
+        deviation = {"file": ".github/workflows/a.yml", "input": "rustup",
+                     "value": "1.98.0", "reason": "deliberately old"}
+        self.write_pins(dict(PINS, deviations=[deviation]))
+        self.assertEqual(self.run_step("rustup default 1.98.0"), [])
+
+
 class RepositoryTests(unittest.TestCase):
     def test_the_repository_itself_is_pinned(self) -> None:
         findings = pins.check(pins.REPO_ROOT)

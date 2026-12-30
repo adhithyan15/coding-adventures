@@ -171,8 +171,8 @@ jobs:
 
       - name: Install pinned Rust
         run: |
-          rustup toolchain install 1.99.1 --profile minimal
-          rustup default 1.99.1
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
           cargo --version
 
       - name: Install cargo-geiger
