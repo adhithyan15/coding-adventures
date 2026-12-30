@@ -261,3 +261,47 @@ fn wrong_transfer_source_is_rejected_and_dispatch_can_retry() {
     assert_eq!(download(&device, OUTPUT), [-1.0, 2.0, -3.0, 4.0]);
     free_buffers(&device, &[source, other, CURRENT, OUTPUT]);
 }
+
+#[test]
+fn incomplete_transfer_cannot_publish_unrelated_destination_lanes() {
+    let Some(device) = executor() else { return };
+    let original = [1.0, -2.0, 3.0, -4.0];
+    let sentinel = [91.0, 92.0, 93.0, 94.0];
+    let source = input(&device, original);
+    let destination = input(&device, sentinel);
+    let mut graph = relocated_unary(source, destination, false);
+    graph.ops.remove(0);
+    let PlacedOp::Transfer { dst, .. } = &mut graph.ops[0] else {
+        panic!("wrong test placement")
+    };
+    *dst = residency(destination);
+    graph.validate().unwrap();
+    for incorrect_bytes in [4, 20] {
+        let mut partial = graph.clone();
+        let PlacedOp::Transfer { bytes, .. } = &mut partial.ops[0] else {
+            panic!("wrong test placement")
+        };
+        *bytes = incorrect_bytes;
+        let response = device.handle(Request::Dispatch {
+            job_id: 5,
+            graph: partial,
+        });
+        assert!(
+            matches!(response, Response::Error {
+                code: ErrorCode::COMPILATION_FAILED,
+                job_id: Some(5),
+                ref message,
+            } if message.contains("transfer byte count")),
+            "{response:?}"
+        );
+        assert_eq!(download(&device, destination), sentinel);
+        assert_eq!(download(&device, source), original);
+    }
+    let response = device.handle(Request::Dispatch { job_id: 6, graph });
+    assert!(
+        matches!(response, Response::DispatchDone { job_id: 6, .. }),
+        "{response:?}"
+    );
+    assert_eq!(download(&device, OUTPUT), [-1.0, 2.0, -3.0, 4.0]);
+    free_buffers(&device, &[source, destination, OUTPUT]);
+}
