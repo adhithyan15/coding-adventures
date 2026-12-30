@@ -214,3 +214,36 @@ at `accumulator`. These controls establish oracle sensitivity, not additional
 simulator features. The matrix is exhaustive only for the stated cross
 product and one-step state contract; it makes no claim about arbitrary
 programs or physical hardware.
+
+## One-step Y round frames (synthetic differential evidence)
+
+Add a bounded paired test for the Y rounding order using only the two public
+machine APIs. This is a one-step state-transition check, not a hardware claim
+or an exhaustive program proof. Restore a literal loaded frame with SCR 17,
+loaded extent two words, and `Y 100F` (`0x60c8`) or `Y 101F` (`0x60ca`) at
+memory[17]. Seed memory[100] with `0x20003` and memory[101] with `0x10002`.
+
+Cross six high and six low values for each instruction (72 cases total):
+
+- `H = {0, 31, 2^20-1, 2^34-1, 2^34, 2^35-1}`;
+- `L = {0, 1, 2^35-1, 2^35, 2^35+1, 2^36-1}`;
+- pre-state accumulator `A = H * 2^36 + L`.
+
+Pack the 71-bit accumulator as five 15-bit digits holding `A << 4`. The
+independent oracle computes `A' = (A + 2^35) mod 2^71`; bits 0 through 34 are
+preserved. Expected multiplicand is `[0, 0x6000, 0]` for address 100 and
+`[0x4000, 0x4000, 0]` for address 101, derived independently from a pre-step
+read of the addressed short cell. The accumulator, multiplicand and its length,
+SCR, and order tank change. The complete post-state must preserve all memory,
+multiplier, input and cursor, output, last output, halted flag, `loaded_origin`,
+and `loaded_words`. Both models start from the same restored full frame and
+must match the literal oracle after one step.
+
+Check every public trace field literally: PC 17 to 18, instruction word,
+`Opcode::Y`, encoded address, `Length::Short`, mnemonic `Y`, description `Y
+100F` or `Y 101F`, and `io_code: None`. Three mutants must pass through the same
+first-difference comparator: omit carry from `(H=31,L=2^35)`, lose the low bit
+for `(H=0,L=1)`, and retain the pre-step multiplicand for an odd case. Each
+must identify the expected state field and replay case. No production change
+is in scope unless this independent suite finds a real mismatch and that
+finding is separately discussed.
