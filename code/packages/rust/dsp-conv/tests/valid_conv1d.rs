@@ -9,11 +9,9 @@ fn run(graph: &Graph, input: &[f32]) -> Vec<f32> {
         .collect()];
     let outputs = run_graph_on_cpu(graph, &byte_inputs).expect("MatrixIR CPU execution");
     assert_eq!(outputs.len(), 1);
-    assert_eq!(outputs[0].len() % 4, 0);
-    outputs[0]
-        .chunks_exact(4)
-        .map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap()))
-        .collect()
+    let (encoded, remainder) = outputs[0].as_chunks();
+    assert!(remainder.is_empty());
+    encoded.iter().copied().map(f32::from_le_bytes).collect()
 }
 
 #[test]
@@ -112,4 +110,23 @@ fn shape_kernel_and_graph_storage_checks_fail_closed() {
     }
     assert!(build_valid_conv1d_graph(&Shape::from(&[1, 2_097_151]), &[1.], 0.).is_ok());
     assert!(build_valid_conv1d_graph(&Shape::from(&[1, 256]), &[1.; 256], 0.).is_ok());
+}
+
+#[test]
+fn tensor_storage_counts_constant_literal_and_materialized_output() {
+    let at_limit = Shape::from(&[10, 139_810]);
+    let exceeding = Shape::from(&[10, 139_811]);
+    let taps = [0.75, 0.5];
+    let graph = build_valid_conv1d_graph(&at_limit, &taps, 1.).unwrap();
+    let logical_bytes: u64 = graph
+        .tensors
+        .iter()
+        .map(|tensor| tensor.shape.byte_size(tensor.dtype).unwrap())
+        .sum();
+    assert_eq!(logical_bytes, 67_108_392);
+
+    assert_eq!(
+        build_valid_conv1d_graph(&exceeding, &taps, 1.),
+        Err(ValidConv1dError::TensorStorageLimit)
+    );
 }
