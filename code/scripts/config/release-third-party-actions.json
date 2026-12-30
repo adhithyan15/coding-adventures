@@ -2,15 +2,6 @@
   "version": 1,
   "actions": [
     {
-      "action": "gradle/actions/setup-gradle",
-      "justification": "Provisions the pinned Gradle for Android and Compose release builds. Follow-up: a checksum-verified download script.",
-      "workflows": [
-        "release-engram.yml",
-        "release-journal.yml",
-        "release-task-app.yml"
-      ]
-    },
-    {
       "action": "jurplel/install-qt-action",
       "justification": "Installs Qt for the Qt release payloads. Follow-up: a checksum-verified install from the official Qt mirror.",
       "workflows": [

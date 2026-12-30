@@ -16,6 +16,7 @@
 //! | `text up to X` | `ScanUpTo` |
 //! | `optionally wrapped in` | `Choice(open X close, X)` |
 //! | `the text of P` | the value as a `Literal`, or an empty `Seq` |
+//! | `nested O and C, at most D deep, containing X` | `Nested`, X as one `Set` or character |
 //!
 //! ## Why `line break` is bracketed by two positions
 //!
@@ -54,7 +55,8 @@ use std::collections::BTreeMap;
 pub enum Unsupported {
     /// `the same text as` (the VM's `EqualText`).
     SameText,
-    /// `nested … at most D deep`.
+    /// `nested` outside what the VM runs: a delimiter longer than one
+    /// character, or content that is not one character of a set.
     Nested,
     /// `the same NAME`.
     SameChoice,
@@ -84,7 +86,11 @@ pub enum Unsupported {
 pub(crate) fn unsupported_by_vm(construct: Unsupported, span: Span) -> Diagnostic {
     let what = match construct {
         Unsupported::SameText => "`the same text as`",
-        Unsupported::Nested => "`nested … at most D deep`",
+        Unsupported::Nested => {
+            "`nested` with anything but delimiters of one character each, around \
+             content that is one character or one character set (for example \
+             `containing letter or digit`),"
+        }
         Unsupported::SameChoice => "`the same NAME`",
         Unsupported::SameCount => "comparing counts",
         Unsupported::RunSame => "`a run of the same character`",
@@ -516,6 +522,65 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// Balanced delimiters to a bounded depth.
+    ///
+    /// ```text
+    ///   nested "(" and ")", at most 2 deep, containing digit
+    ///
+    ///   ( 1 ( 2 3 ) )        yes: two open at once
+    ///   ( ( ( 1 ) ) )        no: three
+    /// ```
+    ///
+    /// The VM runs delimiters of one character around one character set. The
+    /// content is "any number of X", so a plural (`digits`, one or more
+    /// digits) says the same language as its set (`digit`) and is lowered to
+    /// it. Parentheses around a single step change nothing and are looked
+    /// through. Everything else is refused: nothing is narrowed to a set it
+    /// does not name.
+    ///
+    /// The delimiters' being equal and the depth limit are left to the VM,
+    /// which has a code for each.
+    fn nested(
+        &mut self,
+        (open, close): (&str, &str),
+        depth: u32,
+        inner: &Step,
+        span: Span,
+    ) -> Result<NodeId> {
+        if single(open).is_none() || single(close).is_none() {
+            return Err(unsupported_by_vm(Unsupported::Nested, span));
+        }
+        let mut content = inner;
+        while let StepKind::Group(steps) = &content.kind {
+            match steps.as_slice() {
+                [one] => content = one,
+                _ => return Err(unsupported_by_vm(Unsupported::Nested, content.span)),
+            }
+        }
+        let node = match &content.kind {
+            StepKind::Plural(p) => self.set_node(sets::named(p.set()), content.span)?,
+            _ => self.closed(content)?,
+        };
+        let one_of_a_set = match &self.nodes[node.0].kind {
+            NodeKind::Set { .. } => true,
+            NodeKind::Literal { text, .. } => single(text).is_some(),
+            _ => false,
+        };
+        if !one_of_a_set {
+            return Err(unsupported_by_vm(Unsupported::Nested, content.span));
+        }
+        self.charge_literal(open.len() + close.len(), span)?;
+        self.add(
+            NodeKind::Nested {
+                open: open.to_owned(),
+                close: close.to_owned(),
+                depth,
+                content: node,
+            },
+            span,
+        )
+    }
+
     pub(crate) fn step(&mut self, step: &Step) -> Result<NodeId> {
         crate::work::tick(1);
         let span = step.span;
@@ -698,7 +763,12 @@ impl<'a> Lowerer<'a> {
             StepKind::SameText(_) => Err(unsupported_by_vm(Unsupported::SameText, span)),
             StepKind::SameCount { .. } => Err(unsupported_by_vm(Unsupported::SameCount, span)),
             StepKind::RunSame(_) => Err(unsupported_by_vm(Unsupported::RunSame, span)),
-            StepKind::Nested { .. } => Err(unsupported_by_vm(Unsupported::Nested, span)),
+            StepKind::Nested {
+                open,
+                close,
+                depth,
+                inner,
+            } => self.nested((open, close), *depth, inner, span),
             StepKind::Wrapped { open, close, item } => {
                 self.expansions = self.expansions.saturating_add(2);
                 if self.expansions > self.budget.max_choice_expansion {

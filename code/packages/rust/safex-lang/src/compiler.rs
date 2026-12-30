@@ -387,9 +387,12 @@ const MAX_EXACT_ROUNDS: u32 = 8;
 /// Has this exactly one way to match any text it matches?
 fn fixed(step: &Step) -> bool {
     match &step.kind {
-        StepKind::Text(..) | StepKind::Param(_) | StepKind::Set(_) | StepKind::LineBreak { .. } => {
-            true
-        }
+        // In `nested` the next character decides every step.
+        StepKind::Text(..)
+        | StepKind::Param(_)
+        | StepKind::Set(_)
+        | StepKind::LineBreak { .. }
+        | StepKind::Nested { .. } => true,
         StepKind::Group(steps) => steps.iter().all(fixed),
         StepKind::Repeat {
             count,
@@ -706,7 +709,10 @@ fn warnings_of(
 fn solid(step: &Step) -> bool {
     match &step.kind {
         StepKind::Text(t, _) => !t.is_empty(),
-        StepKind::Set(_) | StepKind::Plural(_) | StepKind::Wrapped { .. } => true,
+        StepKind::Set(_)
+        | StepKind::Plural(_)
+        | StepKind::Wrapped { .. }
+        | StepKind::Nested { .. } => true,
         StepKind::LineBreak { .. } => true,
         StepKind::Group(steps) => steps.iter().any(solid),
         StepKind::Capture {
@@ -731,7 +737,10 @@ fn probe_sees(step: &Step) -> bool {
         | StepKind::RestOfText
         | StepKind::LineBreak { .. }
         | StepKind::Position(_)
-        | StepKind::UpTo { .. } => true,
+        | StepKind::UpTo { .. }
+        // A balanced group is one derivation: each character opens, closes
+        // or fills.
+        | StepKind::Nested { .. } => true,
         StepKind::Optional(x) => solid(x) && all(),
         StepKind::Repeat {
             count,
@@ -920,12 +929,25 @@ fn split_lists(
         steps: options.vm.max_ambiguity_check_steps,
         bytes: options.vm.max_ambiguity_check_bytes,
     };
+    // The list search reads no `nested`. One inside an item or separator ends
+    // the search like a budget does, and the message must say so.
+    let unreadable = every_step(&pattern.steps)
+        .iter()
+        .any(|s| matches!(s.kind, StepKind::Nested { .. }));
+    let why = if !unreadable {
+        "within the budget"
+    } else {
+        "(it ran out of budget, or an item or separator holds `nested`, \
+         which it cannot read)"
+    };
     let unfinished = |span: Span| {
         Diagnostic::new(
             Code::AmbiguityCheckLimit,
             span,
-            "the check that this separated list splits one way only could not be \
-             completed within the budget, so the pattern was not analysed",
+            format!(
+                "the check that this separated list splits one way only could not be \
+                 completed {why}, so the pattern was not analysed"
+            ),
         )
     };
     let Ok(hand) = shape::hand_written(&lowered.pattern, &lowered.lists, &mut left) else {
