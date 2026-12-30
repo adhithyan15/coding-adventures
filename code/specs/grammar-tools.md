@@ -109,6 +109,26 @@ rule_name = body ;
 
 The **first rule** in the file is the start symbol.
 
+### Syntactic predicates in Rust and TypeScript
+
+| Syntax | Meaning |
+|--------|---------|
+| `&a` | Succeed if `a` matches at the current token. |
+| `!a` | Succeed if `a` fails to match at the current token. |
+
+A syntactic predicate consumes no tokens and contributes no nodes to the
+parse tree. Its operand is one element. `&NAME EQUALS` tests `NAME`, then
+matches `EQUALS` at the same position. `&(NAME EQUALS)` tests both token
+types. The operand can also be a rule reference or a grouped alternative.
+Predicate operands still have to resolve their referenced tokens and rules.
+
+Every successful iteration of a repeated production must consume a token.
+A predicate on its own cannot provide that progress. VER04za requires the
+Warrant generator to refuse grammars whose required lookahead cannot be
+bounded at generation time. See
+[VER04za](VER04za-warrant-generated-parsers.md#3-the-generated-parsers-contract)
+for the generation-time checks.
+
 ---
 
 ## Public API

@@ -70,6 +70,26 @@ consume. For token adjacency and automatic semicolon insertion, check
 [the F11 extension](../specs/F11-grammar-token-adjacency-predicates.md) and
 the target parser's support.
 
+### Lookahead in Rust and TypeScript
+
+Use `&element` to require a match at the current token and `!element` to
+require that the match fail. Neither predicate advances the parser or adds
+the examined tokens to the tree. Use parentheses to examine a sequence.
+
+```text
+statement = assignment | reference ;
+assignment = &(NAME EQUALS) NAME EQUALS NUMBER ;
+reference = !(NAME EQUALS) NAME ;
+```
+
+An input beginning with `NAME EQUALS` must take the assignment rule and
+include a `NUMBER`. A lone `NAME` takes the reference rule. The repeated
+`NAME EQUALS` in `assignment` consumes the tokens the predicate examined.
+
+Test the prefix that passes and the prefix that fails in the target parser.
+Warrant's [generated front end](../specs/VER04za-warrant-generated-parsers.md#3-the-generated-parsers-contract)
+also requires the generator to verify a fixed, small token lookahead bound.
+
 ## Check the pair
 
 With the Python `grammar_tools` package available, parse and validate both
