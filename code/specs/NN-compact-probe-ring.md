@@ -121,8 +121,12 @@ Decode releases its temporary input views after the copy and before checking
 the owned slots, or before propagating an earlier error. A
 caught validation error and its retained traceback do not keep the caller's
 buffer exported by decode. Any memoryview supplied by the caller remains
-caller-owned. Reset clears the existing slot region using fixed-size zeroing
-scratch independent of capacity, with each clearing chunk at most 1,024 bytes.
+caller-owned. Reset clears only the occupied physical slot prefix using
+fixed-size zeroing scratch independent of capacity. Each clearing chunk is
+at most 1,024 bytes. A partial ring already has an all-zero unused suffix,
+a full ring uses the entire slot region, and an empty ring has no slot bytes
+to clear. Every successful reset still writes the canonical empty header
+and changes the iterator's reset marker.
 These storage rules leave the v1 image, validation, capacity and reservation
 unchanged. A CPython `tracemalloc` regression compares preallocated-input
 operations at small and large capacities, separating decode's required output
