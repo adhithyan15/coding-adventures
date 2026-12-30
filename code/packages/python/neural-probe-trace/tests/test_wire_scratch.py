@@ -99,6 +99,50 @@ class WireScratchTests(unittest.TestCase):
                     ),
                 )
 
+    def test_iteration_uses_one_initial_slot_offset(self) -> None:
+        slot_offset = ProbeRing._slot_offset.__code__
+        for probes, capacity, count in (
+            (256, 8, 0),
+            (1, 1, 4),
+            (9, 8, 5),
+            (9, 8, 8),
+            (9, 8, 11),
+            (255, 17, 57),
+        ):
+            with self.subTest(probes=probes, capacity=capacity, count=count):
+                limit = budget(capacity, probes)
+                ring = ProbeRing(limit, probes, RUN, PROBES)
+                entries = [(3 * i, i % (1 << probes)) for i in range(count)]
+                for step, bitmap in entries:
+                    ring.append(step, bitmap)
+                calls = 0
+
+                def profile(frame: FrameType, event: str, _arg: object) -> None:
+                    nonlocal calls
+                    if event == "call" and frame.f_code is slot_offset:
+                        calls += 1
+
+                previous_profile = sys.getprofile()
+                sys.setprofile(profile)
+                try:
+                    actual = list(ring.iter_entries())
+                finally:
+                    sys.setprofile(previous_profile)
+
+                self.assertEqual(
+                    actual,
+                    [
+                        (step, bitmap.to_bytes((probes + 7) // 8, "little"))
+                        for step, bitmap in entries[-capacity:]
+                    ],
+                )
+                wire = bytearray(ring.retained_bytes)
+                ring.encode_into(wire)
+                self.assertEqual(
+                    wire, reference_encode(limit, probes, RUN, PROBES, entries)
+                )
+                self.assertLessEqual(calls, 1)
+
     def test_decode_scans_empty_wide_slots_without_python_iteration(self) -> None:
         wire = reference_encode(budget(9, 256), 256, RUN, PROBES, [])
         for source in (wire, bytearray(wire)):
@@ -344,6 +388,23 @@ class WireScratchTests(unittest.TestCase):
 
 
 class WireIdentityTests(unittest.TestCase):
+    def test_yielded_bitmap_survives_overwrite_and_reset(self) -> None:
+        ring = ProbeRing(budget(2, 255), 255, RUN, PROBES)
+        bits = (1 << 254) | 3
+        ring.append(3, bits)
+        ring.append(5, 0)
+        iterator = ring.iter_entries()
+
+        step, retained = next(iterator)
+        self.assertEqual(step, 3)
+        self.assertIs(type(retained), bytes)
+        ring.append(7, 1)
+        with self.assertRaisesRegex(RuntimeError, "changed during iteration"):
+            next(iterator)
+        ring.reset(RESTART, RESTART_PROBES)
+        self.assertEqual(retained, bits.to_bytes(32, "little"))
+        self.assertEqual(list(ring.iter_entries()), [])
+
     def test_immutable_and_readonly_alias_keep_exact_wrapped_wire(self) -> None:
         wire = reference_encode(
             budget(2, 255), 255, RUN, PROBES, [(1, 1), (7, 3), (10, 2)]
