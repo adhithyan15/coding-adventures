@@ -286,7 +286,9 @@ fn allocation_budget_admits_exact_limit_and_rejects_the_next_word() {
     let input = vec![0; 16 * MIB];
     let mut seen = Exchange::default();
     let accepted = runtime
-        .run_local_mixed_graph(&graph, &[&input; 4], 0, |id, req| seen.reply(id, req))
+        .run_local_mixed_graph(&graph, &[input.as_slice(); 4], 0, |id, req| {
+            seen.reply(id, req)
+        })
         .unwrap();
     assert_eq!(accepted.outputs, [input.clone()]);
     assert!(seen.buffers.is_empty());
