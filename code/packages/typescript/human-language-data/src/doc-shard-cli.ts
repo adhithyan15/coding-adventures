@@ -245,6 +245,21 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    path: "code/packages/rust/font-subset/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/glyph-parser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/pdf/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // The scalar-affine VM experiment owns one compact program changelog. Its
     // Unreleased entries are independently authored bullets and stay newest-first.
     path: "code/programs/python/scalar-affine-vm-experiment/CHANGELOG.md",

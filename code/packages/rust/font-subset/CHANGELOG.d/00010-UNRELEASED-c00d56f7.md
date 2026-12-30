@@ -1,5 +1,3 @@
-# Changelog — font-subset
-
 ## Unreleased
 
 ### Added — build a font containing only the glyphs a document uses

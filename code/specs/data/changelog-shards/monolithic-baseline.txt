@@ -3898,7 +3898,6 @@ code/packages/rust/font-parser
 code/packages/rust/font-parser-node
 code/packages/rust/font-parser-python
 code/packages/rust/font-parser-ruby
-code/packages/rust/font-subset
 code/packages/rust/form-urlencoded
 code/packages/rust/format-doc
 code/packages/rust/format-doc-std
@@ -3938,7 +3937,6 @@ code/packages/rust/gf256
 code/packages/rust/gf256-c
 code/packages/rust/gfm
 code/packages/rust/gfm-parser
-code/packages/rust/glyph-parser
 code/packages/rust/gpu-core
 code/packages/rust/gpu-runtime
 code/packages/rust/grammar-lsp-bridge
@@ -4367,7 +4365,6 @@ code/packages/rust/parser
 code/packages/rust/particles2d-pool
 code/packages/rust/pbkdf2
 code/packages/rust/pcm-audio
-code/packages/rust/pdf
 code/packages/rust/pdf417
 code/packages/rust/pdp10-simulator
 code/packages/rust/pdp11-gatelevel
