@@ -32,10 +32,13 @@ does not alter their package histories. Record their migration debt on #24281.
    Unchanged inherited dual-format entries pass only by exact path, mode, and
    blob identity; this is a merge-base ratchet, not a permanent allowlist.
 3. A newly added shard beside a monolith, an append in any of the four inherited
-   monoliths, case-only monolith rename, delete/re-add, nonregular replacement,
+   monoliths, case-only monolith rename, changed-byte delete/re-add, nonregular replacement,
    and moving a monolith to another dual package must fail. Removing the shard
    directory leaves R3 to evaluate the monolith. Sharded-only and monolith-only
    packages retain their existing behavior.
+   A deletion and re-add with the same final path, mode, and bytes has no
+   surviving tree difference from the merge base and is outside this guard's
+   history-free claim.
 4. Without `--base-ref`, the check cannot distinguish an inherited dual from
    a new one. It must report that limitation and identify dual-format packages;
    release/CI evidence must use the normal `--base-ref origin/main` path. A
