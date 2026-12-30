@@ -168,13 +168,24 @@ pub fn matmul_f32(a: &[u8], b: &[u8], c: &mut [u8], m: usize, k: usize, n: usize
     let av = read_f32_vec(a, m * k);
     let bv = read_f32_vec(b, k * n);
     let mut cv = vec![0.0f32; m * n];
-    for i in 0..m {
-        for j in 0..n {
-            let mut acc = 0.0f32;
-            for kk in 0..k {
-                acc += av[i * k + kk] * bv[kk * n + j];
+    // Keep the original scalar dots for narrow output rows.
+    if n < 4 {
+        for i in 0..m {
+            for j in 0..n {
+                let mut acc = 0.0f32;
+                for kk in 0..k {
+                    acc += av[i * k + kk] * bv[kk * n + j];
+                }
+                cv[i * n + j] = acc;
             }
-            cv[i * n + j] = acc;
+        }
+    } else if k != 0 {
+        for (a_row, c_row) in av.chunks_exact(k).zip(cv.chunks_exact_mut(n)) {
+            for (&left, b_row) in a_row.iter().zip(bv.chunks_exact(n)) {
+                for (out, &right) in c_row.iter_mut().zip(b_row) {
+                    *out += left * right;
+                }
+            }
         }
     }
     write_f32_vec(c, &cv);

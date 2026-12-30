@@ -70,6 +70,14 @@ let buf_a = match block_on(t.request(ExecutorRequest::AllocBuffer { bytes: 12 })
 
 See `tests/integration.rs` for the full pipeline.
 
+## F32 matrix multiplication
+
+The CPU executor uses scalar dot products for one to three output columns.
+For wider outputs it accumulates each row from contiguous rows of the right
+operand. Every output starts at positive zero, visits the inner dimension
+in ascending order, and rounds each F32 multiplication and addition
+separately.
+
 ## Buffer model
 
 `BufferStore` is a HashMap of `BufferId → Vec<u8>`:
