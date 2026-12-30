@@ -225,3 +225,5 @@ module CodingAdventures
     end
   end
 end
+
+require_relative "neural_framework/vector_elman"

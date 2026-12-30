@@ -79,6 +79,22 @@ class VectorElmanTest < Minitest::Test
     assert_equal GOLDEN, model.checkpoint_bytes
   end
 
+  def test_serialized_updates_and_checked_candidate_commit
+    concurrent = MODEL.from_checkpoint_bytes(GOLDEN)
+    sequential = MODEL.from_checkpoint_bytes(GOLDEN)
+    12.times { sequential.train_step([0.1, -0.5], [0.2], 0.01) }
+    threads = Array.new(12) { Thread.new { concurrent.train_step([0.1, -0.5], [0.2], 0.01) } }
+    threads.each(&:value)
+    assert_equal sequential.checkpoint_bytes, concurrent.checkpoint_bytes
+
+    model = MODEL.new(sequence_length: 1, width: 1, parameters: [0, 0, 0])
+    before = model.checkpoint_bytes
+    assert_raises(ArgumentError) { model.train_step([4], [1], Float::MAX / 8) }
+    assert_equal before, model.checkpoint_bytes
+    tagged = GOLDEN.dup.force_encoding(Encoding::UTF_16LE)
+    assert_equal GOLDEN, MODEL.from_checkpoint_bytes(tagged).checkpoint_bytes
+  end
+
   def test_overflow_and_portable_cursor_preserve_snapshot
     model = MODEL.new(sequence_length: 1, width: 1, parameters: [Float::MAX, 0, 0])
     before = model.checkpoint_bytes

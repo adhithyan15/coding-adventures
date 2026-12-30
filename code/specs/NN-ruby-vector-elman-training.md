@@ -15,8 +15,11 @@ parameter vector. The parameter order is input weights, recurrence, biases.
 returns the pre-update prediction, loss and complete parameter adjoints.
 Backpropagation visits states in reverse sequence order and includes all
 recurrent contributions. `train_step(sequence, target, rate)` applies a
-positive finite SGD rate and advances the update cursor after every candidate
-parameter is finite. Any failed call leaves the prior model and cursor valid.
+positive finite SGD rate and advances the update cursor after reevaluating
+the candidate on the same example. Committed parameters and cursor change
+together. Concurrent training calls on one model are serialized; inference
+and checkpoint encoding read one coherent snapshot. Any failed call leaves the
+prior model and cursor valid.
 
 ## Portable checkpoints
 

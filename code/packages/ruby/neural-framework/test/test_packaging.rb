@@ -12,7 +12,7 @@ class PackagingTest < Minitest::Test
     assert_empty spec.extensions
     assert_equal ["coding_adventures_matrix"], spec.runtime_dependencies.map(&:name)
     assert_equal "~> 0.2.0", spec.runtime_dependencies.first.requirement.to_s
-    expected = %w[lib/neural_framework.rb examples/xor.rb README.md LICENSE required_capabilities.json] + Dir.glob("CHANGELOG.d/*.md", base: root)
+    expected = %w[lib/neural_framework.rb lib/neural_framework/vector_elman.rb examples/xor.rb README.md LICENSE required_capabilities.json] + Dir.glob("CHANGELOG.d/*.md", base: root)
     assert_equal expected.sort, spec.files.sort
     spec.files.each { |file| assert File.file?(File.join(root, file)), file }
     common = ["python -m unittest discover -s ../../../scripts/tests -p test_neural_framework_ruby.py", "python ../../../scripts/validate_neural_framework_ruby.py"]

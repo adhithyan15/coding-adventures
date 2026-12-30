@@ -1,6 +1,6 @@
 # Native Ruby neural framework
 
-An independent, CPU-only dense training library. It uses the pure-Ruby
+An independent, CPU-only dense and recurrent training library. It uses the pure-Ruby
 `coding_adventures_matrix` 0.2.x gem (`require "matrix_ml"`), not Ruby's stdlib
 Matrix, an optional Rust binding, or an external ML runtime.
 
@@ -73,3 +73,20 @@ save/reload receipt alone does not establish six-native conformance; actual
 selected CI must pass. The native-only validator retains its NN45 scope.
 See [NN45](../../../specs/NN45-native-ruby-dense-framework.md) and the
 [lesson](../../../learning/machine-learning/native-ruby-dense-framework.md).
+
+## Vector Elman training
+
+```ruby
+model = nf::VectorElman.new(sequence_length: 3, width: 1, parameters: [0.4, 0.2, 0.0])
+sequence = [0.5, -0.25, 0.75]
+model.train_step(sequence, [0.25], 0.05)
+restored = nf::VectorElman.from_checkpoint_bytes(model.checkpoint_bytes)
+restored.predict(sequence)
+```
+
+The parameter order is input weights, row-major source-to-destination recurrent
+weights, and biases. Every example starts at a zero hidden state. The model
+exposes final-state prediction and full backpropagation through time. An SGD
+step commits the parameters and cursor only after validating the candidate
+again on that example. Ruby, Go, and Rust can exchange the bounded V1
+checkpoint bytes. See [the specification](../../../specs/NN-ruby-vector-elman-training.md).

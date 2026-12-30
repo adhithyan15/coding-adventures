@@ -37,6 +37,11 @@ Dir.mktmpdir("nn45-native-") do |temporary|
     model.train_step([[4, 5]], [[0]], 0.001)
     loaded = nf::DenseNetwork.from_json(model.to_json)
     abort "roundtrip mismatch" unless loaded.to_checkpoint == model.to_checkpoint && loaded.step == 1
+    recurrent = nf::VectorElman.new(sequence_length: 2, width: 1, parameters: [0.5, 0.25, 0.125])
+    recurrent.train_step([0.25, 0.5], [0.625], 0.125)
+    bytes = recurrent.checkpoint_bytes
+    replay = nf::VectorElman.from_checkpoint_bytes(bytes)
+    abort "installed Elman checkpoint mismatch" unless replay.checkpoint_bytes == bytes && replay.step == 1
     puts JSON.generate(contract: "NN45", native_lane: "ruby", installed_training: true, five_language_interchange: "pending-separate-tranche")
   RUBY
   output, errors, status = Open3.capture3(env, RbConfig.ruby, "-e", oracle, chdir: temporary)
