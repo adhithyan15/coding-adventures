@@ -485,6 +485,8 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TREE_REV: ${{ github.sha }}
           DIFF_BASE: ${{ steps.diff-base.outputs.base }}
           DAILY: ${{ steps.detect-main.outputs.cross_os_full }}
           FORCED: ${{ steps.detect-main.outputs.full_build }}
@@ -509,7 +511,18 @@ jobs:
           fi
           selection="$(env -u GITHUB_OUTPUT python3 code/scripts/metadata_contract_scope.py --base "$BASE")"
           case "$selection" in
-            required=true|required=false) printf '%s\n' "$selection" >> "$GITHUB_OUTPUT" ;;
+            required=true) printf '%s\n' "$selection" >> "$GITHUB_OUTPUT" ;;
+            required=false)
+              # This fast path may omit the contracts job only if its existing
+              # first-parent VOS guard also passes. A failure or refused history
+              # keeps that required job scheduled, where the exact guard command
+              # below runs with its normal failure status and full history.
+              if [ "$EVENT_NAME" = "pull_request" ] && ! python3 code/scripts/vos_results_guard.py \
+                --base "$PR_BASE_SHA" --head "$PR_HEAD_SHA" --tree-rev "$TREE_REV"; then
+                echo "required=true" >> "$GITHUB_OUTPUT"
+              else
+                echo "required=false" >> "$GITHUB_OUTPUT"
+              fi ;;
             *) echo "::error::metadata selector returned an invalid result"; exit 1 ;;
           esac
 

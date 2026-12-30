@@ -25,6 +25,9 @@ class MetadataContractScopeTests(unittest.TestCase):
         self.git("init", "-q")
         self.git("config", "user.name", "Metadata contract test")
         self.git("config", "user.email", "metadata@example.invalid")
+        scripts = self.root / "code/scripts"
+        scripts.mkdir(parents=True)
+        shutil.copyfile(SCRIPTS / "vos_results_guard.py", scripts / "vos_results_guard.py")
         self.spec = self.write(
             "code/specs/VER04za-warrant-generated-parsers.md", "# Warrant\n"
         )
@@ -64,6 +67,8 @@ class MetadataContractScopeTests(unittest.TestCase):
                 "FORCED": forced,
                 "DIFF_BASE": self.base,
                 "PR_BASE_SHA": self.base,
+                "PR_HEAD_SHA": self.git("rev-parse", "HEAD"),
+                "TREE_REV": self.git("rev-parse", "HEAD"),
                 "EVENT_NAME": event,
                 "GITHUB_OUTPUT": str(output),
             },
@@ -86,7 +91,7 @@ class MetadataContractScopeTests(unittest.TestCase):
 
     def test_cli_skips_only_after_the_changed_prose_passes_the_guard(self) -> None:
         scripts = self.root / "code/scripts"
-        scripts.mkdir()
+        scripts.mkdir(exist_ok=True)
         for name in ("metadata_contract_scope.py", "benchmark_content_guard.py"):
             shutil.copyfile(SCRIPTS / name, scripts / name)
         (scripts / "benchmark_banned_shingles.txt").touch()
@@ -110,6 +115,40 @@ class MetadataContractScopeTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("unpublishable benchmark content", result.stderr)
         self.assertEqual(result.stdout, "")
+
+    def test_prose_only_fast_path_keeps_required_rollup_for_vos_history_failure(self) -> None:
+        # The final tree is prose-only, while the first-parent history contains
+        # a non-spec commit after a results-file change. The VOS guard must force
+        # the contracts rollup to run so its unchanged full command can fail.
+        results = self.write(
+            "code/specs/data/vos30-capacity-results.json", '{"version": 1}\n'
+        )
+        self.commit()
+        results.write_text('{"version": 2}\n', encoding="utf-8")
+        self.git("add", "code/specs/data/vos30-capacity-results.json")
+        self.git("commit", "-qm", "Record capacity results")
+        self.write("README.md", "temporary out-of-spec history\n")
+        self.git("add", "README.md")
+        self.git("commit", "-qm", "Add temporary path")
+        (self.root / "README.md").unlink()
+        results.write_text('{"version": 1}\n', encoding="utf-8")
+        self.spec.write_text("# Warrant with prose changes\n", encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "Restore tree and edit prose")
+
+        output = self.run_workflow_selector("pull_request", "false", "false")
+        self.assertTrue(output.endswith("required=true\n"), output)
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(self.root / "code/scripts/vos_results_guard.py"),
+                "--base", self.base,
+                "--head", self.git("rev-parse", "HEAD"),
+                "--tree-rev", self.git("rev-parse", "HEAD"),
+            ],
+            cwd=self.root, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
 
     def test_workflow_never_runs_the_candidate_selector_when_it_changes(self) -> None:
         self.write("code/scripts/metadata_contract_scope.py", 'print("required=false")')
