@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -34,7 +35,11 @@ class LiveRepositoryTests(unittest.TestCase):
     def test_live_workflows_satisfy_the_policy(self) -> None:
         workflows = policy.load_workflows(policy.ROOT / ".github/workflows")
         document = json.loads(policy.ALLOWLIST.read_text(encoding="utf-8"))
-        self.assertGreater(policy.check(workflows, document), 0)
+        actions = policy.load_local_actions(policy.ROOT / ".github/actions")
+        self.assertIn("./.github/actions/rust-toolchain", actions)
+        self.assertIn("./.github/actions/setup-uv", actions)
+        self.assertIn("./.github/actions/setup-chrome", actions)
+        self.assertGreater(policy.check(workflows, document, actions), 0)
 
     def test_script_runs_isolated_as_the_portfolio_runner_starts_it(self) -> None:
         # Importing the module above cannot catch this: this file has already
@@ -306,9 +311,15 @@ class ReleaseWriteJobTests(unittest.TestCase):
 
 
 class PolicyTests(unittest.TestCase):
-    def refused(self, workflows: dict, message: str, document: dict = EMPTY) -> None:
+    def refused(
+        self,
+        workflows: dict,
+        message: str,
+        document: dict = EMPTY,
+        local_actions: dict | None = None,
+    ) -> None:
         with self.assertRaisesRegex(policy.PolicyError, message):
-            policy.check(workflows, document)
+            policy.check(workflows, document, local_actions)
 
     def test_first_party_actions_pass(self) -> None:
         uses = ("actions/checkout@v7", "github/codeql-action/init@v3")
@@ -422,6 +433,75 @@ class PolicyTests(unittest.TestCase):
     def test_quoted_and_flow_yaml_cannot_hide_an_action(self) -> None:
         text = f'permissions: {{}}\njobs: {{j: {{steps: [{{"uses": o/t@{SHA}}}]}}}}'
         self.refused({"release-x.yml": yaml.safe_load(text)}, "not allowed")
+
+    def test_replaced_actions_are_refused_in_any_workflow(self) -> None:
+        for use in (
+            f"dtolnay/rust-toolchain@{SHA}",
+            "DtolNay/Rust-Toolchain@stable",
+            f"astral-sh/setup-uv@{SHA}",
+            "Astral-SH/Setup-UV@v10",
+            f"browser-actions/setup-chrome@{SHA}",
+            "browser-actions/setup-chrome/sub/path@v2",
+            "softprops/action-gh-release@v2",
+        ):
+            with self.subTest(use=use):
+                # ci.yml here is not publishing, and it is refused all the same.
+                self.refused({"ci.yml": workflow(use)}, "is forbidden")
+        for name in (
+            "dtolnay/rust-toolchain",
+            "astral-sh/setup-uv",
+            "browser-actions/setup-chrome",
+        ):
+            with self.assertRaisesRegex(policy.PolicyError, "forbidden"):
+                policy.read_allowlist(allow(name, "release-x.yml"))
+
+    def test_local_actions_are_reviewed(self) -> None:
+        path = "./.github/actions/x"
+        files = {"release-x.yml": workflow(path)}
+
+        def action(*steps: dict, using: str = "composite") -> dict:
+            return {path: {"runs": {"using": using, "steps": list(steps)}}}
+
+        good = action({"run": "echo hi", "shell": "bash"})
+        self.assertEqual(policy.check(files, EMPTY, good), 1)
+        for bad, message in (
+            (action({"uses": f"other/thing@{SHA}"}), "must not use"),
+            (action({"uses": "actions/checkout@v7"}), "must not use"),
+            (action({"uses": f"dtolnay/rust-toolchain@{SHA}"}), "forbidden"),
+            (action({"uses": f"astral-sh/setup-uv@{SHA}"}), "forbidden"),
+            (action({"run": "echo ${{ inputs.a }}"}), "to run: through env"),
+            (
+                action({"run": "echo hi", "shell": "${{ inputs.a }} {0}"}),
+                "to shell: through env",
+            ),
+            (action(using="node20"), "must be composite"),
+            ({}, "unreviewable"),
+        ):
+            with self.subTest(message=message):
+                self.refused(files, message, EMPTY, bad)
+
+    def test_nested_local_actions_are_scanned(self) -> None:
+        path = "./.github/actions/a/b"
+        with tempfile.TemporaryDirectory() as scratch:
+            nested = Path(scratch) / "a" / "b"
+            nested.mkdir(parents=True)
+            (nested / "action.yml").write_text(
+                "runs:\n  using: composite\n  steps:\n"
+                f"    - uses: astral-sh/setup-uv@{SHA}\n",
+                encoding="utf-8",
+            )
+            actions = policy.load_local_actions(Path(scratch))
+        self.assertEqual(list(actions), [path])
+        # Refused even when nothing that publishes calls it.
+        self.refused(
+            {"ci.yml": workflow()}, f"{path}: astral-sh/setup-uv is forbidden",
+            EMPTY, actions,
+        )
+        # A publishing caller resolves to the nested file and reviews it.
+        self.refused(
+            {"release-x.yml": workflow(path)}, f"{path}: a local action must not use",
+            EMPTY, actions,
+        )
 
     def test_bad_allowlists_fail(self) -> None:
         for document in (

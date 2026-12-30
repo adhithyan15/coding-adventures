@@ -1,0 +1,7 @@
+{
+  "findings": {
+    "CAP002:unsafe_code": 2
+  },
+  "capabilities": [],
+  "exceptions": []
+}

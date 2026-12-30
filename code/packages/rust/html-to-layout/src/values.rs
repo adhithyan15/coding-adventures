@@ -3,7 +3,9 @@
 
 use std::collections::HashMap;
 
-use crate::limits::{MAX_VAR_EXPANSION_BYTES, MAX_VALUE_TOKENS, MAX_VAR_DEPTH, MAX_VAR_SUBSTITUTIONS};
+use crate::limits::{
+    MAX_VALUE_TOKENS, MAX_VAR_DEPTH, MAX_VAR_EXPANSION_BYTES, MAX_VAR_SUBSTITUTIONS,
+};
 
 /// A finite number. Rust's `f64` parser also reads `inf`, `infinity` and
 /// `nan`, which CSS does not: to CSS those are identifiers.
@@ -37,7 +39,14 @@ pub(crate) fn resolve_css_value_counted(
     let mut substitutions = 0;
     let mut out = Vec::new();
     let mut expanded = 0;
-    let resolved = substitute(value, custom_properties, 0, &mut substitutions, &mut expanded, &mut out);
+    let resolved = substitute(
+        value,
+        custom_properties,
+        0,
+        &mut substitutions,
+        &mut expanded,
+        &mut out,
+    );
     Resolution {
         value: resolved.map(|()| out),
         substitutions,
@@ -86,11 +95,25 @@ fn substitute(
         };
         let mark = out.len();
         let resolved = custom_properties.get(name).and_then(|replacement| {
-            substitute(replacement, custom_properties, depth.saturating_add(1), substitutions, expanded, out)
+            substitute(
+                replacement,
+                custom_properties,
+                depth.saturating_add(1),
+                substitutions,
+                expanded,
+                out,
+            )
         });
         if resolved.is_none() {
             out.truncate(mark);
-            substitute(fallback?, custom_properties, depth.saturating_add(1), substitutions, expanded, out)?;
+            substitute(
+                fallback?,
+                custom_properties,
+                depth.saturating_add(1),
+                substitutions,
+                expanded,
+                out,
+            )?;
         }
         index = close.saturating_add(1);
     }
@@ -233,6 +256,9 @@ pub(crate) fn inline_declaration_list(source: &str) -> String {
         }
     }
     let open = depth != 0 || quote.is_some();
-    keep(source.get(start..).unwrap_or_default(), content && !broken && !open);
+    keep(
+        source.get(start..).unwrap_or_default(),
+        content && !broken && !open,
+    );
     list
 }

@@ -30,10 +30,18 @@ pub fn token_grammar() -> TokenGrammar {
                 guard: Default::default(),
             },
             TokenDefinition {
+                name: r#"UNTERMINATED"#.to_string(),
+                pattern: r#"["'][\s\S]*"#.to_string(),
+                is_regex: true,
+                line_number: 15,
+                alias: None,
+                guard: Default::default(),
+            },
+            TokenDefinition {
                 name: r#"LBRACKET"#.to_string(),
                 pattern: r#"["#.to_string(),
                 is_regex: false,
-                line_number: 13,
+                line_number: 16,
                 alias: None,
                 guard: Default::default(),
             },
@@ -41,7 +49,7 @@ pub fn token_grammar() -> TokenGrammar {
                 name: r#"RBRACKET"#.to_string(),
                 pattern: r#"]"#.to_string(),
                 is_regex: false,
-                line_number: 14,
+                line_number: 17,
                 alias: None,
                 guard: Default::default(),
             },
@@ -49,7 +57,7 @@ pub fn token_grammar() -> TokenGrammar {
                 name: r#"MINUS"#.to_string(),
                 pattern: r#"-"#.to_string(),
                 is_regex: false,
-                line_number: 15,
+                line_number: 18,
                 alias: None,
                 guard: Default::default(),
             },
@@ -57,7 +65,7 @@ pub fn token_grammar() -> TokenGrammar {
                 name: r#"OTHER"#.to_string(),
                 pattern: r#"[\s\S]"#.to_string(),
                 is_regex: true,
-                line_number: 17,
+                line_number: 20,
                 alias: None,
                 guard: Default::default(),
             },
@@ -96,4 +104,3 @@ pub fn token_grammar() -> TokenGrammar {
         transitions: vec![],
     }
 }
-

@@ -91,6 +91,7 @@ fn check_reports_pass_and_failure() {
         djpeg: Some("/d".into()),
         giftext: Some("/t".into()),
         giftopnm: Some("/g".into()),
+        pngtopam: None,
     };
     assert_eq!(host.tools.borrow().as_slice(), [expected]);
 }

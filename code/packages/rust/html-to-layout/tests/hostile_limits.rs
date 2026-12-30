@@ -101,6 +101,7 @@ fn cwe_674_deep_render_tree_is_flattened_not_overflowed() {
             }
             let tree = BrowserRenderTree {
                 children: vec![node],
+                diagnostics: Vec::new(),
             };
             // Convert on a thread with the default test stack; the tree is
             // built and dropped out here, where recursion has room.

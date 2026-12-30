@@ -171,9 +171,12 @@ fn parse_rule(
                     span,
                     "parser depth limit exceeded",
                 )
-            } else if e.token.type_ == TokenType::Eof
-                || matches!(e.token.value.as_str(), "'" | "\"")
-            {
+            } else if e.token.type_ == TokenType::Eof || crate::unterminated(&e.token) {
+                let span = if crate::unterminated(&e.token) {
+                    crate::quote_span(span)
+                } else {
+                    span
+                };
                 diagnostic(
                     "SFX-POM-005",
                     Category::Syntax,

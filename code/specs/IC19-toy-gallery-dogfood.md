@@ -118,7 +118,28 @@ A supported case is a valid file, so a reference that calls it damaged is
 broken or merely warning. Such a case is `inconclusive`, which fails the run,
 whatever our decoder did: otherwise a reference that always fails would turn
 every refusal of ours into `rejected`. "Reference reports damage" can pass only
-for a case the manifest does not mark supported.
+for a case the manifest does not mark supported, or for a file of unknown
+validity (below).
+
+**Files of unknown validity.** A manifest case is known to be valid or not by
+whoever wrote it. A file the sweep fetched is not: its headers were read and
+nothing more, so "supported" is only a guess about its mode. The sweep marks
+such cases `Validity::Unknown`, and then:
+
+| Reference | We refuse | We return `Ok`, flag damage | We return `Ok`, clean |
+|---|---|---|---|
+| refuses or reports damage, no picture | `rejected` | `rejected` | `false-accept` |
+| reports damage, gives a whole picture | `rejected` | `rejected` if pixels agree, else `mismatch` | `false-accept` if pixels agree, else `mismatch` |
+
+A `false-accept` here is reported as "silent accept of damaged input". The only
+reference that gives a whole picture with damage is `djpeg` exit 2 whose output
+parses at the stated size. "We flag damage" is whatever the codec's API can
+say: the JPEG adapter on main cannot, and passes `decode_jpeg_detailed`'s
+warnings through once PR #23315 lands. Example (ianare `corrupted.jpg`):
+`djpeg` warns "premature end of data segment" and writes a whole picture. Main
+accepts it cleanly with different pixels (`mismatch`). The decoder of #23315
+flags it truncated and corrupt and is within tolerance, which is `rejected`
+once the adapter passes the flag. Committed-corpus cases are unaffected.
 
 ## 3. Oracles
 
@@ -171,7 +192,8 @@ rectangle, not the screen, so a first image that does not cover the screen will
 be reported as a mismatch; that is a decoder gap, not an oracle one.
 
 `djpeg` exit 1 (gave up) and exit 2 (decoded with warnings) both mean "the
-reference says damaged", never `inconclusive`. A file `djpeg -rgb` cannot
+reference says damaged", never `inconclusive`. A whole picture written with
+exit 2 is kept for files of unknown validity (section 2.1). A file `djpeg -rgb` cannot
 convert at all (CMYK, for example) therefore counts as damaged too.
 
 The same statuses also come from a tool that cannot run properly at all (a
@@ -181,9 +203,8 @@ oracle carries. If that control run fails, the answer is "unavailable" and the
 case is `inconclusive`.
 
 A reference that exits 0 but writes anything to standard error is also
-`inconclusive`: its pixels may be a guess. None of the versions in use writes
-anything for any fixture, so there is no list of harmless warnings; adding one
-needs the exact text and a citation.
+`inconclusive`: its pixels may be a guess. Excusing a warning needs its exact
+text and a citation; one is excused (section 4.3).
 
 **Comparison rules** (in `image-oracle`, one table, reviewed):
 
@@ -309,9 +330,76 @@ lane takes a seeded pairwise sample plus the committed set.
 | PR lane | checked-in only; **no network, no external tool** | |
 | nightly fetch | pinned URL + size + SHA-256 per file (MD5 also checked where published), cached | 1 GB cache, ~150 MB for P0/P1 |
 
-Downloading is a CI step (`curl`), not a library. Downloaded archives are
-untrusted input: extracted by `gallery-corpus` through the repo `zip` crate
-with name, count and size limits.
+Downloading is a CI step (`curl`, and `git` for one repository), not a library.
+Every file is listed in `toy-gallery/corpus/corpora.tsv` with its URL, size,
+SHA-256 (and MD5 where the publisher gives one) and licence; a mismatch or an
+unlisted file fails the run. Downloads are untrusted input. Zips, and byte
+ranges of large zips, are read by `gallery-corpus` with name, count and size
+limits.
+
+**The nightly corpus** is about 240 MB, above the 150 MB first estimated and
+within the 1 GB cache:
+
+| Corpus | What it adds | Licence | Use |
+|---|---|---|---|
+| Zenodo 24390823, cauliflower | ~700 baseline 4:2:0 photographs | CC BY 4.0 | checked, derived from |
+| Zenodo 25042713, bioformats EXIF | large camera files, EXIF | CC BY 4.0 | checked |
+| libpng 1.6.43 (PngSuite, testpngs) | every PNG type and depth | PngSuite, libpng | checked; 60 files committed |
+| libjpeg-turbo 2.1.5 testimages | arithmetic, 12-bit | IJG | checked; 4 files committed |
+| OpenGameArt CC0, two byte ranges | GIFs and PNGs from many tools | CC0 1.0 | checked; 5 GIFs committed |
+| giflib 5.2.2 pictures | GIF structures | MIT and mixed | **fetch only** |
+| Pillow 13.0.0 test images | odd and damaged files of all three | MIT-CMU and mixed | **fetch only** |
+| ianare/exif-samples, pinned commit | camera EXIF, orientations | CC BY-SA 4.0 and mixed | **fetch only** |
+
+**Fetch-only corpora** are decode input in the nightly lane and nothing else.
+They are never committed, never redistributed (report artifacts carry no input,
+output or difference image derived from them) and never minimised into a
+fixture. A reproducer found in one is re-created as a synthetic file, or
+derived from a CC0 or CC BY source, before it is committed. This also limits
+steps 1, 2 and 5 of section 6 for these corpora: a finding records corpus, file
+name, digest, verdict and metrics.
+
+**Derived variants.** The photographs hold one structure, so `derive.sh` uses
+the pinned libjpeg-turbo tools to write progressive, restart-marker,
+arithmetic, greyscale, 4:4:4, 4:2:2, 4:4:0, 4:1:1, low-quality, RGB and
+EXIF-orientation versions of a few of them. Restart versions are listed with a
+restart-free twin (relation M9).
+
+**CI-only deviation: system tools.** The repository has no tar or gzip reader.
+The nightly workflow unpacks source tarballs with system `tar`, only after
+their SHA-256 is verified, only named members, and refuses links and special
+files. `derive.sh` likewise uses `unzip` for the photographs it rewrites.
+Nothing outside CI does this.
+
+**The sweep.** `toy-gallery sweep --corpus DIR --list FILE` checks fetched
+files, which have no manifest and no reference pixels. Each file's size and
+support is read from its headers, the external decoders are the only reference,
+and the checks are those of section 3 (pixels, determinism, prefixes capped by
+a byte budget so large photographs stay affordable, restart twins). Every file
+is named in the output before it is decoded. The run reports how many files
+held each structure and fails if a structure listed in
+`required-structures.txt` occurred in none, or if it checked no file.
+
+| Format | A refusal is a bug when the file is |
+|---|---|
+| JPEG | sequential Huffman, 8 bit, 1 or 3 components, one scan |
+| GIF | a single image |
+| PNG | 8 bit, RGB or RGBA, not interlaced |
+
+**Named reference workaround: `giftext-empty-comment`.** A GIF comment
+extension with no data sub-blocks (`21 FE 00`) is valid, and netpbm, Wuffs
+(Chromium's GIF decoder) and our decoders read past it. `giftext` 5.2.2 calls
+`DGifGetExtensionNext` even when `DGifGetExtension` has already consumed the
+terminator, loses its place and reports the file as damaged. So `giftext` alone
+is given the file without such extensions. A comment never changes the picture,
+the other two tools and our decoder still get the original bytes, and the pixels
+are still compared, so the workaround excuses nothing of ours. Sources:
+`giflib-5.2.2/giftext.c` (`EXTENSION_RECORD_TYPE`) and `dgif_lib.c`;
+`wuffs/std/gif/decode_gif.wuffs` (`skip_blocks` ends at a zero size byte);
+Skia `src/codec/SkWuffsCodec.cpp`, which Blink's `gif_image_decoder.cc` calls.
+
+PNG comparison is exact. Its reference is netpbm's `pngtopam -alphapam`, with
+sixteen-bit and low-depth samples scaled to eight bits, rounding to nearest.
 
 ## 5. Packaging
 
@@ -341,6 +429,29 @@ Notes:
   data only, never paths.
 - Seeds and limits are arguments, never environment variables.
 - The only clock use is post timestamps and feed order.
+
+**Named reference workaround: `png-sbit`.** `sBIT` only records how many bits
+of a sample were once meaningful; it does not change the stored samples.
+netpbm 11.05 `pngtopam` rescales to that depth and, when the channels differ,
+warns on standard error (PngSuite `basn3p02` and `basn3p04`), and a tool that
+warns is not believed. So `pngtopam` alone is given the file without `sBIT`.
+What we compare against is what a browser shows, and browsers and libpng's
+default read path do not rescale by `sBIT`: libpng rescales only if the caller
+asks with `png_set_shift` (libpng manual), and Chromium's PNG decoder
+([`png_image_decoder.cc`, 130.0.6723.58](https://github.com/chromium/chromium/blob/130.0.6723.58/third_party/blink/renderer/platform/image-decoders/png/png_image_decoder.cc))
+neither reads `sBIT` nor calls it. An `sBIT` chunk with a wrong CRC is left in
+place: that is damage, and the reference must see it.
+
+**Named excused warning: `iCCP: known incorrect sRGB profile`.** libpng
+recognises a few old sRGB profiles with bad header data and warns
+([libpng 1.6.43 `png.c`](https://raw.githubusercontent.com/pnggroup/libpng/v1.6.43/png.c),
+`png_compare_ICC_profile_with_sRGB`). The profile is colour metadata that is
+not applied to the samples, so `pngtopam`'s output does not depend on it. The
+chunk is left in the file. The warning is excused for `pngtopam` only, and only
+when its standard error is exactly the line
+`libpng warning: iCCP: known incorrect sRGB profile`; anything more, less or
+different leaves the case inconclusive. libpng 1.6.47 no longer contains the
+message, so an upgrade can only stop the excuse from matching.
 
 ### 5.1 Two modes
 
@@ -415,7 +526,11 @@ ceilings, any other text (a refusal message) must match exactly, and `-` means
 there is none. A failure with another verdict, a larger number or another
 message is not covered and fails the run. A run that tries every prefix also
 fails on a number below its ceiling ("stale: tighten"), so ceilings cannot stay
-loose. The prefix check tries every prefix
+loose. For `pixels` that rule applies only when the reference is the stored
+one the ceiling was measured against: a live tool of another version may
+disagree slightly less, which says nothing about our codec. A live tool that
+disagrees *more* still fails. Prefix and restart numbers compare our codec with
+itself, so they are always tightened. The prefix check tries every prefix
 and reports the worst verdict (`crash`, then `mismatch`, then `false-accept`),
 so a known accepted prefix cannot hide a wrong one. The cases still run. A row whose mismatch no longer reproduces fails the run, so the
 change that fixes a decoder must delete its rows in the same pull request
@@ -465,15 +580,52 @@ After UI88 and a `files.open` that returns bytes.
 
 ## 8. Decisions
 
-1. **Apt oracle tools in nightly CI** (`libjpeg-turbo-progs`, `giflib-tools` and
-   the rest of section 3a): pending the owner. Recommended: yes.
-2. **crates.io oracle crates:** decided. By owner direction the ban is lifted
-   for test-only crates; only dependencies that ship to customers are blocked.
-   The checker change is separate work and P0 adds no such crate. Adapters are
-   P1.
-3. **CC BY 4.0 data in nightly runs and as minimized fixtures with
-   attribution**, or only CC0 and generated files in the repository: pending the
-   owner.
+1. **Apt oracle tools in nightly CI** (`libjpeg-turbo-progs`, `giflib-tools`,
+   `netpbm`, `webp`): approved by the owner. They run only as child processes,
+   are never linked, and their versions are pinned in `apt-tools.lock` and
+   recorded in every report.
+2. **crates.io oracle crates:** decided by the owner: allowed as test-only
+   dependencies once the dependency gate that blocks only shipping dependencies
+   lands. The checker change is separate work. P0 and P0b add no such crate;
+   in-process crate oracles come later.
+3. **CC BY 4.0 data:** approved by the owner for nightly runs and as minimised,
+   checked-in reproducers with attribution.
 4. **PNG `<img>` support:** decided. It is filed now and fixed in P1.
+5. **Corpus set:** the table in section 4.3 is adopted. Only PngSuite/libpng
+   PNGs, four libjpeg-turbo files with their notices and five CC0 GIFs are
+   committed; everything else is fetched nightly.
+6. **Fetch-only corpora:** ianare/exif-samples, Pillow and giflib, under the
+   rule in section 4.3.
+7. **Tarballs:** unpacked in the workflow with system `tar` after checksum
+   verification, a CI-only deviation. No Rust tar reader for now.
+8. **raw.pixls.us:** not used; the network policy is not widened for it.
 
-P0 depends on none of the pending items.
+### What P0b built differently
+
+- **Pins.** `apt-tools.lock` also pins `libpng16-16t64` and `zlib1g`, which
+  decode for `pngtopam`; their versions are in every report with the tools'.
+- **Fetch redirects.** `fetch.sh` follows redirects but checks where the bytes
+  finally came from: the pinned URL itself, or Hugging Face's storage CDN
+  (`us.aws.cdn.hf.co`, `cas-bridge.xethub.hf.co`). Size and digests are still
+  checked.
+- **Archives.** The compressed bytes read from one zip are limited to twice its
+  length, so overlapping entries cannot multiply the work. A member over the
+  16 MiB input limit is not inflated; if its name ends like a picture
+  (`.jpg`, `.jpeg`, `.gif`, `.png`) it fails the run as a plain file would.
+  Other names are only counted: the art archives may hold large project files,
+  and without inflating a member its name is all there is to go by.
+
+- One command, `sweep`, both checks the files and counts structures; there is
+  no separate profiling step.
+- The report holds names, digests, sizes and verdicts, never file content.
+- **Not met:** cases are not isolated in child processes. A decoder that aborts
+  or overflows its stack ends the run (it fails, and the last `file` line names
+  the input), and the files after it are not checked until it is fixed.
+- **Ceilings and live references.** `sweep`, the only live-tool run of the
+  nightly, takes no known list, so it has no ceilings: every failure is a
+  failure. It also never tightens one if a list is given by hand (it tries a
+  capped number of prefixes). `check` with live tools follows section 7: larger
+  numbers fail, smaller `pixels` numbers are accepted.
+- There is no nightly known list. The lane was written to be red until pull
+  requests #23315 (JPEG) and #23304 (GIF) landed; both have, so a red nightly
+  is now a finding.

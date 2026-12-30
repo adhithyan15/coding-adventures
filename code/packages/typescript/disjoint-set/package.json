@@ -11,7 +11,7 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist", "README.md", "CHANGELOG.md", "LICENSE"],
+  "files": ["dist", "README.md", "CHANGELOG.d", "LICENSE"],
   "scripts": {
     "build": "node node_modules/typescript/bin/tsc",
     "test": "npm run test:coverage",
