@@ -62,6 +62,7 @@ mod tensor;
 mod op;
 mod graph;
 mod builder;
+mod compose;
 mod validate;
 mod wire;
 
@@ -69,6 +70,7 @@ pub use tensor::{DType, OpId, Shape, Tensor, TensorId};
 pub use op::Op;
 pub use graph::{Constant, Graph};
 pub use builder::GraphBuilder;
+pub use compose::{compose_graphs, ComposeError};
 pub use validate::IrError;
 
 /// Wire format version produced by this crate's `to_bytes`.  Readers that

@@ -135,3 +135,12 @@ Reserved for later versions:
 - Implicit broadcasting on binary ops
 
 See spec MX01 §"Out of scope" for the migration plan for each.
+
+## Compose reusable graphs
+
+Use `compose_graphs(&encoder, &head, &encoder.outputs)` when the head's
+input shapes and dtypes match the encoder's outputs. Bindings can also
+name existing upstream inputs or intermediate tensors for residual
+connections. The composite retains the encoder's external inputs and
+returns the head's outputs, in order. The executor receives one logical
+graph with the original operations.
