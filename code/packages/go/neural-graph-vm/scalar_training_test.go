@@ -15,7 +15,7 @@ import (
 	neural "github.com/adhithyan15/coding-adventures/code/packages/go/neural-network"
 )
 
-func scalarGraph(t *testing.T, weight, bias float64) *neural.Graph {
+func scalarGraph(t testing.TB, weight, bias float64) *neural.Graph {
 	t.Helper()
 	graph := neural.CreateNeuralGraph("go-scalar-training")
 	neural.AddInput(graph, "x", "x", nil)
@@ -32,7 +32,7 @@ func scalarGraph(t *testing.T, weight, bias float64) *neural.Graph {
 	return graph
 }
 
-func compileScalar(t *testing.T, weight, bias float64) vm.ScalarTrainingModule {
+func compileScalar(t testing.TB, weight, bias float64) vm.ScalarTrainingModule {
 	t.Helper()
 	module, err := vm.CompileScalarTraining(scalarGraph(t, weight, bias))
 	if err != nil {
@@ -41,7 +41,7 @@ func compileScalar(t *testing.T, weight, bias float64) vm.ScalarTrainingModule {
 	return module
 }
 
-func startScalar(t *testing.T, module vm.ScalarTrainingModule, rate float64, gradients vm.ScalarParameterValues) vm.ScalarTrainingState {
+func startScalar(t testing.TB, module vm.ScalarTrainingModule, rate float64, gradients vm.ScalarParameterValues) vm.ScalarTrainingState {
 	t.Helper()
 	state, err := vm.StartScalarTraining(module, vm.ScalarTrainingConfig{LearningRate: rate, SequenceID: "ordered-demo", InitialGradients: gradients})
 	if err != nil {
