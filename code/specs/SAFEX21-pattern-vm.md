@@ -1455,3 +1455,30 @@ shorthands once each, including Rust's initial literal `-` and `]` forms.
 Class negation and the closing bracket are not items. Admit each item against
 that limit before appending its range or expanding its shorthand. Refusal is a
 typed front-end parse-limit diagnostic, independently of pattern-byte limits.
+
+
+### Deferred scalar advancement after a Reference match
+
+The common Reference scanner needs a scalar width after a match only when an
+empty match must advance an unanchored iteration. Read that scalar after the
+visitor has continued and after the anchored-scope return. A first-match or
+boolean visitor that stops, a nonempty continuation, and an anchored match do
+not need this read. An empty match at the previous match's end is still
+suppressed; an empty match at EOF still finishes iteration. Advance by one
+Unicode scalar, never by an arbitrary byte. Each-line scanning keeps its
+existing separate path.
+
+This is a pure read of immutable input; a visitor cannot mutate the borrowed
+`&str` in safe Rust. It changes no admission, workspace allocation, logical
+charge, result allocation, visitor order, typed error, execution receipt or
+instruction trace. Bounds and UTF-8 endpoint validity remain the checked VM's
+contract. No peek is used as an early no-match shortcut before VM admission.
+
+An owned test-only eager mode retains the old read placement for complete
+result/Usage/error/receipt/trace comparisons. Per-call test-only peek counts
+distinguish unused reads from required empty-continuation reads; deliberately
+wrong advancement controls must be detected on finite Unicode witnesses. Test
+EOF, all scopes, early success and visitor failure, duplicate-empty suppression,
+iteration/split/replace and runtime budget edges. These structural checks do
+not establish a performance improvement. Native attribution and any later
+measurements are separately qualified; no timing or SIMD claim is made here.

@@ -27,9 +27,16 @@ Creates a browser-first Vite + React app with:
 - `src/content.ts` (pure page data) with `tests/content.test.ts`, run by Node's
   built-in test runner through `@coding-adventures/test-bootstrap`
   (`tests/resolve-ts.mjs` is generated too); no Vitest, Jest or jsdom
-- `BUILD`, `BUILD_windows`, `README.md`, `CHANGELOG.md`, and
+- `BUILD`, `BUILD_windows`, `README.md`, `CHANGELOG.d/`, and
   `required_capabilities.json`
 - `.github/workflows/deploy-<slug>.yml`
+
+The Pages workflow builds in a `contents: read` job and hands the site over as
+an artifact. A second job, the only one with `contents: write`, checks nothing
+out and runs no npm: it pushes the site into `<slug>/` on `gh-pages` with plain
+`git`, keeping the files already there. It creates the branch on a first
+deploy, retries if another writer moved the branch, and fails rather than
+overwrite a newer publish of the same directory. No third-party action.
 
 ### `electron-wrapper`
 

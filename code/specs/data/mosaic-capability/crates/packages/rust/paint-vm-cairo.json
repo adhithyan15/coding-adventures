@@ -1,0 +1,8 @@
+{
+  "findings": {},
+  "capabilities": [
+    "ffi:call:libcairo",
+    "ffi:load:libcairo"
+  ],
+  "exceptions": []
+}

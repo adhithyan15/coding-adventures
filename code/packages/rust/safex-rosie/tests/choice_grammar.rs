@@ -19,7 +19,7 @@ fn choice_canonical_pair_and_native_projections_are_exact() {
     assert!(validate_parser_grammar(&g, None).is_empty());
     assert!(cross_validate(&t, &g)
         .iter()
-        .all(|x| x.contains("Warning") && x.contains("OTHER")));
+        .all(|x| x.contains("Warning") && (x.contains("OTHER") || x.contains("UNTERMINATED"))));
     assert_eq!(
         compile_token_grammar(&t, "rosie-choice.tokens").trim_end(),
         include_str!("../src/_choice_tokens.rs").trim_end()

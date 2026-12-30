@@ -1,0 +1,93 @@
+-- CSS parsing of untrusted stylesheet text: the contract of rust/css-parser
+-- `try_create_css_parser(..).parse()` (code/specs/16-css-parser.md and
+-- code/grammars/css/css.grammar). Lexing is code/specs/css-lexer.warrant.
+--
+-- `parse_css` returns how many compound selectors and declarations the tree
+-- holds. Error behaviour: ANY error refuses the WHOLE stylesheet. There is no
+-- per-rule recovery (issue #23091) and nothing is truncated.
+--
+-- Recorded, not faked:
+--   * the depth limit counts grammar rules (128), so it is not a predicate on
+--     the input; rust/css-parser tests it at limit and limit+1 for all five
+--     recursive shapes;
+--   * the grammar refuses some valid CSS (issue #23270); no claim says that a
+--     valid stylesheet is accepted;
+--   * there is no evidence.bindings yet: this document is admitted, parsed and
+--     type-checked, and the same facts are tested by hand in rust/css-parser.
+-- Weakness classes: code/specs/css-parser.hardening.json.
+warrant css_parser v1
+  error CssParseError = REFUSED_BY_LEXER | SYNTAX | TOO_DEEP
+
+  record Summary(compounds: Nat, declarations: Nat)
+
+  op parse_css(source: Bytes) -> Result<Summary, CssParseError>
+
+  -- The byte and token limits are caller options. `parse_css` is the same
+  -- operation with the defaults: 2097152 bytes and 262144 tokens. The depth
+  -- limit is not an option.
+  op parse_css_with_options(source: Bytes, max_source_bytes: Nat, max_tokens: Nat) -> Result<Summary, CssParseError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels parse_css:
+    source public
+
+  input parse_css.source:
+    hostile
+    rejects len(source) > 2097152 with CssParseError.REFUSED_BY_LEXER
+    ensures no_panic, terminates
+
+  labels parse_css_with_options:
+    source public
+    max_source_bytes public
+    max_tokens public
+
+  input parse_css_with_options.source:
+    hostile
+    rejects len(source) > max_source_bytes with CssParseError.REFUSED_BY_LEXER
+    ensures no_panic, terminates
+
+  bound parse_css:
+    steps <= 4096 * len(source) + 1048576
+    depth <= 128
+
+  example empty_stylesheet:
+    parse_css(b"") == Ok(Summary(0, 0))
+  example final_semicolon_is_optional:
+    parse_css(b"707b636f6c6f723a7265647d") == Ok(Summary(1, 1))
+  example final_semicolon_is_allowed:
+    parse_css(b"707b636f6c6f723a7265643b7d") == Ok(Summary(1, 1))
+  example empty_declarations_are_allowed:
+    parse_css(b"707b3b3b636f6c6f723a7265643b3b7d") == Ok(Summary(1, 1))
+  example two_classes_on_one_element:
+    parse_css(b"2e612e627b7d") == Ok(Summary(1, 0))
+  example a_space_is_a_descendant:
+    parse_css(b"2e61202e627b7d") == Ok(Summary(2, 0))
+  example a_comment_is_not_a_gap:
+    parse_css(b"2e612f2a2a2f2e627b7d") == Ok(Summary(1, 0))
+  example declarations_need_a_separator:
+    parse_css(b"617b623a6320643a657d") == Err(CssParseError.SYNTAX)
+  example unclosed_block:
+    parse_css(b"617b623a63") == Err(CssParseError.SYNTAX)
+  example unmatched_brace:
+    parse_css(b"617b7d7d") == Err(CssParseError.SYNTAX)
+  example top_level_semicolon:
+    parse_css(b"617b7d3b") == Err(CssParseError.SYNTAX)
+  example empty_value:
+    parse_css(b"617b623a7d") == Err(CssParseError.SYNTAX)
+  example one_bad_rule_refuses_the_sheet:
+    parse_css(b"617b623a637d617b3a7d") == Err(CssParseError.SYNTAX)
+  example unlexable_text:
+    parse_css(b"617b7d24") == Err(CssParseError.REFUSED_BY_LEXER)
+
+  claim oversized_source_is_refused:
+    forall source: Bytes | len(source) > 2097152. parse_css(source) == Err(CssParseError.REFUSED_BY_LEXER)
+  claim every_counted_item_has_its_own_bytes:
+    forall source: Bytes. match parse_css(source) with Ok(s) -> (match s with Summary(compounds, declarations) -> compounds <= len(source) and declarations <= len(source)) | Err(e) -> true
+  claim the_defaults_are_two_mebibytes_and_262144_tokens:
+    forall source: Bytes. parse_css(source) == parse_css_with_options(source, 2097152, 262144)
+  claim a_lower_byte_limit_refuses:
+    forall source: Bytes, max_source_bytes: Nat, max_tokens: Nat | len(source) > max_source_bytes. parse_css_with_options(source, max_source_bytes, max_tokens) == Err(CssParseError.REFUSED_BY_LEXER)
