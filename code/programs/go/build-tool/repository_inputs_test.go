@@ -765,9 +765,8 @@ func TestIsTestBootstrapInput(t *testing.T) {
 		{"code/specs/fixtures/test-bootstrap-v1/cases.tfv", true},
 		{"code/scripts/tfv.py", true},
 		{"code/scripts/bootstrap_harness_conformance.py", true},
-		// Lookalikes: another corpus version, another fixture, the
-		// validator's own tests (CI runs those on the contract path), and
-		// paths that merely contain the right words.
+		// Lookalikes: another version, another fixture, the Python-only
+		// oracle suite, and paths that merely contain the right words.
 		{"code/specs/fixtures/test-bootstrap-v10/cases.json", false},
 		{"code/specs/fixtures/test-bootstrap-v1", false},
 		{"code/specs/fixtures/ct-compare-v1/cases.json", false},
@@ -780,6 +779,29 @@ func TestIsTestBootstrapInput(t *testing.T) {
 		if got := isTestBootstrapInput(tc.path); got != tc.want {
 			t.Errorf("isTestBootstrapInput(%q) = %v, want %v", tc.path, got, tc.want)
 		}
+	}
+}
+
+func TestPythonBootstrapOracleInputsSelectTheirBuild(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "python/test-bootstrap", Language: "python"},
+		{Name: "swift/test-bootstrap", Language: "swift"},
+		{Name: "go/test-bootstrap", Language: "go"},
+	}
+	cases := map[string]map[string]bool{
+		"code/scripts/tests/test_bootstrap_harness_conformance.py": {"python/test-bootstrap": true},
+		"code/scripts/tests/test_fuzz_conformance.py":              {"python/test-bootstrap": true},
+		"code/scripts/fuzz_conformance.py":                         {"python/test-bootstrap": true, "swift/test-bootstrap": true},
+		"code/scripts/tests/test_fuzz_conformance.py.bak":          {},
+		"code/specs/VER04za-warrant-generated-parsers.md":          {},
+	}
+	for path, want := range cases {
+		t.Run(path, func(t *testing.T) {
+			got, err := repositoryInputConsumersForChange([]string{path}, packages, "all")
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("selected %v, want %v, error %v", got, want, err)
+			}
+		})
 	}
 }
 
