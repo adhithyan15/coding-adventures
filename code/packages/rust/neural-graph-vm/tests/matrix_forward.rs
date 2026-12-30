@@ -110,3 +110,133 @@ fn rejects_malformed_ops_redefinitions_and_resource_overruns() {
     module.functions[0].instructions[4].inputs = vec!["bias".into(); 65];
     assert!(lower_forward_to_matrix_ir(&module, 1).is_err());
 }
+
+#[test]
+fn compiled_affine_relu_and_tanh_use_native_f32_operators() {
+    use std::collections::HashMap;
+
+    use matrix_ir::{DType, Op};
+    use neural_graph_vm::{compile_neural_network_to_bytecode, run_neural_bytecode_forward};
+    use neural_network::{ActivationKind, NeuralNetwork, PropertyBag, WeightedInput};
+
+    let source = NeuralNetwork::new(Some("affine activation heads"))
+        .input("x")
+        .input("z")
+        .constant("one", 1.0, PropertyBag::new())
+        .weighted_sum(
+            "affine",
+            vec![
+                WeightedInput::new("z", -1.0, "first"),
+                WeightedInput::new("x", 0.5, "second"),
+                WeightedInput::new("one", 0.25, "third"),
+            ],
+            PropertyBag::new(),
+        )
+        .activation(
+            "relu",
+            "affine",
+            ActivationKind::Relu,
+            PropertyBag::new(),
+            "r",
+        )
+        .activation(
+            "tanh",
+            "affine",
+            ActivationKind::Tanh,
+            PropertyBag::new(),
+            "t",
+        )
+        .output("result", "affine", "raw", PropertyBag::new(), "raw-edge")
+        .output(
+            "result-r",
+            "relu",
+            "positive",
+            PropertyBag::new(),
+            "positive-edge",
+        )
+        .output(
+            "result-t",
+            "tanh",
+            "curved",
+            PropertyBag::new(),
+            "curved-edge",
+        );
+    let module = compile_neural_network_to_bytecode(&source).unwrap();
+    let lowered = lower_forward_to_matrix_ir(&module, 4).unwrap();
+    let ops = &lowered.graph.ops;
+    assert_eq!(
+        ops.iter().filter(|op| matches!(op, Op::Mul { .. })).count(),
+        3
+    );
+    assert_eq!(
+        ops.iter().filter(|op| matches!(op, Op::Add { .. })).count(),
+        2
+    );
+    assert_eq!(
+        ops.iter().filter(|op| matches!(op, Op::Max { .. })).count(),
+        1
+    );
+    assert_eq!(
+        ops.iter()
+            .filter(|op| matches!(op, Op::Tanh { .. }))
+            .count(),
+        1
+    );
+    assert!(lowered
+        .graph
+        .tensors
+        .iter()
+        .all(|tensor| tensor.dtype == DType::F32));
+    assert!(lowered
+        .graph
+        .constants
+        .iter()
+        .all(|constant| constant.bytes.len() == 4));
+    assert_eq!(lowered.outputs.len(), 3);
+
+    // Independently establish strongly signed scalar references for the same
+    // authoring input. A separate installed CPU and Metal test executes the IR.
+    for (x, z) in [(-1., 2.), (1., -2.), (0.5, -0.5), (-0.5, 0.5)] {
+        let expected: f64 = -z + 0.5 * x + 0.25;
+        let values = HashMap::from([("x".into(), x), ("z".into(), z)]);
+        let output = run_neural_bytecode_forward(&module, &values).unwrap();
+        assert_eq!(output["raw"], expected);
+        assert_eq!(output["positive"], expected.max(0.));
+        assert_eq!(output["curved"], expected.tanh());
+    }
+
+    let mut unsupported = module;
+    let activation = unsupported.functions[0]
+        .instructions
+        .iter_mut()
+        .find(|instruction| instruction.op == Opcode::Activate)
+        .unwrap();
+    activation.activation = Some("sigmoid".into());
+    assert!(lower_forward_to_matrix_ir(&unsupported, 4)
+        .unwrap_err()
+        .contains("activation"));
+}
+
+#[test]
+fn aggregate_column_budget_is_checked_before_allocating_ir_tensors() {
+    let mut module = interleaved();
+    let inputs = (0..512).map(|index| {
+        let mut load = instruction(Opcode::LoadInput);
+        load.input_name = Some("x".into());
+        load.dst = Some(format!("v-{index}"));
+        load
+    });
+    let mut output = instruction(Opcode::StoreOutput);
+    output.input = Some("v-0".into());
+    output.output_name = Some("x".into());
+    module.functions[0].instructions = inputs.chain([output]).collect();
+    assert!(lower_forward_to_matrix_ir(&module, 16_384).is_ok());
+
+    let mut extra = instruction(Opcode::LoadInput);
+    extra.input_name = Some("x".into());
+    extra.dst = Some("v-512".into());
+    module.functions[0].instructions.insert(0, extra);
+    assert!(lower_forward_to_matrix_ir(&module, 16_384)
+        .unwrap_err()
+        .contains("budget"));
+}

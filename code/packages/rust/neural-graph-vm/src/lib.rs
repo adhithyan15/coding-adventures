@@ -2,6 +2,10 @@ use std::collections::HashMap;
 
 use neural_network::{NeuralGraph, NeuralNetwork, PropertyValue};
 
+mod matrix_forward;
+
+pub use matrix_forward::{lower_forward_to_matrix_ir, MatrixForwardGraph, TensorBinding};
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Opcode {
     LoadInput,
