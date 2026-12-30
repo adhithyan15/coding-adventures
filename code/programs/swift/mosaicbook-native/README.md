@@ -32,3 +32,62 @@ Run `swift test` to verify story decoding, fixture types, selection, and action
 accounting. The browser version of MosaicBook still serves its catalogue and
 static snapshots. An IPC test driver and additional components and platform
 runtimes are tracked in [the native host backlog](https://github.com/adhithyan15/coding-adventures/issues/24363).
+
+## Prepare a GitHub developer preview
+
+The release candidate targets Apple Silicon and macOS 14 or later. It contains
+the generated Button app and its story catalogue. The ZIP also includes
+`release.json` with the source commit, version, signature status, and per-file
+SHA-256 digests. `SHA256SUMS` verifies the ZIP.
+
+Pull requests run build and package verification with read-only permissions.
+Once the release workflow and app are merged, dispatch **MosaicBook Native
+preview release** from `main` with the reviewed commit and an unused version such
+as `0.1.0-preview.1`. A fresh macOS job checks the candidate and runs the
+extracted app executable's bundled catalogue probe. Only the verified archive
+can be attached to the new draft GitHub prerelease.
+
+If a run stops after creating the tag or a partial draft, inspect what exists
+and choose a new unused preview version for a fresh run. Preserve the existing
+tag and any attached assets.
+
+For a local package and verification run on Apple Silicon, choose a fresh
+temporary directory and supply a `mosaic-compile` built from the same checkout.
+
+```sh
+preview_dir="$(mktemp -d)"
+source_commit="$(git rev-parse HEAD)"
+preview_version=0.1.0-preview.1
+./scripts/build-app.sh /path/to/mosaic-compile "$preview_dir/MosaicBook Native.app"
+python3 -I scripts/preview-release.py pack \
+  --input "$preview_dir/MosaicBook Native.app" --output "$preview_dir/assets" \
+  --version "$preview_version" --commit "$source_commit"
+python3 -I scripts/preview-release.py verify \
+  --input "$preview_dir/assets" --output "$preview_dir/extracted" \
+  --version "$preview_version" --commit "$source_commit"
+```
+
+### Accept the downloaded preview
+
+Download the draft ZIP and `SHA256SUMS` into one directory. Use the verifier
+from the release source to check the ZIP, its internal hashes and source
+identity, then launch the extracted bundle on an Apple Silicon Mac.
+
+```sh
+python3 -I scripts/preview-release.py verify \
+  --input /path/to/downloads --output "$preview_dir/downloaded" \
+  --version "$preview_version" --commit "$source_commit"
+open "$preview_dir/downloaded/MosaicBook Native.app"
+```
+
+Run both Button stories using **Verify platform behavior** above. Record the
+macOS accessibility tree and pointer dispatch results, plus any separately
+exercised input or agent path. Include the source commit, ZIP SHA-256, macOS
+version and architecture on the release issue. The executable's catalogue
+probe confirms bundled data. The window run checks the actual control's
+accessibility and dispatch.
+
+This workflow creates an ad hoc signed, non-notarized draft for developer
+acceptance. Leave it in draft until the acceptance evidence and a suitable
+Developer ID-signed, notarized public build are available. Verify the final
+download again before publication.

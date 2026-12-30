@@ -2,13 +2,40 @@ import Foundation
 import SwiftUI
 
 @main
-struct MosaicBookNative: App {
-    private let catalogue = Result {
-        guard let file = Bundle.main.url(forResource: "Button.stories", withExtension: "json") else {
-            throw CocoaError(.fileNoSuchFile)
+private enum EntryPoint {
+    @MainActor
+    static func main() {
+        guard CommandLine.arguments.dropFirst().elementsEqual(["--verify-bundle"]) else {
+            MosaicBookNative.main()
+            return
         }
-        return try JSONDecoder().decode(ButtonStories.self, from: Data(contentsOf: file))
+
+        do {
+            let catalogue = try loadCatalogue(from: .main)
+            guard catalogue.stories.contains(where: {
+                $0.name == "Primary" && $0.fixtures.label == "Primary" && $0.fixtures.disabled != true
+            }), catalogue.stories.contains(where: {
+                $0.name == "Disabled" && $0.fixtures.label == "Disabled" && $0.fixtures.disabled == true
+            }) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            print("Verified the packaged Primary and Disabled Button stories.")
+        } catch {
+            FileHandle.standardError.write(Data("Bundle check failed. \(error.localizedDescription)\n".utf8))
+            exit(EXIT_FAILURE)
+        }
     }
+}
+
+private func loadCatalogue(from bundle: Bundle) throws -> ButtonStories {
+    guard let file = bundle.url(forResource: "Button.stories", withExtension: "json") else {
+        throw CocoaError(.fileNoSuchFile)
+    }
+    return try JSONDecoder().decode(ButtonStories.self, from: Data(contentsOf: file))
+}
+
+struct MosaicBookNative: App {
+    private let catalogue = Result { try loadCatalogue(from: .main) }
 
     private var requestedStory: String? {
         let arguments = CommandLine.arguments

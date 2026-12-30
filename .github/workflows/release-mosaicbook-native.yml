@@ -1,0 +1,190 @@
+name: MosaicBook Native preview release
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/release-mosaicbook-native.yml'
+      - '.github/actions/rust-toolchain/**'
+      - 'code/programs/swift/mosaicbook-native/**'
+      - 'code/packages/mosaic/mosaic-pkg-toolkit/src/Button.*'
+      - 'code/packages/mosaic/mosaic-pkg-toolkit/mosaic-package.toml'
+      - 'code/packages/rust/mosaic-compile/**'
+      - 'code/packages/rust/mosaic-emit-swiftui/**'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Preview version (for example 0.1.0-preview.1)
+        required: true
+        type: string
+      source_commit:
+        description: Exact reviewed commit at the selected main revision
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mosaicbook-native-preview-${{ inputs.version || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and package the Apple Silicon Button app
+    runs-on: macos-15
+    timeout-minutes: 35
+    outputs:
+      version: ${{ steps.source.outputs.version }}
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: source
+        name: Validate the source commit and preview version
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          PREVIEW_VERSION: ${{ inputs.version }}
+          EXPECTED_COMMIT: ${{ inputs.source_commit }}
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse HEAD)"
+          version="0.0.0-preview.1"
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            if [[ "$GITHUB_REF" != refs/heads/main || "$EXPECTED_COMMIT" != "$commit" ]]; then
+              echo "::error::Dispatch on main with the exact reviewed source commit."
+              exit 1
+            fi
+            version="$PREVIEW_VERSION"
+          fi
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$version" =~ ^0\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})-preview\.[1-9][0-9]{0,3}$ ]]
+          [[ "$(uname -m)" == arm64 ]]
+          printf 'version=%s\ncommit=%s\n' "$version" "$commit" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          toolchain: "1.100.0"
+
+      - name: Test the archive verification boundary
+        run: python3 -I -m unittest discover -s code/programs/swift/mosaicbook-native/scripts -p 'test_preview_release.py'
+
+      - name: Build the Mosaic compiler from the checked-out commit
+        run: cargo build --release --locked --manifest-path code/packages/rust/mosaic-compile/Cargo.toml
+
+      - name: Test stories and package the native app
+        shell: bash
+        working-directory: code/programs/swift/mosaicbook-native
+        env:
+          RELEASE_VERSION: ${{ steps.source.outputs.version }}
+          RELEASE_COMMIT: ${{ steps.source.outputs.commit }}
+        run: |
+          set -euo pipefail
+          swift test
+          "$PWD/scripts/build-app.sh" "$GITHUB_WORKSPACE/code/packages/rust/target/release/mosaic-compile" \
+            "$RUNNER_TEMP/MosaicBook Native.app"
+          python3 -I scripts/preview-release.py pack \
+            --input "$RUNNER_TEMP/MosaicBook Native.app" --output "$RUNNER_TEMP/release-assets" \
+            --version "$RELEASE_VERSION" --commit "$RELEASE_COMMIT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mosaicbook-native-macos-arm64
+          path: ${{ runner.temp }}/release-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    name: Verify and launch the extracted preview executable
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 10
+    outputs:
+      sha256: ${{ steps.archive.outputs.sha256 }}
+    steps:
+      # Only the verifier is checked out here. The executable and story data
+      # are read from the downloaded ZIP in this fresh runner.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.build.outputs.commit }}
+          persist-credentials: false
+          sparse-checkout: code/programs/swift/mosaicbook-native/scripts
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mosaicbook-native-macos-arm64
+          path: release-assets
+
+      - id: archive
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+          RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          set -euo pipefail
+          sha256="$(python3 -I code/programs/swift/mosaicbook-native/scripts/preview-release.py verify \
+            --input release-assets --output "$RUNNER_TEMP/verified-preview" \
+            --version "$RELEASE_VERSION" --commit "$RELEASE_COMMIT")"
+          [[ "$sha256" =~ ^[0-9a-f]{64}$ ]]
+          printf 'sha256=%s\n' "$sha256" >> "$GITHUB_OUTPUT"
+
+  draft:
+    name: Create one verified draft prerelease
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [build, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mosaicbook-native-macos-arm64
+          path: release-assets
+
+      - name: Confirm that publication receives the verified ZIP
+        shell: bash
+        working-directory: release-assets
+        env:
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+          VERIFIED_SHA256: ${{ needs.verify.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          archive="mosaicbook-native-v$RELEASE_VERSION-macos-arm64.zip"
+          expected="$VERIFIED_SHA256  $archive"
+          [[ "$(cat SHA256SUMS)" == "$expected" ]]
+          [[ "$(sha256sum "$archive")" == "$expected" ]]
+
+      - name: Attach the verified candidate to a new exact-source tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: mosaicbook-native-v${{ needs.build.outputs.version }}
+          RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh api --method POST "repos/$REPOSITORY/git/refs" \
+            -f ref="refs/tags/$RELEASE_TAG" -f sha="$RELEASE_COMMIT" >/dev/null
+          tagged_commit="$(gh api "repos/$REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha)"
+          [[ "$tagged_commit" == "$RELEASE_COMMIT" ]]
+          printf 'MosaicBook Native v%s developer preview\n\nSource commit: %s\n' \
+            "$RELEASE_VERSION" "$RELEASE_COMMIT" > release-notes.md
+          cat >> release-notes.md <<'EOF'
+
+          This Apple Silicon candidate requires macOS 14 or later. It is ad hoc
+          signed and has not been notarized. The CI archive passed SHA-256,
+          source, bundle metadata, signature, and executable catalogue checks.
+
+          Before public distribution, verify the downloaded asset and exercise
+          the Primary and Disabled stories in the native window with macOS
+          accessibility tools. Use a Developer ID-signed, notarized build and
+          repeat acceptance on the final archive.
+          EOF
+          gh release create "$RELEASE_TAG" \
+            "release-assets/mosaicbook-native-v$RELEASE_VERSION-macos-arm64.zip" release-assets/SHA256SUMS \
+            --repo "$REPOSITORY" --verify-tag --draft --prerelease --latest=false \
+            --title "MosaicBook Native v$RELEASE_VERSION developer preview" --notes-file release-notes.md
