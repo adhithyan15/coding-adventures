@@ -8,8 +8,9 @@ import tracemalloc
 import unittest
 from types import FrameType
 
-from neural_probe_trace import ProbeRing, decode
 from test_public_api import reference_encode
+
+from neural_probe_trace import ProbeRing, decode
 
 RUN = b"r" * 16
 PROBES = b"p" * 16
