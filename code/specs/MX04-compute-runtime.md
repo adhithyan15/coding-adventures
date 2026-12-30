@@ -366,6 +366,20 @@ with the uniform vector.  Pass 3 (transfer insertion) and pass 4
 - It does not refit the cost numbers (`gflops_f32`, `launch_overhead_ns`,
   etc.).  Those stay calibrated per backend exactly as in V1.0.
 
+#### Equal-cost literal ingress on one accelerator
+
+The uniform preference can choose eager literal ingress when an equal-cost
+greedy schedule already runs every operation on that accelerator. Each
+literal must be a directly read tensor. The backend must advertise host
+ingestion and enough memory for the graph's logical tensor bytes. An empty
+graph or a graph with an unused literal retains its existing placement.
+
+Eager ingress places the used literal payloads at the selected accelerator
+when the runtime initializes the plan. The cost model charges the same
+host-to-device bytes. This removes literal transfers from between compute
+operations and allows them to share a dispatch. Mixed schedules and the
+strictly cheaper uniform choice retain their existing placement rules.
+
 ### Worked example (the example from MX00)
 
 A 4096x4096 f32 matmul with both inputs in host memory:
