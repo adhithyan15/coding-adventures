@@ -288,6 +288,15 @@ class Engine {
   }
 
   /// Check whether the current assertion set is satisfiable.
+  ///
+  /// Callers must bound the input at the trust boundary: reject
+  /// `core.depthOf(p) > core.maxPredicateDepth` per assertion and cap
+  /// the declared-variable count before calling. The quantifier scan
+  /// runs before those gates and recurses per AST level, and LIA
+  /// elimination recurses per variable — mirroring the reference
+  /// (`check_sat`/`has_quantifier`/`eliminate_all` with its call
+  /// budget), which documents the same caller-side bound. Inputs past
+  /// the host stack exhaust it (an [Error], never a wrong verdict).
   SolverResult checkSat() {
     // Fast path: empty conjunction is trivially SAT.
     if (assertions.isEmpty) {
