@@ -204,6 +204,19 @@ can consume.
    that `TensorId`; every `Transfer.dst` becomes the new residency.
 5. Every input to a `Compute` op has a residency equal to the op's
    `executor`.
+6. Every declared output has the tensor table's dtype and shape and is
+   bound to a live residency when the last op completes. Its declared
+   executor and buffer must match that final binding. A transfer changes
+   the binding to the receiver, and freeing a buffer removes every
+   binding still pointing at it. Reallocating the same residency does
+   not restore a freed value. The tensor table's residency may differ
+   from the final binding after a transfer.
+7. Repeated declarations of the same tensor are allowed when each
+   declaration satisfies the output contract. This also applies to
+   direct input or constant outputs and tensors with zero elements.
+
+The output checks run in `ComputeGraph::validate()` and report typed
+validation errors. The v1 wire layout and decode behavior are unchanged.
 
 ### Cost annotations
 
