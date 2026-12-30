@@ -31,6 +31,13 @@ SHA-256. Reject any encoding whose complete byte length exceeds 32 KiB; the
 limit includes all JSON syntax. Re-exporting the same input must produce
 identical bytes and digest.
 
+Count an exact ASCII string's UTF-8 bytes from its length without allocating
+an encoded copy or walking its characters in Python. Check each string once
+before writing its canonical JSON token. Non-ASCII strings retain bounded
+UTF-8 byte counting and surrogate rejection. Escape expansion still counts
+toward the aggregate wire cap. The reader retains its lexical, canonical, and
+digest checks.
+
 The versioned schema binds, at minimum:
 
 * artifact schema version and comparison/source/preprocessing identities;
