@@ -162,6 +162,19 @@ Both inputs must be rank-2 with matching inner dimensions: `a` is `[m, k]`,
 (f32 in V1).  Higher-rank batched matmul is composed by reshaping or by
 loop-emitting in the domain library, **not** baked into V1.
 
+For F32 `MatMul`, the reference CPU executor accumulates each output
+from positive zero and visits the inner dimension in ascending order.
+Each product and each addition round separately to F32. A zero inner
+dimension therefore yields positive-zero outputs. Zero row or column
+counts yield an empty output. NaN results retain their classification.
+NaN payload bits can depend on the platform.
+
+The CPU executor uses scalar dot products for fewer than four output
+columns. Wider outputs accumulate a contiguous output row from each
+contiguous row of the right operand in ascending inner-dimension order.
+Both schedules use the same row-major byte layout and arithmetic order
+for every output element.
+
 ### Comparison (3)
 
 ```rust
