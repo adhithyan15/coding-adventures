@@ -22,6 +22,8 @@ MAX_ARTIFACT_BYTES = 32 * 1024
 MAX_NESTING_DEPTH = 16
 MAX_COLLECTION_ITEMS = 512
 MAX_NUMBER_TOKEN_BYTES = 128
+_ASCII_WRITER_MIN_CHARS = 32
+_ASCII_WRITER_CHUNK_BYTES = 1024
 
 # Unescaped ASCII, excluding quote and backslash. A match span gives the
 # wire byte count directly without taking a substring.
@@ -1203,6 +1205,16 @@ class _CappedWriter:
     def _string(self, value: str) -> None:
         _bounded_utf8_size(value)
         self._append('"')
+        if (
+            len(value) >= _ASCII_WRITER_MIN_CHARS
+            and _JSON_ASCII_STRING_RUN.fullmatch(value) is not None
+        ):
+            # Safe ASCII needs no escapes. Bound each temporary encoded chunk
+            # and use the same aggregate cap for every part of the wire token.
+            for start in range(0, len(value), _ASCII_WRITER_CHUNK_BYTES):
+                self._append(value[start : start + _ASCII_WRITER_CHUNK_BYTES])
+            self._append('"')
+            return
         escapes = {
             '"': '\\"',
             "\\": "\\\\",
