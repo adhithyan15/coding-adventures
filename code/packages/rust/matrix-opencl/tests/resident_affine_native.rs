@@ -213,4 +213,40 @@ fn native_affine_checks_kernel_and_cleanup_events_without_changing_raw_binary_re
         assert_eq!(unsafe { events() }, 0);
         assert_eq!(unsafe { memory() }, 0);
     }
+    let event_releases = counter(b"mock_event_releases\0");
+    let memory_releases = counter(b"mock_memory_releases\0");
+    for mode in [10, 11] {
+        unsafe { set(mode) };
+        let executor = setup(open().unwrap());
+        let before_events = unsafe { event_releases() };
+        let before_memory = unsafe { memory_releases() };
+        let failure = executor.run_resident_affine(&plan).unwrap_err();
+        assert!(
+            matches!(
+                failure,
+                ResidentAffineError::Execution {
+                    command: Some(DeviceError::Call {
+                        operation: "wait for OpenCL command",
+                        code: -14
+                    }),
+                    cleanup: Some(DeviceError::Call {
+                        operation: "release affine buffer",
+                        code: -38
+                    }),
+                }
+            ),
+            "affine fault mode {mode}: {failure:?}"
+        );
+        assert_eq!(unsafe { event_releases() }, before_events + 1);
+        assert_eq!(unsafe { memory_releases() }, before_memory + 1);
+        assert_eq!(unsafe { memory() }, u32::from(mode == 10));
+        unsafe { set(0) };
+        assert!(matches!(
+            executor.handle(Request::AllocBuffer { bytes: 4 }),
+            Reply::Error { .. }
+        ));
+        assert_eq!(unsafe { memory_releases() }, before_memory + 1);
+        unsafe { recover() };
+        assert_eq!(unsafe { memory() }, 0);
+    }
 }

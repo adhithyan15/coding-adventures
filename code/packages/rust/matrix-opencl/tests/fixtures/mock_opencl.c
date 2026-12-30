@@ -11,6 +11,7 @@ typedef struct {
 typedef struct {
     size_t length;
     unsigned affine_result;
+    unsigned affine_clear;
     unsigned char bytes[];
 } Memory;
 typedef struct {
@@ -22,6 +23,7 @@ typedef struct {
 typedef struct {
     int status;
     unsigned affine;
+    unsigned affine_clear;
 } Event;
 static const unsigned platforms[] = {0, 1};
 static const unsigned modes[] = {0, 1, 2, 3, 4};
@@ -30,6 +32,8 @@ static unsigned live_memory;
 static unsigned affine_fault;
 static unsigned affine_kernels;
 static unsigned affine_readbacks;
+static unsigned event_releases;
+static unsigned memory_releases;
 static Memory *unreleased_memory;
 static Event *unreleased_event;
 
@@ -37,6 +41,8 @@ void mock_affine_fault(unsigned fault) { affine_fault = fault; }
 unsigned mock_live_memory(void) { return live_memory; }
 unsigned mock_affine_kernels(void) { return affine_kernels; }
 unsigned mock_affine_readbacks(void) { return affine_readbacks; }
+unsigned mock_event_releases(void) { return event_releases; }
+unsigned mock_memory_releases(void) { return memory_releases; }
 void mock_recover_affine_objects(void) {
     if (unreleased_memory) {
         free(unreleased_memory);
@@ -197,6 +203,7 @@ static int completion(void **event, int status) {
         Event *record = malloc(sizeof(*record));
         record->status = status;
         record->affine = 0;
+        record->affine_clear = 0;
         *event = record;
         live_events++;
     }
@@ -213,6 +220,12 @@ int clEnqueueFillBuffer(void *queue, void *handle, const void *pattern,
         return -30;
     }
     memset(value->bytes + offset, *(const unsigned char *)pattern, size);
+    if (ctx->affine_enabled && affine_fault >= 10 && affine_fault <= 13) {
+        value->affine_clear = 1;
+        completion(event, -5);
+        ((Event *)*event)->affine_clear = 1;
+        return 0;
+    }
     return completion(event, ctx->mode == 1 ? -5 : 0);
 }
 int clEnqueueWriteBuffer(void *queue, void *handle, unsigned block,
@@ -287,7 +300,7 @@ int clEnqueueNDRangeKernel(void *queue, void *kernel, unsigned dims,
             *event = NULL;
             return 0;
         }
-        completion(event, affine_fault == 2 ? -5 : 0);
+        completion(event, affine_fault == 2 || affine_fault == 14 || affine_fault == 15 ? -5 : 0);
         ((Event *)*event)->affine = 1;
         return 0;
     }
@@ -312,22 +325,28 @@ int clWaitForEvents(unsigned n, void *const *events) {
 }
 int clReleaseEvent(void *event) {
     Event *record = event;
-    if (record->affine && affine_fault == 8) {
+    event_releases++;
+    if ((record->affine && (affine_fault == 8 || affine_fault == 14)) ||
+        (record->affine_clear && affine_fault == 12)) {
         unreleased_event = record;
         return -58;
     }
-    int status = record->affine && affine_fault == 3 ? -58 : 0;
+    int status = (record->affine && (affine_fault == 3 || affine_fault == 15)) ||
+                 (record->affine_clear && affine_fault == 13) ? -58 : 0;
     free(record);
     live_events--;
     return status;
 }
 int clReleaseMemObject(void *value) {
     Memory *record = value;
-    if (record->affine_result && affine_fault == 5) {
+    memory_releases++;
+    if ((record->affine_result && affine_fault == 5) ||
+        (record->affine_clear && (affine_fault == 10 || affine_fault == 12))) {
         unreleased_memory = record;
         return -38;
     }
-    int status = record->affine_result && affine_fault == 4 ? -38 : 0;
+    int status = (record->affine_result && affine_fault == 4) ||
+                 (record->affine_clear && (affine_fault == 11 || affine_fault == 13)) ? -38 : 0;
     free(record);
     live_memory--;
     return status;

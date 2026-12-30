@@ -98,9 +98,10 @@ whose event identifies the corresponding enqueue.
 The temporary buffers do not enter the executor's public buffer map.
 On any failure the runner attempts each known temporary release once in
 reverse order, continuing after a failed release. It discards staged
-output until the readback and all releases succeed. The error preserves
-the execution failure and the first buffer-cleanup failure when both
-occur. An unconfirmed temporary-buffer release disables later affine
+output until the readback and all releases succeed. The error reports
+the command failure separately from ordered cleanup failures, including
+completion-event release and release of a buffer whose allocation never
+completed. An unconfirmed affine release disables later affine
 calls on that executor. Native affine completion or release uncertainty
 also disables the affected native queue. The native driver never retries
 an unconfirmed release by dropping a potentially released handle.
