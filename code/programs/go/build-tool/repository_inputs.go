@@ -1136,7 +1136,38 @@ const (
 	tlsP256FieldSquareInverseOraclePath = "code/specs/data/tls-p256-field-square-inverse/oracle.py"
 )
 
+var rustFontFixturePaths = []string{
+	"code/fixtures/fonts/Inter-Regular.ttf",
+	"code/fixtures/fonts/NotoSansJP-Subset.ttf",
+	"code/fixtures/fonts/NotoSansTamil-Static.ttf",
+}
+
+func isRustFontFixture(changed string) bool {
+	return slices.Contains(rustFontFixturePaths, changed)
+}
+
 var repositoryInputConsumers = []repositoryInputConsumer{
+	{
+		name:     "rust/font-subset",
+		language: "rust",
+		inputs:   "the shared font oracle input bytes",
+		matches:  isRustFontFixture,
+		paths:    rustFontFixturePaths,
+	},
+	{
+		name:     "rust/glyph-parser",
+		language: "rust",
+		inputs:   "the shared font oracle input bytes",
+		matches:  isRustFontFixture,
+		paths:    rustFontFixturePaths,
+	},
+	{
+		name:     "rust/pdf",
+		language: "rust",
+		inputs:   "the shared font oracle input bytes",
+		matches:  isRustFontFixture,
+		paths:    rustFontFixturePaths,
+	},
 	// UI95 W1: the contract gate's tests compile the three pilot contracts and
 	// the components they describe, which live outside the crate. A change to
 	// any of them re-runs the gate, and only the gate: this is the package-local
@@ -3977,6 +4008,8 @@ func repositoryInputsForPackage(packageName string) []string {
 		return inputs
 	}
 	switch packageName {
+	case "rust/font-subset", "rust/glyph-parser", "rust/pdf":
+		return rustFontFixturePaths
 	case "python/network-stack":
 		return networkSimulationFixturePaths
 	case "rust/warrant-grammar":

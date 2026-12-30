@@ -57,8 +57,8 @@ OUT = REPO / "code/packages/rust/glyph-parser/tests/fixtures/oracle.txt"
 # heavily-composite Indic fonts untested.
 FONTS = [
     ("inter", "code/fixtures/fonts/Inter-Regular.ttf"),
-    ("noto-tamil", "code/learning/human-languages/_fonts/NotoSansTamil-Static.ttf"),
-    ("noto-jp", "code/learning/human-languages/_fonts/NotoSansJP-Subset.ttf"),
+    ("noto-tamil", "code/fixtures/fonts/NotoSansTamil-Static.ttf"),
+    ("noto-jp", "code/fixtures/fonts/NotoSansJP-Subset.ttf"),
 ]
 
 FNV_OFFSET = 0xCBF29CE484222325

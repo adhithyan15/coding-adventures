@@ -5006,3 +5006,46 @@ func TestCIReconcilesComponentContractsOnFullMainBuilds(t *testing.T) {
 		t.Error("a failure of the step must fail the job")
 	}
 }
+
+func TestNeutralFontFixtureRoutesExactRustConsumers(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "rust/font-subset", Language: "rust"},
+		{Name: "rust/glyph-parser", Language: "rust"},
+		{Name: "rust/pdf", Language: "rust"},
+		{Name: "rust/font-parser", Language: "rust"},
+		{Name: "typescript/human-language-data", Language: "typescript"},
+	}
+	want := map[string]bool{"rust/font-subset": true, "rust/glyph-parser": true, "rust/pdf": true}
+	inputs := []string{
+		"code/fixtures/fonts/Inter-Regular.ttf",
+		"code/fixtures/fonts/NotoSansJP-Subset.ttf",
+		"code/fixtures/fonts/NotoSansTamil-Static.ttf",
+	}
+	for _, input := range inputs {
+		for _, language := range []string{"all", "rust"} {
+			got, err := repositoryInputConsumersForChange([]string{input}, packages, language)
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("%s/%s selected %v, err %v; want %v", language, input, got, err, want)
+			}
+		}
+		got, err := repositoryInputConsumersForChange([]string{input}, packages, "typescript")
+		if err != nil || len(got) != 0 {
+			t.Fatalf("TypeScript filter selected %v, err %v", got, err)
+		}
+	}
+	for _, path := range []string{
+		"code/fixtures/fonts/OFL.txt",
+		"code/fixtures/fonts/NotoSansTamil-Static.ttf.bak",
+		"code/learning/human-languages/_fonts/NotoSansTamil-Static.ttf",
+	} {
+		got, err := repositoryInputConsumersForChange([]string{path}, packages, "all")
+		if err != nil || len(got) != 0 {
+			t.Fatalf("unrelated font path %s selected %v, err %v", path, got, err)
+		}
+	}
+	for consumer := range want {
+		if got := repositoryInputsForPackage(consumer); !reflect.DeepEqual(got, inputs) {
+			t.Fatalf("cache inputs for %s = %v, want %v", consumer, got, inputs)
+		}
+	}
+}
