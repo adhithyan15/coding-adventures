@@ -14,9 +14,7 @@ Metal GPU.
 | MatMul (rank-2) | ✓ | — | — |
 | Const | ✓ | ✓ | ✓ |
 
-Everything else (integer dtypes, casts, reductions, shape ops,
-comparisons, `Where`) falls back to `matrix-cpu` automatically — that's
-the cost-model planner working as designed.
+Operation and dtype availability depend on the registered backend capabilities.
 
 ## What this proves
 
@@ -29,10 +27,6 @@ With both `matrix-cpu` and `matrix-metal` registered:
 - **Capability filtering.** The planner selects an eligible backend for
   each reduction form.
 
-All without any user-facing change.  `image-gpu-core` and the
-`instagram-filters` CLI inherit the speedup automatically — sepia /
-greyscale / colour-matrix on a 4K image now runs the matmul portion
-on the GPU.
 
 ## Architecture
 
@@ -64,6 +58,12 @@ kernel's constraints alongside the advertised operation tags. Metal requires
 one explicitly specified axis and input rank one through four. The planner
 routes empty axis lists and multiple-axis reductions to an eligible executor,
 commonly the CPU. Direct Metal dispatch applies the same checks.
+
+Use `Runtime::update_profile` after registration to install calibrated
+costs while retaining the form restriction. The existing `image-gpu-core`
+pipeline currently registers its calibrated profile through `Runtime::register`,
+which uses the coarse profile alone. Wiring the registered form restriction
+into that calibrated path is separate integration work.
 
 ## Buffer lifecycle
 
@@ -120,8 +120,7 @@ These are deferred from V1:
 - **Integer dtypes** (U8, I32) — kernels are easy, just need the
   per-dtype variants
 - **Cast** — separate kernels per (src, dst) dtype pair
-- **Reductions** (`ReduceSum`, `ReduceMax`, `ReduceMean`) — needs
-  threadgroup reduction kernels
+- **General reductions** — native kernels for all-axis or multiple-axis forms
 - **Shape ops** (`Reshape`, `Transpose`, `Broadcast`) — partly
   zero-cost on unified memory but `Transpose` needs an actual kernel
 - **Comparison** (`Equal`, `Less`, `Greater`) — output U8

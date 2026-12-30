@@ -21,11 +21,8 @@
 //!   for small inputs.
 //! - **Big matmuls / heavy elementwise chains ship to GPU.**  GPU
 //!   speedup dominates transfer cost for large inputs.
-//! - **Capability fallback works.**  Casts and reductions in the
-//!   middle of a graph fall back to CPU silently.
-//!
-//! All without any user-facing change.  `image-gpu-core` and the
-//! `instagram-filters` CLI inherit the speedup automatically.
+//! - **Reduction placement respects the kernel form.** Registering via
+//!   [`register`] lets the planner choose an eligible executor per form.
 //!
 //! ## Platform support
 //!
