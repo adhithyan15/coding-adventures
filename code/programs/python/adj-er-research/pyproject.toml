@@ -24,6 +24,7 @@ adj-er-temporal = "adj_er_research.temporal:main"
 adj-er-train = "adj_er_research.train:main"
 adj-er-calibrate = "adj_er_research.calibrate:main"
 adj-er-evaluate = "adj_er_research.evaluate_adj:main"
+adj-er-release = "adj_er_research.release:main"
 
 [tool.uv.sources]
 coding-adventures-multi-directed-graph = { path = "../../../packages/python/multi-directed-graph", editable = true }

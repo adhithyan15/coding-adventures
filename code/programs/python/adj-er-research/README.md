@@ -137,3 +137,38 @@ The refit kept the same 557,056 NN58 update budget. The run took 59 seconds on t
 On the reused TEST, added data recovered 809 exact chest-pressure-present findings and 804 dyspnea-absent findings from zero. Confusion-present and dyspnea-uncertain remained at zero, and exact sweating-present findings fell from 814 to zero. The audit's symptom routing recall fell from 15/16 to 4/16. A separate control reused the original router and the augmented readers, calibrating again on DEV before replaying the already observed audit. It restored symptom recall to 15/16 and reached 14/32 exact ADJ outputs at 41 expert calls. The control is exploratory. [Aggregate results](baseline/curriculum_results.json).
 
 To reproduce the control, copy the four augmented expert JSON files to a new run directory, copy the original `router.json` into that directory, then run `adj-er-calibrate` against the same DEV split.
+
+## Stage a local release
+
+From the research package, pass the exact run directories used for training and
+selection, the frozen synthetic challenge and audit, and approved aggregate
+result files. Choose an empty output directory outside the input directories.
+
+```sh
+PYTHONPATH=src python -m adj_er_research.release \
+  --baseline-run run --curriculum-run run/curriculum \
+  --selective-model run/curriculum-selective/model \
+  --challenge-folder study/challenge --audit-folder study/audit \
+  --source-package src/adj_er_research \
+  --study-result baseline/curriculum_results.json --output-dir release-staging
+```
+
+The Hugging Face model directory contains the live CPU reader, five weight
+pages, the overlay, source, synthetic examples, and a model card. The dataset
+directory maps the original and augmented TRAIN rows to explicit
+configurations with shared frozen evaluation splits. The Zenodo tarball
+includes the baseline and selected pages, splits, source snapshot, aggregate
+results, and SHA-256 manifests. Tarball metadata is normalized and the
+packager checks archive contents against the staged files.
+
+```sh
+cd release-staging/huggingface/model
+python -I -S -B offline_replay.py --model-dir . --input examples.jsonl \
+  --output trace.jsonl --adj-cli "$ADJ_LANG_CLI" --evidence-dir evidence \
+  --resident-limit 1
+```
+
+Use the pinned Rust CLI to execute and record ADJ proof queries. Omitting
+the CLI and evidence arguments runs the reader with only the Python standard
+library. The original release candidate was staged and checked on arm64
+macOS on an M2 Max with Python 3.12.
