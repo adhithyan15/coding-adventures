@@ -1239,7 +1239,9 @@ fn emit_instr(
     //
     // Variable-amount shifts.  `shr_<ty>` emits ASRV (arithmetic, sign-
     // extending) for signed types and LSRV (logical, zero-filling) for
-    // unsigned ones.  Both clamp the shift amount to 0..63 per the ARM spec.
+    // unsigned ones.  Out-of-range amounts trap `Trap.Overflow` like vm-core
+    // (#24392), never clamp: clamping computed silently while every other
+    // engine trapped.
     if let Some(ty) = op.strip_prefix("shl_") {
         return emit_shift(asm, alloc, instr, ShiftKind::Lsl, ty);
     }
@@ -1813,6 +1815,21 @@ fn narrow_unsigned_bits(ty: &str) -> Option<u32> {
         "u16" => Some(16),
         "u32" => Some(32),
         _ => None, // u64 / i* / f* / bool / void — no masking
+    }
+}
+
+/// The shift-amount domain `0..bits` for a shift type: vm-core traps
+/// `Trap.Overflow` outside it at every width (#24392). `None` for
+/// non-integer types — the caller turns that into a loud backend error,
+/// fail-closed, never a guessed width.
+fn shift_width_bits(ty: &str) -> Option<u32> {
+    match ty {
+        "u4" => Some(4),
+        "u8" | "i8" => Some(8),
+        "u16" | "i16" => Some(16),
+        "u32" | "i32" => Some(32),
+        "u64" | "i64" => Some(64),
+        _ => None,
     }
 }
 
@@ -2399,24 +2416,27 @@ fn emit_shift(
     // value → X0,  shift amount → X1
     load_operand(asm, alloc, Reg::X0, &instr.srcs[0])?;
     load_operand(asm, alloc, Reg::X1, &instr.srcs[1])?;
-    // vm-core `dispatch` clamps every shift amount to `0..63` (`n.clamp(0, 63)`)
-    // and masks the result; the jit-core fold agrees (`shl_u8(1, 8)` folds to
-    // 0, and `u8_left_shift_masks_off_high_bits` pins it in the interpreter).
-    // Trapping amounts `>= bits` would diverge from both, so clamp here: a
-    // negative amount (possible for signed `shr`, whose operand is a full
-    // i64) becomes 0, an amount above 63 becomes 63. Branchy to match the
-    // surrounding guards.
+    // Exact-or-trap like vm-core `dispatch`: an amount outside `0..bits(ty)`
+    // raises `Trap.Overflow` (#24392 — clamping here computed silently while
+    // every other engine trapped). A negative amount (possible for signed
+    // `shr`, whose operand is a full i64) traps, as does an amount at or
+    // above the width. Branchy to match the surrounding guards.
     {
+        use interpreter_ir::exception_kind::{trap_kind_id, TRAP_OVERFLOW};
+        let bits = shift_width_bits(ty).ok_or_else(|| {
+            BackendError::MalformedInstr(format!("shift on unknown width {ty:?}"))
+        })?;
+        let kind = trap_kind_id(TRAP_OVERFLOW).expect("Trap.Overflow is a built-in kind");
         let non_negative = asm.create_label();
         let in_range = asm.create_label();
         asm.cmp_imm(Reg::X1, 0).map_err(BackendError::from)?;
         asm.b_cond(Cond::Ge, non_negative);
-        asm.mov_imm64(Reg::X1, 0);
+        emit_trap_call(asm, kind)?;
         asm.bind(non_negative).map_err(BackendError::from)?;
-        asm.mov_imm64(Reg::X9, 63);
+        asm.mov_imm64(Reg::X9, u64::from(bits));
         asm.cmp(Reg::X1, Reg::X9);
-        asm.b_cond(Cond::Ls, in_range);
-        asm.mov_imm64(Reg::X1, 63);
+        asm.b_cond(Cond::Lt, in_range);
+        emit_trap_call(asm, kind)?;
         asm.bind(in_range).map_err(BackendError::from)?;
     }
     match kind {
@@ -3834,26 +3854,27 @@ mod tests {
     }
 
     #[test]
-    fn legacy_shifts_clamp_the_amount() {
-        // vm-core `dispatch` clamps every shift amount to 0..63 and the
-        // jit-core fold agrees, so shifts carry no trap at any width: a
-        // negative amount becomes 0, an amount above 63 becomes 63, then the
-        // hardware shift runs and narrow results mask. Full width clamps
-        // exactly like narrow widths.
-        for (op, ty) in [("shl_i64", "i64"), ("shl_u8", "u8")] {
+    fn legacy_shifts_trap_out_of_range_amounts() {
+        // vm-core `dispatch` traps `Trap.Overflow` for amounts outside
+        // `0..width.bits()` at every width (#24392 — the old clamp computed
+        // silently while every other engine trapped). A negative amount
+        // traps, an amount at or above the width traps, then the hardware
+        // shift runs and narrow results mask.
+        for (op, ty, bits) in [("shl_i64", "i64", 64u64), ("shl_u8", "u8", 8u64)] {
             let (ws, relocs) = legacy_fn(op, ty);
-            assert!(relocs.iter().all(|r| r.symbol != "__twig_trap"),
-                "{op}: shift clamps, never traps");
+            assert!(relocs.iter().any(|r| r.symbol == "__twig_trap"),
+                "{op}: out-of-range shift amount traps, never clamps");
+            let traps = ws.iter().filter(|w| **w == u32::from(TRAP_UDF_IMM)).count();
+            assert_eq!(traps, 2, "{op}: two trap sites (negative, over-width)");
             let neg_check = pos(&ws, word_of(|a| a.cmp_imm(Reg::X1, 0).unwrap()));
-            assert_eq!(ws[neg_check + 1], b_cond_word(Cond::Ge, 2),
-                "{op}: b.ge skips the zeroing when non-negative");
-            let zero = pos(&ws, word_of(|a| a.mov_imm64(Reg::X1, 0)));
-            let cap = pos(&ws, word_of(|a| a.mov_imm64(Reg::X1, 63)));
+            assert_eq!(ws[neg_check + 1], b_cond_word(Cond::Ge, 4),
+                "{op}: b.ge skips the negative trap when non-negative");
+            let bound = pos(&ws, word_of(|a| a.mov_imm64(Reg::X9, bits)));
             let shift = pos(&ws, word_of(|a| a.lsl_reg(Reg::X0, Reg::X0, Reg::X1)));
-            assert!(neg_check < zero && zero < cap && cap < shift,
-                "{op}: clamp bounds the amount before the shift");
-            assert_eq!(ws[cap - 1], b_cond_word(Cond::Ls, 2),
-                "{op}: b.ls skips the cap when in range");
+            assert!(neg_check < bound && bound < shift,
+                "{op}: width bound is checked before the shift");
+            assert_eq!(ws[bound + 2], b_cond_word(Cond::Lt, 4),
+                "{op}: b.lt skips the over-width trap when in range");
         }
     }
 
@@ -4462,7 +4483,12 @@ mod tests {
     fn u8_not_and_shift_wrap_when_executed() {
         assert_eq!(run_narrow_unop("not", "u8", 0), 255);   // ~0 over a byte
         assert_eq!(run_narrow_binop("shl", "u8", 1, 7), 128);
-        assert_eq!(run_narrow_binop("shl", "u8", 1, 8), 0); // shifted past the byte
+        // `shl u8 1, 8` is NOT executed here: the amount is out of range
+        // for u8, so the backend traps `Trap.Overflow` like vm-core (#24392)
+        // instead of wrapping to 0. The trap shape is pinned at codegen
+        // level by `legacy_shifts_trap_out_of_range_amounts` (which also
+        // spins the JIT stub forever if executed — the trap fired on real
+        // Apple Silicon hardware, as required).
     }
 
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
