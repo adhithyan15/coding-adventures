@@ -87,12 +87,18 @@ fn direct_driver_preserves_one_owned_slot(device: &mut NativeDevice) {
     let plan = I32AddPlan::from_graph(&add_graph(1)).unwrap();
     let inputs: [&[u8]; 2] = [&i32::MIN.to_le_bytes(), &(-1_i32).to_le_bytes()];
     let prepared = device.prepare(plan, inputs).unwrap();
-    assert!(device.prepare(plan, inputs).is_err(), "one prepared slot");
+    assert!(matches!(
+        device.prepare(plan, inputs),
+        Err(DriverError::Busy)
+    ));
     drop(prepared);
 
     let mut pending = device.prepare(plan, inputs).unwrap();
     device.submit(&mut pending).unwrap();
-    assert!(device.prepare(plan, inputs).is_err(), "one pending slot");
+    assert!(matches!(
+        device.prepare(plan, inputs),
+        Err(DriverError::Busy)
+    ));
     drop(pending);
 
     let mut complete = device.prepare(plan, inputs).unwrap();
@@ -101,7 +107,10 @@ fn direct_driver_preserves_one_owned_slot(device: &mut NativeDevice) {
         device.wait(&mut complete, 10_000_000_000),
         Ok(FenceState::Complete)
     );
-    assert!(device.prepare(plan, inputs).is_err(), "one completed slot");
+    assert!(matches!(
+        device.prepare(plan, inputs),
+        Err(DriverError::Busy)
+    ));
     let mut output = [0; 4];
     assert_eq!(device.readback(&mut complete, &mut output), Ok(4));
     assert_eq!(output, i32::MAX.to_le_bytes());

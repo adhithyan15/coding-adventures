@@ -91,6 +91,7 @@ impl I32AddPlan {
 /// Failure reported by the selected backend.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DriverError {
+    Busy,
     Unavailable(&'static str),
     Call { operation: &'static str, code: i32 },
     DeviceLost,
@@ -99,6 +100,7 @@ pub enum DriverError {
 impl fmt::Display for DriverError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Busy => f.write_str("the Vulkan device already owns a command"),
             Self::Unavailable(reason) => f.write_str(reason),
             Self::Call { operation, code } => write!(f, "{operation} failed ({code})"),
             Self::DeviceLost => f.write_str("Vulkan device lost"),

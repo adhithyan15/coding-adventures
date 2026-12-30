@@ -60,6 +60,7 @@ struct Device {
     layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
     usable: Cell<bool>,
+    active: Cell<bool>,
 }
 
 impl Drop for Device {
@@ -179,6 +180,7 @@ impl NativeDevice {
             layout: vk::PipelineLayout::null(),
             pipeline: vk::Pipeline::null(),
             usable: Cell::new(true),
+            active: Cell::new(false),
         };
         device.create_pipeline()?;
         Ok(Self {
@@ -339,6 +341,24 @@ impl Device {
 pub struct NativeCommand {
     resources: Option<CommandResources>,
     state: CommandState,
+    _slot: CommandSlot,
+}
+
+struct CommandSlot(Rc<Device>);
+
+impl CommandSlot {
+    fn reserve(device: &Rc<Device>) -> Result<Self, DriverError> {
+        if device.active.replace(true) {
+            return Err(DriverError::Busy);
+        }
+        Ok(Self(Rc::clone(device)))
+    }
+}
+
+impl Drop for CommandSlot {
+    fn drop(&mut self) {
+        self.0.active.set(false);
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -369,10 +389,12 @@ impl Drop for NativeCommand {
                 Ok(()) => {}
                 Err(vk::Result::ERROR_DEVICE_LOST) => resources.device.usable.set(false),
                 Err(_) => {
-                    // Vulkan has not confirmed these resources are idle.
-                    // Keep both them and the loader alive, and stop submitting.
                     resources.device.usable.set(false);
-                    std::mem::forget(resources);
+                    let fence = unsafe { resources.device.raw.get_fence_status(resources.fence) };
+                    if !matches!(fence, Ok(true)) {
+                        // Keep the possibly live resources and loader alive.
+                        std::mem::forget(resources);
+                    }
                 }
             }
         }
@@ -390,6 +412,7 @@ impl AddDriver for NativeDevice {
         self.ensure_usable()?;
         plan.validate_inputs(inputs)
             .map_err(|_| DriverError::Unavailable("Add input lengths differ from the plan"))?;
+        let slot = CommandSlot::reserve(&self.device)?;
         let result = create_command(Rc::clone(&self.device), plan, inputs);
         if matches!(&result, Err(DriverError::DeviceLost)) {
             self.device.usable.set(false);
@@ -397,6 +420,7 @@ impl AddDriver for NativeDevice {
         Ok(NativeCommand {
             resources: Some(result?),
             state: CommandState::Prepared,
+            _slot: slot,
         })
     }
 
