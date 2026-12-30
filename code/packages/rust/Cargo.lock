@@ -11374,6 +11374,8 @@ dependencies = [
 name = "neural-graph-vm"
 version = "0.1.0"
 dependencies = [
+ "matrix-cpu",
+ "matrix-ir",
  "neural-network",
 ]
 
