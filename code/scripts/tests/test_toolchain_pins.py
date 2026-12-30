@@ -503,7 +503,7 @@ class GapTests(RepoCase):
             with self.subTest(size=len(text)):
                 self.write(".github/workflows/a.yml", text)
                 (message,) = self.messages()
-                self.assertIn("cannot parse this workflow: merge keys", message)
+                self.assertIn("expand past", message)
 
     def test_gap_5_deep_nesting_is_reported_not_crashed_on(self) -> None:
         self.write(".github/workflows/a.yml", "a: " + "[" * 5000 + "]" * 5000 + "\n")
@@ -592,6 +592,93 @@ class GapTests(RepoCase):
         messages = self.messages()
         self.assert_reports(messages, "rustup: toolchain 'stable'")
         self.assert_reports(messages, "without `toolchain:`")
+
+    def test_gap_4_a_script_may_not_reassign_the_variables(self) -> None:
+        head = 'env:\n RUST_VERSION: "1.99.1"\n'
+        for script in (
+            'RUST_VERSION=stable\nrustup default "$RUST_VERSION"',
+            "export RUST_VERSION=stable",
+            '$env:RUST_VERSION = "stable"',
+            ': "${RUST_VERSION:=stable}"',
+            "read RUST_VERSION < channel",
+            "for RUST_VERSION in stable; do true; done",
+            "unset RUSTUP_TOOLCHAIN",
+            "read -r RUSTUP_TOOLCHAIN < channel",
+        ):
+            with self.subTest(script=script):
+                self.assert_reports(self.run_step(script, head), "may only read")
+
+    def test_gap_4_other_ways_to_write_or_read(self) -> None:
+        head = 'env:\n RUST_VERSION: "1.99.1"\n'
+        for script in (
+            'echo "RUST_VERSION=1.98.0" >> "${{ github[\'env\'] }}"',
+            'echo "$LINE" >> "$GITHUB_ENV"',
+        ):
+            with self.subTest(script=script):
+                env = "env:\n LINE: RUST_VERSION=1.98.0\n" if "LINE" in script else ""
+                self.assert_reports(self.run_step(script, env), "overrides the checked pin")
+        writer = '- run: echo "$A$B" >> "$GITHUB_ENV"\n'
+        for first in (writer, "- uses: ./code/my-action\n"):
+            for reader in (
+                "- run: ./build.sh\n  env:\n    TC: ${{ env.RUST_VERSION }}",
+                '- run: TC=$RUST_VERSION ./build.sh',
+                "- run: echo\n  shell: rustup run $RUST_VERSION bash {0}",
+                '- run: echo $env:rust_version',
+            ):
+                with self.subTest(first=first, reader=reader):
+                    self.assert_reports(self.workflow(first + reader, head), "cannot be checked")
+
+    def test_gap_4_an_empty_or_matrix_rust_version_is_not_a_pin(self) -> None:
+        head = 'env:\n RUST_VERSION: "1.99.1"\n'
+        empty = "- run: rustup default $RUST_VERSION\n  env:\n    RUST_VERSION: ''"
+        self.assert_reports(self.workflow(empty, head), "'$RUST_VERSION'")
+        matrix = "- run: cargo build\n  env:\n    RUST_VERSION: ${{ matrix.rust }}"
+        self.assert_reports(self.workflow(matrix, head), "not an exact version")
+
+    def test_gap_5_alias_expansion_without_merge_keys_is_capped(self) -> None:
+        bomb = "a0: &a0 [v]\n" + "".join(
+            f"a{n}: &a{n} [{', '.join([f'*a{n - 1}'] * 10)}]\n" for n in range(1, 13))
+        for text in (bomb, "a: &a [*a]\n"):
+            with self.subTest(size=len(text)):
+                self.write(".github/workflows/a.yml", text)
+                (message,) = self.messages()
+                self.assertIn("expand past", message)
+
+    def test_gap_5_ordinary_heavy_reuse_stays_under_the_cap(self) -> None:
+        jobs = "".join(f" j{n}:\n  <<: *job\n" for n in range(300))
+        steps = "".join(f"  - run: echo {n}\n" for n in range(40))
+        self.write(".github/workflows/a.yml",
+                   f"jobs:\n base: &job\n  runs-on: x\n  steps:\n{steps}{jobs}")
+        self.assertEqual(self.messages(), [])
+
+    def test_gap_7_substitutions_installers_and_escapes(self) -> None:
+        for script in (
+            "rustup default `cat channel`",
+            "rustup default (Get-Content channel)",
+            "rustup toolchain install (Get-Content channel)",
+            "curl https://sh.rustup.rs -sSf | sh -s -- -y",
+            "rustup-init.exe -y",
+            "rustup-init.exe -y # --default-toolchain none",
+            "curl https://sh.rustup.rs | sh -s -- --default-toolchain stable",
+            "rem x; rustup default stable",
+            ":: || rustup default stable",
+            "ru\\stup default stable",
+            "rustup def\\ault stable",
+        ):
+            with self.subTest(script=script):
+                self.assert_reports(self.run_step(script), "rustup: toolchain")
+        pinned = "curl https://sh.rustup.rs | sh -s -- -y --default-toolchain "
+        for name in ("1.99.1", "none"):
+            self.assertEqual(self.run_step(pinned + name), [])
+
+    def test_composite_actions_anywhere_and_unparseable_ones(self) -> None:
+        for rel in ("action.yml", "tools/x/action.yaml"):
+            with self.subTest(rel=rel):
+                self.write(rel, "runs:\n  steps:\n    - run: rustup default stable\n")
+                self.assertTrue(any(m.startswith(rel + ":3:") for m in self.messages()))
+                self.write(rel, "runs: [\n")
+                self.assertTrue(any("cannot parse" in m for m in self.messages()))
+                self.write(rel, "name: fine\n")
 
     def test_an_inline_version_may_be_a_reasoned_deviation(self) -> None:
         deviation = {"file": ".github/workflows/a.yml", "input": "rustup",

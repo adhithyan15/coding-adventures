@@ -79,9 +79,16 @@ so writing it (or ``RUSTUP_TOOLCHAIN``) there is rejected, and a job that
 selects its compiler from ``RUST_VERSION`` may not have earlier steps that
 touch ``GITHUB_ENV`` at all: what they write cannot be decided from the text.
 
-What this cannot see: a program started by ``run:`` that itself calls rustup or
-writes ``GITHUB_ENV``, a command name held in a variable (``$RUSTUP default``),
-and what a third-party action does.
+A script may only *read* those two variables: assigning one (``RUST_VERSION=x``,
+``read``, ``for``) would change what the later words mean. The rustup installer
+(``rustup-init``, ``sh.rustup.rs``) must be given ``--default-toolchain`` on the
+same line.
+
+This reads text; it does not run a shell. It cannot see: a program started by
+``run:`` that itself calls rustup or writes ``GITHUB_ENV``; a command, variable
+name or option assembled at run time (``$RUSTUP default``, ``eval``, base64);
+a ``rust-toolchain`` file written by a script; or what a third-party action does
+(including what it writes to ``GITHUB_ENV``).
 
 How workflows are read
 ======================
@@ -203,14 +210,24 @@ RUST_VERSION_WORDS = {"$RUST_VERSION", "$env:RUST_VERSION", "%RUST_VERSION%",
 RUSTUP_ASSIGNMENT = re.compile(
     r"""RUSTUP_TOOLCHAIN["'}]?[ \t]*=(?!=)[ \t]*["']?([^\s"';&|)]*)""", re.IGNORECASE)
 # Every way of naming the file that carries variables to later steps.
-GITHUB_ENV_REFERENCE = re.compile(r"GITHUB_ENV|github\.env\b|::set-env", re.IGNORECASE)
+GITHUB_ENV_REFERENCE = re.compile(
+    r"GITHUB_ENV|github\s*(?:\.\s*env\b|\[\s*[\"']?env)|::set-env", re.IGNORECASE)
 COMPILER_VARIABLE = re.compile(r"RUST_VERSION|RUSTUP_TOOLCHAIN", re.IGNORECASE)
+# The same names where a script does something other than read them. A read is
+# `$X`, `$env:X`, `%X%` or an expression's `env.X`, none followed by `=`; and
+# `RUSTUP_TOOLCHAIN=value` is judged by its value (RUSTUP_ASSIGNMENT).
+VARIABLE_WRITE = re.compile(
+    r"(?<![$%.\w])(?<!\$env:)RUST_VERSION(?!\w)"
+    r"|(?<![$%.\w])(?<!\$env:)RUSTUP_TOOLCHAIN(?![\w=]|[\"'}]?[ \t]*=)"
+    r"|(?:\$|\$env:)RUST_VERSION[ \t]*:?=(?!=)", re.IGNORECASE)
+# Ways of fetching or starting the rustup installer, which defaults to stable.
+INSTALLER = re.compile(r"rustup-init|(?:sh|win)\.rustup\.rs|static\.rust-lang\.org/rustup",
+                       re.IGNORECASE)
 
-# YAML merge keys copy one mapping into another, and copies of copies grow
-# exponentially: twenty lines can ask for millions of pairs. The largest real
-# workflow needs a few thousand, so this leaves ample room.
+# YAML aliases and merge keys copy one node into another, and copies of copies
+# grow exponentially: twenty lines can ask for millions of pairs. The largest
+# real workflow needs tens of thousands, so this leaves ample room.
 MAX_NODE_VISITS = 200_000
-MERGE_TAG = "tag:yaml.org,2002:merge"
 
 
 class PinError(Exception):
@@ -333,14 +350,14 @@ def parse_workflow(text: str) -> yaml.Node | None:
 
 
 def check_expansion(root: yaml.Node) -> None:
-    """Refuse a document whose merge keys expand past ``MAX_NODE_VISITS``.
+    """Refuse a document that expands past ``MAX_NODE_VISITS`` nodes.
 
-    ``size(mapping)`` is the number of pairs it has once merged: its own pairs
-    plus the size of every mapping it merges, *counted each time it is merged*.
+    The expanded size of a node is one plus the sizes of its children, where a
+    child reached through an alias (or ``<<: *name``) is counted *each time*.
+    Both PyYAML's merging and our walk over jobs and steps cost at most that.
     Each node's size is computed once and reused, so measuring stays cheap even
-    when the expansion would not be. A pair whose value is a list also costs
-    one per element, because the walk below visits them per pair. The stack is
-    explicit, so deep nesting cannot overflow Python's.
+    when the expansion would not be. A node that contains itself has no finite
+    size. The stack is explicit, so deep nesting cannot overflow Python's.
     """
 
     def parts(node: yaml.Node) -> list[yaml.Node]:
@@ -349,9 +366,8 @@ def check_expansion(root: yaml.Node) -> None:
         return node.value if isinstance(node, yaml.SequenceNode) else []
 
     sizes: dict[int, int] = {}
-    total = 0
-    stack: list[tuple[yaml.Node, bool]] = [(root, False)]
     entered: set[int] = set()
+    stack: list[tuple[yaml.Node, bool]] = [(root, False)]
     while stack:
         node, ready = stack.pop()
         if not ready:
@@ -360,22 +376,11 @@ def check_expansion(root: yaml.Node) -> None:
                 stack.append((node, True))
                 stack.extend((part, False) for part in parts(node))
             continue
-        size = 1
-        if isinstance(node, yaml.MappingNode):
-            size = 0
-            for key, value in node.value:
-                if key.tag != MERGE_TAG:
-                    size += 1 + (len(value.value) if isinstance(value, yaml.SequenceNode) else 0)
-                    continue
-                for source in items(value) or [value]:
-                    # A source not yet measured contains this very node: a
-                    # merge of itself, which has no finite size.
-                    size += 1 + sizes.get(id(source), MAX_NODE_VISITS)
-        sizes[id(node)] = size
-        total += size
-        if total > MAX_NODE_VISITS:
-            raise ValueError(f"merge keys (`<<`) expand past {MAX_NODE_VISITS} nodes; "
-                             "write the mappings out")
+        # A child not yet measured contains this very node.
+        sizes[id(node)] = 1 + sum(sizes.get(id(part), MAX_NODE_VISITS) for part in parts(node))
+        if sizes[id(node)] > MAX_NODE_VISITS:
+            raise ValueError(f"aliases and merge keys (`<<`) expand past {MAX_NODE_VISITS} "
+                             "nodes; write the values out")
 
 
 def mapping(node: yaml.Node | None) -> dict[str, yaml.Node]:
@@ -519,7 +524,9 @@ def check_workflow(path: str, text: str, pins: Pins,
             for script in (step.get("run"), step.get("shell")):
                 if text_of(script):
                     yield from check_run(path, script, defined, pins, seen_deviations)
-        yield from check_environment_writes(path, steps)
+        inherited = [text_of(value) for scope in (job.get("env"), document.get("env"))
+                     for value in mapping(scope).values()]
+        yield from check_environment_writes(path, steps, inherited)
 
 
 # ── Reading `run:` scripts ───────────────────────────────────────────
@@ -533,10 +540,13 @@ def normalise(line: str) -> str:
     that ``2>&1`` is not mistaken for a toolchain name.
     """
 
-    line = re.sub(r"\$\{\{(.*?)\}\}",
+    line = re.sub(r"\$\{\{([^{}]*)\}\}",
                   lambda m: "\u00a7" + "".join(m[1].split()) + "\u00a7", line)
     line = re.sub(r"\$\{([^{}]*)\}", lambda m: "$" + "".join(m[1].split()), line)
-    return re.sub(r"\d*>&\d*|&?\d*>>?\s*[^\s;|&()<>`]+", " ", line)
+    line = re.sub(r"(?<!\d)\d*>&\d*|&?(?<!\d)\d*>>?\s*[^\s;|&()<>`]+", " ", line)
+    # A backquote or `(` that starts a word substitutes output we cannot know:
+    # leave a `$` where the word was, so `rustup default `cmd`` is not "bare".
+    return re.sub(r"(?<=\s)[(`]", " $( ", line)
 
 
 def logical_lines(script: str) -> Iterator[tuple[int, str]]:
@@ -550,7 +560,8 @@ def logical_lines(script: str) -> Iterator[tuple[int, str]]:
     start, text = 0, ""
     for offset, line in enumerate(script.split("\n")):
         stripped = line.strip()
-        if stripped.startswith(("#", "::")) or stripped.lower().startswith("rem "):
+        # Only `#`: to sh, `rem x; cmd` and `:: || cmd` still run `cmd`.
+        if stripped.startswith("#"):
             continue
         if not text:
             start = offset
@@ -585,10 +596,12 @@ def named_toolchains(words: list[str]) -> Iterator[str]:
         elif (program(word) in RUSTUP_PROXIES and following and following[0].startswith("+")
               and not CHANNEL_ARGUMENT.match(following[0])):
             yield following[0][1:]
-        if word in ("--toolchain", "--default-toolchain"):
-            yield following[0] if following else ""
-        elif word.startswith(("--toolchain=", "--default-toolchain=")):
-            yield word.partition("=")[2]
+        flag, equals, value = word.partition("=")
+        if flag in ("--toolchain", "--default-toolchain"):
+            value = value if equals else next(iter(following), "")
+            # The installer can be told to install no toolchain at all.
+            if not (flag == "--default-toolchain" and value == "none"):
+                yield value
         if program(word) == "rustup":
             yield from rustup_toolchains(words[index + 1:], "xargs" in words[:index])
 
@@ -652,12 +665,24 @@ def check_run(path: str, node: yaml.Node, version_defined: bool, pins: Pins,
     first = node.start_mark.line + (2 if node.style in ("|", ">") else 1)
     for offset, line in logical_lines(node.value):
         line = normalise(line)
+        if VARIABLE_WRITE.search(line):
+            yield Finding(path, first + offset,
+                          "a script may only read RUST_VERSION or RUSTUP_TOOLCHAIN; "
+                          "assigning one changes which compiler later words select")
         names = [match[1] for match in RUSTUP_ASSIGNMENT.finditer(line)]
+        # A flag that is only mentioned in a trailing comment does not count.
+        if INSTALLER.search(line) and "--default-toolchain" not in re.sub(r"\s#.*", "", line):
+            names.append("")
         # Commands are split first, then quotes removed: `"rustup" default` and
         # `ru""stup default` are both `rustup default`.
         for command in re.split(r"[;|&(){}`]", line):
-            names.extend(named_toolchains(command.replace('"', "").replace("'", "").split()))
-        for name in names:
+            bare = command.replace('"', "").replace("'", "")
+            names.extend(named_toolchains(bare.split()))
+            # `ru\stup def\ault` is `rustup default` to sh. Windows paths need
+            # their backslashes, so read the command both ways.
+            if "\\" in bare:
+                names.extend(named_toolchains(bare.replace("\\", "").split()))
+        for name in dict.fromkeys(names):
             if name in RUST_VERSION_WORDS and version_defined:
                 continue
             # A rustup-action script passes its already validated input.
@@ -667,37 +692,40 @@ def check_run(path: str, node: yaml.Node, version_defined: bool, pins: Pins,
             yield from check_toolchain_word(path, entry, pins, seen_deviations)
 
 
-def check_environment_writes(path: str, steps: list[yaml.Node]) -> Iterator[Finding]:
+def check_environment_writes(path: str, steps: list[yaml.Node],
+                             inherited: list[str]) -> Iterator[Finding]:
     """No step may change which compiler a later step gets through GITHUB_ENV.
 
     Two rules. A step that touches GITHUB_ENV and mentions ``RUST_VERSION`` or
-    ``RUSTUP_TOOLCHAIN`` (in its script or in an ``env:`` value it could echo)
-    is rejected. And in a job that reads ``RUST_VERSION`` to choose a compiler,
+    ``RUSTUP_TOOLCHAIN`` (in its script, or in a step, job or workflow ``env:``
+    value it could echo) is rejected. And in a job that reads ``RUST_VERSION``,
     no earlier step may touch GITHUB_ENV at all, because a name assembled at
-    run time (``echo "$NAME=..."``) cannot be checked.
+    run time (``echo "$NAME=..."``) cannot be checked. A local action other
+    than our two setup actions counts as touching it: its steps run in this job.
     """
 
     writers: list[int] = []
     for step_node in steps:
         step = mapping(step_node)
+        line = step_node.start_mark.line + 1
         run = text_of(step.get("run"))
-        values = [text_of(value) for value in mapping(step.get("env")).values()]
-        script = "\n".join(line for _, line in logical_lines(run)).replace('"', "")
-        script = script.replace("'", "")
-        haystack = "\n".join([script, *values])
-        toolchain = text_of(mapping(step.get("with")).get("toolchain"))
-        reads = any("RUST_VERSION" in value for value in (toolchain, *values)) or (
-            "RUST_VERSION" in run and re.search(r"rustup|cargo|rustc", run))
-        if reads and writers:
-            for line in writers:
-                yield Finding(path, line, "this job selects its compiler from RUST_VERSION, "
+        values = [text_of(value) for key in ("env", "with")
+                  for value in mapping(step.get(key)).values()]
+        script = "\n".join(text for _, text in logical_lines(run))
+        script = script.replace('"', "").replace("'", "")
+        everything = (run, text_of(step.get("shell")), *values)
+        if writers and any("rust_version" in text.lower() for text in everything):
+            for writer in writers:
+                yield Finding(path, writer, "this job selects its compiler from RUST_VERSION, "
                               "so what an earlier step writes to GITHUB_ENV cannot be checked")
             writers = []
-        if run and GITHUB_ENV_REFERENCE.search(haystack):
-            line = step_node.start_mark.line + 1
-            if COMPILER_VARIABLE.search(haystack):
+        if run and GITHUB_ENV_REFERENCE.search("\n".join([script, *values])):
+            if COMPILER_VARIABLE.search("\n".join([script, *values, *inherited])):
                 yield Finding(path, line, "writing RUST_VERSION or RUSTUP_TOOLCHAIN to "
                               "GITHUB_ENV overrides the checked pin")
+            writers.append(line)
+        action = action_name(text_of(step.get("uses")))
+        if action.startswith("./") and action not in (RUST_ACTION, UV_ACTION):
             writers.append(line)
 
 
@@ -709,8 +737,11 @@ def version_is_defined(scopes: Iterable[yaml.Node | None]) -> bool:
     """
 
     scopes = tuple(scopes)
+    values = [mapping(scope)["RUST_VERSION"] for scope in scopes
+              if "RUST_VERSION" in mapping(scope)]
+    # An empty value would shadow an outer pin with "whatever is the default".
     return (not any(text_of(scope) for scope in scopes)
-            and any("RUST_VERSION" in mapping(scope) for scope in scopes))
+            and bool(values) and all(text_of(value) for value in values))
 
 
 def check_rust(path: str, entry: Input, env_scopes: Iterable[yaml.Node | None],
