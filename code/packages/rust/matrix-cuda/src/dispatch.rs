@@ -99,6 +99,16 @@ pub fn run(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<Vec<OpTimi
                         tensor.0, src, actual
                     ));
                 }
+                let expected = graph
+                    .tensor(*tensor)
+                    .and_then(|t| t.shape.byte_size(t.dtype))
+                    .ok_or_else(|| format!("missing byte size for tensor {}", tensor.0))?;
+                if *bytes != expected {
+                    return Err(format!(
+                        "transfer byte count for tensor {} is {}, expected {}",
+                        tensor.0, bytes, expected
+                    ));
+                }
                 let data = ctx
                     .buffers
                     .read(ctx.device, actual.buffer, 0, *bytes as usize)?;
