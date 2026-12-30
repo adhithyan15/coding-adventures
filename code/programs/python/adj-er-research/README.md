@@ -342,3 +342,49 @@ bundle with Python 3.12 and the offline native CLI. Reuse the same input
 with a resident limit of one and two and compare the `cache_events`,
 `facts`, and `results` fields. A page hit changes observed memory traffic
 while the ADJ results and cited source bytes stay identical.
+
+## Optional attribution gate for enclosed evidence
+
+The auxiliary readers learn exact evidence inside paired quote or parenthesis
+marks. Their training includes current, historical, and administrative
+mentions. A separate sparse scope model reads the text on both sides of
+the delimiter. Matched synthetic pairs use the same evidence phrase for
+current-patient, caregiver, historical, hypothetical, administrative, and
+corrected contexts. The scope model selects its threshold on DEV before the
+verification cohorts.
+
+The experimental export holds the scope gate with the selective settings
+and puts each auxiliary classifier in its corresponding paged expert file.
+The wrapper uses the router's existing decisions and scores a page's
+surviving enclosed candidates while the page is resident. Native ADJ uses
+the same rulebook and exact byte offsets.
+
+After running the standard `reproduce` command above:
+
+```sh
+VECLIB_MAXIMUM_THREADS=2 python -m adj_er_research.train_enclosed \
+  --train run/rebuilt/baseline/train.jsonl \
+  --curriculum run/rebuilt/curriculum/train.jsonl \
+  --dev run/rebuilt/baseline/dev.jsonl --base run/rebuilt/model \
+  --output run/enclosed-attribution
+```
+
+The optional export is `run/enclosed-attribution/model`. It uses the same
+six-file convention. Training selects the scope threshold on matched DEV
+contexts and keeps the independently evaluated enclosed confidence threshold
+at 0.97. The experiment uses NumPy only in training.
+
+| Frozen 64-note paired attribution audit, learned routing | Existing release | Enclosure only | Enclosure with scope gate |
+| --- | ---: | ---: | ---: |
+| Exact gold spans | 0/32 | 6/32 | 6/32 |
+| Findings on out-of-scope notes | 0 | 11 | 0 |
+| Exact native ADJ outputs | 43/64 | 37/64 | 46/64 |
+| Expert calls | 41 | 41 | 41 |
+
+With all pages forced, the scope gate kept all 19 exact spans that the
+enclosure reader recovered and removed 18 out-of-scope findings. On the
+separate quoted-decoy control, the gate restored the release's 19 findings
+inside decoys and 71/96 exact native ADJ outputs. Three incorrect facts
+remain on the paired current-patient notes under learned routing. These
+are synthetic agreement measurements from a small independent audit.
+[Aggregate attribution results](baseline/attribution_results.json).

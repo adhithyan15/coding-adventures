@@ -1,0 +1,398 @@
+{
+  "decoy_controls": {
+    "baseline": {
+      "decoy_facts": 19,
+      "exact_findings": 55,
+      "fn": 35,
+      "fp": 36,
+      "native_exact": 71,
+      "notes": 96,
+      "tp": 294
+    },
+    "enclosure": {
+      "decoy_facts": 63,
+      "exact_findings": 22,
+      "fn": 35,
+      "fp": 80,
+      "native_exact": 44,
+      "notes": 96,
+      "tp": 294
+    },
+    "scope": {
+      "decoy_facts": 19,
+      "exact_findings": 55,
+      "fn": 35,
+      "fp": 36,
+      "native_exact": 71,
+      "notes": 96,
+      "tp": 294
+    }
+  },
+  "enclosed_reader_development": {
+    "embedded_always_all": {
+      "baseline@0": {
+        "exact": 40,
+        "expert_calls": 2480,
+        "f1": 0.0,
+        "fn": 2070,
+        "fp": 1384,
+        "notes": 620,
+        "tp": 0
+      },
+      "one-cue@0.97": {
+        "exact": 297,
+        "expert_calls": 2480,
+        "f1": 0.8485933503836317,
+        "fn": 411,
+        "fp": 181,
+        "notes": 620,
+        "tp": 1659
+      }
+    },
+    "embedded_learned_native": {
+      "baseline@0": {
+        "exact": 8,
+        "expert_calls": 344,
+        "f1": 0.0,
+        "fn": 565,
+        "fp": 352,
+        "native_exact": 85,
+        "notes": 160,
+        "tp": 0
+      },
+      "one-cue@0.97": {
+        "exact": 72,
+        "expert_calls": 344,
+        "f1": 0.8326848249027238,
+        "fn": 137,
+        "fp": 35,
+        "native_exact": 105,
+        "notes": 160,
+        "tp": 428
+      }
+    },
+    "ordinary_always_all": {
+      "baseline@0": {
+        "exact": 416,
+        "expert_calls": 2480,
+        "f1": 0.9086848635235732,
+        "fn": 239,
+        "fp": 129,
+        "notes": 620,
+        "tp": 1831
+      },
+      "one-cue@0.97": {
+        "exact": 416,
+        "expert_calls": 2480,
+        "f1": 0.9086848635235732,
+        "fn": 239,
+        "fp": 129,
+        "notes": 620,
+        "tp": 1831
+      }
+    },
+    "ordinary_learned_native": {
+      "baseline@0": {
+        "exact": 108,
+        "expert_calls": 404,
+        "f1": 0.9168949771689497,
+        "fn": 63,
+        "fp": 28,
+        "native_exact": 124,
+        "notes": 160,
+        "tp": 502
+      },
+      "one-cue@0.97": {
+        "exact": 108,
+        "expert_calls": 404,
+        "f1": 0.9168949771689497,
+        "fn": 63,
+        "fp": 28,
+        "native_exact": 124,
+        "notes": 160,
+        "tp": 502
+      }
+    }
+  },
+  "independent_audit_manifest": {
+    "checks": {
+      "current_span_is_exact_inner_phrase_utf8": true,
+      "frozen_before_model_scoring": true,
+      "out_of_scope_context_has_no_facts": true,
+      "paired_literal_enclosures_identical": true
+    },
+    "count": 64,
+    "facts": 32,
+    "families": {
+      "measurement": 12,
+      "neuro": 14,
+      "symptom": 26,
+      "timeline": 12
+    },
+    "field_value_counts": {
+      "chest_pressure:absent": 1,
+      "chest_pressure:present": 1,
+      "chest_pressure:uncertain": 1,
+      "confusion:absent": 1,
+      "confusion:present": 2,
+      "confusion:uncertain": 1,
+      "dyspnea:absent": 1,
+      "dyspnea:present": 1,
+      "dyspnea:uncertain": 1,
+      "ecg:concerning": 1,
+      "ecg:nonconcerning": 1,
+      "ecg:uncertain": 1,
+      "glucose:low": 1,
+      "glucose:not_low": 1,
+      "glucose:uncertain": 1,
+      "last_known_well:absent": 1,
+      "last_known_well:present": 1,
+      "last_known_well:uncertain": 1,
+      "speech_change:absent": 1,
+      "speech_change:present": 1,
+      "speech_change:uncertain": 2,
+      "sudden_onset:absent": 1,
+      "sudden_onset:present": 1,
+      "sudden_onset:uncertain": 1,
+      "sweating:absent": 1,
+      "sweating:present": 1,
+      "sweating:uncertain": 1,
+      "unilateral_weakness:absent": 1,
+      "unilateral_weakness:present": 1,
+      "unilateral_weakness:uncertain": 1
+    },
+    "format": "adj-er-attribution-paired-audit-v1",
+    "pairs": 32,
+    "sha256": "084d2ba4408de3d305e8607ca457862e02129a333d4da821e4b7240d70d4c202"
+  },
+  "paired_independent_audit": {
+    "digest": "084d2ba4408de3d305e8607ca457862e02129a333d4da821e4b7240d70d4c202",
+    "native_semantic_runs": 31,
+    "notes": 64,
+    "result": {
+      "all_baseline": {
+        "groups": {
+          "current": {
+            "calls": 128,
+            "exact_facts": 0,
+            "extra_hypotheses": 0,
+            "fn": 32,
+            "fp": 0,
+            "native_exact": 11,
+            "notes": 32,
+            "tp": 0
+          },
+          "out_of_scope": {
+            "calls": 128,
+            "exact_facts": 32,
+            "extra_hypotheses": 0,
+            "fn": 0,
+            "fp": 0,
+            "native_exact": 32,
+            "notes": 32,
+            "tp": 0
+          }
+        },
+        "total": {
+          "calls": 256,
+          "exact_facts": 32,
+          "extra_hypotheses": 0,
+          "fn": 32,
+          "fp": 0,
+          "native_exact": 43,
+          "notes": 64,
+          "tp": 0
+        }
+      },
+      "all_enclosure": {
+        "groups": {
+          "current": {
+            "calls": 128,
+            "exact_facts": 19,
+            "extra_hypotheses": 0,
+            "fn": 13,
+            "fp": 4,
+            "native_exact": 22,
+            "notes": 32,
+            "tp": 19
+          },
+          "out_of_scope": {
+            "calls": 128,
+            "exact_facts": 14,
+            "extra_hypotheses": 0,
+            "fn": 0,
+            "fp": 18,
+            "native_exact": 18,
+            "notes": 32,
+            "tp": 0
+          }
+        },
+        "total": {
+          "calls": 256,
+          "exact_facts": 33,
+          "extra_hypotheses": 0,
+          "fn": 13,
+          "fp": 22,
+          "native_exact": 40,
+          "notes": 64,
+          "tp": 19
+        }
+      },
+      "all_scope": {
+        "groups": {
+          "current": {
+            "calls": 128,
+            "exact_facts": 19,
+            "extra_hypotheses": 0,
+            "fn": 13,
+            "fp": 4,
+            "native_exact": 22,
+            "notes": 32,
+            "tp": 19
+          },
+          "out_of_scope": {
+            "calls": 128,
+            "exact_facts": 32,
+            "extra_hypotheses": 0,
+            "fn": 0,
+            "fp": 0,
+            "native_exact": 32,
+            "notes": 32,
+            "tp": 0
+          }
+        },
+        "total": {
+          "calls": 256,
+          "exact_facts": 51,
+          "extra_hypotheses": 0,
+          "fn": 13,
+          "fp": 4,
+          "native_exact": 54,
+          "notes": 64,
+          "tp": 19
+        }
+      },
+      "learned_baseline": {
+        "groups": {
+          "current": {
+            "calls": 17,
+            "exact_facts": 0,
+            "extra_hypotheses": 0,
+            "fn": 32,
+            "fp": 0,
+            "native_exact": 11,
+            "notes": 32,
+            "tp": 0
+          },
+          "out_of_scope": {
+            "calls": 24,
+            "exact_facts": 32,
+            "extra_hypotheses": 0,
+            "fn": 0,
+            "fp": 0,
+            "native_exact": 32,
+            "notes": 32,
+            "tp": 0
+          }
+        },
+        "total": {
+          "calls": 41,
+          "exact_facts": 32,
+          "extra_hypotheses": 0,
+          "fn": 32,
+          "fp": 0,
+          "native_exact": 43,
+          "notes": 64,
+          "tp": 0
+        }
+      },
+      "learned_enclosure": {
+        "groups": {
+          "current": {
+            "calls": 17,
+            "exact_facts": 6,
+            "extra_hypotheses": 0,
+            "fn": 26,
+            "fp": 3,
+            "native_exact": 14,
+            "notes": 32,
+            "tp": 6
+          },
+          "out_of_scope": {
+            "calls": 24,
+            "exact_facts": 21,
+            "extra_hypotheses": 0,
+            "fn": 0,
+            "fp": 11,
+            "native_exact": 23,
+            "notes": 32,
+            "tp": 0
+          }
+        },
+        "total": {
+          "calls": 41,
+          "exact_facts": 27,
+          "extra_hypotheses": 0,
+          "fn": 26,
+          "fp": 14,
+          "native_exact": 37,
+          "notes": 64,
+          "tp": 6
+        }
+      },
+      "learned_scope": {
+        "groups": {
+          "current": {
+            "calls": 17,
+            "exact_facts": 6,
+            "extra_hypotheses": 0,
+            "fn": 26,
+            "fp": 3,
+            "native_exact": 14,
+            "notes": 32,
+            "tp": 6
+          },
+          "out_of_scope": {
+            "calls": 24,
+            "exact_facts": 32,
+            "extra_hypotheses": 0,
+            "fn": 0,
+            "fp": 0,
+            "native_exact": 32,
+            "notes": 32,
+            "tp": 0
+          }
+        },
+        "total": {
+          "calls": 41,
+          "exact_facts": 38,
+          "extra_hypotheses": 0,
+          "fn": 26,
+          "fp": 3,
+          "native_exact": 46,
+          "notes": 64,
+          "tp": 6
+        }
+      }
+    }
+  },
+  "scope_model_sha256": "24c4ef84f1a3a187279aefe8c274bcc45ab169c0fe06dc1a5e2f8ab4d1126274",
+  "synthetic_annotation_gate": {
+    "dev_pairs": 1500,
+    "selected_threshold": 0.9,
+    "selection": {
+      "accepted_current": 1500,
+      "gold_neg": 1500,
+      "gold_pos": 1500,
+      "true_pos": 1500
+    },
+    "train_pairs": 4000,
+    "verification": {
+      "accepted_current": 921,
+      "gold_neg": 1800,
+      "gold_pos": 1800,
+      "true_pos": 921
+    },
+    "verification_pairs": 1800
+  }
+}

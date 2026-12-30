@@ -36,6 +36,8 @@ class Pool:
                 "Legacy resident MLP export. Re-export with the paged trainer."
             )
         self.prose_reader = (self.selective or {}).get("prose_reader")
+        self.enclosure = (self.selective or {}).get("enclosure")
+        self._enclosure_request = None
         self.resident = OrderedDict()
         self.loaded = set()
 
@@ -56,7 +58,10 @@ class Pool:
             self.resident[expert] = load(self.root / f"{expert}.json")
             record("reload" if expert in self.loaded else "load", expert)
             self.loaded.add(expert)
-        return self.resident[expert]
+        page = self.resident[expert]
+        if self._enclosure_request is not None:
+            self._enclosure_request.score_page(expert, page)
+        return page
 
     def _read_expert(self, expert, spans, events):
         reader = self.page(expert, events)
@@ -73,6 +78,22 @@ class Pool:
         return facts
 
     def read(self, text, *, always_all=False):
+        if self.enclosure is None:
+            return self._read(text, always_all=always_all)
+        from .enclosed import EnclosureRequest
+
+        request = EnclosureRequest(text.encode("utf-8"), self.enclosure)
+        if not request.options:
+            return self._read(text, always_all=always_all)
+        self._enclosure_request = request
+        try:
+            result = self._read(text, always_all=always_all)
+            result["facts"] = request.combine(result["facts"])
+            return result
+        finally:
+            self._enclosure_request = None
+
+    def _read(self, text, *, always_all=False):
         if self.prose_reader is not None:
             from .prose import read_prose
             from .prose_router import route, segments

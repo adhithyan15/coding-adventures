@@ -11,7 +11,7 @@ from .prose import DIM, vector, windows
 from .schema import GROUPS, VALUES
 
 
-def main(argv=None):
+def main(argv=None, *, window_source=windows, epochs=10):
     import numpy as np
 
     p = argparse.ArgumentParser()
@@ -36,7 +36,7 @@ def main(argv=None):
         raw = row["input"].encode()
         gold = {tuple(f["span"]): f["field"] + ":" + f["value"] for f in row["facts"]}
         total += len(gold)
-        for i, j, buf, ctx in windows(raw):
+        for i, j, buf, ctx in window_source(raw):
             label = gold.get((i, j))
             represented += int(label is not None)
             samples[buf, ctx, label] += 1
@@ -73,7 +73,7 @@ def main(argv=None):
         moment = [np.zeros_like(a) for a in params]
         var = [np.zeros_like(a) for a in params]
         steps = 0
-        for _epoch in range(10):
+        for _epoch in range(epochs):
             order = rng.permutation(len(X))
             for offset in range(0, len(order), 512):
                 ix = order[offset : offset + 512]
