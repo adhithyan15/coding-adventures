@@ -1,0 +1,1 @@
+- Evidence words: simulation is "tested"; "checked" is the SAT/DRAT rung and is not claimed.
