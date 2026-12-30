@@ -882,6 +882,8 @@ applied to G1 as a **+10% glue allowance**.
 
 ### 6.4 Totals and alternatives
 
+*The table below is the pre-measurement estimate, kept so the error of the method is visible; the measured figures follow it.*
+
 | Instance | Lanes x W | Cells before glue | With +10% glue | Flops |
 |---|---|---:|---:|---:|
 | **G1** | 4 x 8 | 4 x 352 + 345 = **1,753** | **~1,930** | 229 |
@@ -896,22 +898,49 @@ shared part is 12 cells smaller for a 2:1 colour mux.) G0 per lane: `ingot4_alu`
 mask 10 + `c` 8 + `d` 8 = 219; its decoder is the Ingot-4 decoder 78 plus about
 30 for the new ops.
 
-**Area in gate-equivalents, not cells.** A flop is not a gate: a sky130 reset
-flop (`dfrtp`) is about 25 um2, several NAND2s (about 3.75 um2 each; the review
-that prompted this section used 4-5 GE per reset flop, a first-principles figure
-here is nearer 6-7 GE; to be measured). There are 229 of them. A rough figure:
-229 flops x about 5.5 GE = ~1,260 GE, plus ~1,520 combinational cells x about
-2 GE = ~3,040 GE, so **G1 is about 4,300 GE, roughly 16,000 um2 of cell area**;
-G1-2L about 2,500 GE (~9,500 um2). Against a Tiny Tapeout 1x1 tile of roughly
-16,000 um2 at 100% (usable area much less after placement), **G1 is a 1x2 tile
-design and G1-2L is a 1x1 candidate**: the recorded default of O1 assumes 1x2
-for G1. These are order-of-magnitude figures, not measurements.
+**Area in gate-equivalents, not cells.** A flop is not a gate: a sky130 reset flop (`dfrtp_1`)
+is about 25 um2 against about 3.75 um2 for a NAND2, so about 6.7 GE. The estimate this
+section carried before G1-07 was about 4,300 GE (roughly 16,000 um2) for G1 and about 2,500 GE
+for G1-2L, from 229 flops at about 5.5 GE plus about 1,520 combinational cells at about 2 GE.
+It is replaced by the measurement below.
 
-**Range and confidence.** The ALU is the least certain line (Ingot-4's ALU has
-a more complex op set per bit than the cheap bitwise ops added here, but a
-wider result mux); call the G1 total **1,500-2,300 cells before glue-removal**.
-Tiny Tapeout's tile size and price are to be re-read from the current
-documentation. **None of this is a measurement.**
+**Measured (G1-07, `code/programs/rust/ingotg1-verilog-votes`).** The Verilog is what
+`hnl-verilog` writes for `build_top(4, 8)` and `build_top(2, 8)`; Yosys 0.33 and Verilator 5.020;
+the receipts are `results/g1.json` and `results/g1_2l.json`, byte-checked by that program's
+`check` without any tool. External votes: no evidence rung is raised. No sky130 liberty file
+was used, so there is **no um2 from a library**; the unit is the gate-equivalent of a
+transistor model, defined below.
+
+| | G1 `(4, 8)` | G1-2L `(2, 8)` |
+|---|---:|---:|
+| HNL cells, flattened (constants and 64 / 30 `BUF`s included) | 1,846 | 1,076 |
+| flip-flops, Yosys = HNL | 229 | 139 |
+| Yosys generic flow (`proc; flatten; opt; techmap; opt`), cells | 1,558 = 1,329 + 229 | 945 = 806 + 139 |
+| Yosys cmos flow (`synth; dfflegalize; abc -g cmos`), cells | 1,836 = 1,607 + 229 | 1,096 = 957 + 139 |
+| cmos transistors, combinational (`stat -tech cmos`) | 9,838 | 5,588 |
+| **gate-equivalents, `ge_cmos`** | **3,986** | **2,324** |
+| cell area at 3.75 um2 per GE, `um2_cmos` | 14,948 um2 | 8,714 um2 |
+| the 6.4 rule of thumb on the generic count, `ge_spec6` | 3,918 | 2,377 |
+| Verilator `-Wall` | 16 `UNUSEDSIGNAL`, all allowed | 16 `UNUSEDSIGNAL`, all allowed |
+| equivalence of the writer's Verilog with the synthesised netlist, generic and cmos | agree | agree |
+
+* **Unit.** `ge_cmos = T/4 + (20/3) F`: `T` the transistors Yosys counts for the
+  combinational cells (NAND2 = 4), `F` the flip-flops, each 20/3 GE (a `dfrtp_1` over a NAND2).
+  `ge_spec6 = 5.5 F + 2 C` with `C` the combinational cells of the generic flow. Both are
+  **models**: the transistor count takes an inverter as half a gate (about +100 GE for G1's 201
+  inverters), ignores placement buffers, the clock tree and filler, and enable flops are
+  legalised to a plain reset flop plus a mux. The two models agree within 2.5%. Treat either as
+  about +/-10% of a mapped cell area; the hardening run decides.
+* **The estimate was about 7% high** for both instances (3,986 against about 4,300 GE and 2,324
+  against about 2,500 GE). Of the 1,846 HNL cells, 64 `BUF`s are plain wire aliases, 10 are constants,
+  8 are dead, and in the generic flow 156 `MUX2` + `DFF_R` pairs become enable flops.
+* **The dead cells.** Eight cells of the netlist are read by nothing, the same eight in both
+  instances: six `AND4` decoder product terms with no control line and the two top carry-outs
+  of the `h` and `v` counters of the `vga-timing` brick. Verilator reports their nets and `ena`
+  and `uio_in[7:0]` except bit 6 (`UNUSEDSIGNAL` x 16); `opt_clean` deletes the cells.
+* **Fit against the tile budget.** See open question O1 in section 11, which carries the input
+  to the owner's decision. G1 does not fit a 1x1 tile; G1 fits a 1x2 tile; G1-2L fits a 1x1 only
+  at a utilisation the repository's figures leave open.
 
 ### 6.5 The rule
 
@@ -920,8 +949,12 @@ number** (PF46 section 9, "Honest accounting"), before any package decision
 **and before the per-configuration proofs**: the Verilog + Yosys spike is slice
 G1-07, right after the top level (G1-06), so G1 vs G1-2L is decided early, and
 the Tiny Tapeout tile limits are re-read from the current documentation at that
-time. This section is replaced by that figure when it exists. The fallback
-trigger of section 1.3 is evaluated against *that* figure, not against this one.
+time. Section 6.4 now carries that figure (G1-07, measured). The fallback
+trigger of section 1.3 is evaluated against *that* figure, not against the old
+estimate. **Not yet done:** the tile limits could not be re-read from the current
+Tiny Tapeout documentation (the host was unreachable from the session that ran
+G1-07), so O1 below carries the two tile sizes the repository already holds and
+marks both unverified.
 
 ---
 
@@ -1260,19 +1293,55 @@ ISA model), so it is an independent oracle for the ISA model and the netlist.
   so the harness must also compare the **pins** every clock, run a "dirty" netlist
   (random initial register contents, since registers are not cleared per group)
   and run past `END`.
+
+  *As built (G1-08, `ingotg1-lockstep`):* the harness lives in its own crate. The
+  kill rate is counted over **faults only**: an edit that leaves a cell
+  unchanged (stuck-at-its-own-constant on a `BUF` of a `CONST`) is a no-op, not
+  a mutant, and is listed separately. Measured: 5446 edits = 38 no-ops + 5408
+  faults; 5360 killed = 99.11% of the cell-output faults of this plan (98.42% if the
+  no-ops are counted; input-pin and multiple faults are not in the plan). The 48
+  faulty survivors are 32 on 8 dead cells (six `AND4` decoder terms of unconnected
+  lines in the front end, two unused top-carry `AND2` in the timing brick) and
+  16 identical to the healthy chip on every state of two probes (the timing probe is
+  exhaustive over the 420,000 beam positions at one tick, at three fixed variants;
+  the decode probe is tested), each with a hand argument in `tests/sweep.rs`. The
+  dead cells are a design finding for G1-06, not a harness gap. The four
+  descriptions are independent for lane state only; the beam, `ir`, strobes,
+  colour registers and pins have two (the mirror and the netlist), and the model
+  and interpreter share the one decode table.
 * **There is no historical oracle** for an original design (Ingot-4 had two 4004
   simulators). Independence comes from (a) the closed form, (d) a differently
   written interpreter, and the Verilator / Yosys votes of the Verilog slice (the
   same external votes ING00 section 4.1 plans for Ingot-4).
-* **The frame renderer** `code/programs/rust/ingotg1-render`: drives the top
+* **The frame renderer** `code/packages/rust/ingotg1-render` (a library with the
+  binary `ingotg1-render`; **divergence, G1-11:** this section first named
+  `code/programs/rust/`, and the crate is a workspace member next to its netlist
+  and ISA crates): drives the top
   netlist for `N` frames, samples `uo_out` each clock, **recovers the image
   from the pins** (find the vsync pulse, then each hsync pulse, then the active
-  window by the porches of 4.1), and writes PPM (and PNG if a PNG writer exists
+  window by the porches of 4.1, checking every clock of every line), and writes PPM (and PNG if a PNG writer exists
   in the repo; PPM needs none). The comparison against the closed-form image is
   pixel-exact for each golden shader at frames `f = 0, 1, 255, 256` (to see the
-  wrap). A capability declaration limits the program to writing under its
-  output directory (ING00 section 9.3(b)). It also writes a VCD of one group
-  (about 20 clocks around slot 0, and around the hsync pulse) via `vcd-writer`.
+  wrap). **Divergence, G1-11:** frame 0 is the natural run from reset; frames
+  `n >= 1` are reached with `TopGpu::seek` to the pre-roll (`h = 770`, `v = 524`,
+  counter `n - 1`), after a release from reset, and a seeked frame is checked to
+  equal the natural frame on the same chip (`full_frame_seek_matches_the_natural_run`).
+  **Divergence, G1-11 (capability):** this section first said a capability
+  declaration limits the program to writing under its output directory (ING00
+  section 9.3(b)). It does not. The declared `fs:write` target is `"*"`,
+  because the `--out` and `--vcd` paths are chosen by the caller and cannot be
+  named statically, and a declaration of `fs:write "*"` does **not** confine
+  writes to any directory: it only states that the binary writes files. What
+  limits the writes is the code, which the tests check: the program writes
+  only the two paths on its command line (refusing the same path twice), each
+  through a temporary file in the same directory and a rename, so a symlink
+  planted at the final path is replaced and not followed. Confining the binary
+  to a directory would need a runtime sandbox, which this slice does not
+  provide. The recovery checks every clock of all 525 lines (hsync low on
+  `656..752` of each line, vsync low on lines `490..492`, colour 0 outside the
+  640 x 480 window), not only the visible lines. It also writes a VCD of one
+  group (about 20 clocks around slot 0, and around the hsync pulse) via
+  `vcd-writer`; for `--frame 0` the VCD is traced from reset, like the picture.
 * **Cost.** One frame is 420,000 clocks of a ~2,000-cell netlist: about 0.8
   billion cell evaluations scalar, tens of seconds in `--release` (the same
   lesson: run the heavy suites in release, keep hostile tests in debug).
@@ -1298,7 +1367,7 @@ image rotation.
 | G1-04 | Lane datapath `ig1_lane` (`lanes`, `W` parameters): regfile via `datapath::regfile`, `ig1_lane_alu`, `RDS` mux, compare, `c`/`d`; **chip-local** | lane netlist equals `lane_step` on random state (64 per call); P1 exhaustive; counts in the README | L | D |
 | G1-05 | Shader decoder `ig1_decoder` (+ `done`, `ir` capture), generated from the ISA table; chip-local | P2 exhaustive over 512; every byte decodes | M | H |
 | G1-06 | `build_top(lanes, w)` + `TopGpu`: brick, `ig1_lead` glue, decoder, lanes, display mux, output registers, pin map of section 5 | S1..S6, T1, T2 give the right colours at sampled `(x, y)`; counts table (cells, flops); reset check (sync pins high) | L | D |
-| G1-07 | **Verilog + Yosys `stat` spike** (`hnl-verilog`, Verilator lint, Yosys equivalence) | the Yosys figure replaces section 6; **G1 vs G1-2L decided and recorded before any per-configuration proof** | M | H |
+| G1-07 | **Verilog + Yosys `stat` spike** (`hnl-verilog`, Verilator lint, Yosys equivalence) | the Yosys figure replaces section 6; **G1 vs G1-2L decided and recorded before any per-configuration proof** (done as a measurement in `code/programs/rust/ingotg1-verilog-votes`; the decision itself is the owner's, O1 in section 11) | M | H |
 | G1-08 | G1-local per-clock 4-lane lock-step harness; pin comparison; dirty-state and past-`END` runs; mutation hook | model = netlist = plain interpreter = closed form on all goldens at several `f`; mutation sweep kills at least 99% | M | D |
 | G1-09 | `ingotg1-proofs`: P1-P4, P8, P10 (and the glue proof of P6b), receipts and `evidence/hw-claims.json` | receipts regenerate byte-identically; `check` re-verifies; every control SAT with replay | L | D |
 | G1-10 | Non-interference P5 (4 miters) and P5s (structural), budget P7, P6d simulation wired in | 4 miters UNSAT with DRAT accepted; cross-wire and `moff -> done` sabotage rejected; B1 enumerated | M | D |
@@ -1326,7 +1395,7 @@ settle anything the default itself defers (for example the Yosys figure for O1).
 
 | # | Question | Recorded default | Owner? | Owner decision |
 |---|---|---|---|
-| **O1** | Area: G1 or G1-2L? | **Parametric G1, decided on an early Yosys figure (G1-07, in gate-equivalents); assume 1x2 tiles.** G1-2L is the pre-registered fallback if the figure exceeds the owner's budget | **Owner** (it costs money) |
+| **O1** | Area: G1 or G1-2L? | **Parametric G1, decided on an early Yosys figure (G1-07, in gate-equivalents); assume 1x2 tiles.** G1-2L is the pre-registered fallback if the figure exceeds the owner's budget | **Owner** (it costs money) | **Input from G1-07 (measured, not a decision):** G1 is 3,986 GE (about 14,950 um2 at 3.75 um2 per GE, a transistor-model figure), G1-2L 2,324 GE (about 8,700 um2). Against the two tile sizes the repository holds, 16,000 um2 (section 6.4) and 18,000 um2 at 50% to 67% utilisation (ING04, ING07), both unverified: **G1 does not fit 1x1** (83% to 93% of the raw tile); **G1 fits 1x2**, with about 7% margin at 50% utilisation; **G1-2L fits 1x1 only at 54% (16,000 um2 tile) or 48% (18,000 um2 tile) utilisation or better**, i.e. marginal, and fits 1x2 comfortably. The numbers are in `code/programs/rust/ingotg1-verilog-votes/README.md`. The 1x2 default is not contradicted. |
 | **O2** | 4-bit or 8-bit lanes? | 8-bit is the product; 4-bit only as a test configuration | no |
 | **O3** | Colour depth and PMOD | Tiny VGA, 6-bit colour, pin order of section 5 (from `mole99/tiny-vga` and `TinyTapeout/vga-playground`) | **Owner** confirms they own the PMOD |
 | **O4** | Pixel clock and monitor | 25.175 MHz nominal; the design is clock-agnostic (one clock, no dividers) | **Owner**, for the monitor test |
@@ -1337,8 +1406,7 @@ settle anything the default itself defers (for example the Yosys figure for O1).
 | **O9** | `hold` pin | `hold` on `uio[6]`, with a 2-flop synchroniser; `frm` pulses whether or not `hold` is high | no |
 | **O10** | Next step on the GPU branch | `lanes` and `W` stay parametric so G2 can reuse the lane; G2 itself is deferred | no |
 | **O11** | `frm` as a shader-switch trigger | `frm` stays at `(784, 524)` (0 cells); the safe window is the vertical blanking (section 5). Decoding it at `(767, 524)`, one group before the slot-0 fetch, would cost about +3 to 4 cells and make "switch right after `frm`" correct; not built, decided with O5 when the ROM device is named | **Owner**, with O5 |
-| **O12** | `lane_id` width | Leave it `W` bits wide (decision Q2): the 24 constant-gather `BUF`s of the lane ports fold away in synthesis; revisit only if G1-07 shows them surviving | no |
-
+| **O12** | `lane_id` width | Leave it `W` bits wide (decision Q2): the 24 constant-gather `BUF`s of the lane ports fold away in synthesis; revisit only if G1-07 shows them surviving | no | **Measured (G1-07): the `BUF`s do not survive.** A `BUF` is a plain `assign` in the Verilog, a wire alias in Yosys: 0 `BUF` cells after `proc` and in the final netlist, 0 cell pins tied to a constant. The 24 `lane_id` and the 24 `x` gathers (64 `BUF`s in all at G1, 30 at G1-2L) cost nothing; the default stands |
 ---
 
 ## 12. Non-goals and honest scope

@@ -3,12 +3,12 @@ import copy
 import hashlib
 import io
 import json
-from pathlib import Path
 import stat
 import tempfile
 import unittest
 import warnings
 import zipfile
+from pathlib import Path
 
 import evidence_storage as store
 
@@ -170,9 +170,8 @@ class IntegrityTests(unittest.TestCase):
     def test_portable_paths(self):
         for name in ('', '/root', '../x', 'a/../x', 'a//b', 'a/./b', 'a\\b',
                      'C:x', 'a\x00b', 'a\nb', 'CON', 'a/LPT1.txt', 'a/space ', 'a/dot.', 'a?b', 'a*b', 'a|b'):
-            with self.subTest(name=name):
-                with self.assertRaises(ValueError):
-                    store.safe_name(name)
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                store.safe_name(name)
         with tempfile.TemporaryDirectory() as parent:
             output = Path(parent) / 'no-output'
             with self.assertRaises(ValueError):
