@@ -102,6 +102,12 @@ Output is HTML/JS that runs directly in the browser. Preview is an `<iframe>`.
 The MosaicBook server bundles each Tier-1 output into a self-contained HTML
 page and serves it at `/preview/<backend>/<story>`.
 
+The preview for a three-file Web Component instantiates the emitter's
+`mos-<component>` custom element and sets its declared fixture attributes.
+For React, the preview transpiles the generated TypeScript JSX module before
+mounting and passes the story fixtures as typed component props. The iframe
+shows a diagnostic when the compiler output or browser runtime cannot load.
+
 ### Tier 2 — Paint/raster
 
 The Mosaic VM drives a `PaintScene` renderer (requires `mosaic-emit-paint`, a
