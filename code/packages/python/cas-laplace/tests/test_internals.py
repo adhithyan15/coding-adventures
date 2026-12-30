@@ -11,6 +11,7 @@ from __future__ import annotations
 from fractions import Fraction
 from unittest.mock import MagicMock
 
+from coding_adventures_test_bootstrap import Suite, register_namespace, run_main
 from symbolic_ir import (
     ADD,
     COS,
@@ -738,3 +739,14 @@ class TestILTEdgeCases:
         # be fully factored; s^2 has root 0 with multiplicity 2.
         # This should either return 2*t or fall through.
         assert result is not None
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all internals tests into ``suite``."""
+    register_namespace(suite, "internals", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

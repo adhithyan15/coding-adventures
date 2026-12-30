@@ -1,7 +1,7 @@
 mod common;
 
-use common::{actual_dom_dump_for_tree_case, parse_tree_construction_cases};
 use common::is_expected_failure;
+use common::{actual_dom_dump_for_tree_case, parse_tree_construction_cases};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 
@@ -165,8 +165,7 @@ const TEXT_CONTROL_CROSS_AXIS_CASES: &[TextControlCrossAxisCase] = &[
         suites: PLAINTEXT_FOREIGN_CROSS_AXIS_SUITES,
     },
 ];
-const POST_PARSE_REPAIR_EVIDENCE: &[(&str, &str)] = &[
-];
+const POST_PARSE_REPAIR_EVIDENCE: &[(&str, &str)] = &[];
 
 #[derive(Debug, Deserialize)]
 struct TextControlAuditSuite {

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/gc-native-os-windows",
+  "capabilities": [
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "Kernel32",
+      "justification": "Query the current stopped thread's stack bounds for a synchronous garbage collection."
+    }
+  ],
+  "justification": "Current-thread stack bounds for Windows native GC"
+}

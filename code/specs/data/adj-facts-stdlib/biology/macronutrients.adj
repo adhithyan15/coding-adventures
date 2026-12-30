@@ -69,12 +69,13 @@
 %      and protein) but no nutrients."
 %
 % Both sources are primary U.S. government / NIH (NLM MedlinePlus) references, so
-% `trust authoritative`. An ADJ `table` carries ONE provenance envelope, so the
-% `source`/`locator`/`trust` below hold the single cleanest span: the MedlinePlus
-% "Dietary fats explained" statement, which fixes three of the four rows (fat 9,
-% carbohydrate 4, protein 4) in one sentence. The alcohol row's per-fact source
-% and verbatim span is listed above, so its value remains independently
-% checkable.
+% `trust authoritative`. An ADJ `table` has one envelope `source`; further
+% sentences belong in `cites` clauses, and a row may carry its own `{ … }`
+% block (ADJ-TABLES RS-5e). Here, the `source`/`locator`/`trust` below hold the
+% single cleanest span: the MedlinePlus "Dietary fats explained" statement,
+% which fixes three of the four rows (fat 9, carbohydrate 4, protein 4) in one
+% sentence. The alcohol row's per-fact source and verbatim span is listed
+% above, so its value remains independently checkable.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

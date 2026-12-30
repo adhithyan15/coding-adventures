@@ -1,0 +1,64 @@
+19090 execve("/opt/kiln/kiln", ["/opt/kiln/kiln", "sandbox-exec", "--config", "/w/cfg.json", "--", "true"], 0x7ffecc35eda8 /* 4 vars */) = 0
+19090 clone(child_stack=0x5071c49e000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x5071c4bc090) = 19091
+19090 clone(child_stack=0x5071c4d8000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x5071c4bc890) = 19092
+19092 clone(child_stack=0x5071c4d4000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS <unfinished ...>
+19090 clone(child_stack=0x5071c4e8000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS <unfinished ...>
+19092 <... clone resumed>, tls=0x5071c500090) = 19094
+19090 <... clone resumed>, tls=0x5071c4bd090) = 19095
+19090 clone(child_stack=0x5071c4e4000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x5071c500890) = 19096
+19090 clone(child_stack=0x5071c600000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x5071c659090) = 19097
+19090 openat(AT_FDCWD</w/repo/pkg>, "/w/cfg.json", O_RDONLY|O_CLOEXEC) = 5</w/cfg.json>
+19090 getcwd("/w/repo/pkg", 4096) = 39
+19090 openat(AT_FDCWD</w/repo/pkg>, "/dev/null", O_RDONLY|O_CLOEXEC) = 5</dev/null>
+19091 clone(child_stack=0x5071c5fc000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x5071c4bd890) = 19098
+19091 clone(child_stack=0x5071c798000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x5071c780090) = 19099
+19091 clone(child_stack=0x5071c794000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x5071c501090) = 19100
+19091 clone(child_stack=0x5071c760000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x5071c659890) = 19101
+19090 clone(child_stack=NULL, flags=CLONE_NEWNS|CLONE_NEWUTS|CLONE_NEWIPC|CLONE_NEWUSER|CLONE_NEWPID|CLONE_NEWNET|SIGCHLD) = 19103
+19098 clone(child_stack=0x5071c75c000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x5071c4f0090) = 19104
+19103 execve("/proc/self/exe", ["kiln", "sandbox-init", "--config", "/w/cfg.json", "--sha256", "3e7f33babce988891782d2df4ac1f5310f354fd9a4b03b7d093c522fe640a0c0", "--action", "pkg", "--uid", "0", "--gid", "0", "--", "true"], 0x5071c502018 /* 0 vars */) = 0
+19090 wait4(19103,  <unfinished ...>
+19103 clone(child_stack=0x1f01b6282000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x1f01b62a0090) = 2 /* 19117 in strace's PID NS */
+19103 clone(child_stack=0x1f01b62bc000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x1f01b62a0890) = 3 /* 19120 in strace's PID NS */
+19120 clone(child_stack=0x1f01b62b8000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS <unfinished ...>
+19120 <... clone resumed>, tls=0x1f01b6300090) = 4 /* 19123 in strace's PID NS */
+19103 clone(child_stack=0x1f01b62cc000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x1f01b62a1090) = 5 /* 19125 in strace's PID NS */
+19103 clone(child_stack=0x1f01b62c8000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x1f01b6300890) = 6 /* 19127 in strace's PID NS */
+19103 clone(child_stack=0x1f01b63b6000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x1f01b63c0890) = 7 /* 19128 in strace's PID NS */
+19103 openat(AT_FDCWD</w/repo/pkg>, "/w/cfg.json", O_RDONLY|O_CLOEXEC) = 6</w/cfg.json>
+19103 socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC, IPPROTO_IP) = 6<socket:[1302136]>
+19103 getcwd("/w/repo/pkg", 4096) = 39
+19103 unshare(CLONE_FS)                 = 0
+19103 chdir("/w/tmp/.kiln-newroot") = 0
+19103 pivot_root(".", ".")              = 0
+19103 chdir("/")                        = 0
+19103 openat(AT_FDCWD</>, "/dev/null", O_RDONLY|O_CLOEXEC) = 6</dev/null>
+19103 chdir("/w/repo/pkg") = 0
+19103 execve("/usr/bin/true", ["true"], 0x1f01b6566700 /* 6 vars */ <unfinished ...>
+19125 +++ exited with 0 +++
+19123 +++ exited with 0 +++
+19128 +++ exited with 0 +++
+19120 +++ exited with 0 +++
+19117 +++ exited with 0 +++
+19127 +++ exited with 0 +++
+19103 <... execve resumed>)             = 0
+19103 access("/etc/ld.so.preload", R_OK) = -1 ENOENT (No such file or directory)
+19103 openat(AT_FDCWD</w/repo/pkg>, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3</etc/ld.so.cache>
+19103 openat(AT_FDCWD</w/repo/pkg>, "/lib/x86_64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3</usr/lib/x86_64-linux-gnu/libc.so.6>
+19103 exit_group(0)                     = ?
+19103 +++ exited with 0 +++
+19090 <... wait4 resumed>[{WIFEXITED(s) && WEXITSTATUS(s) == 0}], 0, NULL) = 19103
+19090 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=19103, si_uid=0, si_status=0, si_utime=0, si_stime=2 /* 0.02 s */} ---
+19090 exit_group(0)                     = ?
+19101 +++ exited with 0 +++
+19100 +++ exited with 0 +++
+19098 +++ exited with 0 +++
+19097 +++ exited with 0 +++
+19096 +++ exited with 0 +++
+19095 +++ exited with 0 +++
+19094 +++ exited with 0 +++
+19092 +++ exited with 0 +++
+19091 +++ exited with 0 +++
+19104 +++ exited with 0 +++
+19099 +++ exited with 0 +++
+19090 +++ exited with 0 +++

@@ -5,7 +5,9 @@ This is the ultimate correctness test — the gate-level simulator must
 produce exactly the same output as the behavioral one for any program.
 """
 
-import pytest
+import re
+import sys
+from collections.abc import Callable
 
 from intel4004_gatelevel import Intel4004GateLevel
 
@@ -59,12 +61,10 @@ PROGRAMS = {
 }
 
 
-@pytest.mark.skipif(not HAS_BEHAVIORAL, reason="behavioral simulator not installed")
 class TestCrossValidation:
     """Run programs on both simulators, compare register and flag state."""
 
-    @pytest.mark.parametrize("name,program", list(PROGRAMS.items()))
-    def test_program(self, name: str, program: bytes) -> None:
+    def check_program(self, name: str, program: bytes) -> None:
         """Same program must produce identical results on both simulators."""
         behavioral = Intel4004Simulator()
         gate_level = Intel4004GateLevel()
@@ -102,3 +102,48 @@ class TestCrossValidation:
                 f"[{name}] step {i}: behavioral={bt.mnemonic}, "
                 f"gate-level={gt.mnemonic}"
             )
+
+
+# ---------------------------------------------------------------------------
+# Parametrisation
+#
+# The previous framework-based suite parametrized ``check_program`` over the
+# ``(name, program)`` pairs, running it once per entry of ``PROGRAMS``.  Here
+# the same fan-out is spelled out explicitly: one top-level test function per
+# program, each with a distinct, TAP-safe name (``test_program_<index>_<slug>``)
+# so the runner in ``run_tests.py`` registers them individually.
+#
+# The old skip marker (``not HAS_BEHAVIORAL``) applied to the whole class.  The
+# same condition is honoured here: when the behavioral simulator is not
+# importable the generated tests return early (and say so on stderr) rather
+# than failing on a missing import.
+# ---------------------------------------------------------------------------
+
+
+def _slug(name: str) -> str:
+    """Reduce a human-readable program name to ``[a-z0-9_]``."""
+    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+
+
+def _make_program_test(name: str, program: bytes) -> Callable[[], None]:
+    """Build the test function for one ``PROGRAMS`` entry."""
+
+    def _test() -> None:
+        if not HAS_BEHAVIORAL:
+            # Old skip condition: behavioral simulator not installed.
+            print(
+                f"# skip {name!r}: behavioral simulator not installed",
+                file=sys.stderr,
+            )
+            return
+        TestCrossValidation().check_program(name, program)
+
+    return _test
+
+
+for _index, (_name, _program) in enumerate(PROGRAMS.items()):
+    _fn = _make_program_test(_name, _program)
+    _fn.__name__ = f"test_program_{_index}_{_slug(_name)}"
+    _fn.__qualname__ = _fn.__name__
+    _fn.__doc__ = f"Cross-validate PROGRAMS[{_name!r}] on both simulators."
+    globals()[_fn.__name__] = _fn

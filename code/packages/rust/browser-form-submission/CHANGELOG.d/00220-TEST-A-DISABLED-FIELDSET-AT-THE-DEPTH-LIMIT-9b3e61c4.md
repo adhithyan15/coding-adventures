@@ -1,0 +1,1 @@
+- Test that a disabled `fieldset` stays out of the form data set around the parser's depth limit, where the document now ends.

@@ -59,11 +59,18 @@ on:
       - 'code/packages/rust/compute-ir/**'
       - 'code/packages/rust/executor-protocol/**'
       - '.github/workflows/matrix-rust-napi.yml'
+  # macOS rows run only here (daily, and on demand): hosted macOS runners are
+  # too scarce to gate a pull request or a main push on.
+  schedule:
+    - cron: '47 2 * * *'
+  workflow_dispatch:
 
 # Cancel in-progress runs for the same branch — the smoke is
 # stateless and we always want the latest commit's result.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # The event is part of the group so the daily run can never replace a
+  # waiting main-push run (GitHub keeps only the newest waiting run per group).
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   # A run on main always finishes, so main's state is always known; a
   # newer push queues behind it (GitHub keeps only the newest waiting).
   # Pull requests and other branches still cancel superseded runs.
@@ -79,9 +86,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - ubuntu-latest    # linux-x64-gnu
-          - macos-latest     # darwin-arm64 (M-series since 2024)
+        # ubuntu-latest is linux-x64-gnu; macos-latest is darwin-arm64
+        # (M-series since 2024). The macOS row runs only on the daily schedule
+        # and on manual dispatch: hosted macOS runners are too scarce to gate a
+        # pull request or a main push on, so a darwin-only regression is caught
+        # by the daily run and fixed forward.
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7

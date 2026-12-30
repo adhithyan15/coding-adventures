@@ -1,7 +1,6 @@
 package sandbox
 
 import (
-	"fmt"
 	"path"
 	"sort"
 )
@@ -119,15 +118,12 @@ const StageDirName = ".kiln-newroot"
 // StageRoot is the path, in the old root, where the new root is built.
 func StageRoot(c *Config) string { return path.Join(c.Tmpdir, StageDirName) }
 
-// tmpfsData is the option string of one of our scratch tmpfs mounts.  The
-// owner is the mapped id so the step can write; the mode keeps others out of
-// $HOME and lets TMPDIR be shared like a normal /tmp.
-func tmpfsData(mode string) string {
-	return fmt.Sprintf("mode=%s,uid=%d,gid=%d", mode, InsideID, InsideID)
-}
+// tmpfsData, the option string of one of our scratch tmpfs mounts, is built
+// in messages.go with the other texts.
 
-// devData bounds the minimal /dev and makes it the step's.
-var devData = fmt.Sprintf("mode=0755,size=64k,nr_inodes=64,uid=%d,gid=%d", InsideID, InsideID)
+// devData bounds the minimal /dev and makes it the step's (devMountData,
+// messages.go).
+var devData = devMountData()
 
 // maskData bounds a mask's tmpfs to one page and one inode: it only has to be
 // empty.

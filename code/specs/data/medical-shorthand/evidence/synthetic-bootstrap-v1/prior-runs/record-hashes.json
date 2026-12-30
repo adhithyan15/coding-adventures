@@ -1,0 +1,162 @@
+[
+  {
+    "run": "assistant-native-demo-v1",
+    "case": "case-000",
+    "record_sha256": "3dfa54ab51e3a9695a4cfe03b1823fa71bd0df526c2d352d6cccd20f42368cff",
+    "files": {
+      "compiler-pair.json": "f651a90a7b735f1639c076b5f982073cfbb5a60eaf75e89e84ac4dd3826a41fb",
+      "completion.json": "3a5be5ab6195a0b608c13c0bb8bfccb5f8874e584361b2c380dfd8d488f9ff61",
+      "explanation.txt": "8efb5b9c9fd6cd6d4ed0d1c957826b8583a5800ddf9ffb6d64b187b96ee597d5",
+      "interpretation.json": "ff08c38eba9d1c3f631096b6d43e993b511970bc8ce5e68d419a32119d4251ed",
+      "program.adj": "f6d3f7ed0520e35b79dcf84841674daed6511f8dea12a3629ff3fb562cc12d13",
+      "result.json": "bfac787deb52f890e97027513f9fa02d7c738575f7d6804b6a222ffe19d3a1d2",
+      "review.json": "87d831ea210d451ae4c4e13cc1829cecdbcc55cb42a79c0152c01c9ef5150e18",
+      "source.bin": "6fe2b6e6993f6ca522161137341cdc4e254bf80bf35543e9cbf29a4c6c156226",
+      "verification.json": "61b03df146348f844fae240b1fe6b1bb60feabcd99071e6de35c2d776f999750"
+    }
+  },
+  {
+    "run": "assistant-native-demo-v1",
+    "case": "case-001",
+    "record_sha256": "91f3be61b5abb89b533b75e9607acfe1b94e1ea74938b39ee851e77c382f4d8f",
+    "files": {
+      "compiler-pair.json": "a9c6221cbcca0945d8a731c19b6cbc88e78b68b1be5f5da45a7680ad1e83a7cb",
+      "completion.json": "90af1fcc9bc04d306d253112a5d4fb430783c9667c9e5066cf064fba57da1c0c",
+      "explanation.txt": "f74b91f907a0b3293ef5ba6f9687a39f70461f6e495b4e820acdaae380ea5f20",
+      "interpretation.json": "938e8115b0c8e36cdb77487806ce6699ffe20b6a3bb8bc1d55b37b7a27431492",
+      "program.adj": "4569b949e22a32dd761870f8eb0460b67b354b81a9614827da827bbdc8b871dd",
+      "result.json": "077392d97075c4754e95486ddb369745764262c532ccf0eb563b2f4315ba93a7",
+      "review.json": "f44843db5703f8bd6867bce20e61c3931f289fd676efb1e740f6710cd03eb747",
+      "source.bin": "2bafb531f8c7f6714994a496970ec46246c07e289dd88f45e5a56f58d332d401",
+      "verification.json": "cb7623aa563197d98da16469830da4c850c753296c6254f4378472db98307b9d"
+    }
+  },
+  {
+    "run": "assistant-native-demo-v1",
+    "case": "case-002",
+    "record_sha256": "52b3a0da4edb9e41ffc91146be3d1fc36590fc7b395365d48023e072cd38dfb3",
+    "files": {
+      "compiler-pair.json": "d96678b783f56c71805ee5a3613fe3bebc0c5f3bf63615648dd5f74ba968ac93",
+      "completion.json": "51995524a1a15f99d3a9a5da717b4da6d4bfdf08020f4800fa20d319c8a0fd88",
+      "explanation.txt": "2acc5df9e10d50b658a94c6521e90675c283c8a08eda0a6ba16619d0d5bb58b5",
+      "interpretation.json": "43f81742ee47c094aab0bb17fddd8e100ea7a11964a8b8783a36135c72c4f304",
+      "program.adj": "f35c5aaecfee07467f5ed306903f2e2b5e76b79418e70b1cf824e24be979682d",
+      "result.json": "5e33ac413835e4f5044e02fb17acb651052baf80a2753ccad814ce8fd2637b3b",
+      "review.json": "cc0a48b9590eb19803e32bb710c4199711df8108941227cad5b826258e6b1b1b",
+      "source.bin": "08cad96bc37fa20cef0d0b221c98f0a9922b8707e2acb37025f9b8c16eb49122",
+      "verification.json": "1d6d771d7d2fac42cabd1e85f45832d704fb98f091a6ee57457ac1521622cc23"
+    }
+  },
+  {
+    "run": "assistant-native-demo-v1",
+    "case": "case-003",
+    "record_sha256": "68e3e75a211f696185c3a7c585515b76c5fed394cde33a4a80657447c35ca0fd",
+    "files": {
+      "compiler-pair.json": "583af091bcd7979be77cf131df944b6a169480fa414752d7b1b9c36bc779bccc",
+      "completion.json": "7688b74ad090fc9614296e74ece84b95083e8de0c5e39cce6ef5a2b87344dbc0",
+      "explanation.txt": "c9f1ccf5b4e7ad2f90af074b728963c91458b9a0b2d412b1c459fc124f703fa9",
+      "interpretation.json": "4d713bac484bbc22835d8ecea235bbede751df0bfcc047617ec9325dae85f0c1",
+      "program.adj": "a9e26eca8b27df6386eab25bda42b096ac83b2447193b00bdcb14adda1c0fcb0",
+      "result.json": "3a8fc481886fb24c39b8c98604f72ef8694b5544be3b9e2d338cc73117def7ac",
+      "review.json": "404c788dee4a55e6b97f3cf9d3580efb81aa437e5afaa1715019e3c3a9b2ce71",
+      "source.bin": "ef55d2135c9b36bc4830f8ee72bf6a0dbd58f99a8992268d283920743edd7e5a",
+      "verification.json": "afe43c802e30c4e64859fbc8759777b3ad3e4bb89d6b681395630c5e7d668117"
+    }
+  },
+  {
+    "run": "assistant-diagnostic-cpu-v1",
+    "case": "current_medication",
+    "record_sha256": "f26f2673c9f818d0ab09b46c310021379380bd1dda12a72eeb773bdbd4108052",
+    "files": {
+      "compiler-pair.json": "9fee7bbdb391df779c0d734600011b95948611ba7ba1b593ca693ee1c29b8999",
+      "completion.json": "71f8db5bfbfc2ac5750e1081e74634155e7ed9664517a337ef15e96f9d004a2d",
+      "explanation.txt": "a2afb7d703165c7f0687f588106e9a4441210d8a1673b4596c711b4d8b9bb6b4",
+      "interpretation.json": "d5c5ce3c463f525678a8b26666e1f9a485320aff0addff4222e8969226741a58",
+      "program.adj": "725837118e94b6598e93b0f9791aff126654a8936b9aa513b9d91e8967baeb5e",
+      "result.json": "e83cae6443af3d71c9a59bbc4b48ab4f6fe81c99f1c642463500943617f64336",
+      "review.json": "20dd4c88541220cdef78d0079c25d8adc5241a071c5ba3104d540b8faaafc322",
+      "source.bin": "ae3fc8fb865b1419b7635eff1a2b5b4d28545f4272512cf758d16d07720608b8",
+      "verification.json": "01853e24fa9a227629cad0374a810d1cbb3b781e44cf1e78926c0d1e098c6516"
+    }
+  },
+  {
+    "run": "assistant-diagnostic-cpu-v1",
+    "case": "denied_medication",
+    "record_sha256": "f43f346ab3b9cf7fb9d015110cd66788d69ecff9a6f4015e7ca0471563466730",
+    "files": {
+      "compiler-pair.json": "ddb390be40b56310303e6374165bcd054d6ed19cffb044d1df19d8c6418ed911",
+      "completion.json": "4034942bdca67c036a99ac244c618e6116c1db1fd05efe7fcfc925907b1d355a",
+      "explanation.txt": "75f591ac9e424d9cfddb0659dade67364b7fe27d6230b5c392f99174f805c252",
+      "interpretation.json": "2723bba20edb04540c4a62f3fe19097269d8bc327b3591c986d8db723183eb49",
+      "program.adj": "e4e1afd10f8e280a71fe3ada8f9146d3f0e11442e5e654855c2cd7652dae1e41",
+      "result.json": "7101aeafa3fb0d2649ea4aa25f8b8c36267224138beb54987e4f7b2d21f462d7",
+      "review.json": "02c4e0534f2740f768a1861e0903a22a2d05fe9bea8c9acf170fbbc1b95d3335",
+      "source.bin": "cef8c8dd226a93225fcb2b5566246a6e579d362c7854903340651336296f5f71",
+      "verification.json": "89d766d0a506186d4feca1cf8f3d27c33e548d51b352743f0ea288e55b09c61e"
+    }
+  },
+  {
+    "run": "assistant-diagnostic-cpu-v1",
+    "case": "family_medication",
+    "record_sha256": "29935aa94affadabec6dc1570075e6b6b9da57fcdfd17bfa06bb1f7c90b4786f",
+    "files": {
+      "compiler-pair.json": "cc7adab1d352c7bd1ffa33e3f514ad3a859da6835895f4d9ce32f0ba48b53812",
+      "completion.json": "44d92fa86bd1db1402e035d04ab4b79c52a0df327e431c5559dc7672d766fad8",
+      "explanation.txt": "63ac4536a8bddef30888eab91bae03b102c05a7e05ff84304125658cc707fcee",
+      "interpretation.json": "996119a5d9f79914dd21165f5d67de3fd1bf9705eb6e8dadd8c047a61a7e6c42",
+      "program.adj": "8c8d5e7de47d5e7dfc49b314ec1b1acfd9bcac74467a1d42c8e071b7c18c1b5a",
+      "result.json": "78ee58fadd93ebcd2e77c9da9e906f49141ff59cda1e0df19de7897da9d099f1",
+      "review.json": "66f4be47a273124be712b24eb47dfb8fd8f908cec9b12ad4ad53632431a49e4b",
+      "source.bin": "77c0bbb55e1f648421551f687128a591bac5edfb738f48b3acca796885625444",
+      "verification.json": "3af8e04d31460ce129bfe7fcd72c8a7a7fc470b8228fa7e2a888af1fdc438c46"
+    }
+  },
+  {
+    "run": "assistant-diagnostic-cpu-v1",
+    "case": "historical_medication",
+    "record_sha256": "1c7cc737c7567de50b42de72932c221667beb7d92bc6f93775500b1870484d5d",
+    "files": {
+      "compiler-pair.json": "669c1631fec16baab7de5a2c98be8e850de1614cf7ab76487f140a4d3d213e7e",
+      "completion.json": "3f82a9b5998a3f7609a308c36cc897a372239b264b23c0c6bd1bd30230a32672",
+      "explanation.txt": "70d8ab4e6290100a422a790bdabb0c69bae05f346830d3f22d9cf4077c92db05",
+      "interpretation.json": "e2a18d02c4f33928ef20bcdaca4620fa369e58ac80a1866df9a53a750b6e7314",
+      "program.adj": "c7fc1873cfedee1bbd1052d73d65ec0459a7dec2ebe7dec9eec965be2bb31646",
+      "result.json": "04c7f8d9e71e836470ea30950757b0914c5c465255ba77415146e0a0cc3ec89a",
+      "review.json": "9f0c2b8ca7682dc3933bd6fb6855816fab226296aa490544fe1e5fdb0294560d",
+      "source.bin": "4e1c7cd1bf57a1438c1d848fa36100a54952f995ce99e5fd3996833c349a3032",
+      "verification.json": "a9bb521143321ed279657fb265987ce984f402549b21cb0414183f88bd572dea"
+    }
+  },
+  {
+    "run": "assistant-diagnostic-cpu-v1",
+    "case": "original_known_demo",
+    "record_sha256": "3a1150b653bc537d99ad565862c02fdfed4fc504a1ff99ad24d52dfefd6a01db",
+    "files": {
+      "compiler-pair.json": "09ab2a42ac7d11c27143a84a74cf584aa5859f1e7e8dccea4627d804ee35ef09",
+      "completion.json": "cbd2c8cdc29521a861eaa594635d84c0ae6ec66c3726dc8ca60c2b1f64b1d7b3",
+      "explanation.txt": "f7036e98fcbaa4b25b9a89e87460951091033abb1163947a698b13d98fb0c3f6",
+      "interpretation.json": "016f8bdc166c5f7e3340ff498e02efea56ac3296667acd6acbb102941d40f406",
+      "program.adj": "912dff5200da3d3e24fcdfc97534e75c2771795efa0bcf4d8d018ca27bb9853a",
+      "result.json": "f877db7f442341893b2922628bea66a9941b3450fb49ecfd76b091990d05814b",
+      "review.json": "cb5c220d182f669236cfcdfe806e5e5662c34498c349283a486cd662134f7eb9",
+      "source.bin": "9fb62140beea5c5b1af0253aac1fd7a8bda7d5e1572453c276fb78635f212d9e",
+      "verification.json": "f1205b78036e2f947344fea27430329d7a19ea0bda7c1ae505dbd2124c045640"
+    }
+  },
+  {
+    "run": "assistant-diagnostic-cpu-v1",
+    "case": "uncertain_medication",
+    "record_sha256": "c12c0e1f6849256d556e1c1fdbda8da232e5322830fd0e2a772f7e32548b87ad",
+    "files": {
+      "compiler-pair.json": "0ca5d6f718ab0516f52a432b27ba531a20a8cf05d1e4dfdebcb583c1ac3de7e1",
+      "completion.json": "a720c9a7556b4cebdd3ab235e6a5ca628228da2d08dbf3231f881302bc572030",
+      "explanation.txt": "60e9d2b6ef2046cb7534ef6d94c6b2b82860d4f7f2797852c16bab179f822331",
+      "interpretation.json": "bfcccf031437880d92773f482b42a15048aea07223f205b0e42e12e4cf08ee4e",
+      "program.adj": "5e12e5e3e9441820a09f8eed469ae23a869e60b1fde65016c6e31ea0a2baf71c",
+      "result.json": "da54afe3d447a960e1197121011379def503860cc4a4e2ea08e6d677a8817e87",
+      "review.json": "5e4f426140f194c44030cd26fbe1e328e8dec50d1a20bba197b1870c06078477",
+      "source.bin": "fed6e6440c4bf328ef9044a7f3a63d320d350b3d0be2cac9748ba5e8f7f43edc",
+      "verification.json": "2744ffade550ae04f69ac5c311d04a6bd9dceb6f86122258e8ade00b30a7326f"
+    }
+  }
+]

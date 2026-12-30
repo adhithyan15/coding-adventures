@@ -244,7 +244,8 @@ class BabySimulator:
             - ``pc_after``:  CI value *after* execution (next instr to run
                              will be at (pc_after + 1) mod 32)
             - ``mnemonic``:  e.g. ``"LDN 5"``, ``"SUB 3"``, ``"STP"``
-            - ``description``: e.g. ``"LDN 5 @ line 2"``
+            - ``description``: e.g. ``"LDN 5 @ line 2"``; the line is the
+              address fetched this cycle, before instruction execution changes CI
 
         Raises
         ------
@@ -259,7 +260,8 @@ class BabySimulator:
         self._ci = (self._ci + 1) & _CI_MASK
 
         # ── Step 2: fetch instruction from store ──────────────────────────
-        word = self._store[self._ci]
+        fetched_line = self._ci
+        word = self._store[fetched_line]
 
         # ── Step 3: decode S and F ────────────────────────────────────────
         s = word & 0x1F           # bits 0–4: operand (store line)
@@ -269,7 +271,7 @@ class BabySimulator:
         mnemonic = self._execute(f, s)
 
         ci_after = self._ci
-        description = f"{mnemonic} @ line {self._ci}"
+        description = f"{mnemonic} @ line {fetched_line}"
 
         return StepTrace(
             pc_before=ci_before,

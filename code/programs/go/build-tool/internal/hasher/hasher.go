@@ -36,16 +36,19 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	directedgraph "github.com/adhithyan15/coding-adventures/code/packages/go/directed-graph"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/adjpkg"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 )
 
@@ -116,13 +119,19 @@ func collectSourceInputsChecked(pkg discovery.Package, declaredMode bool) ([]str
 			!strings.Contains(relativePath, "/"),
 			declaredMode,
 			pkg.DeclaredSrcs,
-		) {
+		) || (sourceLanguage == "adj" && !declaredMode && !isAdjDocumentation(relativePath)) {
 			files = append(files, path)
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	if sourceLanguage == "adj" {
+		files, err = appendAdjListedFiles(files, pkg.Path)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if err := sortPortablePaths(files, pkg.Path); err != nil {
 		return nil, err
@@ -133,6 +142,54 @@ func collectSourceInputsChecked(pkg discovery.Package, declaredMode bool) ([]str
 // sourceInputProfile maps repository-owned site packages to the TypeScript
 // source-input contract without changing their legacy unknown/* graph identity.
 // Arbitrary unknown packages remain unsupported and fail before traversal.
+// ADJ packages hash their data
+// ---------------------------
+//
+// The registry names what an ADJ package is written in (*.adj and the two
+// JSON manifests). A rulebook is also tested against golden files of any
+// kind, so a suffix list would let an edited expectation keep an old cache
+// entry. Instead every regular file of the package is an input, except the
+// three places that only ever hold prose:
+//
+//	README.md, CHANGELOG.md, CHANGELOG.d/**   (at the package root)
+//
+// Hashing too much costs one rebuild; hashing too little reports a stale pass.
+func isAdjDocumentation(relativePath string) bool {
+	return relativePath == "README.md" || relativePath == "CHANGELOG.md" ||
+		strings.HasPrefix(relativePath, "CHANGELOG.d/")
+}
+
+// appendAdjListedFiles adds the files adj-package.json lists that the walk
+// left out: documentation the package chose to ship, and anything below a
+// generated-artifact directory name such as build/. A listed file that is
+// missing, linked or not regular is an error, never a shorter hash.
+func appendAdjListedFiles(files []string, packagePath string) ([]string, error) {
+	manifest, _, err := adjpkg.ReadManifest(packagePath)
+	if err != nil {
+		return nil, err
+	}
+	collected := make(map[string]bool, len(files))
+	for _, file := range files {
+		collected[filepath.Clean(file)] = true
+	}
+	root := filepath.Clean(packagePath)
+	for _, name := range manifest.Files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if collected[path] {
+			continue
+		}
+		if err := ensureUnlinkedComponents(root, path); err != nil {
+			return nil, errors.New("listed file " + strconv.Quote(name) + ": " + err.Error())
+		}
+		if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+			return nil, errors.New("listed file " + strconv.Quote(name) + " is not a regular file")
+		}
+		collected[path] = true
+		files = append(files, path)
+	}
+	return files, nil
+}
+
 func sourceInputProfile(pkg discovery.Package) (string, string, error) {
 	if pkg.Language == "unknown" {
 		packageRoot, found, err := repositoryRelativeSiteRoot(pkg.Path)
@@ -309,12 +366,24 @@ func repositoryRelativePackagePath(pkg discovery.Package) (string, error) {
 		return candidate, err
 	}
 
+	// A Kiln plugin unit (KILN17 section 6.1) lives at code/kiln/plugins/<name>,
+	// outside both buckets, so its root comes from its path and never from its
+	// "go/kiln-plugins/<name>" identity.
+	parts := strings.Split(filepath.ToSlash(filepath.Clean(pkg.Path)), "/")
+	if n := len(parts); n >= 4 && parts[n-4] == "code" && parts[n-3] == "kiln" && parts[n-2] == "plugins" {
+		unit := strings.Join(parts[n-4:], "/")
+		return unit, validateRepositoryPath(unit)
+	}
+
 	identity := strings.Split(pkg.Name, "/")
 	var candidate string
 	if len(identity) == 3 && identity[1] == "programs" {
 		candidate = "code/programs/" + identity[0] + "/" + identity[2]
 	} else if len(identity) == 2 {
 		candidate = "code/packages/" + identity[0] + "/" + identity[1]
+	} else if len(identity) > 2 && identity[0] == "adj" {
+		// ADJ packages are named by their whole path below packages/adj.
+		candidate = "code/packages/" + pkg.Name
 	} else {
 		return "", fmt.Errorf("cannot derive repository-relative package path")
 	}

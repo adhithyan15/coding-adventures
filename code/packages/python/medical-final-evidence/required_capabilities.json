@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "python/medical-final-evidence",
+  "capabilities": [],
+  "justification": "Provider-neutral byte integrity/state controller only. No host APIs or native defaults. Consumer-injected attempt stores must separately declare and obtain their own scoped/transitive host grants; this core profile does not represent provider authority or runtime enforcement."
+}

@@ -1,0 +1,385 @@
+//! # K1 scalar execution: keep the reference event order
+//!
+//! No thread lists are needed for one capture-free literal. The logical model
+//! remains the reference model: workspace, start assertion, live-thread check,
+//! decode/work pairs, end assertion and Match. Providers never run here.
+use crate::error::{MatchError, MatchResource};
+use crate::execution::ExecutionBackend;
+use crate::limits::Limits;
+use crate::plan::BulkPlan;
+use crate::program::Program;
+use crate::vm::{workspace_bytes, Found, Meters};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Rule {
+    Sound,
+    #[cfg(test)]
+    ReversedCharges,
+    #[cfg(test)]
+    MissingEnd,
+    #[cfg(test)]
+    MissingLiveCheck,
+}
+
+pub(crate) fn run(
+    plan: &BulkPlan,
+    program: &Program,
+    text: &str,
+    limits: &Limits,
+    meters: &mut Meters,
+) -> Result<Option<Found>, MatchError> {
+    run_rule(plan, program, text, limits, meters, Rule::Sound)
+}
+
+fn run_rule(
+    plan: &BulkPlan,
+    program: &Program,
+    text: &str,
+    limits: &Limits,
+    meters: &mut Meters,
+    _rule: Rule,
+) -> Result<Option<Found>, MatchError> {
+    meters.execution.enter(ExecutionBackend::Bulk);
+    let needed = workspace_bytes(program)
+        .filter(|&n| n <= limits.max_vm_workspace_bytes)
+        .ok_or(MatchError::LimitExceeded {
+            resource: MatchResource::WorkspaceBytes,
+            limit: limits.max_vm_workspace_bytes,
+        })?;
+    meters.usage.workspace_bytes = needed;
+    meters.charge(1)?;
+    #[cfg(test)]
+    let check_live = _rule != Rule::MissingLiveCheck;
+    #[cfg(not(test))]
+    let check_live = true;
+    if check_live && limits.max_live_threads == 0 {
+        return Err(MatchError::LimitExceeded {
+            resource: MatchResource::LiveThreads,
+            limit: 0,
+        });
+    }
+    meters.usage.peak_threads = 1;
+    let literal = plan.literal();
+    let mut at = 0;
+    for &expected in literal {
+        let Some(c) = text[at..].chars().next() else {
+            return Ok(None);
+        };
+        #[cfg(test)]
+        if _rule == Rule::ReversedCharges {
+            meters.charge(1)?;
+            meters.decode()?;
+        } else {
+            meters.decode()?;
+            meters.charge(1)?;
+        }
+        #[cfg(not(test))]
+        {
+            meters.decode()?;
+            meters.charge(1)?;
+        }
+        meters.execution.scalar_test();
+        if c != char::from(expected) {
+            return Ok(None);
+        }
+        // A matching scalar is ASCII, so the next byte is a UTF-8 boundary.
+        at += 1;
+    }
+    #[cfg(test)]
+    if _rule == Rule::MissingEnd {
+        meters.charge(1)?;
+        return Ok(Some(Found::uncaptured(0, at)));
+    }
+    meters.charge(1)?;
+    if at != text.len() {
+        return Ok(None);
+    }
+    meters.charge(1)?;
+    Ok(Some(Found::uncaptured(0, at)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CheckedPattern, ExecutionMode, Extent, Ir, Match, PlanLimits, Usage};
+
+    fn pair(text: &str) -> (CheckedPattern, CheckedPattern) {
+        let mut ir = Ir::new();
+        let root = ir.literal(text);
+        let reference =
+            CheckedPattern::compile(&ir.finish(root, Extent::WholeText), Limits::default())
+                .unwrap();
+        let mut bulk = reference.with_limits(reference.limits());
+        bulk.prepare_bulk_plan(PlanLimits::default()).unwrap();
+        bulk.set_execution_mode(ExecutionMode::BulkRequired)
+            .unwrap();
+        (reference, bulk)
+    }
+
+    /// Finite event model: derive how many scalars are tested independently of
+    /// billing, then interpret a fixed event list with ordinary integer bounds.
+    /// Workspace is supplied from the separately qualified reference size model.
+    fn model(
+        literal: &str,
+        text: &str,
+        limits: Limits,
+        workspace: u64,
+    ) -> (Result<Option<Match>, MatchError>, Usage) {
+        fn limit(resource: MatchResource, bound: u64) -> MatchError {
+            MatchError::LimitExceeded {
+                resource,
+                limit: bound,
+            }
+        }
+        fn one(used: &mut u64, bound: u64, resource: MatchResource) -> Result<(), MatchError> {
+            if *used >= bound {
+                return Err(limit(resource, bound));
+            }
+            *used += 1;
+            Ok(())
+        }
+        let mut usage = Usage::default();
+        let result = (|| {
+            if text.len() > limits.max_input_bytes {
+                return Err(limit(
+                    MatchResource::InputBytes,
+                    limits.max_input_bytes as u64,
+                ));
+            }
+            if workspace > limits.max_vm_workspace_bytes {
+                return Err(limit(
+                    MatchResource::WorkspaceBytes,
+                    limits.max_vm_workspace_bytes,
+                ));
+            }
+            usage.workspace_bytes = workspace;
+            one(
+                &mut usage.steps,
+                limits.max_match_steps,
+                MatchResource::MatchSteps,
+            )?;
+            if limits.max_live_threads == 0 {
+                return Err(limit(MatchResource::LiveThreads, 0));
+            }
+            usage.peak_threads = 1;
+            let prefix = literal
+                .chars()
+                .zip(text.chars())
+                .take_while(|(a, b)| a == b)
+                .count();
+            let tested = if prefix == literal.len() || prefix == text.chars().count() {
+                prefix
+            } else {
+                prefix + 1
+            };
+            for _ in 0..tested {
+                one(
+                    &mut usage.decode_steps,
+                    limits.max_decode_steps,
+                    MatchResource::DecodeSteps,
+                )?;
+                one(
+                    &mut usage.steps,
+                    limits.max_match_steps,
+                    MatchResource::MatchSteps,
+                )?;
+            }
+            if text.starts_with(literal) {
+                one(
+                    &mut usage.steps,
+                    limits.max_match_steps,
+                    MatchResource::MatchSteps,
+                )?;
+                if text == literal {
+                    one(
+                        &mut usage.steps,
+                        limits.max_match_steps,
+                        MatchResource::MatchSteps,
+                    )?;
+                    if std::mem::size_of::<Match>() > limits.max_result_bytes {
+                        return Err(limit(
+                            MatchResource::ResultBytes,
+                            limits.max_result_bytes as u64,
+                        ));
+                    }
+                    return Ok(Some(Match {
+                        span: 0..text.len(),
+                        captures: Vec::new(),
+                    }));
+                }
+            }
+            Ok(None)
+        })();
+        (result, usage)
+    }
+
+    fn words(alphabet: &[char], max: usize) -> Vec<String> {
+        let mut out = vec![String::new()];
+        let mut frontier = out.clone();
+        for _ in 0..max {
+            let mut next = Vec::new();
+            for word in &frontier {
+                for &c in alphabet {
+                    let mut value = word.clone();
+                    value.push(c);
+                    next.push(value);
+                }
+            }
+            out.extend(next.iter().cloned());
+            frontier = next;
+        }
+        out
+    }
+
+    fn check(
+        literal: &str,
+        text: &str,
+        limits: Limits,
+        reference: &CheckedPattern,
+        bulk: &CheckedPattern,
+        workspace: u64,
+    ) {
+        let expected = reference.with_limits(limits).find_reported(text);
+        let got = bulk.with_limits(limits).find_reported(text);
+        let modelled = model(literal, text, limits, workspace);
+        assert_eq!(
+            (&got.result, got.usage),
+            (&expected.result, expected.usage),
+            "{literal:?}/{text:?} {limits:?}"
+        );
+        assert_eq!(
+            (&got.result, got.usage),
+            (&modelled.0, modelled.1),
+            "event model {literal:?}/{text:?} {limits:?}"
+        );
+        let reference_yes = reference.with_limits(limits).is_match_reported(text);
+        let bulk_yes = bulk.with_limits(limits).is_match_reported(text);
+        assert_eq!(
+            (&bulk_yes.result, bulk_yes.usage),
+            (&reference_yes.result, reference_yes.usage)
+        );
+    }
+
+    #[test]
+    fn exhaustive_small_literals_inputs_and_resource_boundaries_match_the_event_model() {
+        let texts = words(&['a', 'b', 'é'], 4);
+        for literal in words(&['a', 'b'], 3).into_iter().filter(|s| !s.is_empty()) {
+            let (reference, bulk) = pair(&literal);
+            let workspace = reference.find_reported("").usage.workspace_bytes;
+            for text in &texts {
+                check(
+                    &literal,
+                    text,
+                    Limits::default(),
+                    &reference,
+                    &bulk,
+                    workspace,
+                );
+            }
+        }
+        for literal in ["a", "ab", "aba"] {
+            let (reference, bulk) = pair(literal);
+            let workspace = reference.find_reported("").usage.workspace_bytes;
+            for text in ["", "a", "ab", "aba", "abab", "é", "aé", "abé"] {
+                for work in 0..=8 {
+                    for decode in 0..=5 {
+                        for live in 0..=1 {
+                            check(
+                                literal,
+                                text,
+                                Limits {
+                                    max_match_steps: work,
+                                    max_decode_steps: decode,
+                                    max_live_threads: live,
+                                    ..Limits::default()
+                                },
+                                &reference,
+                                &bulk,
+                                workspace,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn workspace_input_and_result_limits_keep_their_priority() {
+        let (reference, bulk) = pair("ab");
+        let workspace = reference.find_reported("").usage.workspace_bytes;
+        let output = std::mem::size_of::<Match>();
+        for text in ["", "a", "ab", "abc", "é"] {
+            for space in [0, workspace - 1, workspace, workspace + 1] {
+                for input in [0, 1, 2, 8] {
+                    for result in [0, output - 1, output, output + 1] {
+                        check(
+                            "ab",
+                            text,
+                            Limits {
+                                max_vm_workspace_bytes: space,
+                                max_input_bytes: input,
+                                max_result_bytes: result,
+                                ..Limits::default()
+                            },
+                            &reference,
+                            &bulk,
+                            workspace,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    fn faulty(
+        reference: &CheckedPattern,
+        text: &str,
+        limits: Limits,
+        rule: Rule,
+    ) -> (Result<Option<std::ops::Range<usize>>, MatchError>, Usage) {
+        let plan = crate::plan::prepare(
+            reference.program(),
+            PlanLimits::default(),
+            &crate::DefaultPlanBuilder,
+            &mut crate::VecPlanStorage,
+        )
+        .unwrap();
+        let mut meters = Meters::new(&limits, false);
+        let result = run_rule(&plan, reference.program(), text, &limits, &mut meters, rule)
+            .map(|found| found.map(|one| one.start..one.end));
+        (result, meters.usage)
+    }
+
+    #[test]
+    fn negative_controls_catch_event_reordering_and_omitted_checks() {
+        let (reference, _) = pair("ab");
+        let full = Limits::default();
+        assert_eq!(
+            faulty(&reference, "ab", full, Rule::Sound),
+            faulty(&reference, "ab", full, Rule::ReversedCharges),
+            "reordering preserves completed totals"
+        );
+        let tight = Limits {
+            max_match_steps: 1,
+            max_decode_steps: 0,
+            ..full
+        };
+        assert_ne!(
+            faulty(&reference, "ab", tight, Rule::Sound),
+            faulty(&reference, "ab", tight, Rule::ReversedCharges)
+        );
+        assert_ne!(
+            faulty(&reference, "abc", full, Rule::Sound),
+            faulty(&reference, "abc", full, Rule::MissingEnd)
+        );
+        let no_live = Limits {
+            max_live_threads: 0,
+            ..full
+        };
+        assert_ne!(
+            faulty(&reference, "ab", no_live, Rule::Sound),
+            faulty(&reference, "ab", no_live, Rule::MissingLiveCheck)
+        );
+    }
+}

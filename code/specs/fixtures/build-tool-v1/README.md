@@ -108,7 +108,7 @@ The 209-case corpus covers every process-free v1 domain:
   and dependency digests stay fixed and their successful prior cache records
   become stale;
 - case-sensitive source collection across the complete generated-artifact
-  registry and the closed 23-language source-input registry, including all
+  registry and the closed 24-language source-input registry, including all
   five BUILD fronts, root-only capability and package metadata, reviewed
   inclusion-only path-scoped host resources and native companions, exact
   BUILD-invoked and reviewed package build scripts, shared Unix command

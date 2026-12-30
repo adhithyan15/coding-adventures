@@ -1,0 +1,1448 @@
+{
+  "format": "rpc-retry-cache-experiment/v1",
+  "identity": {
+    "activity": "activity-1",
+    "client_incarnation": "client-1",
+    "sequence": 1
+  },
+  "identity_scope": {
+    "activity": {
+      "correct_committed_increments": 2,
+      "correct_handler_invocations": 2,
+      "correct_key_status": "executed",
+      "key_with_coordinate_omitted_status": "replay",
+      "original_identity": [
+        "client-1",
+        "activity-1",
+        1
+      ],
+      "same_identity": false,
+      "second_identity": [
+        "client-1",
+        "activity-2",
+        1
+      ],
+      "weakened_committed_increments": 1,
+      "weakened_handler_invocations": 1
+    },
+    "client_incarnation": {
+      "correct_committed_increments": 2,
+      "correct_handler_invocations": 2,
+      "correct_key_status": "executed",
+      "key_with_coordinate_omitted_status": "replay",
+      "original_identity": [
+        "client-1",
+        "activity-1",
+        1
+      ],
+      "same_identity": false,
+      "second_identity": [
+        "client-2",
+        "activity-1",
+        1
+      ],
+      "weakened_committed_increments": 1,
+      "weakened_handler_invocations": 1
+    },
+    "sequence": {
+      "correct_committed_increments": 2,
+      "correct_handler_invocations": 2,
+      "correct_key_status": "executed",
+      "key_with_coordinate_omitted_status": "replay",
+      "original_identity": [
+        "client-1",
+        "activity-1",
+        1
+      ],
+      "same_identity": false,
+      "second_identity": [
+        "client-1",
+        "activity-1",
+        2
+      ],
+      "weakened_committed_increments": 1,
+      "weakened_handler_invocations": 1
+    }
+  },
+  "payload": {
+    "amount": 1,
+    "operation": "increment-counter"
+  },
+  "payload_collision": {
+    "client_outcome": "rejected",
+    "committed_increments": 1,
+    "first_result": 1,
+    "handler_invocations": 1,
+    "old_result_returned": false,
+    "payload_changed": true,
+    "rejected": true,
+    "same_identity": true
+  },
+  "restart": {
+    "cache_lost": {
+      "cache_end_entries": 1,
+      "cache_entries_after_restart": 0,
+      "cache_entries_before_restart": 1,
+      "client_outcome": "returned",
+      "committed_increments": 2,
+      "counter_before_restart": 1,
+      "first_result": 1,
+      "handler_invocations": 2,
+      "persist_cache": false,
+      "replay_hits": 0,
+      "retry_result": 2
+    },
+    "cache_restored": {
+      "cache_end_entries": 1,
+      "cache_entries_after_restart": 1,
+      "cache_entries_before_restart": 1,
+      "client_outcome": "returned",
+      "committed_increments": 1,
+      "counter_before_restart": 1,
+      "first_result": 1,
+      "handler_invocations": 1,
+      "persist_cache": true,
+      "replay_hits": 1,
+      "retry_result": 1
+    }
+  },
+  "retention": {
+    "capacity_one": {
+      "a_initial_result": 1,
+      "a_retry_result": 3,
+      "b_result": 2,
+      "cache_end_entries": 1,
+      "cache_evictions": 2,
+      "capacity": 1,
+      "committed_increments": 3,
+      "effects_by_identity": {
+        "A": 2,
+        "B": 1
+      },
+      "handler_invocations": 3,
+      "replay_hits": 0
+    },
+    "capacity_two": {
+      "a_initial_result": 1,
+      "a_retry_result": 1,
+      "b_result": 2,
+      "cache_end_entries": 2,
+      "cache_evictions": 0,
+      "capacity": 2,
+      "committed_increments": 2,
+      "effects_by_identity": {
+        "A": 1,
+        "B": 1
+      },
+      "handler_invocations": 2,
+      "replay_hits": 1
+    }
+  },
+  "schedules": [
+    {
+      "baseline": {
+        "attempts": 1,
+        "cache_end_entries": 0,
+        "cache_evictions": 0,
+        "cache_peak_entries": 0,
+        "client_outcome": "returned",
+        "client_result": 1,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 1,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 1,
+            "kind": "reply-received",
+            "result": 1
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "unprotected-retry",
+        "replay_hits": 0,
+        "replies_received": 1,
+        "replies_sent": 1,
+        "schedule": "S",
+        "server_deliveries": 1
+      },
+      "capacity_one": {
+        "attempts": 1,
+        "cache_end_entries": 1,
+        "cache_evictions": 0,
+        "cache_peak_entries": 1,
+        "client_outcome": "returned",
+        "client_result": 1,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 1,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 1,
+            "kind": "reply-received",
+            "result": 1
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "retained-result-capacity-1",
+        "replay_hits": 0,
+        "replies_received": 1,
+        "replies_sent": 1,
+        "schedule": "S",
+        "server_deliveries": 1
+      },
+      "schedule": "S"
+    },
+    {
+      "baseline": {
+        "attempts": 2,
+        "cache_end_entries": 0,
+        "cache_evictions": 0,
+        "cache_peak_entries": 0,
+        "client_outcome": "returned",
+        "client_result": 1,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 2,
+            "kind": "reply-received",
+            "result": 1
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "unprotected-retry",
+        "replay_hits": 0,
+        "replies_received": 1,
+        "replies_sent": 1,
+        "schedule": "DS",
+        "server_deliveries": 1
+      },
+      "capacity_one": {
+        "attempts": 2,
+        "cache_end_entries": 1,
+        "cache_evictions": 0,
+        "cache_peak_entries": 1,
+        "client_outcome": "returned",
+        "client_result": 1,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 2,
+            "kind": "reply-received",
+            "result": 1
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "retained-result-capacity-1",
+        "replay_hits": 0,
+        "replies_received": 1,
+        "replies_sent": 1,
+        "schedule": "DS",
+        "server_deliveries": 1
+      },
+      "schedule": "DS"
+    },
+    {
+      "baseline": {
+        "attempts": 2,
+        "cache_end_entries": 0,
+        "cache_evictions": 0,
+        "cache_peak_entries": 0,
+        "client_outcome": "returned",
+        "client_result": 2,
+        "committed_increments": 2,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 1,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 2,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "kind": "commit",
+            "result": 2
+          },
+          {
+            "attempt": 2,
+            "kind": "reply-received",
+            "result": 2
+          }
+        ],
+        "handler_invocations": 2,
+        "policy": "unprotected-retry",
+        "replay_hits": 0,
+        "replies_received": 1,
+        "replies_sent": 2,
+        "schedule": "RS",
+        "server_deliveries": 2
+      },
+      "capacity_one": {
+        "attempts": 2,
+        "cache_end_entries": 1,
+        "cache_evictions": 0,
+        "cache_peak_entries": 1,
+        "client_outcome": "returned",
+        "client_result": 1,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 1,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 2,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "kind": "replay",
+            "result": 1
+          },
+          {
+            "attempt": 2,
+            "kind": "reply-received",
+            "result": 1
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "retained-result-capacity-1",
+        "replay_hits": 1,
+        "replies_received": 1,
+        "replies_sent": 2,
+        "schedule": "RS",
+        "server_deliveries": 2
+      },
+      "schedule": "RS"
+    },
+    {
+      "baseline": {
+        "attempts": 3,
+        "cache_end_entries": 0,
+        "cache_evictions": 0,
+        "cache_peak_entries": 0,
+        "client_outcome": "returned",
+        "client_result": 1,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 3,
+            "kind": "reply-received",
+            "result": 1
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "unprotected-retry",
+        "replay_hits": 0,
+        "replies_received": 1,
+        "replies_sent": 1,
+        "schedule": "DDS",
+        "server_deliveries": 1
+      },
+      "capacity_one": {
+        "attempts": 3,
+        "cache_end_entries": 1,
+        "cache_evictions": 0,
+        "cache_peak_entries": 1,
+        "client_outcome": "returned",
+        "client_result": 1,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 3,
+            "kind": "reply-received",
+            "result": 1
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "retained-result-capacity-1",
+        "replay_hits": 0,
+        "replies_received": 1,
+        "replies_sent": 1,
+        "schedule": "DDS",
+        "server_deliveries": 1
+      },
+      "schedule": "DDS"
+    },
+    {
+      "baseline": {
+        "attempts": 3,
+        "cache_end_entries": 0,
+        "cache_evictions": 0,
+        "cache_peak_entries": 0,
+        "client_outcome": "returned",
+        "client_result": 2,
+        "committed_increments": 2,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 3,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "kind": "commit",
+            "result": 2
+          },
+          {
+            "attempt": 3,
+            "kind": "reply-received",
+            "result": 2
+          }
+        ],
+        "handler_invocations": 2,
+        "policy": "unprotected-retry",
+        "replay_hits": 0,
+        "replies_received": 1,
+        "replies_sent": 2,
+        "schedule": "DRS",
+        "server_deliveries": 2
+      },
+      "capacity_one": {
+        "attempts": 3,
+        "cache_end_entries": 1,
+        "cache_evictions": 0,
+        "cache_peak_entries": 1,
+        "client_outcome": "returned",
+        "client_result": 1,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 3,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "kind": "replay",
+            "result": 1
+          },
+          {
+            "attempt": 3,
+            "kind": "reply-received",
+            "result": 1
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "retained-result-capacity-1",
+        "replay_hits": 1,
+        "replies_received": 1,
+        "replies_sent": 2,
+        "schedule": "DRS",
+        "server_deliveries": 2
+      },
+      "schedule": "DRS"
+    },
+    {
+      "baseline": {
+        "attempts": 3,
+        "cache_end_entries": 0,
+        "cache_evictions": 0,
+        "cache_peak_entries": 0,
+        "client_outcome": "returned",
+        "client_result": 2,
+        "committed_increments": 2,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 1,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 2,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "kind": "commit",
+            "result": 2
+          },
+          {
+            "attempt": 3,
+            "kind": "reply-received",
+            "result": 2
+          }
+        ],
+        "handler_invocations": 2,
+        "policy": "unprotected-retry",
+        "replay_hits": 0,
+        "replies_received": 1,
+        "replies_sent": 2,
+        "schedule": "RDS",
+        "server_deliveries": 2
+      },
+      "capacity_one": {
+        "attempts": 3,
+        "cache_end_entries": 1,
+        "cache_evictions": 0,
+        "cache_peak_entries": 1,
+        "client_outcome": "returned",
+        "client_result": 1,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 1,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 2,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "kind": "replay",
+            "result": 1
+          },
+          {
+            "attempt": 3,
+            "kind": "reply-received",
+            "result": 1
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "retained-result-capacity-1",
+        "replay_hits": 1,
+        "replies_received": 1,
+        "replies_sent": 2,
+        "schedule": "RDS",
+        "server_deliveries": 2
+      },
+      "schedule": "RDS"
+    },
+    {
+      "baseline": {
+        "attempts": 3,
+        "cache_end_entries": 0,
+        "cache_evictions": 0,
+        "cache_peak_entries": 0,
+        "client_outcome": "returned",
+        "client_result": 3,
+        "committed_increments": 3,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 1,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 2,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "kind": "commit",
+            "result": 2
+          },
+          {
+            "attempt": 3,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "kind": "commit",
+            "result": 3
+          },
+          {
+            "attempt": 3,
+            "kind": "reply-received",
+            "result": 3
+          }
+        ],
+        "handler_invocations": 3,
+        "policy": "unprotected-retry",
+        "replay_hits": 0,
+        "replies_received": 1,
+        "replies_sent": 3,
+        "schedule": "RRS",
+        "server_deliveries": 3
+      },
+      "capacity_one": {
+        "attempts": 3,
+        "cache_end_entries": 1,
+        "cache_evictions": 0,
+        "cache_peak_entries": 1,
+        "client_outcome": "returned",
+        "client_result": 1,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 1,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 2,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "kind": "replay",
+            "result": 1
+          },
+          {
+            "attempt": 3,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "kind": "replay",
+            "result": 1
+          },
+          {
+            "attempt": 3,
+            "kind": "reply-received",
+            "result": 1
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "retained-result-capacity-1",
+        "replay_hits": 2,
+        "replies_received": 1,
+        "replies_sent": 3,
+        "schedule": "RRS",
+        "server_deliveries": 3
+      },
+      "schedule": "RRS"
+    },
+    {
+      "baseline": {
+        "attempts": 3,
+        "cache_end_entries": 0,
+        "cache_evictions": 0,
+        "cache_peak_entries": 0,
+        "client_outcome": "unknown",
+        "client_result": null,
+        "committed_increments": 0,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "disposition": "dropped",
+            "kind": "request"
+          }
+        ],
+        "handler_invocations": 0,
+        "policy": "unprotected-retry",
+        "replay_hits": 0,
+        "replies_received": 0,
+        "replies_sent": 0,
+        "schedule": "DDD",
+        "server_deliveries": 0
+      },
+      "capacity_one": {
+        "attempts": 3,
+        "cache_end_entries": 0,
+        "cache_evictions": 0,
+        "cache_peak_entries": 0,
+        "client_outcome": "unknown",
+        "client_result": null,
+        "committed_increments": 0,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "disposition": "dropped",
+            "kind": "request"
+          }
+        ],
+        "handler_invocations": 0,
+        "policy": "retained-result-capacity-1",
+        "replay_hits": 0,
+        "replies_received": 0,
+        "replies_sent": 0,
+        "schedule": "DDD",
+        "server_deliveries": 0
+      },
+      "schedule": "DDD"
+    },
+    {
+      "baseline": {
+        "attempts": 3,
+        "cache_end_entries": 0,
+        "cache_evictions": 0,
+        "cache_peak_entries": 0,
+        "client_outcome": "unknown",
+        "client_result": null,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "kind": "commit",
+            "result": 1
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "unprotected-retry",
+        "replay_hits": 0,
+        "replies_received": 0,
+        "replies_sent": 1,
+        "schedule": "DDR",
+        "server_deliveries": 1
+      },
+      "capacity_one": {
+        "attempts": 3,
+        "cache_end_entries": 1,
+        "cache_evictions": 0,
+        "cache_peak_entries": 1,
+        "client_outcome": "unknown",
+        "client_result": null,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "kind": "commit",
+            "result": 1
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "retained-result-capacity-1",
+        "replay_hits": 0,
+        "replies_received": 0,
+        "replies_sent": 1,
+        "schedule": "DDR",
+        "server_deliveries": 1
+      },
+      "schedule": "DDR"
+    },
+    {
+      "baseline": {
+        "attempts": 3,
+        "cache_end_entries": 0,
+        "cache_evictions": 0,
+        "cache_peak_entries": 0,
+        "client_outcome": "unknown",
+        "client_result": null,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 3,
+            "disposition": "dropped",
+            "kind": "request"
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "unprotected-retry",
+        "replay_hits": 0,
+        "replies_received": 0,
+        "replies_sent": 1,
+        "schedule": "DRD",
+        "server_deliveries": 1
+      },
+      "capacity_one": {
+        "attempts": 3,
+        "cache_end_entries": 1,
+        "cache_evictions": 0,
+        "cache_peak_entries": 1,
+        "client_outcome": "unknown",
+        "client_result": null,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 3,
+            "disposition": "dropped",
+            "kind": "request"
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "retained-result-capacity-1",
+        "replay_hits": 0,
+        "replies_received": 0,
+        "replies_sent": 1,
+        "schedule": "DRD",
+        "server_deliveries": 1
+      },
+      "schedule": "DRD"
+    },
+    {
+      "baseline": {
+        "attempts": 3,
+        "cache_end_entries": 0,
+        "cache_evictions": 0,
+        "cache_peak_entries": 0,
+        "client_outcome": "unknown",
+        "client_result": null,
+        "committed_increments": 2,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 3,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "kind": "commit",
+            "result": 2
+          }
+        ],
+        "handler_invocations": 2,
+        "policy": "unprotected-retry",
+        "replay_hits": 0,
+        "replies_received": 0,
+        "replies_sent": 2,
+        "schedule": "DRR",
+        "server_deliveries": 2
+      },
+      "capacity_one": {
+        "attempts": 3,
+        "cache_end_entries": 1,
+        "cache_evictions": 0,
+        "cache_peak_entries": 1,
+        "client_outcome": "unknown",
+        "client_result": null,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 3,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "kind": "replay",
+            "result": 1
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "retained-result-capacity-1",
+        "replay_hits": 1,
+        "replies_received": 0,
+        "replies_sent": 2,
+        "schedule": "DRR",
+        "server_deliveries": 2
+      },
+      "schedule": "DRR"
+    },
+    {
+      "baseline": {
+        "attempts": 3,
+        "cache_end_entries": 0,
+        "cache_evictions": 0,
+        "cache_peak_entries": 0,
+        "client_outcome": "unknown",
+        "client_result": null,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 1,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 2,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "disposition": "dropped",
+            "kind": "request"
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "unprotected-retry",
+        "replay_hits": 0,
+        "replies_received": 0,
+        "replies_sent": 1,
+        "schedule": "RDD",
+        "server_deliveries": 1
+      },
+      "capacity_one": {
+        "attempts": 3,
+        "cache_end_entries": 1,
+        "cache_evictions": 0,
+        "cache_peak_entries": 1,
+        "client_outcome": "unknown",
+        "client_result": null,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 1,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 2,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "disposition": "dropped",
+            "kind": "request"
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "retained-result-capacity-1",
+        "replay_hits": 0,
+        "replies_received": 0,
+        "replies_sent": 1,
+        "schedule": "RDD",
+        "server_deliveries": 1
+      },
+      "schedule": "RDD"
+    },
+    {
+      "baseline": {
+        "attempts": 3,
+        "cache_end_entries": 0,
+        "cache_evictions": 0,
+        "cache_peak_entries": 0,
+        "client_outcome": "unknown",
+        "client_result": null,
+        "committed_increments": 2,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 1,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 2,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "kind": "commit",
+            "result": 2
+          }
+        ],
+        "handler_invocations": 2,
+        "policy": "unprotected-retry",
+        "replay_hits": 0,
+        "replies_received": 0,
+        "replies_sent": 2,
+        "schedule": "RDR",
+        "server_deliveries": 2
+      },
+      "capacity_one": {
+        "attempts": 3,
+        "cache_end_entries": 1,
+        "cache_evictions": 0,
+        "cache_peak_entries": 1,
+        "client_outcome": "unknown",
+        "client_result": null,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 1,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 2,
+            "disposition": "dropped",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "kind": "replay",
+            "result": 1
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "retained-result-capacity-1",
+        "replay_hits": 1,
+        "replies_received": 0,
+        "replies_sent": 2,
+        "schedule": "RDR",
+        "server_deliveries": 2
+      },
+      "schedule": "RDR"
+    },
+    {
+      "baseline": {
+        "attempts": 3,
+        "cache_end_entries": 0,
+        "cache_evictions": 0,
+        "cache_peak_entries": 0,
+        "client_outcome": "unknown",
+        "client_result": null,
+        "committed_increments": 2,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 1,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 2,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "kind": "commit",
+            "result": 2
+          },
+          {
+            "attempt": 3,
+            "disposition": "dropped",
+            "kind": "request"
+          }
+        ],
+        "handler_invocations": 2,
+        "policy": "unprotected-retry",
+        "replay_hits": 0,
+        "replies_received": 0,
+        "replies_sent": 2,
+        "schedule": "RRD",
+        "server_deliveries": 2
+      },
+      "capacity_one": {
+        "attempts": 3,
+        "cache_end_entries": 1,
+        "cache_evictions": 0,
+        "cache_peak_entries": 1,
+        "client_outcome": "unknown",
+        "client_result": null,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 1,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 2,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "kind": "replay",
+            "result": 1
+          },
+          {
+            "attempt": 3,
+            "disposition": "dropped",
+            "kind": "request"
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "retained-result-capacity-1",
+        "replay_hits": 1,
+        "replies_received": 0,
+        "replies_sent": 2,
+        "schedule": "RRD",
+        "server_deliveries": 2
+      },
+      "schedule": "RRD"
+    },
+    {
+      "baseline": {
+        "attempts": 3,
+        "cache_end_entries": 0,
+        "cache_evictions": 0,
+        "cache_peak_entries": 0,
+        "client_outcome": "unknown",
+        "client_result": null,
+        "committed_increments": 3,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 1,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 2,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "kind": "commit",
+            "result": 2
+          },
+          {
+            "attempt": 3,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "kind": "commit",
+            "result": 3
+          }
+        ],
+        "handler_invocations": 3,
+        "policy": "unprotected-retry",
+        "replay_hits": 0,
+        "replies_received": 0,
+        "replies_sent": 3,
+        "schedule": "RRR",
+        "server_deliveries": 3
+      },
+      "capacity_one": {
+        "attempts": 3,
+        "cache_end_entries": 1,
+        "cache_evictions": 0,
+        "cache_peak_entries": 1,
+        "client_outcome": "unknown",
+        "client_result": null,
+        "committed_increments": 1,
+        "events": [
+          {
+            "attempt": 1,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 1,
+            "kind": "commit",
+            "result": 1
+          },
+          {
+            "attempt": 2,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 2,
+            "kind": "replay",
+            "result": 1
+          },
+          {
+            "attempt": 3,
+            "disposition": "delivered",
+            "kind": "request"
+          },
+          {
+            "attempt": 3,
+            "kind": "replay",
+            "result": 1
+          }
+        ],
+        "handler_invocations": 1,
+        "policy": "retained-result-capacity-1",
+        "replay_hits": 2,
+        "replies_received": 0,
+        "replies_sent": 3,
+        "schedule": "RRR",
+        "server_deliveries": 3
+      },
+      "schedule": "RRR"
+    }
+  ]
+}

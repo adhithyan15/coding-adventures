@@ -520,7 +520,7 @@ func TestAbortAfterFinishDoesNotRevokeSealedRun(t *testing.T) {
 	if err := writer.Abort(); err != nil {
 		t.Fatalf("Abort sealed writer=%v", err)
 	}
-	if store.records[attempt.ID].state != runSealed || store.records[attempt.ID].receipt != receipt.Run {
+	if store.state.records[attempt.ID].state != runSealed || store.state.records[attempt.ID].receipt != receipt.Run {
 		t.Fatal("Abort revoked or changed the sealed run")
 	}
 	reader, err := store.Open(attempt.ID)
@@ -633,7 +633,7 @@ func TestReaderRequiresReceiptMatchAtVerifiedEOF(t *testing.T) {
 	if _, err := writer.Finish(); err != nil {
 		t.Fatal(err)
 	}
-	store.records[attempt.ID].receipt.Checksum++
+	store.state.records[attempt.ID].receipt.Checksum++
 	reader, err := store.Open(attempt.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -815,11 +815,138 @@ func TestOpenPreservesRawErrorAndClosesReturnedHandle(t *testing.T) {
 	}
 	backend.openErr = errCreate
 	backend.openFileOnError = true
+	backend.readCloseErrors = map[ID]error{attempt.ID: errClose}
 	if _, err := store.Open(attempt.ID); err != errCreate {
 		t.Fatalf("Open() error=%v, want exact raw error", err)
 	}
-	if backend.readCloseCalls != 1 {
-		t.Fatalf("partial Open handle close calls=%d", backend.readCloseCalls)
+	if backend.readCloseCalls != 1 || store.state.readers[attempt.ID] != nil {
+		t.Fatalf("partial Open handle close calls=%d reader slot=%v", backend.readCloseCalls, store.state.readers[attempt.ID])
+	}
+	_ = store.Close()
+}
+
+func TestOpenWithReceiptRetainsEveryFailedAdmissionClose(t *testing.T) {
+	tests := []struct {
+		name             string
+		configure        func(*fakeBackend, ID)
+		wantPrimary      error
+		wantAcquired     bool
+		wantCloseAttempt bool
+		wantCloseError   error
+	}{
+		{
+			name: "backend error after returning handle",
+			configure: func(backend *fakeBackend, _ ID) {
+				backend.openErr = errCreate
+				backend.openFileOnError = true
+			},
+			wantPrimary: errCreate, wantAcquired: true, wantCloseAttempt: true, wantCloseError: errClose,
+		},
+		{
+			name: "backend error after handle close succeeds",
+			configure: func(backend *fakeBackend, _ ID) {
+				backend.openErr = errCreate
+				backend.openFileOnError = true
+				backend.readCloseErrors = map[ID]error{}
+			},
+			wantPrimary: errCreate, wantAcquired: true, wantCloseAttempt: true,
+		},
+		{
+			name: "extent mismatch",
+			configure: func(backend *fakeBackend, _ ID) {
+				backend.openSizeDelta = 1
+			},
+			wantPrimary: ErrExtentMismatch, wantAcquired: true, wantCloseAttempt: true, wantCloseError: errClose,
+		},
+		{
+			name: "ordered run admission error",
+			configure: func(backend *fakeBackend, id ID) {
+				backend.files[id].data[0] ^= 0x40
+			},
+			wantPrimary: orderedrun.ErrInvalidHeader, wantAcquired: true, wantCloseAttempt: true, wantCloseError: errClose,
+		},
+		{
+			name: "typed nil is no acquired handle",
+			configure: func(backend *fakeBackend, _ ID) {
+				backend.openTypedNil = true
+			},
+			wantPrimary: ErrNilFile,
+		},
+		{
+			name: "backend error without handle",
+			configure: func(backend *fakeBackend, _ ID) {
+				backend.openErr = errCreate
+			},
+			wantPrimary: errCreate,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			backend := newBackend()
+			limits := testLimits()
+			limits.MaxOpenReaders = 1
+			store, err := New(backend, limits)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writer, attempt, err := store.Begin()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := writer.Finish(); err != nil {
+				t.Fatal(err)
+			}
+			test.configure(backend, attempt.ID)
+			if test.name != "backend error after handle close succeeds" {
+				backend.readCloseErrors = map[ID]error{attempt.ID: errClose}
+			}
+
+			reader, receipt, openErr := store.OpenWithReceipt(attempt.ID)
+			if reader != nil || openErr != test.wantPrimary {
+				t.Fatalf("OpenWithReceipt()=(%v,%+v,%v), want primary %v", reader, receipt, openErr, test.wantPrimary)
+			}
+			if receipt.ID != attempt.ID || receipt.HandleAcquired != test.wantAcquired || receipt.CloseAttempted != test.wantCloseAttempt || receipt.CloseError != test.wantCloseError {
+				t.Fatalf("receipt=%+v, want acquired handle and exact close refusal", receipt)
+			}
+			wantCloseCalls := 0
+			if test.wantCloseAttempt {
+				wantCloseCalls = 1
+			}
+			if backend.readCloseCalls != wantCloseCalls || store.state.readers[attempt.ID] != nil || store.LiveRuns() != 1 {
+				t.Fatalf("close calls=%d reader slot=%v live runs=%d", backend.readCloseCalls, store.state.readers[attempt.ID], store.LiveRuns())
+			}
+
+			// A refusal did not register a reader. After clearing the injected
+			// backend failures, the same sealed ID can use the sole reader slot.
+			backend.openErr = nil
+			backend.openFileOnError = false
+			backend.openTypedNil = false
+			backend.openSizeDelta = 0
+			backend.readCloseErrors = nil
+			if test.name == "ordered run admission error" {
+				backend.files[attempt.ID].data[0] ^= 0x40
+			}
+			reopened, successReceipt, reopenErr := store.OpenWithReceipt(attempt.ID)
+			if reopenErr != nil || reopened == nil || !successReceipt.HandleAcquired || successReceipt.CloseAttempted || successReceipt.CloseError != nil {
+				t.Fatalf("successful reopen=(%v,%+v,%v)", reopened, successReceipt, reopenErr)
+			}
+			if err := reopened.Close(); err != nil {
+				t.Fatalf("close reopened reader: %v", err)
+			}
+			_ = store.Close()
+		})
+	}
+}
+
+func TestOpenWithReceiptReportsValidationRefusalWithoutHandle(t *testing.T) {
+	backend := newBackend()
+	store, err := New(backend, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, receipt, openErr := store.OpenWithReceipt(9)
+	if reader != nil || openErr != ErrUnknownID || receipt != (OpenReceipt{ID: 9}) || backend.openCalls != 0 {
+		t.Fatalf("unknown admission=(%v,%+v,%v) opens=%d", reader, receipt, openErr, backend.openCalls)
 	}
 	_ = store.Close()
 }
@@ -989,6 +1116,9 @@ func TestZeroValuesReturnTypedRefusals(t *testing.T) {
 	if _, _, err := store.Begin(); !errors.Is(err, ErrNilBackend) {
 		t.Fatalf("nil Store.Begin() = %v", err)
 	}
+	if reader, receipt, err := store.OpenWithReceipt(1); reader != nil || receipt != (OpenReceipt{ID: 1}) || !errors.Is(err, ErrNilBackend) {
+		t.Fatalf("nil Store.OpenWithReceipt()=(%v,%+v,%v)", reader, receipt, err)
+	}
 	if _, err := store.Open(1); !errors.Is(err, ErrNilBackend) {
 		t.Fatalf("nil Store.Open() = %v", err)
 	}
@@ -1012,4 +1142,255 @@ func TestZeroValuesReturnTypedRefusals(t *testing.T) {
 	if _, ok := reader.Verified(); ok || reader.CleanupError() != nil || reader.Close() != nil {
 		t.Fatal("nil Reader accessors/Close returned unexpected state")
 	}
+}
+
+func TestZeroStoreCopyAndCloseKeepLegacyIndependentZeroBehavior(t *testing.T) {
+	var store Store
+	copyBeforeClose := store
+	if _, _, err := store.Begin(); !errors.Is(err, ErrAttemptLimit) {
+		t.Fatalf("zero Store.Begin() = %v, want ErrAttemptLimit", err)
+	}
+	if reader, receipt, err := store.OpenWithReceipt(1); reader != nil || receipt != (OpenReceipt{ID: 1}) || !errors.Is(err, ErrUnknownID) {
+		t.Fatalf("zero Store.OpenWithReceipt()=(%v,%+v,%v), want unknown ID", reader, receipt, err)
+	}
+	if err := store.Remove(1); !errors.Is(err, ErrUnknownID) {
+		t.Fatalf("zero Store.Remove() = %v, want ErrUnknownID", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("zero Store.Close() = %v", err)
+	}
+	if _, _, err := store.Begin(); !errors.Is(err, ErrStoreClosed) {
+		t.Fatalf("closed zero Store.Begin() = %v, want ErrStoreClosed", err)
+	}
+	if _, err := store.Open(1); !errors.Is(err, ErrStoreClosed) {
+		t.Fatalf("closed zero Store.Open() = %v, want ErrStoreClosed", err)
+	}
+	if err := store.Remove(1); !errors.Is(err, ErrUnknownID) {
+		t.Fatalf("closed zero Store.Remove() = %v, want ErrUnknownID", err)
+	}
+	// A value copied before either zero wrapper has state remains independent.
+	if _, _, err := copyBeforeClose.Begin(); !errors.Is(err, ErrAttemptLimit) {
+		t.Fatalf("independent zero copy Begin() = %v, want ErrAttemptLimit", err)
+	}
+	if err := copyBeforeClose.Close(); err != nil {
+		t.Fatalf("independent zero copy Close() = %v", err)
+	}
+	if _, _, err := store.Begin(); !errors.Is(err, ErrStoreClosed) {
+		t.Fatalf("closing zero copy affected original: Begin() = %v", err)
+	}
+}
+
+func TestCopiedStoreSharesWriterCloseAndHandleOwnerSurvivesWrapperReassignment(t *testing.T) {
+	oldBackend := newBackend()
+	store, err := New(oldBackend, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias := *store
+	writer, attempt, err := alias.Begin()
+	if err != nil || attempt.ID != 1 {
+		t.Fatalf("Begin()=(%v,%+v,%v)", writer, attempt, err)
+	}
+	newBackend := newBackend()
+	replacement, err := New(newBackend, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	*store = *replacement
+	entry := memtable.Entry{InternalKey: encoded(t, "a", 1), Value: []byte("v")}
+	if err := writer.Append(entry); err != nil {
+		t.Fatalf("writer redirected by wrapper assignment: %v", err)
+	}
+	receipt, err := writer.Finish()
+	if err != nil || !receipt.Sealed || receipt.ID != attempt.ID {
+		t.Fatalf("old writer Finish()=(%+v,%v)", receipt, err)
+	}
+	if newBackend.files[attempt.ID] != nil || oldBackend.files[attempt.ID] == nil {
+		t.Fatal("writer used reassigned Store backend")
+	}
+	reader, err := alias.Open(attempt.ID)
+	if err != nil {
+		t.Fatalf("issuer alias Open() = %v", err)
+	}
+	if got, more, err := reader.Next(); err != nil || !more || !bytes.Equal(got.Value, entry.Value) {
+		t.Fatalf("old reader first Next()=(%+v,%v,%v)", got, more, err)
+	}
+	if _, more, err := reader.Next(); err != nil || more {
+		t.Fatalf("old reader EOF Next()=(more=%v, err=%v)", more, err)
+	}
+	if err := alias.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.Finish(); err != nil {
+		t.Fatalf("finished writer receipt lost after alias Close: %v", err)
+	}
+	if err := alias.Remove(attempt.ID); err != nil {
+		t.Fatalf("old alias lost issuer state after wrapper assignment: %v", err)
+	}
+	if oldBackend.files[attempt.ID] != nil {
+		t.Fatal("issuer backend file not removed")
+	}
+}
+
+func TestCopiedStoreCloseIsSharedExactlyOnce(t *testing.T) {
+	backend := newBackend()
+	store, err := New(backend, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias := *store
+	writer, _, err := store.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := backend.files[writer.ID()]
+	file.closeErr = errClose
+	if err := alias.Close(); err != errClose {
+		t.Fatalf("alias Close() = %v, want %v", err, errClose)
+	}
+	if err := store.Close(); err != errClose {
+		t.Fatalf("shared repeated Close() = %v, want retained %v", err, errClose)
+	}
+	if file.closeCalls != 1 {
+		t.Fatalf("active writer close calls=%d, want exactly one", file.closeCalls)
+	}
+	if _, _, err := store.Begin(); !errors.Is(err, ErrStoreClosed) {
+		t.Fatalf("original Begin after alias Close() = %v", err)
+	}
+}
+
+func TestCopiedStoreSharesReaderLimitAndCloseOnce(t *testing.T) {
+	backend := newBackend()
+	limits := testLimits()
+	limits.MaxOpenReaders = 1
+	store, err := New(backend, limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []ID
+	for range 2 {
+		writer, attempt, err := store.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Finish(); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, attempt.ID)
+	}
+	firstAlias := *store
+	backend.readCloseErrors = map[ID]error{ids[0]: errClose}
+	reader, err := firstAlias.Open(ids[0])
+	if err != nil || reader == nil {
+		t.Fatalf("first alias Open()=(%v,%v)", reader, err)
+	}
+	afterOpen := *store
+	if other, err := afterOpen.Open(ids[1]); other != nil || !errors.Is(err, ErrReaderLimit) {
+		t.Fatalf("copy Open past shared reader limit()=(%v,%v), want ErrReaderLimit", other, err)
+	}
+	if backend.openCalls != 1 {
+		t.Fatalf("reader-limit refusal called Backend.Open; calls=%d", backend.openCalls)
+	}
+	if err := afterOpen.Close(); err != errClose {
+		t.Fatalf("alias Close()=%v, want reader close error %v", err, errClose)
+	}
+	if backend.readCloseCalls != 1 {
+		t.Fatalf("shared Close reader close calls=%d, want exactly one", backend.readCloseCalls)
+	}
+	if err := store.Close(); err != errClose {
+		t.Fatalf("repeated Close()=%v, want retained error %v", err, errClose)
+	}
+	if _, err := firstAlias.Open(ids[1]); !errors.Is(err, ErrStoreClosed) {
+		t.Fatalf("original alias Open after Close() = %v, want ErrStoreClosed", err)
+	}
+	if err := store.Remove(ids[0]); err != nil {
+		t.Fatalf("shared owner lost known ID after Close: %v", err)
+	}
+}
+
+// FuzzOpenWithReceiptAdmissionModel crosses handle acquisition with the
+// backend-open, extent, codec, and successful admission paths. Its second
+// input toggles close refusal, so both exact successful close and unresolved
+// close outcomes remain observable.
+func FuzzOpenWithReceiptAdmissionModel(f *testing.F) {
+	for mode := byte(0); mode < 6; mode++ {
+		f.Add(mode, byte(0))
+		f.Add(mode, byte(1))
+	}
+	f.Fuzz(func(t *testing.T, mode, flags byte) {
+		backend := newBackend()
+		limits := testLimits()
+		limits.MaxOpenReaders = 1
+		store, err := New(backend, limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writer, attempt, err := store.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Finish(); err != nil {
+			t.Fatal(err)
+		}
+
+		mode %= 6
+		closeRefuses := flags&1 != 0
+		var wantPrimary error
+		wantAcquired, wantCloseAttempted := true, false
+		switch mode {
+		case 0:
+			backend.openErr = errCreate
+			backend.openFileOnError = true
+			wantPrimary, wantCloseAttempted = errCreate, true
+		case 1:
+			backend.openSizeDelta = 1
+			wantPrimary, wantCloseAttempted = ErrExtentMismatch, true
+		case 2:
+			backend.files[attempt.ID].data[0] ^= 0x40
+			wantPrimary, wantCloseAttempted = orderedrun.ErrInvalidHeader, true
+		case 3:
+			// A valid Open transfers the handle to RunReader.
+		case 4:
+			backend.openTypedNil = true
+			wantPrimary, wantAcquired = ErrNilFile, false
+		case 5:
+			backend.openErr = errCreate
+			wantPrimary, wantAcquired = errCreate, false
+		}
+		if closeRefuses && wantCloseAttempted {
+			backend.readCloseErrors = map[ID]error{attempt.ID: errClose}
+		}
+
+		reader, receipt, openErr := store.OpenWithReceipt(attempt.ID)
+		if openErr != wantPrimary {
+			t.Fatalf("primary error=%v want exact %v", openErr, wantPrimary)
+		}
+		wantCloseError := error(nil)
+		if closeRefuses && wantCloseAttempted {
+			wantCloseError = errClose
+		}
+		if receipt != (OpenReceipt{ID: attempt.ID, HandleAcquired: wantAcquired, CloseAttempted: wantCloseAttempted, CloseError: wantCloseError}) {
+			t.Fatalf("receipt=%+v acquired=%v closeAttempted=%v closeError=%v", receipt, wantAcquired, wantCloseAttempted, wantCloseError)
+		}
+		if mode == 3 {
+			if reader == nil || store.state.readers[attempt.ID] != reader || backend.readCloseCalls != 0 {
+				t.Fatalf("successful admission reader=%v slot=%v closes=%d", reader, store.state.readers[attempt.ID], backend.readCloseCalls)
+			}
+			if err := reader.Close(); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			if reader != nil || store.state.readers[attempt.ID] != nil {
+				t.Fatalf("failed admission reader=%v slot=%v", reader, store.state.readers[attempt.ID])
+			}
+			wantCalls := 0
+			if wantCloseAttempted {
+				wantCalls = 1
+			}
+			if backend.readCloseCalls != wantCalls {
+				t.Fatalf("close calls=%d want %d", backend.readCloseCalls, wantCalls)
+			}
+		}
+		_ = store.Close()
+	})
 }

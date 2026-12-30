@@ -49,7 +49,7 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser } from "@coding-adventures/cli-builder";
+import { Parser, flagValues, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -438,8 +438,8 @@ function main(): void {
     process.exit(0);
   }
 
-  const flags = result.flags || {};
-  const args = result.args || {};
+  const flags = flagValues(result);
+  const args = operands(result);
 
   const file1Path = args.file1 as string;
   const file2Path = args.file2 as string || "-";

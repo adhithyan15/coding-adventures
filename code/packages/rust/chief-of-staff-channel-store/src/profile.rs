@@ -69,6 +69,8 @@ pub const fn channel_store_error_code(error: &ChannelStoreError) -> &'static str
         ChannelStoreError::PendingHeaderMismatch => "pending_header_mismatch",
         ChannelStoreError::ConflictingRecord(_) => "conflicting_record",
         ChannelStoreError::ConcurrentUpdate => "concurrent_update",
+        // The commit's failure is what the operation failed with.
+        ChannelStoreError::ReservationNotReleased { cause, .. } => channel_store_error_code(cause),
         ChannelStoreError::InvalidReceiverId => "invalid_receiver_id",
         ChannelStoreError::InvalidPageSize => "invalid_page_size",
         ChannelStoreError::AcknowledgementRegression { .. } => "acknowledgement_regression",

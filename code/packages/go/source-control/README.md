@@ -70,5 +70,5 @@ p := sourcecontrol.ChangeList{Data: data, Limits: sourcecontrol.DefaultLimits()}
 
 ```sh
 go test -count=1 -coverpkg=./... -cover ./...   # 100% of statements
-go test -run=^$ -fuzz=FuzzChangeList -fuzztime=10s .
+go test -run=^$ -fuzz=FuzzChangeList -fuzztime=300000x .
 ```

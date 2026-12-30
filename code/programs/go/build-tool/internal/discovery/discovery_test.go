@@ -801,3 +801,21 @@ func TestDiscoverSkipsToolsReceiptProjections(t *testing.T) {
 		t.Errorf("expected package path %s, got %s", want, packages[0].Path)
 	}
 }
+
+// A Kiln plugin unit sits outside code/packages and code/programs. Left
+// "unknown" it cannot be hashed (HASH_PACKAGE_FAILED) and gets no go.mod
+// dependency edges, so both its language and its name are pinned here.
+func TestKilnPluginUnitIsAGoPackage(t *testing.T) {
+	for _, test := range []struct{ path, language, name string }{
+		{"/repo/code/kiln/plugins/npm", "go", "go/kiln-plugins/npm"},
+		{"/repo/code/kiln/plugins/npm/nested", "unknown", "unknown/nested"},
+		{"/repo/code/kiln/plugins", "unknown", "unknown/plugins"},
+		{"/repo/code/kiln/rules/npm", "unknown", "unknown/npm"},
+		{"/repo/kiln/plugins/npm", "unknown", "unknown/npm"},
+	} {
+		language := inferLanguage(test.path)
+		if name := inferPackageName(test.path, language); language != test.language || name != test.name {
+			t.Errorf("%s: got (%q, %q), want (%q, %q)", test.path, language, name, test.language, test.name)
+		}
+	}
+}

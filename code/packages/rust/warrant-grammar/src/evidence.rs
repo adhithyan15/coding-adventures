@@ -769,12 +769,55 @@ struct Cx<'c> {
     v1: bool,
     /// WX-A constructors: name -> (type name, index, arity).
     ctors: &'c HashMap<String, (String, usize, usize)>,
+    /// Instrument operation returns only in D202b's eligible ordinary-example
+    /// helpers. Excluded/legacy profiles and non-example expressions keep the
+    /// old bytes; eligible public example semantics and calls stay unchanged.
+    example_call_tracking: Option<String>,
+    /// Instrument adapter returns only in D202b's eligible ordinary subject
+    /// claim evaluator. Public/legacy claim paths keep their existing API.
+    claim_call_tracking: Option<String>,
+    /// The document builds sequences: every expression node is charged to a
+    /// `Meter` named `mt`, as the ground evaluator charges it (VER04k 2.7).
+    metered: bool,
 }
 
+/// Translate the expression of one evaluation (an example, a claim body, one
+/// refinement, ...).  In a metered document the evaluation gets its own meter.
 fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
+    let code = emit_node(e, cx)?;
+    Ok(if cx.metered {
+        format!("Meter::run(|mt| {code})")
+    } else {
+        code
+    })
+}
+
+/// Translate one node inside an evaluation: under the meter `mt` it costs one
+/// work unit and one depth level.
+fn emit_node(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
+    let code = emit_form(e, cx)?;
+    Ok(if cx.metered {
+        format!("mt.node(|| {code})")
+    } else {
+        code
+    })
+}
+
+fn emit_form(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
     let sp = span_of(e);
+    // The charges beyond the node's own are added only under the meter, so an
+    // unmetered document's text is unchanged.
+    let metered = cx.metered;
+    let charged = |method: &str, code: String| {
+        if metered {
+            format!("mt.{method}({code})")
+        } else {
+            code
+        }
+    };
     Ok(match e {
-        Expression::Grouped { inner, .. } => emit(inner, cx)?,
+        // A group is a node of its own (VER04k 2.7, S0 E3).
+        Expression::Grouped { inner, .. } => emit_node(inner, cx)?,
         Expression::Literal { lit, .. } => match lit {
             Literal::Bool(b) => format!("V::Bool({b})"),
             Literal::U64(n) if cx.v1 => format!("V::Fixed(F::U64, {n}i128)"),
@@ -790,20 +833,20 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
                     "V::Bytes(Vec::new())".into()
                 } else {
                     let items: Vec<String> = bytes.iter().map(|b| format!("0x{b:02x}")).collect();
-                    format!("V::Bytes(vec![{}])", items.join(", "))
+                    charged("build", format!("V::Bytes(vec![{}])", items.join(", ")))
                 }
             }
         },
         Expression::Unary { op, operand, .. } => match op {
-            UnaryOp::Not => format!("V::Bool(!{}.truthy())", emit(operand, cx)?),
-            UnaryOp::Neg if cx.v1 => format!("V::neg(&{})", emit(operand, cx)?),
+            UnaryOp::Not => format!("V::Bool(!{}.truthy())", emit_node(operand, cx)?),
+            UnaryOp::Neg if cx.v1 => format!("V::neg(&{})", emit_node(operand, cx)?),
             UnaryOp::Neg => return Err(unsupported("unary minus", sp)),
         },
         Expression::Binary {
             op, left, right, ..
         } => {
-            let l = emit(left, cx)?;
-            let r = emit(right, cx)?;
+            let l = emit_node(left, cx)?;
+            let r = emit_node(right, cx)?;
             match op {
                 BinaryOp::Eq => format!("V::Bool({l} == {r})"),
                 BinaryOp::NotEq => format!("V::Bool({l} != {r})"),
@@ -826,9 +869,9 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
             ..
         } => format!(
             "(if {}.truthy() {{ {} }} else {{ {} }})",
-            emit(condition, cx)?,
-            emit(then_branch, cx)?,
-            emit(else_branch, cx)?
+            emit_node(condition, cx)?,
+            emit_node(then_branch, cx)?,
+            emit_node(else_branch, cx)?
         ),
         Expression::Reference {
             name, widths, args, ..
@@ -838,8 +881,17 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
             // error constructor of the same spelling (VER04j section 4.3).
             if cx.v1 && segs.len() >= 2 && args.is_none() && cx.binders.contains(segs[0]) {
                 let mut out = format!("b_{}", segs[0]);
+                if cx.metered {
+                    out = format!("mt.copy(&{out})");
+                }
                 for f in &segs[1..] {
-                    let _ = write!(out, ".field(\"{f}\")");
+                    if cx.metered {
+                        out = format!(
+                            "{{ let base = {out}; mt.project(|| base.field_ref(\"{f}\")) }}"
+                        );
+                    } else {
+                        let _ = write!(out, ".field(\"{f}\")");
+                    }
                 }
                 return Ok(out);
             }
@@ -848,7 +900,7 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
                 if let Some((ty, idx, arity)) = cx.ctors.get(segs[0]) {
                     let mut parts = Vec::new();
                     for a in args.iter().flat_map(|l| l.iter()) {
-                        parts.push(emit(a, cx)?);
+                        parts.push(emit_node(a, cx)?);
                     }
                     if parts.len() != *arity || !widths.is_empty() {
                         return Err(unsupported(
@@ -856,15 +908,18 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
                             sp,
                         ));
                     }
-                    return Ok(format!(
-                        "V::Con(\"{ty}\", {idx}, \"{}\", vec![{}])",
-                        segs[0],
-                        parts.join(", ")
+                    return Ok(charged(
+                        "composite",
+                        format!(
+                            "V::Con(\"{ty}\", {idx}, \"{}\", vec![{}])",
+                            segs[0],
+                            parts.join(", ")
+                        ),
                     ));
                 }
             }
             if segs.len() == 2 && cx.errors.contains(segs[0]) && args.is_none() {
-                return Ok(format!("V::Name(\"{}\".into())", segs[1]));
+                return Ok(charged("build", format!("V::Name(\"{}\".into())", segs[1])));
             }
             if segs.len() != 1 {
                 return Err(unsupported(format!("reference {}", segs.join(".")), sp));
@@ -873,7 +928,11 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
             match args {
                 None => {
                     if cx.binders.contains(n) {
-                        format!("b_{n}.clone()")
+                        if cx.metered {
+                            format!("mt.copy(&b_{n})")
+                        } else {
+                            format!("b_{n}.clone()")
+                        }
                     } else if cx.v1 && n == "None" {
                         "V::Opt(None)".to_string()
                     } else {
@@ -883,25 +942,45 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
                 Some(list) => {
                     let mut parts = Vec::new();
                     for a in list {
-                        parts.push(emit(a, cx)?);
+                        parts.push(emit_node(a, cx)?);
                     }
-                    let v1_call = if cx.v1 && !cx.models.contains(n) && !cx.ops.contains_key(n) {
-                        emit_v1_call(n, widths, &parts, sp)?
+                    let builtin = !cx.models.contains(n) && !cx.ops.contains_key(n);
+                    let v1_call = if cx.v1 && builtin {
+                        if cx.metered {
+                            emit_metered_v1_call(n, widths, &parts, sp)?
+                        } else {
+                            emit_v1_call(n, widths, &parts, sp)?
+                        }
                     } else {
                         None
                     };
                     match n {
                         _ if v1_call.is_some() => v1_call.unwrap(),
-                        "Ok" if parts.len() == 1 => format!("V::Ok(Box::new({}))", parts[0]),
-                        "Err" if parts.len() == 1 => format!("V::err_of({})", parts[0]),
+                        "Ok" if parts.len() == 1 => {
+                            charged("build", format!("V::Ok(Box::new({}))", parts[0]))
+                        }
+                        "Err" if parts.len() == 1 => {
+                            charged("build", format!("V::err_of({})", parts[0]))
+                        }
                         "len" if parts.len() == 1 => format!("{}.length()", parts[0]),
                         // WX-H: byte-string `concat`, so a claim can build a
                         // well-formed stream for the operation under test.
                         "concat" if cx.v1 && parts.len() == 2 => {
-                            format!("V::concat(&{}, &{})", parts[0], parts[1])
+                            if cx.metered {
+                                format!(
+                                    "{{ let w0 = {}; let w1 = {}; mt.concat(&w0, &w1); V::concat(&w0, &w1) }}",
+                                    parts[0], parts[1]
+                                )
+                            } else {
+                                format!("V::concat(&{}, &{})", parts[0], parts[1])
+                            }
                         }
                         _ if cx.models.contains(n) => {
-                            format!("model_{n}({})", parts.join(", "))
+                            let mut args = parts.clone();
+                            if cx.metered {
+                                args.insert(0, "mt".to_string());
+                            }
+                            format!("model_{n}({})", args.join(", "))
                         }
                         _ if cx.ops.contains_key(n) => {
                             if !cx.allow_ops {
@@ -925,11 +1004,22 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
                                     }
                                 }
                             }
-                            format!(
+                            let call = format!(
                                 "op_{n}(&[{}], &[{}], fault)",
                                 ws.join(", "),
                                 parts.join(", ")
-                            )
+                            );
+                            if let Some(example_name) = &cx.example_call_tracking {
+                                format!(
+                                    "V::__warrant_d202_example_after_adapter_{example_name}(\"{n}\", __warrant_d202_example_target_op, __warrant_d202_example_completed, {call})"
+                                )
+                            } else if let Some(claim_name) = &cx.claim_call_tracking {
+                                format!(
+                                    "V::__warrant_d202_claim_after_adapter_{claim_name}(\"{n}\", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, {call})"
+                                )
+                            } else {
+                                call
+                            }
                         }
                         _ => return Err(unsupported(format!("call to `{n}`"), sp)),
                     }
@@ -939,21 +1029,26 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
         Expression::Tuple { elements, .. } => {
             let mut parts = Vec::new();
             for el in elements {
-                parts.push(emit(el, cx)?);
+                parts.push(emit_node(el, cx)?);
             }
-            format!("V::Tup(vec![{}])", parts.join(", "))
+            charged("composite", format!("V::Tup(vec![{}])", parts.join(", ")))
         }
         Expression::Project { base, key, .. } => {
-            let b = emit(base, cx)?;
-            match key {
-                ProjKey::Index(i) => format!("{b}.proj({i})"),
-                ProjKey::Field(f) => format!("{b}.field(\"{f}\")"),
+            let b = emit_node(base, cx)?;
+            let (get, arg) = match key {
+                ProjKey::Index(i) => ("proj", i.to_string()),
+                ProjKey::Field(f) => ("field", format!("\"{f}\"")),
+            };
+            if cx.metered {
+                format!("{{ let base = {b}; mt.project(|| base.{get}_ref({arg})) }}")
+            } else {
+                format!("{b}.{get}({arg})")
             }
         }
         // WX-A `match`: a closure tries each arm's pattern in order; the checker
         // has proved one matches (VER04j sections 4.3 and 4.5).
         Expression::Match { target, arms, .. } => {
-            let mut out = format!("(|| -> V {{\nlet s = {};\n", emit(target, cx)?);
+            let mut out = format!("(|| -> V {{\nlet s = {};\n", emit_node(target, cx)?);
             for arm in arms {
                 let mut names = Vec::new();
                 let pat = emit_pattern(&arm.pattern, cx, &mut names, sp)?;
@@ -962,7 +1057,7 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
                     .filter(|n| cx.binders.insert((*n).clone()))
                     .cloned()
                     .collect();
-                let body = emit(&arm.body, cx)?;
+                let body = emit_node(&arm.body, cx)?;
                 for n in &added {
                     cx.binders.remove(n);
                 }
@@ -973,9 +1068,22 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
                         let _ = write!(lets, "let b_{n} = it.next().expect(\"binder\"); ");
                     }
                 }
+                // The arm's scope copies the values already bound, then adds
+                // the pattern's.
+                let (matcher, scope) = if cx.metered {
+                    let mut bound: Vec<String> =
+                        cx.binders.iter().map(|b| format!("&b_{b}")).collect();
+                    bound.sort();
+                    (
+                        "mt.pat_match",
+                        format!("mt.copy_env(&[{}]); ", bound.join(", ")),
+                    )
+                } else {
+                    ("pat_match", String::new())
+                };
                 let _ = writeln!(
                     out,
-                    "{{ let mut bs: Vec<V> = Vec::new(); if pat_match(&{pat}, &s, &mut bs) {{ {lets}return {body}; }} }}"
+                    "{{ let mut bs: Vec<V> = Vec::new(); if {matcher}(&{pat}, &s, &mut bs) {{ {scope}{lets}return {body}; }} }}"
                 );
             }
             out.push_str("panic!(\"non-exhaustive match\")\n})()");
@@ -991,9 +1099,14 @@ fn emit(e: &Expression<'_>, cx: &mut Cx<'_>) -> Result<String, CodegenError> {
             }
             let mut parts = Vec::new();
             for el in elements {
-                parts.push(emit(el, cx)?);
+                parts.push(emit_node(el, cx)?);
             }
-            format!("V::List(vec![{}])", parts.join(", "))
+            let list = format!("V::List(vec![{}])", parts.join(", "));
+            if cx.metered {
+                format!("{{ mt.list_len({}); mt.composite({list}) }}", parts.len())
+            } else {
+                list
+            }
         }
         Expression::Quantified { .. } => {
             return Err(unsupported("quantifier inside a body", sp));
@@ -1082,10 +1195,10 @@ fn emit_v1_call(
     let arity = match name {
         "max_value" | "min_value" => 0,
         "widen" | "wrap" | "try" | "to_int" | "to_nat" | "bit_not" | "popcount" | "clz" | "ctz"
-        | "be_bytes" | "le_bytes" | "from_be" | "from_le" | "Some" | "fixed" => 1,
+        | "be_bytes" | "le_bytes" | "from_be" | "from_le" | "Some" | "fixed" | "to_bytes" => 1,
         "checked_add" | "checked_sub" | "checked_mul" | "div" | "rem" | "div_trunc"
         | "rem_trunc" | "unwrap_or" | "imin" | "imax" | "bit_and" | "bit_or" | "bit_xor"
-        | "shl" | "shr" | "sar" | "rotl" | "rotr" | "bit" | "take" | "drop" => 2,
+        | "shl" | "shr" | "sar" | "rotl" | "rotr" | "bit" | "take" | "drop" | "replicate" => 2,
         "slice" => 3,
         _ => return Ok(None),
     };
@@ -1136,14 +1249,87 @@ fn emit_v1_call(
         "bit" => format!("V::bit(&{}, &{})", p[0], p[1]),
         "be_bytes" => format!("V::endian_bytes(true, &{})", p[0]),
         "le_bytes" => format!("V::endian_bytes(false, &{})", p[0]),
-        // WX-D1 (VER04k 2.2) for evidence bodies: the pilot's split claims.
-        // `replicate`/`range`/`to_list`/`to_bytes` stay refused here until a
-        // document needs them (the ground evaluator already has them).
+        // WX-D1 (VER04k 2.2) for evidence bodies: the pilot's split claims, and
+        // the two builders a hostile-input model needs to state a limit value.
+        // `range`/`to_list` stay refused here until a document needs them (the
+        // ground evaluator already has them).
         "take" => format!("V::seq_take(&{}, &{})", p[0], p[1]),
         "drop" => format!("V::seq_drop(&{}, &{})", p[0], p[1]),
         "slice" => format!("V::seq_slice(&{}, &{}, &{})", p[0], p[1], p[2]),
+        "replicate" => format!("V::seq_replicate(&{}, &{})", p[0], p[1]),
+        "to_bytes" => format!("V::seq_to_bytes(&{})", p[0]),
         "from_be" => format!("V::from_endian(true, {}, &{})", t()?, p[0]),
         _ => format!("V::from_endian(false, {}, &{})", t()?, p[0]),
+    }))
+}
+
+/// What a metered harness must know about names, which its values do not all
+/// carry: an error value keeps only its case, and a value does not say whether
+/// its constructor is a record.  Both are the ground evaluator's charges.
+fn meter_name_tables(env: &TyEnv<'_>) -> String {
+    let mut cases: BTreeMap<&str, usize> = BTreeMap::new();
+    for (name, list) in &env.errors {
+        for case in list {
+            let len = cases.entry(case).or_insert(0);
+            // Two errors sharing a case name: charge the longer, so the meter
+            // is never below the ground evaluator's.
+            *len = (*len).max(name.len());
+        }
+    }
+    let mut out = String::from(
+        "#[allow(unused_variables)]\nfn err_ty_len(case: &str) -> u64 {\n    match case {\n",
+    );
+    for (case, len) in cases {
+        let _ = writeln!(out, "        \"{case}\" => {len},");
+    }
+    // A host's unknown case: the identifier cap, the most a name can cost.
+    out.push_str("        _ => 128,\n    }\n}\n\n");
+    let records: Vec<String> = env.fields.keys().map(|t| format!("\"{t}\"")).collect();
+    let _ = write!(
+        out,
+        "#[allow(unused_variables)]\nfn is_record(ty: &str) -> bool {{\n    let records: &[&str] = &[{}];\n    records.contains(&ty)\n}}\n\n",
+        records.join(", ")
+    );
+    out
+}
+
+/// `emit_v1_call` under the meter.  The operands are bound first, because the
+/// sequence forms charge from their values before anything is allocated.
+fn emit_metered_v1_call(
+    name: &str,
+    widths: &[Width<'_>],
+    p: &[String],
+    span: (usize, usize),
+) -> Result<Option<String>, CodegenError> {
+    let names: Vec<String> = (0..p.len()).map(|i| format!("w{i}")).collect();
+    let Some(call) = emit_v1_call(name, widths, &names, span)? else {
+        return Ok(None);
+    };
+    let binds: String = names
+        .iter()
+        .zip(p)
+        .map(|(n, code)| format!("let {n} = {code}; "))
+        .collect();
+    let refs: Vec<String> = names.iter().map(|n| format!("&{n}")).collect();
+    let method = if name == "drop" { "drop_" } else { name };
+    Ok(Some(match name {
+        "take" | "drop" | "slice" | "replicate" | "to_bytes" => {
+            format!("{{ {binds}mt.{method}({}); {call} }}", refs.join(", "))
+        }
+        // Passes a value through: a copy, no new data.  The branch is chosen
+        // by reference, so nothing is cloned before the copy is admitted.
+        "unwrap_or" => format!("{{ {binds}mt.copy(V::unwrap_or_ref(&w0, &w1)) }}"),
+        // A `Some` answer copies its operand, then owns the data.
+        "fixed" => match widths {
+            [Width::Literal(n)] => {
+                format!("{{ {binds}mt.fixed(&w0, {n}usize); mt.build({call}) }}")
+            }
+            _ => return Err(unsupported("`fixed` needs one literal width", span)),
+        },
+        "shl" | "shr" | "sar" | "rotl" | "rotr" | "popcount" => {
+            format!("{{ {binds}mt.shift_work(&w0); mt.build({call}) }}")
+        }
+        _ => format!("{{ {binds}mt.build({call}) }}"),
     }))
 }
 
@@ -1621,10 +1807,15 @@ fn expand_prelude(faults: &str, features: &BTreeSet<&str>) -> String {
     let mut stack: Vec<(bool, bool)> = Vec::new();
     let mut skip_empty_after_disabled_state_roles = false;
     for line in PRELUDE.lines() {
-        if let Some(f) = line.strip_prefix("//@if ") {
+        let condition = line
+            .strip_prefix("//@if ")
+            .map(|feature| (feature.trim(), false))
+            .or_else(|| line.strip_prefix("//@ifnot ").map(|feature| (feature.trim(), true)));
+        if let Some((feature, negated)) = condition {
             let outer = stack.last().map(|(active, _)| *active).unwrap_or(true);
-            let enabled = outer && features.contains(f.trim());
-            stack.push((enabled, f.trim() == "state_roles" && !enabled));
+            let feature_enabled = features.contains(feature);
+            let enabled = outer && if negated { !feature_enabled } else { feature_enabled };
+            stack.push((enabled, !negated && feature == "state_roles" && !enabled));
             continue;
         }
         if line == "//@endif" {
@@ -1646,6 +1837,62 @@ fn expand_prelude(faults: &str, features: &BTreeSet<&str>) -> String {
         skip_empty_after_disabled_state_roles = false;
         if line == "//@@FAULTS@@" {
             out.push_str(faults);
+        } else if line == "//@@EXHAUSTIVE_BODY@@" {
+            if features.contains("d202_exh") {
+                out.push_str(
+                    "    let (verdict, stats, _) = exhaustive_core(tys, admit, |env, fault| exhaustive_bool_case(holds, env, fault), fault);\n    (verdict, stats)\n",
+                );
+            } else {
+                out.push_str(
+                    r#"    let mut stats = Stats::default();
+    // Check the budget BEFORE materialising any domain: a hostile width would
+    // otherwise allocate gigabytes first and be refused afterwards.
+    if !within_budget(tys) {
+        return (
+            Verdict::fail("corpus-malformed", "exhaustive domain exceeds the budget"),
+            stats,
+        );
+    }
+    let domains: Vec<Vec<V>> = tys.iter().map(|t| domain(*t)).collect();
+    let mut idx = vec![0usize; domains.len()];
+    loop {
+        let env: Vec<V> = idx.iter().zip(&domains).map(|(i, d)| d[*i].clone()).collect();
+        if admit(&env) {
+            stats.cases += 1;
+            if !holds(&env, fault) {
+                return (
+                    Verdict::fail(
+                        "property-counterexample",
+                        counterexample_message("exhaustive suite falsified the claim", &env),
+                    ),
+                    stats,
+                );
+            }
+        } else {
+            stats.discarded += 1;
+        }
+        let mut pos = idx.len();
+        loop {
+            if pos == 0 {
+                if stats.cases == 0 {
+                    return (
+                        Verdict::fail("property-exhausted", "refinement admitted no case"),
+                        stats,
+                    );
+                }
+                return (Verdict::Pass, stats);
+            }
+            pos -= 1;
+            idx[pos] += 1;
+            if idx[pos] < domains[pos].len() {
+                break;
+            }
+            idx[pos] = 0;
+        }
+    }
+"#,
+                );
+            }
         } else if line.contains("//@@STATE_ROLE_PUBLICATION_GUARD@@") {
             let guard = if features.contains("state_roles") {
                 "\n        && publication.source_sha256.len() == 64\n        && publication.source_sha256.bytes().all(|byte| byte.is_ascii_hexdigit())\n        && STATE_ROLE_BINDINGS_SHA256.len() == 64\n        && STATE_ROLE_BINDINGS_SHA256.bytes().all(|byte| byte.is_ascii_hexdigit());"
@@ -4633,7 +4880,6 @@ fn build_evidence_registration_plan(
             file.span,
         ));
     }
-
     // WX-F driver rows are diagnostics and therefore never receive subject
     // credit. Their identities come from the checked operation and driver
     // declarations, not from any inferred source call.
@@ -5140,6 +5386,7 @@ pub fn compile_rust_evidence_harness_with_tables(
         tables,
         Some(checked),
         None,
+        false,
     )
 }
 
@@ -5222,6 +5469,7 @@ pub fn compile_rust_evidence_harness_with_source_context(
         tables,
         Some(checked),
         Some(&plan),
+        false,
     )
 }
 
@@ -5243,7 +5491,9 @@ pub fn generate_evidence_harness_with_tables(
     options: &EvidenceOptions,
     table_set: &TableSet<'_>,
 ) -> Result<String, CodegenError> {
-    generate_evidence_harness_with_tables_checked(file, manifest, options, table_set, None, None)
+    generate_evidence_harness_with_tables_checked(
+        file, manifest, options, table_set, None, None, false,
+    )
 }
 
 fn generate_evidence_harness_with_tables_checked(
@@ -5253,6 +5503,9 @@ fn generate_evidence_harness_with_tables_checked(
     table_set: &TableSet<'_>,
     checked: Option<&CheckedWarrantModule>,
     state_role_plan: Option<&crate::evidence::state_roles::CheckedStateRolePlan>,
+    // Set only by this function's own second pass (see `seqbuild` below): the
+    // document builds sequences, so it is composite and metered.
+    builds_sequences: bool,
 ) -> Result<String, CodegenError> {
     refuse_in_lane(file, Lane::RustEvidence)?;
     let _ = state_role_plan;
@@ -5353,6 +5606,12 @@ fn generate_evidence_harness_with_tables_checked(
     let module = file.name;
     let v1 = file.version == Version::V1;
     let env = TyEnv::new(file);
+    // D202b's first profile deliberately excludes any package with a WX-F
+    // driver binding: its current driven-work counter spans several members.
+    let has_driver_binding = manifest
+        .bindings
+        .values()
+        .any(|binding| binding.driver.is_some());
 
     // WX-E: every declared table must have been loaded (and verified) by the
     // caller; the copies' directory is embedded in a string literal, so it must
@@ -5442,6 +5701,7 @@ fn generate_evidence_harness_with_tables_checked(
     let comp = v1
         && (tables_need_comp
             || has_post
+            || builds_sequences
             || uses_composites(file, &env)
             || file.declarations.iter().any(|d| {
                 matches!(d, Declaration::Op(o) if matches!(shape_of(o, v1, &env), Ok(Shape::Composite | Shape::Inout)))
@@ -5551,12 +5811,19 @@ fn generate_evidence_harness_with_tables_checked(
                     widths: &mut widths,
                     v1,
                     ctors: &env.ctors,
+                    example_call_tracking: None,
+                    claim_call_tracking: None,
+                    metered: builds_sequences,
                 };
-                let params: Vec<String> = m
+                let mut params: Vec<String> = m
                     .params
                     .iter()
                     .map(|p| format!("b_{}: V", p.name))
                     .collect();
+                // A model runs under its caller's meter.
+                if builds_sequences {
+                    params.insert(0, "mt: &Meter".to_string());
+                }
                 let attr = if comp {
                     "#[allow(unused_variables, unused_mut)]\n"
                 } else {
@@ -5567,7 +5834,7 @@ fn generate_evidence_harness_with_tables_checked(
                     "{attr}fn model_{}({}) -> V {{\n    {}\n}}\n\n",
                     m.name,
                     params.join(", "),
-                    emit(b, &mut cx)?
+                    emit_node(b, &mut cx)?
                 );
             }
         }
@@ -5609,9 +5876,19 @@ fn generate_evidence_harness_with_tables_checked(
                     role_by_op.get(e.op).is_some_and(|role| {
                         role.role == crate::binding::StateRole::Init && role.init_example.is_some()
                     }),
+                    builds_sequences,
                 )?
             } else {
-                inout::post_monitor(o, e, &models, &ops, &errors, &env.ctors, &mut widths)?
+                inout::post_monitor(
+                    o,
+                    e,
+                    &models,
+                    &ops,
+                    &errors,
+                    &env.ctors,
+                    &mut widths,
+                    builds_sequences,
+                )?
             };
             body.push_str(&generated_post);
             ensures_of.insert(e.op, e);
@@ -5629,10 +5906,14 @@ fn generate_evidence_harness_with_tables_checked(
     struct Ex {
         name: String,
         op: String,
+        /// D202b's current example slice covers only unmonitored, non-driver
+        /// profiles. Other example wrappers retain their legacy verdict path.
+        typed_origin: bool,
         /// Every operation the body calls: negctl membership. `op` (the
         /// first) stays the display/manifest attribution.
         ops: Vec<String>,
     }
+    let typed_example_profile = !obs && !mixed_monitors && !has_post && !has_driver_binding;
     let mut examples: Vec<Ex> = Vec::new();
     for d in &file.declarations {
         if let Declaration::Example(ex) = d {
@@ -5667,6 +5948,9 @@ fn generate_evidence_harness_with_tables_checked(
                 widths: &mut widths,
                 v1,
                 ctors: &env.ctors,
+                example_call_tracking: typed_example_profile.then(|| ex.name.to_string()),
+                claim_call_tracking: None,
+                metered: builds_sequences,
             };
             if mixed_monitors {
                 let unroled_post_error = if role_enabled && has_post {
@@ -5700,6 +5984,20 @@ fn generate_evidence_harness_with_tables_checked(
                     ex.name,
                     emit(&ex.body, &mut cx)?
                 );
+            } else if typed_example_profile {
+                // Preserve the existing public example's one expression
+                // evaluation and raw unwind behavior. Negative controls call
+                // the private value helper once and classify that same value.
+                let _ = write!(
+                    body,
+                    "#[allow(unused_variables)]\nimpl V {{\n    fn __warrant_d202_example_after_adapter_{}(\n        actual_op: &str,\n        target_op: ::std::option::Option<&str>,\n        completed: &::std::cell::Cell<bool>,\n        value: V,\n    ) -> V {{\n        if target_op == ::std::option::Option::Some(actual_op) {{\n            completed.set(true);\n        }}\n        value\n    }}\n\n    fn __warrant_d202_example_eval_{}(\n        fault: Fault,\n        __warrant_d202_example_target_op: ::std::option::Option<&str>,\n        __warrant_d202_example_completed: &::std::cell::Cell<bool>,\n    ) -> V {{\n        {}\n    }}\n}}\n\n\
+                     #[allow(unused_variables)]\npub fn example_{}(fault: Fault) -> bool {{\n    let completed = ::std::cell::Cell::new(false);\n    V::__warrant_d202_example_eval_{}(fault, ::std::option::Option::None, &completed).truthy()\n}}\n\n",
+                    ex.name,
+                    ex.name,
+                    emit(&ex.body, &mut cx)?,
+                    ex.name,
+                    ex.name,
+                );
             } else {
                 let _ = write!(
                     body,
@@ -5711,9 +6009,14 @@ fn generate_evidence_harness_with_tables_checked(
             examples.push(Ex {
                 name: ex.name.to_string(),
                 op: op.to_string(),
+                typed_origin: typed_example_profile,
                 ops: all_ops,
             });
         }
+    }
+    let has_typed_example = examples.iter().any(|example| example.typed_origin);
+    if has_typed_example {
+        features.insert("d202_example");
     }
 
     // Claims.
@@ -5726,6 +6029,9 @@ fn generate_evidence_harness_with_tables_checked(
         ident: String,
         op: String,
         kind: ClaimKind,
+        /// D202b's first typed-origin slice is limited to ordinary subject
+        /// claims on exhaustive execution; other runner profiles stay legacy.
+        typed_exhaustive: bool,
         /// Every operation the body calls: negctl membership.
         ops: Vec<String>,
     }
@@ -5827,6 +6133,16 @@ fn generate_evidence_harness_with_tables_checked(
             Job::Real(c) => c.kind,
             _ => ClaimKind::Subject,
         };
+        let typed_exhaustive = matches!(job, Job::Real(_))
+            && claim_kind == ClaimKind::Subject
+            && !obs
+            && !mixed_monitors
+            && !has_post
+            && !has_driver_binding
+            && cbody.is_some();
+        if typed_exhaustive {
+            features.insert("d202_exh");
+        }
         if claims.iter().any(|c| c.ident == ident) {
             return Err(unsupported(
                 format!("generated claim name `{ident}` is already taken"),
@@ -5946,6 +6262,9 @@ fn generate_evidence_harness_with_tables_checked(
             widths: &mut widths,
             v1,
             ctors: &env.ctors,
+            example_call_tracking: None,
+            claim_call_tracking: typed_exhaustive.then(|| ident.clone()),
+            metered: builds_sequences,
         };
         let binds: String = binders
             .iter()
@@ -5957,14 +6276,24 @@ fn generate_evidence_harness_with_tables_checked(
         // would be evaluated by the faulted adapter and so change which cases
         // a negative control admits.
         cx.allow_ops = false;
+        // The same predicates under the claim instance's own meter: admission
+        // is charged to the instance (VER04k 2.7, S0 E14).
+        let mut charged_admit = String::from("true");
         for p in binders.iter() {
             if let Some(r) = &p.refinement {
                 features.insert("refine");
                 let _ = write!(admit, " && {}.truthy()", emit(r, &mut cx)?);
+                if builds_sequences {
+                    let _ = write!(charged_admit, " && {}.truthy()", emit_node(r, &mut cx)?);
+                }
             }
         }
         cx.allow_ops = claim_kind == ClaimKind::Subject;
         let holds = match cbody {
+            Some(cbody) if builds_sequences => format!(
+                "Meter::run(|mt| {{ let _ = {charged_admit}; {} }})",
+                emit_node(cbody, &mut cx)?
+            ),
             Some(cbody) => emit(cbody, &mut cx)?,
             // The WX-H property (section 6.3): `size(op(args)) <= bound`.  The
             // bound is evaluated first, for every instance, so a bound that is
@@ -6029,6 +6358,26 @@ fn generate_evidence_harness_with_tables_checked(
         } else {
             ""
         };
+        let typed_exh_case = if typed_exhaustive {
+            let call_tracker = format!(
+                "#[allow(unused_variables)]\nimpl V {{\n    fn __warrant_d202_claim_after_adapter_{n}(\n        actual_op: &str,\n        target_op: ::std::option::Option<&str>,\n        completed: &::std::cell::Cell<bool>,\n        value: V,\n    ) -> V {{\n        if target_op == ::std::option::Option::Some(actual_op) {{\n            completed.set(true);\n        }}\n        value\n    }}\n}}\n\n"
+            );
+            let evaluate = if comp {
+                format!(
+                    "match catch_unwind(AssertUnwindSafe(|| {holds})) {{\n        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,\n        Ok(V::Bool(false)) => CaseEvaluation::Refuted,\n        Ok(_non_bool) => CaseEvaluation::Unavailable,\n        Err(p) if p.is::<Unreachable>() => {{ count_unreach(); CaseEvaluation::Skipped }},\n        Err(p) => std::panic::resume_unwind(p),\n    }}"
+                )
+            } else {
+                format!(
+                    "match {holds} {{\n        V::Bool(true) => CaseEvaluation::Satisfied,\n        V::Bool(false) => CaseEvaluation::Refuted,\n        _ => CaseEvaluation::Unavailable,\n    }}"
+                )
+            };
+            format!(
+                "{call_tracker}#[allow(unused_variables)]\nimpl V {{\n    fn __warrant_d202_claim_eval_{n}(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {{\n        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);\n{binds}        let result = {evaluate};\n        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {{\n            CaseEvaluation::Unavailable\n        }} else {{\n            result\n        }}\n    }}\n}}\n\n\
+                 fn claim_{n}_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {{\n    V::__warrant_d202_claim_eval_{n}(env, fault, ::std::option::Option::None)\n}}\n\n"
+            )
+        } else {
+            String::new()
+        };
         let monitored = if has_post {
             "    s.monitored = take_post_calls();\n"
         } else {
@@ -6047,7 +6396,13 @@ fn generate_evidence_harness_with_tables_checked(
         if comp {
             // A value a host integer cannot hold raises `Unreachable`: the case
             // is skipped and counted, never narrowed (VER04j section 4.6).
-            if mixed_monitors {
+            if typed_exhaustive {
+                body.push_str(&typed_exh_case);
+                let _ = write!(
+                    body,
+                    "#[allow(unused_variables)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n    claim_{n}_exh_case(env, fault).positive()\n}}\n\n"
+                );
+            } else if mixed_monitors {
                 let _ = write!(
                     body,
                     "#[allow(unused_variables, unused_mut)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}    mixed_reset_case();\n    let result = match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n        Err(p) if p.is::<Unreachable>() => {{\n            count_unreach();\n            true\n        }}\n{obs_arm}        Err(p) => std::panic::resume_unwind(p),\n    }};\n    result && !mixed_case_failed()\n}}\n\n"
@@ -6058,16 +6413,42 @@ fn generate_evidence_harness_with_tables_checked(
                     "#[allow(unused_variables, unused_mut)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}    match catch_unwind(AssertUnwindSafe(|| {holds}.truthy())) {{\n        Ok(v) => v,\n        Err(p) if p.is::<Unreachable>() => {{\n            count_unreach();\n            true\n        }}\n{obs_arm}        Err(p) => std::panic::resume_unwind(p),\n    }}\n}}\n\n"
                 );
             }
-            let _ = write!(
-                body,
-                "pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = exhaustive(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n    s.unreachable = take_unreach();\n{monitored}{lemma_zero_guard}    (v, s)\n}}\n\n"
-            );
-            if claim_kind == ClaimKind::Subject {
+            if typed_exhaustive {
+                let reset = if comp { "    take_unreach();\n" } else { "" };
+                let finish = if comp {
+                    "    s.unreachable = take_unreach();\n"
+                } else {
+                    ""
+                };
                 let _ = write!(
                     body,
-                    "pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = property(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n    s.unreachable = take_unreach();\n{monitored}    (v, s)\n}}\n\n\
-                     pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = fuzz_claim(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault, iterations);\n    s.unreachable = take_unreach();\n{monitored}    (v, s)\n}}\n\n"
+                    "fn exh_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = exhaustive_core(CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| V::__warrant_d202_claim_eval_{n}(env, case_fault, target_op), fault);\n{finish}    (v, s, detection)\n}}\n\n\
+                     pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = exh_{n}_member(::std::option::Option::None, fault);\n    (v, s)\n}}\n\n"
                 );
+            } else {
+                let _ = write!(
+                    body,
+                    "pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = exhaustive(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n    s.unreachable = take_unreach();\n{monitored}{lemma_zero_guard}    (v, s)\n}}\n\n"
+                );
+            }
+            if claim_kind == ClaimKind::Subject {
+                if typed_exhaustive {
+                    let reset = if comp { "    take_unreach();\n" } else { "" };
+                    let finish = if comp { "    s.unreachable = take_unreach();\n" } else { "" };
+                    let _ = write!(
+                        body,
+                        "fn prop_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = property_member(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| V::__warrant_d202_claim_eval_{n}(env, case_fault, target_op), fault);\n{finish}    (v, s, detection)\n}}\n\n\
+                         pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = prop_{n}_member(::std::option::Option::None, fault);\n    (v, s)\n}}\n\n\
+                         fn fuz_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {{\n{reset}    let (v, mut s, detection) = fuzz_claim_member(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| V::__warrant_d202_claim_eval_{n}(env, case_fault, target_op), fault, iterations);\n{finish}    (v, s, detection)\n}}\n\n\
+                         pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    let (v, s, _) = fuz_{n}_member(::std::option::Option::None, fault, iterations);\n    (v, s)\n}}\n\n"
+                    );
+                } else {
+                    let _ = write!(
+                        body,
+                        "pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = property(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n    s.unreachable = take_unreach();\n{monitored}    (v, s)\n}}\n\n\
+                         pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    take_unreach();\n{reset_monitored}    let (v, mut s) = fuzz_claim(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault, iterations);\n    s.unreachable = take_unreach();\n{monitored}    (v, s)\n}}\n\n"
+                    );
+                }
             }
         } else {
             let holds_fn = if obs {
@@ -6077,7 +6458,24 @@ fn generate_evidence_harness_with_tables_checked(
             } else {
                 format!("    {holds}.truthy()")
             };
-            let exhaustive_fn = if claim_kind == ClaimKind::Lemma {
+            if typed_exhaustive {
+                body.push_str(&typed_exh_case);
+                let _ = write!(
+                    body,
+                    "#[allow(unused_variables)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n    claim_{n}_exh_case(env, fault).positive()\n}}\n\n"
+                );
+            } else {
+                let _ = write!(
+                    body,
+                    "#[allow(unused_variables)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}{holds_fn}\n}}\n\n"
+                );
+            }
+            let exhaustive_fn = if typed_exhaustive {
+                format!(
+                        "fn exh_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n    let (v, s, detection) = exhaustive_core(CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| V::__warrant_d202_claim_eval_{n}(env, case_fault, target_op), fault);\n    (v, s, detection)\n}}\n\n\
+                     pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = exh_{n}_member(::std::option::Option::None, fault);\n    (v, s)\n}}\n\n"
+                )
+            } else if claim_kind == ClaimKind::Lemma {
                 format!(
                     "pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s) = exhaustive(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault);\n{lemma_zero_guard}    (v, s)\n}}\n\n"
                 )
@@ -6086,20 +6484,23 @@ fn generate_evidence_harness_with_tables_checked(
                     "pub fn exh_{n}(fault: Fault) -> (Verdict, Stats) {{\n    exhaustive(CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault)\n}}\n\n"
                 )
             };
-            let _ = write!(
-                body,
-                "#[allow(unused_variables)]\nfn claim_{n}_holds(env: &[V], fault: Fault) -> bool {{\n{binds}{holds_fn}\n}}\n\n{exhaustive_fn}",
-                n = n,
-                binds = binds,
-                holds_fn = holds_fn,
-                exhaustive_fn = exhaustive_fn,
-            );
+            body.push_str(&exhaustive_fn);
             if claim_kind == ClaimKind::Subject {
-                let _ = write!(
-                    body,
-                    "pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    property(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault)\n}}\n\n\
-                     pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    fuzz_claim(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault, iterations)\n}}\n\n"
-                );
+                if typed_exhaustive {
+                    let _ = write!(
+                        body,
+                        "fn prop_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {{\n    property_member(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| V::__warrant_d202_claim_eval_{n}(env, case_fault, target_op), fault)\n}}\n\n\
+                         pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    let (v, s, _) = prop_{n}_member(::std::option::Option::None, fault);\n    (v, s)\n}}\n\n\
+                         fn fuz_{n}_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {{\n    fuzz_claim_member(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, |env, case_fault| V::__warrant_d202_claim_eval_{n}(env, case_fault, target_op), fault, iterations)\n}}\n\n\
+                         pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    let (v, s, _) = fuz_{n}_member(::std::option::Option::None, fault, iterations);\n    (v, s)\n}}\n\n"
+                    );
+                } else {
+                    let _ = write!(
+                        body,
+                        "pub fn prop_{n}(fault: Fault) -> (Verdict, Stats) {{\n    property(\"claim/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault)\n}}\n\n\
+                         pub fn fuz_{n}(fault: Fault, iterations: u64) -> (Verdict, Stats) {{\n    fuzz_claim(\"fuzz/{module}/{label}\", CLAIM_{up}_TYS, claim_{n}_admit, claim_{n}_holds, fault, iterations)\n}}\n\n"
+                    );
+                }
             }
         }
         claims.push(Cl {
@@ -6107,6 +6508,7 @@ fn generate_evidence_harness_with_tables_checked(
             ident,
             op,
             kind: claim_kind,
+            typed_exhaustive,
             ops: called_ops,
         });
     }
@@ -6116,6 +6518,7 @@ fn generate_evidence_harness_with_tables_checked(
             file.span,
         ));
     }
+    let has_typed_exhaustive = claims.iter().any(|claim| claim.typed_exhaustive);
 
     // WX-E: one function per table (the embedded copy, its pin, its columns,
     // and `holds` as a function of one row).
@@ -6141,6 +6544,9 @@ fn generate_evidence_harness_with_tables_checked(
             widths: &mut widths,
             v1,
             ctors: &env.ctors,
+            example_call_tracking: None,
+            claim_call_tracking: None,
+            metered: builds_sequences,
         };
         let holds = emit(&v.holds, &mut cx)?;
         let binds: String = v
@@ -6210,6 +6616,9 @@ fn generate_evidence_harness_with_tables_checked(
                 widths: &mut widths,
                 v1,
                 ctors: &env.ctors,
+                example_call_tracking: None,
+                claim_call_tracking: None,
+                metered: builds_sequences,
             };
             let binds: String = decl
                 .params
@@ -6235,6 +6644,9 @@ fn generate_evidence_harness_with_tables_checked(
             }
         }
         body.push_str("        _ => panic!(\"no such field\"),\n    }\n}\n\n");
+    }
+    if builds_sequences {
+        body.push_str(&meter_name_tables(&env));
     }
 
     // Adapters (after expression translation so fixed widths are known).
@@ -6264,6 +6676,9 @@ fn generate_evidence_harness_with_tables_checked(
                 widths: &mut widths,
                 v1,
                 ctors: &env.ctors,
+                example_call_tracking: None,
+                claim_call_tracking: None,
+                metered: builds_sequences,
             };
             let binds: String = op
                 .params
@@ -6283,12 +6698,18 @@ fn generate_evidence_harness_with_tables_checked(
                 "true".to_string()
             } else {
                 format!(
-                    "catch_unwind(AssertUnwindSafe(|| {})).unwrap_or(false)",
+                    "catch_unwind(AssertUnwindSafe(|| {})){}",
                     refinements
                         .iter()
                         .map(|expr| format!("({expr}).truthy()"))
                         .collect::<Vec<_>>()
-                        .join(" && ")
+                        .join(" && "),
+                    // An exhausted meter is never a rejection (S0 E14).
+                    if builds_sequences {
+                        ".unwrap_or_else(|p| if p.is::<ModelBudgetExhausted>() { std::panic::resume_unwind(p) } else { false })"
+                    } else {
+                        ".unwrap_or(false)"
+                    }
                 )
             };
             role_init_admission_fn = format!(
@@ -7008,23 +7429,59 @@ fn generate_evidence_harness_with_tables_checked(
         );
     }
     for ex in &examples {
-        let _ = write!(
-            neg_wrappers,
-            "fn neg_ex_{n}(fault: Fault) -> Verdict {{\n    example_verdict(example_{n}(fault))\n}}\n\n",
-            n = ex.name
-        );
+        if ex.typed_origin {
+            let _ = write!(
+                neg_wrappers,
+                "fn neg_ex_{n}(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {{\n    let completed = ::std::cell::Cell::new(false);\n    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_{n}(fault, ::std::option::Option::Some(target_op), &completed))) {{\n        Ok(value) => match V::__warrant_d202_example_classify(value) {{\n            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),\n            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),\n            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,\n        }},\n        Err(_) => ::std::option::Option::None,\n    }}\n}}\n\n",
+                n = ex.name
+            );
+        } else {
+            let _ = write!(
+                neg_wrappers,
+                "fn neg_ex_{n}(fault: Fault) -> Verdict {{\n    example_verdict(example_{n}(fault))\n}}\n\n",
+                n = ex.name
+            );
+        }
     }
     for c in &claims {
         if c.kind == ClaimKind::Lemma {
             continue;
         }
-        let _ = write!(
-            neg_wrappers,
-            "fn neg_exh_{n}(fault: Fault) -> Verdict {{\n    exh_{n}(fault).0\n}}\n\n\
-             fn neg_prop_{n}(fault: Fault) -> Verdict {{\n    prop_{n}(fault).0\n}}\n\n\
-             fn neg_fuz_{n}(fault: Fault) -> Verdict {{\n    fuz_{n}(fault, NEGCTL_FUZZ_ITERATIONS).0\n}}\n\n",
-            n = c.ident
-        );
+        if has_typed_exhaustive {
+            if c.typed_exhaustive {
+                let _ = write!(
+                    neg_wrappers,
+                    "fn neg_exh_{n}(target_op: &'static str, fault: Fault) -> MemberDetection {{\n    exh_{n}_member(::std::option::Option::Some(target_op), fault).2\n}}\n\n",
+                    n = c.ident
+                );
+                let _ = write!(
+                    neg_wrappers,
+                    "fn neg_prop_{n}(target_op: &'static str, fault: Fault) -> MemberDetection {{\n    prop_{n}_member(::std::option::Option::Some(target_op), fault).2\n}}\n\n\
+                     fn neg_fuz_{n}(target_op: &'static str, fault: Fault) -> MemberDetection {{\n    fuz_{n}_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2\n}}\n\n",
+                    n = c.ident
+                );
+            } else {
+                let _ = write!(
+                    neg_wrappers,
+                    "fn neg_exh_{n}(_target_op: &'static str, fault: Fault) -> MemberDetection {{\n    legacy_member_detection(&exh_{n}(fault).0)\n}}\n\n",
+                    n = c.ident
+                );
+                let _ = write!(
+                    neg_wrappers,
+                    "fn neg_prop_{n}(_target_op: &'static str, fault: Fault) -> MemberDetection {{\n    legacy_member_detection(&prop_{n}(fault).0)\n}}\n\n\
+                     fn neg_fuz_{n}(_target_op: &'static str, fault: Fault) -> MemberDetection {{\n    legacy_member_detection_fuzz(&fuz_{n}(fault, NEGCTL_FUZZ_ITERATIONS))\n}}\n\n",
+                    n = c.ident
+                );
+            }
+        } else {
+            let _ = write!(
+                neg_wrappers,
+                "fn neg_exh_{n}(fault: Fault) -> Verdict {{\n    exh_{n}(fault).0\n}}\n\n\
+                 fn neg_prop_{n}(fault: Fault) -> Verdict {{\n    prop_{n}(fault).0\n}}\n\n\
+                 fn neg_fuz_{n}(fault: Fault) -> (Verdict, Stats) {{\n    fuz_{n}(fault, NEGCTL_FUZZ_ITERATIONS)\n}}\n\n",
+                n = c.ident
+            );
+        }
     }
     for op in shapes.keys() {
         for kind in ["example", "exhaustive", "property", "fuzz", "table"] {
@@ -7054,8 +7511,50 @@ fn generate_evidence_harness_with_tables_checked(
             if members.is_empty() {
                 continue;
             }
+            let run_result_type = if kind == "example" && has_typed_example {
+                "::std::option::Option<bool>"
+            } else if kind == "fuzz" {
+                if has_typed_exhaustive {
+                    "MemberDetection"
+                } else {
+                    "(Verdict, Stats)"
+                }
+            } else if has_typed_exhaustive && ["exhaustive", "property"].contains(&kind) {
+                "MemberDetection"
+            } else {
+                "Verdict"
+            };
+            let member_function_type = if kind == "example" && has_typed_example {
+                "fn(&'static str, Fault) -> ::std::option::Option<bool>".to_string()
+            } else if has_typed_exhaustive
+                && ["exhaustive", "property", "fuzz"].contains(&kind)
+            {
+                "fn(&'static str, Fault) -> MemberDetection".to_string()
+            } else {
+                format!("fn(Fault) -> {run_result_type}")
+            };
+            let detected_fn = if kind == "example" && has_typed_example {
+                ""
+            } else if has_typed_exhaustive && ["exhaustive", "property", "fuzz"].contains(&kind) {
+                "is_detected_member"
+            } else if kind == "fuzz" {
+                "is_detected_fuzz"
+            } else {
+                "is_detected"
+            };
             let scoped = shapes[op].scoped();
             for (fname, frust) in &op_faults[op] {
+                let detected_call = if kind == "example" && has_typed_example {
+                    format!(
+                        "(|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f(\"{op}\", {frust}))"
+                    )
+                } else if has_typed_exhaustive
+                    && ["exhaustive", "property", "fuzz"].contains(&kind)
+                {
+                    format!("{detected_fn}(&f(\"{op}\", {frust}))")
+                } else {
+                    format!("{detected_fn}(&f({frust}))")
+                };
                 let planned = registration_cursor.take(RegistrationExpectation {
                     kind: "negctl",
                     id: &id("negctl", &format!("{kind}/{op}/{fname}")),
@@ -7085,10 +7584,10 @@ fn generate_evidence_harness_with_tables_checked(
                     if needy {
                         let _ = write!(
                             suite,
-                        "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {kind:?}, {op:?}, {claim:?}) }}, || {{\n\
-                             \x20       let runs: [(&str, fn(Fault) -> Verdict); {len}] = [{members}];\n\
+                            "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {kind:?}, {op:?}, {claim:?}) }}, || {{\n\
+                             \x20       let runs: [(&str, {member_function_type}); {len}] = [{members}];\n\
                              \x20       driver_take_max_driven(\"{op}\");\n\
-                             \x20       let caught: Vec<&str> = attacking(\"{op}\", || runs.iter().find(|(_, f)| is_detected(&f({frust}))).map(|(n, _)| *n).into_iter().collect());\n\
+                             \x20       let caught: Vec<&str> = attacking(\"{op}\", || runs.iter().find(|(_, f)| {detected_call}).map(|(n, _)| *n).into_iter().collect());\n\
                              \x20       negctl_result_driver(caught, \"{fname}\", driver_take_max_driven(\"{op}\"))\n    }});\n",
                             fault = planned.fault.as_deref().unwrap_or_default(),
                             target = planned.control_target.as_deref().unwrap_or_default(),
@@ -7098,14 +7597,16 @@ fn generate_evidence_harness_with_tables_checked(
                             claim = planned.claim,
                             len = members.len(),
                             members = members.join(", "),
+                            member_function_type = member_function_type,
+                            detected_call = detected_call,
                         );
                         continue;
                     }
                     let _ = write!(
                         suite,
-                    "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {row_kind:?}, {op:?}, {claim:?}) }}, || {{\n\
-                         \x20       let runs: [(&str, fn(Fault) -> Verdict); {len}] = [{members}];\n\
-                         \x20       let caught: Vec<&str> = attacking(\"{op}\", || runs.iter().find(|(_, f)| is_detected(&f({frust}))).map(|(n, _)| *n).into_iter().collect());\n\
+                        "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {row_kind:?}, {op:?}, {claim:?}) }}, || {{\n\
+                         \x20       let runs: [(&str, {member_function_type}); {len}] = [{members}];\n\
+                         \x20       let caught: Vec<&str> = attacking(\"{op}\", || runs.iter().find(|(_, f)| {detected_call}).map(|(n, _)| *n).into_iter().collect());\n\
                          \x20       negctl_result(caught, \"{fname}\")\n    }});\n",
                         fault = planned.fault.as_deref().unwrap_or_default(),
                         target = planned.control_target.as_deref().unwrap_or_default(),
@@ -7115,14 +7616,16 @@ fn generate_evidence_harness_with_tables_checked(
                         claim = planned.claim,
                         len = members.len(),
                         members = members.join(", "),
+                        member_function_type = member_function_type,
+                        detected_call = detected_call,
                     );
                     continue;
                 }
                 let _ = write!(
                     suite,
-                "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {row_kind:?}, {op:?}, {claim:?}) }}, || {{\n\
-                     \x20       let runs: [(&str, fn(Fault) -> Verdict); {len}] = [{members}];\n\
-                     \x20       let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected(&f({frust}))).map(|(n, _)| *n).collect();\n\
+                    "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {row_kind:?}, {op:?}, {claim:?}) }}, || {{\n\
+                     \x20       let runs: [(&str, {member_function_type}); {len}] = [{members}];\n\
+                     \x20       let caught: Vec<&str> = runs.iter().filter(|(_, f)| {detected_call}).map(|(n, _)| *n).collect();\n\
                      \x20       negctl_result(caught, \"{fname}\")\n    }});\n",
                     fault = planned.fault.as_deref().unwrap_or_default(),
                     target = planned.control_target.as_deref().unwrap_or_default(),
@@ -7132,6 +7635,8 @@ fn generate_evidence_harness_with_tables_checked(
                     claim = planned.claim,
                     len = members.len(),
                     members = members.join(", "),
+                    member_function_type = member_function_type,
+                    detected_call = detected_call,
                 );
             }
         }
@@ -7156,6 +7661,32 @@ fn generate_evidence_harness_with_tables_checked(
         || body.contains("V::seq_drop(")
         || body.contains("V::seq_slice(")
     {
+        features.insert("seqsplit");
+    }
+    // WX-D1 sequence builders, gated the same way.  Admission functions live in
+    // `adapters`, so both are searched.
+    if builds_sequences
+        || [&body, &adapters]
+            .iter()
+            .any(|code| code.contains("V::seq_replicate(") || code.contains("V::seq_to_bytes("))
+    {
+        // The builders use `V::List`, which only the composite prelude
+        // declares, and every node of their document is metered.  Whether a
+        // document builds is read off the emitted code, so no kind of
+        // expression site can be missed; it is then generated once more.
+        if !builds_sequences {
+            return generate_evidence_harness_with_tables_checked(
+                file,
+                manifest,
+                options,
+                table_set,
+                checked,
+                state_role_plan,
+                true,
+            );
+        }
+        features.insert("seqbuild");
+        // The meter sizes `take`, `drop`, `slice` and `concat` with these.
         features.insert("seqsplit");
     }
     // WX-F lengths hints: the region ships only when some binder uses it.

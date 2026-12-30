@@ -21,7 +21,7 @@ print(ast.ruleName);
   with idiomatic Dart nullability).
 - `createCParser(source)` returns the underlying `GrammarParser`
   with the C grammar and the recursion-depth guard (`maxRuleDepth`
-  128) enabled. Like the reference factory, it does NOT
+  358) enabled. Like the reference factory, it does NOT
   budget-check: use `parseC`/`tryParseC` for untrusted input.
 - `tryParseCTokens(tokens)` parses a pre-tokenized stream (never
   reconstructs source, never strips directives) after enforcing the
@@ -48,6 +48,12 @@ print(ast.ruleName);
   thread (Dart has no thread-stack tuning): 5000-deep input must
   still fail with a clean error — never a `StackOverflowError` —
   which proves the guard fires first.
+- `maxRuleDepth` is 358 where the reference uses 128. The shared
+  Dart engine's cap also bounds the height of the returned tree
+  (#22210), and the C grammar replays memoized operands deeper than
+  it parsed them, so 21 nested parentheses build a 358-node tree
+  from a descent of about 128 rules. 358 keeps the reference's
+  measured boundary (21 parses, 22 is refused).
 
 ## Validation
 

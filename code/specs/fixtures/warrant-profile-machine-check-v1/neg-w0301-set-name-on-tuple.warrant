@@ -1,0 +1,6 @@
+-- expect: W0301
+-- row: VER04y 3.5 a field name on a tuple
+-- phase: check
+-- message: TypeMismatch { expected: "a record", actual: "(Bits<4>, Bool)" }
+warrant t v1 profile hardware
+  model f(t: (Bits<4>, Bool), a: Bits<4>) -> (Bits<4>, Bool) = set<acc>(t, a)

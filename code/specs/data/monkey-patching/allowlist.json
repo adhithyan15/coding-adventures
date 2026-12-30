@@ -856,7 +856,7 @@
     },
     {
       "key": "code/packages/python/board-vm-native/tests/test_board_vm_native.py::PY2",
-      "count": 20,
+      "count": 12,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
       "reference": "unfiled"
@@ -1445,13 +1445,6 @@
     {
       "key": "code/packages/python/wav-sink/tests/test_wav_sink.py::PY2",
       "count": 10,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/python/window-native/tests/test_window_native.py::PY2",
-      "count": 12,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
       "reference": "unfiled"
@@ -2738,41 +2731,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/packages/typescript/mosaic-flux-html/tests/devtools.test.ts::JS2",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "JS2 seed (CI-S16 phase 1): write to a global, built-in or host object; inject the host capability instead (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/typescript/mosaic-flux-html/tests/middleware.test.ts::JS3",
-      "count": 10,
-      "category": "tracked-follow-up",
-      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/typescript/mosaic-flux-webcomponent/tests/devtools.test.ts::JS2",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "JS2 seed (CI-S16 phase 1): write to a global, built-in or host object; inject the host capability instead (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/typescript/mosaic-flux-webcomponent/tests/element.test.ts::JS3",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/typescript/mosaic-flux-webcomponent/tests/middleware.test.ts::JS3",
-      "count": 10,
-      "category": "tracked-follow-up",
-      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/packages/typescript/music-machine-node/src/json.ts::JS1",
       "count": 1,
       "category": "tracked-follow-up",
@@ -3627,13 +3585,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/programs/python/scalar-affine-vm-experiment/tests/instrumented_cli.py::PY1",
-      "count": 3,
-      "category": "tracked-follow-up",
-      "reason": "PY1 seed (CI-S16 phase 1): assignment to an attribute of an imported module or class; make it an option or inject it (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/programs/python/scalar-affine-vm-experiment/tests/run_tests.py::PY3",
       "count": 1,
       "category": "tracked-follow-up",
@@ -3642,7 +3593,7 @@
     },
     {
       "key": "code/programs/python/scalar-affine-vm-experiment/tests/test_boundaries.py::PY2",
-      "count": 35,
+      "count": 32,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
       "reference": "unfiled"
@@ -3666,13 +3617,6 @@
       "count": 7,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/programs/python/scalar-affine-vm-experiment/tests/test_producer_output_binding.py::PY1",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "PY1 seed (CI-S16 phase 1): assignment to an attribute of an imported module or class; make it an option or inject it (R2, R4).",
       "reference": "unfiled"
     },
     {
@@ -4833,13 +4777,6 @@
     {
       "key": "code/scripts/tests/test_readme_stats.py::PY2",
       "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_release_artifact_inspection.py::PY2",
-      "count": 7,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
       "reference": "unfiled"
