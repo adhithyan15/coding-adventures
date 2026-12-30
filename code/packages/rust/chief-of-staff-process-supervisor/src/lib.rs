@@ -52,8 +52,8 @@
 use chief_of_staff_broker_callbacks::InFlight;
 use chief_of_staff_broker_launcher::{
     abandon_pending_on_write_channels, spawn as spawn_broker, start_relay_launching,
-    BrokerKeyFiles, BrokerProgram, BrokerRelay, BrokerSlot, HostGone, PinnedBindingResolver,
-    RelayConfig, ResponseSink,
+    BrokerKeyFiles, BrokerProgram, BrokerRelay, BrokerSlot, ConfinementKind, HostGone, LaunchError,
+    PinnedBindingResolver, RelayConfig, ResponseSink,
 };
 use chief_of_staff_channel_crypto::ChannelId;
 use chief_of_staff_channel_endpoints::MessageMetadataSource;
@@ -154,6 +154,18 @@ pub enum ProcessSupervisorError {
     DispatchBusy,
     /// The agent's broker ended or misbehaved; its host was ended with it.
     Broker,
+    /// The broker's grant ledger could not be used, so it was not launched
+    /// and its host was ended (issue 22162; D18S, grant ledger). Any other
+    /// failure to launch is [`Self::BrokerLaunch`].
+    BrokerLedger,
+    /// An access entry an earlier broker left could not be removed, so the
+    /// next was not launched and its host was ended (issue 22162).
+    BrokerStaleAccess,
+    /// A broker was ended, but an access entry it held could not be taken
+    /// back (issue 22162). Reported once, by the first call that looks at
+    /// its host afterwards. The grant ledger still names the file, and the
+    /// agent's next broker is refused while the entry stays.
+    BrokerRevoke,
     /// The host is bound to a channel, and no channel brokers are
     /// configured to hold its keys (D18S P2.6d-2c). Only refused when
     /// [`ProcessHostSupervisor::refusing_unbrokered_channels`] is set.
@@ -186,6 +198,18 @@ impl Display for ProcessSupervisorError {
             Self::BrokerBusy => "process-supervisor: previous broker still finishing",
             Self::DispatchBusy => "process-supervisor: previous dispatch still finishing",
             Self::Broker => "process-supervisor: broker ended",
+            Self::BrokerLedger => {
+                "process-supervisor: broker not launched: grant ledger refused (storage \
+                 namespace chief-of-staff/windows-grants)"
+            }
+            Self::BrokerStaleAccess => {
+                "process-supervisor: broker not launched: an old access entry could not be \
+                 removed (storage namespace chief-of-staff/windows-grants)"
+            }
+            Self::BrokerRevoke => {
+                "process-supervisor: a broker's access entry could not be removed (storage \
+                 namespace chief-of-staff/windows-grants)"
+            }
             Self::ChannelsNeedBroker => "process-supervisor: channels need a broker",
         })
     }
@@ -769,6 +793,19 @@ impl ResponseSink for LinkSink {
     }
 }
 
+/// What a broker that never passed its `Ready` check is reported as. A
+/// refusal the operator has to act on keeps its own name.
+fn launch_failure(error: &LaunchError) -> ProcessSupervisorError {
+    match error {
+        LaunchError::Confinement(failure) => match failure.kind {
+            ConfinementKind::Ledger => ProcessSupervisorError::BrokerLedger,
+            ConfinementKind::Revoke => ProcessSupervisorError::BrokerStaleAccess,
+            ConfinementKind::Other => ProcessSupervisorError::BrokerLaunch,
+        },
+        _ => ProcessSupervisorError::BrokerLaunch,
+    }
+}
+
 /// One agent's broker, while its host lives (D18S P2.6d-2b). Its process
 /// is the launcher's [`BrokerChild`], the same on every OS (P2.8b-2).
 struct OwnedBroker {
@@ -787,6 +824,8 @@ struct OwnedBroker {
     /// is read, and the host must still be ended on a later refresh if
     /// ending it failed this time (P2.6d-2b review round 1).
     ended: Option<ProcessSupervisorError>,
+    /// A teardown failure not yet reported: the next refresh takes it.
+    unreported: Option<ProcessSupervisorError>,
 }
 
 impl OwnedBroker {
@@ -798,7 +837,15 @@ impl OwnedBroker {
     /// daemon's control-plane lock (issue 22659). Until the thread finishes,
     /// [`Self::is_live`] keeps the agent from getting another broker.
     fn end(&mut self) {
-        let started = self.process.end();
+        // An error means a broker was started (and is now ended), so its
+        // relay is stopped like any other.
+        let started = match self.process.end() {
+            Ok(started) => started,
+            Err(_) => {
+                self.unreported = Some(ProcessSupervisorError::BrokerRevoke);
+                true
+            }
+        };
         // A relay poisoned by a pump panic must still be stopped: teardown
         // only stops it, so recovering the lock cannot act on half-done work.
         let mut relay = self.relay.lock().unwrap_or_else(PoisonError::into_inner);
@@ -839,10 +886,10 @@ impl OwnedBroker {
                 (reported, relay.readiness())
             });
             if exited || reported || matches!(verdict, Some(Err(_))) {
-                self.ended = Some(if verdict == Some(Ok(())) {
-                    ProcessSupervisorError::Broker
-                } else {
-                    ProcessSupervisorError::BrokerLaunch
+                self.ended = Some(match verdict {
+                    Some(Ok(())) => ProcessSupervisorError::Broker,
+                    Some(Err(error)) => launch_failure(&error),
+                    None => ProcessSupervisorError::BrokerLaunch,
                 });
             }
         }
@@ -1442,7 +1489,20 @@ impl OwnedInstance {
         Ok(())
     }
 
+    /// Look at the host and its broker, and report what has gone wrong.
+    ///
+    /// A teardown that left an access entry behind is reported after
+    /// whatever else there is to say: at once if nothing is, and otherwise
+    /// by the next call, even once the host has exited.
     fn refresh(&mut self) -> Result<(), ProcessSupervisorError> {
+        self.refresh_phase()?;
+        match self.broker.as_mut().and_then(|b| b.unreported.take()) {
+            Some(failure) => Err(failure),
+            None => Ok(()),
+        }
+    }
+
+    fn refresh_phase(&mut self) -> Result<(), ProcessSupervisorError> {
         match self.phase {
             InstancePhase::Exited { .. } => return Ok(()),
             // Nothing the host does now changes what happens to it, so no
@@ -2088,6 +2148,7 @@ impl ProcessHostSupervisor {
                         identity,
                         write_channels,
                         ended: None,
+                        unreported: None,
                     });
                 }
                 Err(error) => {
@@ -3061,6 +3122,97 @@ mod tests {
     fn assert_ended(instance: &OwnedInstance) {
         assert!(instance.child.is_none(), "the host was left running");
         assert!(matches!(instance.phase, InstancePhase::Exited { .. }));
+    }
+
+    #[cfg(unix)]
+    struct NoMetadata;
+
+    #[cfg(unix)]
+    impl MessageMetadataSource for NoMetadata {
+        fn next_metadata(
+            &self,
+        ) -> Result<
+            chief_of_staff_channel_endpoints::MessageMetadata,
+            chief_of_staff_channel_endpoints::MessageMetadataError,
+        > {
+            unreachable!("no request is relayed")
+        }
+    }
+
+    #[cfg(unix)]
+    struct NoBinding;
+
+    #[cfg(unix)]
+    impl chief_of_staff_broker_callbacks::BindingResolver for NoBinding {
+        fn current_binding(&self) -> Option<HostPipelineBinding> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_ledger_or_revoke_refusal_is_named_and_nothing_else_is() {
+        let refused = |kind| {
+            launch_failure(&LaunchError::Confinement(
+                chief_of_staff_broker_launcher::ConfinementFailure {
+                    kind,
+                    container: None,
+                    detail: String::new(),
+                },
+            ))
+        };
+        assert_eq!(
+            refused(ConfinementKind::Ledger),
+            ProcessSupervisorError::BrokerLedger
+        );
+        assert_eq!(
+            refused(ConfinementKind::Revoke),
+            ProcessSupervisorError::BrokerStaleAccess
+        );
+        assert_eq!(
+            refused(ConfinementKind::Other),
+            ProcessSupervisorError::BrokerLaunch
+        );
+        assert_eq!(
+            launch_failure(&LaunchError::Spawn),
+            ProcessSupervisorError::BrokerLaunch
+        );
+    }
+
+    /// A broker that was never started, with a teardown failure latched, as
+    /// [`OwnedBroker::end`] latches one.
+    #[cfg(unix)]
+    #[test]
+    fn a_teardown_failure_is_reported_once_even_after_the_host_has_exited() {
+        let mut instance = sleeping_instance();
+        instance.hard_kill_and_reap().unwrap();
+        let backend = Arc::new(storage_core::InMemoryStorageBackend::new());
+        let relay = chief_of_staff_broker_launcher::start_relay_over(
+            Box::new(std::io::sink()),
+            mpsc::channel().1,
+            backend,
+            Arc::new(NoMetadata),
+            Box::new(NoBinding),
+            Box::new(LinkSink(Arc::clone(&instance.link))),
+            RelayConfig::default(),
+        )
+        .unwrap();
+        instance.broker = Some(OwnedBroker {
+            process: BrokerSlot::default(),
+            relay: Arc::new(Mutex::new(relay)),
+            identity: (
+                PipelineId::new([0x01, 0x8f, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1])
+                    .unwrap(),
+                b"agent".to_vec(),
+            ),
+            write_channels: Vec::new(),
+            ended: None,
+            unreported: Some(ProcessSupervisorError::BrokerRevoke),
+        });
+        assert_eq!(
+            instance.refresh(),
+            Err(ProcessSupervisorError::BrokerRevoke)
+        );
+        assert_eq!(instance.refresh(), Ok(()));
     }
 
     #[cfg(unix)]
