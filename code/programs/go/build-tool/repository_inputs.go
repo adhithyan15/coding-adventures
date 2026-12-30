@@ -438,7 +438,8 @@ var (
 		"code/grammars/rust/rust1.97.0-e2021.tokens",
 		"code/grammars/rust/rust1.97.0-e2024.tokens",
 	}
-	testBootstrapPaths = []string{
+	typescriptBootstrapCorpusPath = "code/specs/fixtures/test-bootstrap-v1/cases.tfv"
+	testBootstrapPaths            = []string{
 		"code/specs/fixtures/test-bootstrap-v1",
 		"code/scripts/tfv.py",
 		"code/scripts/bootstrap_harness_conformance.py",
@@ -3144,6 +3145,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    testBootstrapPaths,
 	},
 	{
+		name:     "typescript/test-bootstrap",
+		language: "typescript",
+		inputs:   "the TF01 self-corpus staged into the npm package",
+		matches:  func(changed string) bool { return changed == typescriptBootstrapCorpusPath },
+		paths:    []string{typescriptBootstrapCorpusPath},
+	},
+	{
 		name:     "dart/test-bootstrap",
 		language: "dart",
 		inputs:   "the TF01 self-corpus and its Python reference",
@@ -3847,6 +3855,9 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 // Absence-sensitive BLE refusal paths are intentionally excluded here because
 // their bytes are added by the root-aware BLE hash dispatcher only when present.
 func repositoryInputsForPackage(packageName string) []string {
+	if packageName == "typescript/test-bootstrap" {
+		return []string{typescriptBootstrapCorpusPath}
+	}
 	if packageName == "typescript/capability-ts-generator" {
 		return snapshotCatalogRepositoryInputs()
 	}

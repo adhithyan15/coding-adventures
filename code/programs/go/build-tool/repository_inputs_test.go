@@ -809,6 +809,7 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "go/test-bootstrap", Language: "go"},
 		{Name: "rust/test-bootstrap", Language: "rust"},
+		{Name: "typescript/test-bootstrap", Language: "typescript"},
 		{Name: "dart/test-bootstrap", Language: "dart"},
 		{Name: "java/test-bootstrap", Language: "java"},
 		{Name: "swift/test-bootstrap", Language: "swift"},
@@ -831,7 +832,7 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]bool{"go/test-bootstrap": true, "rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "swift/test-bootstrap": true, "elixir/test_bootstrap": true, "haskell/test-bootstrap": true, "perl/test-bootstrap": true, "ruby/test_bootstrap": true, "python/test-bootstrap": true, "lua/test_bootstrap": true, "kotlin/test-bootstrap": true, "csharp/test-bootstrap": true, "c/test-bootstrap": true, "cpp/test-bootstrap": true, "fsharp/test-bootstrap": true, "ocaml/test-bootstrap": true}; !reflect.DeepEqual(got, want) {
+	if want := map[string]bool{"go/test-bootstrap": true, "rust/test-bootstrap": true, "typescript/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "swift/test-bootstrap": true, "elixir/test_bootstrap": true, "haskell/test-bootstrap": true, "perl/test-bootstrap": true, "ruby/test_bootstrap": true, "python/test-bootstrap": true, "lua/test_bootstrap": true, "kotlin/test-bootstrap": true, "csharp/test-bootstrap": true, "c/test-bootstrap": true, "cpp/test-bootstrap": true, "fsharp/test-bootstrap": true, "ocaml/test-bootstrap": true}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 	gotJava, err := repositoryInputConsumersForChange(corpus, packages, "java")
@@ -920,6 +921,32 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	}
 	if _, err := repositoryInputConsumersForChange(corpus, withoutLua, "lua"); err == nil {
 		t.Fatal("a corpus change with lua/test_bootstrap missing must fail closed")
+	}
+}
+
+func TestTypeScriptBootstrapStagesOnlyTheCanonicalCorpus(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "typescript/test-bootstrap", Language: "typescript"},
+		{Name: "typescript/sat-solver", Language: "typescript"},
+	}
+	const corpus = "code/specs/fixtures/test-bootstrap-v1/cases.tfv"
+	got, err := repositoryInputConsumersForChange([]string{corpus}, packages, "typescript")
+	if want := map[string]bool{"typescript/test-bootstrap": true}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("canonical corpus selected %v, error %v; want %v", got, err, want)
+	}
+	for _, unrelated := range []string{
+		corpus + ".bak",
+		"code/specs/fixtures/test-bootstrap-v1",
+		"code/specs/fixtures/test-bootstrap-v1/README.md",
+		"code/scripts/tfv.py",
+	} {
+		got, err := repositoryInputConsumersForChange([]string{unrelated}, packages, "typescript")
+		if err != nil || len(got) != 0 {
+			t.Errorf("%s selected %v, error %v; want none", unrelated, got, err)
+		}
+	}
+	if got := repositoryInputsForPackage("typescript/test-bootstrap"); !reflect.DeepEqual(got, []string{corpus}) {
+		t.Fatalf("TypeScript bootstrap cache inputs = %v, want [%s]", got, corpus)
 	}
 }
 
