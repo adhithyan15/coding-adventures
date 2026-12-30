@@ -431,6 +431,47 @@ class WireScratchTests(unittest.TestCase):
             peaks[1], peaks[0] + SCRATCH_SLACK, f"immutable refusal peaks: {peaks}"
         )
 
+    def test_public_reset_avoids_full_header_rewrite(self) -> None:
+        limit = budget(3, 9)
+        empty = ProbeRing(limit, 9, RUN, PROBES)
+        partial = ProbeRing(limit, 9, RUN, PROBES)
+        partial.append(8, 1)
+        partial.append(11, 2)
+        wrapped = ProbeRing(limit, 9, RUN, PROBES)
+        for step, bitmap in ((20, 1), (30, 2), (40, 3), (50, 4), (60, 5)):
+            wrapped.append(step, bitmap)
+        decoded = decode(
+            reference_encode(
+                limit, 9, RUN, PROBES, [(4, 1), (7, 2), (9, 3), (12, 4), (15, 5)]
+            )
+        )
+        cases = (empty, partial, wrapped, decoded)
+        reset_wire = reference_encode(limit, 9, RESTART, RESTART_PROBES, [])
+        restarted_wire = reference_encode(limit, 9, RESTART, RESTART_PROBES, [(0, 5)])
+        header_code = ProbeRing._write_header.__code__
+        header_calls: list[int] = []
+
+        def observe(frame: FrameType, event: str, _argument: object) -> None:
+            if event == "call" and frame.f_code is header_code:
+                header_calls.append(frame.f_lineno)
+
+        previous_profile = sys.getprofile()
+        try:
+            sys.setprofile(observe)
+            for ring in cases:
+                self.assertIsNone(ring.reset(RESTART, RESTART_PROBES))
+                exported = bytearray(ring.retained_bytes)
+                self.assertEqual(ring.encode_into(exported), len(reset_wire))
+                self.assertEqual(exported, reset_wire)
+                ring.append(0, 5)
+                self.assertEqual(ring.encode_into(exported), len(restarted_wire))
+                self.assertEqual(exported, restarted_wire)
+                self.assertEqual(list(ring.iter_entries()), [(0, b"\x05\x00")])
+        finally:
+            sys.setprofile(previous_profile)
+
+        self.assertEqual(header_calls, [])
+
 
 class WireIdentityTests(unittest.TestCase):
     def test_yielded_bitmap_survives_overwrite_and_reset(self) -> None:
