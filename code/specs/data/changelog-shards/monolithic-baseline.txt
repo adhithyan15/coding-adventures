@@ -5458,8 +5458,6 @@ code/packages/typescript/note-frequency
 code/packages/typescript/os-architecture-simulator
 code/packages/typescript/os-kernel
 code/packages/typescript/oscillator
-code/packages/typescript/paint-instructions
-code/packages/typescript/paint-vm
 code/packages/typescript/paint-vm-ascii
 code/packages/typescript/parallel-execution-engine
 code/packages/typescript/path-raster
@@ -5469,7 +5467,6 @@ code/packages/typescript/pdf417
 code/packages/typescript/percussion-kit
 code/packages/typescript/pipeline
 code/packages/typescript/pipeline-visualizer
-code/packages/typescript/pixel-container
 code/packages/typescript/point2d
 code/packages/typescript/polynomial
 code/packages/typescript/power-supply

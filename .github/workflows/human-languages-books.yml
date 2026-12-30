@@ -145,6 +145,9 @@ jobs:
               'code/packages/typescript/grammar-tools/CHANGELOG.d/*.md'
               'code/packages/typescript/lexer/CHANGELOG.d/*.md'
               'code/packages/typescript/parser/CHANGELOG.d/*.md'
+              'code/packages/typescript/paint-instructions/CHANGELOG.d/*.md'
+              'code/packages/typescript/paint-vm/CHANGELOG.d/*.md'
+              'code/packages/typescript/pixel-container/CHANGELOG.d/*.md'
               'code/packages/typescript/paint-vm-svg/CHANGELOG.d/*.md'
               'code/packages/go/storage-leveldb-read-write/CHANGELOG.d/*.md'
               'code/packages/go/storage-lsm-run-store/CHANGELOG.d/*.md'
@@ -394,6 +397,9 @@ jobs:
             code/packages/typescript/grammar-tools/CHANGELOG.md \
             code/packages/typescript/lexer/CHANGELOG.md \
             code/packages/typescript/parser/CHANGELOG.md \
+            code/packages/typescript/paint-instructions/CHANGELOG.md \
+            code/packages/typescript/paint-vm/CHANGELOG.md \
+            code/packages/typescript/pixel-container/CHANGELOG.md \
             code/packages/typescript/paint-vm-svg/CHANGELOG.md \
             code/packages/go/storage-leveldb-read-write/CHANGELOG.md \
             code/packages/go/storage-lsm-run-store/CHANGELOG.md \
