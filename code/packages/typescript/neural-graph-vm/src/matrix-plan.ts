@@ -313,6 +313,7 @@ async function executeNeuralMatrixPlanAsync<M>(
   const tracked = new Set<M>();
   const outputs: Record<string, number[]> = {};
   const deferred = mode === "predictions" ? new Map<string, M>() : undefined;
+  let executionFailed = false;
 
   const track = (matrix: M): M => {
     tracked.add(matrix);
@@ -388,12 +389,15 @@ async function executeNeuralMatrixPlanAsync<M>(
       const columns = new Map<M, number[]>();
       const entries: [string, number[]][] = [];
       for (const [name, matrix] of deferred) {
-        let column = columns.get(matrix);
-        if (column === undefined) {
-          column = await matrixBackend.toColumn(matrix);
+        const cached = columns.get(matrix);
+        if (cached === undefined) {
+          // The backend may reuse this readback array on the next download.
+          const column = [...await matrixBackend.toColumn(matrix)];
           columns.set(matrix, column);
+          entries.push([name, column]);
+        } else {
+          entries.push([name, [...cached]]);
         }
-        entries.push([name, [...column]]);
       }
       return { outputs: Object.fromEntries(entries), values: {} };
     }
@@ -409,9 +413,19 @@ async function executeNeuralMatrixPlanAsync<M>(
         )
       ),
     };
+  } catch (error) {
+    executionFailed = true;
+    throw error;
   } finally {
     if (matrixBackend.dispose !== undefined) {
-      await Promise.all([...tracked].map((matrix) => matrixBackend.dispose!(matrix)));
+      // Start every disposer even if one throws before returning a promise.
+      const disposals = [...tracked].map(async (matrix) => matrixBackend.dispose!(matrix));
+      try {
+        await Promise.all(disposals);
+      } catch (error) {
+        await Promise.allSettled(disposals);
+        if (!executionFailed) throw error;
+      }
     }
   }
 }

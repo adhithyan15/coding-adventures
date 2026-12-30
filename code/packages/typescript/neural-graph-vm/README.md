@@ -79,7 +79,9 @@ matrix plan. Its default adapter runs on the CPU. A caller can pass a
 Prediction columns are read after dispatch, once per distinct final backend
 handle. Aliased output names receive independent column arrays. For output and
 intermediate columns, use `runNeuralMatrixForwardAsync`. The VM disposes the
-plan's temporary handles and the caller owns the backend lifecycle.
+plan's temporary handles and the caller owns the backend lifecycle. Cleanup
+waits for every disposer and preserves the original execution error if a
+disposer also fails.
 
 `MultiDirectedGraph` remains generic and domain-neutral. The
 `@coding-adventures/neural-network` package is the neural primitive layer on top:
