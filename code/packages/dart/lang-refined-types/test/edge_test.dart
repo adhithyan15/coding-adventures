@@ -210,6 +210,17 @@ void main() {
       expect(p.hashCode, equals(_r(0, 10, true).hashCode));
     });
 
+    test('not hashes its discriminant (no collision with inner)', () {
+      // Regression pin: the reference hashes the discriminant for
+      // every variant including Not.
+      final inner = Membership(values: [_i(1)]);
+      expect(Not(inner).hashCode, isNot(equals(inner.hashCode)));
+      expect(
+        Not(inner).hashCode,
+        equals(Not(Membership(values: [_i(1)])).hashCode),
+      );
+    });
+
     test('compare orders variants by tag', () {
       final ordered = [
         _r(0, 1, true),

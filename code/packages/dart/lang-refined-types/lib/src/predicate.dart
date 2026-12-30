@@ -197,7 +197,10 @@ sealed class Predicate implements Comparable<Predicate> {
         return Object.hash(
             3, Object.hashAll([for (final p in parts) p._hashRaw]));
       case Not(:final inner):
-        return inner._hashRaw;
+        // Tag 4: the reference hashes the discriminant for every
+        // variant including Not; omitting it would collide Not(x)
+        // with x systematically.
+        return Object.hash(4, inner._hashRaw);
       case LinearCmp(:final coefs, :final op, :final rhs):
         return Object.hash(
             5,
