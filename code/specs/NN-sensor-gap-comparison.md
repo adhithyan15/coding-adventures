@@ -27,8 +27,13 @@ per seed and the three observed per-seed counts. Metrics are present only
 when all three seeds are paired for that role and horizon. Pool equal-sized
 seeds to report both methods' signed bias, MAE and nearest-rank p95 of
 absolute error, plus the mean paired candidate-minus-simple absolute-error
-difference. Rank complete validation horizons by decreasing excess, then
-shorter horizon. Any failed seed, missing key in either role, or nonpositive
+difference. Accumulate candidate absolute errors and negated simple absolute
+errors together with one compensated sum before dividing by the paired count.
+Rounding each pair's difference first, or subtracting the separately rounded
+MAEs, can erase a residual when large terms cancel.
+
+Rank complete validation horizons by decreasing excess, then shorter
+horizon. Any failed seed, missing key in either role, or nonpositive
 best excess makes selection ineligible. Retain incomplete coverage and
 negative results. This stage never opens datasets or reports, receives raw
 observations, accesses test history, predicts, trains, or emits stress recipes.
