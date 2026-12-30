@@ -11,7 +11,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from mach_experiment_io import anchor_directory, atomic_write_beneath
+from fidge_mattern_vector_experiment_io import confined_relative
+from mach_experiment_io import atomic_write_beneath
 
 PROCESS_INDEX = {"A": 0, "B": 1, "C": 2, "D": 3}
 BASELINE_VECTORS = {
@@ -138,7 +139,9 @@ def vectors_for_interleaving(order: object) -> dict[str, tuple[int, int, int, in
             raise ValueError(f"receive for {message} has no prior send")
         clocks[process] = [
             max(current, incoming)
-            for current, incoming in zip(clocks[process], messages[message], strict=True)
+            for current, incoming in zip(
+                clocks[process], messages[message], strict=True
+            )
         ]
         tick(process)
 
@@ -207,7 +210,9 @@ def _pair_record(
     full = compare_full(left, right)
     short = compare_short_circuit(left, right)
     if full["relation"] != graph_relation or short["relation"] != graph_relation:
-        raise ValueError(f"vector comparison disagrees with graph for {left_id}/{right_id}")
+        raise ValueError(
+            f"vector comparison disagrees with graph for {left_id}/{right_id}"
+        )
     return {
         "left_event": left_id,
         "right_event": right_id,
@@ -280,10 +285,10 @@ def _causal_records() -> dict[str, object]:
         "short_circuit_comparison_probes_per_schedule": short_per_schedule,
         "saved_comparison_probes_per_schedule": full_per_schedule - short_per_schedule,
         "aggregate_full_comparison_probes": full_per_schedule * len(schedules),
-        "aggregate_short_circuit_comparison_probes": short_per_schedule * len(schedules),
-        "aggregate_saved_comparison_probes": (
-            full_per_schedule - short_per_schedule
-        ) * len(schedules),
+        "aggregate_short_circuit_comparison_probes": short_per_schedule
+        * len(schedules),
+        "aggregate_saved_comparison_probes": (full_per_schedule - short_per_schedule)
+        * len(schedules),
         "canonical_vectors": {
             event_id: list(canonical_vectors[event_id]) for event_id in EVENT_IDS
         },
@@ -339,6 +344,33 @@ def _adversarial_controls() -> list[dict[str, object]]:
                 "short_disagrees_with_graph": short["relation"] != graph_relation,
             }
         )
+    # Deliberately incorrect comparator: stop after the first nonzero sign,
+    # even though a later coordinate may supply the opposite witness.
+    left_id, right_id = "C1", "D1"
+    left, right = BASELINE_VECTORS[left_id], BASELINE_VECTORS[right_id]
+    probes = 0
+    observed = "equal"
+    for a, b in zip(left, right, strict=True):
+        probes += 1
+        if a < b:
+            observed = "before"
+            break
+        if a > b:
+            observed = "after"
+            break
+    graph_relation = "concurrent"
+    controls.append(
+        {
+            "control_id": "single-sign-early-return",
+            "control_kind": "incorrect-comparator",
+            "left_event": left_id,
+            "right_event": right_id,
+            "graph_relation": graph_relation,
+            "mutated_vector_relation": observed,
+            "probe_depth": probes,
+            "comparator_disagrees_with_graph": observed != graph_relation,
+        }
+    )
     return controls
 
 
@@ -370,7 +402,9 @@ def render_report() -> bytes:
             ),
         },
         "baseline": {
-            "vectors": {event_id: list(vector) for event_id, vector in BASELINE_VECTORS.items()},
+            "vectors": {
+                event_id: list(vector) for event_id, vector in BASELINE_VECTORS.items()
+            },
             **baseline_counts,
             "ordered_pair_rows": baseline_rows,
         },
@@ -399,9 +433,9 @@ def render_report() -> bytes:
             "the fixture does not claim physical-time or production-system behavior",
         ],
     }
-    return (json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode(
-        "utf-8"
-    )
+    return (
+        json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    ).encode("utf-8")
 
 
 def write_report(
@@ -411,7 +445,7 @@ def write_report(
     report = render_report()
     digest = hashlib.sha256(report).hexdigest()
     output_dir = Path(output_dir)
-    root, relative = anchor_directory(Path(trusted_root), output_dir)
+    root, relative = confined_relative(Path(trusted_root), output_dir)
     report_relative = relative / REPORT_NAME
     snapshot_relative = relative / "snapshots" / "sha256" / digest
     atomic_write_beneath(root, snapshot_relative, report)

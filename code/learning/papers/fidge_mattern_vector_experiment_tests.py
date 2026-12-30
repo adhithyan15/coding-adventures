@@ -77,7 +77,6 @@ def _graph_relation(edges, left: str, right: str) -> str:
     return "concurrent"
 
 
-
 def _short_probe_oracle(left, right) -> int:
     less = greater = False
     probes = 0
@@ -88,6 +87,7 @@ def _short_probe_oracle(left, right) -> int:
         if less and greater:
             break
     return probes
+
 
 def _baseline_matches_full_order_and_cost(_ctx):
     expected = {
@@ -125,7 +125,9 @@ def _all_causal_interleavings_match_independent_graph_oracle(_ctx):
     independently_valid_orders = {
         order
         for order in permutations(EXPECTED_EVENT_IDS)
-        if all(order.index(before) < order.index(after) for before, after in EXPECTED_EDGES)
+        if all(
+            order.index(before) < order.index(after) for before, after in EXPECTED_EDGES
+        )
     }
     assert set(runs) == independently_valid_orders
     assert len(independently_valid_orders) == 407
@@ -150,7 +152,12 @@ def _all_causal_interleavings_match_independent_graph_oracle(_ctx):
                 relation_counts[truth] += 1
                 full_pairs += full["comparison_probes"]
                 short_pairs += short["comparison_probes"]
-        assert relation_counts == {"equal": 8, "before": 10, "after": 10, "concurrent": 36}
+        assert relation_counts == {
+            "equal": 8,
+            "before": 10,
+            "after": 10,
+            "concurrent": 36,
+        }
         assert (full_pairs, short_pairs) == (256, 228)
     return PASS
 
@@ -163,16 +170,20 @@ def _mutated_vector_controls_keep_graph_ground_truth_fixed(_ctx):
 
     omitted_relay_merge = dict(good)
     omitted_relay_merge["C2"] = (0, 0, 2, 0)
-    assert compare_full(omitted_relay_merge["A1"], omitted_relay_merge["C2"])[
-        "relation"
-    ] == "concurrent"
+    assert (
+        compare_full(omitted_relay_merge["A1"], omitted_relay_merge["C2"])["relation"]
+        == "concurrent"
+    )
     assert _graph_relation(graph_edges, "A1", "C2") == "before"
 
     stale_local_successor = dict(good)
     stale_local_successor["A2"] = stale_local_successor["A1"]
-    assert compare_full(stale_local_successor["A1"], stale_local_successor["A2"])[
-        "relation"
-    ] == "equal"
+    assert (
+        compare_full(stale_local_successor["A1"], stale_local_successor["A2"])[
+            "relation"
+        ]
+        == "equal"
+    )
     assert _graph_relation(graph_edges, "A1", "A2") == "before"
 
     reversed_local_predecessor = dict(good)
@@ -180,24 +191,47 @@ def _mutated_vector_controls_keep_graph_ground_truth_fixed(_ctx):
         good["A2"],
         good["A1"],
     )
-    assert compare_full(
-        reversed_local_predecessor["A1"], reversed_local_predecessor["A2"]
-    )["relation"] == "after"
+    assert (
+        compare_full(
+            reversed_local_predecessor["A1"], reversed_local_predecessor["A2"]
+        )["relation"]
+        == "after"
+    )
     assert _graph_relation(graph_edges, "A1", "A2") == "before"
 
     perturbed_coordinate = dict(good)
     perturbed_coordinate["A2"] = (0, 0, 0, 0)
-    assert compare_full(perturbed_coordinate["A1"], perturbed_coordinate["A2"])[
-        "relation"
-    ] == "after"
+    assert (
+        compare_full(perturbed_coordinate["A1"], perturbed_coordinate["A2"])["relation"]
+        == "after"
+    )
     assert _graph_relation(graph_edges, "A1", "A2") == "before"
 
     equal_vectors_for_distinct_ids = dict(good)
     equal_vectors_for_distinct_ids["C1"] = equal_vectors_for_distinct_ids["A1"]
-    assert compare_full(
-        equal_vectors_for_distinct_ids["A1"], equal_vectors_for_distinct_ids["C1"]
-    )["relation"] == "equal"
+    assert (
+        compare_full(
+            equal_vectors_for_distinct_ids["A1"], equal_vectors_for_distinct_ids["C1"]
+        )["relation"]
+        == "equal"
+    )
     assert _graph_relation(graph_edges, "A1", "C1") == "concurrent"
+
+    # This comparator mutant returns after the first nonzero coordinate. The
+    # graph oracle remains independent and says the fixed C1/D1 pair is concurrent.
+    left, right = BASELINE_VECTORS["C1"], BASELINE_VECTORS["D1"]
+    probes = 0
+    observed = "equal"
+    for a, b in zip(left, right, strict=True):
+        probes += 1
+        if a < b:
+            observed = "before"
+            break
+        if a > b:
+            observed = "after"
+            break
+    assert _graph_relation(graph_edges, "C1", "D1") == "concurrent"
+    assert (observed, probes) == ("after", 3)
     return PASS
 
 
@@ -229,7 +263,9 @@ def _serialized_report_binds_rows_to_independent_expectations(_ctx):
         assert type(row["right_event"]) is str and row["right_event"] == right_id
         assert type(row["scope"]) is str and row["scope"] == "baseline"
         assert type(row["source_label"]) is str
-        assert row["source_label"] == "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+        assert (
+            row["source_label"] == "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+        )
         assert all(type(value) is int for value in row["left_vector"])
         assert all(type(value) is int for value in row["right_vector"])
         assert row["left_vector"] == list(left)
@@ -246,7 +282,9 @@ def _serialized_report_binds_rows_to_independent_expectations(_ctx):
         assert type(row["saved_comparison_probes"]) is int
 
     causal = report["causal_fixture"]
-    assert type(causal["linear_extensions"]) is int and causal["linear_extensions"] == 407
+    assert (
+        type(causal["linear_extensions"]) is int and causal["linear_extensions"] == 407
+    )
     assert causal["ordered_pairs_per_schedule"] == 64
     assert causal["relation_counts_per_schedule"] == {
         "equal": 8,
@@ -272,7 +310,9 @@ def _serialized_report_binds_rows_to_independent_expectations(_ctx):
         assert type(row["right_event"]) is str and row["right_event"] == right_id
         assert type(row["scope"]) is str and row["scope"] == "causal-fixture"
         assert type(row["source_label"]) is str
-        assert row["source_label"] == "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+        assert (
+            row["source_label"] == "Synthetic comparison fixture: BENIGN_FIDGE_SENTINEL"
+        )
         assert row["graph_relation"] == truth
         assert row["left_vector"] == list(EXPECTED_VECTORS[left_id])
         assert row["right_vector"] == list(EXPECTED_VECTORS[right_id])
@@ -285,7 +325,8 @@ def _serialized_report_binds_rows_to_independent_expectations(_ctx):
             EXPECTED_VECTORS[left_id], EXPECTED_VECTORS[right_id]
         )
         assert row["saved_comparison_probes"] == (
-            4 - _short_probe_oracle(EXPECTED_VECTORS[left_id], EXPECTED_VECTORS[right_id])
+            4
+            - _short_probe_oracle(EXPECTED_VECTORS[left_id], EXPECTED_VECTORS[right_id])
         )
 
     assert [claim["claim_id"] for claim in report["claims"]] == [
@@ -298,18 +339,48 @@ def _serialized_report_binds_rows_to_independent_expectations(_ctx):
     assert report["claims"][1]["value"] is True
     assert report["claims"][1]["saved_comparison_probes"] == 2
     controls = report["adversarial_controls"]
-    assert len(controls) == 5
-    assert {row["control_id"] for row in controls} == {
+    assert len(controls) == 6
+    controls_by_id = {row["control_id"]: row for row in controls}
+    assert set(controls_by_id) == {
         "omitted-transitive-message-merge",
         "stale-local-successor",
         "reversed-local-predecessor",
         "single-coordinate-perturbation",
         "equal-vector-distinct-ids",
+        "single-sign-early-return",
     }
-    assert all(type(row["full_disagrees_with_graph"]) is bool for row in controls)
-    assert all(type(row["short_disagrees_with_graph"]) is bool for row in controls)
-    assert all(row["full_disagrees_with_graph"] is True for row in controls)
-    assert all(row["short_disagrees_with_graph"] is True for row in controls)
+    expected_mutations = {
+        "omitted-transitive-message-merge": ("A1", "C2", "before", "concurrent"),
+        "stale-local-successor": ("A1", "A2", "before", "equal"),
+        "reversed-local-predecessor": ("A1", "A2", "before", "after"),
+        "single-coordinate-perturbation": ("A1", "A2", "before", "after"),
+        "equal-vector-distinct-ids": ("A1", "C1", "concurrent", "equal"),
+    }
+    for control_id, (left_id, right_id, graph, mutated) in expected_mutations.items():
+        row = controls_by_id[control_id]
+        assert row["left_event"] == left_id and row["right_event"] == right_id
+        assert row["graph_relation"] == graph
+        assert row["mutated_vector_relation"] == mutated
+        assert row["full_disagrees_with_graph"] is True
+        assert row["short_disagrees_with_graph"] is True
+    early_return = controls_by_id["single-sign-early-return"]
+    assert early_return["control_kind"] == "incorrect-comparator"
+    assert (early_return["left_event"], early_return["right_event"]) == ("C1", "D1")
+    assert early_return["graph_relation"] == "concurrent"
+    assert early_return["mutated_vector_relation"] == "after"
+    assert type(early_return["probe_depth"]) is int
+    assert early_return["probe_depth"] == 3
+    assert early_return["comparator_disagrees_with_graph"] is True
+    assert (
+        compare_full(BASELINE_VECTORS["C1"], BASELINE_VECTORS["D1"])["relation"]
+        == "concurrent"
+    )
+    assert (
+        compare_short_circuit(BASELINE_VECTORS["C1"], BASELINE_VECTORS["D1"])[
+            "relation"
+        ]
+        == "concurrent"
+    )
     return PASS
 
 
@@ -318,9 +389,7 @@ def _writer_keeps_snapshot_and_rejects_symlinked_output(_ctx):
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         output_dir = root / "papers" / "experiment"
-        report_path, snapshot_path, digest = write_report(
-            output_dir, trusted_root=root
-        )
+        report_path, snapshot_path, digest = write_report(output_dir, trusted_root=root)
         assert hashlib.sha256(expected).hexdigest() == digest
         assert report_path.read_bytes() == snapshot_path.read_bytes() == expected
         assert snapshot_path.parent.name == "sha256"
@@ -353,6 +422,48 @@ def _writer_keeps_snapshot_and_rejects_symlinked_output(_ctx):
         assert outside.read_bytes() == b"unchanged"
         assert kept.read_bytes() == b"preserved"
         assert report_path.is_symlink()
+
+        # Every public path rejects lexical escape and a symlinked output
+        # directory before touching the sibling sentinel.
+        trusted_peer = root / "trusted-peer"
+        outside_dir = root / "outside-root"
+        trusted_peer.mkdir()
+        outside_dir.mkdir()
+        sentinel = outside_dir / "sentinel"
+        sentinel.write_bytes(b"outside-preserved")
+        peer_output = outside_dir / "experiment"
+        peer_report, peer_snapshot, peer_digest = write_report(
+            peer_output, trusted_root=outside_dir
+        )
+        peer_adj = write_adj_outputs(expected, peer_output, trusted_root=outside_dir)
+        assert check_outputs(peer_output, trusted_root=outside_dir) == peer_digest
+        assert peer_report.read_bytes() == peer_snapshot.read_bytes() == expected
+        assert all(path.read_text() for path in peer_adj)
+
+        escaped_targets = (
+            peer_output,
+            trusted_peer / ".." / "outside-root" / "experiment",
+        )
+        for escaped in escaped_targets:
+            with raises(ValueError):
+                write_report(escaped, trusted_root=trusted_peer)
+            with raises(ValueError):
+                write_adj_outputs(expected, escaped, trusted_root=trusted_peer)
+            with raises(ValueError):
+                check_outputs(escaped, trusted_root=trusted_peer)
+            assert sentinel.read_bytes() == b"outside-preserved"
+
+        linked = trusted_peer / "linked-experiment"
+        linked.symlink_to(peer_output, target_is_directory=True)
+        for public_call in (
+            lambda: write_report(linked, trusted_root=trusted_peer),
+            lambda: write_adj_outputs(expected, linked, trusted_root=trusted_peer),
+            lambda: check_outputs(linked, trusted_root=trusted_peer),
+        ):
+            with raises(ValueError):
+                public_call()
+            assert sentinel.read_bytes() == b"outside-preserved"
+        assert check_outputs(peer_output, trusted_root=outside_dir) == peer_digest
     return PASS
 
 
@@ -440,7 +551,9 @@ def _citation_record_is_metadata_only_and_edition_specific(_ctx):
 
 if __name__ == "__main__":
     suite = Suite()
-    suite.add("fidge-mattern/baseline-pair-counts", _baseline_matches_full_order_and_cost)
+    suite.add(
+        "fidge-mattern/baseline-pair-counts", _baseline_matches_full_order_and_cost
+    )
     suite.add(
         "fidge-mattern/causal-interleavings-and-graph-oracle",
         _all_causal_interleavings_match_independent_graph_oracle,
@@ -453,8 +566,19 @@ if __name__ == "__main__":
         "fidge-mattern/serialized-report-independent-oracle",
         _serialized_report_binds_rows_to_independent_expectations,
     )
-    suite.add("fidge-mattern/safe-digest-snapshot-writer", _writer_keeps_snapshot_and_rejects_symlinked_output)
-    suite.add("fidge-mattern/reject-malformed-inputs", _comparators_and_runner_reject_malformed_inputs)
-    suite.add("fidge-mattern/adj-report-pins", _adj_inputs_pin_the_two_typed_counterexamples)
-    suite.add("fidge-mattern/citation-editions-and-rights", _citation_record_is_metadata_only_and_edition_specific)
+    suite.add(
+        "fidge-mattern/safe-digest-snapshot-writer",
+        _writer_keeps_snapshot_and_rejects_symlinked_output,
+    )
+    suite.add(
+        "fidge-mattern/reject-malformed-inputs",
+        _comparators_and_runner_reject_malformed_inputs,
+    )
+    suite.add(
+        "fidge-mattern/adj-report-pins", _adj_inputs_pin_the_two_typed_counterexamples
+    )
+    suite.add(
+        "fidge-mattern/citation-editions-and-rights",
+        _citation_record_is_metadata_only_and_edition_specific,
+    )
     raise SystemExit(run_main(suite))

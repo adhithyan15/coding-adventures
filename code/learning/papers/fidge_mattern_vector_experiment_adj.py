@@ -14,7 +14,8 @@ from fidge_mattern_vector_experiment import (
     render_report,
     write_report,
 )
-from mach_experiment_io import anchor_directory, atomic_write_beneath, read_beneath
+from fidge_mattern_vector_experiment_io import confined_relative
+from mach_experiment_io import atomic_write_beneath, read_beneath
 
 OUTPUT_NAMES = (
     "fidge-mattern-1988.dictionary.adj",
@@ -84,7 +85,9 @@ def _quote_witness(
     encoded = "\n".join(field_lines).encode("utf-8")
     offset = report.find(encoded)
     if offset < 0 or report.find(encoded, offset + 1) >= 0:
-        raise ValueError("expected named witness field is not uniquely present in report")
+        raise ValueError(
+            "expected named witness field is not uniquely present in report"
+        )
     quoted = encoded.decode("utf-8")
     escaped = quoted.replace("\\", "\\\\").replace('"', '\\"')
     escaped = escaped.replace("\n", "\\n").replace("\t", "\\t")
@@ -109,9 +112,9 @@ def render_from(report: bytes) -> tuple[str, str, str]:
     document = json.loads(report.decode("utf-8"))
     if not isinstance(document, dict):
         raise TypeError("vector-time report root must be an object")
-    canonical = (json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode(
-        "utf-8"
-    )
+    canonical = (
+        json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    ).encode("utf-8")
     if report != canonical:
         raise ValueError("vector-time report bytes are not canonical JSON")
     if document.get("format") != FORMAT:
@@ -166,7 +169,9 @@ def render_from(report: bytes) -> tuple[str, str, str]:
     if set(selected) != set(expected_pairs):
         raise ValueError("baseline pair identities are incomplete")
     for identity, expected in expected_pairs.items():
-        _exact(selected[identity], expected, f"baseline {identity[0]}/{identity[1]} row")
+        _exact(
+            selected[identity], expected, f"baseline {identity[0]}/{identity[1]} row"
+        )
 
     expected_witnesses = {
         "early_ab": _expected_row(
@@ -180,9 +185,7 @@ def render_from(report: bytes) -> tuple[str, str, str]:
     if not isinstance(witnesses, dict):
         raise TypeError("named witnesses must be an object")
     _exact(witnesses, expected_witnesses, "named witnesses")
-    early_quote = _quote_witness(
-        report, witnesses["early_ab"], "early_ab", digest
-    )
+    early_quote = _quote_witness(report, witnesses["early_ab"], "early_ab", digest)
     late_quote = _quote_witness(report, witnesses["late_cd"], "late_cd", digest)
     expected_claims = [
         {
@@ -268,7 +271,7 @@ def write_adj_outputs(
 ) -> tuple[Path, Path, Path]:
     """Write only the three fixed ADJ outputs, atomically and beneath a root."""
     outputs = render_from(report)
-    root, relative = anchor_directory(Path(trusted_root), Path(output_dir))
+    root, relative = confined_relative(Path(trusted_root), Path(output_dir))
     paths = []
     for name, text in zip(OUTPUT_NAMES, outputs, strict=True):
         path = relative / name
@@ -284,7 +287,7 @@ def check_outputs(
     report = render_report()
     digest = hashlib.sha256(report).hexdigest()
     outputs = render_from(report)
-    root, relative = anchor_directory(Path(trusted_root), Path(output_dir))
+    root, relative = confined_relative(Path(trusted_root), Path(output_dir))
     expected = {
         relative / REPORT_NAME: report,
         relative / "snapshots" / "sha256" / digest: report,

@@ -44,6 +44,16 @@
       "mutated_vector_relation": "equal",
       "right_event": "C1",
       "short_disagrees_with_graph": true
+    },
+    {
+      "comparator_disagrees_with_graph": true,
+      "control_id": "single-sign-early-return",
+      "control_kind": "incorrect-comparator",
+      "graph_relation": "concurrent",
+      "left_event": "C1",
+      "mutated_vector_relation": "after",
+      "probe_depth": 3,
+      "right_event": "D1"
     }
   ],
   "baseline": {
