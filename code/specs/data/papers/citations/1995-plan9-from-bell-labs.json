@@ -30,7 +30,7 @@
     },
     {
       "title": "The Use of Name Spaces in Plan 9",
-      "authors": ["Rob Pike", "Dave Presotto", "Sean Dorward", "Bob Flandrena", "Ken Thompson", "Howard Trickey", "Phil Winterbottom"],
+      "authors": ["Rob Pike", "Dave Presotto", "Ken Thompson", "Howard Trickey", "Phil Winterbottom"],
       "venue": "5th ACM SIGOPS European Workshop",
       "date": "June 1992",
       "pages": "1-10",
