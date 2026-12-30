@@ -81,25 +81,38 @@ void main() {
   group('instr display', () {
     test('display pins full shape', () {
       final instr = IIRInstr(
-          op: 'add', dest: 'v0', srcs: [OpVar('a'), OpInt(3)], typeHint: 'u8');
+        op: 'add',
+        dest: 'v0',
+        srcs: [OpVar('a'), OpInt(3)],
+        typeHint: 'u8',
+      );
       expect(instr.toString(), equals('v0 = add(a, 3) : u8'));
-      final voidInstr =
-          IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void');
+      final voidInstr = IIRInstr(
+        op: 'ret_void',
+        dest: null,
+        srcs: [],
+        typeHint: 'void',
+      );
       expect(voidInstr.toString(), equals('ret_void() : void'));
     });
 
     test('display pins observation suffix', () {
       final instr = IIRInstr(
-          op: 'add',
-          dest: 'v0',
-          srcs: [OpVar('a'), OpVar('b')],
-          typeHint: 'any');
+        op: 'add',
+        dest: 'v0',
+        srcs: [OpVar('a'), OpVar('b')],
+        typeHint: 'any',
+      );
       instr.recordObservation('u8');
       expect(
-          instr.toString(), equals('v0 = add(a, b) : any [obs=Some("u8")×1]'));
+        instr.toString(),
+        equals('v0 = add(a, b) : any [obs=Some("u8")×1]'),
+      );
       instr.recordObservation('u16');
-      expect(instr.toString(),
-          equals('v0 = add(a, b) : any [obs=Some("polymorphic")×2]'));
+      expect(
+        instr.toString(),
+        equals('v0 = add(a, b) : any [obs=Some("polymorphic")×2]'),
+      );
     });
 
     test('with ic slot chains', () {
@@ -153,41 +166,45 @@ void main() {
       expect(a, isNot(equals(lookup('sub')!)));
       // List-valued fields compare element-wise.
       const base = OpSpec(
-          name: 'x',
-          kind: OpKind.op,
-          family: OpFamily.arithmetic,
-          arity: 2,
-          dest: true,
-          operandTypes: ['num', 'num'],
-          mayTrap: [],
-          introducedBy: 't');
+        name: 'x',
+        kind: OpKind.op,
+        family: OpFamily.arithmetic,
+        arity: 2,
+        dest: true,
+        operandTypes: ['num', 'num'],
+        mayTrap: [],
+        introducedBy: 't',
+      );
       const fewerOperands = OpSpec(
-          name: 'x',
-          kind: OpKind.op,
-          family: OpFamily.arithmetic,
-          arity: 2,
-          dest: true,
-          operandTypes: ['num'],
-          mayTrap: [],
-          introducedBy: 't');
+        name: 'x',
+        kind: OpKind.op,
+        family: OpFamily.arithmetic,
+        arity: 2,
+        dest: true,
+        operandTypes: ['num'],
+        mayTrap: [],
+        introducedBy: 't',
+      );
       const otherOperands = OpSpec(
-          name: 'x',
-          kind: OpKind.op,
-          family: OpFamily.arithmetic,
-          arity: 2,
-          dest: true,
-          operandTypes: ['num', 'str'],
-          mayTrap: [],
-          introducedBy: 't');
+        name: 'x',
+        kind: OpKind.op,
+        family: OpFamily.arithmetic,
+        arity: 2,
+        dest: true,
+        operandTypes: ['num', 'str'],
+        mayTrap: [],
+        introducedBy: 't',
+      );
       const otherTraps = OpSpec(
-          name: 'x',
-          kind: OpKind.op,
-          family: OpFamily.arithmetic,
-          arity: 2,
-          dest: true,
-          operandTypes: ['num', 'num'],
-          mayTrap: ['Trap.DivZero'],
-          introducedBy: 't');
+        name: 'x',
+        kind: OpKind.op,
+        family: OpFamily.arithmetic,
+        arity: 2,
+        dest: true,
+        operandTypes: ['num', 'num'],
+        mayTrap: ['Trap.DivZero'],
+        introducedBy: 't',
+      );
       expect(base, isNot(equals(fewerOperands)));
       expect(base, isNot(equals(otherOperands)));
       expect(base, isNot(equals(otherTraps)));
@@ -232,8 +249,10 @@ void main() {
         ],
       );
       expect(fn.typeStatus, equals(FunctionTypeStatus.PartiallyTyped));
-      expect(fn.toString(),
-          equals('fn f(a: u8) -> any [1 instrs, PartiallyTyped]'));
+      expect(
+        fn.toString(),
+        equals('fn f(a: u8) -> any [1 instrs, PartiallyTyped]'),
+      );
       expect(fn.paramTypes(), equals(['u8']));
     });
 
@@ -246,7 +265,11 @@ void main() {
           IIRInstr(op: 'label', dest: null, srcs: [OpInt(5)], typeHint: 'void'),
           IIRInstr(op: 'label', dest: null, srcs: [], typeHint: 'void'),
           IIRInstr(
-              op: 'label', dest: null, srcs: [OpVar('ok')], typeHint: 'void'),
+            op: 'label',
+            dest: null,
+            srcs: [OpVar('ok')],
+            typeHint: 'void',
+          ),
         ],
       );
       expect(fn.labelIndex('ok'), equals(2));
@@ -295,9 +318,11 @@ void main() {
     test('module display pins shape', () {
       final m = IIRModule(name: 'x', language: 'basic');
       expect(
-          m.toString(),
-          equals(
-              'IIRModule("x", language="basic", functions=[], entry=Some("main"))'));
+        m.toString(),
+        equals(
+          'IIRModule("x", language="basic", functions=[], entry=Some("main"))',
+        ),
+      );
       m.entryPoint = null;
       expect(m.toString(), contains('entry=None'));
     });
@@ -316,7 +341,11 @@ void main() {
     test('add or replace appends new', () {
       final m = IIRModule(name: 'm', language: 'x');
       final fn = IIRFunction(
-          name: 'f', params: [], returnType: 'void', instructions: []);
+        name: 'f',
+        params: [],
+        returnType: 'void',
+        instructions: [],
+      );
       m.addOrReplace(fn);
       m.addOrReplace(fn);
       expect(m.functionNames(), equals(['f']));
@@ -327,14 +356,16 @@ void main() {
     test('unknown type status byte errors', () {
       final m = IIRModule(name: 'm', language: 'x');
       m.entryPoint = null;
-      m.addOrReplace(IIRFunction(
-        name: 'f',
-        params: [],
-        returnType: 'void',
-        instructions: [
-          IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void')
-        ],
-      ));
+      m.addOrReplace(
+        IIRFunction(
+          name: 'f',
+          params: [],
+          returnType: 'void',
+          instructions: [
+            IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void'),
+          ],
+        ),
+      );
       final bytes = serialise(m);
       // Find the type_status byte: it follows name/return/params/counts.
       // Patch every byte position that could hold it is overkill;
@@ -413,9 +444,11 @@ void main() {
         fail('expected an error');
       } on DeserialiseError catch (e) {
         expect(
-            e.message,
-            equals(
-                'invalid UTF-8: invalid utf-8 sequence of 1 bytes from index 0'));
+          e.message,
+          equals(
+            'invalid UTF-8: invalid utf-8 sequence of 1 bytes from index 0',
+          ),
+        );
       }
     });
 
@@ -441,9 +474,9 @@ void main() {
         fail('expected an error');
       } on DeserialiseError catch (e) {
         expect(
-            e.message,
-            equals(
-                'invalid UTF-8: incomplete utf-8 byte sequence from index 0'));
+          e.message,
+          equals('invalid UTF-8: incomplete utf-8 byte sequence from index 0'),
+        );
       }
     });
 
@@ -461,9 +494,11 @@ void main() {
         fail('expected an error');
       } on DeserialiseError catch (e) {
         expect(
-            e.message,
-            equals(
-                'invalid UTF-8: invalid utf-8 sequence of 2 bytes from index 0'));
+          e.message,
+          equals(
+            'invalid UTF-8: invalid utf-8 sequence of 2 bytes from index 0',
+          ),
+        );
       }
     });
 
@@ -479,44 +514,70 @@ void main() {
       IIRModule base() {
         final m = IIRModule(name: 'm', language: 'x');
         m.entryPoint = null;
-        m.addOrReplace(IIRFunction(
-          name: 'f',
-          params: [],
-          returnType: 'void',
-          instructions: [
-            IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void')
-          ],
-        ));
+        m.addOrReplace(
+          IIRFunction(
+            name: 'f',
+            params: [],
+            returnType: 'void',
+            instructions: [
+              IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void'),
+            ],
+          ),
+        );
         return m;
       }
 
       final huge = base();
       huge.getFunction('f')!.registerCount = 0x100000000;
       expect(
-          () => serialise(huge),
-          throwsA(isA<StateError>().having((e) => e.message, 'message',
-              contains('register_count exceeds u32::MAX'))));
+        () => serialise(huge),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('register_count exceeds u32::MAX'),
+          ),
+        ),
+      );
 
       final neg = base();
       neg.getFunction('f')!.registerCount = -1;
       expect(
-          () => serialise(neg),
-          throwsA(isA<StateError>().having((e) => e.message, 'message',
-              contains('register_count is negative'))));
+        () => serialise(neg),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('register_count is negative'),
+          ),
+        ),
+      );
 
       final bigMax = base();
       bigMax.strMaxBytes = 0x100000000;
       expect(
-          () => serialise(bigMax),
-          throwsA(isA<StateError>().having((e) => e.message, 'message',
-              contains('str_max_bytes out of u32 range'))));
+        () => serialise(bigMax),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('str_max_bytes out of u32 range'),
+          ),
+        ),
+      );
 
       final negMax = base();
       negMax.strMaxBytes = -1;
       expect(
-          () => serialise(negMax),
-          throwsA(isA<StateError>().having((e) => e.message, 'message',
-              contains('str_max_bytes out of u32 range'))));
+        () => serialise(negMax),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('str_max_bytes out of u32 range'),
+          ),
+        ),
+      );
     });
 
     test('register count caps at 64k', () {
@@ -527,7 +588,7 @@ void main() {
         params: [],
         returnType: 'void',
         instructions: [
-          IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void')
+          IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void'),
         ],
         registerCount: 100000,
       );
@@ -539,14 +600,16 @@ void main() {
     test('has dest nonzero means present', () {
       final m = IIRModule(name: 'm', language: 'x');
       m.entryPoint = null;
-      m.addOrReplace(IIRFunction(
-        name: 'f',
-        params: [],
-        returnType: 'void',
-        instructions: [
-          IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void')
-        ],
-      ));
+      m.addOrReplace(
+        IIRFunction(
+          name: 'f',
+          params: [],
+          returnType: 'void',
+          instructions: [
+            IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void'),
+          ],
+        ),
+      );
       final bytes = serialise(m);
       // Layout per instr: op str, has_dest u8, [dest str], typeHint
       // str, srcs. Find the end of "ret_void"; the next byte is
@@ -595,17 +658,19 @@ void main() {
 
     test('builtin registry entry resolves', () {
       final call = IIRInstr(
-          op: 'call_builtin',
-          dest: null,
-          srcs: [OpVar('print_i64'), OpVar('x')],
-          typeHint: 'void');
+        op: 'call_builtin',
+        dest: null,
+        srcs: [OpVar('print_i64'), OpVar('x')],
+        typeHint: 'void',
+      );
       expect(registryEntry(call)!.name, equals('print_i64'));
       expect(registryName(call), equals('print_i64'));
       final direct = IIRInstr(
-          op: 'str_len',
-          dest: 'v',
-          srcs: [OpVar('s')],
-          typeHint: 'u64');
+        op: 'str_len',
+        dest: 'v',
+        srcs: [OpVar('s')],
+        typeHint: 'u64',
+      );
       expect(registryEntry(direct)!.name, equals('str_len'));
       expect(registryName(direct), equals('str_len'));
     });
@@ -631,15 +696,17 @@ void main() {
       expect(IIRExport('a'), isNot(equals(IIRExport('b'))));
       IIRExport('a').toString();
       expect(
-          IIRImport('m', 'f', 'void').withParams(['a']),
-          isNot(equals(
-              IIRImport('m', 'f', 'void').withParams(['a', 'b']))));
+        IIRImport('m', 'f', 'void').withParams(['a']),
+        isNot(equals(IIRImport('m', 'f', 'void').withParams(['a', 'b']))),
+      );
       expect(
-          IIRImport('m', 'f', 'void').withParams(['a']),
-          isNot(equals(IIRImport('m', 'f', 'void').withParams(['b']))));
+        IIRImport('m', 'f', 'void').withParams(['a']),
+        isNot(equals(IIRImport('m', 'f', 'void').withParams(['b']))),
+      );
       expect(
-          IIRImport('m', 'f', 'void').hashCode,
-          equals(IIRImport('m', 'f', 'void').hashCode));
+        IIRImport('m', 'f', 'void').hashCode,
+        equals(IIRImport('m', 'f', 'void').hashCode),
+      );
     });
 
     test('function infers and displays all tiers', () {
@@ -648,13 +715,14 @@ void main() {
         params: [('a', 'u8')],
         returnType: 'u8',
         instructions: [
-          IIRInstr(
-              op: 'ret', dest: null, srcs: [OpVar('a')], typeHint: 'u8'),
+          IIRInstr(op: 'ret', dest: null, srcs: [OpVar('a')], typeHint: 'u8'),
         ],
       );
       expect(full.inferTypeStatus(), equals(FunctionTypeStatus.FullyTyped));
-      expect(full.toString(),
-          equals('fn f(a: u8) -> u8 [1 instrs, FullyTyped]'));
+      expect(
+        full.toString(),
+        equals('fn f(a: u8) -> u8 [1 instrs, FullyTyped]'),
+      );
       final un = IIRFunction(
         name: 'g',
         params: [],
@@ -667,16 +735,20 @@ void main() {
 
     test('module display lists functions', () {
       final m = IIRModule(name: 'm', language: 'x');
-      m.addOrReplace(IIRFunction(
-        name: 'f',
-        params: [],
-        returnType: 'void',
-        instructions: [],
-      ));
+      m.addOrReplace(
+        IIRFunction(
+          name: 'f',
+          params: [],
+          returnType: 'void',
+          instructions: [],
+        ),
+      );
       expect(
-          m.toString(),
-          equals(
-              'IIRModule("m", language="x", functions=["f"], entry=Some("main"))'));
+        m.toString(),
+        equals(
+          'IIRModule("m", language="x", functions=["f"], entry=Some("main"))',
+        ),
+      );
     });
 
     test('slot megamorphic predicate', () {
@@ -702,9 +774,11 @@ void main() {
         fail('expected an error');
       } on DeserialiseError catch (e) {
         expect(
-            e.message,
-            equals(
-                'invalid UTF-8: invalid utf-8 sequence of 1 bytes from index 0'));
+          e.message,
+          equals(
+            'invalid UTF-8: invalid utf-8 sequence of 1 bytes from index 0',
+          ),
+        );
       }
     });
 
@@ -723,9 +797,11 @@ void main() {
         fail('expected an error');
       } on DeserialiseError catch (e) {
         expect(
-            e.message,
-            equals(
-                'invalid UTF-8: invalid utf-8 sequence of 1 bytes from index 0'));
+          e.message,
+          equals(
+            'invalid UTF-8: invalid utf-8 sequence of 1 bytes from index 0',
+          ),
+        );
       }
     });
   });

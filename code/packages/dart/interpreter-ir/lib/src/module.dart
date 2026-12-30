@@ -74,12 +74,12 @@ const int _registryStrMaxBytes = (1 << 30) - 64;
 class IIRModule {
   /// Create a new, empty module.
   IIRModule({required this.name, required this.language})
-      : functions = [],
-        entryPoint = 'main',
-        exports = [],
-        imports = [],
-        release = null,
-        strMaxBytes = null;
+    : functions = [],
+      entryPoint = 'main',
+      exports = [],
+      imports = [],
+      release = null,
+      strMaxBytes = null;
 
   /// A human-readable name, typically the source file path.
   String name;
@@ -122,9 +122,11 @@ class IIRModule {
         for (var idx = 0; idx < instr.srcs.length; idx++) {
           final src = instr.srcs[idx];
           if (src is OpBytes && !(instr.op == 'str_const' && idx == 0)) {
-            errors.push(() =>
-                'BytesOperand: function ${errorName(fn.name)}: op ${errorName(instr.op)} '
-                'operand $idx is a raw-byte literal, which only str_const\'s literal may be');
+            errors.push(
+              () =>
+                  'BytesOperand: function ${errorName(fn.name)}: op ${errorName(instr.op)} '
+                  'operand $idx is a raw-byte literal, which only str_const\'s literal may be',
+            );
           }
         }
       }
@@ -134,9 +136,9 @@ class IIRModule {
 
   /// The string-literal checks every column runs: ceiling + bytes-operand.
   List<String> strLiteralErrors() => [
-        ...strCeilingErrors(),
-        ...bytesOperandErrors(),
-      ];
+    ...strCeilingErrors(),
+    ...bytesOperandErrors(),
+  ];
 
   /// The string-ceiling checks, and nothing else.
   List<String> strCeilingErrors() {
@@ -144,9 +146,11 @@ class IIRModule {
     final maxError = <String>[];
     final max = this.strMaxBytes;
     if (max != null && max > _registryStrMaxBytes) {
-      maxError.add('StrMaxBytes: module ${errorName(name)} '
-          'sets str_max_bytes = $max, above the registry '
-          'ceiling STR_MAX_BYTES = $_registryStrMaxBytes');
+      maxError.add(
+        'StrMaxBytes: module ${errorName(name)} '
+        'sets str_max_bytes = $max, above the registry '
+        'ceiling STR_MAX_BYTES = $_registryStrMaxBytes',
+      );
     }
     final errors = _BoundedErrors();
     // So is a literal longer than the (clamped) ceiling.
@@ -155,9 +159,11 @@ class IIRModule {
       for (final instr in fn.instructions.where((i) => i.op == 'str_const')) {
         final first = instr.srcs.isEmpty ? null : instr.srcs.first.asLitBytes();
         if (first != null && first.length > ceiling) {
-          errors.push(() =>
-              'StrTooLong: function ${errorName(fn.name)}: a ${first.length}-byte '
-              "str_const exceeds the module's string ceiling of $ceiling bytes");
+          errors.push(
+            () =>
+                'StrTooLong: function ${errorName(fn.name)}: a ${first.length}-byte '
+                "str_const exceeds the module's string ceiling of $ceiling bytes",
+          );
         }
       }
     }
@@ -207,7 +213,8 @@ class IIRModule {
     final ep = entryPoint;
     if (ep != null && getFunction(ep) == null) {
       errors.add(
-          'entry_point "${debugEscape(ep)}" not found in module functions');
+        'entry_point "${debugEscape(ep)}" not found in module functions',
+      );
     }
 
     for (final fn in functions) {
@@ -227,8 +234,10 @@ class IIRModule {
             instr.op == 'jmp_if_false') {
           final label = instr.srcs.isEmpty ? null : instr.srcs.last.asVar();
           if (label != null && !labelPositions.containsKey(label)) {
-            errors.add('function "${debugEscape(fn.name)}": branch to '
-                'undefined label "${debugEscape(label)}"');
+            errors.add(
+              'function "${debugEscape(fn.name)}": branch to '
+              'undefined label "${debugEscape(label)}"',
+            );
           }
         }
 
@@ -237,31 +246,42 @@ class IIRModule {
           final handler = instr.srcs.length > 2 ? instr.srcs[2].asVar() : null;
 
           if (tryEnd != null && !labelPositions.containsKey(tryEnd)) {
-            errors.add('function "${debugEscape(fn.name)}": catch refers to '
-                'undefined try_end_label "${debugEscape(tryEnd)}"');
+            errors.add(
+              'function "${debugEscape(fn.name)}": catch refers to '
+              'undefined try_end_label "${debugEscape(tryEnd)}"',
+            );
           } else if (tryEnd == null) {
-            errors.add('function "${debugEscape(fn.name)}": catch is missing '
-                'its try_end_label operand');
+            errors.add(
+              'function "${debugEscape(fn.name)}": catch is missing '
+              'its try_end_label operand',
+            );
           }
 
           if (handler != null) {
             final labelIdx = labelPositions[handler];
             if (labelIdx == null) {
-              errors.add('function "${debugEscape(fn.name)}": catch refers to '
-                  'undefined handler_label "${debugEscape(handler)}"');
+              errors.add(
+                'function "${debugEscape(fn.name)}": catch refers to '
+                'undefined handler_label "${debugEscape(handler)}"',
+              );
             } else {
               final landingpadIdx = labelIdx + 1;
-              final isLandingpad = landingpadIdx < fn.instructions.length &&
+              final isLandingpad =
+                  landingpadIdx < fn.instructions.length &&
                   fn.instructions[landingpadIdx].op == 'landingpad';
               if (!isLandingpad) {
-                errors.add('function "${debugEscape(fn.name)}": handler_label '
-                    '"${debugEscape(handler)}" is not immediately followed by '
-                    'a landingpad instruction');
+                errors.add(
+                  'function "${debugEscape(fn.name)}": handler_label '
+                  '"${debugEscape(handler)}" is not immediately followed by '
+                  'a landingpad instruction',
+                );
               }
             }
           } else {
-            errors.add('function "${debugEscape(fn.name)}": catch is missing '
-                'its handler_label operand');
+            errors.add(
+              'function "${debugEscape(fn.name)}": catch is missing '
+              'its handler_label operand',
+            );
           }
         }
       }
@@ -274,14 +294,18 @@ class IIRModule {
 
     for (final export in exports) {
       if (!fnNames.contains(export.functionName)) {
-        errors.add('ExportNotFound: exported function '
-            '"${debugEscape(export.functionName)}" not found in module '
-            '"${debugEscape(name)}"');
+        errors.add(
+          'ExportNotFound: exported function '
+          '"${debugEscape(export.functionName)}" not found in module '
+          '"${debugEscape(name)}"',
+        );
       }
       final pn = export.publicName();
       if (!publicNames.add(pn)) {
-        errors.add('DuplicateExport: public name "${debugEscape(pn)}" '
-            'is exported more than once in module "${debugEscape(name)}"');
+        errors.add(
+          'DuplicateExport: public name "${debugEscape(pn)}" '
+          'is exported more than once in module "${debugEscape(name)}"',
+        );
       }
     }
 

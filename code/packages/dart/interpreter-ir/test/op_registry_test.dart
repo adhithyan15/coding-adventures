@@ -9,15 +9,21 @@ void main() {
     test('names are unique', () {
       final seen = <String>{};
       for (final spec in standardOps) {
-        expect(seen.add(spec.name), isTrue,
-            reason: 'duplicate registry name ${spec.name}');
+        expect(
+          seen.add(spec.name),
+          isTrue,
+          reason: 'duplicate registry name ${spec.name}',
+        );
       }
     });
 
     test('names avoid dispatch prefixes', () {
       for (final spec in standardOps) {
-        expect(nameRuleViolation(spec.name), isNull,
-            reason: '${spec.name}: ${nameRuleViolation(spec.name)}');
+        expect(
+          nameRuleViolation(spec.name),
+          isNull,
+          reason: '${spec.name}: ${nameRuleViolation(spec.name)}',
+        );
       }
       for (final bad in [
         'div_floor',
@@ -25,10 +31,13 @@ void main() {
         'add_ovf',
         'neg_ovf',
         'or_else',
-        'dyn_new'
+        'dyn_new',
       ]) {
-        expect(nameRuleViolation(bad), isNotNull,
-            reason: '$bad should violate the rule');
+        expect(
+          nameRuleViolation(bad),
+          isNotNull,
+          reason: '$bad should violate the rule',
+        );
       }
       for (final ok in [
         'div',
@@ -38,7 +47,7 @@ void main() {
         'i64_add_ovf',
         'i64_neg_ovf',
         'f64_sin',
-        'str_len'
+        'str_len',
       ]) {
         expect(nameRuleViolation(ok), isNull, reason: '$ok should be accepted');
       }
@@ -47,10 +56,13 @@ void main() {
     test('no registry name or trap kind names a language', () {
       for (final name in [
         for (final s in standardOps) s.name,
-        ...allTrapKinds
+        ...allTrapKinds,
       ]) {
-        expect(languageNameViolation(name), isNull,
-            reason: '$name: ${languageNameViolation(name)}');
+        expect(
+          languageNameViolation(name),
+          isNull,
+          reason: '$name: ${languageNameViolation(name)}',
+        );
       }
     });
 
@@ -68,11 +80,17 @@ void main() {
         'lisp_truthy',
         'JS.TypeError',
       ]) {
-        expect(languageNameViolation(old), isNotNull,
-            reason: '$old names a language');
+        expect(
+          languageNameViolation(old),
+          isNotNull,
+          reason: '$old names a language',
+        );
         expect(lookup(old), isNull, reason: '$old must not be registered');
-        expect(isTrapKind(old), isFalse,
-            reason: '$old must not be a trap kind');
+        expect(
+          isTrapKind(old),
+          isFalse,
+          reason: '$old must not be a trap kind',
+        );
       }
       expect(languageNameViolation('Write_F64_PY'), isNotNull);
       expect(languageNameViolation('__python_helper'), isNotNull);
@@ -93,8 +111,11 @@ void main() {
         'cpython_repr',
         'CPythonRepr',
       ]) {
-        expect(languageNameViolation(bad), isNotNull,
-            reason: '$bad names a language');
+        expect(
+          languageNameViolation(bad),
+          isNotNull,
+          reason: '$bad names a language',
+        );
       }
       for (final ok in [
         'f64_digits',
@@ -116,40 +137,55 @@ void main() {
       }
     });
 
-    test('grandfathered names are registered comparisons or dynamic values',
-        () {
-      for (final name in grandfatheredPrefixedNames) {
-        final spec = lookup(name);
-        expect(spec, isNotNull,
-            reason: 'grandfathered name must be registered');
-        if (spec!.family == OpFamily.comparison) {
-          expect(name.startsWith('cmp_'), isTrue, reason: name);
-        } else if (spec.family == OpFamily.dynamic) {
-          expect(name.startsWith('dyn_'), isTrue, reason: name);
-          expect(spec.kind, equals(OpKind.builtin), reason: name);
-        } else {
-          fail('$name is grandfathered but is in family ${spec.family}');
+    test(
+      'grandfathered names are registered comparisons or dynamic values',
+      () {
+        for (final name in grandfatheredPrefixedNames) {
+          final spec = lookup(name);
+          expect(
+            spec,
+            isNotNull,
+            reason: 'grandfathered name must be registered',
+          );
+          if (spec!.family == OpFamily.comparison) {
+            expect(name.startsWith('cmp_'), isTrue, reason: name);
+          } else if (spec.family == OpFamily.dynamic) {
+            expect(name.startsWith('dyn_'), isTrue, reason: name);
+            expect(spec.kind, equals(OpKind.builtin), reason: name);
+          } else {
+            fail('$name is grandfathered but is in family ${spec.family}');
+          }
         }
-      }
-      for (final spec
-          in standardOps.where((s) => s.family == OpFamily.dynamic)) {
-        expect(grandfatheredPrefixedNames.contains(spec.name), isTrue,
-            reason: spec.name);
-      }
-    });
+        for (final spec in standardOps.where(
+          (s) => s.family == OpFamily.dynamic,
+        )) {
+          expect(
+            grandfatheredPrefixedNames.contains(spec.name),
+            isTrue,
+            reason: spec.name,
+          );
+        }
+      },
+    );
 
     test('builtins never shadow an iir mnemonic', () {
       for (final spec in standardOps.where((s) => s.kind == OpKind.builtin)) {
-        expect(isKnownOp(spec.name), isFalse,
-            reason: 'builtin ${spec.name} collides with an IIR mnemonic');
+        expect(
+          isKnownOp(spec.name),
+          isFalse,
+          reason: 'builtin ${spec.name} collides with an IIR mnemonic',
+        );
       }
     });
 
     test('trap kinds are registered', () {
       for (final spec in standardOps) {
         for (final kind in spec.mayTrap) {
-          expect(kind == catchAny || isTrapKind(kind), isTrue,
-              reason: '${spec.name} lists unregistered trap kind $kind');
+          expect(
+            kind == catchAny || isTrapKind(kind),
+            isTrue,
+            reason: '${spec.name} lists unregistered trap kind $kind',
+          );
         }
       }
     });
@@ -158,8 +194,11 @@ void main() {
       for (final spec in standardOps) {
         expect(spec.operandTypes.length, equals(spec.arity), reason: spec.name);
         if (spec.terminator) {
-          expect(spec.dest, isFalse,
-              reason: 'terminator ${spec.name} must not write a dest');
+          expect(
+            spec.dest,
+            isFalse,
+            reason: 'terminator ${spec.name} must not write a dest',
+          );
         }
       }
       expect(lookup('trap')!.terminator, isTrue);
@@ -169,27 +208,37 @@ void main() {
     test('pr1b set is exactly the four new ops', () {
       final pr1b = [
         for (final s in standardOps)
-          if (s.isPr1b()) s.name
+          if (s.isPr1b()) s.name,
       ]..sort();
-      expect(pr1b,
-          equals(['i64_div_floor', 'i64_mod_floor', 'trap', 'write_i64']));
+      expect(
+        pr1b,
+        equals(['i64_div_floor', 'i64_mod_floor', 'trap', 'write_i64']),
+      );
     });
 
     test('pr4 set is exactly the overflow family', () {
       final pr4 = [
         for (final s in standardOps)
-          if (s.isPr4()) s.name
+          if (s.isPr4()) s.name,
       ]..sort();
-      expect(pr4,
-          equals(['i64_add_ovf', 'i64_mul_ovf', 'i64_neg_ovf', 'i64_sub_ovf']));
+      expect(
+        pr4,
+        equals(['i64_add_ovf', 'i64_mul_ovf', 'i64_neg_ovf', 'i64_sub_ovf']),
+      );
       for (final name in pr4) {
         final spec = lookup(name)!;
         expect(spec.kind, equals(OpKind.op));
         expect(spec.dest, isTrue, reason: '$name writes its result');
-        expect(spec.mayTrap, equals([trapOverflow]),
-            reason: '$name traps only on overflow');
-        expect(spec.operandTypes.every((t) => t == 'i64'), isTrue,
-            reason: '$name is defined on i64');
+        expect(
+          spec.mayTrap,
+          equals([trapOverflow]),
+          reason: '$name traps only on overflow',
+        );
+        expect(
+          spec.operandTypes.every((t) => t == 'i64'),
+          isTrue,
+          reason: '$name is defined on i64',
+        );
       }
       expect(lookup('i64_neg_ovf')!.arity, equals(1));
     });
@@ -197,25 +246,29 @@ void main() {
     test('pr6c set is exactly the ieee f64 family', () {
       final pr6c = [
         for (final s in standardOps)
-          if (s.isPr6c()) s.name
+          if (s.isPr6c()) s.name,
       ]..sort();
       expect(
-          pr6c,
-          equals([
-            'f64_add',
-            'f64_div',
-            'f64_mul',
-            'f64_neg',
-            'f64_signbit',
-            'f64_sub'
-          ]));
+        pr6c,
+        equals([
+          'f64_add',
+          'f64_div',
+          'f64_mul',
+          'f64_neg',
+          'f64_signbit',
+          'f64_sub',
+        ]),
+      );
       for (final name in pr6c) {
         final spec = lookup(name)!;
         expect(spec.kind, equals(OpKind.op), reason: name);
         expect(spec.dest, isTrue, reason: '$name writes a dest');
         expect(spec.mayTrap.isEmpty, isTrue, reason: '$name never traps');
-        expect(spec.operandTypes.every((t) => t == 'f64'), isTrue,
-            reason: '$name takes f64 operands');
+        expect(
+          spec.operandTypes.every((t) => t == 'f64'),
+          isTrue,
+          reason: '$name takes f64 operands',
+        );
         final unary = name == 'f64_neg' || name == 'f64_signbit';
         expect(spec.arity, equals(unary ? 1 : 2), reason: name);
       }
@@ -224,7 +277,7 @@ void main() {
     test('pr7b set is exactly the neutral float primitives', () {
       final pr7b = [
         for (final s in standardOps)
-          if (s.isPr7b()) s.name
+          if (s.isPr7b()) s.name,
       ]..sort();
       expect(pr7b, equals(['f64_class', 'f64_digits', 'f64_exp10']));
       for (final name in pr7b) {
@@ -241,29 +294,33 @@ void main() {
     test('pr7f set is exactly the dynamic value primitives', () {
       final pr7f = [
         for (final s in standardOps)
-          if (s.isPr7f()) s.name
+          if (s.isPr7f()) s.name,
       ]..sort();
       expect(
-          pr7f,
-          equals([
-            'dyn_box_int',
-            'dyn_is_nil',
-            'dyn_is_pair',
-            'dyn_nil',
-            'dyn_pair_first',
-            'dyn_pair_new',
-            'dyn_pair_rest',
-            'dyn_symbol',
-            'dyn_tag',
-            'dyn_unbox_int',
-          ]));
+        pr7f,
+        equals([
+          'dyn_box_int',
+          'dyn_is_nil',
+          'dyn_is_pair',
+          'dyn_nil',
+          'dyn_pair_first',
+          'dyn_pair_new',
+          'dyn_pair_rest',
+          'dyn_symbol',
+          'dyn_tag',
+          'dyn_unbox_int',
+        ]),
+      );
       for (final name in pr7f) {
         final spec = lookup(name)!;
         expect(spec.kind, equals(OpKind.builtin), reason: name);
         expect(spec.family, equals(OpFamily.dynamic), reason: name);
         expect(spec.dest, isTrue, reason: '$name writes a dest');
-        expect(spec.mayTrap.isEmpty, isTrue,
-            reason: '$name names no trap kind');
+        expect(
+          spec.mayTrap.isEmpty,
+          isTrue,
+          reason: '$name names no trap kind',
+        );
         expect(languageNameViolation(name), isNull, reason: name);
       }
       for (final old in [
@@ -273,7 +330,7 @@ void main() {
         'dyn_pair_p',
         'dyn_null_p',
         'make_nil',
-        'make_symbol'
+        'make_symbol',
       ]) {
         expect(lookup(old), isNull, reason: '$old is the pre-PR7f name');
       }
@@ -281,10 +338,13 @@ void main() {
         'dyn_truthy',
         'dyn_equal',
         'dyn_not',
-        'dyn_to_exit_code'
+        'dyn_to_exit_code',
       ]) {
-        expect(lookup(semantic), isNull,
-            reason: '$semantic is a language\'s rule, not an op');
+        expect(
+          lookup(semantic),
+          isNull,
+          reason: '$semantic is a language\'s rule, not an op',
+        );
       }
       expect(lookup('dyn_nil')!.arity, equals(0));
       expect(lookup('dyn_pair_new')!.operandTypes, equals(['dyn', 'dyn']));
@@ -293,12 +353,17 @@ void main() {
     });
 
     test('every trapping lang83 op has side effects', () {
-      for (final spec in standardOps.where((s) =>
-          s.kind == OpKind.op &&
-          s.introducedBy.startsWith('LANG83') &&
-          s.mayTrap.isNotEmpty)) {
-        expect(hasSideEffects(spec.name), isTrue,
-            reason: '${spec.name} must survive DCE');
+      for (final spec in standardOps.where(
+        (s) =>
+            s.kind == OpKind.op &&
+            s.introducedBy.startsWith('LANG83') &&
+            s.mayTrap.isNotEmpty,
+      )) {
+        expect(
+          hasSideEffects(spec.name),
+          isTrue,
+          reason: '${spec.name} must survive DCE',
+        );
         expect(mayTrap(spec.name), isTrue, reason: spec.name);
       }
     });
@@ -309,7 +374,7 @@ void main() {
           if (s.kind == OpKind.op &&
               s.family == OpFamily.string &&
               s.mayTrap.isNotEmpty)
-            s.name
+            s.name,
       ];
       expect(trapping, equals(['str_index', 'str_slice', 'str_concat']));
       for (final name in trapping) {
@@ -320,19 +385,32 @@ void main() {
 
     test('registry entry distinguishes op and builtin shapes', () {
       final asBuiltin = IIRInstr(
-          op: 'call_builtin',
-          dest: null,
-          srcs: [OpVar('str_len'), OpVar('s')],
-          typeHint: 'i64');
+        op: 'call_builtin',
+        dest: null,
+        srcs: [OpVar('str_len'), OpVar('s')],
+        typeHint: 'i64',
+      );
       expect(registryEntry(asBuiltin), isNull);
       final asOp = IIRInstr(
-          op: 'print_i64', dest: null, srcs: [OpVar('x')], typeHint: 'void');
+        op: 'print_i64',
+        dest: null,
+        srcs: [OpVar('x')],
+        typeHint: 'void',
+      );
       expect(registryEntry(asOp), isNull);
       final odd = IIRInstr(
-          op: 'call_builtin', dest: null, srcs: [OpInt(1)], typeHint: 'void');
+        op: 'call_builtin',
+        dest: null,
+        srcs: [OpInt(1)],
+        typeHint: 'void',
+      );
       expect(registryEntry(odd), isNull);
-      final noSrcs =
-          IIRInstr(op: 'call_builtin', dest: null, srcs: [], typeHint: 'void');
+      final noSrcs = IIRInstr(
+        op: 'call_builtin',
+        dest: null,
+        srcs: [],
+        typeHint: 'void',
+      );
       expect(registryName(noSrcs), isNull);
       expect(isStandardOpMnemonic('f64_sin'), isTrue);
       expect(isStandardOpMnemonic('print_i64'), isFalse);
@@ -349,8 +427,10 @@ void main() {
         fail('expected a FormatException');
       } on FormatException catch (e) {
         expect(e.message, contains('"add" declared 2 times'));
-        expect(e.message,
-            contains('"not_an_op" is declared but is not a standard op'));
+        expect(
+          e.message,
+          contains('"not_an_op" is declared but is not a standard op'),
+        );
       }
     });
 

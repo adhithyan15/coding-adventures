@@ -5,27 +5,33 @@ import 'package:coding_adventures_interpreter_ir/interpreter_ir.dart';
 import 'package:test/test.dart';
 
 IIRFunction _makeMain() => IIRFunction(
-      name: 'main',
-      params: [],
-      returnType: 'void',
-      instructions: [
-        IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void'),
-      ],
-    );
+  name: 'main',
+  params: [],
+  returnType: 'void',
+  instructions: [
+    IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void'),
+  ],
+);
 
 IIRModule _moduleWithLiteral(String literal, int? max) {
   final module = IIRModule(name: 'm', language: 'iir');
   module.strMaxBytes = max;
-  module.functions.add(IIRFunction(
-    name: 'main',
-    params: [],
-    returnType: 'void',
-    instructions: [
-      IIRInstr(
-          op: 'str_const', dest: 's', srcs: [OpStr(literal)], typeHint: 'str'),
-      IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void'),
-    ],
-  ));
+  module.functions.add(
+    IIRFunction(
+      name: 'main',
+      params: [],
+      returnType: 'void',
+      instructions: [
+        IIRInstr(
+          op: 'str_const',
+          dest: 's',
+          srcs: [OpStr(literal)],
+          typeHint: 'str',
+        ),
+        IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void'),
+      ],
+    ),
+  );
   return module;
 }
 
@@ -34,32 +40,43 @@ IIRFunction _makeFnWithTryCatch(bool landingpadFollowsHandler) {
     IIRInstr(
       op: 'catch',
       dest: null,
-      srcs: [
-        OpStr('Trap'),
-        OpVar('try_end'),
-        OpVar('handler'),
-      ],
+      srcs: [OpStr('Trap'), OpVar('try_end'), OpVar('handler')],
       typeHint: 'void',
     ),
     IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void'),
     IIRInstr(
-        op: 'label', dest: null, srcs: [OpVar('try_end')], typeHint: 'void'),
+      op: 'label',
+      dest: null,
+      srcs: [OpVar('try_end')],
+      typeHint: 'void',
+    ),
     IIRInstr(
-        op: 'label', dest: null, srcs: [OpVar('handler')], typeHint: 'void'),
+      op: 'label',
+      dest: null,
+      srcs: [OpVar('handler')],
+      typeHint: 'void',
+    ),
   ];
   if (landingpadFollowsHandler) {
-    instructions.add(IIRInstr(
-      op: 'landingpad',
-      dest: 'exc',
-      srcs: [],
-      typeHint: 'ref<exception>',
-    ));
+    instructions.add(
+      IIRInstr(
+        op: 'landingpad',
+        dest: 'exc',
+        srcs: [],
+        typeHint: 'ref<exception>',
+      ),
+    );
   }
-  instructions
-      .add(IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void'));
+  instructions.add(
+    IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void'),
+  );
 
   return IIRFunction(
-      name: 'f', params: [], returnType: 'void', instructions: instructions);
+    name: 'f',
+    params: [],
+    returnType: 'void',
+    instructions: instructions,
+  );
 }
 
 void main() {
@@ -79,8 +96,10 @@ void main() {
     });
 
     test('validate accepts a literal exactly at the ceiling', () {
-      expect(_moduleWithLiteral('0123456789abcdef', 16).validate().isEmpty,
-          isTrue);
+      expect(
+        _moduleWithLiteral('0123456789abcdef', 16).validate().isEmpty,
+        isTrue,
+      );
       expect(_moduleWithLiteral('é', 2).validate().isEmpty, isTrue);
     });
 
@@ -110,12 +129,13 @@ void main() {
       module.functions[0].instructions.insert(
         1,
         IIRInstr(
-            op: 'global_load',
-            dest: 'g',
-            srcs: [
-              OpBytes([0x78])
-            ],
-            typeHint: 'i64'),
+          op: 'global_load',
+          dest: 'g',
+          srcs: [
+            OpBytes([0x78]),
+          ],
+          typeHint: 'i64',
+        ),
       );
       module.functions[0].instructions.insert(
         1,
@@ -124,19 +144,28 @@ void main() {
           dest: 't',
           srcs: [
             OpStr('a'),
-            OpBytes([1])
+            OpBytes([1]),
           ],
           typeHint: 'str',
         ),
       );
       final errors = module.validate();
       expect(errors.length, equals(2), reason: '$errors');
-      expect(errors.every((e) => e.startsWith('BytesOperand')), isTrue,
-          reason: '$errors');
-      expect(errors[0].contains('"str_const" operand 1'), isTrue,
-          reason: '$errors');
-      expect(errors[1].contains('"global_load" operand 0'), isTrue,
-          reason: '$errors');
+      expect(
+        errors.every((e) => e.startsWith('BytesOperand')),
+        isTrue,
+        reason: '$errors',
+      );
+      expect(
+        errors[0].contains('"str_const" operand 1'),
+        isTrue,
+        reason: '$errors',
+      );
+      expect(
+        errors[1].contains('"global_load" operand 0'),
+        isTrue,
+        reason: '$errors',
+      );
     });
 
     test('str literal errors is the ceiling and the bytes operand checks', () {
@@ -144,20 +173,22 @@ void main() {
       module.functions[0].instructions.insert(
         1,
         IIRInstr(
-            op: 'call_builtin',
-            dest: null,
-            srcs: [
-              OpBytes([0x72, 0x65, 0x63, 0x6F, 0x72, 0x64])
-            ],
-            typeHint: 'void'),
+          op: 'call_builtin',
+          dest: null,
+          srcs: [
+            OpBytes([0x72, 0x65, 0x63, 0x6F, 0x72, 0x64]),
+          ],
+          typeHint: 'void',
+        ),
       );
       final literal = module.strLiteralErrors();
       expect(literal.length, equals(2), reason: '$literal');
       expect(
-          literal[0].startsWith('StrTooLong') &&
-              literal[1].startsWith('BytesOperand'),
-          isTrue,
-          reason: '$literal');
+        literal[0].startsWith('StrTooLong') &&
+            literal[1].startsWith('BytesOperand'),
+        isTrue,
+        reason: '$literal',
+      );
       expect(module.bytesOperandErrors(), equals(literal.sublist(1)));
       expect(literal.every((e) => module.validate().contains(e)), isTrue);
       expect(_moduleWithLiteral('ok', null).strLiteralErrors().isEmpty, isTrue);
@@ -166,41 +197,55 @@ void main() {
     test('string literal error text is bounded', () {
       final name = 'f' * 2000;
       final bytes = IIRModule(name: 'm', language: 'iir');
-      bytes.functions.add(IIRFunction(
-        name: name,
-        params: [],
-        returnType: 'void',
-        instructions: [
-          IIRInstr(
+      bytes.functions.add(
+        IIRFunction(
+          name: name,
+          params: [],
+          returnType: 'void',
+          instructions: [
+            IIRInstr(
               op: 'call_builtin',
               dest: null,
               srcs: [for (var i = 0; i < 2000; i++) OpBytes([])],
-              typeHint: 'void'),
-        ],
-      ));
+              typeHint: 'void',
+            ),
+          ],
+        ),
+      );
       final long = IIRModule(name: 'm' * 2000, language: 'iir');
       long.strMaxBytes = 0;
-      long.functions.add(IIRFunction(
-        name: name,
-        params: [],
-        returnType: 'void',
-        instructions: [
-          for (var i = 0; i < 2000; i++)
-            IIRInstr(
-                op: 'str_const', dest: 's', srcs: [OpStr('x')], typeHint: 'str')
-        ],
-      ));
+      long.functions.add(
+        IIRFunction(
+          name: name,
+          params: [],
+          returnType: 'void',
+          instructions: [
+            for (var i = 0; i < 2000; i++)
+              IIRInstr(
+                op: 'str_const',
+                dest: 's',
+                srcs: [OpStr('x')],
+                typeHint: 'str',
+              ),
+          ],
+        ),
+      );
       for (final module in [bytes, long]) {
         final roundTripped = deserialise(serialise(module));
         final errors = roundTripped.strLiteralErrors();
         final text = errors.fold(0, (a, e) => a + e.length);
-        expect(errors.length <= maxLiteralErrors + 2, isTrue,
-            reason: '${errors.length} errors');
+        expect(
+          errors.length <= maxLiteralErrors + 2,
+          isTrue,
+          reason: '${errors.length} errors',
+        );
         expect(text < 8 * 1024, isTrue, reason: '$text bytes of error text');
         final last = errors.last;
-        expect(last.endsWith('and ${2000 - maxLiteralErrors} more like these'),
-            isTrue,
-            reason: last);
+        expect(
+          last.endsWith('and ${2000 - maxLiteralErrors} more like these'),
+          isTrue,
+          reason: last,
+        );
         expect(errors[0].contains('… (2000 bytes)'), isTrue, reason: errors[0]);
       }
     });
@@ -211,7 +256,9 @@ void main() {
       expect(errors[0].startsWith('StrMaxBytes'), isTrue, reason: '$errors');
       expect(_moduleWithLiteral('', strMaxBytes).validate().isEmpty, isTrue);
       expect(
-          _moduleWithLiteral('', 0xFFFFFFFF).strCeiling(), equals(strMaxBytes));
+        _moduleWithLiteral('', 0xFFFFFFFF).strCeiling(),
+        equals(strMaxBytes),
+      );
     });
 
     test('str ceiling errors is the ceiling part of validate', () {
@@ -226,23 +273,33 @@ void main() {
       module.strMaxBytes = strMaxBytes + 1;
       final ceiling2 = module.strCeilingErrors();
       expect(ceiling2.length, equals(1), reason: '$ceiling2');
-      expect(ceiling2[0].startsWith('StrMaxBytes'), isTrue,
-          reason: '$ceiling2');
+      expect(
+        ceiling2[0].startsWith('StrMaxBytes'),
+        isTrue,
+        reason: '$ceiling2',
+      );
       module.strMaxBytes = 1;
-      module.functions.add(IIRFunction(
-        name: 'g',
-        params: [],
-        returnType: 'void',
-        instructions: [
-          IIRInstr(
-              op: 'str_const', dest: 't', srcs: [OpStr('xy')], typeHint: 'str'),
-          IIRInstr(
+      module.functions.add(
+        IIRFunction(
+          name: 'g',
+          params: [],
+          returnType: 'void',
+          instructions: [
+            IIRInstr(
+              op: 'str_const',
+              dest: 't',
+              srcs: [OpStr('xy')],
+              typeHint: 'str',
+            ),
+            IIRInstr(
               op: 'str_const',
               dest: 'u',
               srcs: [OpVar('not_a_literal')],
-              typeHint: 'str'),
-        ],
-      ));
+              typeHint: 'str',
+            ),
+          ],
+        ),
+      );
       final ceiling3 = module.strCeilingErrors();
       expect(ceiling3.length, equals(2), reason: '$ceiling3');
       expect(ceiling3[1].contains('"g"'), isTrue, reason: '$ceiling3');
@@ -320,8 +377,11 @@ void main() {
       module.entryPoint = null;
       module.functions.add(_makeFnWithTryCatch(false));
       final errors = module.validate();
-      expect(errors.any((e) => e.contains('landingpad')), isTrue,
-          reason: 'expected a landingpad error, got: $errors');
+      expect(
+        errors.any((e) => e.contains('landingpad')),
+        isTrue,
+        reason: 'expected a landingpad error, got: $errors',
+      );
     });
 
     test('validate catches undefined handler label', () {
@@ -335,18 +395,15 @@ void main() {
           IIRInstr(
             op: 'catch',
             dest: null,
-            srcs: [
-              OpStr('Trap'),
-              OpVar('try_end'),
-              OpVar('nowhere'),
-            ],
+            srcs: [OpStr('Trap'), OpVar('try_end'), OpVar('nowhere')],
             typeHint: 'void',
           ),
           IIRInstr(
-              op: 'label',
-              dest: null,
-              srcs: [OpVar('try_end')],
-              typeHint: 'void'),
+            op: 'label',
+            dest: null,
+            srcs: [OpVar('try_end')],
+            typeHint: 'void',
+          ),
           IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void'),
         ],
       );
@@ -366,23 +423,21 @@ void main() {
           IIRInstr(
             op: 'catch',
             dest: null,
-            srcs: [
-              OpStr('Trap'),
-              OpVar('nowhere'),
-              OpVar('handler'),
-            ],
+            srcs: [OpStr('Trap'), OpVar('nowhere'), OpVar('handler')],
             typeHint: 'void',
           ),
           IIRInstr(
-              op: 'label',
-              dest: null,
-              srcs: [OpVar('handler')],
-              typeHint: 'void'),
+            op: 'label',
+            dest: null,
+            srcs: [OpVar('handler')],
+            typeHint: 'void',
+          ),
           IIRInstr(
-              op: 'landingpad',
-              dest: 'exc',
-              srcs: [],
-              typeHint: 'ref<exception>'),
+            op: 'landingpad',
+            dest: 'exc',
+            srcs: [],
+            typeHint: 'ref<exception>',
+          ),
           IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void'),
         ],
       );

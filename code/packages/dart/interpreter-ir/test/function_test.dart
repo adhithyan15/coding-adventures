@@ -5,32 +5,34 @@ import 'package:coding_adventures_interpreter_ir/interpreter_ir.dart';
 import 'package:test/test.dart';
 
 IIRFunction _makeTypedFn() => IIRFunction(
-      name: 'add',
-      params: [('a', 'u8'), ('b', 'u8')],
-      returnType: 'u8',
-      instructions: [
-        IIRInstr(
-            op: 'add',
-            dest: 'v0',
-            srcs: [OpVar('a'), OpVar('b')],
-            typeHint: 'u8'),
-        IIRInstr(op: 'ret', dest: null, srcs: [OpVar('v0')], typeHint: 'u8'),
-      ],
-    );
+  name: 'add',
+  params: [('a', 'u8'), ('b', 'u8')],
+  returnType: 'u8',
+  instructions: [
+    IIRInstr(
+      op: 'add',
+      dest: 'v0',
+      srcs: [OpVar('a'), OpVar('b')],
+      typeHint: 'u8',
+    ),
+    IIRInstr(op: 'ret', dest: null, srcs: [OpVar('v0')], typeHint: 'u8'),
+  ],
+);
 
 IIRFunction _makeUntypedFn() => IIRFunction(
-      name: 'sum_pair',
-      params: [('a', 'any'), ('b', 'any')],
-      returnType: 'any',
-      instructions: [
-        IIRInstr(
-            op: 'add',
-            dest: 'v0',
-            srcs: [OpVar('a'), OpVar('b')],
-            typeHint: 'any'),
-        IIRInstr(op: 'ret', dest: null, srcs: [OpVar('v0')], typeHint: 'any'),
-      ],
-    );
+  name: 'sum_pair',
+  params: [('a', 'any'), ('b', 'any')],
+  returnType: 'any',
+  instructions: [
+    IIRInstr(
+      op: 'add',
+      dest: 'v0',
+      srcs: [OpVar('a'), OpVar('b')],
+      typeHint: 'any',
+    ),
+    IIRInstr(op: 'ret', dest: null, srcs: [OpVar('v0')], typeHint: 'any'),
+  ],
+);
 
 void main() {
   group('function', () {
@@ -54,10 +56,11 @@ void main() {
       fn.instructions.insert(
         0,
         IIRInstr(
-            op: 'label',
-            dest: null,
-            srcs: [OpVar('loop_start')],
-            typeHint: 'void'),
+          op: 'label',
+          dest: null,
+          srcs: [OpVar('loop_start')],
+          typeHint: 'void',
+        ),
       );
       expect(fn.labelIndex('loop_start'), equals(0));
       expect(fn.labelIndex('nonexistent'), isNull);

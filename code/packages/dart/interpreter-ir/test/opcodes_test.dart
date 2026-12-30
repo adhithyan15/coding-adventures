@@ -20,7 +20,7 @@ void main() {
         'cmp_lt',
         'cmp_le',
         'cmp_gt',
-        'cmp_ge'
+        'cmp_ge',
       ]) {
         expect(isCmp(op), isTrue, reason: op);
       }
@@ -191,7 +191,7 @@ void main() {
         'group_spawn',
         'group_join',
         'group_cancel',
-        'group_close'
+        'group_close',
       ];
       for (final op in groupOps) {
         expect(isTaskGroup(op), isTrue, reason: '$op task-group op');
@@ -208,7 +208,7 @@ void main() {
         'chan_recv',
         'chan_try_send',
         'chan_try_recv',
-        'chan_close'
+        'chan_close',
       ];
       for (final op in chanOps) {
         expect(isChannel(op), isTrue, reason: '$op channel op');
@@ -289,10 +289,13 @@ void main() {
         'group_cancel',
         'group_close',
         'chan_send',
-        'chan_close'
+        'chan_close',
       ]) {
-        expect(isValueProducing(op), isFalse,
-            reason: '$op NOT value-producing');
+        expect(
+          isValueProducing(op),
+          isFalse,
+          reason: '$op NOT value-producing',
+        );
       }
     });
 
@@ -322,7 +325,7 @@ void main() {
         'group_new',
         'group_spawn',
         'chan_new',
-        'select_new'
+        'select_new',
       ];
       for (final op in allocOps) {
         expect(isAllocating(op), isTrue, reason: '$op allocating');
@@ -399,7 +402,7 @@ void main() {
         'i64_div_floor',
         'i64_mod_floor',
         'f64_sin',
-        'f64_pow'
+        'f64_pow',
       ]) {
         expect(isKnownOp(op), isTrue, reason: op);
       }
@@ -417,7 +420,7 @@ void main() {
         'i64_add_ovf',
         'i64_sub_ovf',
         'i64_mul_ovf',
-        'i64_neg_ovf'
+        'i64_neg_ovf',
       ]) {
         expect(hasSideEffects(op), isTrue, reason: '$op survives DCE');
       }
@@ -425,7 +428,7 @@ void main() {
         'i64_add_ovf',
         'i64_sub_ovf',
         'i64_mul_ovf',
-        'i64_neg_ovf'
+        'i64_neg_ovf',
       ]) {
         expect(isKnownOp(op), isTrue, reason: op);
         expect(isValueProducing(op), isTrue, reason: op);
@@ -438,7 +441,7 @@ void main() {
       for (final entry in [
         ('str_index', 'Trap.Bounds'),
         ('str_slice', 'Trap.Bounds'),
-        ('str_concat', 'Trap.Overflow')
+        ('str_concat', 'Trap.Overflow'),
       ]) {
         final (op, kind) = entry;
         expect(hasSideEffects(op), isTrue, reason: '$op survives DCE');
@@ -446,8 +449,11 @@ void main() {
         expect(trapKinds(op), equals([kind]), reason: op);
       }
       for (final op in ['str_const', 'str_len', 'str_eq', 'str_cmp']) {
-        expect(hasSideEffects(op), isFalse,
-            reason: '$op cannot trap, DCE may drop it');
+        expect(
+          hasSideEffects(op),
+          isFalse,
+          reason: '$op cannot trap, DCE may drop it',
+        );
         expect(mayTrap(op), isFalse, reason: op);
       }
     });
@@ -462,7 +468,7 @@ void main() {
         'label',
         'call',
         'add',
-        'catch'
+        'catch',
       ]) {
         expect(isTerminator(op), isFalse, reason: op);
       }
@@ -480,7 +486,7 @@ void main() {
         'str_len',
         'jmp',
         'print_str',
-        'f64_sin'
+        'f64_sin',
       ]) {
         expect(mayTrap(op), isFalse, reason: op);
       }
@@ -490,7 +496,7 @@ void main() {
         'mod',
         'i64_div_floor',
         'real_to_int_trunc',
-        'str_index'
+        'str_index',
       ]) {
         expect(mayTrap(op), isTrue, reason: op);
       }

@@ -23,10 +23,11 @@ IIRModule _makeModule() {
     returnType: 'u8',
     instructions: [
       IIRInstr(
-          op: 'add',
-          dest: 'v0',
-          srcs: [OpVar('a'), OpVar('b')],
-          typeHint: 'u8'),
+        op: 'add',
+        dest: 'v0',
+        srcs: [OpVar('a'), OpVar('b')],
+        typeHint: 'u8',
+      ),
       IIRInstr(op: 'ret', dest: null, srcs: [OpVar('v0')], typeHint: 'u8'),
     ],
   );
@@ -37,21 +38,24 @@ IIRModule _makeModule() {
 
 IIRModule _moduleWithRawBytes() {
   final m = _makeModule();
-  m.addOrReplace(IIRFunction(
-    name: 'bytes',
-    params: [],
-    returnType: 'str',
-    instructions: [
-      IIRInstr(
+  m.addOrReplace(
+    IIRFunction(
+      name: 'bytes',
+      params: [],
+      returnType: 'str',
+      instructions: [
+        IIRInstr(
           op: 'str_const',
           dest: 's',
           srcs: [
-            OpBytes([0x00, 0x0A, 0x80, 0xFF])
+            OpBytes([0x00, 0x0A, 0x80, 0xFF]),
           ],
-          typeHint: 'str'),
-      IIRInstr(op: 'ret', dest: null, srcs: [OpVar('s')], typeHint: 'str'),
-    ],
-  ));
+          typeHint: 'str',
+        ),
+        IIRInstr(op: 'ret', dest: null, srcs: [OpVar('s')], typeHint: 'str'),
+      ],
+    ),
+  );
   return m;
 }
 
@@ -71,8 +75,11 @@ void main() {
         final m = _makeModule();
         m.strMaxBytes = max;
         final bytes = serialise(m);
-        expect((bytes[4], bytes[5]), equals((1, 2)),
-            reason: 'a ceiling is written as 1.2');
+        expect(
+          (bytes[4], bytes[5]),
+          equals((1, 2)),
+          reason: 'a ceiling is written as 1.2',
+        );
         final tail = bytes.sublist(bytes.length - 5);
         expect(tail[0], equals(0x12));
         final tailVal =
@@ -88,15 +95,19 @@ void main() {
       final m = _makeModule();
       final bytes = serialise(m);
       expect((bytes[4], bytes[5]), equals((1, 1)));
-      expect(bytes.sublist(bytes.length - 10),
-          equals([0x10, 0, 0, 0, 0, 0x11, 0, 0, 0, 0]));
+      expect(
+        bytes.sublist(bytes.length - 10),
+        equals([0x10, 0, 0, 0, 0, 0x11, 0, 0, 0, 0]),
+      );
       expect(deserialise(bytes).strMaxBytes, isNull);
       final withCeiling = _makeModule();
       withCeiling.strMaxBytes = 16;
       final withBytes = serialise(withCeiling);
       expect(withBytes.length, equals(bytes.length + 5));
-      expect(_bytesEqual(withBytes.sublist(6, bytes.length), bytes.sublist(6)),
-          isTrue);
+      expect(
+        _bytesEqual(withBytes.sublist(6, bytes.length), bytes.sublist(6)),
+        isTrue,
+      );
     });
 
     test('a version 1 2 stream without its ceiling is an error', () {
@@ -131,37 +142,52 @@ void main() {
         final m = _moduleWithRawBytes();
         m.strMaxBytes = max;
         final bytes = serialise(m);
-        expect((bytes[4], bytes[5]), equals((1, 3)),
-            reason: 'a raw-byte literal is written as 1.3');
+        expect(
+          (bytes[4], bytes[5]),
+          equals((1, 3)),
+          reason: 'a raw-byte literal is written as 1.3',
+        );
         final back = deserialise(bytes);
         expect(back.strMaxBytes, equals(max));
         final instr = back.getFunction('bytes')!.instructions[0];
         expect(
-            instr.srcs,
-            equals([
-              OpBytes([0x00, 0x0A, 0x80, 0xFF])
-            ]));
-        expect(_bytesEqual(serialise(back), bytes), isTrue,
-            reason: 'a second round trip is byte-identical');
+          instr.srcs,
+          equals([
+            OpBytes([0x00, 0x0A, 0x80, 0xFF]),
+          ]),
+        );
+        expect(
+          _bytesEqual(serialise(back), bytes),
+          isTrue,
+          reason: 'a second round trip is byte-identical',
+        );
       }
       final m = _moduleWithRawBytes();
       m.getFunction('bytes')!.instructions[0].srcs[0] = OpBytes([]);
       final back = deserialise(serialise(m));
-      expect(back.getFunction('bytes')!.instructions[0].srcs[0],
-          equals(OpBytes([])));
+      expect(
+        back.getFunction('bytes')!.instructions[0].srcs[0],
+        equals(OpBytes([])),
+      );
     });
 
     test('version 1 3 is written only for a raw byte literal', () {
       final m = _makeModule();
-      m.addOrReplace(IIRFunction(
-        name: 's',
-        params: [],
-        returnType: 'void',
-        instructions: [
-          IIRInstr(
-              op: 'str_const', dest: 's', srcs: [OpStr('é')], typeHint: 'str'),
-        ],
-      ));
+      m.addOrReplace(
+        IIRFunction(
+          name: 's',
+          params: [],
+          returnType: 'void',
+          instructions: [
+            IIRInstr(
+              op: 'str_const',
+              dest: 's',
+              srcs: [OpStr('é')],
+              typeHint: 'str',
+            ),
+          ],
+        ),
+      );
       expect(serialise(m)[5], equals(1));
       m.strMaxBytes = 16;
       expect(serialise(m)[5], equals(2));
@@ -174,9 +200,11 @@ void main() {
         final bytes = serialise(m);
         expect(deserialise(bytes).strMaxBytes, equals(max));
         for (var cut = 0; cut < bytes.length; cut++) {
-          expect(() => deserialise(bytes.sublist(0, cut)),
-              throwsA(isA<DeserialiseError>()),
-              reason: '$max: a stream cut to $cut of ${bytes.length} bytes');
+          expect(
+            () => deserialise(bytes.sublist(0, cut)),
+            throwsA(isA<DeserialiseError>()),
+            reason: '$max: a stream cut to $cut of ${bytes.length} bytes',
+          );
         }
       }
     });
@@ -193,13 +221,19 @@ void main() {
             deserialise(patched);
             fail('expected an error for 1.$older');
           } on DeserialiseError catch (e) {
-            expect(e.message.contains('unknown operand kind byte: 5'), isTrue,
-                reason: '1.$older: ${e.message}');
+            expect(
+              e.message.contains('unknown operand kind byte: 5'),
+              isTrue,
+              reason: '1.$older: ${e.message}',
+            );
           }
         }
         final trailing = List<int>.of(bytes)..add(0);
-        expect(() => deserialise(trailing), throwsA(isA<DeserialiseError>()),
-            reason: 'a trailing byte after a 1.3 module');
+        expect(
+          () => deserialise(trailing),
+          throwsA(isA<DeserialiseError>()),
+          reason: 'a trailing byte after a 1.3 module',
+        );
       }
       final bytes = serialise(_moduleWithRawBytes());
       final wrong = List<int>.of(bytes);
@@ -230,8 +264,10 @@ void main() {
           break;
         }
       }
-      expect(() => deserialise(bytes2.sublist(0, at2 + 2)),
-          throwsA(isA<DeserialiseError>()));
+      expect(
+        () => deserialise(bytes2.sublist(0, at2 + 2)),
+        throwsA(isA<DeserialiseError>()),
+      );
     });
 
     test('round trip module name and language', () {
@@ -277,7 +313,7 @@ void main() {
         params: [],
         returnType: 'i32',
         instructions: [
-          IIRInstr(op: 'const', dest: 'v', srcs: [OpInt(-42)], typeHint: 'i32')
+          IIRInstr(op: 'const', dest: 'v', srcs: [OpInt(-42)], typeHint: 'i32'),
         ],
       );
       module.addOrReplace(fn);
@@ -296,7 +332,11 @@ void main() {
         returnType: 'f64',
         instructions: [
           IIRInstr(
-              op: 'const', dest: 'v', srcs: [OpFloat(3.14)], typeHint: 'f64')
+            op: 'const',
+            dest: 'v',
+            srcs: [OpFloat(3.14)],
+            typeHint: 'f64',
+          ),
         ],
       );
       module.addOrReplace(fn);
@@ -317,7 +357,11 @@ void main() {
         returnType: 'bool',
         instructions: [
           IIRInstr(
-              op: 'const', dest: 'v', srcs: [OpBool(true)], typeHint: 'bool')
+            op: 'const',
+            dest: 'v',
+            srcs: [OpBool(true)],
+            typeHint: 'bool',
+          ),
         ],
       );
       module.addOrReplace(fn);
@@ -345,8 +389,10 @@ void main() {
 
       final bytes = serialise(module);
       final recovered = deserialise(bytes);
-      expect(recovered.getFunction('add')!.instructions[0].observationCount,
-          equals(0));
+      expect(
+        recovered.getFunction('add')!.instructions[0].observationCount,
+        equals(0),
+      );
     });
 
     test('round trip export no alias', () {
@@ -377,14 +423,16 @@ void main() {
       final module = IIRModule(name: 't', language: 'x');
       module.entryPoint = null;
       for (final name in ['foo', 'bar', 'baz']) {
-        module.addOrReplace(IIRFunction(
-          name: name,
-          params: [],
-          returnType: 'void',
-          instructions: [
-            IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void')
-          ],
-        ));
+        module.addOrReplace(
+          IIRFunction(
+            name: name,
+            params: [],
+            returnType: 'void',
+            instructions: [
+              IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void'),
+            ],
+          ),
+        );
         module.exports.add(IIRExport(name));
       }
       final bytes = serialise(module);
@@ -413,9 +461,13 @@ void main() {
     test('round trip import with alias and params', () {
       final module = IIRModule(name: 'main', language: 'twig');
       module.entryPoint = null;
-      module.imports.add(IIRImport('math', 'add', 'i64')
-          .withLocalAlias('math_add')
-          .withParams(['i64', 'i64']));
+      module.imports.add(
+        IIRImport(
+          'math',
+          'add',
+          'i64',
+        ).withLocalAlias('math_add').withParams(['i64', 'i64']),
+      );
       final bytes = serialise(module);
       final recovered = deserialise(bytes);
       final imp = recovered.imports[0];
@@ -427,14 +479,16 @@ void main() {
 
     test('round trip module with both exports and imports', () {
       final module = IIRModule(name: 'app', language: 'twig');
-      module.addOrReplace(IIRFunction(
-        name: 'main',
-        params: [],
-        returnType: 'void',
-        instructions: [
-          IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void')
-        ],
-      ));
+      module.addOrReplace(
+        IIRFunction(
+          name: 'main',
+          params: [],
+          returnType: 'void',
+          instructions: [
+            IIRInstr(op: 'ret_void', dest: null, srcs: [], typeHint: 'void'),
+          ],
+        ),
+      );
       module.exports.add(IIRExport('main').withAlias('start'));
       module.imports.add(IIRImport('io', 'print', 'void').withParams(['str']));
       final bytes = serialise(module);
@@ -469,7 +523,7 @@ void main() {
             dest: null,
             srcs: [OpStr('counter'), OpVar('v')],
             typeHint: 'void',
-          )
+          ),
         ],
       );
       module.addOrReplace(fn);

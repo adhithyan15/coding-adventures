@@ -19,23 +19,23 @@ sealed class Operand {
 
   /// Return the variable name if this is a [OpVar] operand, else null.
   String? asVar() => switch (this) {
-        OpVar(:final name) => name,
-        _ => null,
-      };
+    OpVar(:final name) => name,
+    _ => null,
+  };
 
   /// Return the string literal if this is a [OpStr] operand, else null.
   String? asStrLit() => switch (this) {
-        OpStr(:final value) => value,
-        _ => null,
-      };
+    OpStr(:final value) => value,
+    _ => null,
+  };
 
   /// Return the bytes of a string literal — a [OpStr] (its UTF-8) or a
   /// [OpBytes] (as given) — else null.
   List<int>? asLitBytes() => switch (this) {
-        OpStr(:final value) => utf8.encode(value),
-        OpBytes(:final bytes) => bytes,
-        _ => null,
-      };
+    OpStr(:final value) => utf8.encode(value),
+    OpBytes(:final bytes) => bytes,
+    _ => null,
+  };
 
   @override
   String toString() {
@@ -234,18 +234,18 @@ String _formatOperand(Operand op) => op.toString();
 /// A single InterpreterIR instruction.
 class IIRInstr {
   /// Create a new instruction with all profiling fields reset.
-  IIRInstr(
-      {required this.op,
-      this.dest,
-      required List<Operand> srcs,
-      required this.typeHint,
-      this.mayAlloc = false,
-      this.observedSlot,
-      this.observedType,
-      this.observationCount = 0,
-      this.deoptAnchor,
-      this.icSlot})
-      : srcs = List<Operand>.of(srcs);
+  IIRInstr({
+    required this.op,
+    this.dest,
+    required List<Operand> srcs,
+    required this.typeHint,
+    this.mayAlloc = false,
+    this.observedSlot,
+    this.observedType,
+    this.observationCount = 0,
+    this.deoptAnchor,
+    this.icSlot,
+  }) : srcs = List<Operand>.of(srcs);
 
   /// Instruction mnemonic, e.g. `"add"`, `"jmp"`, `"ret"`.
   String op;
@@ -314,8 +314,9 @@ class IIRInstr {
     observationCount = slot.count;
     switch (slot.kind) {
       case SlotKind.Monomorphic:
-        observedType =
-            slot.observations.isEmpty ? null : slot.observations.first;
+        observedType = slot.observations.isEmpty
+            ? null
+            : slot.observations.first;
       case SlotKind.Polymorphic:
       case SlotKind.Megamorphic:
         observedType = polymorphicType;
@@ -346,7 +347,8 @@ class IIRInstr {
     if (observationCount > 0) {
       final t = observedType;
       out.write(
-          ' [obs=${t == null ? 'None' : 'Some("${debugEscape(t)}")'}×$observationCount]');
+        ' [obs=${t == null ? 'None' : 'Some("${debugEscape(t)}")'}×$observationCount]',
+      );
     }
     return out.toString();
   }

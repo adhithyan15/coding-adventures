@@ -14,8 +14,11 @@ void main() {
 
     test('ancestor match', () {
       for (final k in allTrapKinds) {
-        expect(kindMatches(trapKind, k), isTrue,
-            reason: '"Trap" should catch $k');
+        expect(
+          kindMatches(trapKind, k),
+          isTrue,
+          reason: '"Trap" should catch $k',
+        );
       }
     });
 
@@ -42,10 +45,14 @@ void main() {
     });
 
     test('frontend defined kinds use the same rules', () {
-      expect(kindMatches('lisp.condition', 'lisp.condition.arithmetic-error'),
-          isTrue);
-      expect(kindMatches('lisp.condition.arithmetic-error', 'lisp.condition'),
-          isFalse);
+      expect(
+        kindMatches('lisp.condition', 'lisp.condition.arithmetic-error'),
+        isTrue,
+      );
+      expect(
+        kindMatches('lisp.condition.arithmetic-error', 'lisp.condition'),
+        isFalse,
+      );
       expect(kindMatches(catchAny, 'lisp.condition.arithmetic-error'), isTrue);
     });
 
@@ -91,7 +98,7 @@ void main() {
       for (final kind in [
         'Ruby.ZeroDivisionError',
         'JavaScript.ReferenceError',
-        'Python.NameError'
+        'Python.NameError',
       ]) {
         expect(isTrapKind(kind), isFalse, reason: kind);
         expect(trapKindId(kind), isNull, reason: kind);
@@ -112,8 +119,11 @@ void main() {
 
     test('all trap kinds are under the trap namespace', () {
       for (final k in allTrapKinds) {
-        expect(k.startsWith('Trap.'), isTrue,
-            reason: '$k should be under the Trap. namespace');
+        expect(
+          k.startsWith('Trap.'),
+          isTrue,
+          reason: '$k should be under the Trap. namespace',
+        );
       }
     });
   });

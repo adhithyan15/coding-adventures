@@ -28,58 +28,78 @@ bool _bytesEqual(List<int> a, List<int> b) {
 
 const _nameChars = 'abcXYZ019_é世';
 
-Gen<String> _name() =>
-    Gen.list(0, 8, Gen.integer(BigInt.zero, BigInt.from(_nameChars.length - 1)))
-        .map((cs) => cs.map((c) => _nameChars[c.toInt()]).join());
+Gen<String> _name() => Gen.list(
+  0,
+  8,
+  Gen.integer(BigInt.zero, BigInt.from(_nameChars.length - 1)),
+).map((cs) => cs.map((c) => _nameChars[c.toInt()]).join());
 
 Gen<String> _opName() => Gen.oneOf([
-      Gen.constant('add'),
-      Gen.constant('ret'),
-      Gen.constant('str_const'),
-      Gen.constant('trap'),
-      Gen.constant('unknown_xyz'),
-      _name(),
-    ]);
+  Gen.constant('add'),
+  Gen.constant('ret'),
+  Gen.constant('str_const'),
+  Gen.constant('trap'),
+  Gen.constant('unknown_xyz'),
+  _name(),
+]);
 
 Gen<Operand> _operand() => Gen.oneOf([
-      _name().map(OpVar.new),
-      Gen.integer(BigInt.from(-1000), BigInt.from(1000))
-          .map((n) => OpInt(n.toInt())),
-      Gen.integer(BigInt.zero, BigInt.from(1000))
-          .map((n) => OpFloat(n.toInt() / 8)),
-      Gen.boolean().map(OpBool.new),
-      _name().map(OpStr.new),
-      Gen.list(0, 6, Gen.integer(BigInt.zero, BigInt.from(255)))
-          .map((bs) => OpBytes([for (final b in bs) b.toInt()])),
-    ]);
+  _name().map(OpVar.new),
+  Gen.integer(
+    BigInt.from(-1000),
+    BigInt.from(1000),
+  ).map((n) => OpInt(n.toInt())),
+  Gen.integer(
+    BigInt.zero,
+    BigInt.from(1000),
+  ).map((n) => OpFloat(n.toInt() / 8)),
+  Gen.boolean().map(OpBool.new),
+  _name().map(OpStr.new),
+  Gen.list(
+    0,
+    6,
+    Gen.integer(BigInt.zero, BigInt.from(255)),
+  ).map((bs) => OpBytes([for (final b in bs) b.toInt()])),
+]);
 
-Gen<IIRInstr> _instr() => Gen.tuple3(
-        _opName(),
-        Gen.tuple2(Gen.boolean(), _name()),
-        Gen.tuple2(Gen.list(0, 3, _operand()), Gen.constant('u8')))
-    .map((t) => IIRInstr(
+Gen<IIRInstr> _instr() =>
+    Gen.tuple3(
+      _opName(),
+      Gen.tuple2(Gen.boolean(), _name()),
+      Gen.tuple2(Gen.list(0, 3, _operand()), Gen.constant('u8')),
+    ).map(
+      (t) => IIRInstr(
         op: t.$1,
         dest: t.$2.$1 ? null : t.$2.$2,
         srcs: t.$3.$1,
-        typeHint: t.$3.$2));
+        typeHint: t.$3.$2,
+      ),
+    );
 
-Gen<IIRFunction> _function() => Gen.tuple3(
-        _name(),
-        Gen.list(0, 2, Gen.tuple2(_name(), Gen.constant('u8'))),
-        Gen.list(0, 4, _instr()))
-    .map((t) => IIRFunction(
+Gen<IIRFunction> _function() =>
+    Gen.tuple3(
+      _name(),
+      Gen.list(0, 2, Gen.tuple2(_name(), Gen.constant('u8'))),
+      Gen.list(0, 4, _instr()),
+    ).map(
+      (t) => IIRFunction(
         name: t.$1,
         params: [for (final p in t.$2) (p.$1, p.$2)],
         returnType: 'u8',
         instructions: t.$3,
-        registerCount: 8));
+        registerCount: 8,
+      ),
+    );
 
-Gen<IIRModule> _module() => Gen.tuple3(
-            _name(),
-            _name(),
-            Gen.tuple2(Gen.list(0, 3, _function()),
-                Gen.list(0, 2, Gen.tuple2(_name(), _name()))))
-        .map((t) {
+Gen<IIRModule> _module() =>
+    Gen.tuple3(
+      _name(),
+      _name(),
+      Gen.tuple2(
+        Gen.list(0, 3, _function()),
+        Gen.list(0, 2, Gen.tuple2(_name(), _name())),
+      ),
+    ).map((t) {
       final m = IIRModule(name: t.$1, language: t.$2);
       for (final f in t.$3.$1) {
         m.functions.add(f);

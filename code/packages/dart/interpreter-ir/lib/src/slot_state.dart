@@ -65,8 +65,9 @@ class SlotState {
     observations.add(typeName);
 
     // Re-derive the kind from the list length.
-    kind =
-        observations.length == 1 ? SlotKind.Monomorphic : SlotKind.Polymorphic;
+    kind = observations.length == 1
+        ? SlotKind.Monomorphic
+        : SlotKind.Polymorphic;
   }
 
   /// Return `true` when the slot has enough data to JIT-specialise on.

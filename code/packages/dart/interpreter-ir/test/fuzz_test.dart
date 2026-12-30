@@ -37,7 +37,8 @@ Operand _operand(Uint8List input, int k) {
       return OpStr(_text(input, k + 1, 8));
     default:
       return OpBytes([
-        for (var i = 0, n = b % 6; i < n; i++) input[(k + 1 + i) % input.length]
+        for (var i = 0, n = b % 6; i < n; i++)
+          input[(k + 1 + i) % input.length],
       ]);
   }
 }
@@ -56,13 +57,14 @@ IIRInstr _instr(Uint8List input, int k) {
     'unknown_xyz',
     'catch',
     'landingpad',
-    'global_load'
+    'global_load',
   ];
   return IIRInstr(
-      op: ops[b % ops.length],
-      dest: b & 1 == 0 ? null : _text(input, k + 1, 4),
-      srcs: [for (var i = 0, n = b % 4; i < n; i++) _operand(input, k + 2 + i)],
-      typeHint: ['u8', 'any', 'str', 'void', 'ref<exception>'][b % 5]);
+    op: ops[b % ops.length],
+    dest: b & 1 == 0 ? null : _text(input, k + 1, 4),
+    srcs: [for (var i = 0, n = b % 4; i < n; i++) _operand(input, k + 2 + i)],
+    typeHint: ['u8', 'any', 'str', 'void', 'ref<exception>'][b % 5],
+  );
 }
 
 IIRModule _module(Uint8List input) {
@@ -77,17 +79,18 @@ IIRModule _module(Uint8List input) {
   final nfns = at(5) % 3;
   for (var f = 0; f < nfns; f++) {
     final fn = IIRFunction(
-        name: _text(input, 10 + f, 6),
-        params: [
-          for (var i = 0, n = at(11 + f) % 3; i < n; i++)
-            (_text(input, 12 + f + i, 4), 'u8')
-        ],
-        returnType: 'u8',
-        instructions: [
-          for (var i = 0, n = at(13 + f) % 5; i < n; i++)
-            _instr(input, 14 + f + i)
-        ],
-        registerCount: at(15) % 33);
+      name: _text(input, 10 + f, 6),
+      params: [
+        for (var i = 0, n = at(11 + f) % 3; i < n; i++)
+          (_text(input, 12 + f + i, 4), 'u8'),
+      ],
+      returnType: 'u8',
+      instructions: [
+        for (var i = 0, n = at(13 + f) % 5; i < n; i++)
+          _instr(input, 14 + f + i),
+      ],
+      registerCount: at(15) % 33,
+    );
     m.addOrReplace(fn);
   }
   return m;
@@ -154,34 +157,40 @@ FuzzOutcome _target(Uint8List input, CoverageBitmap cov) {
 }
 
 List<Uint8List> get _corpus => [
-      Uint8List(0),
-      Uint8List.fromList(List<int>.filled(16, 0x00)),
-      Uint8List.fromList(List<int>.filled(32, 0xff)),
-      Uint8List.fromList(List<int>.generate(48, (i) => (i * 7 + 3) & 0xff)),
-    ];
+  Uint8List(0),
+  Uint8List.fromList(List<int>.filled(16, 0x00)),
+  Uint8List.fromList(List<int>.filled(32, 0xff)),
+  Uint8List.fromList(List<int>.generate(48, (i) => (i * 7 + 3) & 0xff)),
+];
 
 /// Runs the campaign over [_corpus] with [_target].
 ///
 /// The committed test uses the defaults (2,000 iterations, seed
 /// 635); longer ad-hoc runs import this file and pass bigger budgets.
 FuzzReport runCampaign({int maxIterations = 2000, BigInt? seed}) => fuzzTarget(
-      _corpus,
-      FuzzOptions(
-          maxIterations: maxIterations,
-          maxInputLen: 64,
-          seed: seed ?? BigInt.from(635)),
-      _target,
-    );
+  _corpus,
+  FuzzOptions(
+    maxIterations: maxIterations,
+    maxInputLen: 64,
+    seed: seed ?? BigInt.from(635),
+  ),
+  _target,
+);
 
 void main() {
   group('fuzz campaign', () {
     test('bounded run: round trips hold, only decode errors', () {
       final report = runCampaign();
-      expect(report.crashes, isEmpty,
-          reason: report.crashes
-              .map((c) =>
-                  '${c.signature} ${c.kind} ${c.frames} input=${c.minimalInput}')
-              .join('; '));
+      expect(
+        report.crashes,
+        isEmpty,
+        reason: report.crashes
+            .map(
+              (c) =>
+                  '${c.signature} ${c.kind} ${c.frames} input=${c.minimalInput}',
+            )
+            .join('; '),
+      );
       expect(report.iterations, greaterThan(100));
       expect(report.totalEdges, greaterThan(5));
     });

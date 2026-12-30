@@ -91,15 +91,15 @@ bool isArrayOp(String op) =>
 
 /// Return `true` if [op] is one of the string opcodes.
 bool isStringOp(String op) => const {
-      'str_const',
-      'str_len',
-      'str_index',
-      'str_concat',
-      'str_slice',
-      'str_eq',
-      'str_cmp',
-      'print_str',
-    }.contains(op);
+  'str_const',
+  'str_len',
+  'str_index',
+  'str_concat',
+  'str_slice',
+  'str_eq',
+  'str_cmp',
+  'print_str',
+}.contains(op);
 
 // ---------------------------------------------------------------------------
 // Opcode category predicates
@@ -115,13 +115,13 @@ bool isBitwise(String op) =>
 
 /// Comparison operations — all produce a `bool`.
 bool isCmp(String op) => const {
-      'cmp_eq',
-      'cmp_ne',
-      'cmp_lt',
-      'cmp_le',
-      'cmp_gt',
-      'cmp_ge',
-    }.contains(op);
+  'cmp_eq',
+  'cmp_ne',
+  'cmp_lt',
+  'cmp_le',
+  'cmp_gt',
+  'cmp_ge',
+}.contains(op);
 
 /// Conditional and unconditional branches.
 bool isBranch(String op) =>
@@ -181,21 +181,21 @@ bool mayTrap(String op) => trapKinds(op).isNotEmpty;
 
 /// Numeric conversions between `integer` and `real`.
 bool isConversion(String op) => const {
-      'int_to_real',
-      'real_to_int_trunc',
-      'real_to_int_floor',
-    }.contains(op);
+  'int_to_real',
+  'real_to_int_trunc',
+  'real_to_int_floor',
+}.contains(op);
 
 /// Heap / GC operations.
 bool isHeap(String op) => const {
-      'alloc',
-      'box',
-      'unbox',
-      'field_load',
-      'field_store',
-      'is_null',
-      'safepoint',
-    }.contains(op);
+  'alloc',
+  'box',
+  'unbox',
+  'field_load',
+  'field_store',
+  'is_null',
+  'safepoint',
+}.contains(op);
 
 /// Return `true` if [op] produces a result value (has a non-null dest).
 bool isValueProducing(String op) {
@@ -298,19 +298,19 @@ bool hasSideEffects(String op) {
 
 /// Return `true` if [op] may trigger a GC cycle.
 bool isAllocating(String op) => const {
-      'alloc',
-      'box',
-      'safepoint',
-      'str_concat',
-      'str_slice',
-      'alloc_array',
-      'alloc_closure',
-      'task_spawn',
-      'group_new',
-      'group_spawn',
-      'chan_new',
-      'select_new',
-    }.contains(op);
+  'alloc',
+  'box',
+  'safepoint',
+  'str_concat',
+  'str_slice',
+  'alloc_array',
+  'alloc_closure',
+  'task_spawn',
+  'group_new',
+  'group_spawn',
+  'chan_new',
+  'select_new',
+}.contains(op);
 
 // ---------------------------------------------------------------------------
 // Concurrency opcodes
@@ -318,46 +318,46 @@ bool isAllocating(String op) => const {
 
 /// Return `true` if [op] is a **task** opcode.
 bool isTask(String op) => const {
-      'task_spawn',
-      'task_current',
-      'task_yield',
-      'task_sleep',
-      'task_join',
-      'task_cancel',
-      'task_check_cancel',
-      'task_detach',
-    }.contains(op);
+  'task_spawn',
+  'task_current',
+  'task_yield',
+  'task_sleep',
+  'task_join',
+  'task_cancel',
+  'task_check_cancel',
+  'task_detach',
+}.contains(op);
 
 /// Return `true` if [op] is a **task-group** opcode.
 bool isTaskGroup(String op) => const {
-      'group_new',
-      'group_spawn',
-      'group_join',
-      'group_cancel',
-      'group_close',
-    }.contains(op);
+  'group_new',
+  'group_spawn',
+  'group_join',
+  'group_cancel',
+  'group_close',
+}.contains(op);
 
 /// Return `true` if [op] is a **channel** opcode.
 bool isChannel(String op) => const {
-      'chan_new',
-      'chan_send',
-      'chan_recv',
-      'chan_try_send',
-      'chan_try_recv',
-      'chan_close',
-    }.contains(op);
+  'chan_new',
+  'chan_send',
+  'chan_recv',
+  'chan_try_send',
+  'chan_try_recv',
+  'chan_close',
+}.contains(op);
 
 /// Return `true` if [op] is a **select** opcode.
 bool isSelect(String op) => const {
-      'select_new',
-      'select_recv',
-      'select_send',
-      'select_join',
-      'select_timer',
-      'select_cancel',
-      'select_wait',
-      'select_default',
-    }.contains(op);
+  'select_new',
+  'select_recv',
+  'select_send',
+  'select_join',
+  'select_timer',
+  'select_cancel',
+  'select_wait',
+  'select_default',
+}.contains(op);
 
 /// Return `true` if [op] is ANY concurrency opcode.
 bool isConcurrency(String op) =>
@@ -365,14 +365,14 @@ bool isConcurrency(String op) =>
 
 /// Return `true` if [op] may **park** the current task.
 bool isParking(String op) => const {
-      'task_yield',
-      'task_sleep',
-      'task_join',
-      'chan_send',
-      'chan_recv',
-      'group_join',
-      'select_wait',
-    }.contains(op);
+  'task_yield',
+  'task_sleep',
+  'task_join',
+  'chan_send',
+  'chan_recv',
+  'group_join',
+  'select_wait',
+}.contains(op);
 
 // ---------------------------------------------------------------------------
 // Concurrency type-string helpers
@@ -395,8 +395,12 @@ bool isConcurrencyType(String typeHint) =>
     isTaskType(typeHint) ||
     isChannelType(typeHint) ||
     isOptionType(typeHint) ||
-    const {'task_group', 'select_set', 'cancel_token', 'deadline'}
-        .contains(typeHint);
+    const {
+      'task_group',
+      'select_set',
+      'cancel_token',
+      'deadline',
+    }.contains(typeHint);
 
 /// Construct a `"task<T>"` type string.
 String makeTaskType(String inner) => 'task<$inner>';

@@ -16,8 +16,8 @@ class SourceLoc {
   /// than wrapping. Negative values (unrepresentable in the
   /// reference's `usize`) clamp to 0.
   SourceLoc(int line, int column)
-      : line = line.clamp(0, 0xFFFFFFFF),
-        column = column.clamp(0, 0xFFFFFFFF);
+    : line = line.clamp(0, 0xFFFFFFFF),
+      column = column.clamp(0, 0xFFFFFFFF);
 
   const SourceLoc._(this.line, this.column);
 

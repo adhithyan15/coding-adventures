@@ -257,8 +257,10 @@ class _Reader {
     // unnecessary here — the bounds check below is complete.
     final end = pos + n;
     if (end > data.length) {
-      throw DeserialiseError('unexpected end of data at offset $pos '
-          '(need $n bytes, have ${data.length - pos})');
+      throw DeserialiseError(
+        'unexpected end of data at offset $pos '
+        '(need $n bytes, have ${data.length - pos})',
+      );
     }
     final chunk = data.sublist(pos, end);
     pos = end;
@@ -269,20 +271,23 @@ class _Reader {
 
   int u32le() {
     final b = readExact(4);
-    return ByteData.sublistView(Uint8List.fromList(b))
-        .getUint32(0, Endian.little);
+    return ByteData.sublistView(
+      Uint8List.fromList(b),
+    ).getUint32(0, Endian.little);
   }
 
   int i64le() {
     final b = readExact(8);
-    return ByteData.sublistView(Uint8List.fromList(b))
-        .getInt64(0, Endian.little);
+    return ByteData.sublistView(
+      Uint8List.fromList(b),
+    ).getInt64(0, Endian.little);
   }
 
   double f64le() {
     final b = readExact(8);
-    return ByteData.sublistView(Uint8List.fromList(b))
-        .getFloat64(0, Endian.little);
+    return ByteData.sublistView(
+      Uint8List.fromList(b),
+    ).getFloat64(0, Endian.little);
   }
 
   /// A `u32`-length-prefixed run of raw bytes.
@@ -368,15 +373,19 @@ IIRModule deserialise(List<int> data) {
 
   final magic = r.readExact(4);
   if (!_bytesEqual(magic, _magic)) {
-    throw DeserialiseError('invalid magic bytes: ${_formatBytes(magic)} '
-        '(expected ${_formatBytes(_magic)})');
+    throw DeserialiseError(
+      'invalid magic bytes: ${_formatBytes(magic)} '
+      '(expected ${_formatBytes(_magic)})',
+    );
   }
 
   final major = r.u8();
   final minor = r.u8();
   if (major != _versionMajor || minor > _versionMinorBytes) {
-    throw DeserialiseError('unsupported version $major.$minor '
-        '(supported: 1.0, 1.1, 1.2, 1.3)');
+    throw DeserialiseError(
+      'unsupported version $major.$minor '
+      '(supported: 1.0, 1.1, 1.2, 1.3)',
+    );
   }
   final hasLang33 = minor >= 1;
   final hasBytes = minor >= _versionMinorBytes;
@@ -405,8 +414,10 @@ IIRModule deserialise(List<int> data) {
   void readTag() {
     final tag = r.u8();
     if (tag != _tagStrCeiling) {
-      throw DeserialiseError('expected string-ceiling tag 0x12, '
-          'got 0x${tag.toRadixString(16).padLeft(2, '0')}');
+      throw DeserialiseError(
+        'expected string-ceiling tag 0x12, '
+        'got 0x${tag.toRadixString(16).padLeft(2, '0')}',
+      );
     }
   }
 
@@ -423,11 +434,14 @@ IIRModule deserialise(List<int> data) {
       strMaxBytes = r.u32le();
     } else {
       throw DeserialiseError(
-          'string-ceiling presence byte must be 0 or 1, got $presence');
+        'string-ceiling presence byte must be 0 or 1, got $presence',
+      );
     }
     if (!r.atEnd) {
-      throw DeserialiseError('${r.data.length - r.pos} trailing byte(s) '
-          'after the end of a version 1.3 module');
+      throw DeserialiseError(
+        '${r.data.length - r.pos} trailing byte(s) '
+        'after the end of a version 1.3 module',
+      );
     }
   } else {
     strMaxBytes = null;
@@ -485,28 +499,32 @@ IIRFunction _deserialiseFunction(_Reader r, bool hasBytes) {
   }
 
   return IIRFunction(
-      name: name,
-      params: params,
-      returnType: returnType,
-      instructions: instructions,
-      registerCount: registerCount)
-    ..typeStatus = typeStatus;
+    name: name,
+    params: params,
+    returnType: returnType,
+    instructions: instructions,
+    registerCount: registerCount,
+  )..typeStatus = typeStatus;
 }
 
 List<IIRExport> _deserialiseExports(_Reader r) {
   final tag = r.u8();
   if (tag != _tagExports) {
-    throw DeserialiseError('expected exports tag 0x10, '
-        'got 0x${tag.toRadixString(16).padLeft(2, '0')}');
+    throw DeserialiseError(
+      'expected exports tag 0x10, '
+      'got 0x${tag.toRadixString(16).padLeft(2, '0')}',
+    );
   }
   final count = r.u32le();
   final exports = <IIRExport>[];
   for (var i = 0; i < count; i++) {
     final functionName = r.str();
     final aliasRaw = r.str();
-    exports.add(aliasRaw.isEmpty
-        ? IIRExport(functionName)
-        : IIRExport(functionName).withAlias(aliasRaw));
+    exports.add(
+      aliasRaw.isEmpty
+          ? IIRExport(functionName)
+          : IIRExport(functionName).withAlias(aliasRaw),
+    );
   }
   return exports;
 }
@@ -514,8 +532,10 @@ List<IIRExport> _deserialiseExports(_Reader r) {
 List<IIRImport> _deserialiseImports(_Reader r) {
   final tag = r.u8();
   if (tag != _tagImports) {
-    throw DeserialiseError('expected imports tag 0x11, '
-        'got 0x${tag.toRadixString(16).padLeft(2, '0')}');
+    throw DeserialiseError(
+      'expected imports tag 0x11, '
+      'got 0x${tag.toRadixString(16).padLeft(2, '0')}',
+    );
   }
   final count = r.u32le();
   final imports = <IIRImport>[];

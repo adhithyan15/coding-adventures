@@ -5,11 +5,11 @@ import 'package:coding_adventures_interpreter_ir/interpreter_ir.dart';
 import 'package:test/test.dart';
 
 IIRInstr _addInstr(String typeHint) => IIRInstr(
-      op: 'add',
-      dest: 'v0',
-      srcs: [OpVar('a'), OpVar('b')],
-      typeHint: typeHint,
-    );
+  op: 'add',
+  dest: 'v0',
+  srcs: [OpVar('a'), OpVar('b')],
+  typeHint: typeHint,
+);
 
 void main() {
   group('instr', () {
@@ -50,8 +50,17 @@ void main() {
     });
 
     test('a raw byte literal displays with hex escapes', () {
-      final op =
-          OpBytes([0x41, 0x22, 0x5C, 0x0A, 0x00, 0x7F, 0xA9, 0xFF, 0x20]);
+      final op = OpBytes([
+        0x41,
+        0x22,
+        0x5C,
+        0x0A,
+        0x00,
+        0x7F,
+        0xA9,
+        0xFF,
+        0x20,
+      ]);
       expect(op.toString(), equals('b"A\\"\\\\\\x0a\\x00\\x7f\\xa9\\xff "'));
       expect(OpBytes([]).toString(), equals('b""'));
     });

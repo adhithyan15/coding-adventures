@@ -33,37 +33,37 @@ enum FunctionTypeStatus {
 /// A single function in an `IIRModule`.
 class IIRFunction {
   /// Create a new function with default profiling fields.
-  IIRFunction(
-      {required this.name,
-      required List<(String, String)> params,
-      required this.returnType,
-      required List<IIRInstr> instructions,
-      this.registerCount = 8,
-      this.callCount = 0,
-      Map<int, int>? feedbackSlots,
-      List<SourceLoc>? sourceMap,
-      List<rlt.RefinedType?>? paramRefinements,
-      this.returnRefinement})
-      : params = List.of(params),
-        instructions = List.of(instructions),
-        feedbackSlots = feedbackSlots ?? {},
-        sourceMap = sourceMap ?? [],
-        paramRefinements = paramRefinements ?? [],
-        typeStatus = _inferStatus(params, instructions);
+  IIRFunction({
+    required this.name,
+    required List<(String, String)> params,
+    required this.returnType,
+    required List<IIRInstr> instructions,
+    this.registerCount = 8,
+    this.callCount = 0,
+    Map<int, int>? feedbackSlots,
+    List<SourceLoc>? sourceMap,
+    List<rlt.RefinedType?>? paramRefinements,
+    this.returnRefinement,
+  }) : params = List.of(params),
+       instructions = List.of(instructions),
+       feedbackSlots = feedbackSlots ?? {},
+       sourceMap = sourceMap ?? [],
+       paramRefinements = paramRefinements ?? [],
+       typeStatus = _inferStatus(params, instructions);
 
   /// Constructs an `IIRFunction` with empty/sensible defaults.
   IIRFunction.empty()
-      : name = '',
-        params = [],
-        returnType = 'any',
-        instructions = [],
-        registerCount = 8,
-        typeStatus = FunctionTypeStatus.Untyped,
-        callCount = 0,
-        feedbackSlots = {},
-        sourceMap = [],
-        paramRefinements = [],
-        returnRefinement = null;
+    : name = '',
+      params = [],
+      returnType = 'any',
+      instructions = [],
+      registerCount = 8,
+      typeStatus = FunctionTypeStatus.Untyped,
+      callCount = 0,
+      feedbackSlots = {},
+      sourceMap = [],
+      paramRefinements = [],
+      returnRefinement = null;
 
   /// The function name.
   String name;
@@ -134,7 +134,9 @@ class IIRFunction {
 }
 
 FunctionTypeStatus _inferStatus(
-    List<(String, String)> params, List<IIRInstr> instructions) {
+  List<(String, String)> params,
+  List<IIRInstr> instructions,
+) {
   final allHints = [
     for (final (_, t) in params) t,
     for (final i in instructions) i.typeHint,

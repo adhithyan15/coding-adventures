@@ -47,11 +47,16 @@ class IIRExport {
 class IIRImport {
   /// Create a new import with no type annotations.
   IIRImport(this.moduleName, this.functionName, this.returnType)
-      : localAlias = null,
-        paramTypes = [];
+    : localAlias = null,
+      paramTypes = [];
 
-  IIRImport._(this.moduleName, this.functionName, this.localAlias,
-      this.paramTypes, this.returnType);
+  IIRImport._(
+    this.moduleName,
+    this.functionName,
+    this.localAlias,
+    this.paramTypes,
+    this.returnType,
+  );
 
   /// The module that provides this function.
   final String moduleName;
@@ -73,8 +78,13 @@ class IIRImport {
       IIRImport._(moduleName, functionName, alias, paramTypes, returnType);
 
   /// Builder: set the expected parameter types.
-  IIRImport withParams(List<String> params) => IIRImport._(moduleName,
-      functionName, localAlias, List<String>.of(params), returnType);
+  IIRImport withParams(List<String> params) => IIRImport._(
+    moduleName,
+    functionName,
+    localAlias,
+    List<String>.of(params),
+    returnType,
+  );
 
   /// The name that call instructions inside this module use.
   String localName() => localAlias ?? functionName;
@@ -89,8 +99,13 @@ class IIRImport {
       other.returnType == returnType;
 
   @override
-  int get hashCode => Object.hash(moduleName, functionName, localAlias,
-      Object.hashAll(paramTypes), returnType);
+  int get hashCode => Object.hash(
+    moduleName,
+    functionName,
+    localAlias,
+    Object.hashAll(paramTypes),
+    returnType,
+  );
 
   @override
   String toString() =>
