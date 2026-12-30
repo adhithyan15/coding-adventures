@@ -7,6 +7,7 @@ export {
   type WeightedEdge,
 } from "./graph.js";
 export {
+  articulationPoints,
   bfs,
   connectedComponents,
   dfs,

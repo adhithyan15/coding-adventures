@@ -204,6 +204,62 @@ export function hasCycle<T>(graph: Graph<T>): boolean {
   return false;
 }
 
+/** Vertices whose removal increases the undirected graph's component count. */
+export function articulationPoints<T>(graph: Graph<T>): ReadonlySet<T> {
+  type Frame = { node: T; neighbors: T[]; next: number; children: number };
+  const discovery = new Map<T, number>();
+  const low = new Map<T, number>();
+  const parent = new Map<T, T>();
+  const result = new Set<T>();
+  let clock = 0;
+
+  const enter = (node: T): Frame => {
+    discovery.set(node, clock);
+    low.set(node, clock);
+    clock++;
+    return { node, neighbors: Array.from(graph.neighbors(node)), next: 0, children: 0 };
+  };
+  // Map and Set use SameValueZero, including for NaN and signed zero.
+  const sameNode = (left: T, right: T): boolean =>
+    Object.is(left, right) || left === right;
+
+  for (const root of graph.nodes()) {
+    if (discovery.has(root)) continue;
+    const stack: Frame[] = [enter(root)];
+
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1];
+      if (frame.next < frame.neighbors.length) {
+        const neighbor = frame.neighbors[frame.next++];
+        if (parent.has(frame.node) && sameNode(neighbor, parent.get(frame.node)!)) {
+          continue;
+        }
+        if (!discovery.has(neighbor)) {
+          parent.set(neighbor, frame.node);
+          frame.children++;
+          stack.push(enter(neighbor));
+        } else {
+          low.set(frame.node, Math.min(low.get(frame.node)!, discovery.get(neighbor)!));
+        }
+        continue;
+      }
+
+      stack.pop();
+      if (parent.has(frame.node)) {
+        const ancestor = parent.get(frame.node)!;
+        low.set(ancestor, Math.min(low.get(ancestor)!, low.get(frame.node)!));
+        if (parent.has(ancestor) && low.get(frame.node)! >= discovery.get(ancestor)!) {
+          result.add(ancestor);
+        }
+      } else if (frame.children > 1) {
+        result.add(frame.node);
+      }
+    }
+  }
+
+  return result;
+}
+
 export function shortestPath<T>(graph: Graph<T>, start: T, end: T): T[] {
   if (!graph.hasNode(start) || !graph.hasNode(end)) {
     return [];

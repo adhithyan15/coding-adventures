@@ -13,6 +13,7 @@ The package exposes one generic `Graph<T>` class plus pure algorithm helpers:
 - `isConnected`
 - `connectedComponents`
 - `hasCycle`
+- `articulationPoints`
 - `shortestPath`
 - `minimumSpanningTree`
 
@@ -49,4 +50,7 @@ console.log(shortestPath(graph, "London", "Berlin"));
 - Edges are undirected, so adding `A`-`B` also creates `B`-`A`.
 - Nodes are generic and may be strings, numbers, tuples, or object references.
 - The graph stores isolated nodes as well as connected ones.
+- `articulationPoints` returns the nodes whose removal increases the number
+  of connected components. It preserves object-label identity in both graph
+  representations; self-loops and edge weights do not affect the result.
 - Property bags are copied on read so callers cannot accidentally mutate the graph.
