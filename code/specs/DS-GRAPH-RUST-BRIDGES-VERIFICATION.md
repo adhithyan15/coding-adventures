@@ -2,7 +2,8 @@
 
 Status: independent final correctness/security review passed exact staged
 tree `6d894db2dabe5cb396a6efb0feeedd5d0fcad09e` for warehouse-only
-delivery. CI-S19, warehouse upload, hosted CI and merge remain pending.
+delivery. Implementation CI-S19 and independent warehouse remote verification
+passed; metadata CI-S19/final remote, PR, hosted CI and merge remain pending.
 
 ## Exact source and ancestry
 
@@ -85,8 +86,19 @@ receipt-inclusive disposable sim `0eb3e953557102d49c952e21f73ccd992737d36b`
 produced the same 6,538/1/992 and 11-job feature account (log/JSON SHA-256
 `6dde03f3` / `32707312`) and 6,538/2/999 and 12-job combined account
 (log/JSON SHA-256 `9769f6c6` / `a11073c8`), with orphan checks OK and no
-fallback. Independent review checked the exact staged tree above; CI-S19
-and final remote verification remain pending.
+fallback. Independent review checked the exact staged tree above.
+Implementation CI-S19/security passed for `4720b409694f6b6195990677199ea11e9f758cfd`:
+five Codex-identity commits, correct main-parent and exact-tree trailers, clean
+scope/diff and scan log SHA-256 `88cd9cbf` with only ten generated Codex mail
+hits. Independent fresh ls-remote/fetch verified the same warehouse SHA, tree
+`019d59b7`, package blobs and trailers. A separate normal validated docs-only metadata plan on disposable commit
+`56eb0e274390d486aaca5fb63c8b7228df43f881` (parent implementation
+`4720b409694f6b6195990677199ea11e9f758cfd`, tree `e83049bc749b21b0a6ca51b1c595c8004585b2a6`)
+discovered 6,538 packages, found no changed/affected package files, selected
+none of 33 special jobs and passed orphan checks (log/JSON SHA-256
+`1ce5c292` / `cac51d8a`). Independent docs-only metadata review passed
+exact staged tree `3c10423217745096e51904ef0b70705b41a959da`.
+Metadata CI-S19/final remote remain pending.
 
 A finite edge-deletion oracle is not a SAT/SMT run or an unbounded proof; no
 solver certificate or all-schedule claim is made. PR, hosted CI and merge
