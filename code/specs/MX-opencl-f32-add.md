@@ -10,7 +10,8 @@ or a graph exceeds its admission bounds, the caller can select the
 ordinary CPU path.
 
 The runtime caller selects a physical GPU and owns the choice of
-driver. The optional native implementation accepts an already opened,
+driver. The selected platform is passed explicitly to context creation.
+The optional native implementation accepts an already opened,
 trusted OpenCL library, a platform index, and a GPU index. It resolves
 only the OpenCL 1.2 entry points needed here. GPU status, an available
 compiler, little-endian storage, and binary32 round-to-nearest and
@@ -39,9 +40,15 @@ Direct upload and download use checked extents. Graph outputs and
 inline constants are staged as owned device buffers. Existing
 caller-owned inputs are read-only during dispatch. Failed allocation,
 upload, or compute drops staged buffers, preserves existing logical
-allocations and publishes no output buffers. The driver call reports
-completion before a successful output becomes observable. A successful
-dispatch publishes staged live buffers and commits deferred frees.
+allocations and publishes no output buffers. The native driver owns an event for every
+queued clear, transfer, or Add, and only a successful event wait
+allows publication. A failed wait makes the queue unavailable for
+further computation while preserving release of owned buffers. A
+successful dispatch publishes staged live buffers and commits deferred
+frees. An unused buffer reservation from the selected-device runner may
+be replaced by a staged literal or output. A failed resize preserves
+the previous reservation size and contents. An uploaded or graph-bound
+buffer is not an unused reservation.
 
 ## Binary32 semantics
 
