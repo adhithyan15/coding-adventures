@@ -2,8 +2,16 @@
 
 Status: independent correctness/security review passed exact staged tree
 `1c8089a6ab65d23a9bb637486050f3fc3ce59032` for warehouse-only delivery.
-CI-S19 and warehouse remote verification remain pending; hosted CI and merge
-are held while the queued P0 human-language corpus correction is unmerged.
+Implementation commit `01e304663509ef5a05e012e82a58213b74a4c286` passed
+CI-S19 exact-history/security review and independent fresh remote fetch at
+`warehouse/java-graph-bipartite-main`; its tree is the narrow-reviewed
+`ff1b0ce5435b74736d5c8eb30ce821f2f3719960`. Metadata CI-S19/final
+remote, hosted CI and merge remain pending. The queued P0 corpus correction
+and separate optional-port selector fix are release prerequisites.
+
+The durable backlog pin and this receipt passed independent exact-tree review
+at staged tree `3cc517ede65a67f6dc946ce8b4911f5d6e522258` for warehouse-only
+delivery. Metadata CI-S19 and final remote verification remain pending.
 
 The task branch `warehouse/java-graph-bipartite-main` starts at
 `main@104df525845869d26a9fb5854dafe4d95692ba35`. Priority commit
@@ -92,8 +100,19 @@ There is no scoped overlap in 151 changed main paths and the read-only
 merge-tree is clean at `cbb29372`. Plans select jobs; they are not executed
 BUILDs or hosted CI results.
 
+After independently verified implementation upload, a separate docs-only
+sim `d3670d80ee84f0235dc4733415b3a70e6476cbc6` used that exact
+implementation commit as its parent. Its tree
+`896f1f2f425e0e154b0ce5adb3e0233fd5c1cb5d` matches the staged backlog
+and receipt before this plan account. The normal validated metadata plan
+found 6,538 packages, no package files changed, nothing to build, all 33
+special jobs false, and orphan checks OK (log/JSON SHA-256 `1abea169` /
+`01236214`). This is a planner result, not an executed BUILD or hosted CI.
+
 A finite two-coloring SAT encoding is feasible, but no solver or certificate
 ran. The model, replay, corpus and depth checks provide bounded evidence, not
-an unbounded proof. CI-S19, independent remote verification, PR and merge
-remain pending. No second queue request is made while the P0 corpus request
-is open.
+an unbounded proof. The implementation CI-S19 scan yielded only eight
+generated Codex author/committer email hits (log SHA-256 `1a0a211c`);
+private, branch-trigger and open-PR gates passed before the reviewed
+warehouse upload. PR and merge remain pending. No second queue request is
+made while the P0 corpus request is open.
