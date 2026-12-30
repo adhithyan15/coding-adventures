@@ -17,6 +17,9 @@ pub const MAX_STEP: u64 = (1 << 53) - 1;
 /// The text transport is bounded; the owned-record API has no text envelope.
 pub const MAX_CHECKPOINT_BYTES: usize = 4 * 1024 * 1024;
 
+/// Versioned checkpoint data for scalar Elman recurrence.
+pub mod elman_checkpoint;
+
 /// Closed, input-free errors. No checkpoint bytes or dataset values leak here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
