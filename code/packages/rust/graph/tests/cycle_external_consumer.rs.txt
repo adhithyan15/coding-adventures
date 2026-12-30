@@ -1,0 +1,19 @@
+use graph::{has_cycle, Graph, GraphRepr};
+
+fn main() {
+    for repr in [GraphRepr::AdjacencyList, GraphRepr::AdjacencyMatrix] {
+        let mut graph = Graph::new(repr);
+        graph.add_node("isolated");
+        assert!(!has_cycle(&graph));
+        graph.add_edge("A", "B", 0.0);
+        graph.add_edge("B", "C", 2.0);
+        assert!(!has_cycle(&graph));
+        graph.add_edge("C", "A", 0.0);
+        assert!(has_cycle(&graph));
+        graph.remove_edge("C", "A").unwrap();
+        assert!(!has_cycle(&graph));
+        graph.add_edge("B", "B", 0.0);
+        assert!(has_cycle(&graph));
+    }
+    println!("copied-crate cycle consumer PASS");
+}
