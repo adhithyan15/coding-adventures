@@ -172,7 +172,9 @@ fn the_real_indexes_are_current() {
                 "is_zero",
                 "mux_tree",
                 "port_latch",
+                "read_reg",
                 "ripple_adder",
+                "rom_image",
                 "subtractor",
                 "vga_timing",
             ])
@@ -195,7 +197,10 @@ fn the_real_indexes_are_current() {
                 "is_zero",
                 "mux_tree",
                 "port_latch",
+                "read_reg",
                 "ripple_adder",
+                "rom_image",
+                "rom_model",
                 "subtractor",
                 "vga_timing",
             ])

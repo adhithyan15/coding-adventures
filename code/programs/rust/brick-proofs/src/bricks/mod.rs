@@ -15,7 +15,9 @@ pub mod input_sync;
 pub mod is_zero;
 pub mod mux_tree;
 pub mod port_latch;
+pub mod read_reg;
 pub mod ripple_adder;
+pub mod rom_image;
 pub mod subtractor;
 pub mod vga_timing;
 
@@ -33,7 +35,9 @@ pub fn all() -> Vec<Box<dyn BrickProof>> {
         Box::new(is_zero::Brick),
         Box::new(mux_tree::Brick),
         Box::new(port_latch::Brick),
+        Box::new(read_reg::Brick),
         Box::new(ripple_adder::Brick),
+        Box::new(rom_image::Brick),
         Box::new(subtractor::Brick),
         Box::new(vga_timing::Brick),
     ]

@@ -35,6 +35,7 @@ It is the first step of the [VER26](../../../specs/VER26-ct-compare-pilot.md)
 | `run`     | `Suite`, seeded shuffled runs, panic isolation, TAP v14 output, `--seed`, `--sabotage`, optional preterminal finalizer |
 | `pbt`     | Level 2 property-based testing engine (VER05): generators, integrated shrinking, closed PBT vocabulary |
 | `fuzz`    | Level 2 coverage-guided fuzz engine (VER06): mutators, 65,536-bit bitmap, power schedule, crash deduplication |
+| `budget`  | The cooperative step and time budget a property polls (VER05 §5.3) |
 | `bench`   | Level 5 microbenchmark harness (VER07): warmup/calibration, robust statistics, deterministic cost counters, budgets |
 
 ## Guarded fuzzing
@@ -49,6 +50,8 @@ let budgets = Budgets {
     max_alloc_bytes: Some(1 << 20),   // runaway memory  -> Oom
     wall_clock: Some((30_000, &clock)), // campaign limit, caller's Clock
     max_crash_records: NonZeroUsize::new(32), // distinct crashes kept
+    hang_shrink_probes: 1_000,        // executions spent shrinking a hang
+    private_inputs: false,            // true: see "Private inputs" below
 };
 let found = fuzz_target_guarded(&corpus, &opts, &budgets, |input, cov, steps| {
     for byte in input {
@@ -71,6 +74,20 @@ assert!(found.is_clean(), "{:?}", found.failure_lines("my-target"));
 - `GuardedReport::is_clean()` is false if the clock cut the campaign short.
   Use it rather than `found.report.is_clean()`.
 - `CrashRecord`'s `Debug` output redacts the input.
+- A timeout or an OOM keeps the input that caused it, in
+  `found.timeout_witness` and `found.oom_witness` (one each: the first, or a
+  shorter one found later). By default it is kept as found. Set
+  `hang_shrink_probes` to spend up to that many extra executions shrinking the
+  first one; a hang is the expensive outcome, so the count is yours to choose.
+  `shrink_complete` is true only if the minimizer stopped by itself, and false
+  if the probes or the clock ran out first. A witness's `Debug` output redacts
+  the input too.
+
+  | Finding | Counted in | Input kept in |
+  |---------|------------|---------------|
+  | panic, or a returned `Crash` | `report.crashes` | `minimal_input` |
+  | step budget exceeded, or a returned `Timeout` | `report.timeouts` | `timeout_witness` |
+  | allocation budget exceeded, or a returned `Oom` | `report.ooms` | `oom_witness` |
 - **Your CI log can still leak input.** The standard panic hook prints every
   panic message to stderr, and std's own panics quote input-derived data:
   char-boundary errors quote the string, and index and slice errors quote
@@ -88,6 +105,29 @@ assert!(found.is_clean(), "{:?}", found.failure_lines("my-target"));
 - A panic may leave the target's captured state half-updated, so build state
   afresh per input. Aborts, stack overflows, failed allocations and
   `panic = "abort"` builds cannot be caught.
+
+### Private inputs
+
+The report never shows an input, but the panic hook may (see above), and
+minimization multiplies the damage: every probe that panics hands the hook
+another candidate. `private_inputs: true` limits the hook to one panic:
+
+- no minimization probe is run, for crashes or for hang witnesses
+  (`hang_shrink_probes` is ignored), so findings are kept as found;
+- the campaign stops at the first panic that unwinds out of the target, even
+  one the engine classifies as a `Timeout` or `Oom` (a target that swallows
+  the budget trip and then panics);
+- every captured panic has the constant frame `msg:private`, because the
+  signature is printed and a hash of a message that quotes the input would
+  let a guess at the input be confirmed.
+
+The price is that all panics of a private campaign share one signature and
+nothing is minimal. A `Crash` the target returns keeps its own kind and
+frames, and does not stop the campaign.
+
+A panic the target catches itself and does not re-raise never reaches the
+engine. The hook still prints it, so keeping those out of a private log is
+the target's job.
 
 ## Rust source snapshots
 
@@ -171,6 +211,31 @@ ok 1 - math/two-plus-two
   keeps its counts, and the malformed verdict is not counted as a result.
 - Exit status: 0 when every test passed, 1 otherwise, 2 for a bad command line.
 
+## Property budgets
+
+`check_property_with` takes `Limits` (a step count and, with a clock you
+inject, a deadline) and honours `PbtOptions`:
+`max_retries` redraws a case the generator rejected, `max_shrink_steps` caps
+accepted shrink candidates, and a property that exceeds its budget fails with
+`property-timeout`. In a verdict message `minimal=` means the shrinker stopped by
+itself; `best=` means the budget cut it or it aborted.
+
+```rust
+let verdict = check_property_with(
+    seed,
+    &options,
+    Limits::default().max_steps(10_000),
+    |rng| Ok(gen_bytes_slice(rng, 0, 64)),
+    |bytes, budget| round_trips(bytes, budget),
+    |bytes, holds| shrink_bytes(&bytes, |b| holds(&b.to_vec()), 1000),
+);
+```
+
+The property polls its `ExecBudget` with `budget.tick()` in every loop whose
+length depends on the input; a property that never ticks and never returns is
+not detected. `check_property` honours the same two options; it only lacks
+the step and time limits.
+
 ## Sabotage mode
 
 `--sabotage always-pass` makes `ctx.deep_equal` and `ctx.error_is` always
@@ -207,7 +272,8 @@ being tested, so the harness is not the thing reporting on itself.
   independent `u128` reference, `bounded` against the spec sampler, sub-seed
   independence.
 - `tests/fuzz_guard.rs`: panic, step, allocation and wall-clock guards, each
-  with a negative control.
+  with a negative control. `tests/fuzz_guard_witness.rs`: hang witnesses and
+  their shrinking. `tests/fuzz_guard_private.rs`: private inputs.
 - `tests/pbt_properties.rs`, `tests/fuzz_properties.rs`,
   `tests/bench_statistics.rs`: verdict honesty, generator distributions,
   exhaustive shrinking, campaign determinism and dedup, coverage feedback,
@@ -227,7 +293,8 @@ rediscover them (TF01 §8, VER05 §7, VER06 §9, VER07 §8):
 - **A test that calls `process::exit(0)` leaves a truncated report with exit
   status 0.** The plan line `1..N` is printed first so a supervisor can compare
   it with the result lines; do not trust the exit status alone for suites whose
-  tests you do not control. There are no timeouts at this layer.
+  tests you do not control. The L0 runner has no timeouts; the fuzz and
+  property budgets above are cooperative.
 - **Independent `Bytes` draws almost never collide** (never at fixed length 16).
   An "equal inputs" claim needs a correlated generator; see VER05 §7.2.
 - **`AllocCounter` measures the real heap, but only in a binary that installs

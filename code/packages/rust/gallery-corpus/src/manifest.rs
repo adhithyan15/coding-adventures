@@ -7,7 +7,7 @@
 //! | column | meaning |
 //! |---|---|
 //! | `id` | unique name of the case, `[A-Za-z0-9._-]` |
-//! | `format` | `jpeg` or `gif` |
+//! | `format` | `jpeg`, `gif` or `png` |
 //! | `input` | the file an independent encoder wrote |
 //! | `reference` | the pixels an independent decoder read from it (PNM) |
 //! | `supported` | `yes`: refusing this file is a bug; `no`: a typed refusal is fine |
@@ -28,6 +28,8 @@ pub enum Format {
     Jpeg,
     /// GIF, first frame (IC07).
     Gif,
+    /// PNG.
+    Png,
 }
 
 impl Format {
@@ -36,6 +38,7 @@ impl Format {
         match self {
             Self::Jpeg => "jpeg",
             Self::Gif => "gif",
+            Self::Png => "png",
         }
     }
 
@@ -43,9 +46,21 @@ impl Format {
         match text {
             "jpeg" => Some(Self::Jpeg),
             "gif" => Some(Self::Gif),
+            "png" => Some(Self::Png),
             _ => None,
         }
     }
+}
+
+/// Whether a file is known to be a good one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Validity {
+    /// Every case of a manifest: it was written by someone who knows. A
+    /// reference that calls such a file damaged is broken.
+    Known,
+    /// A file found in the wild, whose headers were read but which may be
+    /// damaged. A reference that calls it damaged is telling us something.
+    Unknown,
 }
 
 /// One corpus case.
@@ -71,6 +86,8 @@ pub struct Case {
     pub supported: bool,
     /// The restart-free encoding of the same picture, if there is one.
     pub twin: Option<String>,
+    /// [`Validity::Known`] for every case read from a manifest.
+    pub validity: Validity,
 }
 
 /// Maximums applied while reading a manifest and its files.
@@ -265,6 +282,7 @@ fn parse_line(line: usize, content: &str, limits: &ManifestLimits) -> Result<Cas
         return Err(bad("reference_sha256"));
     }
     Ok(Case {
+        validity: Validity::Known,
         id: id.to_string(),
         format: Format::parse(format).ok_or(bad("format"))?,
         input: input.to_string(),

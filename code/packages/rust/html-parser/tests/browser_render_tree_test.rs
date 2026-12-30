@@ -398,7 +398,7 @@ fn browser_render_tree_cases_extract_default_display_structure() {
             .unwrap_or_else(|error| panic!("{} should parse: {error}", case.id));
 
         assert_eq!(
-            actual,
+            unnumbered(actual),
             case.expected.into_browser_render_tree(),
             "{} extracted browser render tree should match",
             case.id
@@ -455,9 +455,23 @@ fn find_render_node<'a>(
     })
 }
 
+/// The fixtures do not write where each element sits in its source.
+fn unnumbered(mut tree: BrowserRenderTree) -> BrowserRenderTree {
+    fn clear(nodes: &mut [BrowserRenderNode]) {
+        for node in nodes {
+            node.source_node = None;
+            node.form_index = None;
+            clear(&mut node.children);
+        }
+    }
+    clear(&mut tree.children);
+    tree
+}
+
 impl ExpectedRenderTree {
     fn into_browser_render_tree(self) -> BrowserRenderTree {
         BrowserRenderTree {
+            diagnostics: Vec::new(),
             children: self
                 .children
                 .into_iter()
@@ -471,6 +485,8 @@ impl ExpectedRenderNode {
     fn into_browser_render_node(self) -> BrowserRenderNode {
         let effective_target = self.target.clone();
         BrowserRenderNode {
+            source_node: None,
+            form_index: None,
             display: self.display,
             role: self.role,
             authored_role: self.authored_role,
@@ -600,7 +616,7 @@ impl ExpectedRenderNode {
             cols: self.cols,
             control_name: self.control_name,
             list: self.list,
-            datalist_options: Vec::new(),
+            datalist_options: Default::default(),
             output_for: Vec::new(),
             form_action: self.form_action,
             resolved_form_action: self.resolved_form_action,

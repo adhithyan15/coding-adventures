@@ -67,6 +67,7 @@ fn hidden_elements_stay_hidden_beyond_the_depth_limit() {
     let layout = html_render_tree_to_layout_with_style_context(
         &BrowserRenderTree {
             children: vec![node],
+            diagnostics: Vec::new(),
         },
         &context,
         &never_visited,

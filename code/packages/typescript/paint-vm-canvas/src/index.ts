@@ -80,6 +80,41 @@ import type {
 } from "@coding-adventures/paint-instructions";
 
 // ============================================================================
+// CanvasHost — the constructors this backend needs from its environment
+// ============================================================================
+
+/**
+ * The context to paint on is passed to every call, but three things are not
+ * reachable through it: building a path, building ImageData, and making an
+ * offscreen surface for export(). They arrive through this object.
+ *
+ * In a browser or web worker `globalThis` has all three under these names,
+ * which is the default. Elsewhere (node-canvas, Skia bindings, tests) the
+ * caller supplies its own. Members are read when an instruction needs them,
+ * so a host without OffscreenCanvas can still execute().
+ */
+export interface CanvasHost {
+  readonly Path2D?: new () => Path2D;
+  readonly ImageData?: new (
+    data: Uint8ClampedArray,
+    width: number,
+    height: number,
+  ) => ImageData;
+  readonly OffscreenCanvas?: new (
+    width: number,
+    height: number,
+  ) => { getContext(contextId: "2d"): unknown };
+}
+
+/** The member the host lacks is named, as a missing global would be. */
+function need<T>(member: T | undefined, name: string): T {
+  if (member === undefined) {
+    throw new ReferenceError(`PaintVM Canvas: ${name} is not available`);
+  }
+  return member;
+}
+
+// ============================================================================
 // PathCommand → Canvas Path2D operations
 // ============================================================================
 
@@ -319,8 +354,9 @@ function handleEllipse(
 function handlePath(
   instr: PaintPath,
   ctx: CanvasRenderingContext2D,
+  host: CanvasHost,
 ): void {
-  const path = new Path2D();
+  const path = new (need(host.Path2D, "Path2D"))();
   applyCommandsToPath2D(path, instr.commands);
 
   if (instr.stroke_cap) ctx.lineCap = instr.stroke_cap;
@@ -554,10 +590,11 @@ function handleClip(
   instr: PaintClip,
   ctx: CanvasRenderingContext2D,
   vm: PaintVM<CanvasRenderingContext2D>,
+  host: CanvasHost,
 ): void {
   ctx.save();
   if (instr.path) {
-    const path = new Path2D();
+    const path = new (need(host.Path2D, "Path2D"))();
     applyCommandsToPath2D(path, instr.path);
     ctx.clip(path);
   } else {
@@ -612,6 +649,7 @@ function handleGradient(
 function handleImage(
   instr: PaintImage,
   ctx: CanvasRenderingContext2D,
+  host: CanvasHost,
 ): void {
   // Canvas drawImage requires an ImageBitmap, HTMLImageElement, or ImageData.
   // For PixelContainer src, we can create an ImageData directly.
@@ -635,7 +673,7 @@ function handleImage(
       Number.isInteger(pixels.height) && pixels.height > 0 &&
       pixels.data.length === pixels.width * pixels.height * 4
     ) {
-      const imageData = new ImageData(
+      const imageData = new (need(host.ImageData, "ImageData"))(
         new Uint8ClampedArray(pixels.data),
         pixels.width,
         pixels.height,
@@ -720,8 +758,13 @@ export function resolveFill(
  *   const vm = createCanvasVM();
  *   const canvas = document.getElementById("chart") as HTMLCanvasElement;
  *   vm.execute(scene, canvas.getContext("2d")!);
+ *
+ * @param host - Path2D, ImageData and OffscreenCanvas; `globalThis` unless
+ *   the caller supplies others
  */
-export function createCanvasVM(): PaintVM<CanvasRenderingContext2D> {
+export function createCanvasVM(
+  host: CanvasHost = globalThis as unknown as CanvasHost,
+): PaintVM<CanvasRenderingContext2D> {
   const vm = new PaintVM<CanvasRenderingContext2D>(
     // clearFn
     (ctx, background, width, height) => {
@@ -740,13 +783,14 @@ export function createCanvasVM(): PaintVM<CanvasRenderingContext2D> {
 
       // OffscreenCanvas is available in browsers and modern Node.js runtimes.
       // If not available, throw so the caller knows to use a different backend.
-      if (typeof OffscreenCanvas === "undefined") {
+      const Offscreen = host.OffscreenCanvas;
+      if (Offscreen === undefined) {
         throw new ExportNotSupportedError(
           "Canvas (OffscreenCanvas not available in this environment)",
         );
       }
 
-      const offscreen = new OffscreenCanvas(w, h);
+      const offscreen = new Offscreen(w, h);
       const offCtx = offscreen.getContext("2d") as unknown as CanvasRenderingContext2D;
       if (opts.scale !== 1.0) {
         offCtx.scale(opts.scale, opts.scale);
@@ -773,7 +817,7 @@ export function createCanvasVM(): PaintVM<CanvasRenderingContext2D> {
     if (instr.kind === "ellipse") handleEllipse(instr as PaintEllipse, ctx);
   });
   vm.register("path", (instr, ctx) => {
-    if (instr.kind === "path") handlePath(instr as PaintPath, ctx);
+    if (instr.kind === "path") handlePath(instr as PaintPath, ctx, host);
   });
   vm.register("glyph_run", (instr, ctx) => {
     if (instr.kind === "glyph_run") handleGlyphRun(instr as PaintGlyphRun, ctx);
@@ -791,13 +835,13 @@ export function createCanvasVM(): PaintVM<CanvasRenderingContext2D> {
     if (instr.kind === "line") handleLine(instr as PaintLine, ctx);
   });
   vm.register("clip", (instr, ctx, vm) => {
-    if (instr.kind === "clip") handleClip(instr as PaintClip, ctx, vm);
+    if (instr.kind === "clip") handleClip(instr as PaintClip, ctx, vm, host);
   });
   vm.register("gradient", (instr, ctx) => {
     if (instr.kind === "gradient") handleGradient(instr as PaintGradient, ctx);
   });
   vm.register("image", (instr, ctx) => {
-    if (instr.kind === "image") handleImage(instr as PaintImage, ctx);
+    if (instr.kind === "image") handleImage(instr as PaintImage, ctx, host);
   });
 
   return vm;

@@ -6,16 +6,14 @@
   "main": "src/index.ts",
   "scripts": {
     "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-include=src/**/*.ts --test-coverage-lines=95 --test-coverage-branches=95 --test-coverage-functions=95 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=node_modules/.lcov.info tests/*.test.ts && node -e \"const fs=require('fs');const seen=fs.readFileSync('node_modules/.lcov.info','utf8').split(require('path').sep).join('/').split(/\\r?\\n/);for(const f of fs.readdirSync('src'))if(f.endsWith('.ts')&&!seen.includes('SF:src/'+f))throw new Error('src/'+f+' is missing from the coverage report')\"",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-include=src/**/*.ts --test-coverage-lines=95 --test-coverage-branches=95 --test-coverage-functions=95 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=node_modules/.lcov.info tests/*.test.ts && node -e \"const fs=require('fs');const seen=fs.readFileSync('node_modules/.lcov.info','utf8').split(require('path').sep).join('/').split(/\\r?\\n/);for(const f of fs.readdirSync('src'))if(f.endsWith('.ts')&&!seen.includes('SF:src/'+f))throw new Error('src/'+f+' is missing from the coverage report')\""
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
   "dependencies": {},
   "devDependencies": {
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11",
-    "jsdom": "^31.1.0"
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "typescript": "^5.0.0"
   }
 }
