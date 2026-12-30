@@ -1,0 +1,25 @@
+[package]
+name = "ingotg1-verilog-votes"
+version = "0.1.0"
+edition = "2021"
+description = "The Ingot-G1 Verilog and Yosys spike (GPU00 slice G1-07): gen writes the Verilog of build_top(4, 8) and build_top(2, 8) with hnl-verilog; votes.sh runs Verilator lint and Yosys (stat, equivalence with the synthesised netlist, BUF survival); record stores the outcomes with the SHA-256 of every file; check (no external tool) fails when the committed record no longer matches the writer byte for byte"
+license = "MIT"
+# An evidence-only host program, not a published package.
+publish = false
+
+[lib]
+name = "ingotg1_verilog_votes"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ingotg1-verilog-votes"
+path = "src/main.rs"
+
+# A standalone cargo root, like hnl-verilog-votes: every dependency is an in-repository path crate.
+[workspace]
+
+[dependencies]
+hnl-verilog = { path = "../../../packages/rust/hnl-verilog" }
+hnl-flat = { path = "../../../packages/rust/hnl-flat", features = ["hnl"] }
+ingotg1-netlist = { path = "../../../packages/rust/ingotg1-netlist" }
+gate-netlist-format = { path = "../../../packages/rust/gate-netlist-format" }
