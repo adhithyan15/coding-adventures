@@ -1,0 +1,34 @@
+% A positive scan result and an independent stale-hint harm case are kept separate.
+import "exokernel-1995.dictionary.adj"
+formulabook exokernel_cache_formula {
+    formula scan_misses_saved(lru_scan_misses, hinted_scan_misses) = lru_scan_misses - hinted_scan_misses
+        source "Synthetic cache fixture sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0" trust empirical
+        quote "    \"positive_scan\": {\n      \"capacity\": 3,\n      \"hinted_misses\": 7,\n      \"lru_misses\": 10,\n      \"misses_saved\": 3,\n      \"source_label\": \"Synthetic local cache: BENIGN_EXOKERNEL_SENTINEL\",\n      \"trace\": \"scan-reuse\"\n    }" at 936 snapshot "b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0"
+    formula stale_hints_extra_misses(hinted_harm_trace_misses, lru_harm_trace_misses) = hinted_harm_trace_misses - lru_harm_trace_misses
+        source "Synthetic cache fixture sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0" trust empirical
+        quote "    \"harmful_stale_hints\": {\n      \"capacity\": 2,\n      \"extra_misses\": 4,\n      \"hinted_misses\": 9,\n      \"lru_misses\": 5,\n      \"trace\": \"hint-churn\"\n    }" at 472 snapshot "b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0"
+    formula scan_tie_misses_saved(scan_tie_lru_misses, scan_tie_hinted_misses) = scan_tie_lru_misses - scan_tie_hinted_misses
+        source "Synthetic cache fixture sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0" trust empirical
+        quote "    \"capacity_two_scan_tie\": {\n      \"capacity\": 2,\n      \"hinted_evictions\": 4,\n      \"hinted_fills\": 6,\n      \"hinted_misses\": 10,\n      \"lru_evictions\": 8,\n      \"lru_fills\": 10,\n      \"lru_misses\": 10,\n      \"misses_saved\": 0,\n      \"source_label\": \"Synthetic local cache: BENIGN_EXOKERNEL_SENTINEL\",\n      \"trace\": \"scan-reuse\"\n    }" at 132 snapshot "b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0"
+}
+rulebook exokernel_cache_claims {
+    use exokernel_cache_vocab
+    prior 0.5 for hints_never_increase_misses
+        source "Synthetic cache fixture sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0" trust empirical
+        quote "    \"positive_scan\": {\n      \"capacity\": 3,\n      \"hinted_misses\": 7,\n      \"lru_misses\": 10,\n      \"misses_saved\": 3,\n      \"source_label\": \"Synthetic local cache: BENIGN_EXOKERNEL_SENTINEL\",\n      \"trace\": \"scan-reuse\"\n    }" at 936 snapshot "b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0"
+    contributes 1000000 from scan_misses_saved(lru_scan_misses, hinted_scan_misses) == 3 to hints_never_increase_misses
+        source "Synthetic cache fixture sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0" trust empirical
+        quote "    \"positive_scan\": {\n      \"capacity\": 3,\n      \"hinted_misses\": 7,\n      \"lru_misses\": 10,\n      \"misses_saved\": 3,\n      \"source_label\": \"Synthetic local cache: BENIGN_EXOKERNEL_SENTINEL\",\n      \"trace\": \"scan-reuse\"\n    }" at 936 snapshot "b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0"
+    prior 0.5 for stale_hints_harm_reuse
+        source "Synthetic cache fixture sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0" trust empirical
+        quote "    \"harmful_stale_hints\": {\n      \"capacity\": 2,\n      \"extra_misses\": 4,\n      \"hinted_misses\": 9,\n      \"lru_misses\": 5,\n      \"trace\": \"hint-churn\"\n    }" at 472 snapshot "b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0"
+    contributes 1000000 from stale_hints_extra_misses(hinted_harm_trace_misses, lru_harm_trace_misses) == 4 to stale_hints_harm_reuse
+        source "Synthetic cache fixture sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0" trust empirical
+        quote "    \"harmful_stale_hints\": {\n      \"capacity\": 2,\n      \"extra_misses\": 4,\n      \"hinted_misses\": 9,\n      \"lru_misses\": 5,\n      \"trace\": \"hint-churn\"\n    }" at 472 snapshot "b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0"
+    prior 0.5 for cap_two_scan_has_equal_misses
+        source "Synthetic cache fixture sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0" trust empirical
+        quote "    \"capacity_two_scan_tie\": {\n      \"capacity\": 2,\n      \"hinted_evictions\": 4,\n      \"hinted_fills\": 6,\n      \"hinted_misses\": 10,\n      \"lru_evictions\": 8,\n      \"lru_fills\": 10,\n      \"lru_misses\": 10,\n      \"misses_saved\": 0,\n      \"source_label\": \"Synthetic local cache: BENIGN_EXOKERNEL_SENTINEL\",\n      \"trace\": \"scan-reuse\"\n    }" at 132 snapshot "b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0"
+    contributes 1000000 from scan_tie_misses_saved(scan_tie_lru_misses, scan_tie_hinted_misses) == 0 to cap_two_scan_has_equal_misses
+        source "Synthetic cache fixture sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0" trust empirical
+        quote "    \"capacity_two_scan_tie\": {\n      \"capacity\": 2,\n      \"hinted_evictions\": 4,\n      \"hinted_fills\": 6,\n      \"hinted_misses\": 10,\n      \"lru_evictions\": 8,\n      \"lru_fills\": 10,\n      \"lru_misses\": 10,\n      \"misses_saved\": 0,\n      \"source_label\": \"Synthetic local cache: BENIGN_EXOKERNEL_SENTINEL\",\n      \"trace\": \"scan-reuse\"\n    }" at 132 snapshot "b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0"
+}

@@ -19,8 +19,8 @@ tracked separately in #20859.
 
 ## Fixed synthetic experiment
 
-Serve immutable synthetic pages from an in-process byte map. Each page has a
-fixed length and content derived only from its one-letter page identity. Run
+Serve immutable synthetic pages from an in-process byte map. Each 64-byte
+page is the corresponding one-letter ASCII byte repeated 64 times. Run
 four fixed traces at capacities 2, 3 and 4, starting empty, under two policies.
 Square brackets mark an application's no-admit hint on that access.
 

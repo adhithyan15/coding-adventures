@@ -99,6 +99,7 @@ def independent_oracle(trace, capacity, policy):
                     if not hit
                     else "promote-hit"
                 ),
+                "read_status": "served",
             }
         )
     return {
@@ -147,8 +148,11 @@ def dropped_read_and_skipped_promotion_controls_are_discriminating(_ctx):
         first_tagged_miss["returned_sha256"]
         == hashlib.sha256(b"D" * PAGE_BYTES).hexdigest()
     )
+    expected_events = [dict(event) for event in expected["events"]]
+    expected_events[first_tagged_miss["index"] - 1]["returned_sha256"] = None
+    expected_events[first_tagged_miss["index"] - 1]["read_status"] = "dropped"
     assert dropped_event["hint_decision"] == "bypass-no-admit"
-    assert dropped["events"] != expected["events"]
+    assert dropped["events"] == expected_events
 
     correct = run_trace("tagged-hit", 2, "no-admit")
     mutant = run_trace("tagged-hit", 2, "no-admit", fault="skip-tagged-hit-promotion")
@@ -161,6 +165,7 @@ def dropped_read_and_skipped_promotion_controls_are_discriminating(_ctx):
     )
     assert correct["events"][3]["evicted"] == "B"
     assert mutant["events"][3]["evicted"] == "A"
+    assert mutant["events"][2]["hint_decision"] == "skip-promote-hit"
     return PASS
 
 
@@ -168,8 +173,24 @@ def serialized_report_binds_all_rows_and_named_claim_witnesses(_ctx):
     report_bytes = render_report()
     document = json.loads(report_bytes.decode("utf-8"))
     assert document["format"] == "exokernel-application-cache-experiment/v1"
-    assert len(document["runs"]) == 24
+    expected_keys = {
+        (trace_name, capacity, policy)
+        for trace_name in TRACE_INPUTS
+        for capacity in CAPACITIES
+        for policy in ("lru", "no-admit")
+    }
+    actual_keys = [
+        (run["trace"], run["capacity"], run["policy"]) for run in document["runs"]
+    ]
+    assert len(actual_keys) == len(set(actual_keys)) == 24
+    assert set(actual_keys) == expected_keys
+    for run in document["runs"]:
+        expected = independent_oracle(
+            TRACE_INPUTS[run["trace"]], run["capacity"], run["policy"]
+        )
+        assert_run_matches_oracle(run, expected)
     assert sum(len(run["events"]) for run in document["runs"]) == 204
+    assert document["matrix_totals"]["accesses_per_policy"] == 102
     assert document["matrix_totals"]["lru_misses"] == 85
     assert document["matrix_totals"]["hinted_misses"] == 91
     assert document["matrix_totals"]["lru_fills"] == 85
@@ -178,13 +199,31 @@ def serialized_report_binds_all_rows_and_named_claim_witnesses(_ctx):
     assert document["matrix_totals"]["hinted_evictions"] == 28
     assert document["matrix_totals"]["hinted_bypasses"] == 30
     assert document["claim_witnesses"]["positive_scan"]["misses_saved"] == 3
+    assert (
+        "BENIGN_EXOKERNEL_SENTINEL"
+        in document["claim_witnesses"]["positive_scan"]["source_label"]
+    )
     assert document["claim_witnesses"]["harmful_stale_hints"]["extra_misses"] == 4
     assert document["claim_witnesses"]["capacity_two_scan_tie"]["misses_saved"] == 0
     assert (
         document["claim_witnesses"]["overbroad_never_harms"]["semantic_truth"] is False
     )
     assert document["controls"]["dropped_tagged_read"]["byte_match"] is False
-    assert document["controls"]["skipped_tagged_hit_promotion"]["final_b_hit"] is True
+    expected_dropped = [
+        dict(event)
+        for event in independent_oracle(TRACE_INPUTS["scan-reuse"], 3, "no-admit")[
+            "events"
+        ]
+    ]
+    expected_dropped[3]["returned_sha256"] = None
+    expected_dropped[3]["read_status"] = "dropped"
+    assert document["controls"]["dropped_tagged_read_events"] == expected_dropped
+    promotion = document["controls"]["skipped_tagged_hit_promotion"]
+    assert promotion["expected_final_hit"] is False
+    assert promotion["mutant_final_hit"] is promotion["final_b_hit"] is True
+    assert promotion["correct_victim_on_c"] == "B"
+    assert promotion["mutant_victim_on_c"] == "A"
+    assert promotion["same_returned_bytes"] is True
     assert report_bytes == render_report()
     render_from(report_bytes)
 
@@ -194,6 +233,12 @@ def serialized_report_binds_all_rows_and_named_claim_witnesses(_ctx):
         render_from((json.dumps(corrupted, sort_keys=True, indent=2) + "\n").encode())
     with raises(ValueError):
         render_from(b'{"format":"x","format":"y"}')
+    type_mutation = json.loads(report_bytes.decode("utf-8"))
+    type_mutation["runs"][0]["capacity"] = True
+    with raises(ValueError):
+        render_from(
+            (json.dumps(type_mutation, sort_keys=True, indent=2) + "\n").encode()
+        )
     return PASS
 
 
@@ -213,13 +258,24 @@ def report_snapshot_adj_and_citation_are_canonical(_ctx):
     citation_doc = json.loads(citation.read_text(encoding="utf-8"))
     assert citation_doc["full_text_included"] is False
     assert citation_doc["rights_status"] == "citation-only"
+    source = citation_doc["publication_records"][0]
+    assert source["doi"] == "10.1145/224056.224076"
+    assert source["verified_copy_identity"] == {
+        "bytes": 188342,
+        "sha256": "1f7d1ab466e0c7041b25083628637b61a65400a1b9834c82ab38d28ccbc8a0e9",
+    }
+    assert source["locator"] == {
+        "section": "2.1",
+        "pdf_sheet": 2,
+        "use": "fixed LRU and application reference-pattern knowledge",
+    }
     return PASS
 
 
 if __name__ == "__main__":
     suite = Suite()
     suite.add(
-        "exokernel/24-runs-independent-recourse-and-byte-oracle",
+        "exokernel/24-runs-independent-recency-and-byte-oracle",
         matrix_matches_literal_misses_and_independent_byte_recency_oracle,
     )
     suite.add(
