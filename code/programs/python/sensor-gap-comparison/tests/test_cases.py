@@ -145,6 +145,60 @@ def test_independent_scalar_oracle_for_same_seed_linear_errors():
     assert actual.selected_horizon == ranking[0]
 
 
+
+@pytest.mark.parametrize(
+    "residual_sign", [1, -1, 0], ids=["positive", "negative", "zero"]
+)
+def test_paired_excess_preserves_small_signed_residuals(residual_sign):
+    residual = Fraction(residual_sign, 2**48)
+    small, large = (float(abs(residual)), -512.0, 0.0), (-512.0, 0.0, 0.0)
+    candidate, simple = (large, small) if residual_sign < 0 else (small, large)
+
+    def records(values):
+        return _records(
+            lambda role, _seed, horizon, _start, offset: (
+                values[offset] if role == "validation" and horizon == 3 else 0.0
+            )
+        )
+
+    result = _diagnose(
+        records(candidate), records(simple), simple_family="linear", simple_arm="real"
+    )
+    expected = float(residual / 3)
+    assert result.horizons[3].metrics.absolute_error_excess_c == expected
+    assert result.selected_horizon == (3 if residual_sign > 0 else None)
+    assert result.ineligible_reason == (
+        None if residual_sign > 0 else "nonpositive-excess"
+    )
+
+
+def test_paired_excess_ranking_preserves_larger_small_positive_horizon():
+    short_residual = Fraction(1, 2**51)
+    middle_residual = Fraction(1, 2**47)
+
+    def candidate(role, _seed, horizon, _start, offset):
+        if role != "validation":
+            return 0.0
+        if horizon == 3 and offset == 0:
+            return float(short_residual)
+        if horizon == 12:
+            return (float(middle_residual), -512.0)[offset] if offset < 2 else 0.0
+        return 0.0
+
+    def simple(role, _seed, horizon, _start, offset):
+        return -512.0 if role == "validation" and horizon == 12 and offset == 0 else 0.0
+
+    result = _diagnose(_records(candidate), _records(simple))
+    assert result.selected_horizon == 12
+    assert result.validation_ranking == (12, 3, 36)
+    assert result.horizons[3].metrics.absolute_error_excess_c == float(
+        short_residual / 3
+    )
+    assert result.horizons[4].metrics.absolute_error_excess_c == float(
+        middle_residual / 12
+    )
+
+
 @pytest.mark.parametrize("missing_from", ["candidate", "simple", "both"])
 def test_missing_key_reports_paired_coverage_and_prevents_selection(missing_from):
     candidate, simple = _records(_candidate), _records(_simple)
