@@ -47,8 +47,14 @@ same length and value contract. State validity is checked by the host
 encoder before dispatch. MatrixIR describes the layout and dependency
 order.
 
-A hidden component has magnitude at most one because both factors
-of the hidden equation have magnitude at most one. For the raw
+Continuation bounds the readout tanh argument to [−10, 10], leaving
+the raw cell untouched. The mathematical tanh at 10 differs from
+one by less than `2^-25`, so larger arguments already round to one
+in binary32, with symmetric behavior at the negative endpoint.
+This bounds the argument on native executors whose tanh can overflow
+internally for a very large finite argument. A hidden component has
+magnitude at most one because both factors of the hidden equation
+have magnitude at most one. For the raw
 cell, the admitted limit is `2^24`. Multiplication by a forget gate
 in [0, 1] keeps the retained term within this limit, and the new
 write has magnitude at most one. The exact sum is therefore bounded
@@ -113,6 +119,10 @@ the ledger is `BT + BH(43T+6) + 8H(H+2) + 4`, at most 1,426,052
 words or 5,704,208 bytes. All products are bounded by the three
 dimension limits before constructing a graph.
 
-Continuation adds `2BH` input words and no arithmetic. The maximum
-logical storage is 1,430,148 words or 5,720,592 bytes. Each invocation
-still processes at most 16 steps.
+Continuation adds `2BH` input words for the state, two bounded
+readout constants and their broadcasts, and two comparisons per step
+to limit the tanh argument. Its total is `24 + 45T` operations
+(at most 744). Logical storage is
+`BT + BH(45T+10) + 8H(H+2) + 8` F32 words, at most 1,499,784
+words or 5,999,136 bytes. Affine MACs and invocation dimensions
+use the same limits as the zero-state graph.
