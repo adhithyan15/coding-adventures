@@ -1,0 +1,168 @@
+use matrix_ir::{DType, Graph, GraphBuilder, Shape, Tensor, TensorId};
+use matrix_ir_json::{
+    decode, decode_inference_manifest, encode, encode_inference_manifest, InferenceManifest,
+};
+
+const WITNESS: &str =
+    include_str!("../../../../specs/fixtures/matrix-inference-v1/named-affine.json");
+const BASE: &str = include_str!(
+    "../../../../specs/fixtures/backend-parity-v1/matrix-ir/00-dense-batch.graph.json"
+);
+
+fn wrap(graph: &Graph, input: &str, output: &str) -> String {
+    format!(
+        r#"{{"manifest_version":1,"graph":{},"input_names":{input},"output_names":{output}}}"#,
+        encode(graph)
+    )
+}
+
+#[test]
+fn shared_affine_keeps_canonical_graph_bits_aliases_and_order() {
+    let parsed = decode_inference_manifest(WITNESS).unwrap();
+    let mut expected = decode(BASE).unwrap();
+    expected.outputs.push(expected.outputs[0]);
+    assert_eq!(parsed.graph().to_bytes(), expected.to_bytes());
+
+    let inputs = parsed.input_bindings().collect::<Vec<_>>();
+    assert_eq!(inputs.len(), 1);
+    assert_eq!(inputs[0].name, "reading");
+    assert_eq!(inputs[0].tensor.id, TensorId(0));
+    assert_eq!(inputs[0].tensor.dtype, DType::F32);
+    assert_eq!(inputs[0].tensor.shape, Shape::from(&[3, 1]));
+    assert_eq!(inputs[0].byte_len, 12);
+    let outputs = parsed.output_bindings().collect::<Vec<_>>();
+    assert_eq!(
+        outputs.iter().map(|b| b.name).collect::<Vec<_>>(),
+        ["prediction", "summary"]
+    );
+    assert_eq!(outputs[0].tensor, outputs[1].tensor);
+    let canonical = encode_inference_manifest(&parsed).unwrap();
+    assert_eq!(
+        encode_inference_manifest(&decode_inference_manifest(&canonical).unwrap()).unwrap(),
+        canonical
+    );
+}
+
+#[test]
+fn accepts_a_literal_only_scalar_and_zero_extent() {
+    let mut graph = GraphBuilder::new();
+    let scalar = graph.constant(
+        DType::F64,
+        Shape::scalar(),
+        (-0.0_f64).to_le_bytes().to_vec(),
+    );
+    let empty = graph.constant(DType::F32, Shape::from(&[0, 1]), vec![]);
+    graph.output(&scalar);
+    graph.output(&empty);
+    let spec = InferenceManifest::new(
+        graph.build().unwrap(),
+        vec![],
+        vec!["scalar".into(), "empty".into()],
+    )
+    .unwrap();
+    let read = decode_inference_manifest(&encode_inference_manifest(&spec).unwrap()).unwrap();
+    assert_eq!(read.input_bindings().count(), 0);
+    assert_eq!(
+        read.output_bindings()
+            .map(|b| b.byte_len)
+            .collect::<Vec<_>>(),
+        [8, 0]
+    );
+    assert_eq!(read.graph().constants[0].bytes, (-0.0_f64).to_le_bytes());
+}
+
+#[test]
+fn rejects_unknown_repeated_and_mismatched_bindings() {
+    let graph = decode(BASE).unwrap();
+    let ordinary = wrap(&graph, r#"["x"]"#, r#"["x"]"#);
+    assert!(
+        decode_inference_manifest(&ordinary).is_ok(),
+        "distinct input/output namespaces"
+    );
+    for mutation in [
+        ordinary.replacen("\"manifest_version\":1", "\"manifest_version\":2", 1),
+        ordinary.replacen("\"manifest_version\":1", "\"manifest_version\":1.0", 1),
+        ordinary.replacen(
+            "\"manifest_version\":1",
+            "\"manifest_version\":1,\"manifest_version\":1",
+            1,
+        ),
+        ordinary.replacen(
+            "\"manifest_version\":1",
+            "\"manifest_version\":1,\"backend\":\"cpu\"",
+            1,
+        ),
+        wrap(&graph, "[]", r#"["y"]"#),
+        wrap(&graph, r#"[""]"#, r#"["y"]"#),
+        wrap(&graph, "[true]", r#"["y"]"#),
+        wrap(&graph, &format!(r#"["{}"]"#, "é".repeat(65)), r#"["y"]"#),
+    ] {
+        assert!(
+            decode_inference_manifest(&mutation).is_err(),
+            "accepted {mutation}"
+        );
+    }
+    let mut aliases = graph.clone();
+    aliases.outputs.push(aliases.outputs[0]);
+    assert!(decode_inference_manifest(&wrap(&aliases, r#"["x"]"#, r#"["same","same"]"#)).is_err());
+    assert!(decode_inference_manifest("{}").is_err());
+    assert!(decode_inference_manifest(&format!("{ordinary} false")).is_err());
+}
+
+#[test]
+fn rejects_const_table_mismatch_duplicate_producers_and_undeclared_tensors() {
+    let source = decode(BASE).unwrap();
+    let make = |g| decode_inference_manifest(&wrap(g, r#"["x"]"#, r#"["y"]"#));
+    let mut invalid = source.clone();
+    invalid.constants[0].tensor.id = TensorId(u32::MAX);
+    assert!(make(&invalid).is_err());
+    let mut invalid = source.clone();
+    invalid.constants[0].tensor.shape = Shape::from(&[1, 1, 1]);
+    assert!(make(&invalid).is_err());
+    let mut invalid = source.clone();
+    invalid.ops.push(invalid.ops[0].clone());
+    assert!(make(&invalid).is_err());
+    let mut invalid = source.clone();
+    invalid
+        .tensors
+        .push(Tensor::new(TensorId(5), DType::U8, Shape::scalar()));
+    assert!(make(&invalid).is_err());
+    let mut invalid = source.clone();
+    invalid.outputs[0] = TensorId(5);
+    assert!(make(&invalid).is_err());
+    let mut invalid = source.clone();
+    invalid.inputs[0] = invalid.tensors[1].clone();
+    assert!(make(&invalid).is_err());
+}
+
+#[test]
+fn rejects_large_text_arithmetic_and_explicit_duplicate_axes() {
+    let source = decode(BASE).unwrap();
+    assert!(
+        decode_inference_manifest(&format!("{}{}", " ".repeat(2 * 1024 * 1024), WITNESS)).is_err()
+    );
+    assert!(decode_inference_manifest(&format!(
+        r#"{{"graph":[{}]}}"#,
+        "0,".repeat(128 * 1024) + "0"
+    ))
+    .is_err());
+
+    let mut graph = GraphBuilder::new();
+    let above = graph.input(DType::F32, Shape::from(&[4 * 1024 * 1024 + 1]));
+    graph.output(&above);
+    assert!(
+        InferenceManifest::new(graph.build().unwrap(), vec!["x".into()], vec!["y".into()]).is_err()
+    );
+
+    let mut graph = GraphBuilder::new();
+    let x = graph.input(DType::F32, Shape::from(&[2, 2]));
+    let y = graph.reduce_mean(&x, vec![0, 0], false);
+    graph.output(&y);
+    assert!(
+        InferenceManifest::new(graph.build().unwrap(), vec!["x".into()], vec!["y".into()]).is_err()
+    );
+
+    let mut graph = source;
+    graph.tensors[0].shape = Shape::from(&[u32::MAX, u32::MAX, 2]);
+    assert!(decode_inference_manifest(&wrap(&graph, r#"["x"]"#, r#"["y"]"#)).is_err());
+}
