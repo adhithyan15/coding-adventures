@@ -1,0 +1,54 @@
+{
+  "base-meta.md": {
+    "source_commit": "d7ec02fa3d210357afb0cac7c6695a09879da041",
+    "source_path": "code/packages/go/graph/CHANGELOG.d/_meta.md",
+    "git_blob": "23a04b7febf9b5b3c36c6125e305fb2c65da6185"
+  },
+  "base-bridges.md": {
+    "source_commit": "d7ec02fa3d210357afb0cac7c6695a09879da041",
+    "source_path": "code/packages/go/graph/CHANGELOG.d/bridges.md",
+    "git_blob": "b6efa8c1ce4a2060222ea099d946f3281ede568f"
+  },
+  "base-monolith.md": {
+    "source_commit": "d7ec02fa3d210357afb0cac7c6695a09879da041",
+    "source_path": "code/packages/go/graph/CHANGELOG.md",
+    "git_blob": "95b7612da785b3a876345c7bccec1ff7c1bdc347"
+  },
+  "base-plan.ts": {
+    "source_commit": "d7ec02fa3d210357afb0cac7c6695a09879da041",
+    "source_path": "code/packages/typescript/human-language-data/src/doc-shard-cli.ts",
+    "git_blob": "bd3370dd2699f9aaea05096c129783c48a50dd46"
+  },
+  "normalized-bridge.md": {
+    "source_commit": "5b1405dcbf87d2a97a29315cd456c46eb4d55405",
+    "source_path": "code/packages/go/graph/CHANGELOG.d/00200-UNRELEASED-c00d56f7.md",
+    "git_blob": "b3596db16ac480a1a06c61491f28499827a49dda"
+  },
+  "migrated-meta.md": {
+    "source_commit": "38d50b8b6c2003419676e156a4e5da4820fed862",
+    "source_path": "code/packages/go/graph/CHANGELOG.d/_meta.md",
+    "git_blob": "4dc68c6ff8e4ba0e0e4e14d5025b38d958d9c3b0",
+    "encoding": "base64"
+  },
+  "migrated-00020.md": {
+    "source_commit": "38d50b8b6c2003419676e156a4e5da4820fed862",
+    "source_path": "code/packages/go/graph/CHANGELOG.d/00020-UNRELEASED-c00d56f7.md",
+    "git_blob": "099f1530921169f5509facc936ef19b54c10f526",
+    "encoding": "base64"
+  },
+  "migrated-00010.md": {
+    "source_commit": "38d50b8b6c2003419676e156a4e5da4820fed862",
+    "source_path": "code/packages/go/graph/CHANGELOG.d/00010-0-1-0-459d14ca.md",
+    "git_blob": "88386cf52d86a8a1975563f2e62a012c77252ceb"
+  },
+  "migrated-plan.ts": {
+    "source_commit": "38d50b8b6c2003419676e156a4e5da4820fed862",
+    "source_path": "code/packages/typescript/human-language-data/src/doc-shard-cli.ts",
+    "git_blob": "f166507a260c5d66ca0113aee89fd330c146341c"
+  },
+  "final-plan.ts": {
+    "source_commit": "4d2f53a9766dd41dbec06a80b50107cf51775b29",
+    "source_path": "code/packages/typescript/human-language-data/src/doc-shard-cli.ts",
+    "git_blob": "cdc06b1d342cff398385021f7dd3ac51e4c2c68d"
+  }
+}

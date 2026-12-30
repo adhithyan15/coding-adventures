@@ -1,6 +1,7 @@
 {
   "description": "CI-S19: exercise trusted legacy unranked shard migration and fail-closed deletion regressions",
   "commands": [
-    ["code/scripts/test_ci_s19_legacy_shard_migration.py"]
+    ["code/scripts/test_ci_s19_legacy_shard_migration.py"],
+    ["code/scripts/test_ci_s19_bridge_first_migration.py"]
   ]
 }

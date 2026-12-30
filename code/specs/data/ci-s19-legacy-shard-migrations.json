@@ -11,5 +11,22 @@
       "monolith_sha256": "df5a9bcd393ea7f2f66d90fa5387bc4fac868849b2f6c2696fb6a2faeba4c381",
       "newest_first": true
     }
+  ],
+  "bridge_first_migrations": [
+    {
+      "legacy_path": "code/packages/go/graph/CHANGELOG.d/bridges.md",
+      "legacy_sha256": "bdf16b4da83fdf7f640ba8f9fc61f1845ae91be7a7b6e5a5fde5989a573218b7",
+      "wrapper": "# Unreleased\n\n",
+      "replacement_wrapper": "## Unreleased\n\n",
+      "body_sha256": "9dfcedbf60627bae0ccf406f251e4b905ccd33752549e6572fd36437023acd90",
+      "replacement_path": "code/packages/go/graph/CHANGELOG.d/00200-UNRELEASED-c00d56f7.md",
+      "replacement_sha256": "08b9959373a0e2f53f966e5d98c83eb83a0d36fc63e0c805bac0acbb577c45b1",
+      "monolith_path": "code/packages/go/graph/CHANGELOG.md",
+      "monolith_sha256": "df5a9bcd393ea7f2f66d90fa5387bc4fac868849b2f6c2696fb6a2faeba4c381",
+      "final_sha256": "ae9f9151cd14102d85f6aa2e4de72dbb2b7abcb96d566963d66a267d78390c39",
+      "newest_first": true,
+      "plan_sha256_migration": "fe969b6e2ce614093e2f4292b7071f3e4dc5836466e99908c59fa7d705470df5",
+      "plan_sha256_final": "333e667c4914a2e119a97b29934f219363d4fd99d71cfbe31e9e0e61add9a933"
+    }
   ]
 }
