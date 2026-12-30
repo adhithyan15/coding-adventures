@@ -809,6 +809,11 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    path: "code/packages/csharp/graph/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     path: "code/programs/dotnet/build-tool-csharp/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: false,
