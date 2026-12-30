@@ -5461,7 +5461,6 @@ code/packages/typescript/oscillator
 code/packages/typescript/paint-instructions
 code/packages/typescript/paint-vm
 code/packages/typescript/paint-vm-ascii
-code/packages/typescript/paint-vm-svg
 code/packages/typescript/parallel-execution-engine
 code/packages/typescript/path-raster
 code/packages/typescript/pbkdf2

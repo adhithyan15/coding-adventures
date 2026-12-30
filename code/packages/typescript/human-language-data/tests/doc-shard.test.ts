@@ -151,6 +151,7 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/typescript/grammar-tools/CHANGELOG.md": 6,
   "code/packages/typescript/lexer/CHANGELOG.md": 4,
   "code/packages/typescript/parser/CHANGELOG.md": 3,
+  "code/packages/typescript/paint-vm-svg/CHANGELOG.md": 2,
   // Four measured version sections; preserve this per-path history floor.
   "code/packages/typescript/capability-ts-generator/CHANGELOG.md": 3,
   "code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md": 4,
