@@ -27,6 +27,37 @@ let out = conv1d(&signal, &kernel, BoundaryMode::Zero).unwrap();
 assert_eq!(out.len(), signal.len());
 ```
 
+## Native valid Conv1D
+
+`build_valid_conv1d_graph` compiles one frozen neural-network kernel to
+MatrixIR. It applies the taps in their supplied order at every valid
+position of each batch row. The API takes a positive `[batch, width]`
+input shape and produces `[batch, width - kernel_width + 1]` outputs.
+The graph uses F32 multiply and left-to-right accumulation, then adds a
+bias. Kernels may have up to 256 taps. The lowerer checks a 64 MiB
+combined tensor storage limit before building the graph.
+
+```rust
+use dsp_conv::build_valid_conv1d_graph;
+use matrix_cpu::run_graph_on_cpu;
+use matrix_ir::Shape;
+
+let graph = build_valid_conv1d_graph(&Shape::from(&[1, 5]), &[2., -1., 0.5], 0.25).unwrap();
+let input: Vec<_> = [1.0_f32, 3.0, -2.0, 4.0, -1.0]
+    .into_iter()
+    .flat_map(f32::to_le_bytes)
+    .collect();
+let outputs = run_graph_on_cpu(&graph, &[input]).unwrap();
+let expected: Vec<_> = [-1.75_f32, 10.25, -8.25]
+    .into_iter()
+    .flat_map(f32::to_le_bytes)
+    .collect();
+assert_eq!(outputs, [expected]);
+```
+
+The output is available as `graph.outputs[0]`. The current CPU
+executor supports the Slice operation used by this lowering.
+
 ## Algorithm
 
 For each output index `i ∈ 0..N`:

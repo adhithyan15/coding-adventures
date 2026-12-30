@@ -10,6 +10,7 @@
 pub mod kernels;
 pub mod sep;
 pub mod two_d;
+mod valid_conv1d;
 pub use kernels::{
     box_blur_kernel, gaussian_blur_kernel, laplacian_kernel, sharpen_kernel,
     sobel_x_kernel, sobel_y_kernel, try_box_blur_kernel, try_gaussian_blur_kernel,
@@ -17,6 +18,7 @@ pub use kernels::{
 };
 pub use sep::sep_conv2d;
 pub use two_d::conv2d;
+pub use valid_conv1d::{build_valid_conv1d_graph, ValidConv1dError};
 
 use std::fmt;
 
