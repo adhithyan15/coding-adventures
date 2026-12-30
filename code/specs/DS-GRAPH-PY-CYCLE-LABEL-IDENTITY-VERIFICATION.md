@@ -1,7 +1,8 @@
 # Python Graph cycle label identity verification
 
 Status: independent pre-merge exact-tree review passed at `4e136b02`;
-current-main merge and release preflight pending. Source base:
+reviewed current-main merge `7e9d9d83` completed. Release preflight pending.
+Source base:
 `main@8de2f78a9f8f261d54f2df549ebdfe5b04a5956f`; tracked defect
 [#24351](https://github.com/adhithyan15/coding-adventures/issues/24351).
 The spec is `DT00-python-graph-cycle-label-identity.md`. Its reviewed spec
@@ -80,6 +81,15 @@ Renewed global shard/CI-S20/boundary checks passed. A normal validated plan
 against `a9625f6f` again found 6,539/two changed/214 affected and only the
 human corpus job true (log/JSON SHA-256
 `2c38709ea1a285d779bdce13938dc7472c672cb505ad06e0c2a215526cfa7ea0` /
+`40c2f0acc5eb1d495578112418e8836ef083c21eb79b0ad57e68b0ef469867de`).
+The actual reviewed merge `7e9d9d83` has feature parent `bc2a09aa`, main
+parent `a9625f6f`, and tree `8793418f`. Its 32 incoming Rust chief-of-staff
+and D18S paths leave Python source/test blobs byte-identical to the reviewed
+feature; the worktree is clean. The exact merged-head full-tree sim has that
+same tree; global shards/CI-S20/boundary checks passed. Its normal validated
+plan again found 6,539/two changed/214 affected and only human corpus true
+(log/JSON SHA-256
+`297b9383b486ea3d63783d15efb0da60c5b95483af08f355070b51441c0eec7e` /
 `40c2f0acc5eb1d495578112418e8836ef083c21eb79b0ad57e68b0ef469867de`).
 The disposable P0 combined normal plan found 6,539/two changed/271 affected,
 with contracts-adj-stdlib and human-language-corpus true and all other 31
