@@ -122,7 +122,8 @@ file on its own (`tests/coverage_gate.mjs`). An empty report, a missing file, a
 coverage-ignore comment or a report that contradicts itself (more hits than
 found, a repeated count, a count outside a record, one file under two spellings)
 fails. `bin/cli.mjs` is not yet gated. `BUILD` also checks that the `files` list
-in `tsconfig.json` matches `src/`.
+in `tsconfig.json` matches `src/`. The build stages the CLI in `dist/cli.mjs`
+and uses it for the CLI smoke checks. That is the entry point npm installs.
 
 ## Host services
 

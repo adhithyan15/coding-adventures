@@ -104,13 +104,16 @@ describe("CLI Builder integration for test-bootstrap (TF01b)", () => {
   it("runs the staged self-corpus from an installed package layout", () => {
     const installed = fs.mkdtempSync(path.join(tmpdir(), "test-bootstrap-installed-"));
     try {
-      for (const entry of ["bin", "dist", "package.json"]) {
+      for (const entry of ["dist", "package.json"]) {
         fs.cpSync(path.join(__dirname, "..", entry), path.join(installed, entry), { recursive: true });
       }
       const env = { ...process.env };
       delete env.TF_CORPUS;
       delete env.NODE_TEST_CONTEXT;
-      const result = spawnSync(process.execPath, [path.join(installed, "bin", "cli.mjs"), "--self-corpus"], {
+      const manifest = JSON.parse(fs.readFileSync(path.join(installed, "package.json"), "utf-8"));
+      const entry = manifest.bin["test-bootstrap"];
+      expect(entry).toBe("./dist/cli.mjs");
+      const result = spawnSync(process.execPath, [path.join(installed, entry), "--self-corpus"], {
         cwd: installed, env, encoding: "utf-8",
       });
       expect(result.status).toBe(0);

@@ -20,14 +20,14 @@ if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
 node tests/coverage_gate.mjs dist/coverage.lcov
 if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
 
-node bin/cli.mjs --help >nul
+node dist/cli.mjs --help >nul
 if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
 
-node bin/cli.mjs --version >nul
+node dist/cli.mjs --version >nul
 if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
 
-node bin/cli.mjs --self-corpus
+node dist/cli.mjs --self-corpus
 if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
 
-python ../../../scripts/warrant_negctl.py -- node bin/cli.mjs --sabotage always-pass
+python ../../../scripts/warrant_negctl.py -- node dist/cli.mjs --sabotage always-pass
 if %ERRORLEVEL% neq 0 exit /b 1
