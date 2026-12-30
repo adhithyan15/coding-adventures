@@ -79,5 +79,19 @@ PR and merge remain pending. `BUILD_windows` is an unchanged recipe; no native
 Windows execution or SAT proof is claimed. This branch is warehouse-only.
 
 Independent correctness/security review passed at exact staged tree
-`901ecd898b025885a639fcc01b7de759ea795135`. CI-S19 exact-history review,
-warehouse upload and fresh remote verification remain pending.
+`901ecd898b025885a639fcc01b7de759ea795135`. CI-S19 exact-history/security
+review passed for implementation `8c158e07b0f5c3956d10bc7c5c3c6ee045de7a80`;
+the generated-author scan hit log SHA-256 is
+`1a0a211caa5e869910ae6757460ef608a1a0775397b4eccaa2c6770e9ce49530`.
+Independent fresh remote fetch verified the same implementation SHA and reviewed
+tree. A disposable docs-only simulation `ecab37fec87ab801fdd2680ca574039aec252cba`
+has the implementation as its exact parent and pre-plan tree `685465ee1aa7a7220f49d183f18a22c429d6d988`.
+Its normal validated plan finds 6,538 packages, no changed or affected package,
+all 33 special jobs false, and orphan checks OK. Log/JSON SHA-256 are
+`6d1a54a224054926f6d04d99ad354ce8ca93405b8fa788fcba1c3cdc35be3483`
+and `02cbc721d425b4730477890ddf1c34bcb63914a1d89320592e4162330fa8e3d8`.
+The final metadata commit and fresh remote check remain pending.
+
+Independent metadata review passed at exact staged tree
+`3626fccc3c7ab34927a29d2fef3c947a9acbf762`; final CI-S19 and remote
+verification for the metadata commit remain pending.
