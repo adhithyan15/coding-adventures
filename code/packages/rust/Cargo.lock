@@ -849,6 +849,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "barcode-decode-1d"
+version = "0.1.0"
+dependencies = [
+ "barcode-layout-1d",
+ "codabar",
+ "code128",
+ "code39",
+ "coding_adventures_test_bootstrap",
+ "ean-13",
+ "itf",
+ "png",
+ "upc-a",
+]
+
+[[package]]
 name = "barcode-layout-1d"
 version = "0.1.0"
 dependencies = [
@@ -15357,6 +15372,7 @@ dependencies = [
 name = "stream-reactor"
 version = "0.1.0"
 dependencies = [
+ "socket2 0.5.10",
  "transport-platform",
 ]
 

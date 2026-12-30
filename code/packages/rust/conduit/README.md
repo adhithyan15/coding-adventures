@@ -71,3 +71,21 @@ without going through a language bridge or native extension.
 ```bash
 bash BUILD
 ```
+
+## Facing an untrusted network
+
+`Server::bind` keeps lenient, long-standing behaviour. Where clients are not
+trusted, opt in:
+
+```rust
+let policy = HttpPolicy { strict_framing: true, one_request_per_connection: true, ..HttpPolicy::default() };
+let mut server = Server::bind_with_policy("0.0.0.0", 8080, HttpServerOptions::default(), policy, app)?;
+server.set_connection_policy(ConnectionPolicy {
+    max_connections_per_peer: Some(16),
+    request_deadline: Some(Duration::from_secs(10)),
+    write_deadline: Some(Duration::from_secs(30)),
+    ..ConnectionPolicy::default()
+});
+```
+
+`Server` runs handlers on one thread, so a handler must not block.

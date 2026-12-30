@@ -167,11 +167,10 @@ contract builds it from the reviewed targets
 (`scheduled_matrix_include_expression`) and requires the workflow to carry it
 exactly in both matrix jobs, and it pins the daily `schedule`. It does **not** watch
 `.github/workflows/ci.yml`. The generic workflow's OCaml wiring is validated by
-`ci.yml` itself: its unconditional `contracts` job runs
-`test_ocaml_toolchain_lock.py`, which checks that wiring, on every change. The
-lock contract requires the job and its "Verify repo-wide metadata contracts"
-step to stay unconditional and to keep running that test, so a `ci.yml` edit
-cannot drop the check it is now the only trigger for.
+`ci.yml` itself: its `contracts` job runs `test_ocaml_toolchain_lock.py`.
+The metadata selector must always select the job for a workflow edit.
+The lock contract checks that selection is wired into the required job
+and that the verification step remains unconditional within that job.
 
 ### D204: Scope bootstrap mutation fixtures to `jobs.build`
 

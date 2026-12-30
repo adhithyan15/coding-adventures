@@ -1,0 +1,6 @@
+# Windows front. Build execution uses cmd /C; the Linux-only tarpaulin coverage gate stays in BUILD.
+cargo test --locked -q -p barcode-decode-1d
+cargo test --locked -q -p barcode-decode-1d --release
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --check-module
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --verify-cert effect_certificate.json
