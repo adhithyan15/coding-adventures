@@ -181,13 +181,8 @@ pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanErro
     // replace the greedy placement if a uniform alternative is
     // strictly cheaper end-to-end.
     //
-    // Capability check: a uniform placement on E is feasible only when
-    // E is a candidate for every op.  CPU is universally capable (it's
-    // the fallback), so single-CPU is always feasible — but it almost
-    // never beats greedy because greedy already picks CPU for cheap
-    // ops, so the uniform tally just sums those plus more.  The interesting
-    // wins are uniform-Metal / uniform-CUDA on graphs that are tight
-    // chains of supported ops.
+    // A uniform placement is feasible only when its executor is a
+    // candidate for every operation.
     let greedy_total = total_cost_for_placement(graph, registry, &placement, CPU_EXECUTOR);
     let mut best_uniform_total = greedy_total;
     let mut best_uniform_exec: Option<ExecutorId> = None;

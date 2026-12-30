@@ -89,14 +89,6 @@ The planner naturally:
 These behaviours are all consequences of one cost function — no
 special-case logic.
 
-The planner follows one current executor per tensor. Each op pays
-once to move a distinct input from its current executor. A move into
-a device uses its ingress profile, a move to the host uses the source
-device's egress profile, and a move between devices uses both host legs.
-Uniform candidates also account for the ingress of their inline device
-constants. The quoted placement cost ends with the recorded output
-residencies.
-
 ## Inspectable
 
 `ComputeGraph::dump()` shows every transfer with its estimated cost.
@@ -116,6 +108,14 @@ ComputeGraph (format v1, 2 inputs, 1 outputs, 11 ops)
     [05]  compute  matmul  exec 1 t0 t1 -> t2   (≈ 27 ms)
     ...
 ```
+
+The planner follows one current executor per tensor. Each op pays
+once to move a distinct input from its current executor. A move into
+a device uses its ingress profile, a move to the host uses the source
+device's egress profile, and a move between devices uses both host legs.
+Uniform candidates also account for the ingress of their inline device
+constants. The quoted placement cost ends with the recorded output
+residencies.
 
 ## V1 scope
 
