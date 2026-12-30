@@ -6,6 +6,9 @@ its ordered prediction rows and paired error context once during a replay,
 after the first model for that arm has been restored and checked. The admitted
 roster makes the records for each arm contiguous. Retain only the current
 arm's preparation, including a scaler refusal, across its seeds.
+Release its prediction rows and error context before restoring the first
+checkpoint of a different arm. Release the final preparation before
+building shared-rule errors or paired diagnostics.
 
 Restore and check every checkpoint, including when its arm has already had
 a scaler refusal. Skip prediction for that arm's refused or empty preparation.
