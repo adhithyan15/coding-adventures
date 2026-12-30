@@ -139,8 +139,11 @@ class ProbeRing:
         offset = self._slot_offset(self._head)
         struct.pack_into("<Q", self._buffer, offset, step)
         self._buffer[offset + 8 : offset + self._slot_width] = bitmap
-        self._head = (self._head + 1) % self._capacity
-        self._count = min(self._count + 1, self._capacity)
+        self._head += 1
+        if self._head == self._capacity:
+            self._head = 0
+        if self._count < self._capacity:
+            self._count += 1
         self._last_step = step
         _CURSORS.pack_into(self._buffer, _CURSORS_OFFSET, self._head, self._count)
 
