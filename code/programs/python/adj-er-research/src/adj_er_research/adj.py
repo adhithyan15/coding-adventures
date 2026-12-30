@@ -16,8 +16,24 @@ SOURCE_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]*")
 RESERVED_FILES = {"case.adj", "evidence.json"}
 
 
-def compile_case(sources):
+def validate_local_names(names, reserved=RESERVED_FILES, *, label="source"):
+    """Keep the original spelling while protecting case-insensitive filesystems."""
+    seen = set()
+    for name in names:
+        if not isinstance(name, str) or not SOURCE_NAME.fullmatch(name):
+            raise ValueError(f"{label} names must be local, non-reserved filenames")
+        folded = name.casefold()
+        if folded in reserved:
+            raise ValueError(f"{label} names must be local, non-reserved filenames")
+        if folded in seen:
+            raise ValueError(f"{label} names must be unique ignoring case")
+        seen.add(folded)
+
+
+def compile_case(sources, *, reserved=RESERVED_FILES):
     """Compile source-backed findings. Source names become ADJ proof identifiers."""
+    sources = tuple(sources)
+    validate_local_names((name for name, _, _ in sources), reserved)
     rules = (ROOT / "rules/er.adj").read_text(encoding="utf-8")
     queries = (ROOT / "rules/queries.adj").read_text(encoding="utf-8")
     rows, observations = [], []
@@ -54,11 +70,6 @@ def summarize(native):
 
 def execute(directory, sources, cli):
     sources = tuple(sources)
-    names = [name for name, _, _ in sources]
-    if any(not SOURCE_NAME.fullmatch(name) or name in RESERVED_FILES for name in names):
-        raise ValueError("source names must be local, non-reserved filenames")
-    if len(set(names)) != len(names):
-        raise ValueError("source names must be unique")
     program, observations = compile_case(sources)
     directory.mkdir(parents=True, exist_ok=True)
     manifest = []
@@ -132,13 +143,14 @@ def counterfactual(out, cli):
 def sensitivity(directory, out, cli):
     """Replay alternate explicit resolutions for the original evidence gaps."""
     manifest = json.loads((directory / "evidence.json").read_text(encoding="utf-8"))
+    validate_local_names(
+        (entry["file"] for entry in manifest),
+        RESERVED_FILES | {"assumption.txt"},
+        label="original evidence",
+    )
     sources = []
     for entry in manifest:
         name = entry["file"]
-        if not SOURCE_NAME.fullmatch(name) or name in RESERVED_FILES | {
-            "assumption.txt"
-        }:
-            raise ValueError("invalid original evidence filename")
         raw = (directory / name).read_bytes()
         if sha256(raw).hexdigest() != entry["sha256"]:
             raise ValueError(f"source bytes changed: {name}")

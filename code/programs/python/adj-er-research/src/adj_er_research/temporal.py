@@ -5,7 +5,7 @@ from argparse import ArgumentParser
 from hashlib import sha256
 from pathlib import Path
 
-from .adj import RESERVED_FILES, ROOT, SOURCE_NAME, compile_case, summarize
+from .adj import RESERVED_FILES, ROOT, compile_case, summarize, validate_local_names
 from .native import replay
 
 ANNOTATION_FILE = "amendments.json"
@@ -14,16 +14,11 @@ ANNOTATION_FILE = "amendments.json"
 def compile_episode(case):
     """Preserve every observation, then let ADJ resolve which ones are current."""
     names = [source["file"] for source in case["sources"]]
-    if len(set(names)) != len(names) or any(
-        not SOURCE_NAME.fullmatch(name) or name in RESERVED_FILES | {ANNOTATION_FILE}
-        for name in names
-    ):
-        raise ValueError("episode source names must be unique local evidence filenames")
     sources = [
         (source["file"], source["input"].encode("utf-8"), source["facts"])
         for source in case["sources"]
     ]
-    _, observations = compile_case(sources)
+    _, observations = compile_case(sources, reserved=RESERVED_FILES | {ANNOTATION_FILE})
     by_source = {
         item["source"]: (index, item["field"])
         for index, item in enumerate(observations)
@@ -100,22 +95,20 @@ def execute_episode(case, directory, interpreter):
     }
 
 
-def main():
+def main(argv=None):
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--adj-cli", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cases", type=Path, required=True)
     parser.add_argument("--expected-sha256", help="Verify the frozen case-file bytes")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     data = args.cases.read_bytes()
     if args.expected_sha256 and sha256(data).hexdigest() != args.expected_sha256:
         raise ValueError("temporal cases differ from their frozen SHA-256")
     cases = json.loads(data)
-    ids = [case["id"] for case in cases]
-    if len(set(ids)) != len(ids) or any(
-        not SOURCE_NAME.fullmatch(case_id) for case_id in ids
-    ):
-        raise ValueError("episode IDs must be unique local names")
+    validate_local_names((case["id"] for case in cases), (), label="episode")
+    for case in cases:
+        compile_episode(case)
     runs = []
     for case in cases:
         directory = args.output / case["id"]

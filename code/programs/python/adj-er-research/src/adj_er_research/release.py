@@ -452,6 +452,38 @@ import sys
 from pathlib import Path
 
 
+def distinct_replay_paths(paths):
+    names, identities = set(), set()
+    for path in paths:
+        key = str(path.resolve()).casefold()
+        if key in names:
+            return False
+        names.add(key)
+        try:
+            stat = path.stat()
+        except FileNotFoundError:
+            continue
+        identity = (stat.st_dev, stat.st_ino)
+        if stat.st_ino:
+            if identity in identities:
+                return False
+            identities.add(identity)
+    return True
+
+
+def replay_paths(args, lines, evidence_names):
+    yield args.input
+    yield args.output
+    if args.evidence_dir is not None:
+        yield args.evidence_dir
+        for index, line in enumerate(lines):
+            if line.strip():
+                directory = args.evidence_dir / f"{index:06d}"
+                yield directory
+                for name in evidence_names:
+                    yield directory / name
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-package", type=Path,
@@ -464,28 +496,35 @@ def main():
     parser.add_argument("--adj-cli", type=Path)
     parser.add_argument("--evidence-dir", type=Path)
     args = parser.parse_args()
-    if args.input.resolve() == args.output.resolve():
-        parser.error("input and output must be distinct files")
     if bool(args.adj_cli) != bool(args.evidence_dir):
         parser.error("--adj-cli and --evidence-dir must be provided together")
     sys.path.insert(0, str(args.source_package.resolve().parent))
     from adj_er_research.pool import Pool
-    from adj_er_research.adj import execute
+    from adj_er_research.adj import RESERVED_FILES, execute
 
-    pool = Pool(args.model_dir, limit=args.resident_limit)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    with args.input.open(encoding="utf-8") as source, args.output.open("w", encoding="utf-8") as dest:
-        for index, line in enumerate(source):
-            if not line.strip():
-                continue
-            record = json.loads(line)
-            read = pool.read(record["input"], always_all=args.always_all)
-            result = {"id": record.get("id"), **read}
-            if args.adj_cli:
-                directory = args.evidence_dir / f"{index:06d}"
-                result.update(execute(directory, [("intake.txt", read["input"].encode("utf-8"),
-                                                  read["facts"])], args.adj_cli))
-            dest.write(json.dumps(result, ensure_ascii=False, sort_keys=True) + "\n")
+    evidence_names = sorted(RESERVED_FILES | {"intake.txt"})
+    with args.input.open(encoding="utf-8") as source:
+        lines = source
+        if args.evidence_dir is not None and not source.seekable():
+            lines = list(source)
+        if not distinct_replay_paths(replay_paths(args, lines, evidence_names)):
+            parser.error("input, output and generated evidence must be distinct paths")
+        if args.evidence_dir is not None and lines is source:
+            source.seek(0)
+        pool = Pool(args.model_dir, limit=args.resident_limit)
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        with args.output.open("w", encoding="utf-8") as dest:
+            for index, line in enumerate(lines):
+                if not line.strip():
+                    continue
+                record = json.loads(line)
+                read = pool.read(record["input"], always_all=args.always_all)
+                result = {"id": record.get("id"), **read}
+                if args.adj_cli:
+                    directory = args.evidence_dir / f"{index:06d}"
+                    result.update(execute(directory, [("intake.txt", read["input"].encode("utf-8"),
+                                                      read["facts"])], args.adj_cli))
+                dest.write(json.dumps(result, ensure_ascii=False, sort_keys=True) + "\n")
 
 
 if __name__ == "__main__":
