@@ -35,3 +35,13 @@ check exact count and independent numerical parity, along with a bounded
 allocation observation showing that summary scratch does not grow with the
 number of errors. Empty and prediction/scaler failure behavior remain covered
 by the existing controls.
+
+## Release the per-checkpoint error tuple after transfer
+
+Each learned checkpoint transfers its error records to the selected candidate
+or simple stream after summarization. Release the temporary per-checkpoint
+tuple immediately after that transfer and before restoring the next checkpoint
+or starting the paired diagnostic. The stream continues to own the same
+ordered records. Preserve failure stages, standalone summaries, ordering and
+seed exclusion. Exercise this lifetime boundary through public owned synthetic
+replay and compare the replay output to the independent scalar oracle.
