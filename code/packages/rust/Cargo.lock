@@ -9074,6 +9074,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingot4m-sim"
+version = "0.1.0"
+dependencies = [
+ "cpu-lockstep",
+ "ingot4-isa",
+ "intel4004-simulator",
+]
+
+[[package]]
 name = "ingot8-isa"
 version = "0.1.0"
 dependencies = [

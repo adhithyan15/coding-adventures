@@ -1,0 +1,19 @@
+[package]
+name = "ingot4m-sim"
+version = "0.1.0"
+edition = "2021"
+description = "Behavioural model of the whole Ingot-4M microcontroller (issue #22964, ING04 section 11): Ingot-4X core, on-die ROM, one RAM chip, settable input pins, output ports and a pin-change log. Written separately from any netlist, to serve as the lock-step oracle for the M1 top"
+license = "MIT"
+readme = "README.md"
+
+# Runtime dependencies, all in this repository:
+#   intel4004-simulator  the behavioural oracle for the 46 instructions (ING04 sections 1, 3).
+#                        It is used through its public fields and `step`, and is not edited.
+[dependencies]
+intel4004-simulator = { path = "../intel4004-simulator" }
+
+# Test-only: the independently written Ingot-4 step model, used as a second vote on the
+# 21-opcode subset.
+[dev-dependencies]
+ingot4-isa = { path = "../ingot4-isa" }
+cpu-lockstep = { path = "../cpu-lockstep", default-features = false }
