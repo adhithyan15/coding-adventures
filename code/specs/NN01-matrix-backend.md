@@ -95,6 +95,37 @@ All array inputs in a single run must have the same length. Scalar inputs are
 broadcast to that length. This lets the same compiled plan run one sample or a
 small batch without changing the graph.
 
+## Asynchronous prediction outputs
+
+The TypeScript VM exposes
+`runNeuralMatrixPredictionsAsync(plan, inputs, backend?)` for consumers
+that need named prediction columns. It uses the same compiled bytecode,
+matrix plan, input batching, numerical operations, and asynchronous
+backend interface as `runNeuralMatrixForwardAsync`. Omitting the backend
+uses the existing TypeScript CPU adapter. Callers can supply a device
+backend they already own.
+
+In prediction mode the VM saves the backend value at each
+`STORE_OUTPUT_MATRIX`. Each output name denotes the value from its last
+store. After all plan instructions have executed, the VM reads each
+distinct saved backend handle used by a surviving output name once. It
+reads no intermediate or overwritten-only values into host columns. Two
+names that refer to the same handle receive equal, independently owned
+column arrays. A plan with no output stores returns an empty output record
+without a readback. Deferred readback requires backend values to remain
+valid until disposed.
+
+The tracing entry point retains its existing eager output stores and
+materializes the intermediate value columns. Both entry points dispose
+each tracked handle once when the backend exposes disposal, including
+when execution or a readback fails. Backend selection, device ownership,
+and cleanup of the backend itself stay with the caller.
+
+This is a forward-only execution mode. It adds no graph operators,
+optimizer or training semantics, device acquisition, or host capabilities.
+Readback-count tests establish adapter behavior with controlled backends.
+A live device run is a separate evidence tier under NN31.
+
 ## Backend Swapping Rules
 
 The VM runtime may depend on the backend interface, not on a concrete matrix
