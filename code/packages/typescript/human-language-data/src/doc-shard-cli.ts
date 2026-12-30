@@ -123,6 +123,13 @@ export function defaultRepoRoot(): string {
  */
 export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
+    // Python storage-sqlite: one section per release, newest first. Sharded
+    // so concurrent fixes add files instead of sharing one append point.
+    path: "code/packages/python/storage-sqlite/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     path: "code/packages/rust/board-vm-client/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
