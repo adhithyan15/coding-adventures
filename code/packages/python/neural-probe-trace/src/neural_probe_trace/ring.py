@@ -13,6 +13,7 @@ from collections.abc import Iterator
 _HEADER = struct.Struct("<4sBBHIHHHH16s16s")
 # Head and count follow the v1 header fields through capacity.
 _CURSORS = struct.Struct("<HH")
+_RESET_HEADER = struct.Struct("<HH16s16s")
 _CURSORS_OFFSET = 16
 _MAGIC = b"NPRG"
 _VERSION = 1
@@ -163,7 +164,9 @@ class ProbeRing:
         self._head = 0
         self._count = 0
         self._last_step = None
-        self._write_header(run, probe_set)
+        _RESET_HEADER.pack_into(
+            self._buffer, _CURSORS_OFFSET, 0, 0, run, probe_set
+        )
         self._reset_marker = reset_marker
 
     def iter_entries(self) -> Iterator[tuple[int, bytes]]:
