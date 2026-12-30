@@ -243,3 +243,125 @@ fn uniform_cpu_can_beat_a_greedy_device_visit_with_slow_egress() {
     assert_eq!(compute_executors(&placed), [CPU_EXECUTOR; 2]);
     assert!(transitions(&placed).is_empty());
 }
+
+fn direct_literal_chain(words: u32, unused_literal: bool, cpu_tail: bool) -> Graph {
+    use matrix_ir::{Constant, Op, Tensor};
+
+    let tensor = |id| Tensor::new(TensorId(id), DType::F32, Shape::from(&[words]));
+    let input = tensor(0);
+    let literal = tensor(1);
+    let intermediate = tensor(2);
+    let output = tensor(3);
+    let mut table = vec![
+        input.clone(),
+        literal.clone(),
+        intermediate.clone(),
+        output.clone(),
+    ];
+    let mut constants = vec![Constant {
+        tensor: literal.clone(),
+        bytes: vec![0; words as usize * 4],
+    }];
+    let mut ops = vec![
+        Op::Add {
+            lhs: input.id,
+            rhs: literal.id,
+            output: intermediate.id,
+        },
+        Op::Add {
+            lhs: intermediate.id,
+            rhs: literal.id,
+            output: output.id,
+        },
+    ];
+    let mut returned = output.id;
+    if unused_literal {
+        let unused = tensor(table.len() as u32);
+        constants.push(Constant {
+            tensor: unused.clone(),
+            bytes: vec![0; words as usize * 4],
+        });
+        table.push(unused);
+    }
+    if cpu_tail {
+        let negated = tensor(table.len() as u32);
+        ops.push(Op::Neg {
+            input: returned,
+            output: negated.id,
+        });
+        returned = negated.id;
+        table.push(negated);
+    }
+    let graph = Graph {
+        inputs: vec![input],
+        outputs: vec![returned],
+        ops,
+        tensors: table,
+        constants,
+    };
+    graph.validate().unwrap();
+    graph
+}
+
+fn place_literal_chain(graph: &Graph, limit_mib: u32, ingress: u32) -> (ComputeGraph, ExecutorId) {
+    let mut cpu = profile("cpu", 1);
+    cpu.supported_ops &= !(1 << graph.ops[0].wire_tag());
+    let mut planned = Runtime::new(cpu);
+    let mut gpu_profile = profile("gpu", 32);
+    gpu_profile.max_dim = u32::MAX;
+    gpu_profile.on_device_mib = limit_mib;
+    gpu_profile.host_to_device_bw = ingress;
+    supports(&mut gpu_profile, graph, &[0, 1]);
+    let gpu = planned.register("gpu", gpu_profile);
+    let placed = planned.plan(graph).unwrap();
+    placed.validate().unwrap();
+    (placed, gpu)
+}
+
+#[test]
+fn equally_priced_uniform_plan_uploads_used_literals_before_dispatch() {
+    let graph = direct_literal_chain(128, false, false);
+    let (placed, gpu) = place_literal_chain(&graph, 1, 8);
+    assert_eq!(compute_executors(&placed), [gpu, gpu]);
+    assert_eq!(placed.constants[0].residency.executor, gpu);
+    assert_eq!(
+        transitions(&placed),
+        [(TensorId(0), CPU_EXECUTOR, gpu, 512, 64)]
+    );
+
+    let (ordinary, _) = place_literal_chain(&graph, 0, 8);
+    let transfer_ns = |plan: &ComputeGraph| transitions(plan).iter().map(|r| r.4).sum::<u64>();
+    assert_eq!(transfer_ns(&ordinary), transfer_ns(&placed) + 64);
+    assert_eq!(ordinary.constants[0].residency.executor, CPU_EXECUTOR);
+}
+
+#[test]
+fn equal_price_preserves_unavailable_ingress_and_unused_literal_placement() {
+    for (unused, ingress) in [(true, 8), (false, 0)] {
+        let graph = direct_literal_chain(128, unused, false);
+        let (placed, gpu) = place_literal_chain(&graph, 1, ingress);
+        assert_eq!(compute_executors(&placed), [gpu, gpu]);
+        assert!(placed
+            .constants
+            .iter()
+            .all(|literal| literal.residency.executor == CPU_EXECUTOR));
+        assert_eq!(transitions(&placed).len(), 2);
+    }
+}
+
+#[test]
+fn literal_ingress_admits_exact_budget_and_respects_a_mixed_schedule() {
+    let graph = direct_literal_chain(262_144, false, false);
+    let (exact, gpu) = place_literal_chain(&graph, 4, 8);
+    assert_eq!(exact.constants[0].residency.executor, gpu);
+
+    let graph = direct_literal_chain(262_145, false, false);
+    let (over, _) = place_literal_chain(&graph, 4, 8);
+    assert_eq!(over.constants[0].residency.executor, CPU_EXECUTOR);
+
+    let graph = direct_literal_chain(128, false, true);
+    let (mixed, gpu) = place_literal_chain(&graph, 1, 8);
+    assert_eq!(compute_executors(&mixed), [gpu, gpu, CPU_EXECUTOR]);
+    assert_eq!(mixed.constants[0].residency.executor, CPU_EXECUTOR);
+    assert_eq!(transitions(&mixed).len(), 3);
+}
