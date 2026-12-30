@@ -1,8 +1,9 @@
 # MatrixIR Slice on Metal
 
 The native Metal executor supports one-axis MatrixIR `Slice` on row-major
-F32 tensors of rank 1 through 4. It advertises the existing wire tag `0x1C`
-so the planner can keep convolution windows on the GPU.
+non-scalar F32 tensors. It advertises the existing wire tag `0x1C`
+so the planner can keep convolution windows on the GPU. Collapsed indexing
+supports higher ranks for Slice. The general Metal rank profile remains four.
 
 The slice uses an axis, inclusive start, exclusive end, and positive step.
 The bounds satisfy `start <= end <= input[axis]`. The output keeps the other
