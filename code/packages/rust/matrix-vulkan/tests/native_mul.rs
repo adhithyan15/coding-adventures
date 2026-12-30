@@ -118,12 +118,12 @@ fn selected_device_replays_named_signal_and_gain_and_shares_the_command_slot() {
         ])
     );
     println!("Vulkan {info:?}: signal × gain → scaled_signal, 11 bit-exact words");
+    if let Some(source) = std::env::var_os("MATRIX_VULKAN_MUL_TEST_CORPUS") {
+        replay_corpus(&mut executor, &source);
+    }
 }
 
-#[test]
-#[ignore = "requires an explicitly selected Vulkan device and an external oracle corpus"]
-fn selected_device_replays_exact_external_multiply_corpus() {
-    let source = std::env::var_os("MATRIX_VULKAN_MUL_TEST_CORPUS").expect("corpus path");
+fn replay_corpus(executor: &mut F32MulExecutor<NativeMulDevice>, source: &std::ffi::OsStr) {
     let expected =
         std::env::var_os("MATRIX_VULKAN_MUL_TEST_EXPECTED").expect("expected words path");
     let observed =
@@ -137,9 +137,6 @@ fn selected_device_replays_exact_external_multiply_corpus() {
             .open(observed)
             .unwrap(),
     );
-    let device = selected();
-    let info = device.device_info().clone();
-    let mut executor = F32MulExecutor::new(device);
     let mut counts = Vec::new();
     loop {
         let mut length = [0; 4];
@@ -154,7 +151,7 @@ fn selected_device_replays_exact_external_multiply_corpus() {
         let mut rhs = vec![0; extent];
         corpus.read_exact(&mut lhs).unwrap();
         corpus.read_exact(&mut rhs).unwrap();
-        let received = multiply(&mut executor, count, [&lhs, &rhs]);
+        let received = multiply(executor, count, [&lhs, &rhs]);
         oracle.read_exact(&mut lhs).unwrap();
         assert_eq!(received, lhs, "binary32 oracle, dispatch {}", counts.len());
         output.write_all(&received).unwrap();
@@ -164,7 +161,7 @@ fn selected_device_replays_exact_external_multiply_corpus() {
     assert!(counts.contains(&65) && counts.contains(&65_536));
     output.flush().unwrap();
     println!(
-        "Vulkan {info:?}: {} bit-exact F32 words over {counts:?}",
+        "Vulkan corpus: {} bit-exact F32 words over {counts:?}",
         counts.iter().sum::<u32>()
     );
 }
