@@ -119,15 +119,12 @@ void main() {
       ];
       for (var i = 0; i < kinds.length; i++) {
         for (var j = 0; j < kinds.length; j++) {
-          expect(kinds[i] == kinds[j], equals(i == j),
-              reason: '$i vs $j');
+          expect(kinds[i] == kinds[j], equals(i == j), reason: '$i vs $j');
         }
         expect(kinds[i].hashCode, equals(kinds[i].hashCode));
       }
       // Hash-distinctness is not required, but siblings differ here.
-      expect(
-          kinds.map((k) => k.hashCode).toSet().length,
-          equals(kinds.length));
+      expect(kinds.map((k) => k.hashCode).toSet().length, equals(kinds.length));
     });
 
     test('class ids compare by name', () {
