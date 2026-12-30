@@ -22,3 +22,16 @@ Exercise the public replay with owned synthetic rows and checkpoints. A call
 observer checks transform frequency and native restore order. Keep scalar
 prediction and error summaries, empty and unavailable projected inputs, and
 refusal controls in the focused test set.
+
+## Stream learned-seed error summaries
+
+A replay summarizes each learned checkpoint's training and validation absolute
+errors in their original error order. Compute each role's mean with
+`math.fsum` over a streaming iterator and retain an exact integer count; do not
+materialize a role-specific absolute-error collection. Preserve the existing
+binary64 mean, `None` for empty roles and failed summaries, and all downstream
+error records. The public replay regression uses owned synthetic inputs to
+check exact count and independent numerical parity, along with a bounded
+allocation observation showing that summary scratch does not grow with the
+number of errors. Empty and prediction/scaler failure behavior remain covered
+by the existing controls.
