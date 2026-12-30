@@ -116,6 +116,39 @@ fn rejects_unknown_repeated_and_mismatched_bindings() {
 }
 
 #[test]
+fn manifest_closes_embedded_graph_schema_without_changing_raw_decode() {
+    let graph = decode(BASE).unwrap();
+    let expected = graph.to_bytes();
+    let source = encode(&graph);
+    let wrap_source = |json: &str| {
+        format!(
+            r#"{{"manifest_version":1,"graph":{json},"input_names":["x"],"output_names":["y"]}}"#
+        )
+    };
+    for (field, extra) in [
+        (r#""matrix_ir_version":1"#, r#","backend":"cpu""#),
+        (r#""id":0"#, r#","layout":"row-major""#),
+        (r#""kind":"MatMul""#, r#","lhs":0"#),
+        (r#""tensor_id":1"#, r#","training":false"#),
+    ] {
+        let changed = source.replacen(field, &format!("{field}{extra}"), 1);
+        assert_ne!(changed, source);
+        assert_eq!(decode(&changed).unwrap().to_bytes(), expected);
+        assert!(
+            decode_inference_manifest(&wrap_source(&changed)).is_err(),
+            "accepted extra member {extra}"
+        );
+    }
+
+    let alternate = source
+        .replacen(r#""id":0,"dtype":"f32""#, r#""dtype":"f32","id":0"#, 1)
+        .replace("0000803f", "0000803F");
+    assert_ne!(source, alternate);
+    let manifest = decode_inference_manifest(&wrap_source(&alternate)).unwrap();
+    assert_eq!(manifest.graph().to_bytes(), expected);
+}
+
+#[test]
 fn rejects_const_table_mismatch_duplicate_producers_and_undeclared_tensors() {
     let source = decode(BASE).unwrap();
     let make = |g| decode_inference_manifest(&wrap(g, r#"["x"]"#, r#"["y"]"#));
