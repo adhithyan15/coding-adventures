@@ -127,6 +127,30 @@ pub const fn load_store_unsigned(
         | (rt & 0x1f)
 }
 
+/// `STP Xt1, Xt2, [Xn, #imm]!` — pre-indexed 64-bit store-pair with writeback.
+/// `imm` must be a signed multiple of 8 in `[-512, 504]`; out-of-range
+/// values wrap the 7-bit field exactly like the hardware encoding would, so
+/// callers must only pass valid frame sizes.
+#[must_use]
+pub const fn store_pair_pre(rt1: u32, rt2: u32, rn: u32, imm: i32) -> u32 {
+    0xA980_0000
+        | (((imm / 8) as u32 & 0x7f) << 15)
+        | ((rt2 & 0x1f) << 10)
+        | ((rn & 0x1f) << 5)
+        | (rt1 & 0x1f)
+}
+
+/// `LDP Xt1, Xt2, [Xn], #imm` — post-indexed 64-bit load-pair with writeback.
+/// Same immediate rules as [`store_pair_pre`].
+#[must_use]
+pub const fn load_pair_post(rt1: u32, rt2: u32, rn: u32, imm: i32) -> u32 {
+    0xA8C0_0000
+        | (((imm / 8) as u32 & 0x7f) << 15)
+        | ((rt2 & 0x1f) << 10)
+        | ((rn & 0x1f) << 5)
+        | (rt1 & 0x1f)
+}
+
 #[must_use]
 pub const fn branch(link: bool, displacement_words: i32) -> u32 {
     ((link as u32) << 31) | (0b00101 << 26) | (displacement_words as u32 & 0x03ff_ffff)

@@ -550,7 +550,12 @@ impl AArch64Simulator {
                 2 => "movz",
                 _ => "movk",
             };
-        } else if bits(raw, 28, 23) == 0b010010 {
+        } else if bits(raw, 28, 23) == 0b100100 {
+            // Hardware pattern (sf opc 100100 N immr imms): bit 28 is 1.
+            // The old 0b010010 mask also matched the load/store pair space
+            // (signed-offset STP/LDP start 0xA9/0xA8), so pair words
+            // mis-decoded as logical immediates — proven by assembling
+            // `stp x1, x2, [x3]` (0xA9000861) with the platform assembler.
             let n = bits(raw, 22, 22);
             if sf == 0 && n != 0 {
                 return Err(AArch64Error::UnknownInstruction { raw, pc });
@@ -611,6 +616,54 @@ impl AArch64Simulator {
                     mnemonic = ["ldrsb32", "ldrsh32"][size as usize];
                 }
                 _ => return Err(AArch64Error::UnknownInstruction { raw, pc }),
+            }
+        } else if raw & 0xFFC0_0000 == 0xA980_0000 || raw & 0xFFC0_0000 == 0xA8C0_0000 {
+            // Load/store register pair, 64-bit general-purpose, indexed with
+            // writeback — exactly the two forms the backend's prologue and
+            // epilogue emit (`stp_pre` / `ldp_post` in aarch64-encoder):
+            // `0xA9800000` is pre-indexed store-pair, `0xA8C00000` is
+            // post-indexed load-pair. Every other pair form (signed or
+            // unsigned offset, 32-bit, LDPSW, non-temporal, pre-indexed
+            // loads, post-indexed stores) fails closed as unknown, the same
+            // as any unimplemented encoding.
+            let is_load = raw & 0x0040_0000 != 0;
+            let rt1 = bits(raw, 4, 0) as usize;
+            let rn = bits(raw, 9, 5) as usize;
+            let rt2 = bits(raw, 14, 10) as usize;
+            let offset = sign_extend(u64::from(bits(raw, 21, 15)), 7).wrapping_mul(8);
+            let base = if rn == XZR {
+                before.sp
+            } else {
+                before.registers[rn]
+            };
+            if is_load {
+                let address = base;
+                let first = Self::data_read(&before, address, 8)?;
+                let second = Self::data_read(&before, address.wrapping_add(8), 8)?;
+                write_gpr(&mut next, rt1, first, 1);
+                write_gpr(&mut next, rt2, second, 1);
+                let updated = base.wrapping_add_signed(offset);
+                if rn == XZR {
+                    next.sp = updated;
+                } else {
+                    next.registers[rn] = updated;
+                }
+                mnemonic = "ldp";
+            } else {
+                let address = base.wrapping_add_signed(offset);
+                Self::data_write(&mut next, address, 8, read_gpr(&before, rt1, 1))?;
+                Self::data_write(
+                    &mut next,
+                    address.wrapping_add(8),
+                    8,
+                    read_gpr(&before, rt2, 1),
+                )?;
+                if rn == XZR {
+                    next.sp = address;
+                } else {
+                    next.registers[rn] = address;
+                }
+                mnemonic = "stp";
             }
         } else if bits(raw, 28, 24) == 0b01010 {
             let shift = bits(raw, 23, 22);
@@ -999,5 +1052,69 @@ mod tests {
         assert_eq!(cpu.read_register(4), Ok(58));
         assert_eq!(cpu.read_register(5), Ok(63));
         assert_eq!(cpu.read_register(6), Ok(64));
+    }
+
+    #[test]
+    fn pair_builders_match_the_encoder_vectors() {
+        // Ground truth from aarch64-encoder's own unit tests:
+        // `stp x29, x30, [sp, #-16]!` and `ldp x29, x30, [sp], #16`.
+        assert_eq!(enc::store_pair_pre(29, 30, 31, -16), 0xA9BF_7BFD);
+        assert_eq!(enc::load_pair_post(29, 30, 31, 16), 0xA8C1_7BFD);
+    }
+
+    #[test]
+    fn store_pair_pre_spills_and_load_pair_post_restores() {
+        // The backend's prologue/epilogue sequence: save fp/lr, allocate the
+        // frame, then restore and deallocate. Raw words are the encoder's own
+        // asserted vectors, so a divergence between the real assembler output
+        // and the sim's decode fails here, not in a backend test.
+        let words = [0xA9BF_7BFDu32, 0xA8C1_7BFD, enc::halt()];
+        let mut cpu = AArch64Simulator::new();
+        cpu.load_checked(&enc::program(&words)).unwrap();
+        cpu.set_stack_pointer(0x8000);
+        cpu.write_register(29, 0x1111_1111_2222_2222).unwrap();
+        cpu.write_register(30, 0x3333_3333_4444_4444).unwrap();
+        let result = cpu.run_checked(words.len()).unwrap();
+        assert_eq!(result.steps, words.len());
+        assert_eq!(result.traces[0].mnemonic, "stp");
+        assert_eq!(result.traces[0].state_after.sp, 0x8000 - 16);
+        assert_eq!(result.traces[1].mnemonic, "ldp");
+        assert_eq!(cpu.read_register(29), Ok(0x1111_1111_2222_2222));
+        assert_eq!(cpu.read_register(30), Ok(0x3333_3333_4444_4444));
+        assert_eq!(cpu.stack_pointer(), 0x8000);
+    }
+
+    #[test]
+    fn store_pair_pre_rejects_out_of_range_stacks() {
+        // SP near the bottom of memory: the frame does not fit, so the
+        // checked store fails instead of wrapping around the address space.
+        let mut cpu = AArch64Simulator::new();
+        cpu.set_stack_pointer(8);
+        cpu.load_checked(&enc::program(&[0xA9BF_7BFD])).unwrap();
+        assert!(matches!(
+            cpu.run_checked(1),
+            Err(AArch64Error::DataOutOfRange { .. })
+        ));
+    }
+
+    #[test]
+    fn other_pair_forms_fail_closed() {
+        // Signed-offset STP and 32-bit STP share the pair space but are not
+        // implemented: the sim must refuse them, never mis-decode.
+        for raw in [
+            0xA900_0861u32, // STP X1, X2, [X3] (signed offset, 64-bit)
+            0x2900_0861u32, // STP W1, W2, [X3] (signed offset, 32-bit)
+            0xA9C0_0861u32, // LDP X1, X2, [X3, #...]! (pre-indexed load)
+        ] {
+            let mut cpu = AArch64Simulator::new();
+            cpu.load_checked(&enc::program(&[raw])).unwrap();
+            assert!(
+                matches!(
+                    cpu.step_checked(),
+                    Err(AArch64Error::UnknownInstruction { .. })
+                ),
+                "{raw:#010x} must fail closed"
+            );
+        }
     }
 }
