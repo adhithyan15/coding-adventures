@@ -182,6 +182,25 @@ The checker is `coding_adventures_warrant_grammar`. It parses and type-checks th
 `code/specs/contracts/` arrive with the lz77 contract (PR #22598); until that merges, no CI job
 reads this file.
 
+## V2 entry validation
+
+The `profile interface` migration adds the fieldless
+`GraphError.INVALID_ARGUMENT = 15` (DG-015). It preserves the names and ordinals
+of DG-001 through DG-014 and the TypeScript signatures for valid calls.
+
+[Generated port entry validators](../../VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md#44-ports-factories-and-entry-validators)
+throw DG-015 when a runtime argument fails its declared type or shape. Each v2
+operation with caller arguments includes DG-015 in its error row. Validate
+arguments before calling the implementation or changing graph state. Pass
+checked snapshots of records, variants and lists to the implementation, and
+follow each port's ownership promises for byte views.
+
+The existing domain errors and their precedence apply after entry validation.
+For example, an incorrectly sized view supplied to a `Bytes<8>` weight
+parameter fails entry validation. An eight-byte value encoding a nonfinite
+weight reaches graph validation and reports `INVALID_WEIGHT`. DG-015 carries
+no argument text, path, count or other payload.
+
 ## Open questions
 
 | # | Question | The contract says today | Recommendation |
@@ -195,7 +214,7 @@ reads this file.
 | Q7 | Mermaid ids become `n0`, `n1`; readable ids are lost | synthetic ids | Keep: readable ids are not injective or safe for arbitrary names |
 | Q8 | Are `__proto__`-style names legal? | yes, ordinary | Keep. VER37 W3705 governs interface member names, not data |
 | Q9 | Should `affected_nodes` keep ignoring unknown names? | yes | Keep: the build tool passes removed packages |
-| Q10 | Should the port grouping and the value-passing form move to `profile interface` when it lands (VER37 §3)? | plain `v1` | Yes; one mechanical rewrite, same error codes |
+| Q10 | Should the port grouping and the value-passing form move to `profile interface` when it lands (VER37 §3)? | plain `v1` | Use the v2 interface with DG-001 through DG-014 preserved and fieldless DG-015 for malformed runtime arguments. |
 
 Consumers that a fix must rebuild and check: `cli-builder` (uses `hasCycle`,
 `transitiveClosure`), `state-machine` (`LabeledDirectedGraph`, `transitiveClosure`),
