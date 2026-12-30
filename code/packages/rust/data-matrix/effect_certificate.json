@@ -1,0 +1,32 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/data-matrix",
+  "source_digest": "4d719de5a95a455db89f18022428d95d9d76e3b848b6e7ae85979841741fde55",
+  "manifest_digest": "5bdc5b9d0e5160a3663ee39cafcd4119d5e6995813d1307d2aac71404ed4f3e7",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "encode",
+      "signature": "pub fn encode(input: &[u8], options: DataMatrixOptions) -> Result<ModuleGrid, DataMatrixError>",
+      "effects": []
+    },
+    {
+      "name": "encode_str",
+      "signature": "pub fn encode_str( input: &str, options: DataMatrixOptions, ) -> Result<ModuleGrid, DataMatrixError>",
+      "effects": []
+    },
+    {
+      "name": "render_png",
+      "signature": "pub fn render_png(data: &[u8], options: DataMatrixOptions) -> Result<Vec<u8>, String>",
+      "effects": []
+    },
+    {
+      "name": "encode_and_layout",
+      "signature": "pub fn encode_and_layout( input: &[u8], options: DataMatrixOptions, config: Option<Barcode2DLayoutConfig>, ) -> Result<PaintScene, DataMatrixError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
