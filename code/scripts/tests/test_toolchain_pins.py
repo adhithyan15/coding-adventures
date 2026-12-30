@@ -706,6 +706,42 @@ class GapTests(RepoCase):
                 '  with:\n    toolchain: "1.99.1"')
         self.assert_reports(self.workflow(step), "by its local path")
 
+    def test_gap_7_xargs_comment_closers_and_word_escapes(self) -> None:
+        for script in (
+            "cat channel | xargs -I{} rustup default {}",
+            "cat channel | xargs -I {} rustup default {}",
+            'echo "a \\"\n#"; rustup default stable',
+            "echo '\"' \"x\n#\"; rustup default stable",
+            "echo a\\\n#; rustup default stable",
+            "<#\n# end #>; rustup default stable",
+            "ru`stup default stable",
+            "ru^stup default stable",
+        ):
+            with self.subTest(script=script):
+                self.assert_reports(self.run_step(script), "rustup: toolchain")
+
+    def test_gap_4_a_default_shell_reads_rust_version(self) -> None:
+        self.write(".github/workflows/a.yml", """
+            env:
+              RUST_VERSION: "1.99.1"
+            defaults:
+              run:
+                shell: rustup run $RUST_VERSION bash {0}
+            jobs:
+              x:
+                steps:
+                  - run: echo "$A$B" >> "$GITHUB_ENV"
+                  - run: ./build.sh
+            """)
+        self.assert_reports(self.messages(), "cannot be checked")
+
+    def test_an_unreadable_action_is_a_finding(self) -> None:
+        path = self.root / "action.yml"
+        path.write_bytes(b"\xff\xfe")
+        subprocess.run(["git", "add", "action.yml"], cwd=self.root, check=True)
+        (message,) = self.messages()
+        self.assertIn("cannot read this file", message)
+
     def test_composite_actions_anywhere_and_unparseable_ones(self) -> None:
         for rel in ("action.yml", "tools/x/action.yaml"):
             with self.subTest(rel=rel):

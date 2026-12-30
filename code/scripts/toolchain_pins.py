@@ -551,7 +551,10 @@ def check_workflow(path: str, text: str, pins: Pins,
                     yield from check_run(path, script, defined, pins, seen_deviations)
         inherited = [text_of(value) for scope in (job.get("env"), document.get("env"))
                      for value in mapping(scope).values()]
-        yield from check_environment_writes(path, steps, inherited)
+        default_shells = [
+            text_of(mapping(mapping(scope.get("defaults")).get("run")).get("shell"))
+            for scope in (document, job)]
+        yield from check_environment_writes(path, steps, inherited, default_shells)
 
 
 # ── Reading `run:` scripts ───────────────────────────────────────────
@@ -577,24 +580,23 @@ def normalise(line: str) -> str:
 def logical_lines(script: str) -> Iterator[tuple[int, str]]:
     """``(offset of first line, text)``: continued lines joined, and more.
 
-    A ``#`` line is a comment, unless it may be the end of a quoted string or of
-    a PowerShell ``<# ... #>`` block opened earlier, when it is read. Comments go
-    before joining: in a shell, a backslash at the end of one does not continue
-    it. A continuation is ``\\`` (sh), a backquote (PowerShell) or ``^`` (cmd) --
+    A ``#`` line is a comment, but it may also close a quoted string or a
+    PowerShell ``<# ... #>`` block opened earlier, and what follows the closer
+    runs. So whatever follows a quote or ``#>`` on such a line is read, and all
+    of it when the line before continues onto it. Comments go before joining:
+    in a shell, a backslash at the end of one does not continue it. A continuation is ``\\`` (sh), a backquote (PowerShell) or ``^`` (cmd) --
     but only in that shell (``cd C:\\`` ends nothing in PowerShell), so every
     line that was joined onto another is also yielded on its own.
     """
 
     start, text = 0, ""
-    open_quote = {'"': False, "'": False}
     for offset, line in enumerate(script.split("\n")):
         stripped = line.strip()
-        if stripped.startswith("#"):
-            if not (any(open_quote.values()) or stripped.startswith("#>")):
+        if stripped.startswith("#") and not text:
+            closer = re.search(r"""["']|#>""", stripped)
+            if not closer:
                 continue
-            line = stripped.lstrip("#>")
-        for quote in open_quote:
-            open_quote[quote] ^= line.count(quote) % 2 == 1
+            line = stripped[closer.end():]
         continues = stripped.endswith(("\\", "`", "^"))
         # sh joins `rust\<newline>up` into one word; the others separate.
         body = line.rstrip()[:-1] if continues else line
@@ -620,7 +622,9 @@ def readings(line: str) -> list[str]:
     """
 
     split = re.sub(r"(?<!\d)\d*>+&?\d*", " ; ", line)
-    return [normalise(line), normalise(split)]
+    # ``ru`stup`` (PowerShell) and ``ru^stup`` (cmd) are escapes inside a word.
+    unescaped = re.sub(r"(?<=\w)[`^](?=\w)", "", line)
+    return [normalise(form) for form in dict.fromkeys((line, split, unescaped))]
 
 
 def program(word: str) -> str:
@@ -629,7 +633,7 @@ def program(word: str) -> str:
     return re.split(r"[/\\]", word)[-1].lower().removesuffix(".exe")
 
 
-def named_toolchains(words: list[str]) -> Iterator[str]:
+def named_toolchains(words: list[str], fed_by_xargs: bool) -> Iterator[str]:
     """Every word of one command that selects a Rust toolchain.
 
     The program may appear anywhere (``sudo rustup``, ``bash -c "rustup ..."``),
@@ -651,7 +655,7 @@ def named_toolchains(words: list[str]) -> Iterator[str]:
             if not (flag == "--default-toolchain" and value == "none"):
                 yield value
         if program(word) == "rustup":
-            yield from rustup_toolchains(words[index + 1:], "xargs" in words[:index])
+            yield from rustup_toolchains(words[index + 1:], fed_by_xargs)
 
 
 def rustup_toolchains(arguments: list[str], fed_by_xargs: bool) -> Iterator[str]:
@@ -732,13 +736,15 @@ def check_run(path: str, node: yaml.Node, version_defined: bool, pins: Pins,
                     names.append("")
             # Commands are split first, then quotes removed: `"rustup" default`
             # and `ru""stup default` are both `rustup default`.
+            # `xargs -I{} rustup default {}` splits apart below, so look first.
+            xargs = "xargs" in line
             for command in re.split(r"[;|&(){}`]", line):
                 bare = command.replace('"', "").replace("'", "")
-                names.extend(named_toolchains(bare.split()))
+                names.extend(named_toolchains(bare.split(), xargs))
                 # `ru\stup def\ault` is `rustup default` to sh. Windows paths
                 # need their backslashes, so read the command both ways.
                 if "\\" in bare:
-                    names.extend(named_toolchains(bare.replace("\\", "").split()))
+                    names.extend(named_toolchains(bare.replace("\\", "").split(), xargs))
         if written:
             yield Finding(path, first + offset,
                           "a script may only read RUST_VERSION or RUSTUP_TOOLCHAIN; "
@@ -757,7 +763,8 @@ def check_run(path: str, node: yaml.Node, version_defined: bool, pins: Pins,
 
 
 def check_environment_writes(path: str, steps: list[yaml.Node],
-                             inherited: list[str]) -> Iterator[Finding]:
+                             inherited: list[str],
+                             default_shells: list[str]) -> Iterator[Finding]:
     """No step may change which compiler a later step gets through GITHUB_ENV.
 
     Two rules. A step that touches GITHUB_ENV and mentions ``RUST_VERSION`` or
@@ -777,7 +784,8 @@ def check_environment_writes(path: str, steps: list[yaml.Node],
                   for value in mapping(step.get(key)).values()]
         script = "\n".join(text for _, text in logical_lines(run))
         script = script.replace('"', "").replace("'", "").replace("\\", "")
-        everything = (run, text_of(step.get("shell")), *values)
+        shells = [text_of(step.get("shell"))] if "shell" in step else default_shells
+        everything = (run, *(shells if run else ()), *values)
         if writers and any("rust_version" in text.lower() for text in everything):
             for writer in writers:
                 yield Finding(path, writer, "this job selects its compiler from RUST_VERSION, "
@@ -868,9 +876,16 @@ def tracked_files(root: Path, patterns: Iterable[str]) -> list[str]:
 def check(root: Path) -> list[Finding]:
     pins, findings = load_pins(root)
     seen: set[tuple[str, str, str]] = set()
-    workflows = sorted(tracked_files(root, [f"{WORKFLOWS}/*.yml", f"{WORKFLOWS}/*.yaml"]))
-    for rel in workflows:
-        text = (root / rel).read_text(encoding="utf-8")
+    # Composite actions run steps inside the caller's job, so read them too.
+    step_files = tracked_files(root, [f"{WORKFLOWS}/*.yml", f"{WORKFLOWS}/*.yaml",
+                                      "action.yml", "action.yaml",
+                                      "*/action.yml", "*/action.yaml"])
+    for rel in sorted(set(step_files)):
+        try:
+            text = (root / rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            findings.append(Finding(rel, 0, f"cannot read this file: {type(error).__name__}"))
+            continue
         findings.extend(check_workflow(rel, text, pins, seen))
         findings.extend(check_shell(rel, text))
     shell_files = tracked_files(root, ["*BUILD", "*BUILD_windows", "code/scripts/*.sh",
@@ -883,13 +898,6 @@ def check(root: Path) -> list[Finding]:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        findings.extend(check_shell(rel, text))
-    # Composite actions run steps inside the caller's job, so read them too.
-    actions = tracked_files(root, ["action.yml", "action.yaml",
-                                  "*/action.yml", "*/action.yaml"])
-    for rel in sorted(actions):
-        text = (root / rel).read_text(encoding="utf-8")
-        findings.extend(check_workflow(rel, text, pins, seen))
         findings.extend(check_shell(rel, text))
     for stale in sorted(pins.deviations - seen):
         findings.append(Finding(str(PINS_JSON), 0,
