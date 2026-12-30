@@ -315,8 +315,12 @@ already `[1, 128]` to match `xw`).
 ### Structural rules
 
 1. Every `TensorId` referenced by an op exists in `Graph.tensors`.
-2. Every constant referenced by `Const` exists in `Graph.constants` and
-   the constant's `Tensor.id` matches its index.
+2. Every input declaration and literal constant identifies an existing
+   entry in `Graph.tensors`. Its dtype and shape must match that entry.
+   The validator checks this before using the declared ID to mark the
+   tensor as defined or consuming the literal's bytes. Every constant
+   referenced by `Const` also exists in `Graph.constants`, and the dtype
+   and shape of the operation's result match the literal.
 3. The `output` of each op equals the next unallocated `TensorId` at the
    time the op runs (single-assignment).
 4. Ops are topologically ordered: every input of op N is produced by an
