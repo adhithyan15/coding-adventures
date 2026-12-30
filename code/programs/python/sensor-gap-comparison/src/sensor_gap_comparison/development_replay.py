@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Literal
 
@@ -159,22 +160,38 @@ def _shared_errors(
     return tuple(errors)
 
 
+def _role_mean_absolute_error(
+    errors: tuple[DevelopmentError, ...], role: str
+) -> tuple[int, float | None]:
+    count = 0
+
+    def absolute_errors() -> Iterator[float]:
+        nonlocal count
+        for row in errors:
+            if row.role == role:
+                count += 1
+                yield abs(row.error_c)
+
+    total = math.fsum(absolute_errors())
+    return count, total / count if count else None
+
+
 def _summarize(
     record: ReplayCheckpoint,
     errors: tuple[DevelopmentError, ...],
     failure: _FailureStage | None,
 ) -> ReplaySeedSummary:
-    train = tuple(abs(row.error_c) for row in errors if row.role == "train")
-    validation = tuple(abs(row.error_c) for row in errors if row.role == "validation")
+    train_count, train_mae = _role_mean_absolute_error(errors, "train")
+    validation_count, validation_mae = _role_mean_absolute_error(errors, "validation")
     return ReplaySeedSummary(
         record.family,
         record.arm,
         record.seed,
         _STEP,
-        len(train),
-        len(validation),
-        math.fsum(train) / len(train) if train else None,
-        math.fsum(validation) / len(validation) if validation else None,
+        train_count,
+        validation_count,
+        train_mae,
+        validation_mae,
         failure,
     )
 
