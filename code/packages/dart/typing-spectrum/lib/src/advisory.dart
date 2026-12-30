@@ -105,15 +105,15 @@ class CompilationAdvisory {
 
   /// Functions whose typing tier is `Untyped`.
   List<FunctionAdvisory> fullyUntypedFunctions() => [
-        for (final fa in functions)
-          if (fa.tier.isUntyped()) fa
-      ];
+    for (final fa in functions)
+      if (fa.tier.isUntyped()) fa,
+  ];
 
   /// Functions that are `FullyTyped`.
   List<FunctionAdvisory> fullyTypedFunctions() => [
-        for (final fa in functions)
-          if (fa.tier.isFullyTyped()) fa
-      ];
+    for (final fa in functions)
+      if (fa.tier.isFullyTyped()) fa,
+  ];
 
   /// Whether the module requires the deopt mechanism.
   bool requiresDeopt() => recommendedMode.requiresDeopt();
@@ -128,8 +128,13 @@ class CompilationAdvisory {
       _advisoriesEqual(other.functions, functions);
 
   @override
-  int get hashCode => Object.hash(moduleName, moduleTier, recommendedMode,
-      warningCount, Object.hashAll(functions));
+  int get hashCode => Object.hash(
+    moduleName,
+    moduleTier,
+    recommendedMode,
+    warningCount,
+    Object.hashAll(functions),
+  );
 }
 
 bool _advisoriesEqual(List<FunctionAdvisory> a, List<FunctionAdvisory> b) {
@@ -182,13 +187,15 @@ CompilationAdvisory advise(iir.IIRModule module) {
     final mode = CompilationMode.recommendedFor(tier);
     final jitThreshold = JitPromotionThreshold.forTier(tier);
 
-    functions.add(FunctionAdvisory(
-      name: func.name,
-      tier: tier,
-      mode: mode,
-      jitThreshold: jitThreshold,
-      typedFraction: typedFraction,
-    ));
+    functions.add(
+      FunctionAdvisory(
+        name: func.name,
+        tier: tier,
+        mode: mode,
+        jitThreshold: jitThreshold,
+        typedFraction: typedFraction,
+      ),
+    );
   }
 
   // ── Module-level tier (average typed fraction) ────────────────────
@@ -211,7 +218,9 @@ CompilationAdvisory advise(iir.IIRModule module) {
 /// `PartiallyTyped` carries no fraction, so the precisely measured
 /// one is used for smooth threshold interpolation.
 TypingTier _functionStatusToTier(
-    iir.FunctionTypeStatus status, double typedFraction) {
+  iir.FunctionTypeStatus status,
+  double typedFraction,
+) {
   switch (status) {
     case iir.FunctionTypeStatus.FullyTyped:
       return const FullyTyped();

@@ -8,8 +8,11 @@ void main() {
   group('canonical', () {
     test('canonical type passes through', () {
       for (final ty in allCanonicalTypes) {
-        expect(mapFrontendType(ty, 'any'), equals(ty),
-            reason: 'canonical type $ty not passed through');
+        expect(
+          mapFrontendType(ty, 'any'),
+          equals(ty),
+          reason: 'canonical type $ty not passed through',
+        );
       }
     });
 
@@ -19,8 +22,11 @@ void main() {
 
     test('all canonical types are canonical', () {
       for (final ty in allCanonicalTypes) {
-        expect(isCanonical(ty), isTrue,
-            reason: '$ty not recognised as canonical');
+        expect(
+          isCanonical(ty),
+          isTrue,
+          reason: '$ty not recognised as canonical',
+        );
       }
     });
 

@@ -45,47 +45,47 @@ enum CompilationMode {
   /// | `Partial` < 70% | `Jit` |
   /// | `Untyped` | `Jit` |
   static CompilationMode recommendedFor(TypingTier tier) => switch (tier) {
-        FullyTyped() => CompilationMode.AotNoProfile,
-        Partial(:final fraction) => _toF32(fraction) >= _f32Seventy
-            ? CompilationMode.AotNoProfile
-            : CompilationMode.Jit,
-        Untyped() => CompilationMode.Jit,
-      };
+    FullyTyped() => CompilationMode.AotNoProfile,
+    Partial(:final fraction) =>
+      _toF32(fraction) >= _f32Seventy
+          ? CompilationMode.AotNoProfile
+          : CompilationMode.Jit,
+    Untyped() => CompilationMode.Jit,
+  };
 
   /// Human-readable one-line description of this mode.
   String description() => switch (this) {
-        CompilationMode.TreeWalking =>
-          'Mode 1: Tree-walking interpretation (baseline)',
-        CompilationMode.AotNoProfile =>
-          'Mode 2: AOT-no-profile (typed → native, untyped → runtime calls)',
-        CompilationMode.AotWithPgo =>
-          'Mode 3: AOT-with-PGO (speculation + deopt anchors from .ldp profile)',
-        CompilationMode.Jit =>
-          'Mode 4: JIT tier-up (live type observations → native code in-process)',
-        CompilationMode.JitThenAotWithPgo =>
-          'Mode 5: JIT-then-AOT-PGO (run JIT, save .ldp, AOT-compile for release)',
-      };
+    CompilationMode.TreeWalking =>
+      'Mode 1: Tree-walking interpretation (baseline)',
+    CompilationMode.AotNoProfile =>
+      'Mode 2: AOT-no-profile (typed → native, untyped → runtime calls)',
+    CompilationMode.AotWithPgo =>
+      'Mode 3: AOT-with-PGO (speculation + deopt anchors from .ldp profile)',
+    CompilationMode.Jit =>
+      'Mode 4: JIT tier-up (live type observations → native code in-process)',
+    CompilationMode.JitThenAotWithPgo =>
+      'Mode 5: JIT-then-AOT-PGO (run JIT, save .ldp, AOT-compile for release)',
+  };
 
   /// Whether this mode requires the deopt mechanism.
   bool requiresDeopt() => switch (this) {
-        CompilationMode.AotWithPgo ||
-        CompilationMode.Jit ||
-        CompilationMode.JitThenAotWithPgo =>
-          true,
-        _ => false,
-      };
+    CompilationMode.AotWithPgo ||
+    CompilationMode.Jit ||
+    CompilationMode.JitThenAotWithPgo => true,
+    _ => false,
+  };
 
   /// Whether this mode needs a `.ldp` profile artefact as **input**.
   bool requiresProfileInput() => switch (this) {
-        CompilationMode.AotWithPgo || CompilationMode.JitThenAotWithPgo => true,
-        _ => false,
-      };
+    CompilationMode.AotWithPgo || CompilationMode.JitThenAotWithPgo => true,
+    _ => false,
+  };
 
   /// Whether this mode **writes** a `.ldp` artefact.
   bool writesProfile() => switch (this) {
-        CompilationMode.Jit || CompilationMode.JitThenAotWithPgo => true,
-        _ => false,
-      };
+    CompilationMode.Jit || CompilationMode.JitThenAotWithPgo => true,
+    _ => false,
+  };
 
   /// Approximate speedup range over tree-walking interpretation at
   /// the given typing tier (spec ballpark figures, not guarantees).
@@ -115,12 +115,12 @@ enum CompilationMode {
 
   @override
   String toString() => switch (this) {
-        CompilationMode.TreeWalking => 'tree-walking',
-        CompilationMode.AotNoProfile => 'aot-no-profile',
-        CompilationMode.AotWithPgo => 'aot-with-pgo',
-        CompilationMode.Jit => 'jit',
-        CompilationMode.JitThenAotWithPgo => 'jit-then-aot-pgo',
-      };
+    CompilationMode.TreeWalking => 'tree-walking',
+    CompilationMode.AotNoProfile => 'aot-no-profile',
+    CompilationMode.AotWithPgo => 'aot-with-pgo',
+    CompilationMode.Jit => 'jit',
+    CompilationMode.JitThenAotWithPgo => 'jit-then-aot-pgo',
+  };
 }
 
 /// The 70% recommendation boundary at `f32` precision, mirroring the

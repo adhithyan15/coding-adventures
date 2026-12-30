@@ -15,66 +15,96 @@ void main() {
     });
 
     test('toString delegates to label', () {
-      expect(const JitPromotionThreshold(callCount: 0).toString(),
-          equals('compile-before-first-call'));
-      expect(const JitPromotionThreshold(callCount: 7).toString(),
-          equals('after-7-calls'));
+      expect(
+        const JitPromotionThreshold(callCount: 0).toString(),
+        equals('compile-before-first-call'),
+      );
+      expect(
+        const JitPromotionThreshold(callCount: 7).toString(),
+        equals('after-7-calls'),
+      );
     });
 
     test('threshold equality and hash codes', () {
       expect(
-          const JitPromotionThreshold(callCount: 10) ==
-              const JitPromotionThreshold(callCount: 10),
-          isTrue);
+        const JitPromotionThreshold(callCount: 10) ==
+            const JitPromotionThreshold(callCount: 10),
+        isTrue,
+      );
       expect(
-          const JitPromotionThreshold(callCount: 10) ==
-              const JitPromotionThreshold(callCount: 11),
-          isFalse);
+        const JitPromotionThreshold(callCount: 10) ==
+            const JitPromotionThreshold(callCount: 11),
+        isFalse,
+      );
       expect(const JitPromotionThreshold(callCount: 10) == 'x', isFalse);
-      expect(const JitPromotionThreshold(callCount: 10).hashCode,
-          equals(const JitPromotionThreshold(callCount: 10).hashCode));
+      expect(
+        const JitPromotionThreshold(callCount: 10).hashCode,
+        equals(const JitPromotionThreshold(callCount: 10).hashCode),
+      );
     });
   });
 
   group('mode edges', () {
     test('descriptions for all modes', () {
-      expect(CompilationMode.TreeWalking.description(),
-          equals('Mode 1: Tree-walking interpretation (baseline)'));
       expect(
-          CompilationMode.AotNoProfile.description(),
-          equals('Mode 2: AOT-no-profile '
-              '(typed → native, untyped → runtime calls)'));
+        CompilationMode.TreeWalking.description(),
+        equals('Mode 1: Tree-walking interpretation (baseline)'),
+      );
       expect(
-          CompilationMode.AotWithPgo.description(),
-          equals('Mode 3: AOT-with-PGO '
-              '(speculation + deopt anchors from .ldp profile)'));
+        CompilationMode.AotNoProfile.description(),
+        equals(
+          'Mode 2: AOT-no-profile '
+          '(typed → native, untyped → runtime calls)',
+        ),
+      );
       expect(
-          CompilationMode.Jit.description(),
-          equals('Mode 4: JIT tier-up '
-              '(live type observations → native code in-process)'));
+        CompilationMode.AotWithPgo.description(),
+        equals(
+          'Mode 3: AOT-with-PGO '
+          '(speculation + deopt anchors from .ldp profile)',
+        ),
+      );
       expect(
-          CompilationMode.JitThenAotWithPgo.description(),
-          equals('Mode 5: JIT-then-AOT-PGO '
-              '(run JIT, save .ldp, AOT-compile for release)'));
+        CompilationMode.Jit.description(),
+        equals(
+          'Mode 4: JIT tier-up '
+          '(live type observations → native code in-process)',
+        ),
+      );
+      expect(
+        CompilationMode.JitThenAotWithPgo.description(),
+        equals(
+          'Mode 5: JIT-then-AOT-PGO '
+          '(run JIT, save .ldp, AOT-compile for release)',
+        ),
+      );
     });
 
     test('displays for all modes', () {
       expect(CompilationMode.TreeWalking.toString(), equals('tree-walking'));
       expect(CompilationMode.AotWithPgo.toString(), equals('aot-with-pgo'));
-      expect(CompilationMode.JitThenAotWithPgo.toString(),
-          equals('jit-then-aot-pgo'));
+      expect(
+        CompilationMode.JitThenAotWithPgo.toString(),
+        equals('jit-then-aot-pgo'),
+      );
     });
 
     test('boundary compares at f32 precision like the reference', () {
       // 0.69999999 rounds to 0.7f32 → AOT (naive f64 says Jit).
-      expect(CompilationMode.recommendedFor(const Partial(0.69999999)),
-          equals(CompilationMode.AotNoProfile));
+      expect(
+        CompilationMode.recommendedFor(const Partial(0.69999999)),
+        equals(CompilationMode.AotNoProfile),
+      );
       // Clearly below stays Jit on both sides.
-      expect(CompilationMode.recommendedFor(const Partial(0.699999)),
-          equals(CompilationMode.Jit));
+      expect(
+        CompilationMode.recommendedFor(const Partial(0.699999)),
+        equals(CompilationMode.Jit),
+      );
       // NaN is unordered → Jit.
-      expect(CompilationMode.recommendedFor(Partial(double.nan)),
-          equals(CompilationMode.Jit));
+      expect(
+        CompilationMode.recommendedFor(Partial(double.nan)),
+        equals(CompilationMode.Jit),
+      );
     });
   });
 
@@ -142,19 +172,20 @@ void main() {
     test('canonical lists have expected contents', () {
       expect(numericTypes, hasLength(10));
       expect(
-          numericTypes,
-          equals([
-            'i8',
-            'i16',
-            'i32',
-            'i64',
-            'u8',
-            'u16',
-            'u32',
-            'u64',
-            'f32',
-            'f64'
-          ]));
+        numericTypes,
+        equals([
+          'i8',
+          'i16',
+          'i32',
+          'i64',
+          'u8',
+          'u16',
+          'u32',
+          'u64',
+          'f32',
+          'f64',
+        ]),
+      );
       expect(primitiveTypes, equals(['bool', 'nil', 'symbol', 'str']));
       expect(allCanonicalTypes, hasLength(16));
       expect(allCanonicalTypes.contains('any'), isFalse);
@@ -171,9 +202,17 @@ void main() {
         returnType: 'any',
         instructions: [
           iir.IIRInstr(
-              op: 'const', dest: 'a', srcs: [iir.OpInt(1)], typeHint: 'i64'),
+            op: 'const',
+            dest: 'a',
+            srcs: [iir.OpInt(1)],
+            typeHint: 'i64',
+          ),
           iir.IIRInstr(
-              op: 'const', dest: 'b', srcs: [iir.OpInt(2)], typeHint: 'any'),
+            op: 'const',
+            dest: 'b',
+            srcs: [iir.OpInt(2)],
+            typeHint: 'any',
+          ),
         ],
       );
       final module = iir.IIRModule(name: 'm', language: 'twig')
@@ -201,7 +240,11 @@ void main() {
         returnType: 'void',
         instructions: [
           iir.IIRInstr(
-              op: 'const', dest: 'a', srcs: [iir.OpInt(1)], typeHint: 'i64'),
+            op: 'const',
+            dest: 'a',
+            srcs: [iir.OpInt(1)],
+            typeHint: 'i64',
+          ),
         ],
       );
       final untyped = iir.IIRFunction(
@@ -210,16 +253,22 @@ void main() {
         returnType: 'void',
         instructions: [
           iir.IIRInstr(
-              op: 'const', dest: 'b', srcs: [iir.OpVar('x')], typeHint: 'any'),
+            op: 'const',
+            dest: 'b',
+            srcs: [iir.OpVar('x')],
+            typeHint: 'any',
+          ),
         ],
       );
       final module = iir.IIRModule(name: 'm', language: 'twig')
         ..functions.addAll([typed, untyped]);
       final adv = advise(module);
-      expect(
-          [for (final f in adv.fullyUntypedFunctions()) f.name], equals(['u']));
-      expect(
-          [for (final f in adv.fullyTypedFunctions()) f.name], equals(['t']));
+      expect([
+        for (final f in adv.fullyUntypedFunctions()) f.name,
+      ], equals(['u']));
+      expect([
+        for (final f in adv.fullyTypedFunctions()) f.name,
+      ], equals(['t']));
     });
 
     test('function summary pins widths exactly', () {
@@ -231,11 +280,14 @@ void main() {
         typedFraction: 0.0,
       );
       expect(
-          fa.summary(),
-          equals('my_fn                           '
-              'tier=Untyped             '
-              'mode=jit                 '
-              'jit=after-100-calls  typed=0%'));
+        fa.summary(),
+        equals(
+          'my_fn                           '
+          'tier=Untyped             '
+          'mode=jit                 '
+          'jit=after-100-calls  typed=0%',
+        ),
+      );
     });
 
     test('long names are not padded', () {
@@ -247,10 +299,9 @@ void main() {
         typedFraction: 0.0,
       );
       expect(
-          fa
-              .summary()
-              .startsWith('a_very_long_function_name_over_thirty  tier='),
-          isTrue);
+        fa.summary().startsWith('a_very_long_function_name_over_thirty  tier='),
+        isTrue,
+      );
     });
 
     test('summary pads astral names by scalar count', () {
@@ -285,8 +336,10 @@ void main() {
       );
       final lines = adv.summary().split('\n');
       expect(lines, hasLength(2));
-      expect(lines[0],
-          equals('Module: m  tier=Partial(50%)  mode=jit  warnings=0'));
+      expect(
+        lines[0],
+        equals('Module: m  tier=Partial(50%)  mode=jit  warnings=0'),
+      );
       expect(lines[1], startsWith('  fn  f'));
     });
 
@@ -299,126 +352,137 @@ void main() {
         typedFraction: 0.0,
       );
       expect(
-          fa ==
-              const FunctionAdvisory(
-                name: 'f',
-                tier: Untyped(),
-                mode: CompilationMode.Jit,
-                jitThreshold: JitPromotionThreshold(callCount: 100),
-                typedFraction: 0.0,
-              ),
-          isTrue);
+        fa ==
+            const FunctionAdvisory(
+              name: 'f',
+              tier: Untyped(),
+              mode: CompilationMode.Jit,
+              jitThreshold: JitPromotionThreshold(callCount: 100),
+              typedFraction: 0.0,
+            ),
+        isTrue,
+      );
       expect(
-          fa ==
-              const FunctionAdvisory(
-                name: 'g',
-                tier: Untyped(),
-                mode: CompilationMode.Jit,
-                jitThreshold: JitPromotionThreshold(callCount: 100),
-                typedFraction: 0.0,
-              ),
-          isFalse);
+        fa ==
+            const FunctionAdvisory(
+              name: 'g',
+              tier: Untyped(),
+              mode: CompilationMode.Jit,
+              jitThreshold: JitPromotionThreshold(callCount: 100),
+              typedFraction: 0.0,
+            ),
+        isFalse,
+      );
       expect(
-          fa ==
-              const FunctionAdvisory(
-                name: 'f',
-                tier: FullyTyped(),
-                mode: CompilationMode.Jit,
-                jitThreshold: JitPromotionThreshold(callCount: 100),
-                typedFraction: 0.0,
-              ),
-          isFalse);
+        fa ==
+            const FunctionAdvisory(
+              name: 'f',
+              tier: FullyTyped(),
+              mode: CompilationMode.Jit,
+              jitThreshold: JitPromotionThreshold(callCount: 100),
+              typedFraction: 0.0,
+            ),
+        isFalse,
+      );
       expect(
-          fa ==
-              const FunctionAdvisory(
-                name: 'f',
-                tier: Untyped(),
-                mode: CompilationMode.AotNoProfile,
-                jitThreshold: JitPromotionThreshold(callCount: 100),
-                typedFraction: 0.0,
-              ),
-          isFalse);
+        fa ==
+            const FunctionAdvisory(
+              name: 'f',
+              tier: Untyped(),
+              mode: CompilationMode.AotNoProfile,
+              jitThreshold: JitPromotionThreshold(callCount: 100),
+              typedFraction: 0.0,
+            ),
+        isFalse,
+      );
       expect(
-          fa ==
-              const FunctionAdvisory(
-                name: 'f',
-                tier: Untyped(),
-                mode: CompilationMode.Jit,
-                jitThreshold: JitPromotionThreshold(callCount: 10),
-                typedFraction: 0.0,
-              ),
-          isFalse);
+        fa ==
+            const FunctionAdvisory(
+              name: 'f',
+              tier: Untyped(),
+              mode: CompilationMode.Jit,
+              jitThreshold: JitPromotionThreshold(callCount: 10),
+              typedFraction: 0.0,
+            ),
+        isFalse,
+      );
       expect(
-          fa ==
-              const FunctionAdvisory(
-                name: 'f',
-                tier: Untyped(),
-                mode: CompilationMode.Jit,
-                jitThreshold: JitPromotionThreshold(callCount: 100),
-                typedFraction: 0.5,
-              ),
-          isFalse);
+        fa ==
+            const FunctionAdvisory(
+              name: 'f',
+              tier: Untyped(),
+              mode: CompilationMode.Jit,
+              jitThreshold: JitPromotionThreshold(callCount: 100),
+              typedFraction: 0.5,
+            ),
+        isFalse,
+      );
       expect(fa == 'f', isFalse);
       expect(fa.hashCode, equals(fa.hashCode));
 
       CompilationAdvisory ca() => CompilationAdvisory(
-            moduleName: 'm',
-            moduleTier: const Untyped(),
-            recommendedMode: CompilationMode.Jit,
-            warningCount: 0,
-            functions: const [fa],
-          );
+        moduleName: 'm',
+        moduleTier: const Untyped(),
+        recommendedMode: CompilationMode.Jit,
+        warningCount: 0,
+        functions: const [fa],
+      );
       expect(ca() == ca(), isTrue);
       expect(
-          ca() ==
-              CompilationAdvisory(
-                moduleName: 'x',
-                moduleTier: const Untyped(),
-                recommendedMode: CompilationMode.Jit,
-                warningCount: 0,
-                functions: const [fa],
-              ),
-          isFalse);
+        ca() ==
+            CompilationAdvisory(
+              moduleName: 'x',
+              moduleTier: const Untyped(),
+              recommendedMode: CompilationMode.Jit,
+              warningCount: 0,
+              functions: const [fa],
+            ),
+        isFalse,
+      );
       expect(
-          ca() ==
-              CompilationAdvisory(
-                moduleName: 'm',
-                moduleTier: const FullyTyped(),
-                recommendedMode: CompilationMode.Jit,
-                warningCount: 0,
-                functions: const [fa],
-              ),
-          isFalse);
+        ca() ==
+            CompilationAdvisory(
+              moduleName: 'm',
+              moduleTier: const FullyTyped(),
+              recommendedMode: CompilationMode.Jit,
+              warningCount: 0,
+              functions: const [fa],
+            ),
+        isFalse,
+      );
       expect(
-          ca() ==
-              CompilationAdvisory(
-                moduleName: 'm',
-                moduleTier: const Untyped(),
-                recommendedMode: CompilationMode.AotNoProfile,
-                warningCount: 0,
-                functions: const [fa],
-              ),
-          isFalse);
+        ca() ==
+            CompilationAdvisory(
+              moduleName: 'm',
+              moduleTier: const Untyped(),
+              recommendedMode: CompilationMode.AotNoProfile,
+              warningCount: 0,
+              functions: const [fa],
+            ),
+        isFalse,
+      );
       expect(
-          ca() ==
-              CompilationAdvisory(
-                moduleName: 'm',
-                moduleTier: const Untyped(),
-                recommendedMode: CompilationMode.Jit,
-                warningCount: 3,
-                functions: const [fa],
-              ),
-          isFalse);
+        ca() ==
+            CompilationAdvisory(
+              moduleName: 'm',
+              moduleTier: const Untyped(),
+              recommendedMode: CompilationMode.Jit,
+              warningCount: 3,
+              functions: const [fa],
+            ),
+        isFalse,
+      );
       expect(
-          ca() ==
-              CompilationAdvisory(
-                moduleName: 'm',
-                moduleTier: const Untyped(),
-                recommendedMode: CompilationMode.Jit,
-                warningCount: 0,
-                functions: const [],
-              ),
-          isFalse);
+        ca() ==
+            CompilationAdvisory(
+              moduleName: 'm',
+              moduleTier: const Untyped(),
+              recommendedMode: CompilationMode.Jit,
+              warningCount: 0,
+              functions: const [],
+            ),
+        isFalse,
+      );
       const otherFa = FunctionAdvisory(
         name: 'g',
         tier: Untyped(),
@@ -427,27 +491,28 @@ void main() {
         typedFraction: 0.0,
       );
       expect(
-          ca() ==
-              CompilationAdvisory(
-                moduleName: 'm',
-                moduleTier: const Untyped(),
-                recommendedMode: CompilationMode.Jit,
-                warningCount: 0,
-                functions: const [otherFa],
-              ),
-          isFalse);
+        ca() ==
+            CompilationAdvisory(
+              moduleName: 'm',
+              moduleTier: const Untyped(),
+              recommendedMode: CompilationMode.Jit,
+              warningCount: 0,
+              functions: const [otherFa],
+            ),
+        isFalse,
+      );
       expect(ca() == 'm', isFalse);
       expect(ca().hashCode, equals(ca().hashCode));
     });
 
     test('percent formats ties to even and specials', () {
       String pct(double f) => FunctionAdvisory(
-            name: 'f',
-            tier: const Untyped(),
-            mode: CompilationMode.Jit,
-            jitThreshold: const JitPromotionThreshold(callCount: 100),
-            typedFraction: f,
-          ).summary().split('typed=').last;
+        name: 'f',
+        tier: const Untyped(),
+        mode: CompilationMode.Jit,
+        jitThreshold: const JitPromotionThreshold(callCount: 100),
+        typedFraction: f,
+      ).summary().split('typed=').last;
       expect(pct(0.125), equals('12%'));
       expect(pct(0.135), equals('14%'));
       expect(pct(0.126), equals('13%'));

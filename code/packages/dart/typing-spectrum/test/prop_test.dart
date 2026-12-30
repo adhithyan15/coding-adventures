@@ -19,48 +19,53 @@ void _check(String name, Verdict verdict) {
 /// Adversarial fractions: unit range, ties, negatives, huge,
 /// infinities, NaN.
 Gen<double> _fraction() => Gen.oneOf([
-      Gen.integer(BigInt.zero, BigInt.from(100)).map((k) => k.toInt() / 100),
-      Gen.integer(BigInt.from(-200), BigInt.from(300))
-          .map((k) => k.toInt() / 179),
-      Gen.constant(double.nan),
-      Gen.constant(double.infinity),
-      Gen.constant(double.negativeInfinity),
-      Gen.constant(0.69999999),
-      Gen.constant(0.70000001),
-      Gen.constant(1e16),
-      Gen.constant(-1e16),
-    ]);
+  Gen.integer(BigInt.zero, BigInt.from(100)).map((k) => k.toInt() / 100),
+  Gen.integer(BigInt.from(-200), BigInt.from(300)).map((k) => k.toInt() / 179),
+  Gen.constant(double.nan),
+  Gen.constant(double.infinity),
+  Gen.constant(double.negativeInfinity),
+  Gen.constant(0.69999999),
+  Gen.constant(0.70000001),
+  Gen.constant(1e16),
+  Gen.constant(-1e16),
+]);
 
 Gen<TypingTier> _tier() => Gen.oneOf([
-      Gen.constant(const Untyped()),
-      Gen.constant(const FullyTyped()),
-      _fraction().map(Partial.new),
-    ]);
+  Gen.constant(const Untyped()),
+  Gen.constant(const FullyTyped()),
+  _fraction().map(Partial.new),
+]);
 
-Gen<iir.IIRInstr> _instr() => Gen.tuple3(
-        Gen.oneOf([
-          Gen.constant('const'),
-          Gen.constant('add'),
-          Gen.constant('ret_void')
-        ]),
-        Gen.boolean(),
-        Gen.boolean())
-    .map((t) => iir.IIRInstr(
+Gen<iir.IIRInstr> _instr() =>
+    Gen.tuple3(
+      Gen.oneOf([
+        Gen.constant('const'),
+        Gen.constant('add'),
+        Gen.constant('ret_void'),
+      ]),
+      Gen.boolean(),
+      Gen.boolean(),
+    ).map(
+      (t) => iir.IIRInstr(
         op: t.$1,
         dest: t.$2 ? 'v' : null,
         srcs: [iir.OpInt(1)],
-        typeHint: t.$3 ? 'i64' : 'any'));
+        typeHint: t.$3 ? 'i64' : 'any',
+      ),
+    );
 
 Gen<iir.IIRModule> _module() =>
     Gen.list(0, 3, Gen.list(0, 4, _instr())).map((funcs) {
       final module = iir.IIRModule(name: 'prop', language: 'twig');
       for (var i = 0; i < funcs.length; i++) {
-        module.functions.add(iir.IIRFunction(
-          name: 'f$i',
-          params: [],
-          returnType: 'void',
-          instructions: funcs[i],
-        ));
+        module.functions.add(
+          iir.IIRFunction(
+            name: 'f$i',
+            params: [],
+            returnType: 'void',
+            instructions: funcs[i],
+          ),
+        );
       }
       return module;
     });

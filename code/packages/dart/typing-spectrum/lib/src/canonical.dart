@@ -71,12 +71,7 @@ const List<String> numericTypes = [
 ];
 
 /// All non-numeric primitive types.
-const List<String> primitiveTypes = [
-  typeBool,
-  typeNil,
-  typeSymbol,
-  typeStr,
-];
+const List<String> primitiveTypes = [typeBool, typeNil, typeSymbol, typeStr];
 
 /// All canonical types (numeric + primitive + structural).
 ///
@@ -136,92 +131,92 @@ String? mapFrontendType(String frontendType, String language) {
 bool isCanonical(String typeStr) => allCanonicalTypes.contains(typeStr);
 
 String? _mapTwigLike(String t) => switch (t) {
-      'int' || 'integer' || 'Integer' => typeI64,
-      'float' || 'double' || 'Float' => typeF64,
-      'bool' || 'boolean' || 'Bool' => typeBool,
-      'string' || 'String' => typeStr,
-      'nil' || 'null' || 'Nil' => typeNil,
-      'symbol' || 'Symbol' => typeSymbol,
-      'closure' || 'fn' || 'lambda' => typeClosure,
-      'cons' || 'pair' => typeCons,
-      _ => null,
-    };
+  'int' || 'integer' || 'Integer' => typeI64,
+  'float' || 'double' || 'Float' => typeF64,
+  'bool' || 'boolean' || 'Bool' => typeBool,
+  'string' || 'String' => typeStr,
+  'nil' || 'null' || 'Nil' => typeNil,
+  'symbol' || 'Symbol' => typeSymbol,
+  'closure' || 'fn' || 'lambda' => typeClosure,
+  'cons' || 'pair' => typeCons,
+  _ => null,
+};
 
 String? _mapTypescript(String t) => switch (t) {
-      // `number` is always f64; `bigint` intentionally unmapped.
-      'number' => typeF64,
-      'boolean' => typeBool,
-      'string' => typeStr,
-      'null' || 'undefined' => typeNil,
-      // Dead: 'symbol' is canonical, so the pass-through above always
-      // intercepts it (same shadowing exists in the reference).
-      // coverage:ignore-start
-      'symbol' => typeSymbol,
-      // coverage:ignore-end
-      'Function' || '(...args: any[]) => any' => typeClosure,
-      _ => null,
-    };
+  // `number` is always f64; `bigint` intentionally unmapped.
+  'number' => typeF64,
+  'boolean' => typeBool,
+  'string' => typeStr,
+  'null' || 'undefined' => typeNil,
+  // Dead: 'symbol' is canonical, so the pass-through above always
+  // intercepts it (same shadowing exists in the reference).
+  // coverage:ignore-start
+  'symbol' => typeSymbol,
+  // coverage:ignore-end
+  'Function' || '(...args: any[]) => any' => typeClosure,
+  _ => null,
+};
 
 String? _mapRuby(String t) => switch (t) {
-      'Integer' => typeI64,
-      'Float' => typeF64,
-      'TrueClass' || 'FalseClass' || 'T::Boolean' => typeBool,
-      'String' => typeStr,
-      'Symbol' => typeSymbol,
-      'NilClass' => typeNil,
-      'Proc' || 'Method' || 'UnboundMethod' => typeClosure,
-      _ => null,
-    };
+  'Integer' => typeI64,
+  'Float' => typeF64,
+  'TrueClass' || 'FalseClass' || 'T::Boolean' => typeBool,
+  'String' => typeStr,
+  'Symbol' => typeSymbol,
+  'NilClass' => typeNil,
+  'Proc' || 'Method' || 'UnboundMethod' => typeClosure,
+  _ => null,
+};
 
 String? _mapHack(String t) => switch (t) {
-      'int' => typeI64,
-      'float' => typeF64,
-      // Dead: 'bool' is canonical, so the pass-through above always
-      // intercepts it (same shadowing exists in the reference).
-      // coverage:ignore-start
-      'bool' => typeBool,
-      // coverage:ignore-end
-      'string' => typeStr,
-      'null' => typeNil,
-      _ => null,
-    };
+  'int' => typeI64,
+  'float' => typeF64,
+  // Dead: 'bool' is canonical, so the pass-through above always
+  // intercepts it (same shadowing exists in the reference).
+  // coverage:ignore-start
+  'bool' => typeBool,
+  // coverage:ignore-end
+  'string' => typeStr,
+  'null' => typeNil,
+  _ => null,
+};
 
 String? _mapPython(String t) => switch (t) {
-      'int' || 'Int' => typeI64,
-      'float' || 'Float' => typeF64,
-      'bool' || 'Bool' => typeBool,
-      'str' || 'Str' => typeStr,
-      'None' || 'NoneType' => typeNil,
-      _ => null,
-    };
+  'int' || 'Int' => typeI64,
+  'float' || 'Float' => typeF64,
+  'bool' || 'Bool' => typeBool,
+  'str' || 'Str' => typeStr,
+  'None' || 'NoneType' => typeNil,
+  _ => null,
+};
 
 String? _mapRustLike(String t) => switch (t) {
-      // Dead: these are all canonical, so the pass-through above
-      // always intercepts them (same shadowing exists in the
-      // reference, which lists the full vocabulary defensively).
-      // coverage:ignore-start
-      'i8' => typeI8,
-      'i16' => typeI16,
-      'i32' => typeI32,
-      'i64' => typeI64,
-      'u8' => typeU8,
-      'u16' => typeU16,
-      'u32' => typeU32,
-      'u64' => typeU64,
-      'f32' => typeF32,
-      'f64' => typeF64,
-      'bool' => typeBool,
-      // coverage:ignore-end
-      // C aliases.
-      'char' => typeU8,
-      'short' => typeI16,
-      'int' || 'long' => typeI32,
-      'long long' => typeI64,
-      'unsigned char' => typeU8,
-      'unsigned short' => typeU16,
-      'unsigned int' || 'unsigned long' => typeU32,
-      'unsigned long long' => typeU64,
-      'float' => typeF32,
-      'double' => typeF64,
-      _ => null,
-    };
+  // Dead: these are all canonical, so the pass-through above
+  // always intercepts them (same shadowing exists in the
+  // reference, which lists the full vocabulary defensively).
+  // coverage:ignore-start
+  'i8' => typeI8,
+  'i16' => typeI16,
+  'i32' => typeI32,
+  'i64' => typeI64,
+  'u8' => typeU8,
+  'u16' => typeU16,
+  'u32' => typeU32,
+  'u64' => typeU64,
+  'f32' => typeF32,
+  'f64' => typeF64,
+  'bool' => typeBool,
+  // coverage:ignore-end
+  // C aliases.
+  'char' => typeU8,
+  'short' => typeI16,
+  'int' || 'long' => typeI32,
+  'long long' => typeI64,
+  'unsigned char' => typeU8,
+  'unsigned short' => typeU16,
+  'unsigned int' || 'unsigned long' => typeU32,
+  'unsigned long long' => typeU64,
+  'float' => typeF32,
+  'double' => typeF64,
+  _ => null,
+};

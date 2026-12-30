@@ -39,9 +39,12 @@ void main() {
       var prev = 0xFFFFFFFF;
       for (final f in fracs) {
         final t = JitPromotionThreshold.forTier(Partial(f));
-        expect(t.callCount <= prev, isTrue,
-            reason:
-                'threshold non-monotonic at fraction=$f: ${t.callCount} > $prev');
+        expect(
+          t.callCount <= prev,
+          isTrue,
+          reason:
+              'threshold non-monotonic at fraction=$f: ${t.callCount} > $prev',
+        );
         prev = t.callCount;
       }
     });
@@ -59,12 +62,18 @@ void main() {
     });
 
     test('label matches expected strings', () {
-      expect(const JitPromotionThreshold(callCount: 0).label(),
-          equals('compile-before-first-call'));
-      expect(const JitPromotionThreshold(callCount: 10).label(),
-          equals('after-10-calls'));
-      expect(const JitPromotionThreshold(callCount: 100).label(),
-          equals('after-100-calls'));
+      expect(
+        const JitPromotionThreshold(callCount: 0).label(),
+        equals('compile-before-first-call'),
+      );
+      expect(
+        const JitPromotionThreshold(callCount: 10).label(),
+        equals('after-10-calls'),
+      );
+      expect(
+        const JitPromotionThreshold(callCount: 100).label(),
+        equals('after-100-calls'),
+      );
     });
   });
 }

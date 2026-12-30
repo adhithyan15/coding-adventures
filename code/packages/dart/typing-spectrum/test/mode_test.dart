@@ -8,27 +8,39 @@ import 'package:test/test.dart';
 void main() {
   group('mode', () {
     test('fully typed recommends aot no profile', () {
-      expect(CompilationMode.recommendedFor(const FullyTyped()),
-          equals(CompilationMode.AotNoProfile));
+      expect(
+        CompilationMode.recommendedFor(const FullyTyped()),
+        equals(CompilationMode.AotNoProfile),
+      );
     });
 
     test('partial high recommends aot no profile', () {
-      expect(CompilationMode.recommendedFor(const Partial(0.70)),
-          equals(CompilationMode.AotNoProfile));
-      expect(CompilationMode.recommendedFor(const Partial(0.99)),
-          equals(CompilationMode.AotNoProfile));
+      expect(
+        CompilationMode.recommendedFor(const Partial(0.70)),
+        equals(CompilationMode.AotNoProfile),
+      );
+      expect(
+        CompilationMode.recommendedFor(const Partial(0.99)),
+        equals(CompilationMode.AotNoProfile),
+      );
     });
 
     test('partial low recommends jit', () {
-      expect(CompilationMode.recommendedFor(const Partial(0.69)),
-          equals(CompilationMode.Jit));
-      expect(CompilationMode.recommendedFor(const Partial(0.10)),
-          equals(CompilationMode.Jit));
+      expect(
+        CompilationMode.recommendedFor(const Partial(0.69)),
+        equals(CompilationMode.Jit),
+      );
+      expect(
+        CompilationMode.recommendedFor(const Partial(0.10)),
+        equals(CompilationMode.Jit),
+      );
     });
 
     test('untyped recommends jit', () {
-      expect(CompilationMode.recommendedFor(const Untyped()),
-          equals(CompilationMode.Jit));
+      expect(
+        CompilationMode.recommendedFor(const Untyped()),
+        equals(CompilationMode.Jit),
+      );
     });
 
     test('deopt requirement correct', () {
@@ -63,8 +75,11 @@ void main() {
       ]) {
         for (final mode in CompilationMode.values) {
           final (lo, hi) = mode.expectedSpeedupOverInterp(tier);
-          expect(lo <= hi, isTrue,
-              reason: 'mode=$mode, tier=$tier: lo=$lo > hi=$hi');
+          expect(
+            lo <= hi,
+            isTrue,
+            reason: 'mode=$mode, tier=$tier: lo=$lo > hi=$hi',
+          );
           expect(lo >= 1, isTrue, reason: 'speedup below 1× for $mode');
         }
       }

@@ -120,20 +120,22 @@ FuzzOutcome _target(Uint8List input, CoverageBitmap cov) {
     final module = iir.IIRModule(name: 'fuzz', language: 'twig');
     final nFuncs = _at(input, 2) % 3;
     for (var f = 0; f < nFuncs; f++) {
-      module.functions.add(iir.IIRFunction(
-        name: 'f$f',
-        params: [],
-        returnType: 'void',
-        instructions: [
-          for (var i = 0, n = _at(input, 3 + f) % 5; i < n; i++)
-            iir.IIRInstr(
-              op: _at(input, 30 + f * 8 + i).isEven ? 'const' : 'add',
-              dest: _at(input, 31 + f * 8 + i).isEven ? null : 'v$i',
-              srcs: [iir.OpInt(i)],
-              typeHint: _hints[_at(input, 32 + f * 8 + i) % _hints.length],
-            ),
-        ],
-      ));
+      module.functions.add(
+        iir.IIRFunction(
+          name: 'f$f',
+          params: [],
+          returnType: 'void',
+          instructions: [
+            for (var i = 0, n = _at(input, 3 + f) % 5; i < n; i++)
+              iir.IIRInstr(
+                op: _at(input, 30 + f * 8 + i).isEven ? 'const' : 'add',
+                dest: _at(input, 31 + f * 8 + i).isEven ? null : 'v$i',
+                srcs: [iir.OpInt(i)],
+                typeHint: _hints[_at(input, 32 + f * 8 + i) % _hints.length],
+              ),
+          ],
+        ),
+      );
     }
     // Sometimes run inference first (the documented pipeline).
     if (_at(input, 4).isEven) {
@@ -162,34 +164,40 @@ FuzzOutcome _target(Uint8List input, CoverageBitmap cov) {
 }
 
 List<Uint8List> get _corpus => [
-      Uint8List(0),
-      Uint8List.fromList(List<int>.filled(16, 0x00)),
-      Uint8List.fromList(List<int>.filled(32, 0xff)),
-      Uint8List.fromList(List<int>.generate(48, (i) => (i * 7 + 3) & 0xff)),
-    ];
+  Uint8List(0),
+  Uint8List.fromList(List<int>.filled(16, 0x00)),
+  Uint8List.fromList(List<int>.filled(32, 0xff)),
+  Uint8List.fromList(List<int>.generate(48, (i) => (i * 7 + 3) & 0xff)),
+];
 
 /// Runs the campaign over [_corpus] with [_target].
 ///
 /// The committed test uses the defaults (2,000 iterations, seed
 /// 643); longer ad-hoc runs import this file and pass bigger budgets.
 FuzzReport runCampaign({int maxIterations = 2000, BigInt? seed}) => fuzzTarget(
-      _corpus,
-      FuzzOptions(
-          maxIterations: maxIterations,
-          maxInputLen: 96,
-          seed: seed ?? BigInt.from(643)),
-      _target,
-    );
+  _corpus,
+  FuzzOptions(
+    maxIterations: maxIterations,
+    maxInputLen: 96,
+    seed: seed ?? BigInt.from(643),
+  ),
+  _target,
+);
 
 void main() {
   group('fuzz campaign', () {
     test('bounded run: total, deterministic, consistent', () {
       final report = runCampaign();
-      expect(report.crashes, isEmpty,
-          reason: report.crashes
-              .map((c) =>
-                  '${c.signature} ${c.kind} ${c.frames} input=${c.minimalInput}')
-              .join('; '));
+      expect(
+        report.crashes,
+        isEmpty,
+        reason: report.crashes
+            .map(
+              (c) =>
+                  '${c.signature} ${c.kind} ${c.frames} input=${c.minimalInput}',
+            )
+            .join('; '),
+      );
       expect(report.iterations, greaterThan(100));
       expect(report.totalEdges, greaterThan(5));
     });
