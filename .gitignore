@@ -417,3 +417,5 @@ code/sites/data/open-prs.json
 /code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md
 /code/programs/dotnet/build-tool-csharp/CHANGELOG.md
 /code/programs/swift/build-tool/CHANGELOG.md
+
+/code/packages/python/graph/CHANGELOG.md
