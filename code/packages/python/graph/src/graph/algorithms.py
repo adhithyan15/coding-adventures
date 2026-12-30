@@ -24,6 +24,7 @@ from __future__ import annotations
 import heapq
 import math
 from collections import deque
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TypeVar
 
@@ -233,6 +234,61 @@ def has_cycle[T](graph: Graph[T]) -> bool:
                     # Back edge: visited neighbour that isn't our parent → cycle.
                     return True
     return False
+
+
+# ---------------------------------------------------------------------------
+# bridges — undirected cut edges
+# ---------------------------------------------------------------------------
+
+
+def bridges[T](graph: Graph[T]) -> frozenset[frozenset[T]]:
+    """Return undirected edges whose removal increases component count.
+
+    Endpoint sets preserve node equality/hash identity without relying on
+    ``repr`` ordering or on ``Graph.edges()`` tuple orientation.  The explicit
+    DFS frames avoid Python recursion depth limits.  Self-loops are not
+    bridges; edge weights do not affect connectivity.
+
+    Time: O(V + E) for adjacency lists, O(V²) for adjacency matrices.
+    Space: O(V + E) in the conservative bound.
+    """
+    discovered: dict[T, int] = {}
+    low: dict[T, int] = {}
+    parent: dict[T, T] = {}
+    result: set[frozenset[T]] = set()
+    clock = 0
+
+    for root in graph.nodes():
+        if root in discovered:
+            continue
+        discovered[root] = low[root] = clock
+        clock += 1
+        frames: list[tuple[T, Iterator[T]]] = [(root, iter(graph.neighbors(root)))]
+
+        while frames:
+            node, neighbours = frames[-1]
+            try:
+                neighbour = next(neighbours)
+            except StopIteration:
+                frames.pop()
+                if node in parent:
+                    p = parent[node]
+                    low[p] = min(low[p], low[node])
+                    if low[node] > discovered[p]:
+                        result.add(frozenset((p, node)))
+                continue
+
+            if neighbour == node:
+                continue  # A loop cannot disconnect two nodes.
+            if neighbour not in discovered:
+                parent[neighbour] = node
+                discovered[neighbour] = low[neighbour] = clock
+                clock += 1
+                frames.append((neighbour, iter(graph.neighbors(neighbour))))
+            elif node not in parent or neighbour != parent[node]:
+                low[node] = min(low[node], discovered[neighbour])
+
+    return frozenset(result)
 
 
 # ---------------------------------------------------------------------------

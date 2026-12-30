@@ -52,6 +52,24 @@ and totals that overflow binary64 raise `ValueError`. The existing
 `minimum_spanning_tree` remains connected-only and raises `ValueError` when no
 spanning tree exists.
 
+## Bridge query
+
+`bridges(g)` returns a `frozenset` of two-endpoint `frozenset` values for
+undirected cut edges. The result has no iteration order or endpoint
+orientation. This preserves distinct hashable labels even when their `repr()`
+strings match. A self-loop is never a bridge, while a zero-weight edge is
+included whenever deleting it disconnects a component. The iterative query
+handles long paths without recursive Python calls and leaves `g` unchanged.
+
+```python
+from graph import Graph, bridges
+
+g = Graph()
+g.add_edge("A", "B", 0)
+g.add_edge("B", "C")
+assert bridges(g) == frozenset({frozenset(("A", "B")), frozenset(("B", "C"))})
+```
+
 ## Internal representations
 
 Choose at construction time:

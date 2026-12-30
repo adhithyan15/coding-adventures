@@ -8,12 +8,13 @@ Public API::
 
     from graph import Graph, GraphRepr
     from graph import bfs, dfs, is_connected, connected_components
-    from graph import has_cycle, shortest_path, minimum_spanning_tree
+    from graph import has_cycle, shortest_path, minimum_spanning_tree, bridges
 """
 
 from graph.algorithms import (
     MinimumSpanningForest,
     bfs,
+    bridges,
     connected_components,
     dfs,
     has_cycle,
@@ -33,6 +34,7 @@ __all__ = [
     "PropertyBag",
     "PropertyValue",
     "bfs",
+    "bridges",
     "connected_components",
     "dfs",
     "has_cycle",

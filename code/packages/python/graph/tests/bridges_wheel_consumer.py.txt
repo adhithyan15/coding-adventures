@@ -1,0 +1,29 @@
+import graph
+from graph import Graph, GraphRepr, bridges
+
+assert "site-packages" in graph.__file__, graph.__file__
+for representation in GraphRepr:
+    g = Graph(repr=representation)
+    g.add_edge(None, "a", 0)
+    g.add_edge("a", "b", 2)
+    g.add_edge("b", None, 5)
+    g.add_edge("b", "tail", 0)
+    g.add_edge("tail", "tail", 0)
+    assert bridges(g) == frozenset({frozenset(("b", "tail"))})
+    g.remove_edge("b", "tail")
+    assert bridges(g) == frozenset()
+    g.add_edge("b", "tail", 0)
+    assert bridges(g) == frozenset({frozenset(("b", "tail"))})
+class SameRepr:
+    def __repr__(self):
+        return "same"
+
+
+for representation in GraphRepr:
+    a, b, c = SameRepr(), SameRepr(), SameRepr()
+    g = Graph(repr=representation)
+    g.add_edge(a, b)
+    g.add_edge(b, c)
+    assert bridges(g) == frozenset({frozenset((a, b)), frozenset((b, c))})
+
+print("bridge wheel consumer PASS")

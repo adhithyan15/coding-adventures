@@ -15,6 +15,7 @@ from __future__ import annotations
 import itertools
 import math
 import os
+import random
 import re
 import subprocess
 import sys
@@ -31,6 +32,7 @@ from graph import (
     GraphRepr,
     MinimumSpanningForest,
     bfs,
+    bridges,
     connected_components,
     dfs,
     has_cycle,
@@ -1288,6 +1290,129 @@ class TestEdgeCases:
                 for (a, b), weight in expected.items():
                     assert graph.has_edge(a, b)
                     assert graph.edge_weight(a, b) == weight
+
+
+def _bridge_components(
+    nodes: set[int], edges: set[frozenset[int]], removed: frozenset[int] | None = None
+) -> int:
+    """Count components from the test's own edge set, without Graph reads."""
+    unseen = set(nodes)
+    count = 0
+    while unseen:
+        count += 1
+        frontier = [unseen.pop()]
+        while frontier:
+            current = frontier.pop()
+            for edge in edges:
+                if edge == removed or current not in edge or len(edge) != 2:
+                    continue
+                other = next(iter(edge - {current}))
+                if other in unseen:
+                    unseen.remove(other)
+                    frontier.append(other)
+    return count
+
+
+def _bridge_expected(
+    nodes: set[int], edges: set[frozenset[int]]
+) -> frozenset[frozenset[int]]:
+    before = _bridge_components(nodes, edges)
+    return frozenset(
+        edge
+        for edge in edges
+        if len(edge) == 2 and _bridge_components(nodes, edges, edge) > before
+    )
+
+
+def _bridge_accepts(
+    nodes: set[int], edges: set[frozenset[int]], actual: object
+) -> bool:
+    return actual == _bridge_expected(nodes, edges)
+
+
+class TestBridges:
+    @_parametrize("repr", list(GraphRepr))
+    def test_direct_cases(self, repr: GraphRepr) -> None:
+        graph: Graph[int | None] = Graph(repr=repr)
+        assert bridges(graph) == frozenset()
+        graph.add_node(None)
+        graph.add_node(1)
+        assert bridges(graph) == frozenset()
+        graph.add_edge(None, 1, 0)
+        assert bridges(graph) == frozenset({frozenset((None, 1))})
+        graph.add_edge(None, None, 0)
+        assert bridges(graph) == frozenset({frozenset((None, 1))})
+        graph.remove_edge(None, 1)
+        assert bridges(graph) == frozenset()
+        graph.add_edge(None, 1, 2)
+        assert bridges(graph) == frozenset({frozenset((None, 1))})
+
+    @_parametrize("repr", list(GraphRepr))
+    def test_equal_repr_labels(self, repr: GraphRepr) -> None:
+        class Label:
+            def __repr__(self) -> str:
+                return "same"
+
+        left, middle, right = Label(), Label(), Label()
+        graph: Graph[Label] = Graph(repr=repr)
+        graph.add_edge(left, middle)
+        graph.add_edge(middle, right)
+        assert bridges(graph) == frozenset(
+            (frozenset((left, middle)), frozenset((middle, right)))
+        )
+
+    @_parametrize("repr", list(GraphRepr))
+    def test_finite_edge_deletion_oracle(self, repr: GraphRepr) -> None:
+        pairs = [(u, v) for u in range(4) for v in range(u + 1, 4)]
+        for mask in range(1 << len(pairs)):
+            graph: Graph[int] = Graph(repr=repr)
+            nodes = set(range(4))
+            edges: set[frozenset[int]] = set()
+            for node in nodes:
+                graph.add_node(node)
+            for bit, (u, v) in enumerate(pairs):
+                if mask & (1 << bit):
+                    graph.add_edge(u, v, 0 if bit % 2 else 2)
+                    edges.add(frozenset((u, v)))
+            got = bridges(graph)
+            assert _bridge_accepts(nodes, edges, got), (repr, mask, got)
+
+    @_parametrize("repr", list(GraphRepr))
+    def test_seeded_replay_and_negative_controls(self, repr: GraphRepr) -> None:
+        pairs = [(u, v) for u in range(4) for v in range(u, 4)]
+        for seed in range(128):
+            rng = random.Random(seed)
+            graph: Graph[int] = Graph(repr=repr)
+            nodes = set(range(4))
+            edges: set[frozenset[int]] = set()
+            for node in nodes:
+                graph.add_node(node)
+            for step in range(24):
+                u, v = pairs[rng.randrange(len(pairs))]
+                edge = frozenset((u, v))
+                if edge in edges:
+                    graph.remove_edge(u, v)
+                    edges.remove(edge)
+                else:
+                    graph.add_edge(u, v, rng.choice((0, 1, 5)))
+                    edges.add(edge)
+                got = bridges(graph)
+                assert _bridge_accepts(nodes, edges, got), (repr, seed, step)
+        path = {frozenset((0, 1)), frozenset((1, 2))}
+        expected = _bridge_expected({0, 1, 2}, path)
+        assert expected
+        assert not _bridge_accepts({0, 1, 2}, path, frozenset())
+        triangle = path | {frozenset((0, 2))}
+        assert not _bridge_accepts({0, 1, 2}, triangle, expected)
+
+    def test_deep_list_chain(self) -> None:
+        graph: Graph[int] = Graph()
+        for node in range(12000):
+            graph.add_edge(node, node + 1)
+        found = bridges(graph)
+        assert len(found) == 12000
+        assert frozenset((0, 1)) in found
+        assert frozenset((11999, 12000)) in found
 
 
 def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
