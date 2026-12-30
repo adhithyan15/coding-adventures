@@ -247,7 +247,7 @@ fn wrong_transfer_source_is_rejected_and_dispatch_can_retry() {
     });
     assert!(
         matches!(response,
-            Response::Error { code: ErrorCode::RUNTIME_ERROR, job_id: Some(3), ref message }
+            Response::Error { code: ErrorCode::COMPILATION_FAILED, job_id: Some(3), ref message }
             if message.contains("transfer source")
         ),
         "{response:?}"

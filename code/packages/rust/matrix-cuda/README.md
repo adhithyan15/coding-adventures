@@ -50,6 +50,17 @@ for the full design.  Phased rollout, one PR per phase:
 end-to-end GPU acceleration through the same narrow-waist
 abstraction Apple users have had since `matrix-metal` V1.
 
+## Local CUDA placement
+
+Ordinary CUDA dispatch reads tensors at their current buffer residency.
+A local transfer changes the binding without changing the tensor's identity.
+Freeing and reusing the original buffer cannot change where a later
+consumer reads that tensor. See the [local residency contract](../../../specs/MX06-cuda-local-residency.md).
+
+On a CUDA-equipped system, run the placed-dispatch regression with
+`MATRIX_CUDA_TESTS=1 cargo test -p matrix-cuda --test live_residency`.
+This setting makes an unavailable CUDA driver an explicit test failure.
+
 ## Phase 5b additions
 
 This is the big phase.  matrix-cuda is now a fully functional

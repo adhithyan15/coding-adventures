@@ -18,7 +18,7 @@
 
 use crate::buffers::BufferStore;
 use crate::kernels::Kernels;
-use compute_ir::{ComputeGraph, PlacedOp, Residency, CPU_EXECUTOR};
+use compute_ir::{BufferId, ComputeGraph, PlacedOp, Residency, CPU_EXECUTOR};
 use cuda_compute::CudaDevice;
 use executor_protocol::OpTiming;
 use matrix_ir::{Op, TensorId};
@@ -55,7 +55,8 @@ pub fn run(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<Vec<OpTimi
         }
     }
 
-    // ──── Pre-upload constants ────
+    // Track the physical location of each live tensor independently of
+    // graph.tensors, whose residency describes where a value was born.
     let mut residency: HashMap<TensorId, Residency> = HashMap::new();
     for inp in &graph.inputs {
         residency.insert(inp.id, inp.residency);
@@ -74,11 +75,15 @@ pub fn run(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<Vec<OpTimi
 
     for (op_idx, pop) in graph.ops.iter().enumerate() {
         match pop {
-            PlacedOp::Alloc { residency: r, bytes } => {
+            PlacedOp::Alloc {
+                residency: r,
+                bytes,
+            } => {
                 ctx.buffers.alloc(ctx.device, r.buffer, *bytes as usize)?;
             }
             PlacedOp::Free { residency: r } => {
                 ctx.buffers.free(r.buffer);
+                residency.retain(|_, current| current != r);
             }
             PlacedOp::Transfer {
                 tensor,
@@ -87,13 +92,20 @@ pub fn run(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<Vec<OpTimi
                 bytes,
                 ..
             } => {
-                let data = ctx.buffers.read(ctx.device, src.buffer, 0, *bytes as usize)?;
-                if !ctx.buffers.contains(dst.buffer) {
-                    ctx.buffers
-                        .alloc(ctx.device, dst.buffer, *bytes as usize)?;
+                let actual = live_residency(&residency, *tensor)?;
+                if actual != *src {
+                    return Err(format!(
+                        "transfer source for tensor {} is {}, expected {}",
+                        tensor.0, src, actual
+                    ));
                 }
-                ctx.buffers
-                    .write(ctx.device, dst.buffer, 0, &data)?;
+                let data = ctx
+                    .buffers
+                    .read(ctx.device, actual.buffer, 0, *bytes as usize)?;
+                if !ctx.buffers.contains(dst.buffer) {
+                    ctx.buffers.alloc(ctx.device, dst.buffer, *bytes as usize)?;
+                }
+                ctx.buffers.write(ctx.device, dst.buffer, 0, &data)?;
                 residency.insert(*tensor, *dst);
             }
             PlacedOp::Compute {
@@ -114,7 +126,13 @@ pub fn run(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<Vec<OpTimi
                 // own id stays at `u32::MAX` and the strict check
                 // would fail for every dispatch.
                 let _ = ctx.our_id;
-                exec_compute(ctx, graph, op)?;
+                let output = op.output();
+                let birth = graph
+                    .tensor(output)
+                    .ok_or_else(|| format!("output tensor {} not found in graph", output.0))?
+                    .residency;
+                exec_compute(ctx, graph, &residency, birth.buffer, op)?;
+                residency.insert(output, birth);
                 timings.push(OpTiming {
                     op_index: op_idx as u32,
                     ns: 0,
@@ -129,44 +147,59 @@ pub fn run(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<Vec<OpTimi
 fn exec_compute(
     ctx: &mut DispatchCtx<'_>,
     graph: &ComputeGraph,
+    residency: &HashMap<TensorId, Residency>,
+    output: BufferId,
     op: &Op,
 ) -> Result<(), String> {
     match op {
-        Op::Const { constant, output } => {
+        Op::Const { constant, .. } => {
             let c = graph
                 .constants
                 .get(*constant as usize)
                 .ok_or_else(|| format!("constant index {} out of range", constant))?;
-            let out_residency = lookup_residency(graph, *output)?;
-            if !ctx.buffers.contains(out_residency.buffer) {
-                ctx.buffers
-                    .alloc(ctx.device, out_residency.buffer, c.bytes.len())?;
+            if !ctx.buffers.contains(output) {
+                ctx.buffers.alloc(ctx.device, output, c.bytes.len())?;
             }
-            ctx.buffers
-                .write(ctx.device, out_residency.buffer, 0, &c.bytes)?;
+            ctx.buffers.write(ctx.device, output, 0, &c.bytes)?;
             Ok(())
         }
 
         // F32 elementwise unary
-        Op::Neg { input, output } => unary_dispatch(ctx, graph, "neg_f32", *input, *output),
-        Op::Abs { input, output } => unary_dispatch(ctx, graph, "abs_f32", *input, *output),
-        Op::Sqrt { input, output } => unary_dispatch(ctx, graph, "sqrt_f32", *input, *output),
-        Op::Exp { input, output } => unary_dispatch(ctx, graph, "exp_f32", *input, *output),
-        Op::Log { input, output } => unary_dispatch(ctx, graph, "log_f32", *input, *output),
-        Op::Tanh { input, output } => unary_dispatch(ctx, graph, "tanh_f32", *input, *output),
-        Op::Recip { input, output } => unary_dispatch(ctx, graph, "recip_f32", *input, *output),
+        Op::Neg { input, .. } => unary_dispatch(ctx, graph, residency, "neg_f32", *input, output),
+        Op::Abs { input, .. } => unary_dispatch(ctx, graph, residency, "abs_f32", *input, output),
+        Op::Sqrt { input, .. } => unary_dispatch(ctx, graph, residency, "sqrt_f32", *input, output),
+        Op::Exp { input, .. } => unary_dispatch(ctx, graph, residency, "exp_f32", *input, output),
+        Op::Log { input, .. } => unary_dispatch(ctx, graph, residency, "log_f32", *input, output),
+        Op::Tanh { input, .. } => unary_dispatch(ctx, graph, residency, "tanh_f32", *input, output),
+        Op::Recip { input, .. } => {
+            unary_dispatch(ctx, graph, residency, "recip_f32", *input, output)
+        }
 
         // F32 elementwise binary
-        Op::Add { lhs, rhs, output } => binary_dispatch(ctx, graph, "add_f32", *lhs, *rhs, *output),
-        Op::Sub { lhs, rhs, output } => binary_dispatch(ctx, graph, "sub_f32", *lhs, *rhs, *output),
-        Op::Mul { lhs, rhs, output } => binary_dispatch(ctx, graph, "mul_f32", *lhs, *rhs, *output),
-        Op::Div { lhs, rhs, output } => binary_dispatch(ctx, graph, "div_f32", *lhs, *rhs, *output),
-        Op::Max { lhs, rhs, output } => binary_dispatch(ctx, graph, "max_f32", *lhs, *rhs, *output),
-        Op::Min { lhs, rhs, output } => binary_dispatch(ctx, graph, "min_f32", *lhs, *rhs, *output),
-        Op::Pow { lhs, rhs, output } => binary_dispatch(ctx, graph, "pow_f32", *lhs, *rhs, *output),
+        Op::Add { lhs, rhs, .. } => {
+            binary_dispatch(ctx, graph, residency, "add_f32", *lhs, *rhs, output)
+        }
+        Op::Sub { lhs, rhs, .. } => {
+            binary_dispatch(ctx, graph, residency, "sub_f32", *lhs, *rhs, output)
+        }
+        Op::Mul { lhs, rhs, .. } => {
+            binary_dispatch(ctx, graph, residency, "mul_f32", *lhs, *rhs, output)
+        }
+        Op::Div { lhs, rhs, .. } => {
+            binary_dispatch(ctx, graph, residency, "div_f32", *lhs, *rhs, output)
+        }
+        Op::Max { lhs, rhs, .. } => {
+            binary_dispatch(ctx, graph, residency, "max_f32", *lhs, *rhs, output)
+        }
+        Op::Min { lhs, rhs, .. } => {
+            binary_dispatch(ctx, graph, residency, "min_f32", *lhs, *rhs, output)
+        }
+        Op::Pow { lhs, rhs, .. } => {
+            binary_dispatch(ctx, graph, residency, "pow_f32", *lhs, *rhs, output)
+        }
 
         // F32 matmul
-        Op::MatMul { a, b, output } => matmul_dispatch(ctx, graph, *a, *b, *output),
+        Op::MatMul { a, b, .. } => matmul_dispatch(ctx, graph, residency, *a, *b, output),
 
         // Anything else: planner shouldn't route it to us in V1,
         // but if it does we error explicitly so the issue is
@@ -182,19 +215,18 @@ fn exec_compute(
 fn unary_dispatch(
     ctx: &mut DispatchCtx<'_>,
     graph: &ComputeGraph,
+    residency: &HashMap<TensorId, Residency>,
     kernel_name: &str,
     input: TensorId,
-    output: TensorId,
+    output: BufferId,
 ) -> Result<(), String> {
     let in_t = graph
         .tensor(input)
         .ok_or_else(|| format!("input tensor {} not found", input.0))?;
-    let out_residency = lookup_residency(graph, output)?;
     let n = in_t
         .shape
         .numel()
-        .ok_or_else(|| format!("input tensor {} numel overflow", input.0))?
-        as u32;
+        .ok_or_else(|| format!("input tensor {} numel overflow", input.0))? as u32;
     if n == 0 {
         return Ok(());
     }
@@ -203,8 +235,11 @@ fn unary_dispatch(
     // kernel launch.  CUdeviceptr is a u64 — copies are cheap and
     // dodge the "two refs into one HashMap" problem the &CudaBuffer
     // approach hits.
-    let in_ptr = ctx.buffers.get(in_t.residency.buffer)?.device_ptr();
-    let out_ptr = ctx.buffers.get(out_residency.buffer)?.device_ptr();
+    let in_ptr = ctx
+        .buffers
+        .get(live_residency(residency, input)?.buffer)?
+        .device_ptr();
+    let out_ptr = ctx.buffers.get(output)?.device_ptr();
 
     ctx.kernels
         .launch_unary_by_ptr(ctx.device, kernel_name, in_ptr, out_ptr, n)
@@ -213,18 +248,18 @@ fn unary_dispatch(
 fn binary_dispatch(
     ctx: &mut DispatchCtx<'_>,
     graph: &ComputeGraph,
+    residency: &HashMap<TensorId, Residency>,
     kernel_name: &str,
     lhs: TensorId,
     rhs: TensorId,
-    output: TensorId,
+    output: BufferId,
 ) -> Result<(), String> {
     let lhs_t = graph
         .tensor(lhs)
         .ok_or_else(|| format!("lhs tensor {} not found", lhs.0))?;
-    let rhs_t = graph
+    graph
         .tensor(rhs)
         .ok_or_else(|| format!("rhs tensor {} not found", rhs.0))?;
-    let out_residency = lookup_residency(graph, output)?;
     let n = lhs_t
         .shape
         .numel()
@@ -233,9 +268,15 @@ fn binary_dispatch(
         return Ok(());
     }
 
-    let a_ptr = ctx.buffers.get(lhs_t.residency.buffer)?.device_ptr();
-    let b_ptr = ctx.buffers.get(rhs_t.residency.buffer)?.device_ptr();
-    let out_ptr = ctx.buffers.get(out_residency.buffer)?.device_ptr();
+    let a_ptr = ctx
+        .buffers
+        .get(live_residency(residency, lhs)?.buffer)?
+        .device_ptr();
+    let b_ptr = ctx
+        .buffers
+        .get(live_residency(residency, rhs)?.buffer)?
+        .device_ptr();
+    let out_ptr = ctx.buffers.get(output)?.device_ptr();
 
     ctx.kernels
         .launch_binary_by_ptr(ctx.device, kernel_name, a_ptr, b_ptr, out_ptr, n)
@@ -244,9 +285,10 @@ fn binary_dispatch(
 fn matmul_dispatch(
     ctx: &mut DispatchCtx<'_>,
     graph: &ComputeGraph,
+    residency: &HashMap<TensorId, Residency>,
     a: TensorId,
     b: TensorId,
-    output: TensorId,
+    output: BufferId,
 ) -> Result<(), String> {
     let a_t = graph
         .tensor(a)
@@ -254,7 +296,6 @@ fn matmul_dispatch(
     let b_t = graph
         .tensor(b)
         .ok_or_else(|| format!("b tensor {} not found", b.0))?;
-    let out_residency = lookup_residency(graph, output)?;
     if a_t.shape.rank() != 2 || b_t.shape.rank() != 2 {
         return Err("matmul inputs must be rank 2".to_string());
     }
@@ -265,20 +306,26 @@ fn matmul_dispatch(
         return Ok(());
     }
 
-    let a_ptr = ctx.buffers.get(a_t.residency.buffer)?.device_ptr();
-    let b_ptr = ctx.buffers.get(b_t.residency.buffer)?.device_ptr();
-    let c_ptr = ctx.buffers.get(out_residency.buffer)?.device_ptr();
+    let a_ptr = ctx
+        .buffers
+        .get(live_residency(residency, a)?.buffer)?
+        .device_ptr();
+    let b_ptr = ctx
+        .buffers
+        .get(live_residency(residency, b)?.buffer)?
+        .device_ptr();
+    let c_ptr = ctx.buffers.get(output)?.device_ptr();
 
     ctx.kernels
         .launch_matmul_by_ptr(ctx.device, a_ptr, b_ptr, c_ptr, m, k, n)
 }
 
-/// Look up the residency of `id` in `graph.tensors`.  Returns an
-/// error if the tensor isn't found.  Mirrors
-/// `matrix-metal::dispatch::lookup_residency`.
-fn lookup_residency(graph: &ComputeGraph, id: TensorId) -> Result<Residency, String> {
-    graph
-        .tensor(id)
-        .map(|t| t.residency)
-        .ok_or_else(|| format!("tensor {} not found in graph", id.0))
+fn live_residency(
+    bindings: &HashMap<TensorId, Residency>,
+    tensor: TensorId,
+) -> Result<Residency, String> {
+    bindings
+        .get(&tensor)
+        .copied()
+        .ok_or_else(|| format!("tensor {} has no live residency", tensor.0))
 }
