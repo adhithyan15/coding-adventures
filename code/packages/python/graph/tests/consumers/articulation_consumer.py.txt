@@ -1,0 +1,47 @@
+"""Strict noneditable wheel consumer for Python Graph cut vertices."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import graph
+from graph import Graph, GraphRepr, articulation_points
+
+installed = Path(graph.__file__).resolve()
+expected = Path(os.environ["ARTICULATION_EXPECTED_VENV"]).resolve()
+assert expected in installed.parents, (installed, expected)
+
+
+class SameRepr:
+    def __init__(self, key: str) -> None:
+        self.key = key
+
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, SameRepr) and self.key == other.key
+
+    def __repr__(self) -> str:
+        return "same"
+
+
+for representation in GraphRepr:
+    graph_view: Graph[object] = Graph(representation)
+    left, middle = SameRepr("left"), SameRepr("middle")
+    assert left != middle and repr(left) == repr(middle)
+    graph_view.add_edge(None, left, 0.0)
+    graph_view.add_edge(left, middle, 2.0)
+    graph_view.add_node("isolate")
+    assert articulation_points(graph_view) == frozenset((left,))
+    graph_view.add_edge(None, middle)
+    assert articulation_points(graph_view) == frozenset()
+    graph_view.add_edge(None, None, 0.0)
+    assert articulation_points(graph_view) == frozenset()
+    graph_view.remove_edge(None, middle)
+    assert articulation_points(graph_view) == frozenset((left,))
+    graph_view.remove_node(left)
+    assert articulation_points(graph_view) == frozenset()
+
+print("noneditable wheel articulation consumer passed")

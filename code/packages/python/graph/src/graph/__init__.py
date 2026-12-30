@@ -22,6 +22,7 @@ from graph.algorithms import (
     minimum_spanning_tree,
     shortest_path,
 )
+from graph.articulation import articulation_points
 from graph.graph import Graph, GraphRepr, PropertyBag, PropertyValue
 
 __version__ = "0.1.0"
@@ -32,6 +33,7 @@ __all__ = [
     "MinimumSpanningForest",
     "PropertyBag",
     "PropertyValue",
+    "articulation_points",
     "bfs",
     "connected_components",
     "dfs",

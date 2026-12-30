@@ -127,6 +127,14 @@ DT02 tree
 
 ## Development
 
+`articulation_points(graph)` is an opt-in, read-only cut-vertex query. It
+returns a `frozenset` of the graph's own hashable labels; result order is not
+defined. An isolated vertex or self-loop alone is not a cut vertex, while a
+zero-weight edge is present. The explicit traversal stack handles long paths
+without Python recursion. Adjacency-list time is O(V + E); matrix neighbor
+row scans make its time O(V²). The external noneditable wheel check is in
+`scripts/check-articulation-wheel.sh`.
+
 ```bash
 cd code/packages/python/graph
 uv venv .venv --quiet --no-project --clear --python 3.13
