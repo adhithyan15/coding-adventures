@@ -2103,6 +2103,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	vosContractRow("vos-sched-contract"),
 	vosContractRow("vos-pool-contract"),
 	vosContractRow("vos-thread-contract"),
+	vosContractRow("vos-uart-contract"),
 	{
 		name:     "rust/programs/vos-capacity-probe",
 		language: "rust",

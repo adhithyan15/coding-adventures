@@ -1,0 +1,20 @@
+vos-lemmas 2
+contract-part cc37289f007d5ac049f377dddc7174c1559d2d4fb9816f1ffde1eb879fd77972
+lemmas-part 4ab2189f62aac079a4468ded37deecf4642f30c96dd29ac1fff12f44a5c1843c
+variant PutReply = Accepted | TxFull | OutOfRange
+variant GetReply = Got(U8) | RxEmpty
+variant RxReply = RxAccepted | RxOverrun | RxOutOfRange
+variant UartCmd = Emit(U8) | NoEmit
+lemma alphabet_mapping product 4 admitted 4 mutant byte_of mutant-part 06523db8b17d13cda6d41b9a3bfd1e7df62d15d67c5b2e1e6c79518ac4f562d8 failed 2
+lemma empty_is_clear product 2 admitted 2 mutant empty mutant-part ce478083963d8e6c1fac13f1d53ccc335a429fb58f2eb899b9a02a600f045b5a failed 2
+lemma flags_are_functions_of_the_queues product 128 admitted 128 mutant tx_ready mutant-part 248a32e162e6d3520a6496bb55ae9a3edbef77b56044572c2dda3c72cfed9ecb failed 128
+lemma put_total_semantics product 32768 admitted 32768 mutant abs_put mutant-part 072ca313686da2bd03e4ef92e2cafad296885fec36f910c2c2592ed831d8cfb6 failed 256
+lemma put_direct_frame product 32768 admitted 32768 mutant abs_put mutant-part bf4176cdb9bbc611570bb32b41b34655b2282e2d4a7d37f240f806a81fa309d7 failed 224
+lemma tx_ready_total_semantics product 128 admitted 128 mutant abs_tx_ready mutant-part 47d068af42c8e047d562ea313b258655580ce6b252ef1d1c2385e25f16a833e0 failed 64
+lemma tx_ready_direct_frame product 128 admitted 128 mutant abs_tx_ready mutant-part 58c6fdfc38e585699f85b32068944546605cdc0a811420f9b15b6c040cf283b2 failed 56
+lemma rx_total_semantics product 32768 admitted 32768 mutant abs_rx mutant-part 2c27e01838de8e271cf8c733d0e3f666cd28cc5d274e75514738c1ebfca2e3d7 failed 256
+lemma rx_direct_frame product 32768 admitted 32768 mutant abs_rx mutant-part 52d5997b9e95a1ac01683d199a9fc20b255008895db34ee6dc805d2ed5483975 failed 128
+lemma get_total_semantics product 128 admitted 128 mutant abs_get mutant-part 3ee7dbc33e1372876659596a2c3eae8f1698adc69d3c1decc86909f610d8802d failed 64
+lemma get_direct_frame product 128 admitted 128 mutant abs_get mutant-part 752d7cfd1d0716df3ea859b2ef5c819e440943d8620bb85d13166eadd532df1d failed 56
+lemma closure_all_operations product 32768 admitted 32768 mutant abs_tx_ready mutant-part 8755e4063872e55e9d9d03439cf2a913b5434821d87f3690261f3c543f7e41fb failed 7680
+end

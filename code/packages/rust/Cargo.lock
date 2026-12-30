@@ -17452,6 +17452,10 @@ name = "vos-thread-contract"
 version = "0.1.0"
 
 [[package]]
+name = "vos-uart-contract"
+version = "0.1.0"
+
+[[package]]
 name = "wall-clock"
 version = "0.1.0"
 

@@ -1,0 +1,82 @@
+  -- Contract-only lemmas. These are model checks, not implementation evidence.
+  -- Every raw state is built from Bool binders; the byte input ranges over
+  -- full U8 with out-of-alphabet values refused as OutOfRange.
+  claim alphabet_mapping:
+    forall a: Bool, b: Bool. (
+      byte_of(a, b) == (if a then 1u8 else 0u8) + (if b then 2u8 else 0u8) and
+      in_alphabet(byte_of(a, b)) and
+      not in_alphabet(4u8) and not in_alphabet(255u8))
+  claim empty_is_clear:
+    forall b: Bool. (
+      empty() == Uart(false, false, false, false, false, false, false) and
+      tx_ready(empty()) and not rx_ready(empty()) and not empty().overrun)
+  claim flags_are_functions_of_the_queues:
+    forall txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool. (
+      tx_ready(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)) == not txf and
+      rx_ready(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)) == rxf)
+
+  claim put_total_semantics:
+    forall txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool, b: U8. (
+      abs_put(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun), b).0 ==
+        (if not in_alphabet(b) then OutOfRange
+         else (if txf then TxFull else Accepted)) and
+      abs_put(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun), b).1 ==
+        (if not in_alphabet(b) or txf then uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)
+         else Uart(true, bit_and(b, 1u8) == 1u8, bit_and(b, 2u8) == 2u8, rxf, rxa, rxb, overrun)))
+  claim put_direct_frame:
+    forall txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool, b: U8. (
+      abs_put(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun), b).1.rxf == rxf and
+      abs_put(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun), b).1.rxa == rxa and
+      abs_put(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun), b).1.rxb == rxb and
+      abs_put(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun), b).1.overrun == overrun)
+
+  claim tx_ready_total_semantics:
+    forall txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool. (
+      abs_tx_ready(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)).0 ==
+        (if txf then Emit(byte_of(txa, txb)) else NoEmit) and
+      abs_tx_ready(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)).1 ==
+        (if txf then Uart(false, false, false, rxf, rxa, rxb, overrun)
+         else uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)))
+  claim tx_ready_direct_frame:
+    forall txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool. (
+      abs_tx_ready(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)).1.rxf == rxf and
+      abs_tx_ready(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)).1.rxa == rxa and
+      abs_tx_ready(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)).1.rxb == rxb and
+      abs_tx_ready(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)).1.overrun == overrun)
+
+  claim rx_total_semantics:
+    forall txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool, b: U8. (
+      abs_rx(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun), b).0 ==
+        (if not in_alphabet(b) then RxOutOfRange
+         else (if rxf then RxOverrun else RxAccepted)) and
+      abs_rx(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun), b).1 ==
+        (if not in_alphabet(b) then uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)
+         else (if rxf then Uart(txf, txa, txb, rxf, rxa, rxb, true)
+               else Uart(txf, txa, txb, true, bit_and(b, 1u8) == 1u8, bit_and(b, 2u8) == 2u8, overrun))))
+  claim rx_direct_frame:
+    forall txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool, b: U8. (
+      abs_rx(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun), b).1.txf == txf and
+      abs_rx(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun), b).1.txa == txa and
+      abs_rx(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun), b).1.txb == txb)
+
+  claim get_total_semantics:
+    forall txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool. (
+      abs_get(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)).0 ==
+        (if rxf then Got(byte_of(rxa, rxb)) else RxEmpty) and
+      abs_get(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)).1 ==
+        (if rxf then Uart(txf, txa, txb, false, false, false, overrun)
+         else uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)))
+  claim get_direct_frame:
+    forall txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool. (
+      abs_get(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)).1.txf == txf and
+      abs_get(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)).1.txa == txa and
+      abs_get(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)).1.txb == txb and
+      abs_get(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)).1.overrun == overrun)
+
+  claim closure_all_operations:
+    forall txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool, b: U8. (
+      inv(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)) =>
+      (inv(abs_put(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun), b).1) and
+       inv(abs_tx_ready(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)).1) and
+       inv(abs_rx(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun), b).1) and
+       inv(abs_get(uart_of(txf, txa, txb, rxf, rxa, rxb, overrun)).1)))

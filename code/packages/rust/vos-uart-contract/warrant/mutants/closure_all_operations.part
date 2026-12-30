@@ -1,0 +1,3 @@
+  model abs_tx_ready(s: Uart) -> (UartCmd, Uart) = (
+    if not s.txf then (NoEmit, s)
+    else (Emit(byte_of(s.txa, s.txb)), Uart(false, s.txa, s.txb, s.rxf, s.rxa, s.rxb, s.overrun)))

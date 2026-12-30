@@ -1,0 +1,59 @@
+  -- The X1 UART state: one TX slot and one RX slot (depth 1 each), every
+  -- slot a full flag plus a 2-bit value (the reduced alphabet 0..3), and a
+  -- sticky overrun flag. 13 states would not fit the catalogue's case
+  -- budget; depth-1 FIFOs keep every claim under it, and the poll/ring
+  -- distinction appears at X2 (shipped depth), not here.
+  variant PutReply = Accepted | TxFull | OutOfRange
+  variant RxReply = RxAccepted | RxOverrun | RxOutOfRange
+  variant GetReply = Got(v: U8) | RxEmpty
+  -- The closed wire command of VOS21 section 1: a byte to emit, or nothing.
+  -- No variant carries an address; the HAL's allowlist names the device.
+  variant UartCmd = Emit(v: U8) | NoEmit
+
+  record Uart(txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool)
+
+  -- The reduced alphabet: two bits name values 0..3. Full bytes are out of
+  -- the X1 domain (OutOfRange), exactly like task ids past T - 1; the
+  -- shipped alphabet is full U8 (joined at X2, VOS-D068).
+  model byte_of(a: Bool, b: Bool) -> U8 = (if a then 1u8 else 0u8) + (if b then 2u8 else 0u8)
+  model in_alphabet(b: U8) -> Bool = b < 4u8
+  model uart_of(txf: Bool, txa: Bool, txb: Bool, rxf: Bool, rxa: Bool, rxb: Bool, overrun: Bool) -> Uart = (
+    Uart(txf, txa, txb, rxf, rxa, rxb, overrun))
+  model empty() -> Uart = Uart(false, false, false, false, false, false, false)
+  -- Canonical zero when empty: value bits are clear whenever the full flag
+  -- is. Every operation preserves it; the closure lemma checks it.
+  model inv(s: Uart) -> Bool = (
+    (s.txf or (not s.txa and not s.txb)) and
+    (s.rxf or (not s.rxa and not s.rxb)))
+
+  -- Flags are functions of the queues (EMU00 con_status); overrun is sticky.
+  model tx_ready(s: Uart) -> Bool = not s.txf
+  model rx_ready(s: Uart) -> Bool = s.rxf
+
+  -- put: queue one byte, refuse a full FIFO with TxFull, refuse a byte
+  -- outside the reduced alphabet with OutOfRange. Nothing is dropped.
+  model abs_put(s: Uart, b: U8) -> (PutReply, Uart) = (
+    if not in_alphabet(b) then (OutOfRange, s)
+    else (if s.txf then (TxFull, s)
+          else (Accepted, Uart(true, bit_and(b, 1u8) == 1u8, bit_and(b, 2u8) == 2u8,
+                               s.rxf, s.rxa, s.rxb, s.overrun))))
+
+  -- on_tx_ready: drain one byte to the wire as a command, or NoEmit.
+  model abs_tx_ready(s: Uart) -> (UartCmd, Uart) = (
+    if not s.txf then (NoEmit, s)
+    else (Emit(byte_of(s.txa, s.txb)),
+          Uart(false, false, false, s.rxf, s.rxa, s.rxb, s.overrun)))
+
+  -- on_rx: accept one wire byte, or refuse a full FIFO with RxOverrun and
+  -- set the sticky flag. The refused byte is counted, never silent.
+  model abs_rx(s: Uart, b: U8) -> (RxReply, Uart) = (
+    if not in_alphabet(b) then (RxOutOfRange, s)
+    else (if s.rxf then (RxOverrun, Uart(s.txf, s.txa, s.txb, s.rxf, s.rxa, s.rxb, true))
+          else (RxAccepted, Uart(s.txf, s.txa, s.txb, true,
+                                 bit_and(b, 1u8) == 1u8, bit_and(b, 2u8) == 2u8, s.overrun))))
+
+  -- get: take the oldest received byte, or RxEmpty with no change.
+  model abs_get(s: Uart) -> (GetReply, Uart) = (
+    if not s.rxf then (RxEmpty, s)
+    else (Got(byte_of(s.rxa, s.rxb)),
+          Uart(s.txf, s.txa, s.txb, false, false, false, s.overrun)))

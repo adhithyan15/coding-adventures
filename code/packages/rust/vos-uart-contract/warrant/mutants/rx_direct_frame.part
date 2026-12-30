@@ -1,0 +1,4 @@
+  model abs_rx(s: Uart, b: U8) -> (RxReply, Uart) = (
+    if not in_alphabet(b) then (RxOutOfRange, s)
+    else (if s.rxf then (RxOverrun, Uart(s.txf, s.txa, s.txb, s.rxf, s.rxa, s.rxb, true))
+          else (RxAccepted, Uart(true, s.txa, s.txb, true, bit_and(b, 1u8) == 1u8, bit_and(b, 2u8) == 2u8, s.overrun))))

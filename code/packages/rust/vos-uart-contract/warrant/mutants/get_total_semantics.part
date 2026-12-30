@@ -1,0 +1,4 @@
+  model abs_get(s: Uart) -> (GetReply, Uart) = (
+    if not s.rxf then (RxEmpty, s)
+    else (Got(byte_of(not s.rxa, s.rxb)),
+          Uart(s.txf, s.txa, s.txb, false, false, false, s.overrun)))

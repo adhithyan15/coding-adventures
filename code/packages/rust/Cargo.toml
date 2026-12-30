@@ -1636,6 +1636,7 @@ members = [
   "vos-pool-bitmap",
   "vos-sched-contract",
   "vos-thread-contract",
+  "vos-uart-contract",
   "vos-sched-any",
   "vos-probe-ready",
   "vos-sched-fp-bitmap",

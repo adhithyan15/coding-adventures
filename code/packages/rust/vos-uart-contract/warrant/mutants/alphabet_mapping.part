@@ -1,0 +1,1 @@
+  model byte_of(a: Bool, b: Bool) -> U8 = (if a then 2u8 else 0u8) + (if b then 1u8 else 0u8)

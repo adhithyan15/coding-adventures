@@ -1,0 +1,20 @@
+vos-contract 1
+name vos-uart-contract
+iface uart
+tier safety
+ceiling get depth 2
+ceiling get heap 0
+ceiling get steps 256
+ceiling init depth 2
+ceiling init heap 0
+ceiling init steps 128
+ceiling on_rx depth 2
+ceiling on_rx heap 0
+ceiling on_rx steps 256
+ceiling on_tx_ready depth 2
+ceiling on_tx_ready heap 0
+ceiling on_tx_ready steps 256
+ceiling put depth 2
+ceiling put heap 0
+ceiling put steps 256
+end

@@ -1,0 +1,4 @@
+  model abs_put(s: Uart, b: U8) -> (PutReply, Uart) = (
+    if not in_alphabet(b) then (OutOfRange, s)
+    else (if s.txf then (TxFull, s)
+          else (Accepted, Uart(true, bit_and(b, 1u8) == 1u8, bit_and(b, 2u8) == 2u8, true, false, false, s.overrun))))

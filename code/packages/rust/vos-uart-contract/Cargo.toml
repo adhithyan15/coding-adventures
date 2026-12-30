@@ -1,0 +1,15 @@
+[package]
+name = "vos-uart-contract"
+version = "0.1.0"
+edition = "2021"
+description = "Reduced uart interface contract of the verified OS program (VOS-C20c)"
+
+[lib]
+name = "vos_uart_contract"
+path = "src/lib.rs"
+
+[dependencies]
+
+[[test]]
+name = "trait_usable"
+path = "tests/trait_usable.rs"

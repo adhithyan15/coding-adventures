@@ -1,0 +1,1 @@
+  model tx_ready(s: Uart) -> Bool = s.txf
