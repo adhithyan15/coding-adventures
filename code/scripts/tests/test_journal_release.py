@@ -734,6 +734,10 @@ class WorkflowTests(unittest.TestCase):
         uses = [match for match in uses if match]
         self.assertGreater(len(uses), 10)
         for match in uses:
+            # Our own composite action comes from the checked-out commit, so
+            # there is no upstream SHA to pin.
+            if match["ref"] == "./.github/actions/rust-toolchain":
+                continue
             with self.subTest(ref=match["ref"]):
                 self.assertRegex(match["ref"], r"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+@[0-9a-f]{40}$")
                 self.assertRegex(match["rest"], r"^\s+#\s*\S+")

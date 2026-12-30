@@ -6,7 +6,7 @@
 // at the top right (142), at the tip of the rising tail. The path is fitted to
 // the bundled Noto Sans Tamil outline, in font units with y pointing UP.
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { DUCTUS, penLifts, penPath, type Point } from "../../../src/strokes";
 import { entry } from "../../../src/strokes/tamil/U-BB8.ts";
 import { registerStrokeHonestyTests } from "../../support/stroke-honesty";

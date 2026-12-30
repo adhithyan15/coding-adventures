@@ -1,0 +1,69 @@
+# =============================================================================
+# Smoke test for .github/actions/rust-toolchain on real runners
+# =============================================================================
+#
+# The action's script is unit-tested against a fake rustup, which cannot show
+# that the runner's own rustup, shell and paths behave. ci.yml does not run the
+# action when only the action changes, so this workflow does.
+#
+# Linux and Windows only. There is deliberately no macOS leg: macOS jobs were
+# moved off pull-request CI to save free-plan minutes and because hosted macOS
+# runners are too scarce to gate a change on
+# (code/scripts/tests/test_macos_daily_only_ci.py enforces this).
+
+name: Rust toolchain action smoke
+
+on:
+  push:
+    # main only: a pull request already runs this workflow.
+    branches: [main]
+    paths:
+      - '.github/actions/rust-toolchain/**'
+      - '.github/workflows/rust-toolchain-action-smoke.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/actions/rust-toolchain/**'
+      - '.github/workflows/rust-toolchain-action-smoke.yml'
+
+# Cancel superseded runs on the same ref to save CI minutes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A run on main always finishes, so main's state is always known.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+env:
+  # toolchain_pins.py holds this to the version in mise.toml.
+  RUST_VERSION: "1.100.0"
+
+jobs:
+  smoke:
+    name: Smoke (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        uses: ./.github/actions/rust-toolchain
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+
+      - name: Check the toolchain the job got
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo --version
+          [[ "$(rustc --version)" == "rustc $RUST_VERSION "* ]]
+          [[ "$(cargo --version)" == "cargo $RUST_VERSION "* ]]
+          [[ -n "${CARGO_HOME:-}" && -d "$CARGO_HOME" ]]

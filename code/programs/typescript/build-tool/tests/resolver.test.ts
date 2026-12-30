@@ -11,7 +11,7 @@
  * - Known names mapping
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from "@coding-adventures/test-bootstrap";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
@@ -27,6 +27,7 @@ import {
   trimSpacesAndTabs,
 } from "../src/resolver.js";
 import { discoverPackages, type Package } from "../src/discovery.js";
+import { buildCli } from "./setup-cli.mjs";
 
 // ---------------------------------------------------------------------------
 // Test helpers
@@ -388,6 +389,13 @@ describe("buildKnownNames", () => {
 // Tests: resolveDependencies
 // ---------------------------------------------------------------------------
 
+// The compiled CLI, built once for this file (see setup-cli.mjs).
+let cli: ReturnType<typeof buildCli> | undefined;
+beforeAll(() => {
+  cli = buildCli();
+});
+afterAll(() => cli?.dispose());
+
 describe("resolveDependencies", () => {
   let tmpDir: string;
 
@@ -455,9 +463,9 @@ describe("resolveDependencies", () => {
     );
     const materialized = materializeSharedResolutionFixture(fixture);
     try {
-      expect(process.env.BUILD_TOOL_TEST_CLI_DIR).toBeDefined();
+      expect(cli?.dir).toBeDefined();
       const entrypoint = path.join(
-        process.env.BUILD_TOOL_TEST_CLI_DIR!,
+        cli!.dir,
         "index.js",
       );
       const result = spawnSync(
@@ -1241,7 +1249,8 @@ describe("Rust link-table resolution", () => {
     const result = spawnSync(
       process.execPath,
       [tsxCli, entrypoint, "--root", tmpDir, "--force", "--dry-run"],
-      { encoding: "utf-8", timeout: 30_000 },
+      // Keep the tsx child out of this run's coverage report (see plan.test.ts).
+      { encoding: "utf-8", env: { ...process.env, NODE_V8_COVERAGE: "" }, timeout: 30_000 },
     );
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(2);
