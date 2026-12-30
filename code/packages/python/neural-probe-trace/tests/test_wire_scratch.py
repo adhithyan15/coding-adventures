@@ -53,6 +53,51 @@ class WireScratchTests(unittest.TestCase):
                 self.assertEqual(list(ring.iter_entries()), [])
                 self.assertEqual(bitmap_iterations, 0)
 
+    def test_decode_copies_wire_without_writing_an_empty_header(self) -> None:
+        wire = reference_encode(budget(2, 9), 9, RUN, PROBES, [(3, 1), (7, 2), (9, 4)])
+        for source in (wire, bytearray(wire)):
+            with self.subTest(source=type(source).__name__):
+                header_writes = 0
+
+                def profile(frame: FrameType, event: str, argument: object) -> None:
+                    nonlocal header_writes
+                    if (
+                        event == "call"
+                        and frame.f_code is ProbeRing._write_header.__code__
+                    ):
+                        header_writes += 1
+
+                previous_profile = sys.getprofile()
+                sys.setprofile(profile)
+                try:
+                    ring = decode(source)
+                finally:
+                    sys.setprofile(previous_profile)
+
+                if isinstance(source, bytearray):
+                    source[0] = 0
+                exported = bytearray(len(wire))
+                self.assertEqual(ring.encode_into(exported), len(wire))
+                self.assertEqual(exported, wire)
+                self.assertEqual(
+                    list(ring.iter_entries()), [(7, b"\x02\x00"), (9, b"\x04\x00")]
+                )
+                self.assertEqual(header_writes, 0)
+
+    def test_constructor_and_reset_still_write_canonical_headers(self) -> None:
+        limit = budget(2, 9)
+        expected = reference_encode(limit, 9, RUN, PROBES, [])
+        ring = ProbeRing(limit, 9, RUN, PROBES)
+        exported = bytearray(len(expected))
+        ring.encode_into(exported)
+        self.assertEqual(exported, expected)
+        ring.append(3, 1)
+        ring.reset(RESTART, RESTART_PROBES)
+        ring.encode_into(exported)
+        self.assertEqual(
+            exported, reference_encode(limit, 9, RESTART, RESTART_PROBES, [])
+        )
+
     def test_reset_peak_does_not_grow_with_wire_size(self) -> None:
         peaks = []
         for capacity in (64, 65_535):
