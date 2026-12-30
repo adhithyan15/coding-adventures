@@ -1397,6 +1397,7 @@ members = [
     "ingot4m-sim",
     "ingot4-isa-conformance",
     "ingotg1-isa",
+    "ingotg1-lockstep",
     "ingotg1-netlist",
     "ingot8-isa-table-check",
     "ingot8-isa",
