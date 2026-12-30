@@ -1,3 +1,2 @@
-# Changelog shards
+# Changelog
 
-This directory holds package changes until the generated changelog is rendered.

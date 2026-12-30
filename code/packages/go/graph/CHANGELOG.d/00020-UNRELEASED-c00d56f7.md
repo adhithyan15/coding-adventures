@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - Added deterministic `MinimumSpanningForest` results with components and total weight, including isolates, disconnected and empty graphs; finite negative weights remain supported, while non-finite weights and non-finite intermediate totals are rejected.
@@ -30,7 +28,3 @@
 
 - Added graph, node, and edge property bags with canonical `weight` edge metadata.
 
-## 0.1.0
-
-- Added the initial undirected weighted graph package with adjacency-list and adjacency-matrix representations.
-- Added BFS, DFS, connectivity, cycle detection, shortest path, and minimum spanning tree algorithms.
