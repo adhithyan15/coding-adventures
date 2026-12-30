@@ -71,65 +71,25 @@ data area (unlike QR's alignment patterns, which eat into data capacity).
 ### The "finder + clock" border
 
 The outermost ring of every Data Matrix symbol forms a fixed perimeter pattern.
-Reading the perimeter clockwise from the bottom-left corner:
+For a symbol (or data region frame) of size R rows × C columns:
 
 ```
-  col 0    col 1   ...  col N-1   col N
-row 0:  D   D    D   D   D   D   D   D
-        ^                               ^
-        |  timing (alternating D/L)     |
-        L                               L
-row 1:  D                               D
-        |  ...       data modules ...   |
-        |  (interior)                   |
-        L                               L
-row N:  D   L    D   L   D   L   D   L
-        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-        finder L-bar (all dark, bottom row)
-
-Legend:
-  D = dark module
-  L = light module
-  col 0 = left column (all dark = "L-bar" left leg)
-  row N = bottom row  (all dark = "L-bar" bottom leg)
-  row 0 = top row     (alternating D/L starting with D = timing clock)
-  col N = right column (alternating D/L starting with D = timing clock)
-```
-
-More precisely for a symbol of size R rows × C columns:
-
-```
-Top row    (row 0):       module[0][c] = (c % 2 == 0) ? dark : light
-                          -- alternating, starts dark at col 0
-Right col  (col C-1):     module[r][C-1] = (r % 2 == 0) ? dark : light
-                          -- alternating, starts dark at row 0
+Top row    (row 0):       module[0][c]   = (c % 2 == 0) ? dark : light
+Right col  (col C-1):     module[r][C-1] = (r % 2 == 1) ? dark : light
 Bottom row (row R-1):     module[R-1][c] = dark  (all dark)
 Left col   (col 0):       module[r][0]   = dark  (all dark)
 ```
 
+Where a solid edge meets a clock, the solid edge wins.  The two clocks meet in
+the top-right corner, which is therefore **light**.
+
 The L-shaped solid-dark bar (left column + bottom row) is the **finder
 pattern**. It tells a scanner where the symbol is and which way it is
-oriented. The alternating dark/light clock on the top row and right column
-is the **timing pattern**. It tells the scanner the module pitch so it can
-recover from slight distortion.
+oriented. The alternating clock on the top row and right column is the
+**timing pattern**. It tells the scanner the module pitch and count.
 
-Together the four sides form the "finder + clock" border:
-
-```
-D D D D D D D D D D   ← timing (col 0 is also the start of the L-finder)
-D . . . . . . . . D   ← right column timing  |
-D . data modules . D   |
-D . (interior)   . D   |
-D . . . . . . . . D   |
-D . . . . . . . . L   ← timing (alternating)
-D D D D D D D D D D   ← L-finder bottom row (all dark)
-↑
-L-finder left col (all dark)
-```
-
-The interior `(R-2) × (C-2)` module area after stripping the perimeter border
-is the "data area." This is where data and ECC codewords are placed by the
-Utah algorithm.
+The interior `(R-2) × (C-2)` area is the data area, filled by the Utah
+algorithm.
 
 ### Quiet zone
 
@@ -145,33 +105,26 @@ The data area is 8×8 after stripping the border.
 
 ```
   col: 0  1  2  3  4  5  6  7  8  9
-row 0: [D][D][L][D][L][D][L][D][L][D]   ← timing row (top)
-row 1: [D][.][.][.][.][.][.][.][.][D]   ← right col timing
+row 0: [D][L][D][L][D][L][D][L][D][L]   <- top clock
+row 1: [D][.][.][.][.][.][.][.][.][D]
 row 2: [D][.][.][.][.][.][.][.][.][L]
 row 3: [D][.][.][.][.][.][.][.][.][D]
-row 4: [D][.][  data + ECC modules .][D]
-row 5: [D][.][  (placed by Utah   .][L]
-row 6: [D][.][   algorithm)        .][D]
-row 7: [D][.][.][.][.][.][.][.][.][L]
-row 8: [D][.][.][.][.][.][.][.][.][D]
-row 9: [D][D][D][D][D][D][D][D][D][D]   ← L-finder bottom row
-
-Legend:
-  [D] = dark module (fixed, structural)
-  [L] = light module (fixed, structural)
-  [.] = data/ECC module (set by Utah placement)
+row 4: [D][.][.][.][.][.][.][.][.][L]   <- right clock: dark at odd rows
+row 5: [D][.][.][.][.][.][.][.][.][D]
+row 6: [D][.][.][.][.][.][.][.][.][L]
+row 7: [D][.][.][.][.][.][.][.][.][D]
+row 8: [D][.][.][.][.][.][.][.][.][L]
+row 9: [D][D][D][D][D][D][D][D][D][D]   <- finder bottom row
 ```
 
-Note that (row 0, col 0) is dark — it is simultaneously the start of the
-L-finder (left column dark) and the start of the timing row. Both converge
-at the corner.
+`D` dark structural module, `L` light structural module, `.` data or ECC.
 
 ---
 
 ## Symbol Sizes
 
-Data Matrix ECC200 comes in 30 square sizes and 6 rectangular sizes, for a
-total of 36 standardized variants.
+Data Matrix ECC200 (ISO/IEC 16022:2006) comes in 24 square sizes and 6
+rectangular sizes, for a total of 30 standardized variants.
 
 ### Square symbol sizes
 
@@ -208,11 +161,6 @@ Notes:
   below). Small symbols (up to 26×26) have a single data region (1×1).
 - "Max chars (ASCII)" is approximate; digit pairs take half the codeword
   budget because two-digit sequences are packed into one codeword.
-- The 24 sizes above are the primary 24 square sizes. The ISO standard lists
-  30 total square sizes; the 6 additional "extended" square sizes
-  (52×52 is the first extended) involve row/column interleaving for
-  particularly large blocks — the table above covers all values an
-  implementer needs.
 
 ### Rectangular symbol sizes
 
@@ -253,9 +201,9 @@ are available when `DataMatrixOptions.shape = Rectangular`.
 
 For symbols larger than 26×26, the interior data area is subdivided into
 **data regions** — rectangular subareas separated by "alignment borders."
-Each alignment border is 2 modules wide and consists of a solid-dark bar
-adjacent to an alternating dark/light bar (the same visual language as the
-outer finder + timing border). The alignment borders between regions allow
+Each alignment border is 2 modules wide: one region's clock next to its
+neighbour's solid finder edge, because every data region carries the complete
+finder + clock frame. The alignment borders between regions allow
 a scanner to correct for perspective distortion within large symbols.
 
 The structure is:
@@ -281,22 +229,20 @@ The structure is:
 
 ### Alignment border pattern
 
-Horizontal alignment borders (between rows of regions):
+A multi-region symbol is a tiling of framed blocks, each
+`(region_height + 2) × (region_width + 2)` modules.  With `y = r % block_height`
+and `x = c % block_width`:
 
 ```
-row AB+0: D D D D D D D D ...   (all dark)
-row AB+1: D L D L D L D L ...   (alternating, starts dark)
+x == 0 or y == block_height - 1   -> dark              (solid left / bottom)
+else y == 0                       -> dark if x even    (top clock)
+else x == block_width - 1         -> dark if y odd     (right clock)
+else                              -> data module
 ```
 
-Vertical alignment borders (between columns of regions):
-
-```
-col AB+0: D D D D D D D D ...   (all dark)
-col AB+1: D L D L D L D L ...   (alternating, starts dark)
-```
-
-The alignment border has the same "solid + alternating" structure as the outer
-finder + timing border but embedded within the interior.
+So a horizontal border is a solid row (bottom of the upper region) followed by
+a clock row (top of the lower region), and a vertical border is a clock column
+(right of the left region) followed by a solid column (left of the right one).
 
 ### Data region layout table
 
@@ -324,21 +270,15 @@ Selected symbol sizes showing data region dimensions:
 | 132×132 | 6×6                 | 20×20 each                   |
 | 144×144 | 6×6                 | 22×22 each                   |
 
-Computing the region interior size from the symbol dimensions:
+The region interior follows from the symbol size, since each of the `rr × rc`
+blocks spends 2 rows and 2 columns on its frame:
 
 ```
-For a symbol of size R×C with rr×rc data region rows×cols:
-  region_height = (R - 2) / rr - 2    -- subtract outer border, divide, subtract AB
-  region_width  = (C - 2) / rc - 2
-
-More precisely, the "matrix height" (interior excl. outer border) = R - 2,
-and with rr regions and (rr - 1) horizontal alignment borders (each 2 wide):
-  region_data_height = (R - 2 - 2*(rr-1)) / rr
-
-Equivalently, the ISO standard defines the "number of data rows" and
-"number of data columns" per region directly as tabulated constants. Embed
-these as a lookup table rather than recomputing at runtime.
+region_height = R / rr - 2
+region_width  = C / rc - 2
 ```
+
+Implementations embed these as tabulated constants.
 
 ### Importance of data regions for the Utah algorithm
 
@@ -388,7 +328,7 @@ The digit-pair optimization is critical for performance:
 
 Encoding "12345678":
 ```
-"12" → 142   "34" → 174   "56" → 196   "78" → 208
+"12" → 142   "34" → 164   "56" → 186   "78" → 208
 Total: 4 codewords for 8 digit characters.
 Without digit pairs: 8 codewords. Saving: 50%.
 ```
@@ -553,10 +493,7 @@ After encoding the data, the codeword sequence must be padded to exactly
    as Base256, applied at the position k of the pad byte within the full
    codeword stream:
 
-   pad_k = (129 + (((149 × k) mod 253) + 1)) mod 254
-   -- Note: mod 253 and mod 254, not 255/256 — different formula for pad!
-
-   More precisely (ISO/IEC 16022 §5.2.3):
+   ISO/IEC 16022 §5.2.3 (note 253 and 254, not 255/256 as in Base256):
    scrambled_pad = 129 + (149 × k mod 253) + 1
    if scrambled_pad > 254: scrambled_pad -= 254
 
@@ -665,13 +602,13 @@ Full ECC block table:
 | 22×22   | 30       | 20      | 1      | 30             | 20        |
 | 24×24   | 36       | 24      | 1      | 36             | 24        |
 | 26×26   | 44       | 28      | 1      | 44             | 28        |
-| 32×32   | 62       | 36      | 2      | 31             | 18        |
-| 36×36   | 86       | 42      | 2      | 43             | 21        |
-| 40×40   | 114      | 48      | 2      | 57             | 24        |
-| 44×44   | 144      | 56      | 4      | 36             | 14        |
-| 48×48   | 174      | 68      | 4      | 43 + 44 + ...  | 17        |
-| 52×52   | 204      | 84      | 4      | 51             | 21        |
-| 64×64   | 280      | 112     | 4      | 70             | 28        |
+| 32×32   | 62       | 36      | 1      | 62             | 36        |
+| 36×36   | 86       | 42      | 1      | 86             | 42        |
+| 40×40   | 114      | 48      | 1      | 114            | 48        |
+| 44×44   | 144      | 56      | 1      | 144            | 56        |
+| 48×48   | 174      | 68      | 1      | 174            | 68        |
+| 52×52   | 204      | 84      | 2      | 102            | 42        |
+| 64×64   | 280      | 112     | 2      | 140            | 56        |
 | 72×72   | 368      | 144     | 4      | 92             | 36        |
 | 80×80   | 456      | 192     | 4      | 114            | 48        |
 | 88×88   | 576      | 224     | 4      | 144            | 56        |
@@ -679,28 +616,26 @@ Full ECC block table:
 | 104×104 | 816      | 336     | 6      | 136            | 56        |
 | 120×120 | 1050     | 408     | 6      | 175            | 68        |
 | 132×132 | 1304     | 496     | 8      | 163            | 62        |
-| 144×144 | 1558     | 620     | 10     | 155 + 156×4+.. | 62        |
+| 144×144 | 1558     | 620     | 10     | 156×8, 155×2   | 62        |
 
-For symbols with multiple blocks, split data codewords evenly:
-- If `data_codewords` is divisible by `num_blocks`: each block has
-  `data_codewords / num_blocks` data codewords.
-- If not evenly divisible: the first `data_codewords mod num_blocks` blocks
-  get one extra codeword (rounded up), the rest get the floor. This
-  matches the ISO interleaving convention.
+With `n` blocks, block `b` owns data codewords `b, b+n, b+2n, ...` of the
+data stream.  The data stream is therefore written to the symbol **in its
+original order**; it must not be cut into contiguous chunks and re-interleaved.
+The check codewords are appended round-robin:
 
-After computing ECC:
 ```
--- Block layout: each block i has data[i] and ecc[i]
--- Interleave for placement:
-interleaved = []
-for position in 0..max_data_per_block:
-    for block in 0..num_blocks:
-        if position < len(data[block]):
-            interleaved.append(data[block][position])
+for b in 0..n:
+    ecc[b] = rs_encode(data[b], data[b+n], data[b+2n], ...)
+stream = data                                  -- unchanged
 for position in 0..ecc_per_block:
-    for block in 0..num_blocks:
-        interleaved.append(ecc[block][position])
+    for slot in 0..n:
+        b = (slot + 8) mod 10  if n == 10  else slot
+        stream.append(ecc[b][position])
 ```
+
+The `n == 10` case is 144×144, the only size with unequal blocks (eight of 156
+and two of 155).  Its check codewords are interleaved starting from block 8.
+Decoders such as ZXing and libdmtx require this order.
 
 ### RS encoding algorithm
 
@@ -739,53 +674,74 @@ def rs_encode_block(data: list[int], n_ecc: int, gen_poly: list[int]) -> list[in
 These must be embedded as constants. They are computed as
 `g(x) = ∏(x + α^k)` for k = 1 to n_ecc, over GF(256)/0x12D.
 
-Key generator polynomials (hex coefficients, highest degree first, including
-the implicit leading 1):
+Generator polynomials (hex coefficients, highest degree first, including the
+leading 1) for every block ECC length in the size table:
 
 ```
 n_ecc = 5:
-  01 0F 36 78 40 A9  (degree-5 polynomial, 6 coefficients incl. leading 1)
+  01 3E 6F 0F 30 E4
 
 n_ecc = 7:
-  01 4F A0 C3 09 39 F5 82
+  01 FE 5C F0 86 90 44 17
 
 n_ecc = 10:
-  01 4B C1 E0 26 D6 43 2E 72 B8 A3
+  01 3D 6E FF 74 F8 DF A6 B9 18 1C
+
+n_ecc = 11:
+  01 78 61 3C F5 27 A8 C2 0C CD 8A AF
 
 n_ecc = 12:
-  01 E3 DB 1C 71 1F C5 D4 2C B0 83 EB 12
+  01 F2 64 B2 61 D5 8E 2A 3D 5B 9E 99 29
 
 n_ecc = 14:
-  01 4D 91 2A E3 EA F3 5D 1B 7B A1 2F 15 15 06
+  01 B9 53 BA 12 2D 8A 77 9D 09 5F FC C0 61 9C
 
 n_ecc = 18:
-  01 8F E1 93 61 BA B1 BD 90 5B A5 F3 0E A6 4A B4 3A B0 3A
+  01 BC 5A 30 E1 FE 5E 81 6D D5 F1 3D 42 4B BC 27 64 C3 53
 
 n_ecc = 20:
-  01 1D C8 C1 0C A1 29 2D 47 E4 1B E8 6D B1 73 6C 1B 97 EA 3C DB
+  01 AC BA AE 1B 52 6C 4F FD 91 99 A0 BC 02 A8 47 E9 09 F4 C3
+  0F
 
 n_ecc = 24:
-  01 DA 31 32 04 AE B6 D7 E2 21 93 94 D8 29 B8 3B 83 B7 4D 83 9A DA D4 22
+  01 C1 32 60 B8 B5 0C 7C FE AC 05 15 9B DF FB C5 9B 15 B0 27
+  6D CD 58 BE 34
 
 n_ecc = 28:
-  01 36 92 5D 52 40 B5 D1 57 A2 E3 CD 28 39 BD 19 C8 A0 FE 87 49 F1 2A 37
-     A7 B9 32 C5 3D
+  01 FF 5D A8 E9 97 78 88 8D D5 6E 8A 11 79 F9 22 4B 35 AA 97
+  25 AE 67 60 47 61 2B E7 D3
 
 n_ecc = 36:
-  01 DA 9E 89 5B 1E C9 06 77 FD 27 F0 81 C5 60 4D CF E2 B4 3E 3D 8A 51 A9
-     DE DC 5F F3 4F 79 A6 AB 54 4F E3
+  01 70 51 62 E1 19 3B B8 AF 2C 73 77 5F 89 65 21 44 04 02 12
+  E5 B6 50 FB DC B3 54 78 66 B5 A2 FA 82 DA F2 7F F5
 
 n_ecc = 42:
-  (see ISO/IEC 16022 Annex A for full tables)
+  01 05 09 05 E2 B1 96 32 45 CA F8 65 36 39 FD 01 15 79 39 6F
+  D6 69 A7 09 64 5F AF 08 F2 85 F5 02 7A 69 F7 99 16 26 13 1F
+  89 C1 4D
 
 n_ecc = 48:
-  (see ISO/IEC 16022 Annex A)
+  01 13 E1 FD 5C D5 45 AF A0 93 BB 57 B0 2C 52 F0 BA 8A 42 64
+  78 58 83 CD AA 5A 25 17 76 93 10 6A BF 57 ED BC CD E7 EE 85
+  EE 16 75 20 60 DF AC 84 F5
 
-... (larger block sizes: embed from ISO Annex A)
+n_ecc = 56:
+  01 2E 8F 35 E9 6B CB 2B 9B 1C F7 43 7F F5 89 0D A4 CF 3E 75
+  C9 96 16 EE 90 E8 1D CB 75 EA DA 92 E4 36 84 C8 26 DF 24 9F
+  96 EB D7 C0 E6 AA AF 1D 64 D0 DC 11 0C EE DF 09 AF
+
+n_ecc = 62:
+  01 CC 0B 2F 56 7C E0 A6 5E 07 E8 6B 04 AA B0 1F A3 11 BC 82
+  28 0A 57 3F 33 DA 1B 06 93 2C A1 47 72 40 AF DD B9 6A FA BE
+  C5 3F F5 E6 86 70 B9 25 C4 6C 8F BD C9 BC CA 76 27 D2 90 32
+  A9 5D F2
+
+n_ecc = 68:
+  01 BA 52 67 60 3F 84 99 6C 36 40 BD D3 E8 31 19 AC 34 3B F1
+  B5 EF DF 88 E7 D2 60 E8 DC 19 B3 A7 CA B9 99 8B 42 EC E3 A0
+  0F D5 5D 7A 44 B1 9E C5 EA B4 F8 88 D5 7F 49 24 9A F4 93 21
+  59 38 9F 95 FB 59 AD E4 DC
 ```
-
-Implementers should embed all required generator polynomials from ISO
-Annex A as compile-time constants keyed by ECC codeword count.
 
 ---
 
@@ -811,265 +767,74 @@ the reference moves up-right by 2 columns and 2 rows.
 
 ### The 8-module "Utah" placement shape
 
-For a codeword with MSB as bit 8 and LSB as bit 1, the 8 modules are placed
-at the following offsets relative to reference position (row, col):
-
-```
-Standard "Utah" placement (the common case for most positions):
-
-    col-2 col-1  col   col+1
-row-2: [bit8]
-row-1: [bit7] [bit6]
-row  : [bit5] [bit4] [bit3]
-                      [bit2] [bit1]  ← (row+1, col+1) and (row, col+1) NOT here
-```
-
-Wait — the actual layout is subtler. The Utah shape is:
-
-```
-Standard "Utah" shape for codeword at reference (row, col):
-
-  Offset    Row      Col
-  ------    ---      ---
-  bit 1:   row-2    col-1
-  bit 2:   row-2    col
-  bit 3:   row-1    col-2
-  bit 4:   row-1    col-1
-  bit 5:   row-1    col
-  bit 6:   row      col-2
-  bit 7:   row      col-1
-  bit 8:   row      col
-```
-
-Visualized as a grid (X = bit placed here, . = empty):
+Bits are numbered 1 (most significant) to 8 (least significant), as in ISO/IEC
+16022 Annex F.  Around the reference position (r, c):
 
 ```
 col:   c-2  c-1   c
-row-2:  .   [1]  [2]
+row-2: [1]  [2]   .
 row-1: [3]  [4]  [5]
 row  : [6]  [7]  [8]
 ```
 
-This shape looks like the state of Utah — a rectangle (cols c-2 to c,
-rows row-2 to row) with the top-left corner missing (no bit at row-2, col-2).
-
-The numbers [1]–[8] correspond to bits 1–8 of the codeword:
-- bit 8 (MSB) at (row, col)
-- bit 7 at (row, col-1)
-- bit 6 at (row, col-2)
-- bit 5 at (row-1, col)
-- bit 4 at (row-1, col-1)
-- bit 3 at (row-1, col-2)
-- bit 2 at (row-2, col)
-- bit 1 at (row-2, col-1)
+The reference position is the bottom-right cell and holds the least significant
+bit.
 
 ### The corner placement patterns
 
-When the standard Utah shape would place bits outside the data area boundary,
-special corner patterns handle wrapping. There are four special corner
-patterns defined in ISO/IEC 16022, Section 10.
+Four fixed shapes replace the Utah shape where a diagonal runs off a corner.
+Cells are listed from bit 1 (MSB) to bit 8 (LSB); R = nRows, C = nCols.
 
-#### Corner pattern 1 (top-left wrap)
-
-Triggered when a codeword falls at the top-left corner region.
-
-```
-Offsets for corner pattern 1:
-  bit 8: (0,    nCols-2)    -- top row, near-right column
-  bit 7: (0,    nCols-1)    -- top row, rightmost column
-  bit 6: (1,    0)          -- second row, leftmost column
-  bit 5: (2,    0)          -- third row, leftmost column
-  bit 4: (nRows-2, 0)       -- near-bottom row, leftmost column
-  bit 3: (nRows-1, 0)       -- bottom row, leftmost column
-  bit 2: (nRows-1, 1)       -- bottom row, second column
-  bit 1: (nRows-1, 2)       -- bottom row, third column
-```
-
-#### Corner pattern 2 (top-right wrap)
-
-Triggered when the reference position falls in the top-right corner.
-
-```
-Offsets for corner pattern 2:
-  bit 8: (0,    nCols-2)
-  bit 7: (0,    nCols-1)
-  bit 6: (1,    nCols-1)
-  bit 5: (2,    nCols-1)
-  bit 4: (nRows-1, 0)
-  bit 3: (nRows-1, 1)
-  bit 2: (nRows-1, 2)
-  bit 1: (nRows-1, 3)
-```
-
-#### Corner pattern 3 (bottom-left wrap)
-
-Triggered at the bottom-left corner region.
-
-```
-Offsets for corner pattern 3:
-  bit 8: (0,    nCols-1)
-  bit 7: (1,    0)
-  bit 6: (2,    0)
-  bit 5: (nRows-2, 0)
-  bit 4: (nRows-1, 0)
-  bit 3: (nRows-1, 1)
-  bit 2: (nRows-1, 2)
-  bit 1: (nRows-1, 3)
-```
-
-#### Corner pattern 4 (right-edge wrap for odd-size matrices)
-
-A special-case 4th corner used only in matrices where (nRows mod 2 ≠ 0)
-and (nCols mod 2 ≠ 0) — rectangular symbols and some extended square sizes.
-
-```
-Offsets for corner pattern 4:
-  bit 8: (nRows-3, nCols-1)
-  bit 7: (nRows-2, nCols-1)
-  bit 6: (nRows-1, nCols-3)
-  bit 5: (nRows-1, nCols-2)
-  bit 4: (nRows-1, nCols-1)
-  bit 3: (0,       0)
-  bit 2: (1,       0)
-  bit 1: (2,       0)
-```
+| Pattern | Trigger | Cells |
+|---------|---------|-------|
+| 1 | row == R and col == 0 | (R-1,0) (R-1,1) (R-1,2) (0,C-2) (0,C-1) (1,C-1) (2,C-1) (3,C-1) |
+| 2 | row == R-2, col == 0, C mod 4 != 0 | (R-3,0) (R-2,0) (R-1,0) (0,C-4) (0,C-3) (0,C-2) (0,C-1) (1,C-1) |
+| 3 | row == R-2, col == 0, C mod 8 == 4 | (R-3,0) (R-2,0) (R-1,0) (0,C-2) (0,C-1) (1,C-1) (2,C-1) (3,C-1) |
+| 4 | row == R+4, col == 2, C mod 8 == 0 | (R-1,0) (R-1,C-1) (0,C-3) (0,C-2) (0,C-1) (1,C-3) (1,C-2) (1,C-1) |
 
 ### Boundary wrapping
 
-Even in the non-corner cases, the Utah shape may partially extend beyond
-the grid boundaries. When any bit's computed (row, col) is out of bounds,
-apply the following wrap rules:
+A Utah shape that sticks out of the matrix wraps.  Apply both steps in order:
 
 ```
-If row < 0 and col >= 0:
+if row < 0:
     row += nRows
-    col -= 4
-
-If col < 0 and row >= 0:
+    col += 4 - ((nRows + 4) mod 8)
+if col < 0:
     col += nCols
-    row -= 4
-
-If row < 0 and col == 0:
-    row = 1
-    col = 3
-
-If row < 0 and col == nCols:
-    row = 0
-    col = col - 2
+    row += 4 - ((nCols + 4) mod 8)
 ```
-
-These rules handle the diagonal scanning when the reference position is near
-the top or left edges.
 
 ### The placement algorithm (complete pseudocode)
 
 ```
--- Initialization
-nRows = data_rows    -- logical data matrix height (excl. outer border)
-nCols = data_cols    -- logical data matrix width  (excl. outer border)
-grid  = new bool[nRows][nCols]   -- all false
-used  = new bool[nRows][nCols]   -- tracks assigned modules
+row = 4, col = 0, next = 0
+do:
+    apply corner patterns 1..4 whose trigger holds, each consuming a codeword
 
--- Precompute: is_assigned(r, c) = grid module already set (for special patterns)
-
--- Run the Utah algorithm
-codeword_index = 0
-row = 4
-col = 0
-
-while true:
-    -- Special case 1: top-left corner fill for odd-position
-    if row == nRows and col == 0 and (nRows mod 4 == 0 or nCols mod 4 == 0):
-        place_corner1(codewords[codeword_index++], nRows, nCols, grid)
-    
-    -- Special case 2: top-right corner fill
-    if row == (nRows - 2) and col == 0 and nCols mod 4 != 0:
-        place_corner2(codewords[codeword_index++], nRows, nCols, grid)
-    
-    -- Special case 3: top-right corner fill (different condition)
-    if row == (nRows - 2) and col == 0 and nCols mod 8 == 4:
-        place_corner3(codewords[codeword_index++], nRows, nCols, grid)
-    
-    -- Special case 4: bottom-left / odd rectangle
-    if row == (nRows + 4) and col == 2 and nCols mod 8 == 0:
-        place_corner4(codewords[codeword_index++], nRows, nCols, grid)
-    
-    -- Standard diagonal traversal (upward-right)
-    loop:
-        if row >= 0 and col < nCols and not used[row][col]:
-            place_utah(codewords[codeword_index++], row, col, nRows, nCols, grid, used)
-        row -= 2
-        col += 2
-        if row < 0 or col >= nCols: break
-    
-    -- Step to next diagonal start position
-    row += 1
-    col += 3
-    
-    loop:
+    do:                                   -- sweep up and to the right
         if row < nRows and col >= 0 and not used[row][col]:
-            place_utah(codewords[codeword_index++], row, col, nRows, nCols, grid, used)
-        row += 2
-        col -= 2
-        if row >= nRows or col < 0: break
-    
-    -- Step to next diagonal start position
-    row += 3
-    col += 1
-    
-    -- Termination: all codewords placed
-    if row >= nRows and col >= nCols: break
-    if codeword_index >= total_codewords: break
+            place_utah(codewords[next++], row, col)
+        row -= 2; col += 2
+    while row >= 0 and col < nCols
+    row += 1; col += 3
 
--- Fill any remaining unset modules with 1 (dark)
--- (These are the alignment/fill modules at the lower-right corner that
--- exist in some symbol sizes to complete the grid)
-for r in 0..nRows:
-    for c in 0..nCols:
-        if not used[r][c]:
-            grid[r][c] = (r + c) mod 2 == 1   -- fill pattern: dark at odd positions
+    do:                                   -- sweep down and to the left
+        if row >= 0 and col < nCols and not used[row][col]:
+            place_utah(codewords[next++], row, col)
+        row += 2; col -= 2
+    while row < nRows and col >= 0
+    row += 3; col += 1
+while row < nRows or col < nCols
+
+-- Some sizes leave a 2×2 square unreached in the bottom-right corner.
+if not used[nRows-1][nCols-1]:
+    grid[nRows-1][nCols-1] = dark
+    grid[nRows-2][nCols-2] = dark         -- the other two stay light
 ```
 
-The fill pattern at the end (`(r + c) mod 2 == 1`) matches the ISO
-specification's "right and bottom fill" rule for symbols whose data area is
-not evenly divisible by the codeword placement scheme.
-
-### Placing a single codeword (place_utah)
-
-```
-procedure place_utah(codeword: byte, row: int, col: int,
-                     nRows: int, nCols: int,
-                     grid: bool[][], used: bool[][]):
-
-    -- Compute the 8 module positions using the standard Utah offsets
-    positions = [
-        (row,   col   ),   -- bit 8 (MSB)
-        (row,   col-1 ),   -- bit 7
-        (row,   col-2 ),   -- bit 6
-        (row-1, col   ),   -- bit 5
-        (row-1, col-1 ),   -- bit 4
-        (row-1, col-2 ),   -- bit 3
-        (row-2, col   ),   -- bit 2
-        (row-2, col-1 ),   -- bit 1 (LSB)
-    ]
-    
-    bits = [
-        (codeword >> 7) & 1,  -- bit 8
-        (codeword >> 6) & 1,  -- bit 7
-        (codeword >> 5) & 1,  -- bit 6
-        (codeword >> 4) & 1,  -- bit 5
-        (codeword >> 3) & 1,  -- bit 4
-        (codeword >> 2) & 1,  -- bit 3
-        (codeword >> 1) & 1,  -- bit 2
-        (codeword >> 0) & 1,  -- bit 1
-    ]
-    
-    for i in 0..8:
-        (r, c) = apply_boundary_wrap(positions[i], nRows, nCols)
-        if 0 <= r < nRows and 0 <= c < nCols and not used[r][c]:
-            grid[r][c] = bits[i] == 1
-            used[r][c] = true
-```
+`place_utah` writes the eight cells above, MSB first, applying the boundary wrap
+to each.
 
 ### Mapping logical to physical coordinates
 
@@ -1136,49 +901,25 @@ symbol:
 
 4. SPLIT INTO RS BLOCKS
    a. Look up num_blocks and ecc_per_block for the chosen symbol.
-   b. Split data codewords evenly across blocks (earlier blocks get +1 if uneven).
-   c. Each block: data_block[i] = data[i*block_size .. (i+1)*block_size].
+   b. Block b takes every num_blocks-th data codeword, starting at index b.
 
 5. COMPUTE ECC PER BLOCK
    a. For each block, compute RS ECC using the generator polynomial for
       ecc_per_block, over GF(256)/0x12D.
-   b. ecc_block[i] = rs_encode_block(data_block[i], ecc_per_block, gen_poly).
 
-6. INTERLEAVE BLOCKS
-   a. Interleave data codewords across blocks:
-      for pos in 0..max_data_per_block:
-          for blk in 0..num_blocks:
-              if pos < len(data_block[blk]):
-                  interleaved.append(data_block[blk][pos])
-   b. Interleave ECC codewords across blocks:
-      for pos in 0..ecc_per_block:
-          for blk in 0..num_blocks:
-              interleaved.append(ecc_block[blk][pos])
-   c. interleaved now contains total_codewords = data_codewords + ecc_codewords values.
+6. ASSEMBLE THE CODEWORD STREAM
+   a. The data codewords, unchanged and in order.
+   b. Then the ECC codewords, round-robin across blocks (starting from block 8
+      for 144×144; see "ECC block structure").
 
 7. INITIALIZE PHYSICAL MODULE GRID
    a. Create grid of size symbol_rows × symbol_cols, all light (0).
-   b. Place finder pattern:
-      - Left column (col 0): all modules dark.
-      - Bottom row (row symbol_rows-1): all modules dark.
-   c. Place timing pattern:
-      - Top row (row 0): alternate dark/light starting from col 0 (dark).
-      - Right column (col symbol_cols-1): alternate dark/light starting from row 0 (dark).
-   d. For multi-region symbols, place alignment borders:
-      - For each horizontal alignment border between region rows r and r+1:
-        Rows at position: 1 + r*(region_height+2) + region_height   (the row after last data row of region r)
-        Row AB+0: all dark.
-        Row AB+1: alternating dark/light.
-      - For each vertical alignment border between region cols c and c+1:
-        Cols at position: 1 + c*(region_width+2) + region_width
-        Col AB+0: all dark.
-        Col AB+1: alternating dark/light.
+   b. Draw the finder + clock frame around every data region (see "Alignment
+      border pattern"; a single-region symbol has exactly one frame).
 
 8. RUN UTAH PLACEMENT ALGORITHM
    a. Compute logical data matrix size:
-      nRows = (symbol_rows - 2 - 2*(rr-1)) = total data area height / rr * rr
-      nCols = (symbol_cols - 2 - 2*(rc-1)) = total data area width  / rc * rc
-      (More precisely: nRows = rr * region_data_height, nCols = rc * region_data_width)
+      nRows = rr * region_data_height, nCols = rc * region_data_width
    b. Run the Utah algorithm on interleaved[], filling logical grid[nRows][nCols].
    c. Map each logical (r, c) to physical (physical_row, physical_col) and set
       the corresponding module in the physical grid.
@@ -1203,7 +944,7 @@ them at runtime.
 
 #### 1. Symbol size table
 
-For each of the 30 square and 6 rectangular symbol sizes:
+For each of the 24 square and 6 rectangular symbol sizes:
 
 ```
 {
@@ -1227,7 +968,7 @@ have a precomputed generator polynomial embedded. From the table above, the
 required lengths are:
 
 ```
-5, 7, 10, 11, 12, 14, 17, 18, 20, 21, 24, 28, 36, 42, 48, 56, 62, 68
+5, 7, 10, 11, 12, 14, 18, 20, 24, 28, 36, 42, 48, 56, 62, 68
 ```
 
 Each generator polynomial is a list of `n_ecc + 1` bytes (including the
@@ -1271,10 +1012,11 @@ that exercises most of the algorithm's behavior).
 
 The easiest verification strategy:
 
-1. Encode "A" → should produce a 10×10 symbol.
-2. The expected hexadecimal module grid (row by row, MSB to LSB) for "A"
-   in a 10×10 Data Matrix is published in Annex F of ISO/IEC 16022:2006.
-   Compare module-for-module.
+1. Encode "123456", the standard's worked example: data codewords
+   142 164 186, ECC 114 25 5 88 102, in a 10×10 symbol.
+2. Compare every module of every size against an independent implementation,
+   and decode sample symbols with a real scanner.  Tests of sizes, codewords or
+   the border alone do not show that a symbol scans.
 
 ### Module numbering convention
 
@@ -1415,7 +1157,7 @@ EncodingMode = ASCII | C40 | Text | X12 | EDIFACT | Base256
 
 | Language   | Directory                                   | Depends on                    |
 |------------|---------------------------------------------|-------------------------------|
-| Rust       | `code/packages/rust/data-matrix/`           | barcode-2d, gf256, reed-solomon |
+| Rust       | `code/packages/rust/data-matrix/`           | barcode-2d, paint-instructions (own GF(256) and RS) |
 | TypeScript | `code/packages/typescript/data-matrix/`     | barcode-2d, gf256, reed-solomon |
 | Python     | `code/packages/python/data-matrix/`         | barcode-2d, gf256, reed-solomon |
 | Go         | `code/packages/go/data-matrix/`             | barcode-2d, gf256, reed-solomon |
@@ -1430,6 +1172,10 @@ EncodingMode = ASCII | C40 | Text | X12 | EDIFACT | Base256
 | Java       | `code/packages/java/data-matrix/`           | barcode-2d, gf256, reed-solomon |
 | Dart       | `code/packages/dart/data_matrix/`           | barcode_2d, gf256, reed_solomon |
 | Haskell    | `code/packages/haskell/data-matrix/`        | barcode-2d, gf256, reed-solomon |
+
+**Conformance.** Only the Rust package has been corrected to this specification
+and checked with a real reader. The other packages in the table do not yet
+conform: their symbols cannot be scanned (tracked in issue #22654).
 
 ---
 
@@ -1458,7 +1204,7 @@ gf_mul(0, 0xFF) == 0    (zero absorbs multiplication)
 encode_ascii("A")    → [66]          (65 + 1 = 66)
 encode_ascii(" ")    → [33]          (32 + 1 = 33)
 encode_ascii("12")   → [142]         (130 + 12 = 142, digit pair)
-encode_ascii("1234") → [142, 174]    (2 digit pairs)
+encode_ascii("1234") → [142, 164]    (2 digit pairs)
 encode_ascii("1A")   → [50, 66]      (digit, then letter — no pair)
 encode_ascii("00")   → [130]         (130 + 0 = 130)
 encode_ascii("99")   → [229]         (130 + 99 = 229)
@@ -1472,29 +1218,26 @@ After padding to 3 codewords:
 ```
 Codeword sequence before padding: [66]
 First pad at position k=2: codeword = 129
-Second pad at position k=3: scrambled_pad = (129 + (149*3 mod 253) + 1) mod 254
-                                           = (129 + (447 mod 253) + 1) mod 254
-                                           = (129 + 194 + 1) mod 254
-                                           = 324 mod 254 = 70
+Second pad at position k=3: scrambled_pad = 129 + (149*3 mod 253) + 1
+                                           = 129 + 194 + 1 = 324
+                                           324 > 254, so 324 - 254 = 70
 Final padded sequence: [66, 129, 70]
 ```
 
-Verify this against the ISO-16022 worked example.
 
 #### 4. RS encoding
 
 For the 10×10 symbol (ecc_per_block = 5, generator polynomial for n=5):
 Data = [66, 129, 70] (encoded "A" + padding).
 
-Expected ECC bytes: compute using RS over GF(256)/0x12D with the n=5
-generator polynomial. Cross-check against the ISO/IEC 16022 Annex F
-worked example for encoding "A".
+The standard's worked example is data [142, 164, 186] (the message "123456")
+with ECC [114, 25, 5, 88, 102].
 
 #### 5. Module placement (Utah algorithm)
 
-For the 10×10 symbol, the complete module placement of "A" is given in
-ISO/IEC 16022, Annex F. The expected physical module grid (10 rows × 10
-columns) is reproduced there as a binary matrix. Compare module-by-module.
+Compare every module against an independent implementation of the placement
+program in ISO/IEC 16022, Annex F, for all sizes, and pin golden symbols that a
+real scanner has decoded.
 
 #### 6. Symbol border
 
@@ -1506,17 +1249,19 @@ for r in 0..symbol_rows: assert grid[r][0] == dark
 for c in 0..symbol_cols: assert grid[symbol_rows-1][c] == dark
 
 -- Timing clock: top row alternating, starting dark
+-- (single-region symbols; multi-region symbols repeat this per region frame)
 for c in 0..symbol_cols:
     expected = (c mod 2 == 0) ? dark : light
     assert grid[0][c] == expected
 
--- Right column alternating, starting dark
+-- Right column alternating, dark at odd rows
 for r in 0..symbol_rows:
-    expected = (r mod 2 == 0) ? dark : light
+    expected = (r mod 2 == 1) ? dark : light
     assert grid[r][symbol_cols-1] == expected
 
--- Corner (0,0) must be dark (L-bar meets timing)
+-- Corner (0,0) is dark (L-bar meets timing); the top-right corner is light
 assert grid[0][0] == dark
+assert grid[0][symbol_cols-1] == light
 ```
 
 ### Integration tests
@@ -1526,12 +1271,12 @@ assert grid[0][0] == dark
 The smallest possible Data Matrix ECC200 symbol. Full pipeline:
 - Input: single character "A" (ASCII 65)
 - Expected: 10×10 symbol
-- Verify: module grid matches ISO Annex F worked example bit-for-bit
+- Verify: module grid matches the independent reference bit-for-bit
 
 #### 2. Encode "1234" → 10×10 symbol
 
 Digit-pair encoding test:
-- "12" → codeword 142, "34" → codeword 174
+- "12" → codeword 142, "34" → codeword 164
 - 2 data codewords; fits in 10×10 (capacity 3)
 - Verify: correct codewords, correct ECC, correct module grid
 
@@ -1575,14 +1320,14 @@ for the same input. Use a JSON format for the test vectors:
 }
 ```
 
-Generate the canonical test vectors from the ISO Annex F worked example and
+Generate the canonical test vectors from scanner-verified symbols and
 from one reference implementation (e.g., libdmtx, which implements ISO/IEC
 16022 faithfully). All 15 implementations must match these vectors exactly.
 
 Suggested cross-language test corpus:
 
 ```
-"A"             (10×10 — ISO worked example; minimal)
+"A"             (10×10 — minimal)
 "1234"          (10×10 — digit-pair test; same symbol as "A")
 "Hello World"   (16×16 — mixed ASCII)
 "https://coding-adventures.dev"   (32×32 — URL, multi-region)
