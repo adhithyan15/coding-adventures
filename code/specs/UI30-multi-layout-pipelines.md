@@ -19,15 +19,10 @@
 A real cross-platform UI cannot ship one layout for every form factor.
 A spreadsheet, calendar, or chat app needs:
 
-- **Desktop** — wide rows, dense columns, mouse-sized tap targets
-  (~24×24 px), keyboard-driven editing, hover affordances.
-- **Touch / phone** — vertically-stacked cards instead of rows, large
-  tap targets (~44×44 px per Apple HIG), no hover, swipe gestures
-  replace right-click.
-- **Tablet** — somewhere between the two; often a 2-column split-view
-  where desktop has a single 5-column row.
-- **TV / wall display** — focus-driven 10-foot UI, no fine pointer
-  input, very large type.
+- **Desktop** — often a resizable window with dense columns, keyboard and pointer input, and optional hover affordances.
+- **Phone** — commonly touch-first, with vertically stacked cards and large targets; it may also have a keyboard, accessibility services and other simultaneous inputs.
+- **Tablet** — a distinct device class with touch and often keyboard input; it may use a two-column split view. A tablet in a narrow split window remains a tablet profile.
+- **TV / wall display** — often a focus-driven 10-foot UI with directional input and large type; the profile comes from explicit runtime/device facts, not viewport width.
 
 A single `.mll` cannot satisfy all of these. Userland conditional
 rendering (`If sizeClass == compact { Column } Else { Row }`) is
@@ -67,10 +62,12 @@ Where:
   component declaration).
 - `<variant>` is a kebab-case form-factor identifier. The **reserved
   built-ins** are:
-  - `desktop` — pointer-driven, wide viewport (≥1024 px).
-  - `touch` — finger-driven, narrow viewport (≤768 px).
-  - `tablet` — finger-driven, mid viewport (768–1024 px).
-  - `tv` — focus-driven, 10-foot UI, viewport ≥1920 px.
+  - `desktop` — a desktop presentation, commonly pointer and keyboard driven.
+  - `touch` — a touch-oriented presentation, commonly used on phones.
+  - `tablet` — a tablet presentation; touch and keyboard may be simultaneous.
+  - `tv` — a focus-oriented 10-foot presentation, commonly driven directionally.
+  These labels are examples of layout variants. They are not device detection
+  rules and do not specify exclusive input modes.
   - `print` — paged output, no interactivity.
 - Authors may define additional variants (e.g. `watch`, `auto`,
   `compact`) — the variant string is opaque to the compiler.
@@ -238,18 +235,17 @@ opt-in. **Existing toolkit + dialog packages are unaffected.**
 ## 6. Host runtime resolution
 
 UI30 does *not* prescribe how the host picks a variant at runtime —
-that's outside the compiler's scope. Two common patterns:
+that's outside the compiler's scope. Selection follows UI48 environment
+observation and explicit profile facts.
+The host may select at build time for a fixed target or at runtime when the
+selected profile can change. A viewport-width query can inform layout size, but
+it cannot alone infer phone, tablet, desktop or TV; selection may also depend
+on platform/runtime, window/posture, available simultaneous inputs and
+accessibility preferences. A narrow tablet split window with a hardware
+keyboard is a required counterexample to width-only classification.
 
-1. **Build-time selection** — the host's bundler picks one variant
-   per build (e.g. one bundle for web/desktop, another for the
-   mobile web app). The unused variants aren't shipped.
-2. **Runtime media-query switch** — the host imports all variants
-   and picks one based on `window.matchMedia('(max-width: 768px)')`
-   or the platform's equivalent (UIKit's `traitCollection.horizontalSizeClass`,
-   QML's `Screen.devicePixelRatio`, etc.).
-
-A future toolkit component (`<LayoutSwitch>`) could wrap pattern 2
-generically, but it's not required for UI30.
+The selector remains host/runtime behavior specified in UI48, not a toolkit
+component.
 
 > **Superseded.** `LayoutSwitch` was never built, and the toolkit-component
 > framing turned out to be the wrong one: pattern 2 needs the *host* to observe
@@ -263,7 +259,9 @@ generically, but it's not required for UI30.
 
 ## 7. Implementation plan
 
-The cycle splits into three small PRs:
+This specification defines the layout-source and artifact-enumeration contract.
+The existing compiler/runtime architecture remains governed by UI38 and UI48;
+labels here do not claim that a native adapter or runtime selector exists.
 
 ### ML1 — `mosaic-compile --variant` (compiler CLI)
 

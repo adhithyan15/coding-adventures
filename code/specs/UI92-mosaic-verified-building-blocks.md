@@ -204,7 +204,7 @@ with the contract it must state and the evidence it must carry beyond E1.
 | **B4 naming, URL policy** | identifier mangling; one href policy | shared adversarial corpus | 14 |
 | **B4 lowering core** | the composed component becomes a resolved semantic tree in which every authored prop is consumed or recorded as a drop | property: no prop is silently lost | 10 |
 | **B4 `mosaic-emit-api`** | the `MosaicEmitter` trait from UI16 §2: input tree in, files and degradations out | — | 10 |
-| **B5 printers** | one per backend, printing the semantic tree against that platform's kit (§7.3); separate from project scaffolding | golden output; "the generated code parses"; cross-backend corpus on the simulated kit | 10; god-files |
+| **B5 printers** | one per backend, printing the selected semantic/layout contract through that backend's primitive/native-pattern adapters (UI96 §7.3–§8); separate from project scaffolding | golden output; "the generated code parses"; per-profile cross-backend behavior corpus on simulated adapters; exact tree checks only for the selected source/variant | 10; god-files |
 | **B5 project scaffolds** | one crate per platform, split out of the artifact builder | golden scaffolds | 9 |
 | **B5 `mosaic-package-build` and CLI** | writes only through an injected `ArtifactSink`; the CLI is the one capability boundary and embeds its own spec | jail | 9; thread-local write registries; repo-relative spec loading |
 
@@ -325,8 +325,8 @@ Measured from what Mosaic actually uses today (A2 §platform coupling, A3 §9).
 
 | Port | Operations | Faults the simulation must inject |
 |---|---|---|
-| **`Kit`** (views, one per platform; §7.3) | one operation per kernel primitive: create or describe the view, apply props, attach event handlers, focus, announce | arbitrary event sequences, including events for removed nodes, re-entrant events and malformed payloads |
-| **`DomPort`** (the web `Kit`'s substrate) | `createElement`, set text, attribute, class and style, insert, remove, listen, `defineElement`, `attachShadow` | as `Kit`; plus a document that throws on any operation |
+| **Primitive/native-pattern adapters** (§7.3) | backend-specific operations implementing shared contracts: describe view, apply props, bind declared actions, focus | arbitrary event sequences, including removed nodes, re-entrant events and malformed payloads |
+| **`DomPort`** (web adapter substrate) | `createElement`, set text, attribute, class and style, insert, remove, listen, `defineElement`, `attachShadow` | adapter faults; plus a document that throws on any operation |
 | **`RuntimeLibrary`** | load (from the bundle only), create, dispatch, complete, snapshot, restore, destroy, free | load failure, panic and poisoned statuses, a slow dispatch |
 | **`StateStore`** | read, atomic write, quarantine | disk full, permission denied, torn write, rename failure, a corrupt or huge file |
 | **`FileDialogs` / `DocumentPicker`** | open, save, cancel | cancel, a hostile file name, a huge or malformed file |
@@ -347,29 +347,30 @@ links the adapter explicitly (CLAUDE.md rules 16–18). `BrowserFiles` loses its
 `globalThis` default, the SwiftUI host stops being found by reflection, and the
 web components stop reading `window.mosaicHost` (#22286).
 
-### 7.3 How generated views use the `Kit`
+### 7.3 How generated views use backend adapters
 
 Today each emitter generates idiomatic toolkit code: SwiftUI `VStack`s,
 Compose `Row`s, Flutter widgets, QML, XAML. That idiom is why Mosaic emits
 real native components, and the recast should keep it. So the recommended shape
 (decision D3, option a) changes only **what** the generated code calls:
 
-- Each platform gets a `Kit` interface with one function per kernel primitive,
-  in that platform's idiom. Swift uses a protocol with an associated view type;
-  Compose an interface provided through a `CompositionLocal`; Flutter an
-  abstract class returning widgets; Qt a registered QML component set; XAML a
-  factory interface; the web a `Kit` over `DomPort`.
-- Generated code calls only the `Kit`. Layout primitives (`Row`, `Column`,
-  `Stack`) are `Kit` operations too.
-- The production `Kit` maps each operation to the real toolkit. This is the
-  adapter.
-- A **recording `Kit`**, in each platform's own language, builds a plain tree
-  of `(primitive, props, children, handlers)`. Unit tests render the
-  generated component against it and assert on the tree, then fire events,
-  including hostile ones, and assert on what was dispatched.
-- **One scenario corpus**, shared by every platform: fixture in, expected tree
-  and expected dispatches out. Each platform's recording `Kit` runs the whole
-  corpus. That is the cross-backend conformance suite the audit found missing.
+- Each backend gets injected adapter interfaces implementing shared, scoped
+  primitive/native-pattern contracts in that platform's idiom. UI96 §7.3–§8
+  does not require one universal `Kit` interface shape. A specific backend may
+  use a Swift protocol with an associated view type, a Compose interface in a
+  `CompositionLocal`, an abstract Flutter class returning widgets, Qt QML
+  components, a XAML factory, or a web adapter over `DomPort`. These are
+  backend-local examples, not a shared tree-shape requirement.
+- Generated code calls only injected backend adapters. A backend can expose
+  layout primitives through its native pattern contract.
+- The production adapter maps operations to its selected provider.
+- A recording adapter in each language can assert its own selected-source
+  structure and event/dispatch behavior.
+- **One scenario corpus**, shared across backends, carries per-profile expected
+  semantic actions, roles, states, reachability and outcomes. Tree shape/order
+  is exact for a selected source/variant where specified; different profiles
+  and providers are not required to emit identical trees. That is the
+  cross-backend behavior conformance suite.
 
 The alternatives are in §10, D3.
 

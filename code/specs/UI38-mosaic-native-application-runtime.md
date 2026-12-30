@@ -81,6 +81,15 @@ Generated views remain read-only. A native control produces a semantic event; th
 Rust engine handles it and returns a new render model plus requested host effects.
 Effect results return as events. No generated view mutates application state.
 
+Each backend presents the shared semantic contract through an injected
+backend/provider boundary. A native profile uses native SDK controls; a web
+profile uses DOM controls. Other provider kinds declare their presentation
+behavior. Branding is opt-in; it may customize appearance while retaining
+required control behavior, focus, accessibility semantics and contrast where
+style conveys meaning. A custom renderer is recorded as such and does not count as
+native toolkit presentation. UI30 layout variants are selected by UI48
+environment/profile inputs; width alone does not identify a device class.
+
 ## 4. Rust contract
 
 `mosaic-app-runtime` owns the public contract. The initial source-level API is:

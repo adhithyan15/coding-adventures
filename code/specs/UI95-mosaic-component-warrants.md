@@ -374,7 +374,10 @@ Two changes to existing tools are needed and are small: `gen_evidence` and
   `<Export>.hostile.json`, which MosaicBook shows in a "Hostile" group, so a
   person can see what the fuzzers found worth keeping.
 * Every story gets, free, one subject example per operation: the generated
-  test renders the story and compares the tree with `m_node`.
+  test renders the selected source/variant story and compares its tree with
+  `m_node`. Exact node shape, count and order checks apply to that selected
+  source and variant. They do not require two layout variants or platform
+  profiles to produce identical trees.
 
 ### 5.3 Tests per backend
 
@@ -402,9 +405,12 @@ runner exist. `not-live` is never printed as a pass (UI92 R7, CLAUDE.md rule
 The `sim` lane goes first because it needs no window, no browser and no new
 lane runner: it is a Rust function from slots to nodes, bound with the
 existing `evidence.bindings` format. It tests the component's *source*. Each
-further backend then tests that backend's *emitter* against the same corpus,
-which is the point: a difference between two backends is a failing row with a
-story name on it.
+further backend tests the selected source/variant through its own emitter and
+native-pattern adapters against the required behavior contract. Backends run
+the same-profile stories; exact action/role/state/reachability/outcome parity
+is required within that profile. Different profiles may have different layout
+tree shape and order where their selected variant declares it, while retaining
+the component interface and required behavior.
 
 ### 5.4 The binding file
 

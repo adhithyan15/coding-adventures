@@ -12,8 +12,9 @@ language"). Builds on UI15 (mosstyle), UI49 (slot states) and UI41
 > vocabulary or abstraction leaks. *(Decided 2026-10-08.)*
 
 > Every app can be branded in whatever ways its author wants, and still
-> feels like a native citizen of its platform: it uses the platform's own
-> controls, and mosstyle exposes ways to style them. *(Decided 2026-10-11,
+> feels like a native citizen of its platform when its selected profile is a
+> native presentation: it uses that platform's own controls, and mosstyle
+> exposes ways to style them. *(Decided 2026-10-11,
 > §5.1.)*
 
 > Copy what existing design systems already do; do not reinvent it. A
@@ -30,13 +31,15 @@ The principle has three parts, and the design needs all of them:
 - **Enough expressiveness.** Every decision an author really makes has a
   neutral way to say it. Otherwise authors reach for a leak, which is what
   happened.
-- **Native controls, styled, never replaced.** Every backend renders the
-  platform's own control: a WinUI `Button`, a SwiftUI `Button`, a Material
-  `Button`, a `QPushButton`, an HTML `<button>`. A style changes how that
-  control looks. It never swaps in a custom-drawn lookalike. Whatever the
-  author leaves unstyled keeps the platform's look and behaviour, including
-  focus, hover and press feedback, accessibility, and reduced motion.
-  Branding is opt-in, one decision at a time.
+- **Native controls, styled, never replaced, for native-presenting profiles.**
+  A native profile renders its platform control: a WinUI `Button`, SwiftUI
+  `Button`, Material `Button`, or `QPushButton`. A web profile uses its DOM
+  controls, including `<button>`. A style changes how that native control
+  looks; an opt-in brand style does not replace it with a custom-drawn
+  lookalike. Unstyled controls retain platform defaults, including focus,
+  hover and press feedback, accessibility, and reduced motion. Custom-renderer
+  and in-memory providers are not required to pretend they use SDK controls;
+  they declare and evidence their actual presentation behavior.
 
 ## 2. Where mosstyle is today
 
@@ -245,11 +248,13 @@ layouts cover structure.
     values;
   - passes the emitters **typed values**, not strings.
 - **The emitters**:
-  - render each part as the platform's native control, and apply styles to
-    that control (§1);
+  - for native profiles, render each part as the platform's native control;
+    for web profiles, render DOM controls; other providers declare their actual
+    presentation and apply only the style behavior they support;
   - emit nothing for a property the author left unset, so the control keeps
     the platform's default for it;
-  - lower every property in the table, or report a degradation (#12022);
+  - lower each required property for its selected provider or fail that profile;
+    report optional style absence explicitly for #12022;
   - delete every pass-through rule. The audit lists ten, including:
     - XAML's "uppercase means native" values and its verbatim font and
       enum fallbacks;
@@ -298,15 +303,16 @@ TaskApp, which has the drop ratchet; then the rest.
 ## 5. Decisions
 
 1. **Brand vs native (the #12029 blocker).** **Decided 2026-10-11: yes, the
-   per-token split.** In the decision's words: "Every person building an
-   app will want to be able to 'brand' the app in whatever ways they want.
-   But the app should also feel like a native citizen of the platform. As
-   long as we use native controls and expose ways for people to style them,
-   I am more than fine with it." This is now part of §1. Brand tokens are
-   fixed, system tokens resolve per host, and unstyled properties keep the
-   platform default. For example, Trestle can keep its warm surfaces as
-   brand tokens and take `$system-accent` and `$system-focus` from the
-   host.
+   per-token split for native-presenting profiles.** In the decision's words: "Every person building an app will
+   want to be able to 'brand' the app in whatever ways they want. But the app
+   should also feel like a native citizen of the platform. As long as we use
+   native controls and expose ways for people to style them, I am more than
+   fine with it." This is now part of §1. Brand tokens are fixed, system tokens
+   resolve per host, and unstyled properties keep the platform default. Web
+   profiles use DOM behavior. Custom-renderer and in-memory providers declare
+   and test their actual style behavior. For example, Trestle can keep warm
+   surfaces as brand tokens and take `$system-accent` and `$system-focus` from
+   the host in a native profile.
 
 Decisions 2–4 were settled on 2026-10-12 by one rule: "We can copy whatever
 existing systems have come up with. I do not want to reinvent the wheel."
