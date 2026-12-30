@@ -2,7 +2,15 @@
 
 Status: independent final correctness/security review passed exact staged tree
 `1fc120744d767d2ee94f5a056e94624af56bc1cb` for warehouse-only delivery.
-CI-S19, warehouse upload, hosted CI and merge remain pending.
+Implementation commit `5887117aa5f35579d43391db5afe390fe7634639`
+passed CI-S19 exact-history/security review and independent fresh remote fetch
+at `warehouse/python-graph-bipartite-main`; its tree is the narrow-reviewed
+`b84b21281b93b1707ff5512a84b500e377c7d2bf`. Hosted CI and merge remain
+pending.
+
+The durable backlog pin and this receipt passed independent exact-tree review
+at staged tree `f9d4822eb0c0e9fe4f1c79ccac8c801fe4eb441e` for warehouse-only
+delivery. Metadata CI-S19 and final remote verification remain pending.
 
 The main-rooted branch `warehouse/python-graph-bipartite-main` starts at
 `main@f8647e056f7717fa5a18a23b6a57d26de046df0d`. Ordinary `graph.py`
@@ -79,8 +87,19 @@ human-language corpus true (2/33), orphan checks OK (log/JSON SHA-256
 `3ab98edb` / `53901890`). These are planner selections, not executed BUILDs
 or hosted CI.
 
+After independent remote verification of the implementation, a separate
+docs-only sim `2b0abb8fa4f077b295300b0b40f61db6918106ec` used that exact
+implementation commit as its parent. Its tree `b57f3e1410a99b6b09b966cf2120b3e5f8fb3b47`
+matches the staged backlog and receipt before this plan account. The normal
+validated plan discovered 6,538 packages, found no package files changed,
+selected no build package and no special job (0/33), and passed orphan checks
+(log/JSON SHA-256 `47863903` / `b28c1d24`). This is a planner result, not
+an executed BUILD or hosted CI run.
+
 Finite two-coloring can be encoded in SAT, but no solver or certificate ran;
 bounded enumeration, replay, byte corpus and depth checks are not an
-unbounded proof. CI-S19 secret/history checks, warehouse remote verification,
-PR and merge remain pending. No second
+unbounded proof. The implementation CI-S19 scan yielded only eight generated
+Codex author/committer email hits (log SHA-256 `1a0a211c`); private, branch
+trigger and open-PR gates passed before the reviewed warehouse upload. PR and
+merge remain pending. No second
 queue request is made while the P0 corpus request remains open.
