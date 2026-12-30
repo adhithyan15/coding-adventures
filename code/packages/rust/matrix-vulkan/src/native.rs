@@ -1,4 +1,4 @@
-//! Explicit Vulkan 1.1 device setup and one offscreen compute pipeline.
+//! Explicit Vulkan 1.1 device setup for the fixed offscreen compute pipelines.
 
 use std::{cell::Cell, ffi::CStr, rc::Rc};
 

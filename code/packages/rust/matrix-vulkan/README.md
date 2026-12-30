@@ -1,8 +1,8 @@
 # matrix-vulkan
 
-`matrix-vulkan` runs a MatrixIR graph with one wrapping I32 Add or binary32
-Mul on a selected Vulkan 1.1 compute queue. It accepts two equal vectors of
-1 to 65,536 words encoded as little-endian bytes. The default build provides
+`matrix-vulkan` runs a MatrixIR graph with one wrapping I32 Add, binary32
+Add, or binary32 Mul on a selected Vulkan 1.1 compute queue. It accepts two
+equal vectors of 1 to 65,536 words encoded as little-endian bytes. The default build provides
 graph validation and the driver interface. The `native-vulkan` feature adds
 the offscreen Vulkan adapter.
 
@@ -31,6 +31,13 @@ input order and completion contract as Add. The native device shares one
 command slot across both kernels. Exact rounding, signed zeros, and the
 canonical quiet NaN are specified in the [Vulkan Mul specification](../../../specs/MX-vulkan-f32-mul.md).
 
+For binary32 addition, build the F32 vector graph with one `Add` and call
+`F32AddPlan::from_graph`. Use `NativeF32AddDevice::from_entry` and
+`F32AddExecutor::new(device)`. This native device also exposes the I32 Add
+and F32 Mul driver interfaces, sharing one command slot across the three
+kernels. See the [Vulkan F32 Add specification](../../../specs/MX-vulkan-f32-add.md)
+for the signed-zero, rounding, and underflow rules.
+
 ## Test
 
 Run both Cargo recipes in `BUILD` to exercise admission, target selection,
@@ -55,3 +62,9 @@ The same fixture also runs an external corpus when the caller sets
 little-endian u32 word count followed by that many left and right words in
 separate contiguous columns. The expected and observed files hold the
 concatenated output words. The observed path must be new.
+
+Run the named F32 Add fixture with
+`--test native_f32_add -- --ignored --nocapture` and the same Vulkan device
+settings. For its external corpus, use the same binary layout and set
+`MATRIX_VULKAN_F32_ADD_TEST_CORPUS`, `MATRIX_VULKAN_F32_ADD_TEST_EXPECTED`, and
+`MATRIX_VULKAN_F32_ADD_TEST_OBSERVED`.

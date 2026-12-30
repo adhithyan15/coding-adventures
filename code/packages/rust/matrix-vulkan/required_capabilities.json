@@ -7,7 +7,7 @@
       "category": "ffi",
       "action": "call",
       "target": "Vulkan",
-      "justification": "The optional native adapter uses a caller-owned Vulkan entry to execute fixed offscreen I32 Add or F32 Mul on the explicitly selected compute queue."
+      "justification": "The optional native adapter uses a caller-owned Vulkan entry to execute fixed offscreen I32 Add, F32 Add, or F32 Mul on the explicitly selected compute queue."
     }
   ],
   "justification": "The default executor runs through an injected driver. Applications supply the Vulkan entry and select the device and compute queue for native execution."
