@@ -295,3 +295,67 @@ fn late_concat_input_failure_leaves_the_reserved_output_bit_exact() {
         }
     );
 }
+
+#[test]
+fn empty_slice_checks_logical_input_and_output_allocations() {
+    let device = native_device();
+    let mut builder = GraphBuilder::new();
+    let input = builder.input(DType::F32, Shape::from(&[4]));
+    let empty = builder.slice(&input, 0, 2, 2, 1);
+    builder.output(&empty);
+    let graph = builder.build().unwrap();
+    let allocate = |bytes| {
+        let ExecutorResponse::BufferAllocated { buffer } =
+            device.handle(ExecutorRequest::AllocBuffer { bytes })
+        else {
+            panic!("Metal allocation refused");
+        };
+        buffer
+    };
+    let input_buffer = allocate(16);
+    let output_buffer = allocate(0);
+    let missing = BufferId(64);
+    let run = |input, output| {
+        let mut compute = placed(&graph);
+        compute.tensors[0].residency.buffer = input;
+        compute.tensors[1].residency.buffer = output;
+        compute.inputs = compute.tensors[..1].to_vec();
+        compute.outputs = compute.tensors[1..].to_vec();
+        compute
+            .ops
+            .retain(|op| !matches!(op, PlacedOp::Alloc { .. }));
+        device.handle(ExecutorRequest::Dispatch {
+            job_id: 71,
+            graph: compute,
+        })
+    };
+    assert!(matches!(
+        run(missing, output_buffer),
+        ExecutorResponse::Error {
+            job_id: Some(71),
+            ..
+        },
+    ));
+    assert!(matches!(
+        run(input_buffer, missing),
+        ExecutorResponse::Error {
+            job_id: Some(71),
+            ..
+        },
+    ));
+    assert!(matches!(
+        run(input_buffer, output_buffer),
+        ExecutorResponse::DispatchDone { job_id: 71, .. },
+    ));
+    assert_eq!(
+        device.handle(ExecutorRequest::DownloadBuffer {
+            buffer: output_buffer,
+            offset: 0,
+            len: 0
+        }),
+        ExecutorResponse::BufferData {
+            buffer: output_buffer,
+            data: Vec::new()
+        },
+    );
+}

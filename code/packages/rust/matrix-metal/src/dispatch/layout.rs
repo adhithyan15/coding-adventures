@@ -109,11 +109,10 @@ pub(super) fn dispatch(
         }
         _ => unreachable!("only axis layout operations reach this dispatcher"),
     }
+    let output_buffer = checked_buffer(context, output.residency, output)?;
     if prepared.is_empty() {
         return Ok(());
     }
-
-    let output_buffer = checked_buffer(context, output.residency, output)?;
     let pipeline = context
         .pipelines
         .get(KERNEL)
@@ -171,10 +170,6 @@ fn prepare<'a>(
     axis: usize,
     placement: Placement,
 ) -> Result<Option<Copy<'a>>, String> {
-    if placement.count == 0 || output.shape.dims.contains(&0) {
-        return Ok(None);
-    }
-
     let source_residency = live.get(&source.id).copied().ok_or_else(|| {
         format!(
             "Metal layout tensor {} has no live input buffer",
@@ -189,6 +184,10 @@ fn prepare<'a>(
     }
 
     let input = checked_buffer(ctx, source_residency, source)?;
+    if placement.count == 0 || output.shape.dims.contains(&0) {
+        return Ok(None);
+    }
+
     let outer = product(&output.shape.dims[..axis])?;
     let inner = product(&output.shape.dims[axis + 1..])?;
     let words = outer
