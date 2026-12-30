@@ -88,7 +88,21 @@ human-language corpus (12/33), orphan checks OK (log/JSON SHA-256
 These are planner selections, not executed BUILDs or hosted CI.
 
 The finite two-coloring oracle is not a SAT/SMT run or an unbounded proof; no
-solver certificate or all-schedule claim is made. CI-S19 secret/history checks,
-warehouse remote verification, PR and merge remain pending. No second queue
-request is made while the P0 corpus
-request remains open.
+solver certificate or all-schedule claim is made. CI-S19 history/security
+review passed for exact implementation SHA
+`94d351b45c6d5fee3830c7fc16eb626955d61afa`; an independent fresh remote
+fetch verified that SHA, reviewed tree `47d538153343373c8bf0ea3941ee209bff48c5ad`
+and all package blobs at `warehouse/rust-graph-bipartite-main`. A separate
+normal validated docs-only metadata plan on disposable commit
+`c3fce3416ec67eece2d6529445d9c3254c8ac03a` (parent implementation
+`94d351b45c6d5fee3830c7fc16eb626955d61afa`, tree
+`ede7df98a032ec4665db41e7dd2944fc600b9aeb`) discovered 6,538 packages,
+found no changed/affected package files, selected none of 33 special jobs and
+passed orphan checks (log/JSON SHA-256
+`47142979982a3b5e3e64edf241ab0a7240dc9fa1a03e40d9983c9f2c376d2907` /
+`7cdadc4ec8335fb26824482fb3785aa8df2d7434546371e87d405a7cc4eff204`).
+Independent review passed the exact staged docs-only metadata tree
+`6bdd2b114d087ce36fae1ad46e60c8c2c8035cbc`; metadata CI-S19 and final
+remote verification remain pending.
+PR, hosted CI and merge remain pending. No second queue request is made while
+the P0 corpus request remains open.
