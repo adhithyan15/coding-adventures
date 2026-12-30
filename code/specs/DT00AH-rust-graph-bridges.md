@@ -29,8 +29,10 @@ owned neighbor-index frames. Mark a node discovered when its frame
 is pushed, skip only the undirected parent edge, propagate child low
 links when popping, and insert a canonical pair only when
 `low[child] > discovery[parent]`. Other visited edges and self-loops
-must not be reported. Adjacency-list time is O(V+E); matrix neighbor
-row scans make time O(V²). Materialized frame neighbors and traversal
+must not be reported. With bounded string comparisons, sorted Graph
+node/neighbor results and `BTreeSet` insertion give conservative
+adjacency-list time O((V+E) log(V+1)); matrix row scans give
+O(V² + (V+E) log(V+1)). Materialized frame neighbors and traversal
 state use O(V+E) auxiliary space. A 12,000-edge list path must not
 overflow the call stack.
 
