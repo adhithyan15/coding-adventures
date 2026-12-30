@@ -38,6 +38,7 @@
  * @module positional-resolver
  */
 
+import { utf16Prefix } from "./limits.js";
 import type { ArgDef, PathKind, PathKindFn } from "./types.js";
 import type { ParseError } from "./errors.js";
 
@@ -124,7 +125,7 @@ function enumList(values: string[]): string {
   for (const value of values) {
     const next = list ? `${list}, ${value}` : value;
     if (next.length > MAX_ENUM_LIST) {
-      return `${next.slice(0, MAX_ENUM_LIST)}... (${values.length} values)`;
+      return `${utf16Prefix(next, MAX_ENUM_LIST)}... (${values.length} values)`;
     }
     list = next;
   }

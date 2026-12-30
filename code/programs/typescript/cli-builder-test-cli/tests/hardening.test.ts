@@ -851,6 +851,13 @@ describe("positional diagnostics are not all built and then dropped (CWE-400)", 
     expect(error.message).toContain("(64 values)");
   });
 
+  it("keeps enum truncation on a Unicode scalar boundary", () => {
+    const prefix = "x".repeat(199);
+    const spec = variadic("enum", { enum_values: [prefix + "🙂suffix", "other"] });
+    const error = parseErrors(() => new CoreParser(new CoreSpecLoader(spec), ["t", "bad"]).parse());
+    expect(error.message).toContain(`${prefix}... (2 values)`);
+  });
+
   it("shortens the enum list in a flag's error too", () => {
     const spec = specText({
       flags: [flag("e", { type: "enum", enum_values: values })],
@@ -996,6 +1003,9 @@ describe('a {"toString": 1} in a spec is refused as a SpecError', () => {
     expect(help(() => 1)).toContain("[default: (cannot be shown)]");
     expect(help(many(1000, () => "abc")).length < 1000).toBe(true);
     expect(help("y".repeat(100000)).length < 2000).toBe(true);
+    const prefix = "y".repeat(1023);
+    expect(help(prefix + "🙂suffix")).toContain(`[default: ${prefix}...]`);
+    expect(help(prefix.slice(1) + "🙂suffix")).toContain(`[default: ${prefix.slice(1)}🙂...]`);
   });
 });
 

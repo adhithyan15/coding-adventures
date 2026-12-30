@@ -130,6 +130,11 @@ function isPairAt(text: string, i: number): boolean {
   return high >= 0xd800 && high <= 0xdbff && low >= 0xdc00 && low <= 0xdfff;
 }
 
+/** Keep at most `limit` UTF-16 code units without cutting a surrogate pair. */
+export function utf16Prefix(text: string, limit: number): string {
+  return text.slice(0, isPairAt(text, limit - 1) ? limit - 1 : limit);
+}
+
 /**
  * The number of bytes `text` takes in UTF-8, counted no further than needed:
  * the result is exact up to `stopAfter`, and otherwise just says "more".

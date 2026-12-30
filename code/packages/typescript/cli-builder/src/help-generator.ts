@@ -64,6 +64,7 @@
  */
 
 import { escapeText } from "./text-safety.js";
+import { utf16Prefix } from "./limits.js";
 import type { ArgDef, CliSpec, CommandDef, FlagDef } from "./types.js";
 
 // ---------------------------------------------------------------------------
@@ -145,7 +146,7 @@ function shownDefault(value: unknown): string {
     }
   }
   if (text === undefined) return "(cannot be shown)";
-  return text.length > max ? `${text.slice(0, max)}...` : text;
+  return text.length > max ? `${utf16Prefix(text, max)}...` : text;
 }
 
 /**
