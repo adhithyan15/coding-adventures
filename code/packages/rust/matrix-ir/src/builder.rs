@@ -62,13 +62,19 @@ impl GraphBuilder {
         t
     }
 
-    /// Declare a constant.  `bytes` must be `shape.numel() *
-    /// dtype.size_bytes()` long, dtype-encoded little-endian.  Panics
-    /// on mismatch.
-    pub fn constant(&mut self, dtype: DType, shape: Shape, bytes: Vec<u8>) -> Tensor {
+    /// Declare preloaded literal data and return its tensor for direct use.
+    ///
+    /// A literal is available as an operand or graph output at the start of
+    /// execution. Its bytes use the dtype's little-endian encoding.
+    ///
+    /// # Panics
+    ///
+    /// The shape's byte count must fit in `usize` and match `bytes.len()`.
+    pub fn literal(&mut self, dtype: DType, shape: Shape, bytes: Vec<u8>) -> Tensor {
         let expected = shape
             .byte_size(dtype)
-            .expect("constant byte_size overflows u64") as usize;
+            .and_then(|size| usize::try_from(size).ok())
+            .expect("constant byte size exceeds addressable memory");
         assert_eq!(
             bytes.len(),
             expected,
@@ -79,14 +85,22 @@ impl GraphBuilder {
             dtype.size_bytes()
         );
         let t = self.alloc(dtype, shape);
-        let c_idx = self.constants.len() as u32;
         self.constants.push(Constant {
             tensor: t.clone(),
             bytes,
         });
-        let out = self.alloc(t.dtype, t.shape.clone());
+        t
+    }
+
+    /// Declare a constant and explicitly copy it into a fresh tensor.
+    ///
+    /// See [`Self::literal`] for the byte encoding and size requirements.
+    pub fn constant(&mut self, dtype: DType, shape: Shape, bytes: Vec<u8>) -> Tensor {
+        let index = self.constants.len() as u32;
+        let literal = self.literal(dtype, shape, bytes);
+        let out = self.alloc(literal.dtype, literal.shape);
         self.ops.push(Op::Const {
-            constant: c_idx,
+            constant: index,
             output: out.id,
         });
         out

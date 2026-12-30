@@ -135,3 +135,10 @@ Reserved for later versions:
 - Implicit broadcasting on binary ops
 
 See spec MX01 §"Out of scope" for the migration plan for each.
+
+## Direct literal data
+
+`GraphBuilder::literal` lets a graph use a preloaded weight or mask tensor
+directly as an operand or output. `GraphBuilder::constant` emits the existing
+copy operation when explicit materialization is needed. Both accept the
+same dtype and little-endian bytes.
