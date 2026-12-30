@@ -1,0 +1,7 @@
+// NativeDefaultButton.mil — the platform-default Button contract used by the
+// MosaicBook native host pilot. Keep the interface parallel to toolkit Button.
+component NativeDefaultButton {
+  slot label : text ;
+  slot disabled : bool = false ;
+  emit onClick ;
+}

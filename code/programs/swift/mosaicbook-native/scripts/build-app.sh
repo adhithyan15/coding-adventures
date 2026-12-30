@@ -22,7 +22,7 @@ bundle="$staging/MosaicBook Native.app"
 
 mkdir -p -- "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 cp -- "$program/App/Info.plist" "$bundle/Contents/Info.plist"
-cp -- "$toolkit/src/Button.stories.json" "$bundle/Contents/Resources/Button.stories.json"
+cp -- "$program/Fixtures/Button.stories.json" "$bundle/Contents/Resources/Button.stories.json"
 
 "$1" --backend swiftui \
     --interface "$toolkit/src/Button.mil" \
@@ -32,8 +32,16 @@ cp -- "$toolkit/src/Button.stories.json" "$bundle/Contents/Resources/Button.stor
     --package-search-path "$packages" \
     --output "$staging/ButtonView.swift"
 
+"$1" --backend swiftui \
+    --interface "$program/Fixtures/NativeDefaultButton.mil" \
+    --layout "$program/Fixtures/NativeDefaultButton.mll" \
+    --package-manifest "$toolkit/mosaic-package.toml" \
+    --package-search-path "$packages" \
+    --output "$staging/NativeDefaultButtonView.swift"
+
 swiftc -target "$(uname -m)-apple-macosx14.0" -parse-as-library \
-    "$staging/ButtonView.swift" "$program/Sources/MosaicBookStories/ButtonStories.swift" \
+    "$staging/ButtonView.swift" "$staging/NativeDefaultButtonView.swift" \
+    "$program/Sources/MosaicBookStories/ButtonStories.swift" \
     "$program/App/MosaicBookNative.swift" -o "$bundle/Contents/MacOS/MosaicBookNative"
 
 mkdir -p -- "$(dirname -- "$output")"

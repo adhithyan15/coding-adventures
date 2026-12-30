@@ -50,6 +50,9 @@ final class ButtonStoriesTests: XCTestCase {
         XCTAssertThrowsError(try catalogue("""
         [{"name":"Disabled","fixtures":{"disabled":"true"}}]
         """))
+        XCTAssertThrowsError(try catalogue("""
+        [{"name":"Unknown presentation","presentation":"system","fixtures":{}}]
+        """))
     }
 
     func testLaunchStoryFallsBackToFirstStory() throws {
@@ -59,5 +62,26 @@ final class ButtonStoriesTests: XCTestCase {
         XCTAssertEqual(StoryPlayback(stories: stories, requestedStory: "Disabled").storyID, "Disabled")
         XCTAssertEqual(StoryPlayback(stories: stories, requestedStory: "Absent").storyID, "Primary")
         XCTAssertEqual(StoryPlayback(stories: stories, requestedStory: nil).storyID, "Primary")
+    }
+
+    func testNativeDefaultAndBrandedStoriesShareButtonContract() throws {
+        let stories = try catalogue("""
+        [
+            {"name":"Native Default","presentation":"native","fixtures":{"label":"Save","disabled":false}},
+            {"name":"Native Disabled","presentation":"native","fixtures":{"label":"Save","disabled":true}},
+            {"name":"Branded","fixtures":{"label":"Save","variant":"primary","size":"md"}},
+            {"name":"Branded Disabled","fixtures":{"label":"Save","variant":"primary","size":"md","disabled":true}}
+        ]
+        """).stories
+        XCTAssertEqual(stories[0].presentation, .native)
+        XCTAssertEqual(stories[0].fixtures.label, "Save")
+        XCTAssertEqual(stories[0].fixtures.disabled, false)
+        XCTAssertEqual(stories[1].fixtures.disabled, true)
+        XCTAssertEqual(stories[2].presentation, .branded)
+        XCTAssertEqual(stories[2].fixtures.label, "Save")
+        XCTAssertEqual(stories[2].fixtures.variant, .primary)
+        XCTAssertEqual(stories[2].fixtures.size, .md)
+        XCTAssertEqual(stories[3].fixtures.label, "Save")
+        XCTAssertEqual(stories[3].fixtures.disabled, true)
     }
 }

@@ -1,8 +1,12 @@
 # MosaicBook Native
 
-MosaicBook Native opens the generated toolkit Button as a real SwiftUI control
-in a macOS window. It reads the toolkit's existing Button stories and shows the
-last action and number of actions dispatched in the current story.
+MosaicBook Native opens generated SwiftUI Button controls in a macOS window.
+The **Native Default** and **Native Disabled** stories use an authored Mosaic
+component that wraps `HostButton` directly without a style file. **Branded**
+and **Branded Disabled** use the toolkit Button with its standard styling.
+Both pairs use the label **Save**, so the app makes the appearances easy to
+compare while keeping label, disabled state, and `onClick` behavior aligned.
+The original Primary and Disabled toolkit stories remain available.
 
 ## Build and launch
 
@@ -16,8 +20,8 @@ open "$output"
 ```
 
 To open a named story in a fresh process, use
-`open -n "$output" --args --story Disabled`. The app includes the toolkit's
-light styling and local Button catalogue at build time.
+`open -n "$output" --args --story Disabled`. The app includes both generated
+controls, toolkit light styling, and the local Button catalogue at build time.
 
 ## Verify platform behavior
 

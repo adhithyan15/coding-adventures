@@ -2,6 +2,11 @@ import Foundation
 
 struct ButtonStories: Decodable {
     struct Story: Decodable, Identifiable {
+        enum Presentation: String, Decodable {
+            case branded
+            case native
+        }
+
         struct Fixtures: Decodable {
             enum Variant: String, Decodable {
                 case primary, secondary, success, danger, warning, info, light, dark
@@ -19,7 +24,19 @@ struct ButtonStories: Decodable {
 
         let name: String
         let fixtures: Fixtures
+        let presentation: Presentation
         var id: String { name }
+
+        private enum CodingKeys: String, CodingKey {
+            case name, fixtures, presentation
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            name = try container.decode(String.self, forKey: .name)
+            fixtures = try container.decode(Fixtures.self, forKey: .fixtures)
+            presentation = try container.decodeIfPresent(Presentation.self, forKey: .presentation) ?? .branded
+        }
     }
 
     let stories: [Story]

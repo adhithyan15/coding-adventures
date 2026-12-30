@@ -16,10 +16,18 @@ private enum EntryPoint {
                 $0.name == "Primary" && $0.fixtures.label == "Primary" && $0.fixtures.disabled != true
             }), catalogue.stories.contains(where: {
                 $0.name == "Disabled" && $0.fixtures.label == "Disabled" && $0.fixtures.disabled == true
+            }), catalogue.stories.contains(where: {
+                $0.name == "Native Default" && $0.presentation == .native && $0.fixtures.label == "Save" && $0.fixtures.disabled == false
+            }), catalogue.stories.contains(where: {
+                $0.name == "Native Disabled" && $0.presentation == .native && $0.fixtures.label == "Save" && $0.fixtures.disabled == true
+            }), catalogue.stories.contains(where: {
+                $0.name == "Branded" && $0.presentation == .branded && $0.fixtures.label == "Save" && $0.fixtures.disabled != true
+            }), catalogue.stories.contains(where: {
+                $0.name == "Branded Disabled" && $0.presentation == .branded && $0.fixtures.label == "Save" && $0.fixtures.disabled == true
             }) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            print("Verified the packaged Primary and Disabled Button stories.")
+            print("Verified packaged native-default, branded, Primary, and Disabled Button stories.")
         } catch {
             FileHandle.standardError.write(Data("Bundle check failed. \(error.localizedDescription)\n".utf8))
             exit(EXIT_FAILURE)
@@ -75,13 +83,22 @@ private struct ButtonStoryBrowser: View {
             if let story = stories.first(where: { $0.id == playback.storyID }) {
                 VStack(alignment: .leading, spacing: 20) {
                     Text(story.name).font(.title2)
-                    ButtonView(
-                        label: story.fixtures.label ?? "",
-                        variant: story.fixtures.variant?.rawValue ?? "primary",
-                        size: story.fixtures.size?.rawValue ?? "md",
-                        disabled: story.fixtures.disabled ?? false
-                    ) { event in
-                        playback.record(event.mosaicName)
+                    if story.presentation == .native {
+                        NativeDefaultButtonView(
+                            label: story.fixtures.label ?? "",
+                            disabled: story.fixtures.disabled ?? false
+                        ) { event in
+                            playback.record(event.mosaicName)
+                        }
+                    } else {
+                        ButtonView(
+                            label: story.fixtures.label ?? "",
+                            variant: story.fixtures.variant?.rawValue ?? "primary",
+                            size: story.fixtures.size?.rawValue ?? "md",
+                            disabled: story.fixtures.disabled ?? false
+                        ) { event in
+                            playback.record(event.mosaicName)
+                        }
                     }
                     Text("Actions: \(playback.count)")
                         .accessibilityIdentifier("action-count")
