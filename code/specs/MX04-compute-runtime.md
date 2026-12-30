@@ -473,6 +473,55 @@ This is sufficient because `LocalTransport` resolves immediately.  Network
 transports will require a real reactor; that lands in the transport
 crates themselves, not in `matrix-runtime`.
 
+## Bounded execution across local devices
+
+`Runtime::run_local_mixed_graph(graph, inputs, first_job_id, exchange)`
+executes the runtime's canonical plan for a bounded MatrixIR inference
+call. The caller binds each `ExecutorId` to a distinct synchronous MX03
+endpoint through `exchange(executor, request)`. Planning and exact input
+admission finish before any request. The registered profiles bound the
+routed compute operations, and every operation retains the placement
+selected by the planner. The selected-device helper keeps its existing
+interface and behavior.
+
+The mixed runner uses the same logical bounds as selected execution. It
+also caps placed operations at 16,384 and independently limits the sum
+of initial reservations and placed allocations, the sum of transfer
+bytes, and the output staging size to 64 MiB each. Transfer byte lengths
+must match the value and both buffer extents exactly. Job IDs increase
+from the caller's first ID, with room reserved before making requests.
+
+Each planned location maps to an acknowledged `(ExecutorId, BufferId)`.
+The same numeric ID on two endpoints is distinct. A live ID cannot be
+acknowledged for two reservations on one endpoint. A successful free
+removes both the ownership and any binding to the allocated location.
+The executor may reuse the ID after that acknowledgment.
+
+A cross-device transfer downloads and checks the entire value at the
+source, then uploads it to the destination. Only a matching upload
+acknowledgment changes the current location. An executor-local compute
+packet uses acknowledged buffer IDs and remaps each input from its live
+location. Compute results become live only after the packet completes
+with the matching job ID and valid optional timings. Packets finish
+before transfers, releases, constant writes and device switches.
+Inline literal values and computed `Const` results use exact bytes.
+
+Outputs must agree with their tensor descriptors and final live
+bindings. All outputs are downloaded in declaration order, including
+repeated outputs and pass-through tensors, and are staged until
+execution and releases succeed. On failure the runner attempts all
+remaining known releases once in reverse reservation order. It reports
+the first failing stage and any unconfirmed releases with both device
+and buffer IDs. A release failure withholds otherwise valid outputs.
+
+The callback must complete requests synchronously without panicking.
+An allocation refusal must leave no reservation, or the adapter must
+recover it using the known identity before returning. A successful
+allocation with a lost reply cannot be recovered through MX03 alone.
+The runner never redirects work to another endpoint or retries
+requests. Issue [#24387](https://github.com/adhithyan15/coding-adventures/issues/24387)
+tracks richer reservation identity and transport fault semantics.
+
 ## CPU executor
 
 `compute-cpu` is a separate crate, but its profile and registration are
