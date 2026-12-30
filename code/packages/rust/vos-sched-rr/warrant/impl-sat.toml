@@ -1,0 +1,51 @@
+# Implementation SAT obligations for vos-sched-rr (VOS-012b).
+#
+# Each obligation names pure-model properties of this implementation that a SAT
+# lane must prove; the digests bind the exact sources proven. ANY source change
+# invalidates every row: re-prove (status back to `proven`) before relying.
+# Dependents rely on the table + green lane run, never on re-solving.
+#
+# v1 proves by exhaustive evaluation (`domain` is finite and tiny); the SAT
+# upgrade (bitblast + UNSAT of the negation under the route budget) keeps the
+# same rows and flips `method` to `sat`. The `needs-impl-semantics` rows name
+# obligations no pure-model lane can discharge: they wait for a lane that
+# reads the Rust transition functions, and MUST NOT be marked `proven` before.
+
+[contract]
+crate = "vos-sched-contract"
+part = "warrant/contract.part (in vos-sched-contract)"
+part_digest = "sha256:fd4b88aaa4cab44c03947906aab0d8b97b996351111608de19446ef40b8f673b"
+
+[impl]
+part = "warrant/impl.part"
+part_digest = "sha256:129474094d00f397f1f732ebaaeee982600b553649ad9d7a91f996e0cd06cc2a"
+src = "src/lib.rs"
+src_digest = "sha256:fde69ab137c44aa4d242f4071d617478a74f66113297eb517e3261a95fc979f2"
+
+[[obligation]]
+name = "inv_build"
+models = ["build", "inv_impl"]
+statement = "for every Ready m, inv_impl(build(m)) is true"
+domain = "Ready is 8 bools: 256 cases, fully enumerable"
+method = "exhaustive"
+status = "proposed"
+
+[[obligation]]
+name = "dispatch_preserves_inv"
+models = ["dispatch_img", "inv_impl"]
+statement = "for every Impl s with inv_impl(s), inv_impl(dispatch_img(s)) is true"
+domain = "Impl is 16 bits: 65536 cases, fully enumerable"
+method = "exhaustive"
+status = "proposed"
+needs_impl_semantics = true
+note = "dispatch_img is op-bound (no model body in impl.part): the pure-model lane cannot discharge this until the lane reads the Rust transition function. Row present so the gap is explicit, not silent."
+
+[[obligation]]
+name = "remove_preserves_inv"
+models = ["remove_img", "inv_impl"]
+statement = "for every Impl s and thread t with inv_impl(s), inv_impl(remove_img(s, t)) is true"
+domain = "Impl x U8: 2^24 cases, enumerable but SAT-preferred"
+method = "sat"
+status = "proposed"
+needs_impl_semantics = true
+note = "Same op-bound gap as dispatch_preserves_inv, plus a domain where SAT beats enumeration."

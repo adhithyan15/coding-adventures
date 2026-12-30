@@ -269,3 +269,85 @@ mod ghost_face {
         }
     }
 }
+
+/// The impl-SAT obligation table binds the exact sources proven: any edit to
+/// the contract part, the impl part, or the Rust transition functions changes
+/// a digest and invalidates every row until the lane re-proves. This test is
+/// the cheap half of that rule (drift fails loudly here); the lane run is
+/// the expensive half (proofs the rows).
+#[test]
+fn impl_sat_table_binds_current_sources() {
+    use std::path::PathBuf;
+
+    fn crate_file(crate_rel: &str, rel: &str) -> Vec<u8> {
+        let mut p = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        if !crate_rel.is_empty() {
+            for seg in crate_rel.split('/') {
+                p.push(seg);
+            }
+        }
+        p.push(rel);
+        std::fs::read(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
+    }
+
+    // Section-aware scan: the table names two `part_digest` rows (one per
+    // section), so track which section each row belongs to.
+    let table =
+        String::from_utf8(crate_file("", "warrant/impl-sat.toml")).expect("impl-sat.toml is UTF-8");
+    let mut section = String::new();
+    let mut contract_digest = String::new();
+    let mut impl_digest = String::new();
+    let mut src_digest = String::new();
+    for line in table.lines() {
+        let t = line.trim();
+        if t.starts_with('[') {
+            section = t.to_string();
+        } else if let Some(v) = t.strip_prefix("part_digest") {
+            let v = v
+                .trim()
+                .trim_start_matches('=')
+                .trim()
+                .trim_matches('"')
+                .to_string();
+            if section == "[contract]" {
+                contract_digest = v;
+            } else if section == "[impl]" {
+                impl_digest = v;
+            }
+        } else if let Some(v) = t.strip_prefix("src_digest") {
+            src_digest = v
+                .trim()
+                .trim_start_matches('=')
+                .trim()
+                .trim_matches('"')
+                .to_string();
+        }
+    }
+    assert_eq!(
+        contract_digest,
+        format!(
+            "sha256:{}",
+            coding_adventures_sha256::sha256_hex(&crate_file(
+                "../vos-sched-contract",
+                "warrant/contract.part"
+            ))
+        ),
+        "contract part drifted: re-prove every impl-sat row"
+    );
+    assert_eq!(
+        impl_digest,
+        format!(
+            "sha256:{}",
+            coding_adventures_sha256::sha256_hex(&crate_file("", "warrant/impl.part"))
+        ),
+        "impl part drifted: re-prove every impl-sat row"
+    );
+    assert_eq!(
+        src_digest,
+        format!(
+            "sha256:{}",
+            coding_adventures_sha256::sha256_hex(&crate_file("", "src/lib.rs"))
+        ),
+        "Rust transition functions drifted: re-prove every impl-sat row"
+    );
+}
