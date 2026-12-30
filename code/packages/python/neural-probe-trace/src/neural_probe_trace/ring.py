@@ -148,11 +148,15 @@ class ProbeRing:
         run = _identity(run_id, "run_id")
         probe_set = _identity(probe_set_id, "probe_set_id")
         reset_marker = object()
-        with memoryview(self._buffer) as target:
-            chunk_size = len(_RESET_ZEROS)
-            for start in range(_HEADER.size, self._wire_size, chunk_size):
-                stop = min(start + chunk_size, self._wire_size)
-                target[start:stop] = _RESET_ZEROS[: stop - start]
+        if self._count:
+            # A partial ring's unused suffix is already zero. With every
+            # slot occupied, the prefix spans the entire slot region.
+            occupied_end = _HEADER.size + self._count * self._slot_width
+            with memoryview(self._buffer) as target:
+                chunk_size = len(_RESET_ZEROS)
+                for start in range(_HEADER.size, occupied_end, chunk_size):
+                    stop = min(start + chunk_size, occupied_end)
+                    target[start:stop] = _RESET_ZEROS[: stop - start]
         self._head = 0
         self._count = 0
         self._last_step = None
