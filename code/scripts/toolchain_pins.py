@@ -69,6 +69,10 @@ command                               what must be pinned
 ``RUSTUP_TOOLCHAIN=X`` (or ``env:``)  ``X``
 ====================================  =========================================
 
+``RUST_VERSION`` may be written ``${{ env.RUST_VERSION }}`` anywhere, but the
+shell spellings only where that shell runs the step: ``$RUST_VERSION`` in sh,
+``$env:RUST_VERSION`` in PowerShell, ``%RUST_VERSION%`` in cmd. (PowerShell
+reads ``$RUST_VERSION`` as an unset local, leaving a bare ``rustup default``.)
 A name the checker cannot know (``$VERSION``, ``$(cat file)``, a matrix
 expression) is a finding: fail closed. A different exact version needs a
 deviation whose ``input`` is ``rustup``.
@@ -209,9 +213,14 @@ CHANNEL_ARGUMENT = re.compile(r"^\+(?:stable|beta|nightly|\d+\.\d+)(?:[.-]|$)")
 VALUE_OPTIONS = {"--profile", "--component", "-c", "--target", "-t"}
 # `-x86_64-unknown-linux-gnu` and the like, after a pinned version.
 HOST_TRIPLE = r"(?:-(?:x86_64|i686|aarch64|arm\w*)(?:-[a-z0-9_]+){2,3})?"
-# The spellings of "read RUST_VERSION", after `normalise` has been applied.
-RUST_VERSION_WORDS = {"$RUST_VERSION", "$env:RUST_VERSION", "%RUST_VERSION%",
-                      "\u00a7env.RUST_VERSION\u00a7"}
+# The spellings of "read RUST_VERSION", after `normalise` has been applied:
+# the expression is substituted by GitHub itself; the others depend on a shell.
+RUST_VERSION_EXPRESSION_WORD = "\u00a7env.RUST_VERSION\u00a7"
+SHELL_RUST_VERSION_WORDS = {
+    "bash": "$RUST_VERSION", "sh": "$RUST_VERSION",
+    "pwsh": "$env:RUST_VERSION", "powershell": "$env:RUST_VERSION",
+    "cmd": "%RUST_VERSION%",
+}
 # `RUSTUP_TOOLCHAIN=x`, `$env:RUSTUP_TOOLCHAIN = "x"`, but not `==`.
 RUSTUP_ASSIGNMENT = re.compile(
     r"""RUSTUP_TOOLCHAIN["'}]?[ \t]*=(?!=)[ \t]*["']?([^\s"';&|)]*)""", re.IGNORECASE)
@@ -395,7 +404,10 @@ def check_expansion(root: yaml.Node) -> None:
                 stack.extend((part, False) for part in parts(node))
             continue
         # A child not yet measured contains this very node.
-        sizes[id(node)] = 1 + sum(sizes.get(id(part), MAX_NODE_VISITS) for part in parts(node))
+        # Text weighs too: a long script aliased many times is read each time.
+        weight = 1 + (len(node.value) // 100 if isinstance(node, yaml.ScalarNode) else 0)
+        sizes[id(node)] = weight + sum(
+            sizes.get(id(part), MAX_NODE_VISITS) for part in parts(node))
         if sizes[id(node)] > MAX_NODE_VISITS:
             raise ValueError(f"aliases and merge keys (`<<`) expand past {MAX_NODE_VISITS} "
                              "nodes; write the values out")
@@ -525,7 +537,8 @@ def check_workflow(path: str, text: str, pins: Pins,
             shell = mapping(mapping(scope.get("defaults")).get("run")).get("shell")
             if text_of(shell):
                 known = version_is_defined((job.get("env"), document.get("env")))
-                yield from check_run(path, shell, known, pins, seen_deviations)
+                accepted = version_words(None, known)
+                yield from check_run(path, shell, accepted, pins, seen_deviations)
         # A whole `env:` computed at run time can set RUSTUP_TOOLCHAIN unseen.
         for env in [document.get("env"), job.get("env"),
                     *(mapping(step).get("env") for step in steps)]:
@@ -565,9 +578,14 @@ def check_workflow(path: str, text: str, pins: Pins,
                 yield Finding(path, step_node.start_mark.line + 1,
                               "a `run:` that is only an expression cannot be checked")
             # `shell:` is a command line too (`shell: rustup run X bash {0}`).
-            for script in (step.get("run"), step.get("shell")):
+            shells = (step, mapping(mapping(job.get("defaults")).get("run")),
+                      mapping(mapping(document.get("defaults")).get("run")))
+            shell = next((text_of(s.get("shell")) for s in shells if "shell" in s),
+                         default_shell(job.get("runs-on")))
+            for script, words in ((step.get("run"), version_words(shell, defined)),
+                                  (step.get("shell"), version_words(None, defined))):
                 if text_of(script):
-                    yield from check_run(path, script, defined, pins, seen_deviations)
+                    yield from check_run(path, script, words, pins, seen_deviations)
         inherited = [text_of(value) for scope in (job.get("env"), document.get("env"))
                      for value in mapping(scope).values()]
         default_shells = [
@@ -594,7 +612,10 @@ def normalise(line: str) -> str:
     # A backquote, `(` or `{` that starts a word substitutes or expands to
     # something we cannot know: leave a `$` where the word was, so that
     # `rustup default `cmd`` and `rustup default {a,b}` are not "bare".
-    return re.sub(r"(?<=\s)[(`{]", " $( ", line)
+    line = re.sub(r"(?<=\s)[(`{]|(?<=[\"'])`", " $( ", line)
+    # Input redirection goes too (`rustup </dev/null default X`), but not the
+    # `<<` of a here-document or the `<#` of a PowerShell comment.
+    return re.sub(r"(?<![<\d])\d*<(?![<#(&])\s*[^\s;|&()<>`]+", " ", line)
 
 
 def logical_lines(script: str) -> Iterator[tuple[int, str]]:
@@ -733,7 +754,29 @@ def check_toolchain_word(path: str, entry: Input, pins: Pins,
                   f"rust {pinned[1]!r} or {pins.nightly!r}")
 
 
-def check_run(path: str, node: yaml.Node, version_defined: bool, pins: Pins,
+def default_shell(runs_on: yaml.Node | None) -> str:
+    """The shell GitHub picks for a step that names none; "" if it depends.
+
+    Only a plain runner label tells the operating system.
+    """
+
+    label = text_of(runs_on).lower()
+    if label.startswith(("ubuntu-", "macos-")):
+        return "bash"
+    return "pwsh" if label.startswith("windows-") else ""
+
+
+def version_words(shell: str | None, defined: bool) -> set[str]:
+    """The words that certainly mean the checked ``RUST_VERSION`` here."""
+
+    if not defined:
+        return set()
+    # `bash --noprofile {0}` is still bash; an unknown shell adds nothing.
+    family = SHELL_RUST_VERSION_WORDS.get((shell or "").split(" ")[0])
+    return {RUST_VERSION_EXPRESSION_WORD, *([family] if family else [])}
+
+
+def check_run(path: str, node: yaml.Node, accepted: set[str], pins: Pins,
               seen_deviations: set[tuple[str, str, str]]) -> Iterator[Finding]:
     """Every Rust toolchain a ``run:`` script selects must be pinned."""
 
@@ -779,7 +822,7 @@ def check_run(path: str, node: yaml.Node, version_defined: bool, pins: Pins,
             if (offset, name) in seen:
                 continue
             seen.add((offset, name))
-            if name in RUST_VERSION_WORDS and version_defined:
+            if name in accepted:
                 continue
             # A rustup-action script passes its already validated input.
             if path == f"{RUST_ACTION[2:]}/action.yml" and name == "$TOOLCHAIN":
@@ -811,7 +854,7 @@ def check_environment_writes(path: str, steps: list[yaml.Node],
         script = "\n".join(text for _, text in logical_lines(run))
         script = script.replace('"', "").replace("'", "").replace("\\", "")
         shells = [text_of(step.get("shell"))] if "shell" in step else default_shells
-        everything = (run, *(shells if run else ()), *values)
+        everything = (run, script, *(shells if run else ()), *values)
         if writers and any("rust_version" in text.lower() for text in everything):
             for writer in writers:
                 yield Finding(path, writer, "this job selects its compiler from RUST_VERSION, "

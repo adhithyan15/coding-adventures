@@ -437,8 +437,9 @@ class GapTests(RepoCase):
                    f"{head}jobs:\n x:\n  steps:\n{textwrap.indent(steps, '   ')}\n")
         return self.messages()
 
-    def run_step(self, script: str, head: str = "") -> list[str]:
-        return self.workflow(f"- run: |\n{textwrap.indent(script, '    ')}", head)
+    def run_step(self, script: str, head: str = "", shell: str = "bash") -> list[str]:
+        step = f"- shell: {shell}\n  run: |\n{textwrap.indent(script, '    ')}"
+        return self.workflow(step, head)
 
     def action_step(self, uses: str) -> str:
         return f'- uses: {uses}\n  with:\n    toolchain: "1.98.0"'
@@ -489,7 +490,7 @@ class GapTests(RepoCase):
         writer = '- run: echo "$A$B" >> "$GITHUB_ENV"\n'
         for reader in (
             f"- uses: {pins.RUST_ACTION}\n  with:\n    toolchain: ${{{{ env.RUST_VERSION }}}}",
-            '- run: rustup default "$RUST_VERSION"',
+            '- run: rustup default "$RUST_VERSION"\n  shell: bash',
         ):
             with self.subTest(reader=reader):
                 self.assert_reports(self.workflow(writer + reader, head), "cannot be checked")
@@ -779,6 +780,57 @@ class GapTests(RepoCase):
                      "- run: >\n    ${{ matrix.a }} ${{ matrix.b }}"):
             with self.subTest(step=step):
                 self.assert_reports(self.workflow(step), "only an expression")
+
+    def test_gap_7_quoted_backticks_and_input_redirection(self) -> None:
+        for script in ('rustup default "`cat channel`"',
+                       "rustup </dev/null default 1.98.0",
+                       "rustup 0< in default 1.98.0"):
+            with self.subTest(script=script):
+                self.assert_reports(self.run_step(script), "rustup: toolchain")
+
+    def test_gap_7_rust_version_must_suit_the_shell(self) -> None:
+        head = 'env:\n RUST_VERSION: "1.99.1"\n'
+        sh, ps = 'rustup default "$RUST_VERSION"', "rustup default $env:RUST_VERSION"
+        for script, shell in ((sh, "bash"), (sh, "bash -e {0}"), (ps, "pwsh"),
+                              ("rustup default %RUST_VERSION%", "cmd"),
+                              ("rustup default ${{ env.RUST_VERSION }}", "python")):
+            with self.subTest(script=script, shell=shell):
+                self.assertEqual(self.run_step(script, head, shell), [])
+        for script, shell in ((sh, "pwsh"), (ps, "bash"), (sh, "cmd")):
+            with self.subTest(script=script, shell=shell):
+                self.assert_reports(self.run_step(script, head, shell), "rustup: toolchain")
+        for runner, passes in (("ubuntu-latest", True), ("windows-latest", False),
+                               ("${{ matrix.os }}", False)):
+            with self.subTest(runner=runner):
+                self.write(".github/workflows/a.yml",
+                           f"{head}jobs:\n x:\n  runs-on: {runner}\n"
+                           f"  steps:\n   - run: {sh}\n")
+                self.assertEqual(self.messages() == [], passes)
+
+    def test_gap_4_a_reader_split_over_lines_and_a_composite_writer(self) -> None:
+        head = 'env:\n RUST_VERSION: "1.99.1"\n'
+        steps = ('- run: echo "$A$B" >> "$GITHUB_ENV"\n'
+                 '- run: |\n    TC=$RUST_VER\\\n    SION ./build.sh')
+        self.assert_reports(self.workflow(steps, head), "cannot be checked")
+        self.write("action.yml", "runs:\n  steps:\n"
+                   '    - run: echo RUST_VERSION=1.98.0 >> "$GITHUB_ENV"\n')
+        self.assert_reports(self.messages(), "action.yml:3: writing RUST_VERSION")
+
+    def test_only_the_rust_action_may_install_its_input(self) -> None:
+        text = 'runs:\n  steps:\n    - run: rustup default "$TOOLCHAIN"\n      shell: bash\n'
+        self.write(".github/actions/rust-toolchain/action.yml", text)
+        self.assertEqual(self.messages(), [])
+        self.write("action.yml", text)
+        self.assert_reports(self.messages(), "action.yml:3: rustup: toolchain '$TOOLCHAIN'")
+
+    def test_gap_5_long_text_counts_toward_the_cap(self) -> None:
+        script = "x" * 30_000
+        for copies, refused in ((100, False), (1000, True)):
+            with self.subTest(copies=copies):
+                aliases = "".join("  - *s\n" for _ in range(copies))
+                self.write(".github/workflows/a.yml",
+                           f"jobs:\n x:\n  steps:\n  - &s\n    run: {script}\n{aliases}")
+                self.assertEqual(any("expand past" in m for m in self.messages()), refused)
 
     def test_composite_actions_anywhere_and_unparseable_ones(self) -> None:
         for rel in ("action.yml", "tools/x/action.yaml"):
