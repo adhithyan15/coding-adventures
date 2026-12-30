@@ -1,0 +1,22 @@
+[package]
+name = "ingotg1-lockstep"
+version = "0.1.0"
+edition = "2021"
+description = "The Ingot-G1 per-clock 4-lane lock-step harness (GPU00 slice G1-08): the ISA model, the plain interpreter, the closed-form reference and the netlist of build_top compared on every flip-flop and every pin on every clock, with dirty-state, past-END and reset runs and a single-cell mutation sweep"
+license = "MIT"
+readme = "README.md"
+
+# Runtime dependencies, all in this repository:
+#   ingotg1-isa      the ISA model (concrete domain), the plain interpreter, the goldens, ShaderImage
+#   ingotg1-netlist  build_top and TopGpu: the chip under test
+#   hardware-vm      HnlSimulator64 / HnlError (the simulator TopGpu drives)
+#   gate-netlist-format  Netlist / Instance, for the mutation hook
+[dependencies]
+ingotg1-isa = { path = "../ingotg1-isa" }
+ingotg1-netlist = { path = "../ingotg1-netlist" }
+hardware-vm = { path = "../hardware-vm" }
+gate-netlist-format = { path = "../gate-netlist-format" }
+
+[dev-dependencies]
+# Only to build the small toy netlists of tests/classify.rs (dead logic, constants).
+hnl-builder = { path = "../hnl-builder" }

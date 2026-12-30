@@ -9120,6 +9120,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingotg1-lockstep"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
+ "ingotg1-isa",
+ "ingotg1-netlist",
+]
+
+[[package]]
 name = "ingotg1-netlist"
 version = "0.1.0"
 dependencies = [
