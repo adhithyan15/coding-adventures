@@ -14,18 +14,26 @@
 
 use compute_ir::BufferId;
 use std::collections::HashMap;
+use std::sync::Arc;
 
-/// Map of [`BufferId`] → owned bytes.  V1 stores buffers as a
-/// `HashMap<BufferId, Vec<u8>>` for simplicity; if profiling shows
-/// hash overhead matters we can switch to a `Vec`-indexed slot map.
+/// Map of [`BufferId`] to owned bytes. Specialised dispatch forks the
+/// map in constant time. Mutations detach the map, and mutable buffer
+/// access detaches only the payload being written.
 pub struct BufferStore {
-    buffers: HashMap<BufferId, Vec<u8>>,
+    buffers: Arc<HashMap<BufferId, Arc<Vec<u8>>>>,
 }
 
 impl BufferStore {
     pub fn new() -> Self {
         BufferStore {
-            buffers: HashMap::new(),
+            buffers: Arc::new(HashMap::new()),
+        }
+    }
+
+    /// Fork the logical store for a single specialised invocation.
+    pub(crate) fn fork(&self) -> Self {
+        Self {
+            buffers: Arc::clone(&self.buffers),
         }
     }
 
@@ -33,34 +41,46 @@ impl BufferStore {
     /// buffer already exists at that id, replace it (this matches
     /// real GPU behaviour where the executor decides the BufferId).
     pub fn alloc(&mut self, id: BufferId, bytes: usize) {
-        self.buffers.insert(id, vec![0u8; bytes]);
+        Arc::make_mut(&mut self.buffers).insert(id, Arc::new(vec![0u8; bytes]));
     }
 
     /// Free a buffer.  Idempotent — freeing an unknown id is a no-op.
     pub fn free(&mut self, id: BufferId) {
-        self.buffers.remove(&id);
+        if self.buffers.contains_key(&id) {
+            Arc::make_mut(&mut self.buffers).remove(&id);
+        }
     }
 
     /// Write bytes into a buffer starting at `offset`.  Returns
     /// `Err` if the buffer doesn't exist or if `offset + data.len()`
     /// would exceed the buffer's size.
     pub fn write(&mut self, id: BufferId, offset: usize, data: &[u8]) -> Result<(), String> {
-        let buf = self
-            .buffers
-            .get_mut(&id)
-            .ok_or_else(|| format!("buffer {} not found", id.0))?;
+        let size = self.get(id)?.len();
         let end = offset
             .checked_add(data.len())
             .ok_or_else(|| "offset + len overflows usize".to_string())?;
-        if end > buf.len() {
+        if end > size {
             return Err(format!(
                 "write past end: offset {} + len {} > buffer size {}",
                 offset,
                 data.len(),
-                buf.len()
+                size
             ));
         }
-        buf[offset..end].copy_from_slice(data);
+        if data.is_empty() {
+            return Ok(());
+        }
+
+        let buf = self.detach_entry(id);
+        if let Some(bytes) = Arc::get_mut(buf) {
+            bytes[offset..end].copy_from_slice(data);
+        } else if data.len() == size {
+            // The write replaces every byte. Sharing keeps the original
+            // payload alive without copying it just to overwrite the copy.
+            *buf = Arc::new(data.to_vec());
+        } else {
+            Arc::make_mut(buf)[offset..end].copy_from_slice(data);
+        }
         Ok(())
     }
 
@@ -96,10 +116,15 @@ impl BufferStore {
 
     /// Borrow a whole buffer mutably.
     pub fn get_mut(&mut self, id: BufferId) -> Result<&mut [u8], String> {
-        self.buffers
+        self.get(id)?;
+        Ok(Arc::make_mut(self.detach_entry(id)).as_mut_slice())
+    }
+
+    // Callers check that the buffer exists before allocating a private map.
+    fn detach_entry(&mut self, id: BufferId) -> &mut Arc<Vec<u8>> {
+        Arc::make_mut(&mut self.buffers)
             .get_mut(&id)
-            .map(|v| v.as_mut_slice())
-            .ok_or_else(|| format!("buffer {} not found", id.0))
+            .expect("buffer presence checked before detaching the map")
     }
 
     /// True iff the store has an entry for `id`.
@@ -127,6 +152,49 @@ impl Default for BufferStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fork_shares_metadata_and_untouched_payloads() {
+        let written = BufferId(1);
+        let unrelated = BufferId(2);
+        let absent = BufferId(3);
+        let mut original = BufferStore::new();
+        original.alloc(written, 2);
+        original.alloc(unrelated, 4096);
+
+        let mut working = original.fork();
+        assert_eq!(working.get(written).unwrap(), [0, 0]);
+        working.free(absent);
+        working.write(written, 2, &[]).unwrap();
+        assert!(working.write(written, 2, &[0]).is_err());
+        assert!(working.get_mut(absent).is_err());
+        assert!(Arc::ptr_eq(&working.buffers, &original.buffers));
+
+        working.write(written, 1, &[5]).unwrap();
+        assert!(!Arc::ptr_eq(&working.buffers, &original.buffers));
+        assert!(!Arc::ptr_eq(&working.buffers[&written], &original.buffers[&written]));
+        assert!(Arc::ptr_eq(&working.buffers[&unrelated], &original.buffers[&unrelated]));
+        let detached = Arc::as_ptr(&working.buffers[&written]);
+        working.get_mut(written).unwrap()[0] = 4;
+        assert_eq!(Arc::as_ptr(&working.buffers[&written]), detached);
+        assert_eq!(working.get(written).unwrap(), [4, 5]);
+        assert_eq!(original.get(written).unwrap(), [0, 0]);
+    }
+
+    #[test]
+    fn full_overwrite_and_repeated_forks_keep_previous_payloads() {
+        let buffer = BufferId(1);
+        let mut original = BufferStore::new();
+        original.alloc(buffer, 2);
+        original.write(buffer, 0, &[1, 2]).unwrap();
+        let mut working = original.fork();
+        working.write(buffer, 0, &[3, 4]).unwrap();
+        let mut next = working.fork();
+        next.get_mut(buffer).unwrap()[1] = 6;
+        assert_eq!(original.get(buffer).unwrap(), [1, 2]);
+        assert_eq!(working.get(buffer).unwrap(), [3, 4]);
+        assert_eq!(next.get(buffer).unwrap(), [3, 6]);
+    }
 
     #[test]
     fn alloc_write_read_round_trip() {

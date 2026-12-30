@@ -48,6 +48,8 @@ use executor_protocol::{
     BackendProfile, ErrorCode, ExecutorRequest, ExecutorResponse, LocalTransport,
 };
 use matrix_runtime::Runtime;
+use std::any::Any;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex};
 
 pub use buffers::BufferStore;
@@ -140,6 +142,9 @@ impl CpuExecutor {
     /// Re-installing a previously-installed handle replaces the
     /// closure — the path Phase 5 deoptimisation will use to swap in
     /// a fresh kernel when an observed assumption fails.
+    ///
+    /// Each invocation publishes its buffer mutations only on success.
+    /// A returned error or caught unwind discards the working store.
     ///
     /// ## Mutex semantics
     ///
@@ -307,42 +312,28 @@ impl CpuExecutor {
                 } = *s;
                 match specialised.get(handle) {
                     Some(kernel) => {
-                        // Wrap the closure call in `catch_unwind` so a
-                        // panicking kernel (e.g. an out-of-bounds index
-                        // on attacker-supplied empty `inputs`) becomes
-                        // a clean `RUNTIME_ERROR` instead of unwinding
-                        // through the mutex guard and out of `handle()`.
-                        // This honours the contract documented on
-                        // `handle()` itself: "a single bad request
-                        // cannot DoS the executor for all subsequent
-                        // clients".  We use `AssertUnwindSafe` because
-                        // the &mut BufferStore reference may carry
-                        // partial writes across the unwind, which is
-                        // semantically fine — the next request sees
-                        // the partial state and bounds-checks anew on
-                        // every buffer access.
-                        let result = std::panic::catch_unwind(
-                            std::panic::AssertUnwindSafe(|| kernel(buffers, &inputs, &outputs)),
-                        );
+                        // Keep the authoritative store outside the callback.
+                        // The working store can even be moved out or replaced.
+                        let mut working = buffers.fork();
+                        let result = catch_unwind(AssertUnwindSafe(|| {
+                            kernel(&mut working, &inputs, &outputs)
+                        }));
                         match result {
-                            Ok(Ok(timings)) => ExecutorResponse::DispatchDone { job_id, timings },
+                            Ok(Ok(timings)) => {
+                                *buffers = working;
+                                ExecutorResponse::DispatchDone { job_id, timings }
+                            }
                             Ok(Err(e)) => ExecutorResponse::Error {
                                 code: ErrorCode::RUNTIME_ERROR,
                                 message: format!("specialised kernel {}: {}", handle, e),
                                 job_id: Some(job_id),
                             },
-                            Err(panic) => {
-                                // Extract a panic message if it was a
-                                // String or &'static str — the two
-                                // common payloads.  Anything else
-                                // becomes "unknown panic payload".
-                                let msg = if let Some(s) = panic.downcast_ref::<String>() {
-                                    s.clone()
-                                } else if let Some(s) = panic.downcast_ref::<&'static str>() {
-                                    (*s).to_string()
-                                } else {
-                                    "unknown panic payload".to_string()
-                                };
+                            Err(payload) => {
+                                drop(working);
+                                // An opaque payload can run user Drop code.
+                                // Release the executor guard before dropping it.
+                                drop(s);
+                                let msg = describe_kernel_panic(payload);
                                 ExecutorResponse::Error {
                                     code: ErrorCode::RUNTIME_ERROR,
                                     message: format!(
@@ -373,6 +364,24 @@ impl Default for CpuExecutor {
     fn default() -> Self {
         Self::new()
     }
+}
+
+// Disposing of an opaque panic payload is itself user code. A second
+// opaque payload might have another panicking destructor, so stop there.
+fn describe_kernel_panic(payload: Box<dyn Any + Send>) -> String {
+    let message = if let Some(text) = payload.downcast_ref::<String>() {
+        text.clone()
+    } else if let Some(text) = payload.downcast_ref::<&'static str>() {
+        (*text).to_string()
+    } else {
+        "unknown panic payload".to_string()
+    };
+    if let Err(secondary) = catch_unwind(AssertUnwindSafe(|| drop(payload))) {
+        if !secondary.is::<String>() && !secondary.is::<&'static str>() {
+            std::mem::forget(secondary);
+        }
+    }
+    message
 }
 
 /// Construct a `LocalTransport` that wraps a fresh CPU executor.

@@ -229,6 +229,29 @@ fn panic_payload_drop_does_not_unwind_out_of_the_executor() {
     ));
 }
 
+#[test]
+fn recursive_panic_payload_drop_stops_after_the_first_cleanup_unwind() {
+    struct Primary;
+    impl Drop for Primary {
+        fn drop(&mut self) {
+            panic_any(Secondary);
+        }
+    }
+    struct Secondary;
+    impl Drop for Secondary {
+        fn drop(&mut self) {
+            panic!("secondary payload must never be dropped");
+        }
+    }
+    let executor = CpuExecutor::new();
+    executor.install_specialised(HANDLE, Box::new(|_, _, _| panic_any(Primary)));
+    assert_runtime_error(dispatch(&executor, vec![], vec![]), "unknown panic payload");
+    assert!(matches!(
+        executor.handle(ExecutorRequest::Heartbeat),
+        ExecutorResponse::Alive { .. }
+    ));
+}
+
 #[derive(Clone, Copy)]
 enum Mutation {
     Borrow(usize),

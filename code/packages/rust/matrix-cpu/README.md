@@ -29,6 +29,16 @@ See:
 - Exposes a `local_transport()` helper that wraps a `CpuExecutor` in
   a `LocalTransport` for use by `matrix-runtime`.
 
+## Specialised dispatch
+
+`install_specialised` registers a kernel that receives a writable view
+of the current `BufferStore`. A successful call publishes the full
+resulting store. An error or caught panic discards its changes. The
+snapshot shares all buffers initially. The first store mutation copies
+the map's entries, while writable payloads are copied individually as
+needed. This transaction covers executor buffers. Effects performed
+through the kernel's captured state are outside it.
+
 ## Op coverage
 
 All 27 V1 ops × 3 dtypes:

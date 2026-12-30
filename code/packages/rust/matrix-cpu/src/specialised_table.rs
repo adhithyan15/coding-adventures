@@ -53,9 +53,9 @@
 //! fn(&mut BufferStore, &[BufferId], &[BufferId]) -> Result<Vec<OpTiming>, String>
 //! ```
 //!
-//! The closure gets `&mut BufferStore` so it can read/write tensor
-//! bytes directly — no copies, no extra protocol round-trips.  It
-//! gets the runtime-supplied input/output `BufferId` lists from the
+//! The closure gets `&mut BufferStore` for direct tensor access. It
+//! works on a copy-on-write snapshot that the executor publishes on
+//! success. It gets the runtime-supplied input/output `BufferId` lists from the
 //! `DispatchSpecialised` request payload.  It returns per-op timings
 //! using the same `OpTiming` shape as the generic `Dispatch` path,
 //! so the runtime's downstream profiler doesn't need a separate code
@@ -90,8 +90,9 @@ use std::collections::HashMap;
 /// must produce the same effect every invocation, otherwise the
 /// observer model behind specialisation breaks.  `Fn` enforces that
 /// statically — the kernel cannot mutate captured state across calls.
-/// All mutation goes through the `&mut BufferStore` argument, which
-/// is per-call and explicit.
+/// The executor rolls back mutations made through the `&mut BufferStore`
+/// argument when the call fails. The closure owns any effects it
+/// performs through captured state.
 pub type SpecialisedKernelFn =
     dyn Fn(&mut BufferStore, &[BufferId], &[BufferId]) -> Result<Vec<OpTiming>, String>
         + Send
