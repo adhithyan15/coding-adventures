@@ -11,8 +11,7 @@ uses for `affected_nodes`, and the other ports are later runs of the same exerci
 
 ## What it covers
 
-45 operations, grouped by the port each belongs to. The Warrant language has no `port` construct
-yet, so the grouping is this table and the comments in the file (VER37 W3706: at most 8
+45 operations, grouped by the port each belongs to. The current v1 contract records the port grouping in this table and in the source comments (VER37 W3706: at most 8
 operations per port and 5 parameters per operation).
 
 | Port | Operations |
@@ -41,10 +40,11 @@ The contract needs no capability. The graph is pure computation (CLAUDE.md rules
 
 ## How an implementation binds
 
-`directed-graph` is in the test runner's dependency closure, so by decision P27 it **never
-depends on a `*-contracts` package**, not even for types: contract test kits run on
-`test-bootstrap`. When interfaces are generated from this contract, the package keeps an
-in-package mirror, checked against the `.warrant` file for drift.
+The [TypeScript release pilot](../../VER31d-typescript-contract-package-releases.md#3-the-release-shape-a-contract-and-its-implementations-ver37)
+uses a generated contract package and test kit, with an authored adjacency
+implementation that takes its collaborators through their contracts. The
+current TypeScript test bootstrap declares no runtime dependencies. Keep the
+generated test kit and bootstrap on the test side of the graph.
 
 - The adapter converts types only. It adds no validation the library lacks.
 - It must not sort or de-duplicate a **query** result. Only the abstract state returned by a
@@ -105,7 +105,7 @@ fix, in `typescript/directed-graph-test-cli` (`tests/hardening.test.ts` and
 
 ## Running the examples against TypeScript
 
-A throwaway Node adapter ran the 85 examples that need an implementation. The other 13 use only
+A throwaway Node adapter ran the original 85 examples that need an implementation. The other 13 use only
 models and were evaluated by the checker (13 true, 0 false).
 
 | Group | Pass | Fail |
@@ -124,6 +124,25 @@ examples were run again after the fixes: 14 pass, and the one that does not is
 `dot_over_budget` (S1). The adapter is not checked in, so **this is not
 evidence for any rung**. There is also no strict reference implementation yet, so the expected
 values of the failing examples have not been confirmed by running code.
+
+## Evidence to carry into the v2 interface
+
+The current v1 document has 352 checked declarations. Its 108 examples
+include 13 model-only cases and 95 cases that call graph operations.
+The old corpus had no example or claim referencing ten declared operations.
+The added examples cover those ten. Across examples and claims, all 45
+operations now have at least one direct reference.
+
+| Evidence | Acceptance for the v2 pilot |
+|---|---|
+| Eight models and 13 model-only examples | Evaluate the same cases independently of the adjacency implementation. Retain a v1 fixture replay for a model that still has no equivalent v2 declaration. |
+| 95 operation examples and 20 claims | Keep names and expected values when moving the operations to ports. Bind all operation examples to generated conformance. Replay the 20 claims with reachable graphs and preserve insertion-order variations. |
+| 63 hostile input declarations | Keep the declared target, predicates and expected error case. Test ties between refusals so the existing precedence rules survive. |
+| 45 bound declarations, 45 label declarations and two assumption blocks | Retain the rows and declared effects. Replay the v1 evidence until equivalent v2 checks exist and record which checks are still unrun. |
+
+The existence of an example or claim is an inventory result. The generated
+test program must still run each applicable case and record its
+implementation verdict before release.
 
 ## VER gap analysis (VER00 §3)
 
@@ -178,7 +197,7 @@ cycle finding and escaping have **no reference model**. They rest on examples an
 ## Checking the file
 
 The checker is `coding_adventures_warrant_grammar`. It parses and type-checks this document
-(342 declarations) and evaluates the 13 model-only examples. The repository tests that scan
+(352 declarations) and evaluates the 13 model-only examples. The repository tests that scan
 `code/specs/contracts/` arrive with the lz77 contract (PR #22598); until that merges, no CI job
 reads this file.
 
