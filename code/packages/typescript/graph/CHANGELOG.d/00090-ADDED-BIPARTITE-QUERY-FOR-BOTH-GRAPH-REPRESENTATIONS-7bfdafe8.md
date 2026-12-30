@@ -1,0 +1,1 @@
+- Added an iterative `isBipartite` query for both graph representations, with zero-weight edges and self-loops handled by adjacency presence.

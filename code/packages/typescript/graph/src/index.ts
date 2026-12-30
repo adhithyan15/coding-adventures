@@ -15,3 +15,4 @@ export {
   minimumSpanningTree,
   shortestPath,
 } from "./algorithms.js";
+export { isBipartite } from "./bipartite.js";

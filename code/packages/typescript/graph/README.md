@@ -13,6 +13,8 @@ The package exposes one generic `Graph<T>` class plus pure algorithm helpers:
 - `isConnected`
 - `connectedComponents`
 - `hasCycle`
+- `isBipartite` checks every component by two-coloring, including zero-weight
+  edges and self-loops. It returns a boolean and makes no traversal-order promise.
 - `shortestPath`
 - `minimumSpanningTree`
 

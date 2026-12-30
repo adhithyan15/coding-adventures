@@ -1,0 +1,27 @@
+import assert from "node:assert/strict";
+import { Graph, GraphRepr, isBipartite } from "@coding-adventures/graph";
+
+assert.ok(import.meta.resolve("@coding-adventures/graph").includes("/node_modules/"));
+for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
+  const left = { label: "same" };
+  const right = { label: "same" };
+  const middle = { label: "middle" };
+  const graph = new Graph<unknown>(repr);
+  graph.addNode(undefined);
+  graph.addNode(null);
+  graph.addEdge(left, middle, 0);
+  graph.addEdge(middle, right, 0);
+  assert.equal(isBipartite(graph), true);
+  graph.addEdge(left, right, 0);
+  assert.equal(isBipartite(graph), false);
+  graph.removeEdge(left, right);
+  assert.equal(isBipartite(graph), true);
+  graph.addEdge(null, null, 0);
+  assert.equal(isBipartite(graph), false);
+  graph.removeEdge(null, null);
+  assert.equal(isBipartite(graph), true);
+  graph.addEdge(NaN, -0, 0);
+  assert.equal(graph.hasNode(+0), true);
+  assert.equal(isBipartite(graph), true);
+}
+console.log("installed TypeScript bipartite consumer passed");
