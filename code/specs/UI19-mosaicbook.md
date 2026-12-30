@@ -499,6 +499,29 @@ the planned `mosaic_emit_paint::render_png`) directly and returns the PNG.
 
 ---
 
+### 7.4 Local SwiftUI Button snapshot pilot (#24361)
+
+A macOS developer can opt in by starting MosaicBook with
+`--swiftui-button-preview` pointing to a locally built executable. Build the
+worker from the toolkit's generated `ButtonView` before starting the server.
+The worker executable comes from operator configuration. Story paths and
+fixtures cannot select an executable, supply compiler input, or add arguments.
+
+The worker reads one JSON object from stdin, with `label`, `variant`, `size`,
+and `disabled`, and writes a 400 × 300 PNG to stdout. The server accepts one
+in-flight render at a time, applies a deadline, and bounds input and output.
+Defaults for missing slots are an empty label, `primary`, `md`, and `false`.
+The worker rejects unknown variant and size values. The rendered result is a
+static snapshot from macOS SwiftUI.
+
+`GET /api/backends` lists the exact catalogue ID in SwiftUI's
+`renderedComponents` when the worker is configured. The SwiftUI tab uses the
+preview for `mosaic-pkg-toolkit/src/Button`. Other catalogue entries still
+get the degradation panel. `GET /preview/swiftui/{component_id}/{story_name}`
+implements the same scope for direct requests.
+
+---
+
 ## 8. Native Window Embedding (v2)
 
 Instead of PNG snapshots, v2 allows embedding a live native Qt window inside
