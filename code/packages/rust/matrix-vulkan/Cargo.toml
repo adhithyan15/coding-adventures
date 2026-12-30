@@ -2,7 +2,7 @@
 name = "matrix-vulkan"
 version = "0.1.0"
 edition = "2021"
-description = "Selected-device offscreen Vulkan I32 Add and F32 Add/Mul for bounded MatrixIR graphs"
+description = "Selected-device offscreen Vulkan arithmetic and fixed affine for bounded MatrixIR graphs"
 license = "MIT"
 
 [features]

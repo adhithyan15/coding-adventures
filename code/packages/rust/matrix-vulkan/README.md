@@ -1,10 +1,10 @@
 # matrix-vulkan
 
-`matrix-vulkan` runs a MatrixIR graph with one wrapping I32 Add, binary32
-Add, or binary32 Mul on a selected Vulkan 1.1 compute queue. It accepts two
-equal vectors of 1 to 65,536 words encoded as little-endian bytes. The default build provides
-graph validation and the driver interface. The `native-vulkan` feature adds
-the offscreen Vulkan adapter.
+`matrix-vulkan` runs wrapping I32 Add, binary32 Add and Mul, and a fixed
+binary32 affine graph on a selected Vulkan 1.1 compute queue. It accepts
+equal vectors of 1 to 65,536 little-endian words. The default build
+provides graph validation and driver interfaces. The `native-vulkan`
+feature adds the offscreen Vulkan adapter.
 
 ## Run on a selected device
 
@@ -38,6 +38,15 @@ and F32 Mul driver interfaces, sharing one command slot across the three
 kernels. See the [Vulkan F32 Add specification](../../../specs/MX-vulkan-f32-add.md)
 for the signed-zero, rounding, and underflow rules.
 
+For a device-resident `sample * coefficient + intercept`, declare the
+three F32 vector inputs in that order, followed by `Mul` and `Add` with
+only the prediction exposed. Pass the graph to `F32AffinePlan::from_graph`
+and construct `F32AffineExecutor::new(device)` with a selected
+`NativeF32AddDevice`. Submit sample, coefficient, and intercept bytes in
+declaration order. One command keeps the product on the device and yields
+the prediction after its fence signals. The [Vulkan F32 affine specification](../../../specs/MX-vulkan-f32-affine.md)
+covers admission and command ownership.
+
 ## Test
 
 Run both Cargo recipes in `BUILD` to exercise admission, target selection,
@@ -68,3 +77,9 @@ Run the named F32 Add fixture with
 settings. For its external corpus, use the same binary layout and set
 `MATRIX_VULKAN_F32_ADD_TEST_CORPUS`, `MATRIX_VULKAN_F32_ADD_TEST_EXPECTED`, and
 `MATRIX_VULKAN_F32_ADD_TEST_OBSERVED`.
+
+Run the named affine fixture with `--test native_affine -- --ignored --nocapture`.
+Its external corpus uses three contiguous input columns (sample,
+coefficient, intercept) per record. Set `MATRIX_VULKAN_F32_AFFINE_TEST_CORPUS`,
+`MATRIX_VULKAN_F32_AFFINE_TEST_EXPECTED`, and
+`MATRIX_VULKAN_F32_AFFINE_TEST_OBSERVED`.
