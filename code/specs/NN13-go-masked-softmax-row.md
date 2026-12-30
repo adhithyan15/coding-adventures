@@ -37,16 +37,24 @@ mean = sum(p[i] * upstream[i] for p[i] > 0)
 gradient[i] = p[i] * (upstream[i] - mean)  if p[i] > 0, else +0
 ```
 
-Backward chooses a binary scale of `0.5` when the largest absolute
-participating derivative exceeds `MaxFloat64/4`. With scale `s`, it sums
-`p[i] * (s * upstream[i])` in increasing column order, clamps the result to
-the finite range of participating scaled derivatives, and computes
-`(p[i] / s) * (s * upstream[i] - scaledMean)`. Ordinary magnitudes use
-`s = 1`. The range clamp limits rounding excursions beyond a convex mean.
-Half-scaling protects an intermediate subtraction even when upstream signs
-oppose. A constant derivative on the participating columns yields an
-all-positive-zero gradient. Arithmetic uses separate binary64 multiply, add,
-subtract and divide operations and the platform's Go `math.Exp`.
+Backward uses the first largest-probability column as its reference. It
+chooses a binary scale of `0.25` when the largest absolute participating
+derivative exceeds `MaxFloat64/4`, and `1` otherwise.
+
+```text
+reference = s * upstream[first largest p]
+offset[i] = s * upstream[i] - reference
+offsetMean = sum(p[i] * offset[i] for p[i] > 0)
+gradient[i] = (p[i] / s) * (offset[i] - offsetMean)  if p[i] > 0, else +0
+```
+
+Accumulate offsets in increasing column order and clamp their mean to the
+finite range of participating offsets. Keep the mean in offset coordinates
+so a small but representable dominant-column gradient survives when the
+largest probability rounds to one. Quarter scaling protects intermediate
+subtractions at opposite extreme signs. A constant derivative on the
+participating columns yields an all-positive-zero gradient. Arithmetic uses
+separate binary64 operations and the platform's Go `math.Exp`.
 
 ## Limits, ownership, and failure
 
