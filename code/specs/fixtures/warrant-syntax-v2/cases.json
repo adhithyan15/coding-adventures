@@ -642,6 +642,78 @@
         "refinement_match_arm=Some ( value ) -> x != value",
         "refinement_product=2 * 3"
       ]
+    },
+    {
+      "id": "interface-evidence/example-and-quantified-claim",
+      "feature": "declarations",
+      "source": "warrant reachability v2 profile interface\nport Search\n  op reachable(start: Nat) -> List<Nat>\nexample one_node:\n  reaches(0, [0]) == true\nclaim includes_start:\n  forall node: Nat . reaches(node, [node]) == true\n",
+      "accept": true,
+      "witnesses": [
+        "example=example one_node : reaches ( 0 , [ 0 ] ) == true",
+        "claim=claim includes_start : forall node : Nat . reaches ( node , [ node ] ) == true"
+      ]
+    },
+    {
+      "id": "interface-evidence/dedent-to-port",
+      "feature": "declarations",
+      "source": "warrant reachability v2 profile interface\nexample witness:\n  true\nport Search\n  op reachable(start: Nat) -> List<Nat>\n",
+      "accept": true,
+      "witnesses": [
+        "example=example witness : true",
+        "interface_port=port Search op reachable ( start : Nat ) -> List < Nat >"
+      ]
+    },
+    {
+      "id": "interface-evidence/legacy-v1-bodies",
+      "feature": "declarations",
+      "source": "warrant legacy v1\n  example one:\n    check(1) == true\n  claim all:\n    forall n: Nat . check(n) == true\n",
+      "accept": true,
+      "witnesses": [
+        "example=example one : check ( 1 ) == true",
+        "claim=claim all : forall n : Nat . check ( n ) == true"
+      ]
+    },
+    {
+      "id": "interface-evidence/empty-example",
+      "feature": "declarations",
+      "source": "warrant reachability v2 profile interface\nexample empty:\nport Search\n  op reachable(start: Nat) -> List<Nat>\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface-evidence/inline-example",
+      "feature": "declarations",
+      "source": "warrant reachability v2 profile interface\nexample inline: true\nport Search\n  op reachable(start: Nat) -> List<Nat>\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface-evidence/unindented-claim",
+      "feature": "declarations",
+      "source": "warrant reachability v2 profile interface\nclaim no_indent:\ntrue\nport Search\n  op reachable(start: Nat) -> List<Nat>\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface-evidence/two-expression-rows",
+      "feature": "declarations",
+      "source": "warrant reachability v2 profile interface\nclaim two_rows:\n  true\n  false\nport Search\n  op reachable(start: Nat) -> List<Nat>\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface-evidence/nested-in-port",
+      "feature": "declarations",
+      "source": "warrant reachability v2 profile interface\nport Search\n  op reachable(start: Nat) -> List<Nat>\n  example nested:\n    true\n",
+      "accept": false,
+      "witnesses": []
+    },
+    {
+      "id": "interface-evidence/v2-without-profile-does-not-enter-legacy",
+      "feature": "declarations",
+      "source": "warrant reachability v2\n  claim missing_profile:\n    true\n",
+      "accept": false,
+      "witnesses": []
     }
   ]
 }

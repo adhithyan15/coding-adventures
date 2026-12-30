@@ -12,9 +12,10 @@ file = "warrant" NAME ( interface_document
 
 # VER37 W1: interface declarations start at the left margin. The version,
 # profile name, port, and async marker match by spelling in these positions.
+# Named examples and claims use the same expression bodies as the legacy lane.
 interface_document = "v2" "profile" "interface" NEWLINE { NEWLINE } interface_declaration { interface_declaration | NEWLINE } ;
 interface_declaration = interface_port | interface_error_declaration | interface_record | interface_variant
-    | interface_refinement_declaration ;
+    | interface_refinement_declaration | example | claim ;
 
 interface_port = "port" NAME NEWLINE INDENT { interface_promise | NEWLINE } interface_operation
     { interface_operation | interface_promise | NEWLINE } DEDENT ;
