@@ -55,6 +55,29 @@ let round_tripped = decode(&s).unwrap();
 assert_eq!(graph.to_bytes(), round_tripped.to_bytes());
 ```
 
+## Frozen inference bindings
+
+An [inference manifest](../../../specs/MX-inference-manifest.md) carries
+the existing MatrixIR graph inline alongside ordered input and output
+names. This lets a training program export once and an inference
+program choose its own runtime.
+
+```rust
+use matrix_ir_json::decode_inference_manifest;
+
+fn input_extents(json: &str) -> Result<Vec<(String, u64)>, matrix_ir_json::InferenceManifestError> {
+    let manifest = decode_inference_manifest(json)?;
+    Ok(manifest
+        .input_bindings()
+        .map(|binding| (binding.name.to_owned(), binding.byte_len))
+        .collect())
+}
+```
+
+Use each binding's tensor declaration for shape and dtype, then pass
+little-endian payloads to the selected runtime in binding order.
+Several output names can reference the same tensor.
+
 ## Schema
 
 The JSON schema is intentionally close to the in-memory `Graph`

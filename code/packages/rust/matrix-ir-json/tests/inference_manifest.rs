@@ -105,6 +105,12 @@ fn rejects_unknown_repeated_and_mismatched_bindings() {
     let mut aliases = graph.clone();
     aliases.outputs.push(aliases.outputs[0]);
     assert!(decode_inference_manifest(&wrap(&aliases, r#"["x"]"#, r#"["same","same"]"#)).is_err());
+    let ambiguous = ordinary.replacen(
+        "\"matrix_ir_version\":1",
+        "\"matrix_ir_version\":1,\"matrix_ir_version\":9",
+        1,
+    );
+    assert!(decode_inference_manifest(&ambiguous).is_err());
     assert!(decode_inference_manifest("{}").is_err());
     assert!(decode_inference_manifest(&format!("{ordinary} false")).is_err());
 }
@@ -165,4 +171,30 @@ fn rejects_large_text_arithmetic_and_explicit_duplicate_axes() {
     let mut graph = source;
     graph.tensors[0].shape = Shape::from(&[u32::MAX, u32::MAX, 2]);
     assert!(decode_inference_manifest(&wrap(&graph, r#"["x"]"#, r#"["y"]"#)).is_err());
+}
+
+#[test]
+fn output_aliases_count_at_each_readback_position() {
+    let mut builder = GraphBuilder::new();
+    let slab = builder.input(DType::F32, Shape::from(&[4 * 1024 * 1024]));
+    for _ in 0..4 {
+        builder.output(&slab);
+    }
+    let base = builder.build().unwrap();
+    let names = (0..4)
+        .map(|index| format!("out-{index}"))
+        .collect::<Vec<_>>();
+    let valid = InferenceManifest::new(base.clone(), vec!["slab".into()], names.clone()).unwrap();
+    assert_eq!(
+        valid
+            .output_bindings()
+            .map(|binding| binding.byte_len)
+            .sum::<u64>(),
+        64 * 1024 * 1024
+    );
+    let mut above = base;
+    above.outputs.push(slab.id);
+    let mut too_many = names;
+    too_many.push("extra".into());
+    assert!(InferenceManifest::new(above, vec!["slab".into()], too_many).is_err());
 }

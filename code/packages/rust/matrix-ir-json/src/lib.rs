@@ -88,6 +88,12 @@ use coding_adventures_json_serializer::{serialize, serialize_pretty, SerializerC
 use coding_adventures_json_value::{JsonNumber, JsonValue};
 use matrix_ir::{Constant, DType, Graph, Op, Shape, Tensor, TensorId, WIRE_FORMAT_VERSION};
 
+mod inference_manifest;
+pub use inference_manifest::{
+    decode_inference_manifest, encode_inference_manifest, InferenceBinding, InferenceManifest,
+    InferenceManifestError, INFERENCE_MANIFEST_VERSION,
+};
+
 // ════════════════════════════════════════════════════════════════════
 //                              ERRORS
 // ════════════════════════════════════════════════════════════════════
@@ -205,7 +211,11 @@ pub fn encode_pretty(g: &Graph) -> String {
 pub fn decode(s: &str) -> Result<Graph, Error> {
     let value = coding_adventures_json_value::parse(s)
         .map_err(|e| Error::JsonSyntax { message: e.message })?;
-    let obj = expect_object(&value, "/")?;
+    decode_graph_value(&value)
+}
+
+fn decode_graph_value(value: &JsonValue) -> Result<Graph, Error> {
+    let obj = expect_object(value, "/")?;
 
     // matrix_ir_version
     let version = expect_u64(
