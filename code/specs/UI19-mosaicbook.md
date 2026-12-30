@@ -108,6 +108,14 @@ For React, the preview transpiles the generated TypeScript JSX module before
 mounting and passes the story fixtures as typed component props. The iframe
 shows a diagnostic when the compiler output or browser runtime cannot load.
 
+The Button release check mounts the actual React and Web Component previews
+in Chromium. It asserts the Button role and accessible name, disabled
+semantics, the font size and padding of each named size story, and the
+action emitted by an enabled activation. It also injects a failed browser
+runtime load and checks the visible diagnostic. The test supplies pinned
+runtime scripts over intercepted requests, so the browser's test result
+does not depend on the CDN.
+
 ### Tier 2 — Paint/raster
 
 The Mosaic VM drives a `PaintScene` renderer (requires `mosaic-emit-paint`, a
