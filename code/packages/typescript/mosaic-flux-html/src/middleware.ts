@@ -1,4 +1,22 @@
-// middleware.ts — middleware contract.
+// middleware.ts — middleware contract for cross-cutting concerns.
+//
+// Middleware sees every dispatched (action, prevState, nextState)
+// triple. Common uses:
+//
+//   - logger: log action + state diff for debugging
+//   - persistence: serialize chosen slots to localStorage / disk
+//   - analytics: report user-significant actions to telemetry
+//   - validation: assert invariants on next state; throw in dev mode
+//   - effects: when action X completes, trigger side effect Y via
+//     extension points or external dispatch
+//
+// Middleware runs AFTER the reducer (after `action.apply(state)`
+// produces the next state). This is the simplest place — middleware
+// observes results, not requests, and never blocks dispatch.
+//
+// Async effects in middleware schedule additional dispatches; they
+// do not extend the synchronous round trip. The action that fires
+// the effect lands first; the effect's resulting action lands later.
 
 import type { MosaicAction } from "./action.js";
 
@@ -9,15 +27,35 @@ export type Middleware<State> = (
 ) => void;
 
 /**
- * Compose middleware into one function. Errors in any middleware are
- * caught and logged; subsequent middleware still run.
+ * Narrow sink for the diagnostics the middleware layer emits.
+ *
+ * Tests pass an in-memory recorder; the application boundary passes
+ * `console` (which structurally satisfies this shape).
+ */
+export interface MiddlewareLog {
+  error(...args: unknown[]): void;
+}
+
+/** The slice of `console` that `loggerMiddleware` needs. */
+export interface LoggerSink {
+  groupCollapsed(...args: unknown[]): void;
+  log(...args: unknown[]): void;
+  groupEnd(): void;
+}
+
+/**
+ * Compose middleware into a single function. Each middleware runs
+ * in registration order. If one throws, subsequent middleware still
+ * run — the runtime catches and logs the error so a single bad
+ * middleware can't take down the whole store.
  */
 export function composeMiddleware<State>(
   middleware: ReadonlyArray<Middleware<State>>,
+  log: MiddlewareLog = console,
 ): Middleware<State> {
   if (middleware.length === 0) {
     return () => {
-      /* no-op */
+      /* no-op when nothing's registered */
     };
   }
   if (middleware.length === 1) {
@@ -28,32 +66,41 @@ export function composeMiddleware<State>(
       try {
         m(action, prevState, nextState);
       } catch (err) {
+        // Per the architecture (UI33-rewrite §6.4): one bad middleware
+        // does not break others. We log to console (no external
+        // dependency) and continue.
         // eslint-disable-next-line no-console
-        console.error("[mosaic-flux] middleware threw:", err);
+        log.error("[mosaic-flux] middleware threw:", err);
       }
     }
   };
 }
 
 /**
- * Dev logger with shallow-state-diff output.
+ * A logger middleware for dev builds. Logs action class name,
+ * timestamp, and a shallow state diff.
+ *
+ * Production code typically composes its own logger that ships to
+ * a telemetry backend rather than console.
  */
-export function loggerMiddleware<State>(): Middleware<State> {
+export function loggerMiddleware<State>(
+  sink: LoggerSink = console,
+): Middleware<State> {
   return (action, prevState, nextState) => {
     const name = action.constructor.name;
     const changedKeys = shallowChangedKeys(prevState, nextState);
     // eslint-disable-next-line no-console
-    console.groupCollapsed(
+    sink.groupCollapsed(
       `[mosaic-flux] ${name} — changed: ${changedKeys.length > 0 ? changedKeys.join(", ") : "(none)"}`,
     );
     // eslint-disable-next-line no-console
-    console.log("action  :", action);
+    sink.log("action  :", action);
     // eslint-disable-next-line no-console
-    console.log("prev    :", prevState);
+    sink.log("prev    :", prevState);
     // eslint-disable-next-line no-console
-    console.log("next    :", nextState);
+    sink.log("next    :", nextState);
     // eslint-disable-next-line no-console
-    console.groupEnd();
+    sink.groupEnd();
   };
 }
 
@@ -67,6 +114,7 @@ function shallowChangedKeys<State>(
     typeof next !== "object" ||
     next === null
   ) {
+    // Non-object states change atomically.
     return prev !== next ? ["<root>"] : [];
   }
   const changed: string[] = [];

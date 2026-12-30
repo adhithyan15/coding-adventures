@@ -42,6 +42,7 @@ Specs are numbered **top-down** — from the user-facing language down to silico
 | KILN02 | Kiln Key Encoding | Byte-exact, length-framed key preimage with golden vectors |
 | KILN03 | Kiln Legacy Keys | Keys for today's shell BUILDs from the old tool's graph export |
 | KILN04 | Kiln Traced Read-Sets | Reuse legacy passes only when every traced read would see the same thing again |
+| [SAFEX36](SAFEX36-regex-usage-findings-and-instruction-set.md) | SafeX Regex Usage Findings and Instruction Set | Exploratory research note: what regexes are used for, why footguns are used, and a proposed small instruction set |
 | [BVM11j](BVM11j-go-capability-analysis-scopes.md) | Go capability analyzer production and test scopes | Separate fail-closed analysis scopes, operation-level Go `net` findings, and closed type-resolution inputs; no SDK adoption claim |
 | [BVM11l](BVM11l-go-capability-direct-helper-summaries.md) | Bounded direct helper summaries for Go capability analysis | Typed private-helper origin transfer with complete use inventory, separate scopes, deterministic limits, and source-bound qualification |
 

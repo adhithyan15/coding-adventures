@@ -86,6 +86,22 @@ the last good page visible if a rebuild fails.
 Do not edit generated files under `dist/`; the Pages workflow always rebuilds
 from a clean checkout before publishing.
 
+CI publishes with `code/scripts/deploy_forme_pages.py`, not `forme deploy`, so no
+npm code runs beside the token that can write to the repository. It may only
+touch `index.html` and `assets/`; any other output needs a matching `--allow` in
+`.github/workflows/deploy-root.yml`.
+
+Each publish also records the workflow file and run number in
+`.forme/publish-order/landing.json` on `gh-pages`, so that a re-run of an older
+run is skipped with a warning instead of rolling the site back:
+
+- Every run therefore commits to `gh-pages` and triggers a Pages build.
+- To roll the site back, revert on `main`.
+- Re-runs of runs created before the publisher was introduced use the old
+  workflow, which has no such guard.
+- After renaming the workflow file, or renaming or transferring the repository,
+  delete that record on `gh-pages`; until then the deploy fails.
+
 The authored document, persisted-identity sidecars, social image, and
 `landing.css` are exact registered build inputs. Adding or renaming one requires
 updating the TypeScript `package_exact_inputs` rule for

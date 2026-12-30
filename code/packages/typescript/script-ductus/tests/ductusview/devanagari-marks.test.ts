@@ -5,7 +5,7 @@
 // carries a piece of one, so its strip draws it, last). ी, ो and ः carry one
 // too, but it is the word's headline, which native writers draw last across
 // the whole word, so their strips leave it in the grey outline, undrawn.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { DUCTUS, ductusKey, penPathD } from "../../src/strokes";
 import { ductusFilmstrip, ductusFor, ductusSteps } from "../../src/ductusview";
 import { devanagariOutline } from "../support/font-fixtures";

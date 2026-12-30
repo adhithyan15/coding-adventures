@@ -58,7 +58,7 @@ within the active thread.
 | 1984 | Birrell and Nelson, Implementing Remote Procedure Calls [read](./1984-01-rpc.md) | Lost replies, duplicate effects, and retained results |
 | 1984 | Milner, A proposal for Standard ML | Typed FP standard |
 | 1985 | Cardelli and Wegner, On understanding types | Types, ADTs, polymorphism survey |
-| 1987 | Ungar and Smith, Self | Prototypes; maps; JIT roots |
+| 1987 | Ungar and Smith, Self [1991-revision experiment; 1987 original not verified](./1987-self.md) | Prototype slots and delegation; pagination and original-text gap remain open |
 | 1989 | Wadler and Blott, How to make ad-hoc polymorphism less ad hoc | Type classes |
 | 1990 | Haskell 1.0 report | Lazy pure FP, standardized |
 | 1992 | Milner et al., A calculus of mobile processes | Pi calculus; mobility |

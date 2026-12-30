@@ -1,0 +1,12 @@
+{
+  "findings": {
+    "CAP002:unsafe_code": 34
+  },
+  "capabilities": [
+    "ffi:call:CoreFoundation",
+    "ffi:call:CoreGraphics",
+    "ffi:call:CoreText",
+    "ffi:call:Metal"
+  ],
+  "exceptions": []
+}

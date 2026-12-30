@@ -7,13 +7,13 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
 import tomllib
+from pathlib import Path, PurePosixPath
 
 REPOSITORY = "https://github.com/adhithyan15/coding-adventures"
 CONSUMERS = {
@@ -38,7 +38,8 @@ fn main() {
 
 
 def run(args: list[str], cwd: Path, quiet: bool = False) -> str:
-    result = subprocess.run(args, cwd=cwd, text=True, capture_output=True)
+    # Cargo metadata is UTF-8, including names from the surrounding workspace.
+    result = subprocess.run(args, cwd=cwd, encoding="utf-8", capture_output=True, check=False)
     if not quiet or result.returncode:
         if result.stdout:
             print(result.stdout, end="")

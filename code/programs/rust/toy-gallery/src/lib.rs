@@ -17,3 +17,4 @@ pub mod cli;
 pub mod codecs;
 pub mod host;
 pub mod probe;
+pub mod sweep;

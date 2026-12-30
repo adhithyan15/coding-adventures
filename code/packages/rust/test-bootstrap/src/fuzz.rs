@@ -12,6 +12,7 @@
 //!
 //! Conforms to specification `code/specs/VER06-coverage-guided-fuzz-engine.md`.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::num::NonZeroUsize;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
@@ -609,6 +610,40 @@ pub fn minimize_crashing_input<F>(input: &[u8], target_sig: &str, mut test_fn: F
 where
     F: FnMut(&[u8]) -> FuzzOutcome,
 {
+    minimize_while(input, |candidate| match test_fn(candidate) {
+        FuzzOutcome::Crash { kind, frames } => {
+            let frame_refs: Vec<&str> = frames.iter().map(String::as_str).collect();
+            if crash_signature(&kind, &frame_refs) == target_sig {
+                Probe::Fails
+            } else {
+                Probe::Passes
+            }
+        }
+        _ => Probe::Passes,
+    })
+}
+
+/// What the minimizer is told about one candidate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Probe {
+    /// The candidate still fails the same way: keep it and go on shrinking.
+    Fails,
+    /// It does not: discard it and try the next one.
+    Passes,
+    /// The search is over (out of probes, out of time): return what is held
+    /// now and build no further candidate.
+    ///
+    /// Answering `Passes` for ever would give the same result, but the
+    /// minimizer would still build every remaining candidate, and each is a
+    /// copy of the input: about `2 * n * n` bytes copied for an `n`-byte
+    /// input to learn nothing. Seeds are not truncated, so `n` can be large.
+    Stop,
+}
+
+/// The minimizer itself: shrink `input` while `still_fails` holds. A crash, a
+/// timeout and an OOM differ only in what "still fails" means, so they share
+/// the two passes of [`minimize_crashing_input`] and ask in the same order.
+fn minimize_while(input: &[u8], mut ask: impl FnMut(&[u8]) -> Probe) -> Vec<u8> {
     let mut current = input.to_vec();
     if current.is_empty() {
         return current;
@@ -625,13 +660,13 @@ where
             candidate.extend_from_slice(&current[..offset]);
             candidate.extend_from_slice(&current[offset + actual_len..]);
 
-            let outcome = test_fn(&candidate);
-            if let FuzzOutcome::Crash { kind, frames } = outcome {
-                let frame_refs: Vec<&str> = frames.iter().map(String::as_str).collect();
-                if crash_signature(&kind, &frame_refs) == target_sig {
+            match ask(&candidate) {
+                Probe::Fails => {
                     current = candidate;
                     continue;
                 }
+                Probe::Passes => {}
+                Probe::Stop => return current,
             }
             offset += chunk_size;
         }
@@ -645,16 +680,13 @@ where
         }
         let original_byte = current[i];
         current[i] = 0;
-        let outcome = test_fn(&current);
-        let mut matched = false;
-        if let FuzzOutcome::Crash { kind, frames } = outcome {
-            let frame_refs: Vec<&str> = frames.iter().map(String::as_str).collect();
-            if crash_signature(&kind, &frame_refs) == target_sig {
-                matched = true;
+        match ask(&current) {
+            Probe::Fails => {}
+            Probe::Passes => current[i] = original_byte,
+            Probe::Stop => {
+                current[i] = original_byte;
+                return current;
             }
-        }
-        if !matched {
-            current[i] = original_byte;
         }
     }
 
@@ -667,6 +699,10 @@ where
 /// a new one is minimized (VER06 §5.3) with `probe`, which re-runs the target
 /// on a candidate, before being stored.
 ///
+/// With `shrink` false ([`Policy::no_shrink`]) a new crash is stored as found
+/// and the minimizer is not entered, so `probe` is never called and no
+/// candidate is built.
+///
 /// Returns `false` if the crash was new but `max_records` distinct crashes are
 /// already held, so it was neither minimized nor stored.
 fn record_crash<P>(
@@ -675,6 +711,7 @@ fn record_crash<P>(
     frames: Vec<String>,
     input: Vec<u8>,
     max_records: Option<NonZeroUsize>,
+    shrink: bool,
     mut probe: P,
 ) -> bool
 where
@@ -690,7 +727,11 @@ where
     } else if max_records.is_some_and(|max| crashes.len() >= max.get()) {
         return false;
     } else {
-        let minimal_input = minimize_crashing_input(&input, &signature, &mut probe);
+        let minimal_input = if shrink {
+            minimize_crashing_input(&input, &signature, &mut probe)
+        } else {
+            input
+        };
         crashes.push(CrashRecord {
             signature,
             kind,
@@ -700,6 +741,139 @@ where
         });
     }
     true
+}
+
+/// The input that made a guarded execution time out or run out of memory.
+///
+/// A crash has a [`CrashRecord`]; a hang used to have only a count, which says
+/// that *some* input hung and not which. [`GuardedReport`] keeps one witness
+/// for timeouts and one for OOMs.
+///
+/// Like [`CrashRecord`], its `Debug` form never shows the input (VER00 §7.3);
+/// read `minimal_input` directly to reproduce locally.
+#[derive(Clone)]
+pub struct HangWitness {
+    /// The smallest input found so far that fails this way.
+    pub minimal_input: Vec<u8>,
+    /// True only if the minimizer ran and stopped by itself. False when it was
+    /// not run ([`Budgets::hang_shrink_probes`] is 0), when it ran out of
+    /// probes or of wall-clock time, or when a shorter input found later
+    /// replaced the witness: a smaller failing input may then exist. Stopping
+    /// by itself does not prove that none does.
+    pub shrink_complete: bool,
+}
+
+impl std::fmt::Debug for HangWitness {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HangWitness")
+            .field("minimal_input", &format_args!("<redacted>"))
+            .field("shrink_complete", &self.shrink_complete)
+            .finish()
+    }
+}
+
+/// Keep one witness for a kind of hang: the first input minimized, then any
+/// shorter input seen later (which is kept as found).
+///
+/// `same` is the outcome being witnessed. `probe` re-runs the target on a
+/// candidate, or returns `None` if the campaign may run nothing more. At most
+/// `probes` candidates are tried. When the count is spent, or `probe` answers
+/// `None`, the minimizer is told to stop ([`Probe::Stop`]): it returns what it
+/// holds without building or asking about another candidate.
+///
+/// ```text
+///   probes = 3, input = [5; 64], only the full length hangs
+///   candidate [5; 32]  -> probe 1: passes
+///   candidate [5; 32]' -> probe 2: passes
+///   candidate [5; 48]  -> probe 3: passes
+///   candidate ...      -> not run: the search was cut, shrink_complete = false
+/// ```
+fn keep_hang_witness<P>(
+    slot: &mut Option<HangWitness>,
+    input: Vec<u8>,
+    same: &FuzzOutcome,
+    probes: usize,
+    mut probe: P,
+) where
+    P: FnMut(&[u8]) -> Option<FuzzOutcome>,
+{
+    if let Some(witness) = slot {
+        if input.len() < witness.minimal_input.len() {
+            witness.minimal_input = input;
+            witness.shrink_complete = false;
+        }
+        return;
+    }
+    // With no probes the minimizer is not entered at all, so a target that
+    // returns `Timeout` by hand is called exactly as often as before.
+    let mut cut = probes == 0;
+    let mut left = probes;
+    let minimal_input = if cut {
+        input
+    } else {
+        minimize_while(&input, |candidate| {
+            if left == 0 {
+                cut = true;
+                return Probe::Stop;
+            }
+            left -= 1;
+            match probe(candidate) {
+                Some(outcome) if outcome == *same => Probe::Fails,
+                Some(_) => Probe::Passes,
+                None => {
+                    cut = true;
+                    Probe::Stop
+                }
+            }
+        })
+    };
+    *slot = Some(HangWitness {
+        minimal_input,
+        shrink_complete: !cut,
+    });
+}
+
+/// Re-run the target on a minimization candidate. The answer is `None`, and
+/// nothing runs, if the campaign shrinks nothing ([`Policy::no_shrink`]) or
+/// its time is up.
+fn probe_once<F, S>(
+    policy: Policy,
+    target: &mut F,
+    expired: &mut S,
+    data: &[u8],
+) -> Option<FuzzOutcome>
+where
+    F: FnMut(&[u8], &mut CoverageBitmap) -> FuzzOutcome,
+    S: FnMut() -> bool,
+{
+    // `no_shrink` is asked first: a campaign that shrinks nothing must not
+    // read the clock for a probe it will not run.
+    if policy.no_shrink || expired() {
+        None
+    } else {
+        Some(target(data, &mut CoverageBitmap::new()))
+    }
+}
+
+/// What only a guarded campaign asks of [`run_campaign`]. The default asks for
+/// nothing, and that is [`fuzz_target`].
+#[derive(Clone, Copy, Default)]
+struct Policy {
+    /// [`Budgets::max_crash_records`].
+    max_records: Option<NonZeroUsize>,
+    /// [`Budgets::hang_shrink_probes`].
+    hang_shrink_probes: usize,
+    /// [`Budgets::private_inputs`]: run no minimization probe of any kind.
+    no_shrink: bool,
+}
+
+/// What a campaign found that [`FuzzReport`] has no field for.
+#[derive(Default)]
+struct Extras {
+    /// Crashing executions `max_records` left unrecorded.
+    unrecorded: usize,
+    timeout_witness: Option<HangWitness>,
+    oom_witness: Option<HangWitness>,
 }
 
 /// Seed entry held in the active corpus.
@@ -716,7 +890,7 @@ where
     F: FnMut(&[u8], &mut CoverageBitmap) -> FuzzOutcome,
 {
     // No deadline: the campaign is bounded by `max_iterations` alone.
-    run_campaign(initial_corpus, opts, None, target, || false).0
+    run_campaign(initial_corpus, opts, Policy::default(), target, || false).0
 }
 
 /// The campaign shared by [`fuzz_target`] and [`fuzz_target_guarded`].
@@ -725,14 +899,14 @@ where
 /// minimization probe. It never draws from the PRNG, so a campaign that is
 /// not stopped is byte-for-byte the same whoever runs it.
 ///
-/// Also returns how many crashing executions `max_records` left unrecorded.
+/// Also returns the [`Extras`] that only a guarded campaign reports.
 fn run_campaign<F, S>(
     initial_corpus: &[Vec<u8>],
     opts: &FuzzOptions,
-    max_records: Option<NonZeroUsize>,
+    policy: Policy,
     mut target: F,
     mut expired: S,
-) -> (FuzzReport, usize)
+) -> (FuzzReport, Extras)
 where
     F: FnMut(&[u8], &mut CoverageBitmap) -> FuzzOutcome,
     S: FnMut() -> bool,
@@ -741,7 +915,15 @@ where
     let mut cumulative_coverage = CoverageBitmap::new();
     let mut corpus: Vec<CorpusSeed> = Vec::new();
     let mut crashes: Vec<CrashRecord> = Vec::new();
-    let (mut timeouts, mut ooms, mut unrecorded) = (0usize, 0usize, 0usize);
+    let (mut timeouts, mut ooms) = (0usize, 0usize);
+    let mut extras = Extras::default();
+    let max_records = policy.max_records;
+    let shrink = !policy.no_shrink;
+    let hang_probes = if policy.no_shrink {
+        0
+    } else {
+        policy.hang_shrink_probes
+    };
 
     // 1. Initial corpus triage
     let seeds = if initial_corpus.is_empty() {
@@ -769,20 +951,42 @@ where
                 }
             }
             FuzzOutcome::Crash { kind, frames } => {
-                let recorded =
-                    record_crash(&mut crashes, kind, frames, seed, max_records, |data| {
+                let recorded = record_crash(
+                    &mut crashes,
+                    kind,
+                    frames,
+                    seed,
+                    max_records,
+                    shrink,
+                    |data| {
                         // Past the deadline every candidate "passes", which makes
                         // the minimizer finish quickly and keep what it has.
-                        if expired() {
-                            FuzzOutcome::Pass
-                        } else {
-                            target(data, &mut CoverageBitmap::new())
-                        }
-                    });
-                unrecorded += usize::from(!recorded);
+                        probe_once(policy, &mut target, &mut expired, data)
+                            .unwrap_or(FuzzOutcome::Pass)
+                    },
+                );
+                extras.unrecorded += usize::from(!recorded);
             }
-            FuzzOutcome::Timeout => timeouts += 1,
-            FuzzOutcome::Oom => ooms += 1,
+            FuzzOutcome::Timeout => {
+                timeouts += 1;
+                keep_hang_witness(
+                    &mut extras.timeout_witness,
+                    seed,
+                    &FuzzOutcome::Timeout,
+                    hang_probes,
+                    |data| probe_once(policy, &mut target, &mut expired, data),
+                );
+            }
+            FuzzOutcome::Oom => {
+                ooms += 1;
+                keep_hang_witness(
+                    &mut extras.oom_witness,
+                    seed,
+                    &FuzzOutcome::Oom,
+                    hang_probes,
+                    |data| probe_once(policy, &mut target, &mut expired, data),
+                );
+            }
         }
     }
 
@@ -833,18 +1037,40 @@ where
                     }
                 }
                 FuzzOutcome::Crash { kind, frames } => {
-                    let recorded =
-                        record_crash(&mut crashes, kind, frames, candidate, max_records, |data| {
-                            if expired() {
-                                FuzzOutcome::Pass
-                            } else {
-                                target(data, &mut CoverageBitmap::new())
-                            }
-                        });
-                    unrecorded += usize::from(!recorded);
+                    let recorded = record_crash(
+                        &mut crashes,
+                        kind,
+                        frames,
+                        candidate,
+                        max_records,
+                        shrink,
+                        |data| {
+                            probe_once(policy, &mut target, &mut expired, data)
+                                .unwrap_or(FuzzOutcome::Pass)
+                        },
+                    );
+                    extras.unrecorded += usize::from(!recorded);
                 }
-                FuzzOutcome::Timeout => timeouts += 1,
-                FuzzOutcome::Oom => ooms += 1,
+                FuzzOutcome::Timeout => {
+                    timeouts += 1;
+                    keep_hang_witness(
+                        &mut extras.timeout_witness,
+                        candidate,
+                        &FuzzOutcome::Timeout,
+                        hang_probes,
+                        |data| probe_once(policy, &mut target, &mut expired, data),
+                    );
+                }
+                FuzzOutcome::Oom => {
+                    ooms += 1;
+                    keep_hang_witness(
+                        &mut extras.oom_witness,
+                        candidate,
+                        &FuzzOutcome::Oom,
+                        hang_probes,
+                        |data| probe_once(policy, &mut target, &mut expired, data),
+                    );
+                }
             }
         }
     }
@@ -857,7 +1083,7 @@ where
         timeouts,
         ooms,
     };
-    (report, unrecorded)
+    (report, extras)
 }
 
 // --- Guarded execution: panics, hangs, runaway allocation (#22830) ----------
@@ -937,6 +1163,40 @@ pub struct Budgets<'a> {
     /// default) keeps them all. Non-zero, so a capped campaign that crashed
     /// can never look clean.
     pub max_crash_records: Option<NonZeroUsize>,
+    /// Most extra executions to spend shrinking each hang witness
+    /// ([`GuardedReport::timeout_witness`], [`GuardedReport::oom_witness`]).
+    /// `0` (the default) spends none: the witness is the input as found, and
+    /// the target is called exactly as often as without this field. A hang is
+    /// the expensive outcome (each probe may burn a whole step budget), which
+    /// is why this is a count the caller chooses and not "until done".
+    pub hang_shrink_probes: usize,
+    /// The inputs are private: keep the process panic hook from echoing more
+    /// than one of them. `false` (the default) changes nothing.
+    ///
+    /// The report never shows an input, but the engine does not own the panic
+    /// hook, and the hook prints the message of every captured panic, which
+    /// may quote the input. Minimization makes that much worse: each probe
+    /// that panics hands the hook another candidate. So a private campaign
+    ///
+    /// 1. runs no minimization probe at all (crashes and hang witnesses are
+    ///    kept as found, and `hang_shrink_probes` is ignored),
+    /// 2. stops at the first panic that unwinds out of the target, however
+    ///    that execution is classified (a target that swallows a budget trip
+    ///    and then panics is a `Timeout`, and still ends the campaign), and
+    /// 3. gives every captured panic the constant frame `msg:private`. The
+    ///    signature is printed, and an unkeyed 32-bit hash of a message that
+    ///    quotes the input would let a guessed input be confirmed from it.
+    ///
+    /// One panic therefore reaches the hook, once. The price: all panics of a
+    /// private campaign share one signature, and nothing is minimal. A
+    /// `Crash` the target *returns* keeps its own kind and frames (they are
+    /// the target's tokens) and does not stop the campaign.
+    ///
+    /// **Not covered:** a panic the target catches itself and does not
+    /// re-raise never reaches the engine, so it is neither counted nor a
+    /// reason to stop, although the hook printed it. Keeping such panics out
+    /// of a private campaign's log is the target's responsibility.
+    pub private_inputs: bool,
 }
 
 /// Why a guarded campaign refused to start.
@@ -1113,15 +1373,37 @@ fn take_panic(payload: Box<dyn std::any::Any + Send>) -> String {
     frame
 }
 
+/// The frame of every captured panic in a private campaign
+/// ([`Budgets::private_inputs`]). It cannot collide with a hashed frame, which
+/// is `msg:` and eight hex digits.
+const PRIVATE_PANIC_FRAME: &str = "msg:private";
+
 /// Run one input under the budgets and classify what happened.
 ///
 /// Precedence: a tripped budget, then a panic (or a returned `Crash`), then
 /// the after-the-fact allocation check, then the target's own verdict. A
 /// crash outranks "also used too much memory" because it is the more specific
 /// finding and can be minimized.
+///
+/// `captured_panic` is set whenever a real panic unwound out of the target,
+/// **whatever the outcome is classified as**, because that is when the process
+/// panic hook has run. The classification and the hook are separate questions:
+///
+/// ```text
+///   target: if catch_unwind(|| work(steps)).is_err() { panic!("failed on {input:?}") }
+///
+///   work ticks past the budget   -> BudgetTrip unwinds (silent, no hook)
+///   target swallows it, panics   -> the hook prints the input
+///   outcome                      -> Timeout (the trip came first)
+///   captured_panic               -> true   (a private campaign must stop)
+/// ```
+///
+/// Only the engine's own `BudgetTrip` payload is known not to have gone through
+/// the hook; any other payload may have.
 fn guarded_call<F>(
     target: &mut F,
     budgets: &Budgets<'_>,
+    captured_panic: &Cell<bool>,
     input: &[u8],
     coverage: &mut CoverageBitmap,
 ) -> FuzzOutcome
@@ -1132,10 +1414,21 @@ where
     let result = catch_unwind(AssertUnwindSafe(|| target(input, coverage, &mut steps)));
     // Read the heap tally before the engine allocates anything of its own.
     let over_alloc = steps.over_alloc();
+    let hook_may_have_run = matches!(&result, Err(payload) if !payload.is::<BudgetTrip>());
+    if hook_may_have_run {
+        captured_panic.set(true);
+    }
     let result = result.map_err(take_panic);
-    let crash = |frame| FuzzOutcome::Crash {
-        kind: "panic".into(),
-        frames: vec![frame],
+    let crash = |frame: String| {
+        let frame = if budgets.private_inputs {
+            PRIVATE_PANIC_FRAME.to_string()
+        } else {
+            frame
+        };
+        FuzzOutcome::Crash {
+            kind: "panic".into(),
+            frames: vec![frame],
+        }
     };
 
     match (steps.tripped, result) {
@@ -1161,6 +1454,12 @@ pub struct GuardedReport {
     /// Crashing executions not recorded because
     /// [`Budgets::max_crash_records`] was reached.
     pub unrecorded_crashes: usize,
+    /// An input that timed out, if any execution did: the first one, shrunk
+    /// with at most [`Budgets::hang_shrink_probes`] probes, or a shorter one
+    /// found later.
+    pub timeout_witness: Option<HangWitness>,
+    /// The same for [`FuzzOutcome::Oom`].
+    pub oom_witness: Option<HangWitness>,
 }
 
 impl GuardedReport {
@@ -1234,22 +1533,33 @@ where
         .wall_clock
         .map(|(limit, clock)| (clock.now_millis(), limit, clock));
     let mut stopped_by_time = false;
-    let (report, unrecorded_crashes) = run_campaign(
+    let policy = Policy {
+        max_records: budgets.max_crash_records,
+        hang_shrink_probes: budgets.hang_shrink_probes,
+        no_shrink: budgets.private_inputs,
+    };
+    let captured_panic = Cell::new(false);
+    let (report, extras) = run_campaign(
         initial_corpus,
         opts,
-        budgets.max_crash_records,
-        |input, coverage| guarded_call(&mut target, budgets, input, coverage),
+        policy,
+        |input, coverage| guarded_call(&mut target, budgets, &captured_panic, input, coverage),
         || {
             if let Some((start, limit, clock)) = deadline {
                 stopped_by_time |= clock.now_millis().saturating_sub(start) >= limit;
             }
-            stopped_by_time
+            // A private campaign is over at its first captured panic. This is
+            // asked after the clock so that the clock is read as often as in
+            // a campaign that is not private.
+            stopped_by_time || (budgets.private_inputs && captured_panic.get())
         },
     );
     Ok(GuardedReport {
         report,
         stopped_by_time,
-        unrecorded_crashes,
+        unrecorded_crashes: extras.unrecorded,
+        timeout_witness: extras.timeout_witness,
+        oom_witness: extras.oom_witness,
     })
 }
 
@@ -1522,6 +1832,126 @@ mod tests {
             minimize_crashing_input(&[], "any", |_| FuzzOutcome::Pass),
             Vec::<u8>::new()
         );
+    }
+
+    /// Once the predicate says stop, the minimizer asks nothing more and
+    /// builds nothing more: it returns what it held.
+    #[test]
+    fn a_stopped_minimizer_asks_nothing_more() {
+        for stop_at in [1usize, 2, 5, 40] {
+            let mut asked = 0usize;
+            let mut after_stop = 0usize;
+            let input = vec![7u8; 4096];
+            let kept = minimize_while(&input, |candidate| {
+                if asked >= stop_at {
+                    after_stop += 1;
+                }
+                asked += 1;
+                if asked == stop_at {
+                    return Probe::Stop;
+                }
+                // Anything of at least 100 bytes "still fails".
+                if candidate.len() >= 100 {
+                    Probe::Fails
+                } else {
+                    Probe::Passes
+                }
+            });
+            assert_eq!(asked, stop_at);
+            assert_eq!(after_stop, 0, "asked again after the stop");
+            assert!(kept.len() >= 100, "what it held still fails");
+            assert!(kept.iter().all(|&b| b == 7), "no half-applied candidate");
+        }
+        // Control: never stopped, the same predicate is asked far more often
+        // and reaches the smallest failing length.
+        let mut asked = 0usize;
+        let kept = minimize_while(&[7u8; 4096], |candidate| {
+            asked += 1;
+            if candidate.len() >= 100 {
+                Probe::Fails
+            } else {
+                Probe::Passes
+            }
+        });
+        assert_eq!(kept.len(), 100);
+        assert!(asked > 40, "{asked}");
+    }
+
+    /// A stop during the zeroing pass puts the byte it was trying back.
+    #[test]
+    fn a_stop_while_zeroing_restores_the_byte() {
+        let mut asked = 0usize;
+        // Nothing can be deleted from [1, 2]: three deletion probes pass,
+        // then the first zeroing probe is told to stop.
+        let kept = minimize_while(&[1, 2], |_| {
+            asked += 1;
+            if asked <= 3 {
+                Probe::Passes
+            } else {
+                Probe::Stop
+            }
+        });
+        assert_eq!(kept, [1, 2]);
+        assert_eq!(asked, 4);
+    }
+
+    /// With `shrink` off a new crash is stored as found and the probe is
+    /// never called; with it on, the same crash is minimized.
+    #[test]
+    fn record_crash_without_shrink_never_probes() {
+        for (shrink, probed) in [(false, false), (true, true)] {
+            let mut crashes = Vec::new();
+            let mut probes = 0usize;
+            let recorded = record_crash(
+                &mut crashes,
+                "k".into(),
+                vec![],
+                vec![9; 64],
+                None,
+                shrink,
+                |_| {
+                    probes += 1;
+                    FuzzOutcome::Crash {
+                        kind: "k".into(),
+                        frames: vec![],
+                    }
+                },
+            );
+            assert!(recorded);
+            assert_eq!(probes > 0, probed);
+            assert_eq!(crashes[0].minimal_input.len() == 64, !probed);
+        }
+    }
+
+    /// The cap on hang probes ends the search: the probe is called exactly
+    /// `probes` times however large the input is.
+    #[test]
+    fn a_spent_hang_probe_budget_ends_the_search() {
+        let mut slot = None;
+        let mut probes = 0usize;
+        keep_hang_witness(
+            &mut slot,
+            vec![3; 1 << 16],
+            &FuzzOutcome::Timeout,
+            5,
+            |_| {
+                probes += 1;
+                Some(FuzzOutcome::Pass)
+            },
+        );
+        assert_eq!(probes, 5);
+        let witness = slot.expect("witness");
+        assert_eq!(witness.minimal_input.len(), 1 << 16);
+        assert!(!witness.shrink_complete);
+
+        // A probe that may not run (`None`) ends it too, at once.
+        let (mut slot, mut probes) = (None, 0usize);
+        keep_hang_witness(&mut slot, vec![3; 64], &FuzzOutcome::Oom, 99, |_| {
+            probes += 1;
+            None
+        });
+        assert_eq!(probes, 1);
+        assert!(!slot.expect("witness").shrink_complete);
     }
 
     #[test]

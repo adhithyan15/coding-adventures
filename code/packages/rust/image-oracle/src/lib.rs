@@ -37,5 +37,5 @@ pub use codec::{CodecUnderTest, Decoded, Refusal};
 pub use compare::{compare, tolerance_for, CompareError, Metrics, Tolerance};
 pub use known::{KnownError, KnownList, KnownRow};
 pub use reference::{CommittedReference, Reference, ReferenceDecoder, ReferenceError};
-pub use run::{check_corpus, CheckKind, Outcome, Report, RunLimits};
+pub use run::{check_case, check_corpus, CheckKind, Outcome, Report, RunLimits};
 pub use verdict::{judge, Verdict};

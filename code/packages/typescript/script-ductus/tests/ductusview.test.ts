@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { elementsNamed, parseXml } from "./support/xml.ts";
 import { DUCTUS, penPathD, type LetterDuctus } from "../src/strokes";
 import {
   ductusFilmstrip,
@@ -513,10 +514,9 @@ describe("serialising to markup", () => {
     expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"');
     expect(svg).toContain(`d="${REFERENCE_OUTLINE.path}"`);
     expect(svg).toContain('transform="scale(1,-1)"');
-    // A DOM parser is the real test of well-formedness.
-    const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
-    expect(doc.querySelector("parsererror")).toBeNull();
-    expect(doc.querySelectorAll("path").length).toBeGreaterThan(1);
+    // A parser is the real test of well-formedness: `parseXml` throws on any.
+    const root = parseXml(svg);
+    expect(elementsNamed(root, "path").length).toBeGreaterThan(1);
   });
 
   it("escapes every XML metacharacter", () => {
@@ -558,9 +558,8 @@ describe("serialising to markup", () => {
     expect(svg).not.toContain("<script>");
     expect(svg).toContain("&lt;script&gt;");
     expect(svg).toContain("&quot;");
-    const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
-    expect(doc.querySelector("parsererror")).toBeNull();
-    expect(doc.querySelector("script")).toBeNull();
+    const root = parseXml(svg);
+    expect(elementsNamed(root, "script")).toEqual([]);
   });
 
   it("self-closes childless elements", () => {

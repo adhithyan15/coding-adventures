@@ -8,8 +8,9 @@
 use coding_adventures_test_bootstrap::fuzz::{
     fuzz_target, CoverageBitmap, FuzzOptions, FuzzOutcome,
 };
-use coding_adventures_test_bootstrap::pbt::{check_property, PbtOptions};
+use coding_adventures_test_bootstrap::pbt::{check_property_with, PbtOptions};
 use coding_adventures_test_bootstrap::prng::SplitMix64;
+use coding_adventures_test_bootstrap::Limits;
 use coding_adventures_test_bootstrap::Verdict;
 use coding_adventures_warrant_ir::{BinaryOp, Program, WirExpr, WirTerminator};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -235,11 +236,12 @@ fn seeded_admission_properties_generate_syntax_and_refusal_cases() {
         max_shrink_steps: PROPERTY_SHRINK_STEPS,
         is_ci: false,
     };
-    let verdict = check_property(
+    let verdict = check_property_with(
         PROPERTY_SEED,
         &options,
+        Limits::default(),
         |rng| Ok(generated_case(rng)),
-        property_holds,
+        |case, _| property_holds(case),
         shrink_admission_case,
     );
     assert_eq!(verdict, Verdict::Pass, "seed={PROPERTY_SEED:#018x}");
