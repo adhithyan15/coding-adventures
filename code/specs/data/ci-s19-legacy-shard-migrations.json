@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "migrations": [
+    {
+      "legacy_path": "code/packages/go/graph/CHANGELOG.d/bridges.md",
+      "legacy_sha256": "bdf16b4da83fdf7f640ba8f9fc61f1845ae91be7a7b6e5a5fde5989a573218b7",
+      "wrapper": "# Unreleased\n\n",
+      "replacement_path": "code/packages/go/graph/CHANGELOG.d/00140-ADDED-DETERMINISTIC-BRIDGES-FOR-UNDIRECTED-GRAPHS-USING-TARJ-3289ea83.md",
+      "replacement_sha256": "9dfcedbf60627bae0ccf406f251e4b905ccd33752549e6572fd36437023acd90",
+      "monolith_path": "code/packages/go/graph/CHANGELOG.md",
+      "monolith_sha256": "df5a9bcd393ea7f2f66d90fa5387bc4fac868849b2f6c2696fb6a2faeba4c381",
+      "newest_first": true
+    }
+  ]
+}

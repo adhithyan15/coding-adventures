@@ -601,7 +601,11 @@ A branch that sat in the warehouse is stale. On it:
 3. Pick the ranks of the branch's **new** `CHANGELOG.d` shards now, against
    `main`, open PRs and the other warehouse branches. **Never rename or delete
    a shard that is already on `main`**: the append-only gates read that as a
-   deletion. A shard is named `<rank>-<SLUG>-<8 hex>.md`, where the hex is the
+   deletion. The sole exception is a preexisting unranked `CHANGELOG.d` file
+   whose byte-exact migration and ranked replacement pass the trusted-base
+   [legacy migration gate](CI-S19-legacy-unranked-shard-migration.md). Ranked,
+   `_meta.md`, and `BACKLOG.d` deletions still fail. A shard is named
+   `<rank>-<SLUG>-<8 hex>.md`, where the hex is the
    start of the SHA-256 of its first line and the slug is that line
    hyphenated, upper-cased and cut to 60 characters
    (`docSlug`, `headingDigest` in
@@ -694,7 +698,19 @@ preflight() (   # usage: preflight <reviewed sha> <PR title> <PR body file> ["#1
 
   gone=$(git diff --no-renames --diff-filter=D --name-only "origin/main...$reviewed" -- \
     ':(top)*CHANGELOG.d/*' ':(top)*BACKLOG.d/*') || die "diff failed"
-  [ -z "$gone" ] || die "removes or renames shards that are on main: $gone"
+  if [ -n "$gone" ]; then
+    # Do not run a candidate branch's own exception logic. The policy, manifest
+    # and validator must first merge into main; otherwise every deletion fails.
+    policy=code/specs/CI-S19-warehouse-pattern.md
+    [ "$(git rev-parse "origin/main:$policy")" = "$(git rev-parse "$reviewed:$policy")" ] ||
+      die "candidate CI-S19 policy differs from main during shard deletion"
+    validator=$(mktemp) || die "cannot create trusted validator file"
+    git show origin/main:code/scripts/ci_s19_legacy_shard_migration.py > "$validator" ||
+      { rm -f "$validator"; die "no approved shard migration validator on main"; }
+    python3 -I "$validator" origin/main "$reviewed" ||
+      { rm -f "$validator"; die "unproved shard deletion: $gone"; }
+    rm -f "$validator"
+  fi
 
   # closing keywords close issues on merge: only the ones you named
   rc=0
