@@ -13,12 +13,14 @@
 //! | `dir_dff_r`, `dir_dff_s`, `dir_dff_rs`, `dir_vec_clk` | the directed asynchronous sequences of spec section 7 |
 //! | `glitch` | the hazard example of spec section 2.2 |
 //! | `tz_*` | time zero (spec section 2.3): tied pins, no poke |
+//! | `reset_sync_s3` | the registered `reset-sync` brick (ING05 B9): `rst_in` pulses with no clock edge, releases between edges and a reset during a release |
 //! | `rom_image_a8_d8_async_*` | the registered `rom-image` brick (ING05 B2): its **gold model is a Verilog `case` table written from the image**, not from the netlist, so the equivalence vote compares the gates with the image |
 //!
 //! Every entry's module name equals its entry name, so the file is
 //! `<name>.v` and Verilator's `DECLFILENAME` style check is satisfied
 //! without a waiver.
 
+use hnl_bricks_io::{reset_sync_module, ResetSyncCfg};
 use hnl_bricks_mem::{rom_image_module, RomImageCfg, RomRead};
 use hnl_builder::NetlistBuilder;
 use hnl_flat::{read, CellKind, FlatNetlist, FlopKind, Limits};
@@ -93,6 +95,7 @@ pub fn corpus() -> Result<Vec<Entry>, String> {
         v.push(time_zero(name, kind, r, s)?);
     }
     v.push(rom_image()?);
+    v.push(reset_sync()?);
     Ok(v)
 }
 
@@ -150,6 +153,40 @@ fn rom_image() -> Result<Entry, String> {
     );
     e.gold = Some(gold);
     Ok(e)
+}
+
+// ------------------------------------------------------------- reset_sync ---
+
+/// The real registered `reset-sync` set (`brick-proofs/src/bricks/reset_sync.rs`).  The events
+/// are the part its synchronous claims cannot show: `rst_in` moving with no clock edge.
+fn reset_sync() -> Result<Entry, String> {
+    let cfg = ResetSyncCfg { stages: 3 };
+    let mut b = NetlistBuilder::new("brick_unused_root");
+    let name = reset_sync_module(&mut b, &cfg);
+    let mut nl = b.finish().map_err(|e| format!("reset_sync: {e:?}"))?;
+    nl.top = name.clone();
+    let net = hnl_flat::from_netlist(&nl).map_err(|e| format!("from_netlist: {e}"))?;
+    let rst = |v| set(1, 0, v);
+    let edges = |n| std::iter::repeat_with(|| Event::Clock).take(n);
+    let mut events = Vec::new();
+    // release from power-up, then a pulse with no clock: asserted at once, released on edges
+    events.extend(edges(4));
+    events.extend([rst(true), rst(false)]);
+    events.extend(edges(4));
+    // held across edges, then released between them
+    events.push(rst(true));
+    events.extend(edges(2));
+    events.push(rst(false));
+    events.extend(edges(1));
+    // a reset in the middle of a release starts the release again
+    events.extend([rst(true), rst(false)]);
+    events.extend(edges(4));
+    Ok(entry(
+        &name,
+        "the registered reset-sync brick; assert between edges, release on edges",
+        net,
+        events,
+    ))
 }
 
 // ---------------------------------------------------------------- Ingot-4 ---

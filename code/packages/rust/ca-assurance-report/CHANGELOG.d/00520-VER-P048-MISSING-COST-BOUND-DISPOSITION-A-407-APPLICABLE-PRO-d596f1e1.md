@@ -1,0 +1,2 @@
+- **VER-P048 missing cost-bound disposition.** A `407: applicable` profile row is accepted only when the current nonempty Warrant has operations without `steps` bounds. The reporter derives unapproved, evidence-empty CWE-400 and CWE-407 exemptions with typed ids and an exact missing-operation list; partial bounds cannot discharge CWE-400, and existing CWE-407 exclusions with gaps remain invalid. The verifier now compares every computed exemption field, not just its rationale.
+

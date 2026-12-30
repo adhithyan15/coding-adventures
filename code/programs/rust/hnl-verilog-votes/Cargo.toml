@@ -33,5 +33,7 @@ bit-blaster = { path = "../../../packages/rust/bit-blaster" }
 # The rom-image brick of the corpus (ING05 B2) and the builder it is built with.
 hnl-bricks-mem = { path = "../../../packages/rust/hnl-bricks-mem" }
 hnl-builder = { path = "../../../packages/rust/hnl-builder" }
+# The reset-sync brick of the corpus (ING05 B9).
+hnl-bricks-io = { path = "../../../packages/rust/hnl-bricks-io" }
 # The two CPU netlists of the corpus.
 ingot4-netlist = { path = "../../../packages/rust/ingot4-netlist" }

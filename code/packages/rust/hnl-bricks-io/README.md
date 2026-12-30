@@ -2,8 +2,8 @@
 
 The timing and peripheral brick family for [`hnl-builder`](../hnl-builder) (ING05, see
 `code/specs/ING05-ingot-brick-kit-v1.md`): **`vga-timing`** (slice B14), the line and frame
-counters of a VGA signal, and the port bricks of slice B4, **`port-latch`**, **`input-sync`** and
-**`gpio`**.
+counters of a VGA signal, the port bricks of slice B4, **`port-latch`**, **`input-sync`** and
+**`gpio`**, and the reset synchroniser of slice B9, **`reset-sync`**.
 
 | block | what it is |
 |---|---|
@@ -11,6 +11,19 @@ counters of a VGA signal, and the port bricks of slice B4, **`port-latch`**, **`
 | `port_latch*` (`PortLatchCfg`) | output register: `clk rst we d -> q` (and `rd` when `readback`) |
 | `input_sync*` (`InputSyncCfg`) | two flops per pin: `clk rst pin_in -> q`, two clocks late |
 | `gpio*` (`GpioCfg`, `GpioIn`, `GpioOut`) | OUT / DIR / IN register map over the two above |
+| `reset_sync*` (`ResetSyncCfg`) | `clk rst_in -> rst_out`: asserted at once, released after `stages` edges |
+
+### Reset synchroniser
+
+`stages` is 2 to 8 (anything else is a typed error).  `stages` `DFF_R` flops in a chain, fed
+with 1 and reset by `rst_in`, and one inverter: `rst_out` is high in the clock `rst_in` is high
+and falls with the `stages`-th rising edge after it.  Metastability is assumed away
+(`gate.cdc.async-input-synchronised` (proposed)), never claimed, and so are the recovery and
+removal times of the reset pins (`gate.reset.recovery-removal-met` (proposed)).  Because `rst_out` comes from a flip-flop it
+may not drive another flop's reset pin **inside** a netlist checked or simulated with the kit's cut
+model (VER18 3.5): put the brick in a wrapper around the chip.
+If the netlist already holds a different module called `reset_sync_s<stages>`, the builder
+records `ModuleExists`; nothing is instantiated in its place.
 
 ### Port bricks
 
