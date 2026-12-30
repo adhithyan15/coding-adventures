@@ -132,6 +132,31 @@ The CPU executor defaults to a measured profile from the host machine
 Other executors return a built-in profile from their crate, possibly
 refined at startup with on-device microbenchmarks.
 
+## Local operation forms
+
+A backend may register a pure `OperationSupport = fn(&Graph, &Op) -> bool`
+with `Registry::register_with_operation_support` or
+`Runtime::register_with_operation_support`. The callback inspects an op in its
+validated logical graph. It adds a restriction to the advertised profile and
+remains local to the registry. Registering without a callback permits every
+form covered by the existing capability filter. Profile replacement preserves
+the callback. Neither the profile wire format nor the public executor record
+changes.
+
+Both greedy and uniform placement use the resulting candidate lists. If
+a list is empty, a healthy registered CPU remains the legacy fallback for
+coarse profile omissions. A registered CPU operation restriction also applies
+to fallback. Report `NoCapableExecutor` at that operation when fallback is
+unavailable or rejects the form.
+
+On Apple targets, `matrix_metal::register` binds a form restriction for
+`ReduceSum`, `ReduceMax`, and `ReduceMean`. Metal accepts input ranks 1–4,
+one explicitly specified axis, and an axis index within the input rank.
+An empty axis list represents an all-axis reduction and is CPU-planned,
+like a multiple-axis reduction. Both values of `keep_dims` are supported.
+Native dispatch checks the same rule for callers that supply a placed graph
+directly.
+
 ## The planner algorithm
 
 Inputs:
@@ -154,9 +179,11 @@ fn plan(graph, registry):
             .filter(profile.supports_op(op.tag))
             .filter(profile.supports_dtype(op.dtype))
             .filter(profile.supports_shape(op.output_shape))
+            .filter(local_operation_support.allows(graph, op))
             .ids()
         if candidates[i].is_empty():
-            candidates[i] = [CPU_EXECUTOR]      # always available
+            candidates[i] = [CPU_EXECUTOR] if healthy CPU allows this form
+                            else fail NoCapableExecutor(i)
 
     # Pass 2: greedy cost minimisation, in topological order
     placement: HashMap<OpIndex, ExecutorId> = ...
