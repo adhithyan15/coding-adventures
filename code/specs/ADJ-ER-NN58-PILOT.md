@@ -88,3 +88,13 @@ router file and each span matrix in its own expert page. Combine the two
 exports without extra resident weights. Submit exact original UTF-8 byte
 offsets to the same native ADJ interpreter. Compare the frozen prose audit
 and public NEISS probe without selecting parameters on either.
+
+## Hybrid release and replay sequence
+
+Package the hybrid model and five page digests with the complete synthetic
+TRAIN provenance, explicit Hugging Face dataset splits, and an independent
+prose audit. Include a short synthetic request sequence that exercises
+page loading and eviction and produces a native ADJ proof. Keep external
+data off the release and include only approved aggregate stress metrics.
+Record the one-command training reproduction and validate model replay
+in an isolated, offline Python environment.
