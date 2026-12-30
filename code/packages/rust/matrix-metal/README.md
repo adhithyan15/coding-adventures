@@ -14,8 +14,9 @@ Metal GPU.
 | MatMul (rank-2) | ✓ | — | — |
 | Const | ✓ | ✓ | ✓ |
 
-Other operations require the relevant backend capability. The planner routes
-unsupported operations and dtypes to an eligible executor.
+Everything else (integer dtypes, casts, reductions, shape ops,
+comparisons, `Where`) falls back to `matrix-cpu` automatically — that's
+the cost-model planner working as designed.
 
 ## What this proves
 
@@ -25,8 +26,8 @@ With both `matrix-cpu` and `matrix-metal` registered:
   small inputs.
 - **Big matmuls / heavy elementwise chains ship to GPU.**  GPU speedup
   dominates transfer cost for large inputs.
-- **Capability fallback works.**  Casts and reductions in the middle
-  of a graph route to CPU silently.
+- **Capability filtering.** The planner selects an eligible backend for
+  each reduction form.
 
 All without any user-facing change.  `image-gpu-core` and the
 `instagram-filters` CLI inherit the speedup automatically — sepia /
