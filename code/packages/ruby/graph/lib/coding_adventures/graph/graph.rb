@@ -400,6 +400,35 @@ module CodingAdventures
       false
     end
 
+    # An undirected graph is bipartite when every edge joins opposite colors.
+    # Hash keys use the same hash/eql? identity as Graph's adjacency storage.
+    def self.is_bipartite(graph)
+      colors = {}
+
+      graph.nodes.each do |start|
+        next if colors.key?(start)
+
+        colors[start] = false
+        queue = [start]
+        cursor = 0
+
+        while cursor < queue.length
+          node = queue[cursor]
+          cursor += 1
+          graph.neighbors(node).each do |neighbor|
+            if colors.key?(neighbor)
+              return false if colors[neighbor] == colors[node]
+            else
+              colors[neighbor] = !colors[node]
+              queue << neighbor
+            end
+          end
+        end
+      end
+
+      true
+    end
+
     def self.shortest_path(graph, start, finish)
       return [] unless graph.has_node?(start) && graph.has_node?(finish)
       return [start] if start == finish
