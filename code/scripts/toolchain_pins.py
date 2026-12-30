@@ -231,6 +231,17 @@ VARIABLE_WRITE = re.compile(
 INSTALLER = re.compile(r"rustup-init|(?:sh|win)\.rustup\.rs|static\.rust-lang\.org/rustup",
                        re.IGNORECASE)
 
+# `$(command -v rustup)`, `` `which rustup` `` and `(Get-Command rustup).Source`
+# all mean the program they look up.
+PROGRAM_LOOKUP = re.compile(
+    r"(?:\$\(|\(|`)\s*(?:command\s+-v|which|type\s+-[pP]|Get-Command)\s+([^\s()`]+)\s*"
+    r"(?:\)(?:\.(?:Source|Path))?|`)", re.IGNORECASE)
+# A backstop for spellings of the program that the word-by-word reading misses
+# (`$RUSTUP default stable`): a floating channel after a rustup verb, in a
+# script that mentions rustup at all.
+FLOATING_CHANNEL = re.compile(
+    r"(?<![\w-])(?:default|toolchain\s+(?:install|add|update)|override\s+(?:set|add))"
+    r"\s+(stable|beta|nightly)(?![-\w])")
 # YAML aliases and merge keys copy one node into another, and copies of copies
 # grow exponentially: twenty lines can ask for millions of pairs. The largest
 # real workflow needs tens of thousands, so this leaves ample room.
@@ -477,9 +488,9 @@ def check_workflow(path: str, text: str, pins: Pins,
 
     try:
         root = parse_workflow(text)
-    # PyYAML raises the last three for a malformed `!!bool` or `!!timestamp`.
-    except (yaml.YAMLError, ValueError, RecursionError,
-            KeyError, AttributeError, TypeError) as error:
+    # PyYAML raises assorted built-in errors for malformed tags (`!!bool x`,
+    # `!!int ""`), and every one of them means "cannot check this file".
+    except Exception as error:  # noqa: BLE001 - fail closed, report the file
         mark = getattr(error, "problem_mark", None)
         yield Finding(path, mark.line + 1 if mark else 0,
                       f"cannot parse this workflow: {' '.join(str(error).split())}")
@@ -550,7 +561,7 @@ def check_workflow(path: str, text: str, pins: Pins,
                     yield from check_rust(path, entry, scopes, pins, seen_deviations)
                 elif not value.startswith("${{"):
                     yield from check_value(path, entry, name, pins, seen_deviations)
-            if re.fullmatch(r"\$\{\{[^{}]*\}\}", text_of(step.get("run"))):
+            if re.fullmatch(r"(?:\$\{\{[^{}]*\}\}\s*)+", text_of(step.get("run"))):
                 yield Finding(path, step_node.start_mark.line + 1,
                               "a `run:` that is only an expression cannot be checked")
             # `shell:` is a command line too (`shell: rustup run X bash {0}`).
@@ -630,6 +641,7 @@ def readings(line: str) -> list[str]:
     PowerShell ``<# c #> rustup ...`` runs what follows the ``>``.
     """
 
+    line = PROGRAM_LOOKUP.sub(r"\1", line)
     split = re.sub(r"(?<!\d)\d*>+&?\d*", " ; ", line)
     # ``ru`stup`` (PowerShell) and ``ru^stup`` (cmd) are escapes inside a word.
     unescaped = re.sub(r"(?<=\w)[`^](?=\w)", "", line)
@@ -728,6 +740,7 @@ def check_run(path: str, node: yaml.Node, version_defined: bool, pins: Pins,
     # A block scalar's text starts on the line after its `|` or `>`.
     first = node.start_mark.line + (2 if node.style in ("|", ">") else 1)
     seen: set[tuple[int, str]] = set()
+    mentions_rustup = "rustup" in node.value.replace('"', "").replace("'", "").lower()
     for offset, raw in logical_lines(node.value):
         names: list[str] = []
         written = False
@@ -736,6 +749,8 @@ def check_run(path: str, node: yaml.Node, version_defined: bool, pins: Pins,
             unquoted = line.replace('"', "").replace("'", "")
             for form in (line, unquoted, unquoted.replace("\\", "")):
                 written = written or bool(VARIABLE_WRITE.search(form))
+                if mentions_rustup:
+                    names.extend(match[1] for match in FLOATING_CHANNEL.finditer(form))
                 names.extend(match[1] for match in RUSTUP_ASSIGNMENT.finditer(form))
             # The installer's flag must be in its own command; a pipeline is one
             # (`curl ... | sh -s -- --default-toolchain X`). A flag after `#`

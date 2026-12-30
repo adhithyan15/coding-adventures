@@ -754,11 +754,31 @@ class GapTests(RepoCase):
         self.assert_reports(self.workflow(step), "overrides the checked pin")
 
     def test_a_malformed_tag_is_a_finding_not_a_crash(self) -> None:
-        for text in ("a: !!bool maybe\n", "a: !!timestamp nope\n"):
+        for text in ("a: !!bool maybe\n", "a: !!timestamp nope\n",
+                     'a: !!int ""\n', 'a: !!float ""\n'):
             with self.subTest(text=text):
                 self.write(".github/workflows/a.yml", text)
                 (message,) = self.messages()
                 self.assertIn("cannot parse this workflow", message)
+
+    def test_gap_7_a_program_looked_up_or_held_in_a_variable(self) -> None:
+        for script in (
+            "$(command -v rustup) default stable",
+            '"$(which rustup)" default stable',
+            "`which rustup` default stable",
+            "& (Get-Command rustup).Source default stable",
+            "$(command -v rustup) default 1.98.0",
+            'R=rustup\n"$R" default stable',
+            "${RUSTUP:-rustup} toolchain install beta",
+        ):
+            with self.subTest(script=script):
+                self.assert_reports(self.run_step(script), "rustup: toolchain")
+
+    def test_gap_7_runs_that_are_only_expressions(self) -> None:
+        for step in ("- run: |\n    ${{ matrix.cmd }}",
+                     "- run: >\n    ${{ matrix.a }} ${{ matrix.b }}"):
+            with self.subTest(step=step):
+                self.assert_reports(self.workflow(step), "only an expression")
 
     def test_composite_actions_anywhere_and_unparseable_ones(self) -> None:
         for rel in ("action.yml", "tools/x/action.yaml"):
