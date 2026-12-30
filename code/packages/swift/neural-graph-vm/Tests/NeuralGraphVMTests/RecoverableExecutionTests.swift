@@ -71,4 +71,21 @@ struct RecoverableExecutionTests {
             #expect(output["prediction"] == max(0, 0.25 * x0 + 0.75 * x1 - 1))
         }
     }
+
+    @Test func rejectsRepeatedEdgeBeforeExecution() throws {
+        let edge = NeuralBytecodeGraphEdge(id: "repeated", from: "x", to: "y", weight: 0)
+        let function = NeuralBytecodeFunction(id: "forward", kind: "forward", instructions: [
+            .init(op: "LOAD_EDGE_WEIGHT", dst: "weight", edgeId: edge.id),
+            .init(op: "STORE_OUTPUT", outputName: "prediction", input: "weight"),
+        ])
+        let malformed = NeuralBytecodeModule(nodes: ["x", "y"], edges: [edge, edge], functions: [function])
+        do {
+            let result = try runNeuralBytecodeForward(malformed, inputs: [:])
+            Issue.record("Expected a duplicate-edge error, got \(result)")
+        } catch NeuralGraphVMError.duplicateEdge(let id) {
+            #expect(id == edge.id)
+        }
+        let repaired = NeuralBytecodeModule(nodes: ["x", "y"], edges: [edge], functions: [function])
+        #expect(try runNeuralBytecodeForward(repaired, inputs: [:]) == ["prediction": 0])
+    }
 }

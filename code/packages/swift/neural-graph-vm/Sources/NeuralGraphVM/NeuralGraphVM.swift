@@ -70,18 +70,34 @@ public func compileNeuralGraphToBytecode(_ graph: NeuralGraph) throws -> NeuralB
 
 public func runNeuralBytecodeForward(_ module: NeuralBytecodeModule, inputs: [String: Double]) throws -> [String: Double] {
     var values: [String: Double] = [:]
-    let edgeWeights = Dictionary(uniqueKeysWithValues: module.edges.map { ($0.id, $0.weight) })
+    var edgeWeights: [String: Double] = [:]
+    edgeWeights.reserveCapacity(module.edges.count)
+    for edge in module.edges {
+        guard edgeWeights.updateValue(edge.weight, forKey: edge.id) == nil else {
+            throw NeuralGraphVMError.duplicateEdge(edge.id)
+        }
+    }
     var outputs: [String: Double] = [:]
     guard let forward = module.functions.first(where: { $0.kind == "forward" }) else { throw NeuralGraphVMError.missingForward }
     for inst in forward.instructions {
         switch inst.op {
-        case "LOAD_INPUT": values[try required(inst.dst)] = inputs[try required(inst.inputName)]!
+        case "LOAD_INPUT": values[try required(inst.dst)] = try readValue(inst.inputName, from: inputs)
         case "LOAD_CONST": values[try required(inst.dst)] = inst.value ?? 0.0
         case "LOAD_EDGE_WEIGHT": values[try required(inst.dst)] = edgeWeights[try required(inst.edgeId)] ?? 1.0
-        case "MUL": values[try required(inst.dst)] = values[try required(inst.left)]! * values[try required(inst.right)]!
-        case "ADD": values[try required(inst.dst)] = inst.inputs.reduce(0.0) { $0 + values[$1]! }
-        case "ACTIVATE": values[try required(inst.dst)] = applyNeuralActivation(values[try required(inst.input)]!, activation: inst.activation ?? "relu")
-        case "STORE_OUTPUT": outputs[inst.outputName ?? "output"] = values[try required(inst.input)]!
+        case "MUL":
+            let left = try readValue(inst.left, from: values)
+            let right = try readValue(inst.right, from: values)
+            values[try required(inst.dst)] = left * right
+        case "ADD":
+            let sum = try inst.inputs.reduce(0.0) { total, name in
+                try total + readValue(name, from: values)
+            }
+            values[try required(inst.dst)] = sum
+        case "ACTIVATE":
+            let input = try readValue(inst.input, from: values)
+            values[try required(inst.dst)] = applyNeuralActivation(input, activation: inst.activation ?? "relu")
+        case "STORE_OUTPUT":
+            outputs[inst.outputName ?? "output"] = try readValue(inst.input, from: values)
         default: throw NeuralGraphVMError.unsupportedOperation(inst.op)
         }
     }
@@ -97,13 +113,26 @@ public func applyNeuralActivation(_ value: Double, activation: String) -> Double
     }
 }
 
-public enum NeuralGraphVMError: Error { case unsupportedOperation(String); case missingForward; case missingValue; case badInputCount }
+public enum NeuralGraphVMError: Error {
+    case unsupportedOperation(String)
+    case missingForward
+    case missingValue
+    case badInputCount
+    case duplicateEdge(String)
+}
 
 private func stringProp(_ value: NeuralPropertyValue?) -> String? { if case .string(let value) = value { return value }; return nil }
 private func numberProp(_ value: NeuralPropertyValue?) -> Double? { if case .number(let value) = value { return value }; return nil }
 private func required(_ value: String?) throws -> String { guard let value else { throw NeuralGraphVMError.missingValue }; return value }
+
+// A present name and a resolved value are independent requirements.
+private func readValue(_ name: String?, from values: [String: Double]) throws -> Double {
+    guard let value = values[try required(name)] else { throw NeuralGraphVMError.missingValue }
+    return value
+}
+
 private func singleInputValue(_ graph: NeuralGraph, _ values: [String: String], _ node: String) throws -> String {
     let incoming = graph.incomingEdges(node)
     guard incoming.count == 1 else { throw NeuralGraphVMError.badInputCount }
-    return values[incoming[0].from]!
+    return try required(values[incoming[0].from])
 }
