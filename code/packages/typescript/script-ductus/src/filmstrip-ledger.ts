@@ -9,8 +9,8 @@
 // `@coding-adventures/human-language-data`, which runs as a plain Node CLI —
 // and this package is not loadable from plain Node. `scriptdata.ts` reaches the
 // canonical Japanese/Perso-Arabic/Tamil/Urdu inventories through a Vite virtual
-// module (`virtual:script-ductus-inventories`), which only exists inside a Vite
-// or Vitest process. Worse, the plugin that serves that virtual module imports
+// module (`virtual:script-ductus-inventories`), which only exists where Vite or
+// this package's test preload supplies it. Worse, the plugin that serves that virtual module imports
 // `human-language-data` itself, so this package depends on the book generator.
 // Making the book generator depend back on this package would close a cycle in
 // the repository's build graph, and the build tool rejects cycles outright.
