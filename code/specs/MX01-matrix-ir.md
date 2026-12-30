@@ -138,6 +138,12 @@ means reduce-all (scalar output unless `keep_dims`).
 `ReduceMean` for integer dtypes uses integer division (truncation toward
 zero); use `Cast` to f32 first if you want fractional results.
 
+For U8, sum the contributing byte values exactly and divide by their full
+count before converting the mean to a byte. A repeated axis ID selects
+the same dimension once. The CPU reference writes zero for a retained
+output group with no contributing inputs. If a retained axis has size
+zero there are no output groups.
+
 ### Shape manipulation (3)
 
 ```rust
