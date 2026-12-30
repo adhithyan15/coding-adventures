@@ -111,14 +111,19 @@ store. After all plan instructions have executed, the VM reads each
 distinct saved backend handle used by a surviving output name once. It
 reads no intermediate or overwritten-only values into host columns. Two
 names that refer to the same handle receive equal, independently owned
-column arrays. A plan with no output stores returns an empty output record
+column arrays. The executor snapshots the column when it is read, so a
+backend can reuse its own host readback storage on the next read. A plan
+with no output stores returns an empty output record
 without a readback. Deferred readback requires backend values to remain
 valid until disposed.
 
 The tracing entry point retains its existing eager output stores and
 materializes the intermediate value columns. Both entry points dispose
 each tracked handle once when the backend exposes disposal, including
-when execution or a readback fails. Backend selection, device ownership,
+when execution or a readback fails. Each disposal is started and settled
+even if another disposal fails. An execution error remains the reported
+error if cleanup also fails. Cleanup failure alone rejects the call.
+Backend selection, device ownership,
 and cleanup of the backend itself stay with the caller.
 
 This is a forward-only execution mode. It adds no graph operators,
