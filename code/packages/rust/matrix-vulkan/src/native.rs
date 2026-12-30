@@ -391,7 +391,7 @@ impl Drop for NativeCommand {
                 Err(_) => {
                     resources.device.usable.set(false);
                     let fence = unsafe { resources.device.raw.get_fence_status(resources.fence) };
-                    if !matches!(fence, Ok(true)) {
+                    if !fence_confirms_release(fence) {
                         // Keep the possibly live resources and loader alive.
                         std::mem::forget(resources);
                     }
@@ -399,6 +399,12 @@ impl Drop for NativeCommand {
             }
         }
     }
+}
+
+fn fence_confirms_release(status: Result<bool, vk::Result>) -> bool {
+    // A lost device has terminal resource ownership even though its
+    // contents cannot be read. See the Vulkan specification's Lost Device section.
+    matches!(status, Ok(true) | Err(vk::Result::ERROR_DEVICE_LOST))
 }
 
 impl AddDriver for NativeDevice {
@@ -517,6 +523,17 @@ fn driver_error(operation: &'static str, error: vk::Result) -> DriverError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn indeterminate_drain_requires_terminal_fence_status_to_release() {
+        assert!(fence_confirms_release(Ok(true)));
+        assert!(fence_confirms_release(Err(vk::Result::ERROR_DEVICE_LOST)));
+        assert!(!fence_confirms_release(Ok(false)));
+        assert!(!fence_confirms_release(Err(
+            vk::Result::ERROR_OUT_OF_HOST_MEMORY
+        )));
+        assert!(!fence_confirms_release(Err(vk::Result::ERROR_UNKNOWN)));
+    }
 
     #[test]
     fn device_selection_enforces_exact_queue_type_and_cpu_opt_in() {

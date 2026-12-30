@@ -59,8 +59,8 @@ the executor. No bytes are published for failed readback or device
 loss. The native adapter releases a finished command in dependency
 order. The native destructor drains pending commands before releasing
 their resources. If the drain returns an indeterminate error, the
-adapter retires the device and checks the command's own fence. The
-adapter releases the command if completion is confirmed. Otherwise it
+adapter retires the device and checks the command's own fence. A signaled
+fence or terminal device loss allows command release. Otherwise it
 keeps the bounded submission and its device and loader alive for the
 rest of the process.
 
