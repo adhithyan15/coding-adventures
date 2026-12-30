@@ -98,8 +98,13 @@ def rates(counts):
     }
 
 
-def evaluate(model_dir, cli, path):
-    data = (model_dir / "test.jsonl").read_bytes()
+def evaluate(model_dir, cli, path, *, data_path=None, expected_sha256=None):
+    data = (
+        data_path if data_path is not None else model_dir / "test.jsonl"
+    ).read_bytes()
+    digest = sha256(data).hexdigest()
+    if expected_sha256 is not None and digest != expected_sha256:
+        raise ValueError("evaluation input does not match its frozen SHA-256")
     records = [json.loads(line) for line in data.splitlines()]
     if not records or len({r["id"] for r in records}) != len(records):
         raise ValueError("Expected nonempty TEST with unique record IDs")
@@ -118,6 +123,7 @@ def evaluate(model_dir, cli, path):
     for policy, always_all in POLICIES.items():
         totals, exact = Counter(), Counter()
         hypotheses = defaultdict(Counter)
+        families = defaultdict(Counter)
         for record in records:
             raw = record["input"].encode("utf-8")
             facts = pool.read(record["input"], always_all=always_all)["facts"]
@@ -139,6 +145,13 @@ def evaluate(model_dir, cli, path):
             for category in QUERIES:
                 exact[category] += predicted[category] == gold[category]
             wanted, got = set(gold["hypothesis"]), set(predicted["hypothesis"])
+            families[record["family"]].update(
+                notes=1,
+                exact_findings=int(found == reference),
+                exact_queries=int(predicted == gold),
+                extra_findings=len(found - reference),
+                missed_findings=len(reference - found),
+            )
             totals["notes_with_extra_hypotheses"] += bool(got - wanted)
             totals["notes_with_missed_hypotheses"] += bool(wanted - got)
             for label in wanted | got:
@@ -149,13 +162,14 @@ def evaluate(model_dir, cli, path):
         results[policy] = {
             **totals,
             "query_sets_exact": dict(exact),
+            "by_family": dict(families),
             "hypotheses": {k: rates(v) for k, v in hypotheses.items()},
         }
     checks = check_demo(path, cli, pool)
     return {
         "scope": "Synthetic agreement with the same ADJ rules fed gold findings. No clinical validation.",
         "notes": len(records),
-        "test_sha256": sha256(data).hexdigest(),
+        "test_sha256": digest,
         "interpreter_sha256": sha256(cli.read_bytes()).hexdigest(),
         "rules_sha256": {
             name: sha256((ROOT / "rules" / name).read_bytes()).hexdigest()
@@ -178,9 +192,19 @@ def main(argv=None):
     parser.add_argument("--adj-cli", required=True, type=Path)
     parser.add_argument("--model-dir", type=Path, default=Path("run"))
     parser.add_argument("--output", type=Path, help="Write JSON here instead of stdout")
+    parser.add_argument("--data", type=Path, help="Alternate frozen corpus JSONL")
+    parser.add_argument(
+        "--expected-sha256", help="Verify input bytes before evaluating"
+    )
     args = parser.parse_args(argv)
     with TemporaryDirectory() as directory:
-        report = evaluate(args.model_dir, args.adj_cli, Path(directory) / "case.adj")
+        report = evaluate(
+            args.model_dir,
+            args.adj_cli,
+            Path(directory) / "case.adj",
+            data_path=args.data,
+            expected_sha256=args.expected_sha256,
+        )
     text = json.dumps(report, indent=2, sort_keys=True, allow_nan=False)
     if args.output:
         args.output.write_text(text + "\n", encoding="utf-8")

@@ -1,0 +1,10 @@
+rule {
+  head: superseded($Prior)
+  when: correction($Replacement, $Prior), reported($Prior, $Field, $Before), reported($Replacement, $Field, $After)
+  source "same-field correction annotation"
+}
+rule {
+  head: finding($Field, $Value)
+  when: reported($Observation, $Field, $Value), not superseded($Observation)
+  source "current observation after an explicit correction"
+}

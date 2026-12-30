@@ -89,3 +89,24 @@ DEV selected minimum reliability 0.50 and winner margin 0.45. The decoder retain
 | Notes with an extra hypothesis | 226 | 102 |
 
 The selective decoder reduced extra findings but missed more gold findings on TEST. Its DEV recall improvement did not carry over to the held-out wording. This comparison uses the same previously scored pilot TEST split. A single post-selection runtime smoke read one TEST row before aggregate scoring and did not change the overlay. [Aggregate selective TEST results](baseline/selective_adj_metrics.json).
+
+## Independent challenge and temporal corrections
+
+The independent author froze 40 encounters across mixed findings, negation and uncertainty, attribution, contradictions, and distractor-only before either model scored the challenge. The raw authored cases remain local. [Frozen manifest](baseline/challenge_manifest.json).
+
+| Learned-route result | Baseline | Selective |
+| --- | ---: | ---: |
+| Exact finding sets | 2/40 | 4/40 |
+| Exact native ADJ output | 2/40 | 7/40 |
+| Extra findings | 78 | 20 |
+| Missed findings | 81 | 87 |
+
+Neither reader produced an exact finding set on any of the eight mixed, attribution, or contradiction cases per group. This small challenge measures synthetic failure modes. [Aggregate challenge results](baseline/challenge_results.json).
+
+The temporal probe adds explicit same-field corrections within an encounter. ADJ retains the cited originals and excludes superseded reports from active findings. Four typed correction cases changed the hypothesis set with zero model calls. Unlinked contradictory findings still trigger uncertainty. The correction link comes from authored case metadata.
+
+```sh
+adj-er-evaluate --model-dir run/selective/model --adj-cli "$ADJ_LANG_CLI" \
+  --data study/challenge.jsonl --expected-sha256 a6634af65725854c4e96dabd03d060346af7353fdb003df12a908c2365e7b9cf
+adj-er-temporal --cases study/temporal.json --adj-cli "$ADJ_LANG_CLI" --output run/temporal
+```
