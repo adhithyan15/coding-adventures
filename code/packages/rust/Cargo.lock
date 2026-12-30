@@ -11063,7 +11063,9 @@ dependencies = [
 name = "mosaic-kit-fake"
 version = "0.1.0"
 dependencies = [
+ "cdcl-sat",
  "coding_adventures_test_bootstrap",
+ "drat-check",
  "mosaic-a11y-check",
  "mosaic-host-vectors",
  "mosaic-kit",

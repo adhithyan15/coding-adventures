@@ -14,5 +14,7 @@ mosaic-a11y-check = { path = "../mosaic-a11y-check" }
 mosaic-host-vectors = { path = "../mosaic-host-vectors" }
 
 [dev-dependencies]
+cdcl-sat = { path = "../cdcl-sat" }
+drat-check = { path = "../drat-check" }
 # In-repo property, fuzz and allocation harness (no third-party code).
 coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

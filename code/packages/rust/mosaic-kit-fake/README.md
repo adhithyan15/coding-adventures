@@ -62,6 +62,20 @@ driver.** The agent surface is brick 8, so the agent mode of every vector here
 is `NotLive(NoDriver)` and none passes overall. The driver says `input` and is
 refused in the agent slot.
 
+## HostButton activation proof
+
+For one pointer press on a named button in a group, the kit attempts exactly
+one dispatch of the configured event when the button is enabled, the button
+and group are visible, and the clock succeeds. In every other case it makes
+zero attempts. A sink refusal is returned after one attempt.
+
+`tests/hostbutton_sat.rs` runs the recording kit for all 32 combinations of
+those conditions and sink refusal. It encodes the observed dispatch counts and
+the independently stated contract as a SAT mismatch query, checks the UNSAT
+certificate with `drat-check`, and replays counterexamples for five weakened
+contracts. This is evidence for pointer activation in the recorder. Platform
+rendering, keyboard input and agent activation have separate conformance work.
+
 ## Weakness matrix (UI96 F13)
 
 Each negative control was run: the check was removed and the named test failed.
