@@ -19,10 +19,10 @@ const _nameChars = r'abcXYZ019_!?#$%&*+-./:<=>?@[]^{|}~';
 
 /// Random short names, hostile-ish.
 Gen<String> _name() => Gen.list(
-  0,
-  8,
-  Gen.integer(BigInt.zero, BigInt.from(_nameChars.length - 1)),
-).map((cs) => cs.map((c) => _nameChars[c.toInt()]).join());
+      0,
+      8,
+      Gen.integer(BigInt.zero, BigInt.from(_nameChars.length - 1)),
+    ).map((cs) => cs.map((c) => _nameChars[c.toInt()]).join());
 
 Gen<core.Sort> _sort(int depth) {
   final atom = Gen.oneOf([
@@ -130,10 +130,10 @@ bool _looksInt(String s) {
 
 Gen<core.Predicate> _pred(int depth) {
   Gen<core.Predicate> atom() => Gen.oneOf([
-    Gen.boolean().map(core.PBool.new),
-    _name().map(core.PVar.new),
-    Gen.integer(BigInt.from(-99), BigInt.from(99)).map(core.PInt.new),
-  ]);
+        Gen.boolean().map(core.PBool.new),
+        _name().map(core.PVar.new),
+        Gen.integer(BigInt.from(-99), BigInt.from(99)).map(core.PInt.new),
+      ]);
   if (depth <= 0) {
     return atom();
   }
@@ -180,23 +180,24 @@ bool _keyOk(String name) {
 }
 
 Gen<ConstraintInstr> _instr() => Gen.oneOf([
-  Gen.tuple2(_name(), _sort(1)).map((t) => DeclareVar(name: t.$1, sort: t.$2)),
-  _pred(2).map((p) => Assert(pred: p)),
-  Gen.constant(const CheckSat()),
-  Gen.constant(const GetModel()),
-  Gen.constant(const PushScope()),
-  Gen.constant(const PopScope()),
-  Gen.constant(const Reset()),
-  Gen.integer(
-    BigInt.zero,
-    BigInt.from(6),
-  ).map((i) => SetLogic(logic: core.Logic.values[i.toInt()])),
-  _name().map((m) => Echo(msg: m)),
-  Gen.tuple2(
-    _name().filter(_keyOk),
-    Gen.boolean(),
-  ).map((t) => SetOption(key: t.$1, value: OptionBool(t.$2))),
-]);
+      Gen.tuple2(_name(), _sort(1))
+          .map((t) => DeclareVar(name: t.$1, sort: t.$2)),
+      _pred(2).map((p) => Assert(pred: p)),
+      Gen.constant(const CheckSat()),
+      Gen.constant(const GetModel()),
+      Gen.constant(const PushScope()),
+      Gen.constant(const PopScope()),
+      Gen.constant(const Reset()),
+      Gen.integer(
+        BigInt.zero,
+        BigInt.from(6),
+      ).map((i) => SetLogic(logic: core.Logic.values[i.toInt()])),
+      _name().map((m) => Echo(msg: m)),
+      Gen.tuple2(
+        _name().filter(_keyOk),
+        Gen.boolean(),
+      ).map((t) => SetOption(key: t.$1, value: OptionBool(t.$2))),
+    ]);
 
 void main() {
   group('properties', () {

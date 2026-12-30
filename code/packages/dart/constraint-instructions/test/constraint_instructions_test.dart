@@ -367,8 +367,7 @@ void main() {
 
   group('parser edge cases', () {
     test('skips comments and whitespace', () {
-      const text =
-          '; opening comment\n'
+      const text = '; opening comment\n'
           '(set-logic QF_LIA) ; inline comment\n'
           '(declare-var x Int)\n'
           '; another comment\n'

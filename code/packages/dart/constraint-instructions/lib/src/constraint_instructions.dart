@@ -331,6 +331,14 @@ final class SetOption extends ConstraintInstr {
   const SetOption({required this.key, required this.value});
 
   /// Option key (stored verbatim).
+  ///
+  /// Mirrors the reference, which also skips identifier validation for
+  /// `SetOption` (`check_instr_identifiers` has an explicit empty arm).
+  /// The key is emitted as a bare atom, so a key containing
+  /// whitespace or parens produces text that does not re-parse to the
+  /// same program. Callers must only use trusted keys (e.g. option
+  /// names like `:produce-models`) or validate with the same
+  /// identifier rule as names; see `trust_boundary_test.dart`.
   final String key;
 
   /// Option value.
@@ -475,7 +483,8 @@ String _writeQuantifier(
   String variable,
   core.Sort sort,
   core.Predicate body,
-) => '($kind (($variable ${_writeSort(sort)})) ${_writePredicate(body)})';
+) =>
+    '($kind (($variable ${_writeSort(sort)})) ${_writePredicate(body)})';
 
 // ---------------------------------------------------------------------------
 // Program + validation
@@ -512,10 +521,10 @@ class Program {
   /// Constructs a `Program` *without* running validation. For
   /// callers that have already validated.
   Program.unchecked(List<ConstraintInstr> instrs)
-    : _instrs = List<ConstraintInstr>.of(instrs);
+      : _instrs = List<ConstraintInstr>.of(instrs);
 
   Program._internal(List<ConstraintInstr> instrs)
-    : _instrs = List<ConstraintInstr>.of(instrs);
+      : _instrs = List<ConstraintInstr>.of(instrs);
 
   final List<ConstraintInstr> _instrs;
 
@@ -715,6 +724,7 @@ void _checkInstrIdentifiers(int idx, ConstraintInstr instr) {
     _checkPredicateIdentifiers(idx, instr.pred);
   }
   // Nullary / setter opcodes have no identifier to validate.
+  // (Mirrors the reference `SetOption { .. } => {}` skip exactly.)
 }
 
 void _checkSortIdentifiers(int idx, core.Sort sort) {
@@ -1038,7 +1048,12 @@ final class ProgramParseError extends ParseError {
 
 /// Parses a textual constraint program back into a [Program].
 ///
-/// Round-trip with [Program]'s `toString` is exact.
+/// Round-trip with [Program]'s `toString` is exact for programs whose
+/// identifiers are all valid (see [SetOption.key] for the key boundary).
+///
+/// The parser recurses on parenthesis depth with no internal cap
+/// (mirroring the reference advisory): callers parsing untrusted text
+/// should bound the input length / depth at the boundary.
 Program parseProgram(String input) {
   final tokens = _tokenize(input);
   final parser = _Parser(tokens);
@@ -1571,8 +1586,8 @@ core.Predicate _parsePredicateList(List<_Form> items) {
   final args = items.sublist(1);
 
   List<core.Predicate> parseArgs() => [
-    for (final a in args) _parsePredicate(a),
-  ];
+        for (final a in args) _parsePredicate(a),
+      ];
 
   (core.Predicate, core.Predicate) binary(List<core.Predicate> ps, String op) {
     if (ps.length != 2) {
@@ -1672,8 +1687,7 @@ core.Predicate _parsePredicateList(List<_Form> items) {
       if (binders.length != 1) {
         throw BadArgs(
           opcode: op,
-          detail:
-              'expected exactly 1 binder (got ${binders.length}); '
+          detail: 'expected exactly 1 binder (got ${binders.length}); '
               'multi-binder writes as nested quantifiers',
         );
       }
