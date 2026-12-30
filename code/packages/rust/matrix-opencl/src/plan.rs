@@ -18,13 +18,37 @@ pub(super) enum Command<'a> {
         initial: Option<&'a [u8]>,
     },
     Free(BufferId),
-    Add {
+    Binary {
+        kernel: BinaryKernel,
         lhs: BufferId,
         rhs: BufferId,
         output: BufferId,
         elements: usize,
         op_index: u32,
     },
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum BinaryKernel {
+    Add,
+    Mul,
+}
+
+impl BinaryKernel {
+    fn admit(op: &Op, multiply: bool) -> Option<(Self, [TensorId; 3])> {
+        match *op {
+            Op::Add { lhs, rhs, output } => Some((Self::Add, [lhs, rhs, output])),
+            Op::Mul { lhs, rhs, output } if multiply => Some((Self::Mul, [lhs, rhs, output])),
+            _ => None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Add => "Add",
+            Self::Mul => "Mul",
+        }
+    }
 }
 
 /// Simulate lifetimes and limits before touching any actual buffer.
@@ -44,6 +68,7 @@ impl<'a> DispatchPlan<'a> {
         id: ExecutorId,
         graph: &'a ComputeGraph,
         existing: HashMap<BufferId, (usize, bool)>,
+        multiply: bool,
     ) -> Result<Self, Failure> {
         if [
             graph.tensors.len(),
@@ -79,11 +104,8 @@ impl<'a> DispatchPlan<'a> {
             match operation {
                 PlacedOp::Alloc { residency, .. } | PlacedOp::Free { residency }
                     if residency.executor == id => {}
-                PlacedOp::Compute {
-                    op: Op::Add { .. },
-                    executor,
-                    ..
-                } if *executor == id => {}
+                PlacedOp::Compute { op, executor, .. }
+                    if *executor == id && BinaryKernel::admit(op, multiply).is_some() => {}
                 _ => return Err(Failure::unsupported()),
             }
         }
@@ -128,20 +150,21 @@ impl<'a> DispatchPlan<'a> {
                 PlacedOp::Free { residency } if residency.executor == id => {
                     admission.free(residency.buffer)?;
                 }
-                PlacedOp::Compute {
-                    op: Op::Add { lhs, rhs, output },
-                    executor,
-                    ..
-                } if *executor == id => {
+                PlacedOp::Compute { op, executor, .. } if *executor == id => {
+                    let (kernel, [lhs, rhs, output]) =
+                        BinaryKernel::admit(op, multiply).ok_or_else(Failure::unsupported)?;
                     let (left, right, result) = (
-                        graph.tensor(*lhs).ok_or_else(Failure::missing)?,
-                        graph.tensor(*rhs).ok_or_else(Failure::missing)?,
-                        graph.tensor(*output).ok_or_else(Failure::missing)?,
+                        graph.tensor(lhs).ok_or_else(Failure::missing)?,
+                        graph.tensor(rhs).ok_or_else(Failure::missing)?,
+                        graph.tensor(output).ok_or_else(Failure::missing)?,
                     );
                     if left.shape != right.shape || left.shape != result.shape {
-                        return Err(Failure::invalid("OpenCL Add requires equal shapes"));
+                        return Err(Failure::invalid(&format!(
+                            "OpenCL {} requires equal shapes",
+                            kernel.name()
+                        )));
                     }
-                    admission.add(left, right, result, index as u32)?;
+                    admission.binary(kernel, left, right, result, index as u32)?;
                 }
                 _ => return Err(Failure::unsupported()),
             }
@@ -219,8 +242,9 @@ impl<'a> Admission<'a> {
         Ok(())
     }
 
-    fn add(
+    fn binary(
         &mut self,
+        kernel: BinaryKernel,
         left: &PlacedTensor,
         right: &PlacedTensor,
         result: &PlacedTensor,
@@ -230,16 +254,18 @@ impl<'a> Admission<'a> {
         let rhs = self.bound(right.id)?;
         let output = result.residency.buffer;
         if !self.staged.contains(&output) || self.tensors.values().any(|&live| live == output) {
-            return Err(Failure::invalid(
-                "OpenCL Add needs a distinct staged output",
-            ));
+            return Err(Failure::invalid(&format!(
+                "OpenCL {} needs a distinct staged output",
+                kernel.name()
+            )));
         }
         let bytes = length(result)?;
         for buffer in [lhs, rhs, output] {
             self.check_length(buffer, bytes)?;
         }
         self.bind(result.id, output)?;
-        self.commands.push(Command::Add {
+        self.commands.push(Command::Binary {
+            kernel,
             lhs,
             rhs,
             output,

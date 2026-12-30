@@ -2,7 +2,7 @@
 name = "matrix-opencl"
 version = "0.1.0"
 edition = "2021"
-description = "Opt-in OpenCL F32 Add executor for the MatrixIR protocol"
+description = "Opt-in OpenCL F32 Add and Mul executor for the MatrixIR protocol"
 license = "MIT"
 
 [features]

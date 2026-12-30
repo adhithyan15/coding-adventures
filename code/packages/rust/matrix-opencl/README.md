@@ -1,6 +1,6 @@
 # matrix-opencl
 
-Opt-in OpenCL F32 Add executor for MatrixIR graphs. It uses the existing
+Opt-in OpenCL F32 Add and Mul executor for MatrixIR graphs. It uses the existing
 placed graph and request/response types. The runtime caller supplies the
 GPU device and retains its usual CPU executor.
 
@@ -10,6 +10,12 @@ platform and GPU indices to `NativeDevice::from_library`. Start with
 `matrix_runtime::Runtime::new(matrix_cpu::profile())`, then pass an
 available device to `OpenClExecutor::attach`. The resulting executor
 has a handler and an optional `LocalTransport` for in-process requests.
+
+For F32 elementwise multiplication, construct a `NativeMulDevice` and
+use `OpenClExecutor::attach_with_mul`. That attachment advertises Add
+and Mul when both kernels are available. The default constructor and
+attachment retain the Add-only profile. The [OpenCL F32 Mul spec](../../../specs/MX-opencl-f32-mul.md)
+describes direct binary32 rounding and subnormal handling.
 
 Upload the selected graph's input buffers, dispatch an admitted local
 placement, and download the outputs in the same order the artifact

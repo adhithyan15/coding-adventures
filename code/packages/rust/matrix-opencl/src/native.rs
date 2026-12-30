@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 pub use libloading::Library as OpenClLibrary;
 
-use crate::{AddDevice, DeviceError, MAX_BUFFER};
+use crate::plan::BinaryKernel;
+use crate::{AddDevice, DeviceError, MulDevice, MAX_BUFFER};
 
 type Handle = *mut c_void;
 type Release = unsafe extern "system" fn(Handle) -> i32;
@@ -133,6 +134,12 @@ pub struct NativeDevice {
     usable: bool,
 }
 
+/// A selected native GPU with successfully compiled Add and Mul kernels.
+pub struct NativeMulDevice {
+    multiply: Owned,
+    add: NativeDevice,
+}
+
 pub struct NativeBuffer {
     memory: Owned,
     owner: Arc<()>,
@@ -151,6 +158,17 @@ impl NativeDevice {
         platform_index: usize,
         gpu_index: usize,
     ) -> Result<Self, DeviceError> {
+        let (device, ()) =
+            unsafe { Self::initialize(library, platform_index, gpu_index, |_, _, _| Ok(()))? };
+        Ok(device)
+    }
+
+    unsafe fn initialize<Extra>(
+        library: OpenClLibrary,
+        platform_index: usize,
+        gpu_index: usize,
+        extension: impl FnOnce(&Arc<Api>, &Owned, Handle) -> Result<Extra, DeviceError>,
+    ) -> Result<(Self, Extra), DeviceError> {
         let api = unsafe { Api::load(library)? };
         let (platform, device) = select_gpu(&api, platform_index, gpu_index)?;
         let properties = [CONTEXT_PLATFORM, platform as isize, 0];
@@ -172,37 +190,15 @@ impl NativeDevice {
         let queue = Owned::create(&api, api.release_queue, "create queue", |status| unsafe {
             (api.create_queue)(context.raw(), device, 0, status)
         })?;
-        let source = include_bytes!("add.cl");
-        let program = Owned::create(
+        let kernel = build_kernel(
             &api,
-            api.release_program,
-            "create program",
-            |status| unsafe {
-                (api.create_program)(
-                    context.raw(),
-                    1,
-                    &source.as_ptr().cast(),
-                    &source.len(),
-                    status,
-                )
-            },
-        )?;
-        check(
-            unsafe {
-                (api.build_program)(
-                    program.raw(),
-                    1,
-                    &device,
-                    c"-cl-std=CL1.2".as_ptr(),
-                    None,
-                    ptr::null_mut(),
-                )
-            },
+            &context,
+            device,
+            include_bytes!("add.cl"),
+            c"add_f32",
             "build Add kernel",
         )?;
-        let kernel = Owned::create(&api, api.release_kernel, "create kernel", |status| unsafe {
-            (api.create_kernel)(program.raw(), c"add_f32".as_ptr(), status)
-        })?;
+        let extra = extension(&api, &context, device)?;
         let mut name = [0u8; 256];
         check(
             unsafe {
@@ -220,15 +216,18 @@ impl NativeDevice {
             .map_err(|_| DeviceError::Unavailable("invalid OpenCL device name"))?
             .to_string_lossy()
             .into_owned();
-        Ok(Self {
-            kernel,
-            queue,
-            context,
-            api,
-            owner: Arc::new(()),
-            name,
-            usable: true,
-        })
+        Ok((
+            Self {
+                kernel,
+                queue,
+                context,
+                api,
+                owner: Arc::new(()),
+                name,
+                usable: true,
+            },
+            extra,
+        ))
     }
 
     pub fn device_name(&self) -> &str {
@@ -255,6 +254,60 @@ impl NativeDevice {
             ));
         }
         Ok(())
+    }
+
+    fn launch_binary(
+        &mut self,
+        kernel: Handle,
+        kind: BinaryKernel,
+        buffers: [&NativeBuffer; 3],
+        elements: usize,
+    ) -> Result<(), DeviceError> {
+        let bytes = elements
+            .checked_mul(4)
+            .ok_or(DeviceError::Unavailable("OpenCL element count overflow"))?;
+        for buffer in buffers {
+            self.validate_range(buffer, 0, bytes)?;
+        }
+        let (operation, alias_error) = match kind {
+            BinaryKernel::Add => ("dispatch Add", "OpenCL Add output must have its own buffer"),
+            BinaryKernel::Mul => ("dispatch Mul", "OpenCL Mul output must have its own buffer"),
+        };
+        let [lhs, rhs, output] = buffers;
+        if lhs.memory.raw() == output.memory.raw() || rhs.memory.raw() == output.memory.raw() {
+            return Err(DeviceError::Unavailable(alias_error));
+        }
+        if elements == 0 {
+            return Ok(());
+        }
+        self.ensure_usable()?;
+        for (index, buffer) in buffers.into_iter().enumerate() {
+            let handle = buffer.memory.raw();
+            check(
+                unsafe {
+                    (self.api.argument)(
+                        kernel,
+                        index as u32,
+                        size_of::<Handle>(),
+                        ptr::from_ref(&handle).cast(),
+                    )
+                },
+                "bind tensor",
+            )?;
+        }
+        self.complete(operation, |api, queue, event| unsafe {
+            (api.dispatch)(
+                queue,
+                kernel,
+                1,
+                ptr::null(),
+                &elements,
+                ptr::null(),
+                0,
+                ptr::null(),
+                event,
+            )
+        })
     }
 
     fn ensure_usable(&self) -> Result<(), DeviceError> {
@@ -397,50 +450,143 @@ impl AddDevice for NativeDevice {
         output: &NativeBuffer,
         elements: usize,
     ) -> Result<(), DeviceError> {
-        let bytes = elements
-            .checked_mul(4)
-            .ok_or(DeviceError::Unavailable("OpenCL element count overflow"))?;
-        for buffer in [lhs, rhs, output] {
-            self.validate_range(buffer, 0, bytes)?;
-        }
-        if lhs.memory.raw() == output.memory.raw() || rhs.memory.raw() == output.memory.raw() {
-            return Err(DeviceError::Unavailable(
-                "OpenCL Add output must have its own buffer",
-            ));
-        }
-        if elements == 0 {
-            return Ok(());
-        }
-        self.ensure_usable()?;
-        for (index, buffer) in [lhs, rhs, output].into_iter().enumerate() {
-            let handle = buffer.memory.raw();
-            check(
-                unsafe {
-                    (self.api.argument)(
-                        self.kernel.raw(),
-                        index as u32,
-                        size_of::<Handle>(),
-                        ptr::from_ref(&handle).cast(),
+        self.launch_binary(
+            self.kernel.raw(),
+            BinaryKernel::Add,
+            [lhs, rhs, output],
+            elements,
+        )
+    }
+}
+
+impl NativeMulDevice {
+    /// Resolve an already opened driver and compile Add and Mul on an explicit GPU.
+    ///
+    /// # Safety
+    ///
+    /// The caller must supply a trusted library providing the standard OpenCL
+    /// 1.2 ABI for every resolved symbol.
+    pub unsafe fn from_library(
+        library: OpenClLibrary,
+        platform_index: usize,
+        gpu_index: usize,
+    ) -> Result<Self, DeviceError> {
+        let (add, multiply) = unsafe {
+            NativeDevice::initialize(
+                library,
+                platform_index,
+                gpu_index,
+                |api, context, device| {
+                    build_kernel(
+                        api,
+                        context,
+                        device,
+                        include_bytes!("multiply.cl"),
+                        c"multiply_f32",
+                        "build Mul kernel",
                     )
                 },
-                "bind tensor",
-            )?;
-        }
-        let kernel = self.kernel.raw();
-        self.complete("dispatch Add", |api, queue, event| unsafe {
-            (api.dispatch)(
-                queue,
-                kernel,
-                1,
-                ptr::null(),
-                &elements,
-                ptr::null(),
-                0,
-                ptr::null(),
-                event,
-            )
-        })
+            )?
+        };
+        Ok(Self { multiply, add })
     }
+
+    pub fn device_name(&self) -> &str {
+        self.add.device_name()
+    }
+}
+
+impl AddDevice for NativeMulDevice {
+    type Buffer = NativeBuffer;
+
+    fn allocate(&mut self, bytes: usize) -> Result<NativeBuffer, DeviceError> {
+        self.add.allocate(bytes)
+    }
+
+    fn upload(
+        &mut self,
+        buffer: &NativeBuffer,
+        offset: usize,
+        data: &[u8],
+    ) -> Result<(), DeviceError> {
+        self.add.upload(buffer, offset, data)
+    }
+
+    fn download(
+        &mut self,
+        buffer: &NativeBuffer,
+        offset: usize,
+        data: &mut [u8],
+    ) -> Result<(), DeviceError> {
+        self.add.download(buffer, offset, data)
+    }
+
+    fn add(
+        &mut self,
+        lhs: &NativeBuffer,
+        rhs: &NativeBuffer,
+        output: &NativeBuffer,
+        elements: usize,
+    ) -> Result<(), DeviceError> {
+        self.add.add(lhs, rhs, output, elements)
+    }
+}
+
+impl MulDevice for NativeMulDevice {
+    fn mul(
+        &mut self,
+        lhs: &NativeBuffer,
+        rhs: &NativeBuffer,
+        output: &NativeBuffer,
+        elements: usize,
+    ) -> Result<(), DeviceError> {
+        self.add.launch_binary(
+            self.multiply.raw(),
+            BinaryKernel::Mul,
+            [lhs, rhs, output],
+            elements,
+        )
+    }
+}
+
+fn build_kernel(
+    api: &Arc<Api>,
+    context: &Owned,
+    device: Handle,
+    source: &[u8],
+    symbol: &CStr,
+    build_operation: &'static str,
+) -> Result<Owned, DeviceError> {
+    let program = Owned::create(
+        api,
+        api.release_program,
+        "create program",
+        |status| unsafe {
+            (api.create_program)(
+                context.raw(),
+                1,
+                &source.as_ptr().cast(),
+                &source.len(),
+                status,
+            )
+        },
+    )?;
+    check(
+        unsafe {
+            (api.build_program)(
+                program.raw(),
+                1,
+                &device,
+                c"-cl-std=CL1.2".as_ptr(),
+                None,
+                ptr::null_mut(),
+            )
+        },
+        build_operation,
+    )?;
+    Owned::create(api, api.release_kernel, "create kernel", |status| unsafe {
+        (api.create_kernel)(program.raw(), symbol.as_ptr(), status)
+    })
 }
 
 fn select_gpu(

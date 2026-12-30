@@ -3,8 +3,9 @@
 `matrix-opencl` provides an opt-in executor for equal-shape F32
 `Add` using the existing [MX02 placed graphs](MX02-compute-ir.md),
 [MX03 requests](MX03-executor-protocol.md), and
-[MX04 profiles](MX04-compute-runtime.md). Its profile advertises only
-the F32 Add operation. Existing CPU registration and execution do
+[MX04 profiles](MX04-compute-runtime.md). The default attachment advertises
+only F32 Add. The separate [Mul attachment](MX-opencl-f32-mul.md) adds
+elementwise multiplication to a device with that capability. Existing CPU registration and execution do
 not acquire an OpenCL driver. If this optional backend is unavailable
 or a graph exceeds its admission bounds, the caller can select the
 ordinary CPU path.
@@ -31,7 +32,7 @@ Inline constants are copied to their declared local buffers.
 Compute outputs use their declared allocated placements.
 Output aliases retain their positional binding and can be downloaded
 more than once. The caller handles cross-executor moves. Direct
-dispatch supports local `Alloc`, `Free`, and F32 `Add`; other ops or
+dispatch on the default attachment supports local `Alloc`, `Free`, and F32 `Add`; other ops or
 direct transfers are refused. Driver-dependent work starts after
 graph geometry, operations, bindings and provisional allocation totals
 have been checked.

@@ -1,4 +1,4 @@
-//! Opt-in OpenCL F32 Add over the existing MatrixIR executor protocol.
+//! Opt-in OpenCL F32 Add and Mul over the existing MatrixIR executor protocol.
 
 #[cfg(feature = "native-opencl")]
 pub mod native;
@@ -15,7 +15,7 @@ use executor_protocol::{
 };
 use matrix_ir::{DType, Op, TensorId};
 use matrix_runtime::Runtime;
-use plan::{Command, DispatchPlan};
+use plan::{BinaryKernel, Command, DispatchPlan};
 
 const MAX_BUFFER: usize = 16 * 1024 * 1024;
 const MAX_RESIDENT: usize = 64 * 1024 * 1024;
@@ -70,7 +70,21 @@ pub trait AddDevice: Send {
     ) -> Result<(), DeviceError>;
 }
 
-/// F32 Add is the only advertised kernel family. Cost fields are conservative
+/// An Add device that can also execute an equal-shape F32 multiplication.
+///
+/// Mul reads its inputs and only writes the separate output. As with Add,
+/// a successful call completes before returning.
+pub trait MulDevice: AddDevice {
+    fn mul(
+        &mut self,
+        lhs: &Self::Buffer,
+        rhs: &Self::Buffer,
+        output: &Self::Buffer,
+        elements: usize,
+    ) -> Result<(), DeviceError>;
+}
+
+/// The default profile advertises only F32 Add. Cost fields are conservative
 /// planning hints rather than device measurements.
 pub fn profile() -> BackendProfile {
     let add = Op::Add {
@@ -97,6 +111,21 @@ pub fn profile() -> BackendProfile {
     }
 }
 
+fn attached_profile(multiply: bool) -> BackendProfile {
+    let mut profile = profile();
+    if multiply {
+        let mul = Op::Mul {
+            lhs: TensorId(0),
+            rhs: TensorId(0),
+            output: TensorId(1),
+        };
+        profile.supported_ops |= 1 << mul.wire_tag();
+    }
+    profile
+}
+
+type BinaryCall<D, B> = fn(&mut D, &B, &B, &B, usize) -> Result<(), DeviceError>;
+
 pub struct OpenClExecutor<D: AddDevice> {
     id: ExecutorId,
     state: Mutex<State<D>>,
@@ -105,6 +134,7 @@ pub struct OpenClExecutor<D: AddDevice> {
 struct State<D: AddDevice> {
     buffers: HashMap<BufferId, Buffer<D::Buffer>>,
     device: D,
+    multiply: Option<BinaryCall<D, D::Buffer>>,
     next_buffer: u64,
     stopping: bool,
 }
@@ -116,8 +146,24 @@ struct Buffer<B> {
 }
 
 impl<D: AddDevice> OpenClExecutor<D> {
-    /// Add an already available device to a runtime with its CPU fallback.
+    /// Attach an available device with the default Add-only profile.
     pub fn attach(device: D, runtime: &mut Runtime) -> Result<Self, DeviceError> {
+        Self::attach_device(device, runtime, None)
+    }
+
+    /// Attach an available device with both F32 Add and Mul enabled.
+    pub fn attach_with_mul(device: D, runtime: &mut Runtime) -> Result<Self, DeviceError>
+    where
+        D: MulDevice,
+    {
+        Self::attach_device(device, runtime, Some(D::mul))
+    }
+
+    fn attach_device(
+        device: D,
+        runtime: &mut Runtime,
+        multiply: Option<BinaryCall<D, D::Buffer>>,
+    ) -> Result<Self, DeviceError> {
         if !runtime
             .executors()
             .first()
@@ -127,12 +173,13 @@ impl<D: AddDevice> OpenClExecutor<D> {
                 "runtime must have the CPU executor",
             ));
         }
-        let id = runtime.register("opencl", profile());
+        let id = runtime.register("opencl", attached_profile(multiply.is_some()));
         Ok(Self {
             id,
             state: Mutex::new(State {
                 buffers: HashMap::new(),
                 device,
+                multiply,
                 next_buffer: 1,
                 stopping: false,
             }),
@@ -192,7 +239,9 @@ impl<D: AddDevice> State<D> {
                 }
                 Ok(ExecutorResponse::Registered { executor_id: id })
             }
-            ExecutorRequest::Heartbeat => Ok(ExecutorResponse::Alive { profile: profile() }),
+            ExecutorRequest::Heartbeat => Ok(ExecutorResponse::Alive {
+                profile: attached_profile(self.multiply.is_some()),
+            }),
             ExecutorRequest::AllocBuffer { bytes } => {
                 let length = extent(bytes)?;
                 let total = self
@@ -252,7 +301,7 @@ impl<D: AddDevice> State<D> {
                     .iter()
                     .map(|(&id, buffer)| (id, (buffer.length, buffer.reserved)))
                     .collect();
-                let plan = DispatchPlan::new(id, &graph, existing)?;
+                let plan = DispatchPlan::new(id, &graph, existing, self.multiply.is_some())?;
                 let timings = self.execute(plan)?;
                 for input in &graph.inputs {
                     if let Some(buffer) = self.buffers.get_mut(&input.residency.buffer) {
@@ -293,7 +342,8 @@ impl<D: AddDevice> State<D> {
                         freed.insert(buffer);
                     }
                 }
-                Command::Add {
+                Command::Binary {
+                    kernel,
                     lhs,
                     rhs,
                     output,
@@ -314,7 +364,11 @@ impl<D: AddDevice> State<D> {
                             .get(&output)
                             .ok_or_else(Failure::missing)?
                             .storage()?;
-                        self.device.add(left, right, target, elements)?;
+                        let execute: BinaryCall<D, D::Buffer> = match kernel {
+                            BinaryKernel::Add => D::add,
+                            BinaryKernel::Mul => self.multiply.ok_or_else(Failure::unsupported)?,
+                        };
+                        execute(&mut self.device, left, right, target, elements)?;
                     }
                     timings.push(OpTiming { op_index, ns: 0 });
                 }
@@ -381,7 +435,7 @@ impl Failure {
     fn unsupported() -> Self {
         Self {
             code: ErrorCode::NOT_IMPLEMENTED,
-            message: "only local F32 Add dispatch is available".into(),
+            message: "unsupported local OpenCL operation or placement".into(),
         }
     }
 

@@ -7,8 +7,8 @@
       "category": "ffi",
       "action": "call",
       "target": "OpenCL",
-      "justification": "The optional native feature resolves fixed OpenCL 1.2 entry points from a trusted caller-owned library handle and executes the admitted F32 Add kernel on the selected GPU."
+      "justification": "The optional native feature resolves fixed OpenCL 1.2 entry points from a trusted caller-owned library handle and executes the admitted F32 Add and optionally Mul kernels on the selected GPU."
     }
   ],
-  "justification": "The default executor only accepts a supplied Add device. The optional native adapter cannot select or load a library itself."
+  "justification": "The runtime caller supplies a device and explicitly enables its supported operations. The native adapter resolves only a caller-supplied library."
 }
