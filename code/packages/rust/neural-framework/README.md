@@ -69,3 +69,29 @@ alone is not proof of interchange. C ABI,
 bindings, CNN/RNN/transformer training, GPU execution, and large-model performance
 are not provided here. See [NN38](../../../specs/NN38-native-rust-dense-framework.md)
 and the [framework roadmap](../../../learning/machine-learning/FRAMEWORK-ROADMAP.md).
+
+## Native F32 MatrixIR forward graph
+
+A validated Rust DenseNetwork can lower its linear/tanh layers directly to
+native MatrixIR. The returned graph has one row-major F32 input and one output,
+with input and output tensor IDs and the checkpoint's step. The input
+shape is `[batch_rows, input_width]`. A rank-two MatMul produces each layer's
+weighted responses, then a bias row is broadcast and added, followed by tanh
+when configured.
+
+```rust
+use neural_framework::{Activation, DenseNetwork};
+
+let model = DenseNetwork::seeded(&[2, 4, 1], &[Activation::Tanh, Activation::Linear], 7)?;
+let lowered = model.lower_forward_to_matrix_ir(32)?;
+assert_eq!(lowered.graph.inputs[0].shape.dims, [32, 2]);
+assert_eq!(lowered.graph.tensor(lowered.output).unwrap().shape.dims, [32, 1]);
+assert_eq!(lowered.checkpoint_step, model.step());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The graph owns F32 copies of the weights and biases. The original F64
+checkpoint remains available for training and interchange. Placement,
+execution and device choice belong to the caller. See the
+[dense forward specification](../../../specs/NN-native-dense-matrix-forward.md)
+for limits and F32 comparison criteria.

@@ -11344,6 +11344,7 @@ version = "0.1.0"
 dependencies = [
  "coding_adventures_bounded_json",
  "matrix",
+ "matrix-ir",
 ]
 
 [[package]]

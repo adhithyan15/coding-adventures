@@ -7,5 +7,6 @@ license = "MIT"
 readme = "README.md"
 
 [dependencies]
+matrix-ir = { path = "../matrix-ir" }
 matrix = { path = "../matrix", version = "0.3.0" }
 coding_adventures_bounded_json = { path = "../bounded-json", version = "0.1.0" }
