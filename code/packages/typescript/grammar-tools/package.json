@@ -10,7 +10,7 @@
   "scripts": {
     "build": "node node_modules/typescript/bin/tsc",
     "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-exclude=src/index.ts --test-coverage-exclude=program/** --test-coverage-lines=80 tests/*.test.ts",
-    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-exclude=src/index.ts --test-coverage-exclude=program/** --test-coverage-lines=80 tests/*.test.ts"
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-include=src/** --test-coverage-lines=80 tests/*.test.ts"
   },
   "keywords": [
     "grammar",
