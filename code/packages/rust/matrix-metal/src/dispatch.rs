@@ -907,7 +907,7 @@ fn slice_dispatch(
     let inner = in_dims[axis + 1..].iter().product();
     let mut args = [0u8; 24];
     for (slot, value) in
-        args.chunks_exact_mut(4)
+        args.as_chunks_mut::<4>().0.iter_mut()
             .zip([count, input_extent, output_extent, inner, start, step])
     {
         slot.copy_from_slice(&value.to_le_bytes());
