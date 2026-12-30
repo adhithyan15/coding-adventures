@@ -83,6 +83,7 @@ PER_ROW_WINDOWS_STEPS = (
     # #21681: every row's .git is narrowed before any package takes a D174 lease.
     "Protect the Git directory ACL for the D174 lease (Windows)",
     "Set up Python",
+    "Select Forme MSVC setup for this worker",
     "Set up MSVC (Lua + C/C++ + Venture + LANG)",
     "Set up LuaRocks (Windows)",
     "Install Lua test tools (Windows)",

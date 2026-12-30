@@ -248,7 +248,7 @@ fn cwe_172_bytes_that_are_not_utf8_are_refused() {
 fn cwe_1287_an_unknown_format_tag_is_refused() {
     assert!(parse(&line("a", "-")).is_ok());
     assert_eq!(
-        parse(&line("a", "-").replace("\tjpeg\t", "\tpng\t")),
+        parse(&line("a", "-").replace("\tjpeg\t", "\tbmp\t")),
         Err(ManifestError::Field {
             line: 1,
             column: "format"

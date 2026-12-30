@@ -9,6 +9,7 @@
 //! |---|---|---|
 //! | `image-codec-jpeg` | `JpegWarnings`: `truncated`, `corrupt` | either one |
 //! | `image-codec-gif` | none: it decodes or it refuses | `false` |
+//! | `png` | none: it decodes or it refuses | `false` |
 //!
 //! JPEG and GIF are also given the adapter's own pixel limit. Without it they
 //! would apply their default (4096 x 4096) and refuse a large photograph that
@@ -110,6 +111,32 @@ impl CodecUnderTest for Gif {
             image_codec_gif::try_decode_gif_with_limits(bytes, &limits)
                 .map(clean)
                 .map_err(|error| error.to_string())
+        })
+    }
+}
+
+/// The `png` crate.
+#[derive(Clone, Copy, Debug)]
+pub struct Png {
+    /// Refuse, before decoding, a file that declares more pixels. Values over
+    /// [`MAX_ADAPTER_PIXELS`] count as that.
+    pub max_pixels: u64,
+}
+
+impl CodecUnderTest for Png {
+    fn format(&self) -> Format {
+        Format::Png
+    }
+
+    fn decode(&self, bytes: &[u8]) -> Result<Decoded, Refusal> {
+        decode_with(Format::Png, self.max_pixels, bytes, |bytes| {
+            png::decode_png_rgba(bytes)
+                .map(|(width, height, data)| PixelContainer {
+                    width,
+                    height,
+                    data,
+                })
+                .map(clean)
         })
     }
 }

@@ -4,17 +4,17 @@
 //
 // This one file both WRITES `data/ductus/filmstrip-geometry.d/` and CHECKS
 // that the committed copy still matches what the current pen paths and fonts
-// produce. Which of the two it does is decided by Vite's mode:
+// produce. Which of the two it does is decided by the `--write` argument:
 //
-//     npm run generate:filmstrip-ledger   ->  vitest --mode write   (writes)
-//     npm run check:filmstrip-ledger      ->  vitest               (compares)
-//     npm test / the BUILD                ->  vitest               (compares)
+//     npm run generate:filmstrip-ledger   ->  node ... --write   (writes)
+//     npm run check:filmstrip-ledger      ->  node               (compares)
+//     npm test / the BUILD                ->  node --test        (compares)
 //
 // It lives in the test suite rather than in a `bin/` script for a blunt
 // reason: this package cannot run under plain Node. `scriptdata.ts` reads the
-// canonical Japanese/Perso-Arabic/Tamil/Urdu inventories through a Vite virtual
-// module, so every entry point into `DUCTUS` needs a Vite process. Vitest is
-// the Vite process this package already has, and putting the gate inside the
+// canonical Japanese/Perso-Arabic/Tamil/Urdu inventories through a virtual
+// module, so every entry point into `DUCTUS` needs that module supplied (by
+// tests/resolve-ts.mjs here). Putting the gate inside the
 // suite means the BUILD enforces it without any new wiring — a stroke edited
 // in `src/strokes/` and not regenerated fails this package's own tests.
 //
@@ -27,7 +27,8 @@
 // plus one regeneration rather than an edit here.
 // ---------------------------------------------------------------------------
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, it } from "@coding-adventures/test-bootstrap";
+import { expect } from "./support/expect.ts";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,6 +56,10 @@ import {
   FILMSTRIP_LEDGER_DIRECTORY,
   type FilmstripEntry,
 } from "../src/filmstrip-ledger.ts";
+
+// `npm run generate:filmstrip-ledger` runs this file directly with `--write`.
+// Under `node --test` the flag is absent, so the suite only compares.
+const writeMode = process.argv.includes("--write");
 
 const CURRICULUM_ROOT = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -244,7 +249,7 @@ describe("the printed filmstrip ledger", { timeout: LEDGER_BUILD_TIMEOUT_MS }, (
 
   beforeAll(() => {
     letterLessonCandidates();
-  }, 120_000);
+  }, { timeout: 120_000 });
 
   it("matches the pen paths and fonts it was generated from", () => {
     const expected = currentLedgerOwnerBytes();
@@ -253,7 +258,7 @@ describe("the printed filmstrip ledger", { timeout: LEDGER_BUILD_TIMEOUT_MS }, (
       `${FILMSTRIP_LEDGER_PATH} is a forbidden generated monolith`,
     ).toBe(false);
 
-    if (import.meta.env.MODE === "write") {
+    if (writeMode) {
       mkdirSync(directory, { recursive: true });
       for (const [name, bytes] of expected) writeFileSync(join(directory, name), bytes, "utf8");
     }
@@ -269,7 +274,7 @@ describe("the printed filmstrip ledger", { timeout: LEDGER_BUILD_TIMEOUT_MS }, (
           `\`npm run generate:filmstrip-ledger\` in script-ductus`,
       );
     }
-    if (import.meta.env.MODE === "write") {
+    if (writeMode) {
       for (const name of names) {
         if (!expected.has(name) && /^[a-z_][a-z0-9_-]*\.json$/.test(name)) {
           const stale = join(directory, name);
@@ -314,7 +319,7 @@ describe("the printed filmstrip ledger", { timeout: LEDGER_BUILD_TIMEOUT_MS }, (
 describe("Devanagari and Gurmukhi words in the real corpus", { timeout: LEDGER_BUILD_TIMEOUT_MS }, () => {
   beforeAll(() => {
     letterLessonCandidates();
-  }, 120_000);
+  }, { timeout: 120_000 });
 
   it("composes every shared-headline candidate that fits, and names why the rest do not", () => {
     // Each Devanagari or Gurmukhi writing lesson whose headword is one word of

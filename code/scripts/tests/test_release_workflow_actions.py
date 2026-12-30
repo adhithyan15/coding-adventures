@@ -36,6 +36,7 @@ class LiveRepositoryTests(unittest.TestCase):
         workflows = policy.load_workflows(policy.ROOT / ".github/workflows")
         document = json.loads(policy.ALLOWLIST.read_text(encoding="utf-8"))
         actions = policy.load_local_actions(policy.ROOT / ".github/actions")
+        self.assertIn("./.github/actions/rust-toolchain", actions)
         self.assertIn("./.github/actions/setup-uv", actions)
         self.assertIn("./.github/actions/setup-chrome", actions)
         self.assertGreater(policy.check(workflows, document, actions), 0)
@@ -435,6 +436,8 @@ class PolicyTests(unittest.TestCase):
 
     def test_replaced_actions_are_refused_in_any_workflow(self) -> None:
         for use in (
+            f"dtolnay/rust-toolchain@{SHA}",
+            "DtolNay/Rust-Toolchain@stable",
             f"astral-sh/setup-uv@{SHA}",
             "Astral-SH/Setup-UV@v10",
             f"browser-actions/setup-chrome@{SHA}",
@@ -444,7 +447,11 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(use=use):
                 # ci.yml here is not publishing, and it is refused all the same.
                 self.refused({"ci.yml": workflow(use)}, "is forbidden")
-        for name in ("astral-sh/setup-uv", "browser-actions/setup-chrome"):
+        for name in (
+            "dtolnay/rust-toolchain",
+            "astral-sh/setup-uv",
+            "browser-actions/setup-chrome",
+        ):
             with self.assertRaisesRegex(policy.PolicyError, "forbidden"):
                 policy.read_allowlist(allow(name, "release-x.yml"))
 
@@ -460,6 +467,7 @@ class PolicyTests(unittest.TestCase):
         for bad, message in (
             (action({"uses": f"other/thing@{SHA}"}), "must not use"),
             (action({"uses": "actions/checkout@v7"}), "must not use"),
+            (action({"uses": f"dtolnay/rust-toolchain@{SHA}"}), "forbidden"),
             (action({"uses": f"astral-sh/setup-uv@{SHA}"}), "forbidden"),
             (action({"run": "echo ${{ inputs.a }}"}), "to run: through env"),
             (

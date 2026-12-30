@@ -16,8 +16,12 @@ use crate::pnm::{self, PnmError};
 pub enum Reference {
     /// An undamaged file with these pixels.
     Image(PixelContainer),
-    /// The reference reports damage, or rejects the file.
+    /// The reference reports damage, or rejects the file, and gives no
+    /// complete picture.
     Damaged,
+    /// The reference reports damage but still produced a picture of the
+    /// stated size (`djpeg` with warnings).
+    DamagedImage(PixelContainer),
 }
 
 /// Why the reference could not answer. Never read as agreement: the verdict is
@@ -55,6 +59,17 @@ impl std::error::Error for ReferenceError {}
 pub trait ReferenceDecoder {
     /// The reference pixels for `input`, which is the verified file of `case`.
     fn reference(&self, case: &Case, input: &[u8]) -> Result<Reference, ReferenceError>;
+
+    /// Whether the pixels are the stored ones that the known list's `pixels`
+    /// ceilings were measured against.
+    ///
+    /// Another decoder, or another version of one, rounds a little differently,
+    /// so a number below a ceiling says nothing about the codec under test
+    /// unless this is true. Defaults to `false`; a larger number is refused
+    /// either way.
+    fn is_stored(&self) -> bool {
+        false
+    }
 }
 
 /// Reference pixels committed beside the corpus, written by an independent
@@ -90,5 +105,9 @@ impl ReferenceDecoder for CommittedReference<'_> {
             return Err(ReferenceError::Size);
         }
         Ok(Reference::Image(image))
+    }
+
+    fn is_stored(&self) -> bool {
+        true
     }
 }

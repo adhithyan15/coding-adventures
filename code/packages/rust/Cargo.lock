@@ -7308,6 +7308,7 @@ name = "gallery-corpus"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_sha256",
+ "zip",
 ]
 
 [[package]]
@@ -8933,6 +8934,7 @@ dependencies = [
  "gallery-corpus",
  "image-oracle",
  "pixel-container",
+ "zip",
 ]
 
 [[package]]

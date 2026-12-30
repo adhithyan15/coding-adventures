@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 710,
+    "tracked-follow-up": 709,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -1191,13 +1191,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/packages/python/storage-sqlite/tests/test_pager.py::PY2",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/packages/python/symbolic-vm/tests/test_phase_g.py::PY1",
       "count": 4,
       "category": "tracked-follow-up",
@@ -1816,13 +1809,6 @@
     {
       "key": "code/packages/rust/logic-gates/tests/decoder_width.rs::RS1",
       "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/rust/logic-gates/tests/generated/warrant_evidence.rs::RS1",
-      "count": 1,
       "category": "tracked-follow-up",
       "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
       "reference": "unfiled"
@@ -3974,20 +3960,6 @@
       "count": 2,
       "category": "tracked-follow-up",
       "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/programs/typescript/build-tool/tests/reporter.test.ts::JS2",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "JS2 seed (CI-S16 phase 1): write to a global, built-in or host object; inject the host capability instead (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/programs/typescript/build-tool/tests/setup-cli.mjs::JS2",
-      "count": 3,
-      "category": "tracked-follow-up",
-      "reason": "JS2 seed (CI-S16 phase 1): write to a global, built-in or host object; inject the host capability instead (R2, R4).",
       "reference": "unfiled"
     },
     {

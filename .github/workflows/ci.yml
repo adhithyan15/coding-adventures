@@ -1238,7 +1238,7 @@ jobs:
 
       - name: Set up Rust for ADJ stdlib contracts
         if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_capability_cage == 'true'
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -1452,7 +1452,7 @@ jobs:
 
       - name: Set up Rust for ADJ and capability-cage contracts
         if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_capability_cage == 'true'
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2099,7 +2099,7 @@ jobs:
         run: npm install --global npm@11.13.0
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2164,7 +2164,7 @@ jobs:
         run: npm install --global npm@11.13.0
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2229,7 +2229,7 @@ jobs:
         run: npm install --global npm@11.13.0
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2301,7 +2301,7 @@ jobs:
         run: npm install --global npm@11.13.0
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2783,7 +2783,7 @@ jobs:
           sdk: '3.12.2'
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2854,7 +2854,7 @@ jobs:
 
       - name: Set up Rust for the native macOS product
         if: runner.os == 'macOS'
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # rust-toolchain action
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: '1.95.0'
 
@@ -3304,7 +3304,7 @@ jobs:
       # Every lane builds a Rust engine. cargo-ndk and the Android targets
       # are added by the Android steps themselves.
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -4867,6 +4867,54 @@ jobs:
           sparse-checkout-cone-mode: false
           filter: blob:none
 
+      - name: Download build plan
+        uses: actions/download-artifact@v8
+        with:
+          name: build-plan
+
+      - name: Select Forme host setup for this shard
+        id: forme-host-setup
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          PLATFORM: linux
+          SHARD_INDEX: ${{ matrix.shard_index }}
+          PR_SHARD: ${{ matrix.pr_shard }}
+          FULL_SHARD: ${{ matrix.sharded }}
+        run: |
+          set -euo pipefail
+          python3 -I code/scripts/forme_ci_setup_selector.py build-plan.json \
+            --platform "$PLATFORM" \
+            --shard-index "$SHARD_INDEX" \
+            --pr-shard "$PR_SHARD" \
+            --full-shard "$FULL_SHARD" >> "$GITHUB_OUTPUT"
+
+      - name: Delegate Forme sandbox cgroup v2 root
+        if: runner.os == 'Linux' && (needs.detect.outputs.run_build_linux_os_suites == 'true' || steps.forme-host-setup.outputs.linux_cgroup_required == 'true')
+        run: |
+          test -f /sys/fs/cgroup/cgroup.controllers
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          sudo mkdir -p \
+            /sys/fs/cgroup/forme-sandbox \
+            /sys/fs/cgroup/forme-sandbox/runner
+          sudo chown "$(id -u):$(id -g)" \
+            /sys/fs/cgroup/forme-sandbox \
+            /sys/fs/cgroup/forme-sandbox/cgroup.procs \
+            /sys/fs/cgroup/forme-sandbox/cgroup.threads \
+            /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control \
+            /sys/fs/cgroup/forme-sandbox/runner \
+            /sys/fs/cgroup/forme-sandbox/runner/cgroup.procs \
+            /sys/fs/cgroup/forme-sandbox/runner/cgroup.threads
+          test -w /sys/fs/cgroup/forme-sandbox
+          test -w /sys/fs/cgroup/forme-sandbox/cgroup.procs
+          test -w /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
+          for controller in cpu memory pids; do
+            grep -qw "$controller" /sys/fs/cgroup/forme-sandbox/cgroup.controllers
+            echo "+$controller" >> /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
+          done
+
       - name: Diagnose tracked root Cargo config after checkout (Windows)
         if: runner.os == 'Windows' && needs.detect.outputs.full_build != 'true' && (needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
         shell: pwsh
@@ -4992,6 +5040,22 @@ jobs:
           python-version: '3.13.17'
           allow-prereleases: true
 
+      - name: Select Forme MSVC setup for this worker
+        id: forme-windows-host-setup
+        if: runner.os == 'Windows' && (needs.detect.outputs.full_build == 'true' || needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
+        shell: bash
+        env:
+          SHARD_INDEX: ${{ matrix.shard_index }}
+          PR_SHARD: ${{ matrix.pr_shard }}
+          FULL_SHARD: ${{ matrix.sharded }}
+        run: |
+          set -euo pipefail
+          python -I code/scripts/forme_ci_setup_selector.py build-plan.json \
+            --platform windows \
+            --shard-index "$SHARD_INDEX" \
+            --pr-shard "$PR_SHARD" \
+            --full-shard "$FULL_SHARD" >> "$GITHUB_OUTPUT"
+
       - name: Verify Linux Swift symlink test actually runs
         if: runner.os == 'Linux' && needs.detect.outputs.needs_swift == 'true'
         shell: bash
@@ -5046,7 +5110,7 @@ jobs:
         run: python -m unittest discover -s code/scripts/tests -p 'test_setup_msvc_dev_cmd.py'
 
       - name: Set up MSVC (Lua + C/C++ + Venture + LANG)
-        if: (needs.detect.outputs.needs_lua == 'true' || needs.detect.outputs.needs_cpp == 'true' || needs.detect.outputs.needs_venture_windows == 'true' || needs.detect.outputs.needs_lang_windows == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.needs_c_bounded_json_windows == 'true' || needs.detect.outputs.needs_c_neural_framework_windows == 'true' || needs.detect.outputs.needs_cpp_bounded_json_windows == 'true' || needs.detect.outputs.needs_cpp_neural_framework_windows == 'true') && runner.os == 'Windows'
+        if: (needs.detect.outputs.needs_lua == 'true' || needs.detect.outputs.needs_cpp == 'true' || needs.detect.outputs.needs_venture_windows == 'true' || needs.detect.outputs.needs_lang_windows == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.needs_c_bounded_json_windows == 'true' || needs.detect.outputs.needs_c_neural_framework_windows == 'true' || needs.detect.outputs.needs_cpp_bounded_json_windows == 'true' || needs.detect.outputs.needs_cpp_neural_framework_windows == 'true' || steps.forme-windows-host-setup.outputs.windows_msvc_required == 'true') && runner.os == 'Windows'
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64
 
@@ -5274,32 +5338,6 @@ jobs:
           npm install --global --prefix "$node_dir" npm@11.13.0
           test "$(node "$node_dir/node_modules/npm/bin/npm-cli.js" --version)" = 11.13.0
 
-      - name: Delegate Forme sandbox cgroup v2 root
-        if: runner.os == 'Linux' && needs.detect.outputs.run_build_linux_os_suites == 'true'
-        run: |
-          test -f /sys/fs/cgroup/cgroup.controllers
-          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-          sudo mkdir -p \
-            /sys/fs/cgroup/forme-sandbox \
-            /sys/fs/cgroup/forme-sandbox/runner
-          sudo chown "$(id -u):$(id -g)" \
-            /sys/fs/cgroup/forme-sandbox \
-            /sys/fs/cgroup/forme-sandbox/cgroup.procs \
-            /sys/fs/cgroup/forme-sandbox/cgroup.threads \
-            /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control \
-            /sys/fs/cgroup/forme-sandbox/runner \
-            /sys/fs/cgroup/forme-sandbox/runner/cgroup.procs \
-            /sys/fs/cgroup/forme-sandbox/runner/cgroup.threads
-          test -w /sys/fs/cgroup/forme-sandbox
-          test -w /sys/fs/cgroup/forme-sandbox/cgroup.procs
-          test -w /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
-          for controller in cpu memory pids; do
-            grep -qw "$controller" /sys/fs/cgroup/forme-sandbox/cgroup.controllers
-            echo "+$controller" >> /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
-          done
-
       # ── C/C++ compilers (pure-ISO multi-compiler lane) ──────────
       #
       # The goal is that every pure-ISO C/C++ package compiles under GCC, Clang
@@ -5333,10 +5371,10 @@ jobs:
         # BUILDs now call `cargo` directly, and toolchain_pins.py rejects
         # `rustup run stable` and `+stable` so the alias cannot creep back.
         # `rustup target add` adds the target to the active (pinned) toolchain.
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
-          # dtolnay/rust-toolchain installs the minimal profile, which omits
+          # Our rust-toolchain action installs the minimal profile, which omits
           # clippy; the -clippy gate needs it, so request it explicitly.
           #
           # llvm-tools is required for the same reason. The chief-of-staff
@@ -6203,12 +6241,6 @@ jobs:
           if [ "${{ needs.detect.outputs.needs_dotnet }}" = "true" ]; then
             echo ".NET: $(dotnet --version)"
           fi
-
-      # ── Download build plan (skip discovery in build job) ─────
-      - name: Download build plan
-        uses: actions/download-artifact@v8
-        with:
-          name: build-plan
 
       - name: Detect Board VM C# package SDK requirement
         id: board-vm-csharp-sdk
@@ -7993,7 +8025,7 @@ jobs:
           filter: blob:none
 
       - name: Set up pinned Rust 1.100.0
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 

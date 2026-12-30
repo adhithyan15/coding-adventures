@@ -1,0 +1,114 @@
+name: Kiln KILN23 E0 spike
+
+# A MANUAL experiment (code/programs/go/kiln/testdata/kiln23-e0/README.md,
+# issue #23740).  It runs TestKiln23E0Spike on Linux, macOS and Windows and
+# publishes what each system answered, in the job's step summary and as an
+# artifact.  The test asserts nothing about the answers: it fails only when the
+# harness itself cannot run.  A green run is NOT a passed E0; read the results.
+#
+# Dispatch it on the default branch, like kiln-exechead-spike.yml; any other ref
+# fails at the first step.  No secrets, a read-only token, no credentials kept
+# in the checkout.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kiln23-e0-spike
+  cancel-in-progress: false
+
+jobs:
+  spike:
+    name: KILN23 E0 spike (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-2025]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Refuse to run off the default branch
+        shell: bash
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            echo "::error::dispatch this workflow on $DEFAULT_BRANCH"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Kiln, the in-repo modules its go.mod replaces, and nothing else.
+          sparse-checkout: |
+            code/programs/go/kiln
+            code/packages/go
+            code/kiln
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.26.1'
+          cache: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.23.5'
+
+      - name: Run the spike
+        working-directory: code/programs/go/kiln
+        shell: bash
+        env:
+          KILN23_E0_SPIKE: '1'
+          # Lets the Unix reader check make a file another user owns.
+          KILN23_E0_SUDO: '1'
+          KILN23_E0_OUT: ${{ runner.temp }}/kiln23-e0
+        run: |
+          # GitHub's bash runs with -e -o pipefail; the summary must be written
+          # whether or not the harness finished, so keep going and exit with its
+          # status.
+          set +e
+          set +o pipefail
+          log="$RUNNER_TEMP/kiln23-e0.log"
+          go test -count=1 -timeout=20m -run '^TestKiln23E0Spike$' -v . > "$log" 2>&1
+          rc=$?
+          results="$KILN23_E0_OUT/results.txt"
+          {
+            echo "### KILN23 E0 spike, $RUNNER_OS, harness exit status $rc"
+            echo
+            echo '~~~~'
+            if [[ -f "$results" ]]; then
+              LC_ALL=C tr -c '[:print:]\n' '?' < "$results" | head -c 900000
+            else
+              echo "no results file: the harness did not get far enough"
+            fi
+            echo
+            echo '~~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # The results go to the job log too: the step summary is not readable
+          # through the API.  Each line is indented so none can start with "::"
+          # and be read as a workflow command.
+          if [[ -f "$results" ]]; then
+            LC_ALL=C tr -c '[:print:]\n' '?' < "$results" | sed 's/^/  /'
+          fi
+          tail -n 40 "$log" | LC_ALL=C tr -c '[:print:]\n' '?' | sed 's/^/  /' | cut -c1-600
+          exit $rc
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kiln23-e0-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/kiln23-e0/results.json
+            ${{ runner.temp }}/kiln23-e0/results.txt
+          if-no-files-found: warn
