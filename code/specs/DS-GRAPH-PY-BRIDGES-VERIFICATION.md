@@ -73,14 +73,29 @@ merge-tree with the exact feature sim was clean (tree `35174cba`). The normal
 combined plan against that refreshed main discovered 6,538 packages, two
 changed/214 affected, only human-language-corpus true among 33 special jobs,
 orphan OK (log/JSON SHA-256 `79aacd4f`/`bd70cdbc`). Planner
-selection does not assert that a corpus job executed or passed. The receipt evidence paragraphs differ
-from the source-simulation tree; package source/test blobs are unchanged.
+selection does not assert that a corpus job executed or passed. The receipt
+evidence paragraphs differ from the source-simulation tree; package source/test blobs are unchanged.
 
 Independent final correctness/security review passed at exact staged tree
 `7f5486618896fef77a5609813c2e9dfee31e738a`; the refreshed-main
 receipt-only correction passed at `67be17fdaadb3f8b5a457a5b1942fe7e86f9c0ea`.
-CI-S19, warehouse push and fresh remote verification remain pending. No SAT encoding was executed; the finite
-oracle and seeded histories are bounded tests, not a proof over all graphs.
+CI-S19 passed for implementation `ec1a285fa64bb0058746e1282a30a0c2cb571611`
+(scan log SHA-256 `1a0a211c`, generated Codex mail hits only). An independent
+fresh remote fetch matched its reviewed tree
+`53598a6e947b5f9f8f8dd722a0fcd03092d2de29` byte-for-byte. Disposable
+metadata-only simulation `6a2d83a705e59f84418c29914a703be3ed7d58db` on
+actual implementation parent `ec1a285fa64bb0058746e1282a30a0c2cb571611`
+has pre-plan docs tree `30fb1270bbd2c2bb8d57a6b46bf7fc1c4deb75b8`.
+Its normal validated plan discovered 6,538 packages, no package files changed
+or affected, all 33 special jobs false, orphan OK (log/JSON SHA-256
+`9d302235`/`9d772c28`); no package BUILD was executed by that plan. Main
+subsequently advanced to `93c0da19644d1ab6e2aac18d2c34ccf708b070b8`
+with no scoped source/metadata overlap and a clean disposable merge-tree
+(`2124d1f9`); release restack remains future work. Independent final metadata
+review passed at exact staged tree `8e53b5a92e0eaf1c8cb3a6d650eae0fb9bcf07d0`.
+Metadata CI-S19 and remote verification remain pending. No SAT encoding was
+executed; the finite oracle and seeded histories are bounded tests, not a
+proof over all graphs.
 Hosted CI, PR, merge, native Windows execution, and publication remain
 pending. The inherited corpus gate and Java edge queue require separate
 resolution before a release claim.
