@@ -301,7 +301,7 @@ The canonical JSON root has exactly these fields:
 | `scaler` | Exact object `{means, scales}`; each is an eight-number array. Means are finite. Scales are finite positive normal binary64 values. |
 | `residual` | Exact object `{formula, anchor, unit}` with values `T4 - preceding_T4`, `preceding_T4`, and `degC`. |
 | `specimen` | Exact object `{family, arm, seed, widths, activations}` with `tanh4`, arm `real`, `synthetic`, or `mixed`, JSON integer seed `7`, widths `[8, 4, 1]`, and activations `[tanh, linear]`. |
-| `comparison` | Exact object `{specimen_mae_c, family_mean_mae_c, strongest_simple_baseline}`. The first two are nonnegative finite numbers. The baseline is exact `{family, mae_c}`, with family `carry-forward`, `neighbor-change`, or `linear`, and nonnegative finite `mae_c`. These three values remain separately named. |
+| `comparison` | Exact object `{specimen_mae_c, family_mean_mae_c, strongest_simple_baseline}`. The first two are nonnegative finite numbers. The family mean must be at least the specimen (seed-7) MAE divided by three and rounded to binary64, the lower bound for a mean of three nonnegative seed MAEs. The baseline is exact `{family, mae_c}`, with family `carry-forward`, `neighbor-change`, or `linear`, and nonnegative finite `mae_c`. These three values remain separately named. |
 | `evaluation` | Exact object `{identity, split}` with identity `owned-synthetic-development-v1` and split `development`. |
 | `development_example` | One owned, label-free projection input described below. Its series ID must start with `owned-synthetic-`; this explicit development input is supplied separately and never copied from `UciComparisonReport.example`. |
 | `checkpoints` | The validated step-0/128/256 checkpoint triplet defined above. |
