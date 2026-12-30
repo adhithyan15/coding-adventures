@@ -239,6 +239,7 @@ def replay_development_prefix(
             failed.add(record.seed)
         stream = candidate if record.family == "tanh4" else simple
         stream.extend(errors)
+        del errors
     del prepared
 
     if simple_family != "linear":
