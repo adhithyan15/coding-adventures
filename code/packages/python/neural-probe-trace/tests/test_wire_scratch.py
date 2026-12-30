@@ -1,5 +1,6 @@
 """Measure operation scratch separately from the two reserved wire buffers."""
 
+import dis
 import gc
 import sys
 import tracemalloc
@@ -25,6 +26,78 @@ def budget(capacity: int, probes: int) -> int:
     sys.implementation.name == "cpython", "CPython scratch and call diagnostics"
 )
 class WireScratchTests(unittest.TestCase):
+    def test_integer_append_does_not_build_a_shifted_bitmap_bound(self) -> None:
+        append_code = ProbeRing.append.__code__
+        shifts = {
+            instruction.offset
+            for instruction in dis.get_instructions(append_code)
+            if instruction.opname == "BINARY_OP" and instruction.argrepr == "<<"
+        }
+        limit = budget(2, 256)
+        ring = ProbeRing(limit, 256, RUN, PROBES)
+        bitmap = (1 << 256) - 1
+        expected = reference_encode(limit, 256, RUN, PROBES, [(3, bitmap)])
+        append_opcodes = []
+        current_frame = sys._getframe()
+        previous_opcodes = current_frame.f_trace_opcodes
+        previous_trace = sys.gettrace()
+
+        def trace_append(frame: FrameType, event: str, argument: object):
+            if frame.f_code is not append_code:
+                return None
+            if event == "call":
+                frame.f_trace_lines = False
+                frame.f_trace_opcodes = True
+            elif event == "opcode":
+                append_opcodes.append(frame.f_lasti)
+            return trace_append
+
+        # CPython 3.12 needs a frame with opcode tracing enabled first.
+        current_frame.f_trace_opcodes = True
+        try:
+            sys.settrace(trace_append)
+            ring.append(3, bitmap)
+        finally:
+            sys.settrace(previous_trace)
+            current_frame.f_trace_opcodes = previous_opcodes
+
+        exported = bytearray(len(expected))
+        self.assertEqual(ring.encode_into(exported), len(expected))
+        self.assertEqual(exported, expected)
+        self.assertTrue(append_opcodes)
+        self.assertTrue(shifts.isdisjoint(append_opcodes))
+
+    def test_integer_bitmap_bounds_leave_ring_unchanged_on_refusal(self) -> None:
+        class IntSubclass(int):
+            pass
+
+        for probes in (1, 9, 256):
+            with self.subTest(probes=probes):
+                limit = budget(2, probes)
+                maximum = (1 << probes) - 1
+                ring = ProbeRing(limit, probes, RUN, PROBES)
+                ring.append(3, maximum)
+                expected = reference_encode(limit, probes, RUN, PROBES, [(3, maximum)])
+                exported = bytearray(len(expected))
+                for invalid, message in (
+                    (-1, "bits outside probe_count"),
+                    (maximum + 1, "bits outside probe_count"),
+                    (True, "in-range integer or exact-width bytes"),
+                    (IntSubclass(maximum), "in-range integer or exact-width bytes"),
+                ):
+                    with self.assertRaisesRegex(ValueError, message):
+                        ring.append(7, invalid)
+                    ring.encode_into(exported)
+                    self.assertEqual(exported, expected)
+                ring.append(7, 0)
+                ring.encode_into(exported)
+                self.assertEqual(
+                    exported,
+                    reference_encode(
+                        limit, probes, RUN, PROBES, [(3, maximum), (7, 0)]
+                    ),
+                )
+
     def test_decode_scans_empty_wide_slots_without_python_iteration(self) -> None:
         wire = reference_encode(budget(9, 256), 256, RUN, PROBES, [])
         for source in (wire, bytearray(wire)):
