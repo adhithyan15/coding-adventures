@@ -14,6 +14,37 @@ if err != nil { panic(err) }
 losses, err := model.Fit(inputs, targets, 3000, 1)
 ```
 
+## Attention value mixing
+
+`MixAttentionValues` uses query-by-key weights to combine the value rows.
+`MixAttentionValuesBackward` returns separate derivatives for the weights
+and values. A zero weight row gives zero context and contributes zero to the
+value derivative. Its weight derivative still depends on the value rows.
+
+```go
+weights := neuralframework.Grid{{0.25, 0.75}, {0, 0}}
+values := neuralframework.Grid{{2, 4}, {6, 0}}
+context, err := neuralframework.MixAttentionValues(weights, values)
+if err != nil {
+    return err
+}
+gradients, err := neuralframework.MixAttentionValuesBackward(
+    weights, values, neuralframework.Grid{{1, -1}, {1, -1}},
+)
+if err != nil {
+    return err
+}
+fmt.Println(context, gradients.Weights[1], gradients.Values)
+// [[5 1] [0 0]] [-2 6] [[0.25 -0.25] [0.75 -0.75]]
+```
+
+When masked softmax supplies the weights, pass the weight derivative to
+its backward operation to route the derivative to admitted scores. The
+[NN13 Go value-mixing spec](../../../specs/NN13-go-attention-value-mixing.md)
+defines shapes, arithmetic, and failure behavior.
+
+## Dense model APIs
+
 `New`, `Seeded`, `Predict`, `Gradients`, `TrainStep`, and `Fit` construct,
 inspect and train full networks. `Step`, `ToCheckpoint`, `FromCheckpoint`,
 `ToJSON`, and `FromJSON` provide owned portable V1 state. Arrays never alias
