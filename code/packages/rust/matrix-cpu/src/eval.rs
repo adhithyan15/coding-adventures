@@ -590,29 +590,49 @@ pub fn broadcast_bytes(
     target_dims: &[u32],
     elem_bytes: usize,
 ) -> Vec<u8> {
-    let n = numel(target_dims);
-    let mut out = vec![0u8; n * elem_bytes];
-    let in_strides = row_major_strides(in_dims);
-    let target_strides = row_major_strides(target_dims);
-    for flat_t in 0..n {
-        let t_coords = unravel_with_strides(flat_t, &target_strides, target_dims.len());
-        let in_coords: Vec<usize> = t_coords
-            .iter()
-            .zip(in_dims.iter())
-            .map(|(c, &d)| if d == 1 { 0 } else { *c })
-            .collect();
-        let flat_in = ravel(&in_coords, &in_strides);
-        out[flat_t * elem_bytes..(flat_t + 1) * elem_bytes]
-            .copy_from_slice(&input[flat_in * elem_bytes..(flat_in + 1) * elem_bytes]);
+    if target_dims.contains(&0) || elem_bytes == 0 {
+        return Vec::new();
+    }
+
+    let output_bytes = numel(target_dims) * elem_bytes;
+    let Some(last_expanded) = in_dims
+        .iter()
+        .zip(target_dims)
+        .rposition(|(input, target)| input != target)
+    else {
+        return input[..output_bytes].to_vec();
+    };
+
+    // The unchanged suffix is contiguous in both layouts. Only the prefix
+    // needs an index calculation. Many broadcasts repeat one complete row.
+    let (in_prefix, suffix) = in_dims.split_at(last_expanded + 1);
+    let target_prefix = &target_dims[..in_prefix.len()];
+    let block_bytes = numel(suffix) * elem_bytes;
+    let block_count = output_bytes / block_bytes;
+    if in_prefix.iter().all(|&dim| dim == 1) {
+        return input[..block_bytes].repeat(block_count);
+    }
+
+    let mut out = Vec::with_capacity(output_bytes);
+    for block in 0..block_count {
+        let mut remaining = block;
+        let mut source_block = 0;
+        let mut source_stride = 1;
+        for (&input_dim, &target_dim) in in_prefix.iter().zip(target_prefix).rev() {
+            let target_dim = target_dim as usize;
+            if input_dim != 1 {
+                source_block += (remaining % target_dim) * source_stride;
+                source_stride *= input_dim as usize;
+            }
+            remaining /= target_dim;
+        }
+        let start = source_block * block_bytes;
+        out.extend_from_slice(&input[start..start + block_bytes]);
     }
     out
 }
 
 // ──────────────────────────── Slice ────────────────────────────
-//
-// MX01 V2 op: take a contiguous-stride slice along one axis.  Output
-// shape matches input on every other axis; the sliced axis has
-// `ceil((end - start) / step)` elements.
 
 /// Slice `input` along `axis` with `start`, `end`, `step`.  Returns
 /// `(out_bytes, out_dims)`.  The validator has already checked the
@@ -626,38 +646,36 @@ pub fn slice_bytes(
     step: u32,
     elem_bytes: usize,
 ) -> (Vec<u8>, Vec<u32>) {
-    let span = end - start;
-    let new_dim = span.div_ceil(step);
+    let axis = axis as usize;
     let mut out_dims = in_dims.to_vec();
-    out_dims[axis as usize] = new_dim;
-    let n_out = numel(&out_dims);
-    let mut out = vec![0u8; n_out * elem_bytes];
-    let in_strides = row_major_strides(in_dims);
-    let out_strides = row_major_strides(&out_dims);
-    for flat_out in 0..n_out {
-        // Decompose the output linear index into per-axis coords using
-        // the output dims.
-        let out_coords = unravel_with_strides(flat_out, &out_strides, out_dims.len());
-        // Reconstruct the input coords: same on every axis except the
-        // sliced one, where in_coord = start + out_coord * step.
-        let mut in_coords = out_coords.clone();
-        in_coords[axis as usize] = start as usize + out_coords[axis as usize] * step as usize;
-        let flat_in = ravel(&in_coords, &in_strides);
-        out[flat_out * elem_bytes..(flat_out + 1) * elem_bytes]
-            .copy_from_slice(&input[flat_in * elem_bytes..(flat_in + 1) * elem_bytes]);
+    out_dims[axis] = (end - start).div_ceil(step);
+    if out_dims.contains(&0) || elem_bytes == 0 {
+        return (Vec::new(), out_dims);
+    }
+
+    // For each prefix row, one axis position selects its contiguous suffix.
+    // A unit step selects a range of adjacent suffixes in the same row.
+    let prefix_rows = numel(&in_dims[..axis]);
+    let suffix_bytes = numel(&in_dims[axis + 1..]) * elem_bytes;
+    let input_row_bytes = in_dims[axis] as usize * suffix_bytes;
+    let output_row_bytes = out_dims[axis] as usize * suffix_bytes;
+    let mut out = Vec::with_capacity(prefix_rows * output_row_bytes);
+    for row in 0..prefix_rows {
+        let base = row * input_row_bytes;
+        if step == 1 {
+            let first = base + start as usize * suffix_bytes;
+            out.extend_from_slice(&input[first..first + output_row_bytes]);
+        } else {
+            for position in (start as usize..end as usize).step_by(step as usize) {
+                let first = base + position * suffix_bytes;
+                out.extend_from_slice(&input[first..first + suffix_bytes]);
+            }
+        }
     }
     (out, out_dims)
 }
 
 // ──────────────────────────── Concat ────────────────────────────
-//
-// MX01 V2 op: concatenate two or more inputs along one axis.  All
-// inputs share dtype and shape on every axis except the concat axis;
-// the output's dim on that axis is the sum of input dims.
-//
-// We walk the output index space.  For each output element, decide
-// which input it belongs to (by checking the axis offset against
-// running input sizes) and read the corresponding input byte.
 
 /// Concatenate `inputs` (each with its dims) along `axis`.  All
 /// inputs must agree on dtype and on every non-axis dim — the
@@ -668,48 +686,25 @@ pub fn concat_bytes(
     elem_bytes: usize,
 ) -> (Vec<u8>, Vec<u32>) {
     assert!(!inputs.is_empty(), "concat_bytes called with no inputs");
-    let first_dims = inputs[0].1;
-    let rank = first_dims.len();
-    let mut out_dims: Vec<u32> = first_dims.to_vec();
-    let mut axis_total: u32 = 0;
-    for (_, dims) in inputs.iter() {
-        axis_total += dims[axis as usize];
+    let axis = axis as usize;
+    let mut out_dims = inputs[0].1.to_vec();
+    out_dims[axis] = inputs.iter().map(|(_, dims)| dims[axis]).sum();
+    if out_dims.contains(&0) || elem_bytes == 0 {
+        return (Vec::new(), out_dims);
     }
-    out_dims[axis as usize] = axis_total;
 
-    let n_out = numel(&out_dims);
-    let mut out = vec![0u8; n_out * elem_bytes];
-    let out_strides = row_major_strides(&out_dims);
-
-    // Per-input strides + cumulative axis offset.
-    let mut input_offsets: Vec<u32> = Vec::with_capacity(inputs.len());
-    let mut cum: u32 = 0;
-    for (_, dims) in inputs.iter() {
-        input_offsets.push(cum);
-        cum += dims[axis as usize];
-    }
-    let input_strides: Vec<Vec<usize>> = inputs.iter().map(|(_, d)| row_major_strides(d)).collect();
-
-    for flat_out in 0..n_out {
-        let out_coords = unravel_with_strides(flat_out, &out_strides, rank);
-        let axis_coord = out_coords[axis as usize] as u32;
-        // Find which input this output element comes from.
-        let mut chosen = 0usize;
-        for (i, &off) in input_offsets.iter().enumerate() {
-            let end = off + inputs[i].1[axis as usize];
-            if axis_coord < end {
-                chosen = i;
-                break;
-            }
-            chosen = i; // keep advancing — last hit wins for axis_coord == axis_total
+    // Each prefix row receives the axis-and-suffix span of every input,
+    // in operand order. A zero-length input axis contributes an empty span.
+    let prefix_rows = numel(&out_dims[..axis]);
+    let suffix_bytes = numel(&out_dims[axis + 1..]) * elem_bytes;
+    let output_row_bytes = out_dims[axis] as usize * suffix_bytes;
+    let mut out = Vec::with_capacity(prefix_rows * output_row_bytes);
+    for row in 0..prefix_rows {
+        for &(input, dims) in inputs {
+            let row_bytes = dims[axis] as usize * suffix_bytes;
+            let first = row * row_bytes;
+            out.extend_from_slice(&input[first..first + row_bytes]);
         }
-        let local_axis = axis_coord - input_offsets[chosen];
-        let mut in_coords = out_coords.clone();
-        in_coords[axis as usize] = local_axis as usize;
-        let flat_in = ravel(&in_coords, &input_strides[chosen]);
-        let src = inputs[chosen].0;
-        out[flat_out * elem_bytes..(flat_out + 1) * elem_bytes]
-            .copy_from_slice(&src[flat_in * elem_bytes..(flat_in + 1) * elem_bytes]);
     }
     (out, out_dims)
 }
@@ -801,6 +796,10 @@ pub fn cast(input: &[u8], src: DType, dst: DType, n: usize) -> Vec<u8> {
     }
     out
 }
+
+#[cfg(test)]
+#[path = "layout_tests.rs"]
+mod layout_tests;
 
 #[cfg(test)]
 mod tests {
