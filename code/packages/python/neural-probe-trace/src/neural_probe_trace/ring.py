@@ -166,19 +166,21 @@ class ProbeRing:
     def iter_entries(self) -> Iterator[tuple[int, bytes]]:
         """Yield the current window, refusing mutations between advances."""
         count = self._count
-        start = (self._head - count) % self._capacity
+        position = self._slot_offset((self._head - count) % self._capacity)
+        slot_width = self._slot_width
         last_step = self._last_step
         reset_marker = self._reset_marker
-        for offset in range(count):
+        for _ in range(count):
             # Appends advance the last step. Reset can restore the same step
             # later, so each reset also changes the identity marker.
             if reset_marker is not self._reset_marker or last_step != self._last_step:
                 raise RuntimeError("probe ring changed during iteration")
-            index = (start + offset) % self._capacity
-            position = self._slot_offset(index)
             step = struct.unpack_from("<Q", self._buffer, position)[0]
-            bitmap = bytes(self._buffer[position + 8 : position + self._slot_width])
+            bitmap = bytes(self._buffer[position + 8 : position + slot_width])
             yield step, bitmap
+            position += slot_width
+            if position == self._wire_size:
+                position = _HEADER.size
 
     def encode_into(self, buffer: object) -> int:
         with memoryview(buffer) as view:
