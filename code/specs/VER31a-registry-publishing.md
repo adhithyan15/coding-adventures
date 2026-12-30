@@ -206,6 +206,11 @@ The gate refuses, and no publish job runs, when:
    the digest in our own release record** (the earlier release's `gate.json`).
    A name missing from the map, an owner mismatch or a digest mismatch is a
    refusal.
+   In the TypeScript inlining lane, [VER31f §4](VER31f-inlined-first-party-dependencies.md#4-the-tree)
+   adds the source `path` to that same name map. A source-only `file:` edge
+   verified and inlined under that lane has no independent registry version
+   to query. Its evidence is the verified source closure and the empty
+   runtime dependency map in the shipped artifact.
    **The check fails closed.** Any query error, timeout, non-200 response,
    unparsable body, or absent owner or digest field is a refusal; there is no
    retry-to-pass; the check runs in `gate` with no cached result (rule 3 of
