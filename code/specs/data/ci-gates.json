@@ -778,9 +778,6 @@
     "contracts-build-tool-java-conformance": {
       "scope": "step",
       "description": "Native Java build-tool adapter against the shared build-tool conformance corpus.",
-      "packages": [
-        "java/programs/build-tool"
-      ],
       "paths": [
         "code/programs/java/build-tool/**"
       ]
@@ -788,9 +785,6 @@
     "contracts-build-tool-kotlin-conformance": {
       "scope": "step",
       "description": "Native Kotlin build-tool adapter against the shared build-tool conformance corpus.",
-      "packages": [
-        "kotlin/programs/build-tool"
-      ],
       "paths": [
         "code/programs/kotlin/build-tool/**"
       ]
@@ -798,9 +792,6 @@
     "contracts-build-tool-dart-conformance": {
       "scope": "step",
       "description": "Native Dart build-tool adapter against the shared build-tool conformance corpus.",
-      "packages": [
-        "dart/programs/build-tool"
-      ],
       "paths": [
         "code/programs/dart/build-tool/**"
       ]

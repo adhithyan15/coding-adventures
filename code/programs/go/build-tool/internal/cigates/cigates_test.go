@@ -1013,6 +1013,13 @@ func TestBuildToolPortConformanceSelectorsStayIndependent(t *testing.T) {
 	assertSelection("Dart package", map[string]bool{"dart/programs/build-tool": true}, []string{"code/programs/dart/build-tool/lib/build_tool.dart"}, false, ports[2])
 	assertSelection("Go remains the primary builder", map[string]bool{"go/programs/build-tool": true}, []string{"code/programs/go/build-tool/internal/plan/plan.go"}, true)
 	assertSelection("shared fixture", map[string]bool{}, []string{"code/specs/fixtures/build-tool-v1/cases/graph-empty.json"}, true)
+	// Boundary changes affect the optional adapter packages through source-input
+	// closure, but must not schedule their conformance steps without port edits.
+	assertSelection("shared fixture with affected ports", map[string]bool{
+		"java/programs/build-tool": true,
+		"kotlin/programs/build-tool": true,
+		"dart/programs/build-tool": true,
+	}, []string{"code/specs/fixtures/build-tool-v1/repository-source-input-boundary.json"}, true)
 	assertSelection("shared runner", map[string]bool{}, []string{"code/scripts/build_tool_conformance.py"}, true)
 	assertSelection("near path", map[string]bool{}, []string{"code/programs/java/build-tooling/src/Main.java"}, false)
 }
