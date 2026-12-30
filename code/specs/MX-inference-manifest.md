@@ -77,6 +77,26 @@ The manifest library does no I/O, backend selection, execution, or
 parameter updates. JSON lexer and syntax failures return ordinary
 errors without invoking the process panic hook.
 
+## Borrowed Rust payload bindings
+
+`InferenceManifest::bind_inputs` accepts name and byte-slice pairs in
+any order. It returns borrowed byte slices in graph input order after
+checking the exact byte extent of each tensor. Unknown names and
+repeated names fail at their supplied positions. A missing name fails
+at its graph input position. A zero-input manifest accepts an empty
+list. Names use the manifest's existing case-sensitive equality.
+
+`InferenceManifest::bind_outputs` accepts positional runtime results in
+graph output order. It checks the exact count and each declared byte
+extent, then returns named outputs with their existing tensor descriptors
+and borrowed data. Repeated output tensor IDs keep their separate names
+and positions. Zero-extent bindings require empty slices.
+
+Both methods allocate only binding metadata and copy no tensor payloads.
+They return structured binding errors and publish a complete binding
+list only on success. Model-specific numeric restrictions and runtime
+execution remain with the caller.
+
 ## Conformance
 
 The shared fixture uses the existing affine MatrixIR graph and adds
