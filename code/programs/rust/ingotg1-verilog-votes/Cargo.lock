@@ -69,9 +69,10 @@ dependencies = [
 
 [[package]]
 name = "hnl-bricks-io"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "hnl-bricks-comb",
+ "hnl-bricks-mem",
  "hnl-builder",
 ]
 
@@ -79,6 +80,7 @@ dependencies = [
 name = "hnl-bricks-mem"
 version = "0.1.1"
 dependencies = [
+ "coding_adventures_sha256",
  "hnl-bricks-comb",
  "hnl-builder",
 ]
