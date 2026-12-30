@@ -90,6 +90,15 @@ a redesign.
   the profile — the CPU/CUDA/Metal executor defaults, the runtime/registry/test
   stubs — sets it: CPUs to their `f32` rate, GPUs (no `f64` kernel in V1) to `0`.
 
+### CPU capability advertisement
+
+The default CPU profile, its calibrated derivative, and the profile returned
+by a CPU heartbeat advertise F64 through the `supported_dtypes` bit at the
+`DType::F64` wire tag. A consumer that gates dispatch on advertised dtypes
+can therefore admit the existing binary64 kernels before it considers
+throughput. The profile keeps F32, U8, and I32 support and leaves the reserved
+dtype bits clear. The profile message format stays the same.
+
 ### `matrix-runtime`
 - `compute_cost`'s per-dtype rate selection now reads `profile.gflops_f64` for
   `DType::F64`, replacing the MXF-1 placeholder that reused `gflops_f32`. The
