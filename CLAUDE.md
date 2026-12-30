@@ -127,6 +127,19 @@
   5. Keep worktrees under `.claude/worktrees/` or `.codex/worktrees/`; do not scatter them elsewhere on disk.
   6. If you must leave a worktree behind with unmerged work, say why in the PR or hand-off.
 
+### Commit attribution
+
+- Codex, Claude Code, and other assistants may add a `Co-authored-by` trailer
+  only with an exact email verified to map to the intended GitHub account.
+  GitHub can resolve a `users.noreply.github.com` address by its numeric account
+  ID even when the username in the address names someone else. Omit the
+  trailer if the account cannot be confirmed. Never invent an email or account
+  ID, or copy one from an example.
+- Before publishing a commit or enabling squash auto-merge, check the actual
+  commit message for unverified trailers, including any text copied from the
+  PR description or constituent commits. Supply a checked message if the
+  generated squash message includes unverified attribution.
+
 ## Web consumers
 
 - **Mobile is a first-class consumer.** Responsive design is a release acceptance

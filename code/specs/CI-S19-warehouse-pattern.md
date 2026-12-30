@@ -117,9 +117,8 @@ scratch folder.** Delivery may happen in a different session with no memory of
 this one.
 
 **No empty commits:** under squash merge they add nothing but noise. A branch
-records itself in its **first commit**, in the final paragraph, with the
-attribution lines and no blank line inside it (otherwise git does not treat them
-as trailers):
+records itself in its **first commit** with the warehouse trailers in the final
+paragraph. Keep them together so Git recognizes them as trailers.
 
 ```
 feat(parser): parse arithmetic expressions
@@ -128,12 +127,14 @@ Adds precedence climbing over the lexer's tokens. Tested at 97% coverage.
 
 Warehouse-Branch: warehouse/claude-parser-7c1e0b52-3d94-4a6f-9a1d-0f5b8e2c6a44
 Warehouse-Parent: warehouse/claude-lexer-3f9c2d18-8b07-4e51-b6a3-91d4c7e05f2a@0123456789abcdef0123456789abcdef01234567
-Co-Authored-By: <the session's attribution line>
 Claude-Session: <the session's link>
 ```
 
 `Warehouse-Parent` is the parent's full name `@<full sha>`, or
 `main@<full sha>`.
+
+`Co-authored-by` is optional. Include it only when the email meets the
+[commit attribution rules](../../CLAUDE.md#commit-attribution).
 
 A branch is **ready to enqueue** when all of these hold **on this branch**:
 
@@ -554,6 +555,8 @@ entry format and the gate.** Read it there; this spec does not copy them. The
 single release coordinator is session `session_01AFQKxbD7NVaCPvwhnywzJK`. It opens
 every warehouse PR, checks that the branch is still at the reviewed head,
 enables squash auto-merge and picks the order so that no session jumps ahead.
+Before enabling auto-merge, check the final squash message for unverified
+co-author trailers, including any supplied by GitHub's generated message.
 
 A session:
 
