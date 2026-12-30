@@ -105,6 +105,16 @@ grammar-tools compile-grammar path/to/lang.grammar --out src/generated/parser-gr
 `--kind tokens` or `--kind grammar` when compiling from a non-standard file
 extension.
 
+Use `--validate` to check definitions before emitting a module. A parser
+grammar can also take `--tokens PATH` to check both files and their token
+references together. Unused-token notices from the cross-validator are
+advisory. A validation error leaves the output path untouched.
+
+```bash
+grammar-tools compile-tokens path/to/lang.tokens --validate --out src/generated/token-grammar.ts
+grammar-tools compile-grammar path/to/lang.grammar --tokens path/to/lang.tokens --out src/generated/parser-grammar.ts
+```
+
 ### Relex rules (F12)
 
 A `.grammar` file may carry a `relex:` section: grammar data that tells the

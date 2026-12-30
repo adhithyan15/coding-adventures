@@ -9,6 +9,21 @@
     "help": true,
     "version": true
   },
+  "global_flags": [
+    {
+      "id": "validate",
+      "long": "validate",
+      "description": "Validate grammar definitions before generating a module.",
+      "type": "boolean"
+    },
+    {
+      "id": "tokens",
+      "long": "tokens",
+      "description": "Validate a parser grammar against this companion .tokens file.",
+      "type": "file",
+      "value_name": "TOKENS"
+    }
+  ],
   "commands": [
     {
       "id": "compile",

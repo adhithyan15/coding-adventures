@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { ParseErrors, Parser, SpecError } from "@coding-adventures/cli-builder";
 import type { ParseResult } from "@coding-adventures/cli-builder";
@@ -37,10 +37,14 @@ async function compileFromParseResult(parsed: ParseResult): Promise<number> {
   const source = String(parsed.arguments["source"]);
   const output = parsed.flags["output"];
   const outputPath = output === null || output === undefined ? undefined : String(output);
+  const tokens = parsed.flags["tokens"];
+  const tokensPath = typeof tokens === "string" ? tokens : undefined;
 
   try {
     const kind = compileKind(command, parsed.flags["kind"]);
-    const code = await compileGrammarFile(source, { kind, outputPath });
+    const code = await compileGrammarFile(source, {
+      kind, outputPath, tokensPath, validate: parsed.flags["validate"] === true,
+    });
     if (outputPath === undefined) {
       process.stdout.write(code);
     }
@@ -65,6 +69,8 @@ function formatError(error: unknown): string {
   return String(error);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// The pinned Node runtime also recognizes package-manager launchers through symlinks.
+const entry = process.argv[1];
+if (import.meta.main ?? (entry !== undefined && import.meta.url === pathToFileURL(entry).href)) {
   process.exitCode = await main();
 }
