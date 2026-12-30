@@ -25,6 +25,7 @@ code/specs/data/medical-shorthand/layout_repair/CHANGELOG.d/_meta.md whitespace=
 code/learning/human-languages/BACKLOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/hindi/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/*/chief-of-staff-*/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/typescript/graph/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/vault-sealed-store/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/capability-os-sandbox/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/ieee802154-security/CHANGELOG.d/*.md whitespace=-blank-at-eof
