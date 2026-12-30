@@ -224,8 +224,11 @@ List<String> _runAndVerify(String name, ins.Program program) {
           }
         }
         for (final a in asserts) {
-          expect(_eval(a, env), equals(const _B(true)),
-              reason: '$name: model violates $a');
+          expect(
+            _eval(a, env),
+            equals(const _B(true)),
+            reason: '$name: model violates $a',
+          );
         }
         verdicts.add('sat');
       } else if (answer is eng.Unsat) {
@@ -246,7 +249,9 @@ List<String> _runAndVerify(String name, ins.Program program) {
 /// Returns a model if one exists; null if none does or the space is
 /// too big.
 Map<String, _C>? _bruteForce(
-    List<(String, core.Sort)> decls, List<core.Predicate> asserts) {
+  List<(String, core.Sort)> decls,
+  List<core.Predicate> asserts,
+) {
   final widths = <int>[];
   for (final (_, s) in decls) {
     if (s is core.SortBool) {
@@ -269,8 +274,9 @@ Map<String, _C>? _bruteForce(
       final w = widths[i];
       final v = (bits >> off) & _mask(w);
       off += w;
-      env[decls[i].$1] =
-          decls[i].$2 is core.SortBool ? _B(v == BigInt.one) : _V(w, v);
+      env[decls[i].$1] = decls[i].$2 is core.SortBool
+          ? _B(v == BigInt.one)
+          : _V(w, v);
     }
     if (asserts.every((a) => _eval(a, env) == const _B(true))) {
       return env;
@@ -290,9 +296,12 @@ void main() {
       for (final path in files) {
         final text = path.readAsStringSync();
         final name = path.uri.pathSegments.last;
-        final expectLine = text.split('\n').firstWhere(
-            (l) => l.startsWith('; expect:'),
-            orElse: () => fail('$name: no `; expect:` line'));
+        final expectLine = text
+            .split('\n')
+            .firstWhere(
+              (l) => l.startsWith('; expect:'),
+              orElse: () => fail('$name: no `; expect:` line'),
+            );
         final expected = expectLine
             .substring('; expect:'.length)
             .split(RegExp(r'\s+'))
@@ -304,8 +313,11 @@ void main() {
         sat += got.where((v) => v == 'sat').length;
         unsat += got.where((v) => v == 'unsat').length;
       }
-      expect(files.length >= 15 && sat >= 8 && unsat >= 12, isTrue,
-          reason: '${files.length} files, $sat sat, $unsat unsat');
+      expect(
+        files.length >= 15 && sat >= 8 && unsat >= 12,
+        isTrue,
+        reason: '${files.length} files, $sat sat, $unsat unsat',
+      );
     });
   });
 
@@ -345,12 +357,17 @@ void main() {
     test('unsupported input is refused not guessed', () {
       const d = '(declare-const x (_ BitVec 4))(declare-const p Bool)';
       _refuse(
-          '(declare-const x (_ BitVec 0))(assert true)', 'not yet supported');
+        '(declare-const x (_ BitVec 0))(assert true)',
+        'not yet supported',
+      );
       _refuse(
-          '(declare-const x (_ BitVec 513))(assert true)', 'not yet supported');
+        '(declare-const x (_ BitVec 513))(assert true)',
+        'not yet supported',
+      );
       _refuse(
-          '(declare-const x (_ BitVec 4))(declare-const n Int)(assert true)',
-          'BitVec mixed with Int');
+        '(declare-const x (_ BitVec 4))(declare-const n Int)(assert true)',
+        'BitVec mixed with Int',
+      );
       _refuse('$d(assert x)', 'bit-vector where a Boolean');
       _refuse('$d(assert (bvult p x))', 'Boolean where a bit-vector');
       _refuse('$d(assert (= x p))', 'different sorts');
@@ -370,8 +387,9 @@ void main() {
 
     test('division family follows smt lib through the reader', () {
       String answer(String text) {
-        final program =
-            smt.read('(declare-const x (_ BitVec 4))$text(check-sat)');
+        final program = smt.read(
+          '(declare-const x (_ BitVec 4))$text(check-sat)',
+        );
         final results = Vm().execute(program).satResults;
         expect(results.length, equals(1));
         final r = results[0];
@@ -387,26 +405,39 @@ void main() {
       expect(answer('(assert (distinct (bvudiv x #x0) #xf))'), equals('unsat'));
       expect(answer('(assert (distinct (bvurem x #x0) x))'), equals('unsat'));
       // -7 smod 3 = 2 but -7 srem 3 = -1; 7 smod -3 = -2 but 7 srem -3 = 1.
-      expect(answer('(assert (and (= x #b1001) (= (bvsmod x #x3) #x2)))'),
-          equals('sat'));
-      expect(answer('(assert (and (= x #b1001) (= (bvsrem x #x3) #xf)))'),
-          equals('sat'));
-      expect(answer('(assert (and (= x #x7) (= (bvsmod x #xd) #xe)))'),
-          equals('sat'));
-      expect(answer('(assert (and (= x #x7) (= (bvsrem x #xd) #x1)))'),
-          equals('sat'));
-      expect(answer('(assert (and (= x #b1001) (= (bvsmod x #x3) #xf)))'),
-          equals('unsat'));
+      expect(
+        answer('(assert (and (= x #b1001) (= (bvsmod x #x3) #x2)))'),
+        equals('sat'),
+      );
+      expect(
+        answer('(assert (and (= x #b1001) (= (bvsrem x #x3) #xf)))'),
+        equals('sat'),
+      );
+      expect(
+        answer('(assert (and (= x #x7) (= (bvsmod x #xd) #xe)))'),
+        equals('sat'),
+      );
+      expect(
+        answer('(assert (and (= x #x7) (= (bvsrem x #xd) #x1)))'),
+        equals('sat'),
+      );
+      expect(
+        answer('(assert (and (= x #b1001) (= (bvsmod x #x3) #xf)))'),
+        equals('unsat'),
+      );
       // MIN sdiv -1 = MIN (overflow wraps).
-      expect(answer('(assert (and (= x #x8) (distinct (bvsdiv x #xf) #x8)))'),
-          equals('unsat'));
+      expect(
+        answer('(assert (and (= x #x8) (distinct (bvsdiv x #xf) #x8)))'),
+        equals('unsat'),
+      );
     });
 
     test('a huge unused declaration is refused without allocating', () {
       // No assertions: the engine's trivial-model fast path must not
       // build a four-billion-bit value.
-      final program =
-          smt.read('(declare-const x (_ BitVec 4000000000))(check-sat)');
+      final program = smt.read(
+        '(declare-const x (_ BitVec 4000000000))(check-sat)',
+      );
       final out = Vm().execute(program);
       final model = out.satResults[0].model();
       expect(model, isNotNull, reason: 'an empty conjunction is SAT');
@@ -443,8 +474,11 @@ void main() {
       expect(value(0, 'x').asBvU128(), equals(BigInt.from(3)));
       expect(value(1, 'x'), equals(const eng.ValueBool(false)));
       expect(value(2, 'y').asBvU128(), equals(BigInt.from(5)));
-      expect(results[3].model()!.get('y'), isNull,
-          reason: 'y went out of scope');
+      expect(
+        results[3].model()!.get('y'),
+        isNull,
+        reason: 'y went out of scope',
+      );
       expect(const eng.ValueBool(true).asBvU128(), isNull);
       expect(eng.ValueBitVec(bits: List.filled(129, true)).asBvU128(), isNull);
       expect(value(2, 'y').toString(), equals('#b101'));
@@ -452,29 +486,42 @@ void main() {
 
     test('review regressions are refused', () {
       // A declared variable named like a literal was read as the literal.
-      _refuse('(declare-const #b1 (_ BitVec 1))(assert (= #b1 #b0))',
-          'reserved for bit-vector literals');
+      _refuse(
+        '(declare-const #b1 (_ BitVec 1))(assert (= #b1 #b0))',
+        'reserved for bit-vector literals',
+      );
       // Bit-vector syntax with only Int variables declared reached the LIA
       // tactic, which reads what it cannot evaluate as false.
       _refuse(
-          '(declare-const n Int)(assert (= n 1))(assert (= (bvadd #b01 #b01) #b10))',
-          'BitVec mixed with Int');
-      _refuse('(declare-const n Int)(assert (= #b01 #b01))',
-          'BitVec mixed with Int');
+        '(declare-const n Int)(assert (= n 1))(assert (= (bvadd #b01 #b01) #b10))',
+        'BitVec mixed with Int',
+      );
       _refuse(
-          '(declare-const n Int)(assert (= n 1))(assert (not (= #b0001 #x1)))',
-          'BitVec mixed with Int');
+        '(declare-const n Int)(assert (= #b01 #b01))',
+        'BitVec mixed with Int',
+      );
+      _refuse(
+        '(declare-const n Int)(assert (= n 1))(assert (not (= #b0001 #x1)))',
+        'BitVec mixed with Int',
+      );
       // The same LIA flaw without any bit-vectors: an undeclared name.
       _refuse(
-          '(declare-const n Int)(assert (= m m))', 'outside the LIA fragment');
-      _refuse('(declare-const n Int)(assert (not (f n)))',
-          'outside the LIA fragment');
-      _refuse('(declare-const n Int)(declare-const p Bool)(assert (= n p))',
-          'outside the LIA fragment');
+        '(declare-const n Int)(assert (= m m))',
+        'outside the LIA fragment',
+      );
+      _refuse(
+        '(declare-const n Int)(assert (not (f n)))',
+        'outside the LIA fragment',
+      );
+      _refuse(
+        '(declare-const n Int)(declare-const p Bool)(assert (= n p))',
+        'outside the LIA fragment',
+      );
       // Bit-vector syntax with nothing declared goes to the BV tactic and is
       // decided, not misread.
-      final program =
-          smt.read('(assert (= (bvadd #b01 #b01) #b10))(check-sat)');
+      final program = smt.read(
+        '(assert (= (bvadd #b01 #b01) #b10))(check-sat)',
+      );
       expect(_runAndVerify('ground BV', program), equals(['sat']));
     });
 
@@ -501,15 +548,20 @@ void main() {
             '(assert (> (+ n 170141183460469231731687303715884105727) (+ n 170141183460469231731687303715884105726)))',
         'beyond ±2^62',
       );
-      _refuse('(declare-const n Int)(assert (> (* 4611686018427387905 n) 0))',
-          'beyond ±2^62');
+      _refuse(
+        '(declare-const n Int)(assert (> (* 4611686018427387905 n) 0))',
+        'beyond ±2^62',
+      );
       // Arithmetic over Booleans is ill-sorted even though `infer_sort`
       // accepts it.
       _refuse(
-          '(declare-const n Int)(declare-const p Bool)(declare-const q Bool)(assert (= (+ p q) p))',
-          'arithmetic on a Bool');
-      _refuse('(declare-const n Int)(declare-const p Bool)(assert (> p n))',
-          'arithmetic on a Bool');
+        '(declare-const n Int)(declare-const p Bool)(declare-const q Bool)(assert (= (+ p q) p))',
+        'arithmetic on a Bool',
+      );
+      _refuse(
+        '(declare-const n Int)(declare-const p Bool)(assert (> p n))',
+        'arithmetic on a Bool',
+      );
     });
   });
 }
@@ -522,8 +574,11 @@ void _refuse(String text, String needle) {
   expect(results.length, equals(1));
   final r = results[0];
   expect(r, isA<eng.Unknown>(), reason: '$text: expected Unknown, got $r');
-  expect((r as eng.Unknown).reason, contains(needle),
-      reason: '$text: reason lacks `$needle`');
+  expect(
+    (r as eng.Unknown).reason,
+    contains(needle),
+    reason: '$text: reason lacks `$needle`',
+  );
 }
 
 class _Rng {
@@ -555,7 +610,7 @@ const _vecOps = [
   'bvlshr',
   'bvashr',
   'bvnot',
-  'bvneg'
+  'bvneg',
 ];
 const _cmpOps = [
   'bvult',
@@ -566,7 +621,7 @@ const _cmpOps = [
   'bvsle',
   'bvsgt',
   'bvsge',
-  '='
+  '=',
 ];
 
 String _randomBv(_Rng rng, int w, List<String> vars, int depth) {

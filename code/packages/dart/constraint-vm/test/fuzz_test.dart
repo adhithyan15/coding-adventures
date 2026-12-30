@@ -53,7 +53,9 @@ core.Predicate _buildPred(Uint8List input, int k, int depth) {
       return core.PAdd([for (var i = 0; i < b % 3; i++) atom((b + i) & 0xff)]);
     default:
       return core.PMul(
-          coef: BigInt.from((b % 7) - 3), term: atom((b + 1) & 0xff));
+        coef: BigInt.from((b % 7) - 3),
+        term: atom((b + 1) & 0xff),
+      );
   }
 }
 
@@ -62,8 +64,9 @@ ins.ConstraintInstr _buildInstr(Uint8List input, int k) {
   switch (b % 12) {
     case 0:
       return ins.DeclareVar(
-          name: _names[(b >> 4) % _names.length],
-          sort: b & 1 == 0 ? const core.SortInt() : const core.SortBool());
+        name: _names[(b >> 4) % _names.length],
+        sort: b & 1 == 0 ? const core.SortInt() : const core.SortBool(),
+      );
     case 1:
       return ins.Assert(pred: _buildPred(input, k + 1, 2));
     case 2:
@@ -82,15 +85,19 @@ ins.ConstraintInstr _buildInstr(Uint8List input, int k) {
       return ins.Echo(msg: 'm${b % 8}');
     case 9:
       return ins.SetLogic(
-          logic: core.Logic.values[b % core.Logic.values.length]);
+        logic: core.Logic.values[b % core.Logic.values.length],
+      );
     case 10:
       return ins.DeclareFn(
-          name: 'f${b % 4}',
-          argSorts: [const core.SortInt()],
-          retSort: const core.SortInt());
+        name: 'f${b % 4}',
+        argSorts: [const core.SortInt()],
+        retSort: const core.SortInt(),
+      );
     default:
       return ins.SetOption(
-          key: ':k${b % 4}', value: ins.OptionBool(b & 1 == 0));
+        key: ':k${b % 4}',
+        value: ins.OptionBool(b & 1 == 0),
+      );
   }
 }
 
@@ -154,34 +161,40 @@ FuzzOutcome _target(Uint8List input, CoverageBitmap cov) {
 }
 
 List<Uint8List> get _corpus => [
-      Uint8List(0),
-      Uint8List.fromList(List<int>.filled(16, 0x00)),
-      Uint8List.fromList(List<int>.filled(32, 0xff)),
-      Uint8List.fromList(List<int>.generate(48, (i) => (i * 7 + 3) & 0xff)),
-    ];
+  Uint8List(0),
+  Uint8List.fromList(List<int>.filled(16, 0x00)),
+  Uint8List.fromList(List<int>.filled(32, 0xff)),
+  Uint8List.fromList(List<int>.generate(48, (i) => (i * 7 + 3) & 0xff)),
+];
 
 /// Runs the campaign over [_corpus] with [_target].
 ///
 /// The committed test uses the defaults (2,000 iterations, seed
 /// 632); longer ad-hoc runs import this file and pass bigger budgets.
 FuzzReport runCampaign({int maxIterations = 2000, BigInt? seed}) => fuzzTarget(
-      _corpus,
-      FuzzOptions(
-          maxIterations: maxIterations,
-          maxInputLen: 64,
-          seed: seed ?? BigInt.from(632)),
-      _target,
-    );
+  _corpus,
+  FuzzOptions(
+    maxIterations: maxIterations,
+    maxInputLen: 64,
+    seed: seed ?? BigInt.from(632),
+  ),
+  _target,
+);
 
 void main() {
   group('fuzz campaign', () {
     test('bounded run: only vm errors, reruns agree', () {
       final report = runCampaign();
-      expect(report.crashes, isEmpty,
-          reason: report.crashes
-              .map((c) =>
-                  '${c.signature} ${c.kind} ${c.frames} input=${c.minimalInput}')
-              .join('; '));
+      expect(
+        report.crashes,
+        isEmpty,
+        reason: report.crashes
+            .map(
+              (c) =>
+                  '${c.signature} ${c.kind} ${c.frames} input=${c.minimalInput}',
+            )
+            .join('; '),
+      );
       expect(report.iterations, greaterThan(100));
       expect(report.totalEdges, greaterThan(5));
     });

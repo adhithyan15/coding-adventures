@@ -54,8 +54,11 @@ void main() {
       expect(out.lastSatResult()!.isSat(), isTrue);
       final m = out.lastModel()!;
       final x = (m.get('x')! as eng.ValueInt).value;
-      expect(x >= BigInt.zero && x <= BigInt.from(100), isTrue,
-          reason: 'x=$x not in [0,100]');
+      expect(
+        x >= BigInt.zero && x <= BigInt.from(100),
+        isTrue,
+        reason: 'x=$x not in [0,100]',
+      );
     });
 
     test('lia contradiction unsat', () {
@@ -84,7 +87,9 @@ void main() {
     test('get model before check sat errors', () {
       final prog = _checkedProgram([_declareInt('x'), const ins.GetModel()]);
       expect(
-          () => Vm().execute(prog), throwsA(equals(const VmNoPriorCheckSat())));
+        () => Vm().execute(prog),
+        throwsA(equals(const VmNoPriorCheckSat())),
+      );
     });
 
     test('get model after unsat errors', () {
@@ -99,10 +104,14 @@ void main() {
     });
 
     test('get unsat core before check sat errors', () {
-      final prog =
-          _checkedProgram([_declareInt('x'), const ins.GetUnsatCore()]);
+      final prog = _checkedProgram([
+        _declareInt('x'),
+        const ins.GetUnsatCore(),
+      ]);
       expect(
-          () => Vm().execute(prog), throwsA(equals(const VmNoPriorCheckSat())));
+        () => Vm().execute(prog),
+        throwsA(equals(const VmNoPriorCheckSat())),
+      );
     });
 
     test('get unsat core after sat errors', () {
@@ -172,8 +181,10 @@ void main() {
         const ins.Echo(msg: 'c'),
         const ins.Echo(msg: 'd'), // 4th → limit exceeded
       ]);
-      expect(() => Vm.withConfig(config).execute(prog),
-          throwsA(isA<VmLimitExceeded>()));
+      expect(
+        () => Vm.withConfig(config).execute(prog),
+        throwsA(isA<VmLimitExceeded>()),
+      );
     });
 
     test('scope depth limit exceeded', () {
@@ -184,8 +195,10 @@ void main() {
         const ins.PushScope(),
         const ins.PushScope(), // 3rd → limit exceeded
       ]);
-      expect(() => Vm.withConfig(config).execute(prog),
-          throwsA(isA<VmLimitExceeded>()));
+      expect(
+        () => Vm.withConfig(config).execute(prog),
+        throwsA(isA<VmLimitExceeded>()),
+      );
     });
 
     test('assertion limit exceeded', () {
@@ -196,15 +209,20 @@ void main() {
         _assertLe('x', 10),
         _assertGe('x', 1), // 3rd assertion → limit exceeded
       ]);
-      expect(() => Vm.withConfig(config).execute(prog),
-          throwsA(isA<VmLimitExceeded>()));
+      expect(
+        () => Vm.withConfig(config).execute(prog),
+        throwsA(isA<VmLimitExceeded>()),
+      );
     });
   });
 
   group('convenience functions', () {
     test('check sat fn works', () {
-      final prog = _checkedProgram(
-          [_declareInt('x'), _assertGe('x', 0), const ins.CheckSat()]);
+      final prog = _checkedProgram([
+        _declareInt('x'),
+        _assertGe('x', 0),
+        const ins.CheckSat(),
+      ]);
       final r = checkSat(prog);
       expect(r.isSat(), isTrue);
     });
@@ -306,11 +324,13 @@ void main() {
       final out = Vm().execute(prog);
       expect(out.satResults.length, equals(3));
       final kinds = out.satResults
-          .map((r) => r.isSat()
-              ? 'sat'
-              : r.isUnsat()
-                  ? 'unsat'
-                  : 'unknown')
+          .map(
+            (r) => r.isSat()
+                ? 'sat'
+                : r.isUnsat()
+                ? 'unsat'
+                : 'unknown',
+          )
           .toList();
       expect(kinds, equals(['sat', 'unsat', 'sat']));
     });

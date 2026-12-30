@@ -28,10 +28,11 @@ import 'package:coding_adventures_constraint_instructions/constraint_instruction
 /// Resource limits for the VM.
 class Config {
   /// Construct with defaults, overriding fields as needed.
-  Config(
-      {this.maxInstrs = 10000,
-      this.maxScopeDepth = 100,
-      this.maxAssertions = 10000});
+  Config({
+    this.maxInstrs = 10000,
+    this.maxScopeDepth = 100,
+    this.maxAssertions = 10000,
+  });
 
   /// Maximum number of instructions to execute before returning
   /// [VmLimitExceeded]. Default: 10 000.
@@ -153,10 +154,10 @@ final class VmEngineError extends VmError {
 /// The output produced by executing a [ins.Program].
 class VmOutput {
   VmOutput()
-      : satResults = [],
-        models = [],
-        trace = [],
-        instructionsExecuted = 0;
+    : satResults = [],
+      models = [],
+      trace = [],
+      instructionsExecuted = 0;
 
   /// Result of each `CheckSat` in execution order.
   final List<eng.SolverResult> satResults;
@@ -229,7 +230,8 @@ class Vm {
       // Instruction count limit.
       if (out.instructionsExecuted >= config.maxInstrs) {
         throw VmLimitExceeded(
-            'instruction limit (${config.maxInstrs}) exceeded');
+          'instruction limit (${config.maxInstrs}) exceeded',
+        );
       }
       out.instructionsExecuted += 1;
       _executeOne(instr, out);
@@ -253,7 +255,8 @@ class Vm {
         _totalAssertions += 1;
         if (_totalAssertions > config.maxAssertions) {
           throw VmLimitExceeded(
-              'assertion limit (${config.maxAssertions}) exceeded');
+            'assertion limit (${config.maxAssertions}) exceeded',
+          );
         }
         _engine.assertPred(pred);
       case ins.CheckSat():
@@ -292,7 +295,8 @@ class Vm {
         // Scope depth limit.
         if (_scopeStack.length >= config.maxScopeDepth) {
           throw VmLimitExceeded(
-              'scope depth limit (${config.maxScopeDepth}) exceeded');
+            'scope depth limit (${config.maxScopeDepth}) exceeded',
+          );
         }
         _scopeStack.add((_engine.snapshot(), _totalAssertions));
       case ins.PopScope():

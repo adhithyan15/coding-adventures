@@ -43,11 +43,11 @@ bool _outputsEqual(VmOutput a, VmOutput b) {
 
 Gen<core.Predicate> _pred(int depth) {
   Gen<core.Predicate> atom() => Gen.oneOf([
-        Gen.boolean().map(core.PBool.new),
-        Gen.constant(core.PVar('x')),
-        Gen.constant(core.PVar('p')),
-        Gen.integer(BigInt.zero, BigInt.from(20)).map(core.PInt.new),
-      ]);
+    Gen.boolean().map(core.PBool.new),
+    Gen.constant(core.PVar('x')),
+    Gen.constant(core.PVar('p')),
+    Gen.integer(BigInt.zero, BigInt.from(20)).map(core.PInt.new),
+  ]);
   if (depth <= 0) {
     return atom();
   }
@@ -64,18 +64,20 @@ Gen<core.Predicate> _pred(int depth) {
 }
 
 Gen<ins.ConstraintInstr> _instr() => Gen.oneOf([
-      Gen.constant(ins.DeclareVar(name: 'x', sort: const core.SortInt())),
-      Gen.constant(ins.DeclareVar(name: 'p', sort: const core.SortBool())),
-      _pred(2).map((p) => ins.Assert(pred: p)),
-      Gen.constant(const ins.CheckSat()),
-      Gen.constant(const ins.GetModel()),
-      Gen.constant(const ins.GetUnsatCore()),
-      Gen.constant(const ins.PushScope()),
-      Gen.constant(const ins.PopScope()),
-      Gen.constant(const ins.Reset()),
-      Gen.integer(BigInt.zero, BigInt.from(20))
-          .map((i) => ins.Echo(msg: 'm${i.toInt()}')),
-    ]);
+  Gen.constant(ins.DeclareVar(name: 'x', sort: const core.SortInt())),
+  Gen.constant(ins.DeclareVar(name: 'p', sort: const core.SortBool())),
+  _pred(2).map((p) => ins.Assert(pred: p)),
+  Gen.constant(const ins.CheckSat()),
+  Gen.constant(const ins.GetModel()),
+  Gen.constant(const ins.GetUnsatCore()),
+  Gen.constant(const ins.PushScope()),
+  Gen.constant(const ins.PopScope()),
+  Gen.constant(const ins.Reset()),
+  Gen.integer(
+    BigInt.zero,
+    BigInt.from(20),
+  ).map((i) => ins.Echo(msg: 'm${i.toInt()}')),
+]);
 
 /// Run [program] twice on fresh VMs; both runs must agree exactly
 /// (same output, or the same thrown [VmError]).
@@ -183,7 +185,7 @@ void main() {
             }
             final msgs = [
               for (final i in instrs)
-                if (i is ins.Echo) i.msg
+                if (i is ins.Echo) i.msg,
             ];
             if (out.trace.length != msgs.length) {
               return false;

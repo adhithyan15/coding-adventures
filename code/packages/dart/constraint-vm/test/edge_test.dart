@@ -16,26 +16,38 @@ void main() {
     test('errors compare hash and print', () {
       expect(const VmNoModel(), equals(const VmNoModel()));
       expect(const VmNoModel().hashCode, equals(0x0de1));
-      expect(const VmNoModel().toString(),
-          equals('get-model: last check-sat was not SAT'));
+      expect(
+        const VmNoModel().toString(),
+        equals('get-model: last check-sat was not SAT'),
+      );
       expect(const VmNoUnsatCore(), equals(const VmNoUnsatCore()));
       expect(const VmNoUnsatCore().hashCode, equals(0xC0E));
-      expect(const VmNoUnsatCore().toString(),
-          equals('get-unsat-core: last check-sat was not UNSAT'));
+      expect(
+        const VmNoUnsatCore().toString(),
+        equals('get-unsat-core: last check-sat was not UNSAT'),
+      );
       expect(const VmNoPriorCheckSat(), equals(const VmNoPriorCheckSat()));
       expect(const VmNoPriorCheckSat().hashCode, equals(0x9C));
-      expect(const VmNoPriorCheckSat().toString(),
-          equals('get-model/get-unsat-core: no prior check-sat'));
+      expect(
+        const VmNoPriorCheckSat().toString(),
+        equals('get-model/get-unsat-core: no prior check-sat'),
+      );
       expect(const VmUnmatchedPop(), equals(const VmUnmatchedPop()));
       expect(const VmUnmatchedPop().hashCode, equals(0x90));
       expect(
-          const VmUnmatchedPop().toString(), equals('pop: no matching push'));
+        const VmUnmatchedPop().toString(),
+        equals('pop: no matching push'),
+      );
       expect(const VmLimitExceeded('x'), equals(const VmLimitExceeded('x')));
-      expect(const VmLimitExceeded('x'),
-          isNot(equals(const VmLimitExceeded('y'))));
+      expect(
+        const VmLimitExceeded('x'),
+        isNot(equals(const VmLimitExceeded('y'))),
+      );
       expect(const VmLimitExceeded('x').hashCode, equals('x'.hashCode));
       expect(
-          const VmLimitExceeded('x').toString(), equals('limit exceeded: x'));
+        const VmLimitExceeded('x').toString(),
+        equals('limit exceeded: x'),
+      );
       expect(const VmEngineError('x'), equals(const VmEngineError('x')));
       expect(const VmEngineError('x'), isNot(equals(const VmEngineError('y'))));
       expect(const VmEngineError('x').hashCode, equals('x'.hashCode));
@@ -43,7 +55,9 @@ void main() {
       // Distinct variants never compare equal.
       expect(const VmNoModel(), isNot(equals(const VmNoUnsatCore())));
       expect(
-          const VmLimitExceeded('x'), isNot(equals(const VmEngineError('x'))));
+        const VmLimitExceeded('x'),
+        isNot(equals(const VmEngineError('x'))),
+      );
       // Errors are exceptions.
       expect(const VmNoModel(), isA<Exception>());
     });
@@ -96,10 +110,12 @@ void main() {
   group('vm state handling', () {
     test('execute continues state across programs', () {
       final vm = Vm();
-      vm.execute(ins.Program([
-        ins.DeclareVar(name: 'x', sort: const core.SortInt()),
-        ins.Assert(pred: core.PGe(core.PVar('x'), core.PInt(BigInt.zero))),
-      ]));
+      vm.execute(
+        ins.Program([
+          ins.DeclareVar(name: 'x', sort: const core.SortInt()),
+          ins.Assert(pred: core.PGe(core.PVar('x'), core.PInt(BigInt.zero))),
+        ]),
+      );
       // No reset: the second program sees x and its assertion.
       final out = vm.execute(ins.Program([const ins.CheckSat()]));
       expect(out.lastSatResult()!.isSat(), isTrue);
@@ -108,19 +124,25 @@ void main() {
 
     test('reset clears everything', () {
       final vm = Vm();
-      vm.execute(ins.Program([
-        ins.DeclareVar(name: 'x', sort: const core.SortInt()),
-        ins.Assert(pred: core.PGe(core.PVar('x'), core.PInt(BigInt.from(10)))),
-        ins.Assert(pred: core.PLe(core.PVar('x'), core.PInt(BigInt.from(5)))),
-        const ins.CheckSat(),
-        const ins.PushScope(),
-      ]));
+      vm.execute(
+        ins.Program([
+          ins.DeclareVar(name: 'x', sort: const core.SortInt()),
+          ins.Assert(
+            pred: core.PGe(core.PVar('x'), core.PInt(BigInt.from(10))),
+          ),
+          ins.Assert(pred: core.PLe(core.PVar('x'), core.PInt(BigInt.from(5)))),
+          const ins.CheckSat(),
+          const ins.PushScope(),
+        ]),
+      );
       vm.reset();
       final out = vm.execute(ins.Program([const ins.CheckSat()]));
       expect(out.lastSatResult()!.isSat(), isTrue);
       // The pushed scope is gone too.
-      expect(() => vm.execute(ins.Program.unchecked([const ins.PopScope()])),
-          throwsA(isA<VmUnmatchedPop>()));
+      expect(
+        () => vm.execute(ins.Program.unchecked([const ins.PopScope()])),
+        throwsA(isA<VmUnmatchedPop>()),
+      );
     });
 
     test('reset instruction clears the scope stack', () {
@@ -141,7 +163,9 @@ void main() {
         const ins.GetModel(),
       ]);
       expect(
-          () => Vm().execute(prog), throwsA(equals(const VmNoPriorCheckSat())));
+        () => Vm().execute(prog),
+        throwsA(equals(const VmNoPriorCheckSat())),
+      );
     });
 
     test('pop restores the assertion budget', () {
@@ -157,9 +181,10 @@ void main() {
       expect(() => vm.execute(eaten), returnsNormally);
       // But one more assertion trips the limit.
       expect(
-          () => vm
-              .execute(ins.Program([ins.Assert(pred: const core.PBool(true))])),
-          throwsA(isA<VmLimitExceeded>()));
+        () =>
+            vm.execute(ins.Program([ins.Assert(pred: const core.PBool(true))])),
+        throwsA(isA<VmLimitExceeded>()),
+      );
     });
 
     test('get model after unknown errors', () {
@@ -208,15 +233,22 @@ void main() {
       }
 
       expect(
-          run(Config(maxInstrs: 1),
-              [const ins.Echo(msg: 'a'), const ins.Echo(msg: 'b')]),
-          equals(const VmLimitExceeded('instruction limit (1) exceeded')));
+        run(Config(maxInstrs: 1), [
+          const ins.Echo(msg: 'a'),
+          const ins.Echo(msg: 'b'),
+        ]),
+        equals(const VmLimitExceeded('instruction limit (1) exceeded')),
+      );
       expect(
-          run(Config(maxAssertions: 0),
-              [ins.Assert(pred: const core.PBool(true))]),
-          equals(const VmLimitExceeded('assertion limit (0) exceeded')));
-      expect(run(Config(maxScopeDepth: 0), [const ins.PushScope()]),
-          equals(const VmLimitExceeded('scope depth limit (0) exceeded')));
+        run(Config(maxAssertions: 0), [
+          ins.Assert(pred: const core.PBool(true)),
+        ]),
+        equals(const VmLimitExceeded('assertion limit (0) exceeded')),
+      );
+      expect(
+        run(Config(maxScopeDepth: 0), [const ins.PushScope()]),
+        equals(const VmLimitExceeded('scope depth limit (0) exceeded')),
+      );
     });
   });
 
