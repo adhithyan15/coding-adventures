@@ -117,7 +117,29 @@ occurred. A finite vertex-deletion connectivity SAT encoding is
 feasible, but no solver run or certificate is claimed. Independent
 correctness/security review passed at exact staged tree
 `ba0bc92ad1f5c75d09e74179c5997a325cfd7789`, warehouse-only.
-CI-S19/security history scan, warehouse upload and fresh remote
-verification remain pending. PR, hosted CI, merge and any second queue
-request are held for the P0 corpus release sequence; the Python
-bridges export overlap also requires a future restack.
+Exact implementation commit `2c389e9aaaa785a69efc54352f68ac98b5b2e340`
+passed CI-S19/security review: the full history scan had only eight
+generated Codex author/committer mail hits (log SHA-256
+`1a0a211caa5e869910ae6757460ef608a1a0775397b4eccaa2c6770e9ce49530`);
+private, trigger and open-PR gates passed. One-time reviewed warehouse
+upload succeeded, and an independent fresh ls-remote/fetch verified
+that exact commit, tree `ba32c65803dbdad4dcaee73ee4b7b3bdba930131`,
+source/test blobs and trailers with no remote/local diff. The durable
+backlog pin and its docs-only normal plan are recorded separately. PR,
+hosted CI, merge and any second queue request are held for the P0
+corpus release sequence; the Python bridges export overlap also
+requires a future restack.
+
+The docs-only disposable simulation
+`b43369df500e444559ccb244d077f04e0a778d01` has exact
+implementation parent `2c389e9aaaa785a69efc54352f68ac98b5b2e340`
+and staged metadata tree `76f754a582d07003f17add5c108ffa45fba7ed8e`.
+Its normal validated plan discovered 6,538 packages, no package files
+changed, all 33 special jobs false and orphan checks OK (log/JSON
+SHA-256 `f8f0a1b12b289457e3fa6c4f75502ae02a6acd75b339040f25f940d0ea326f90` /
+`161708b94fbd13128809579f3c7e04b1fc2843535fa3e5fa1eac8b2de4d84172`).
+This is planner evidence, not a package BUILD run.
+Independent docs-only review passed at exact staged tree
+`63083dc26b9dc9c8f03758d6c15a7b53b8d7005a`.
+Metadata CI-S19/security scan, warehouse upload and final fresh remote
+verification remain pending.
