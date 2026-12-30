@@ -127,6 +127,11 @@ and uses it for the CLI smoke checks. That is the entry point npm installs.
 The archive stores the canonical TFV self-corpus as a JSON string. The CLI
 decodes it before parsing TFV. A `TF_CORPUS` override is still a raw TFV file.
 
+After `npm ci`, run `npm run test:coverage:source` to write
+`dist/source-coverage.lcov` for the original TypeScript modules. The source
+lane resolves test imports to `src/`. Its CLI tests still launch the compiled
+entry point. The release judge checks each source file's recorded coverage.
+
 ## Host services
 
 `src/` reads no environment and owns no output stream. The sabotage mode arrives
