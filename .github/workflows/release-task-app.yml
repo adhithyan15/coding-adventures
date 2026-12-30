@@ -7,6 +7,8 @@ on:
     branches: [main]
     paths:
       - .github/workflows/release-task-app.yml
+      - code/scripts/ci/install_gradle.py
+      - code/scripts/tests/test_install_gradle.py
       - code/scripts/taskapp_release.py
       - code/scripts/tests/test_taskapp_release.py
       # The generic half of the upgrade/corrupt-recovery gate lives here and
@@ -328,9 +330,16 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      # Gradle from our own script, not a third-party action: an exact
+      # version, refused unless its SHA-256 matches. No cache is restored.
       - name: Set up Gradle
         if: matrix.backend == 'compose'
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        shell: bash
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then python=python; else python=python3; fi
+          "$python" -I code/scripts/ci/install_gradle.py
 
       - name: Install Linux Rust build dependencies
         if: runner.os == 'Linux'

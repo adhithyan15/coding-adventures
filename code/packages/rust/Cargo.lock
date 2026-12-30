@@ -9145,6 +9145,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingotg1-render"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "ingotg1-isa",
+ "ingotg1-netlist",
+ "vcd-writer",
+]
+
+[[package]]
 name = "inout"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1400,6 +1400,7 @@ members = [
     "ingotg1-isa",
     "ingotg1-lockstep",
     "ingotg1-netlist",
+    "ingotg1-render",
     "ingot8-isa-table-check",
     "ingot8-isa",
     "ingot8-oracle-ledger",
