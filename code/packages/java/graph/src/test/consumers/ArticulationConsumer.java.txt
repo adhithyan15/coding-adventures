@@ -1,0 +1,36 @@
+import com.codingadventures.graph.ArticulationPoints;
+import com.codingadventures.graph.Graph;
+import java.nio.file.Path;
+import java.util.Set;
+
+public final class ArticulationConsumer {
+    public static void main(String[] args) throws Exception {
+        Path copiedJar = Path.of(args[0]).toRealPath();
+        Path loaded = Path.of(
+                ArticulationPoints.class.getProtectionDomain().getCodeSource().getLocation().toURI())
+                .toRealPath();
+        if (!loaded.equals(copiedJar)) throw new AssertionError("loaded from source checkout");
+
+        Graph graph = new Graph();
+        graph.addNode("isolated");
+        graph.addEdge("α", "middle", 0);
+        graph.addEdge("middle", "ω", 2);
+        if (!ArticulationPoints.articulationPoints(graph).equals(Set.of("middle"))) {
+            throw new AssertionError("zero-weight path cut");
+        }
+        graph.addEdge("α", "ω", 0);
+        if (!ArticulationPoints.articulationPoints(graph).isEmpty()) {
+            throw new AssertionError("cycle has no cut");
+        }
+        graph.removeEdge("α", "ω");
+        graph.addEdge("isolated", "isolated", 0);
+        if (!ArticulationPoints.articulationPoints(graph).equals(Set.of("middle"))) {
+            throw new AssertionError("disconnected self-loop does not cut");
+        }
+        graph.removeNode("ω");
+        if (!ArticulationPoints.articulationPoints(graph).isEmpty()) {
+            throw new AssertionError("removal removes cut");
+        }
+        System.out.println("copied Java articulation JAR consumer passed");
+    }
+}

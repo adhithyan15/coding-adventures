@@ -24,6 +24,7 @@ public final class GraphTest {
         test(suite, "connectedComponentsSplitDisconnectedSubgraphs", GraphTest::connectedComponentsSplitDisconnectedSubgraphs);
         test(suite, "removingMissingNodeThrows", GraphTest::removingMissingNodeThrows);
         test(suite, "propertyBagsTrackGraphNodeAndEdgeMetadata", GraphTest::propertyBagsTrackGraphNodeAndEdgeMetadata);
+        ArticulationPointsTest.addTo(suite);
         System.exit(L0Runner.runMain(suite, args));
     }
 
