@@ -274,10 +274,10 @@ describe("ParseErrors", () => {
 
   it("should throw on unexpected character", () => {
     /** An unexpected character raises an error. */
-    expect(() => parseParserGrammar("program = NUMBER @ ;")).toThrow(
+    expect(() => parseParserGrammar("program = NUMBER % ;")).toThrow(
       ParserGrammarError
     );
-    expect(() => parseParserGrammar("program = NUMBER @ ;")).toThrow(
+    expect(() => parseParserGrammar("program = NUMBER % ;")).toThrow(
       /Unexpected character/
     );
   });

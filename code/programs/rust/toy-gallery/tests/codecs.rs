@@ -31,7 +31,7 @@ use image_codec_jpeg::{decode_jpeg_detailed, encode_jpeg, DecodeLimits};
 use image_oracle::{CodecUnderTest, Refusal};
 use support::{gif, picture, At, Shelf};
 use toy_gallery::app::{ingest, GalleryLimits, IngestError, Upload};
-use toy_gallery::codecs::{Gif, Jpeg, MAX_ADAPTER_PIXELS};
+use toy_gallery::codecs::{Gif, Jpeg, Png, MAX_ADAPTER_PIXELS};
 
 const JPEG: Jpeg = Jpeg {
     max_pixels: 1 << 26,
@@ -124,6 +124,9 @@ fn cwe_789_an_unbounded_pixel_limit_is_clamped() {
     let any_gif = Gif {
         max_pixels: u64::MAX,
     };
+    let png = Png {
+        max_pixels: u64::MAX,
+    };
     assert_eq!(MAX_ADAPTER_PIXELS, 1 << 26);
     // Each file declares `width` x `height` and holds almost no data. The first
     // size is one column over the ceiling: small enough that an adapter without
@@ -140,9 +143,15 @@ fn cwe_789_an_unbounded_pixel_limit_is_clamped() {
         let mut gif_file = gif(1, 1, 7);
         gif_file[6..8].copy_from_slice(&width.to_le_bytes());
         gif_file[8..10].copy_from_slice(&height.to_le_bytes());
+        // A PNG signature and `IHDR`, with no pixel data at all.
+        let mut png_file = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        png_file.extend_from_slice(&u32::from(width).to_be_bytes());
+        png_file.extend_from_slice(&u32::from(height).to_be_bytes());
+        png_file.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
         for (codec, file) in [
             (&jpeg as &dyn CodecUnderTest, jpeg_file),
             (&any_gif, gif_file),
+            (&png, png_file),
         ] {
             let refusal = codec.decode(&file).err();
             assert_eq!(

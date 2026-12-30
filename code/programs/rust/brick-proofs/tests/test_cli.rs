@@ -141,7 +141,11 @@ fn scratch() -> (Scratch, Ctx) {
         "gpio",
         "input_sync",
         "port_latch",
+        "read_reg",
         "ripple_adder",
+        "rom_image",
+        // not a brick: the model of the rom-cut, which rom_image imports
+        "rom_model",
         "vga_timing",
     ] {
         std::fs::copy(
@@ -154,19 +158,25 @@ fn scratch() -> (Scratch, Ctx) {
         "gpio",
         "input_sync",
         "port_latch",
+        "read_reg",
         "ripple_adder",
+        "rom_image",
         "vga_timing",
     ]
     .map(String::from)
     .into_iter()
-    .collect();
-    std::fs::write(models.join("mod.rs"), render(Kind::Models, &names)).unwrap();
+    .collect::<std::collections::BTreeSet<_>>();
+    let mut with_cut = names.clone();
+    with_cut.insert("rom_model".to_string());
+    std::fs::write(models.join("mod.rs"), render(Kind::Models, &with_cut)).unwrap();
     std::fs::create_dir_all(ctx.program_dir.join("src/bricks")).unwrap();
     for m in [
         "gpio",
         "input_sync",
         "port_latch",
+        "read_reg",
         "ripple_adder",
+        "rom_image",
         "vga_timing",
     ] {
         std::fs::copy(
@@ -192,7 +202,9 @@ fn scratch() -> (Scratch, Ctx) {
         "gpio",
         "input-sync",
         "port-latch",
+        "read-reg",
         "ripple-adder",
+        "rom-image",
         "vga-timing",
     ] {
         std::fs::copy(
@@ -212,7 +224,7 @@ fn gen_then_check_then_every_way_check_fails() {
     assert_eq!(run_with(&Cmd::Check, &b, &ctx).0, 2);
     let (code, out, err) = run_with(&Cmd::Gen, &b, &ctx);
     assert_eq!((code, err.len()), (0, 0), "{err:?}");
-    assert_eq!(out.len(), 6, "five receipts and the versions table");
+    assert_eq!(out.len(), 8, "seven receipts and the versions table");
     let (code, out, _) = run_with(&Cmd::Check, &b, &ctx);
     assert_eq!(code, 0);
     assert!(out.iter().all(|l| l.ends_with("is current")));
@@ -221,7 +233,9 @@ fn gen_then_check_then_every_way_check_fails() {
         "receipts/gpio.txt",
         "receipts/input-sync.txt",
         "receipts/port-latch.txt",
+        "receipts/read-reg.txt",
         "receipts/ripple-adder.txt",
+        "receipts/rom-image.txt",
         "receipts/vga-timing.txt",
         "brick-versions.lock",
     ] {
@@ -395,7 +409,7 @@ fn index_through_the_command_line() {
     assert!(err[0].contains("index-stale"));
     let (code, out, _) = run_with(&Cmd::Index, &b, &ctx);
     assert_eq!(code, 0);
-    assert!(out[0].contains("(6 entries)"));
+    assert!(out[0].contains("(8 entries)"));
     assert_eq!(run_with(&Cmd::IndexCheck, &b, &ctx).0, 0);
     // a stray file refuses the rewrite
     std::fs::write(ctx.program_dir.join("src/bricks/NOTES.txt"), "").unwrap();
@@ -414,7 +428,7 @@ fn index_through_the_command_line() {
 #[test]
 fn current_rows_are_the_registered_modules() {
     let rows = current_rows(&bricks::all()).unwrap();
-    assert_eq!(rows.len(), 13);
+    assert_eq!(rows.len(), 17);
     assert_eq!(rows.iter().filter(|r| r.name == "gpio").count(), 3);
     assert_eq!(rows.iter().filter(|r| r.name == "ripple-adder").count(), 2);
     assert_eq!(rows.iter().filter(|r| r.name == "vga-timing").count(), 4);

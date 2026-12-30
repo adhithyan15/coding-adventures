@@ -362,6 +362,11 @@ designed here:
 | `insertBefore` | not in `tree`; `append` and `replaceChildren` only |
 | `classList`, per-property `style` | whole `class` attribute and `setStyleText` only |
 
+For the canvas row there is an interim narrow bridge:
+`paint-vm-canvas`'s `createCanvasVM(host)` injects `Path2D`, `ImageData` and
+`OffscreenCanvas` (default `globalThis`; the 2D context is already a per-call
+argument) until `DomPort` gains a canvas port.
+
 ### React
 
 21 of the 43 DOM-touching packages import React, 17 call `createRoot`, and the
@@ -437,8 +442,8 @@ migration `be5e369bdb7bd` (Wave 36).
    the DOM without declaring `jsdom` are not in those waves and still need the
    same change. `@coding-adventures/window-canvas` is already off the legacy
    inventory. `@coding-adventures/paint-vm-canvas` (in E6) declares `jsdom`,
-   and `DomPort` has no canvas port, so how its code takes a canvas is an
-   unfilled gap; the earlier "pilot pair" plan is withdrawn. React packages
+   and `DomPort` has no canvas port: until it does, the package leaves `jsdom`
+   through the interim `createCanvasVM(host)` bridge above. The earlier "pilot pair" plan is withdrawn. React packages
    follow the three options above (E6 to E8 list several, and a `DomPort`
    alone does not move them); option 1 and 2 work can start earlier.
 5. **Retiring the tooling.** When the legacy directory holds only deliberate

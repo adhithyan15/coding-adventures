@@ -2,7 +2,7 @@ use coding_adventures_html_lexer::HtmlScriptingMode;
 use coding_adventures_html_parser::{
     parse_html_fragment_for_context_with_diagnostics_and_options,
     parse_html_fragment_for_context_with_options, parse_html_with_diagnostics_and_options,
-    parse_html_with_options, HtmlParseOptions,
+    parse_html_with_options, HtmlDocumentMode, HtmlParseOptions,
 };
 use dom_core::{Document, DocumentType, Element, Node};
 use std::collections::BTreeMap;
@@ -20,10 +20,13 @@ pub fn expected_failures() -> BTreeMap<&'static str, &'static str> {
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(|line| {
-            let (source, reason) = line
-                .split_once(" — ")
-                .unwrap_or_else(|| panic!("expected-failure line needs `<source> — <reason>`: {line:?}"));
-            assert!(!reason.trim().is_empty(), "expected failure {source} has no reason");
+            let (source, reason) = line.split_once(" — ").unwrap_or_else(|| {
+                panic!("expected-failure line needs `<source> — <reason>`: {line:?}")
+            });
+            assert!(
+                !reason.trim().is_empty(),
+                "expected failure {source} has no reason"
+            );
             (source.trim(), reason.trim())
         })
         .collect()
@@ -47,6 +50,9 @@ pub struct TreeConstructionCase {
     #[allow(dead_code)]
     pub scripting_flagged: bool,
     pub fragment_context: Option<String>,
+    /// `#form-ancestor`: the fragment's context element sits inside a form, in
+    /// a no-quirks document.
+    pub form_ancestor: bool,
     #[allow(dead_code)]
     pub expected_errors: Vec<String>,
     pub document: Vec<String>,
@@ -80,6 +86,7 @@ pub fn parse_tree_construction_cases(raw: &str) -> Vec<TreeConstructionCase> {
         let mut scripting = HtmlScriptingMode::Enabled;
         let mut scripting_flagged = false;
         let mut fragment_context = None;
+        let mut form_ancestor = false;
         while let Some(line) = lines.next() {
             if line == "#document" {
                 break;
@@ -93,7 +100,9 @@ pub fn parse_tree_construction_cases(raw: &str) -> Vec<TreeConstructionCase> {
                 );
                 continue;
             }
-            if line == "#script-off" {
+            if line == "#form-ancestor" {
+                form_ancestor = true;
+            } else if line == "#script-off" {
                 scripting = HtmlScriptingMode::Disabled;
                 scripting_flagged = true;
             } else if line == "#script-on" {
@@ -121,6 +130,7 @@ pub fn parse_tree_construction_cases(raw: &str) -> Vec<TreeConstructionCase> {
             scripting,
             scripting_flagged,
             fragment_context,
+            form_ancestor,
             expected_errors,
             document,
         });
@@ -130,13 +140,26 @@ pub fn parse_tree_construction_cases(raw: &str) -> Vec<TreeConstructionCase> {
 }
 
 #[allow(dead_code)]
+pub fn options_for_tree_case(
+    case: &TreeConstructionCase,
+    scripting: HtmlScriptingMode,
+) -> HtmlParseOptions {
+    let mut options = HtmlParseOptions {
+        scripting,
+        ..HtmlParseOptions::default()
+    };
+    if case.form_ancestor {
+        options.fragment_has_form_ancestor = true;
+        options.fragment_document_mode = HtmlDocumentMode::NoQuirks;
+    }
+    options
+}
+
+#[allow(dead_code)]
 pub fn actual_diagnostic_codes_for_tree_case(
     case: &TreeConstructionCase,
 ) -> Result<Vec<String>, String> {
-    let options = HtmlParseOptions {
-        scripting: case.scripting,
-        ..HtmlParseOptions::default()
-    };
+    let options = options_for_tree_case(case, case.scripting);
 
     let (lexer_diagnostics, parser_diagnostics) =
         if let Some(fragment_context) = &case.fragment_context {
@@ -174,10 +197,7 @@ pub fn actual_dom_dump_with_scripting(
     case: &TreeConstructionCase,
     scripting: HtmlScriptingMode,
 ) -> Result<Vec<String>, String> {
-    let options = HtmlParseOptions {
-        scripting,
-        ..HtmlParseOptions::default()
-    };
+    let options = options_for_tree_case(case, scripting);
 
     if let Some(fragment_context) = &case.fragment_context {
         return parse_html_fragment_for_context_with_options(&case.data, fragment_context, options)

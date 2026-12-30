@@ -368,6 +368,19 @@ with SqliteFileBackend("app.db") as b:
 - **Rollback journal only.** WAL is a separate, larger effort and is
   deliberately deferred.
 - **Single-process, single-writer.** No POSIX advisory locks in v1.
+- **Our journal is `<db>-rjournal`.** A `<db>-journal` file (sqlite3's name)
+  beside a database makes open raise `ForeignJournalError`; resolve it with
+  the tool that wrote it.
+- **DDL is all-or-nothing.** A failed `CREATE`/`DROP`/`ALTER` leaves nothing
+  behind, staged or committed.
+- **Commits are all-or-nothing on a failing disk.** Disk full, I/O errors,
+  power cuts and journal bit flips are injected in `tests/test_durability.py`
+  through the `FileSystem` port
+  (`SqliteFileBackend(path, fs=...)`). A damaged journal raises
+  `JournalError` and is left in place; do not delete it without a copy, the
+  database may be half written. The journal is not SQLite's format, so after
+  a crash open the database with this package before `sqlite3`.
+- **Other language ports are frozen.** These fixes are Python only.
 - **Pure Python.** No C extensions, no `ctypes`. Speed is not the goal —
   faithfulness to the file format is.
 
@@ -381,7 +394,8 @@ order.
 ./BUILD
 ```
 
-Runs `ruff` over `src/` and `tests/`, then `pytest` with `--cov-fail-under=95`.
+Runs `tests/run_tests.py`, the TAP runner from `test-bootstrap` (Python 3.12+).
+Lint separately with `ruff check src tests`.
 
 ## References
 

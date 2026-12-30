@@ -33,6 +33,10 @@ def case_with_provider(provider, revision: str):
 
 
 class CaseOwnedContextSelectionTests(unittest.TestCase):
+    @unittest.skipUnless(
+        cli_tests.HAS_POSIX_PINNED_FILESYSTEM,
+        "actual producer capture requires POSIX pinned-directory reads",
+    )
     def test_actual_capture_keeps_module_context_identity_during_requests(self) -> None:
         original = cli_tests._context
         observed: list[tuple[str, object]] = []
@@ -54,6 +58,10 @@ class CaseOwnedContextSelectionTests(unittest.TestCase):
         finally:
             capture.close()
 
+    @unittest.skipUnless(
+        cli_tests.HAS_POSIX_PINNED_FILESYSTEM,
+        "actual producer capture requires POSIX pinned-directory reads",
+    )
     def test_provider_exception_is_observed_before_capture_failure(self) -> None:
         original = cli_tests._context
         observed: list[tuple[str, object]] = []
@@ -110,13 +118,14 @@ class CaseOwnedContextSelectionTests(unittest.TestCase):
         )
         self.assertEqual(ordinary._context("full-run"), cli_tests._context("full-run"))
 
+        root = Path(__file__).resolve().parent
         profile = cli_tests.InstalledCliProfile(
-            Path("/usr/bin/python3"),
-            Path("/tmp"),
-            (Path("/tmp/data.jsonl"), Path("/tmp/config.json"), Path("/tmp/graph.json")),
+            root / "python.exe",
+            root,
+            (root / "data.jsonl", root / "config.json", root / "graph.json"),
             OTHER_REVISION,
             "Python 3.13.17",
-            Path("/tmp/captures"),
+            root / "captures",
         )
         installed = cli_tests.PublicLifecycleCliTests(
             "test_train_resume_and_offline_inference_match_independent_oracles"

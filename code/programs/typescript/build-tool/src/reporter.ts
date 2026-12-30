@@ -153,8 +153,17 @@ export function formatReport(results: Map<string, BuildResult>): string {
  * Print a summary table of build results to the console.
  *
  * @param results - Mapping from package name to BuildResult.
+ * @param write - Where the text goes. Omit it to print to standard output;
+ *                a test passes a function that records the text instead.
  */
-export function printReport(results: Map<string, BuildResult>): void {
+export function printReport(
+  results: Map<string, BuildResult>,
+  write?: (text: string) => void,
+): void {
   const report = formatReport(results);
+  if (write !== undefined) {
+    write(report);
+    return;
+  }
   process.stdout.write(report);
 }

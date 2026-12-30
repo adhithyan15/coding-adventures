@@ -1,0 +1,97 @@
+# First-party uv setup.
+#
+# Why this exists
+# ===============
+#
+# A CI action is a program somebody else wrote, run on our runner. The action
+# that used to install uv ran in the jobs that build and check our code, so
+# whoever controlled it could choose what those jobs executed. Installing one
+# program needs only a few commands, kept here where they can be reviewed.
+#
+# What it does
+# ============
+#
+#   version="0.13.7"
+#        |
+#        v  1. refuse anything but an exact version that requirements.txt pins
+#        |  2. make a private virtual environment under RUNNER_TEMP
+#        |  3. pip install --require-hashes  (a changed wheel is refused)
+#        |  4. copy only `uv` and `uvx` into a bin directory of their own
+#        |  5. add that directory to PATH for the later steps
+#        v
+#   `uv` is the pinned release for the rest of the job.
+#
+# Step 4 matters: putting the virtual environment's own bin directory on PATH
+# would also replace the job's `python` with the environment's.
+#
+# What we deliberately do not reproduce
+# =====================================
+#
+# The replaced action could also cache uv's downloads between runs. We do not:
+# a cache is one more thing that can be tampered with, and jobs download from
+# PyPI as they would on a cold cache.
+#
+# This is a local action, so the job must check out the repository (including
+# `.github/actions`) before using it, and needs a Python with `venv`, which
+# every GitHub-hosted runner has.
+name: Set up a pinned uv
+description: Install an exact, hash-verified uv release with pip.
+
+inputs:
+  version:
+    description: Exact version (x.y.z); requirements.txt must pin the same one.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install uv from hash-pinned wheels
+      shell: bash
+      # The input travels as an environment variable, never as `${{ }}` text
+      # inside the script, so its value can only be data, not shell source.
+      env:
+        UV_PIN: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+
+        fail() {
+          echo "::error::setup-uv: $*" >&2
+          exit 1
+        }
+
+        exact='^[0-9]+\.[0-9]+\.[0-9]+$'
+        [[ "$UV_PIN" =~ $exact ]] || fail "version must be exact, got '$UV_PIN'"
+
+        requirements="$GITHUB_ACTION_PATH/requirements.txt"
+        grep -qxF -- "uv==$UV_PIN \\" "$requirements" ||
+          fail "requirements.txt does not pin uv $UV_PIN"
+
+        # Windows runners call the interpreter `python`; the others `python3`.
+        if [ "$RUNNER_OS" = "Windows" ]; then
+          python=python
+          scripts=Scripts
+          suffix=.exe
+        else
+          python=python3
+          scripts=bin
+          suffix=
+        fi
+        command -v "$python" >/dev/null || fail "$python is not installed on this runner"
+
+        dest="$RUNNER_TEMP/first-party-uv/$UV_PIN"
+        venv="$dest/venv"
+        # -I keeps the working directory (the checkout) off Python's import path.
+        "$python" -I -m venv --clear "$venv"
+        "$venv/$scripts/python$suffix" -I -m pip --isolated install \
+          --disable-pip-version-check --no-cache-dir --no-deps \
+          --only-binary=:all: --require-hashes -r "$requirements"
+
+        mkdir -p "$dest/bin"
+        cp "$venv/$scripts/uv$suffix" "$venv/$scripts/uvx$suffix" "$dest/bin/"
+        reported="$("$dest/bin/uv$suffix" --version)"
+        case "$reported" in
+          "uv $UV_PIN" | "uv $UV_PIN "*) ;;
+          *) fail "installed uv reports '$reported', not $UV_PIN" ;;
+        esac
+        echo "$dest/bin" >> "$GITHUB_PATH"
+        echo "$reported"

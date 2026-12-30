@@ -1,6 +1,6 @@
 // middleware.test.ts
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, fn } from "@coding-adventures/test-bootstrap";
 import {
   composeMiddleware,
   loggerMiddleware,
@@ -19,75 +19,92 @@ class Bump implements MosaicAction<S> {
 }
 
 describe("composeMiddleware", () => {
-  it("no-op when empty", () => {
-    const c = composeMiddleware<S>([]);
-    expect(() => c(new Bump(), { v: 0 }, { v: 1 })).not.toThrow();
+  it("returns a no-op when the input array is empty", () => {
+    const composed = composeMiddleware<S>([]);
+    // Should not throw
+    expect(() => composed(new Bump(), { v: 0 }, { v: 1 })).not.toThrow();
   });
 
-  it("returns the single middleware verbatim", () => {
+  it("returns the single middleware verbatim when only one is provided", () => {
     const m: Middleware<S> = () => {};
-    expect(composeMiddleware<S>([m])).toBe(m);
+    const composed = composeMiddleware<S>([m]);
+    expect(composed).toBe(m);
   });
 
-  it("runs in order", () => {
+  it("runs middleware in registration order", () => {
     const calls: string[] = [];
-    const c = composeMiddleware<S>([
-      () => calls.push("a"),
-      () => calls.push("b"),
-      () => calls.push("c"),
+    const composed = composeMiddleware<S>([
+      () => calls.push("first"),
+      () => calls.push("second"),
+      () => calls.push("third"),
     ]);
-    c(new Bump(), { v: 0 }, { v: 1 });
-    expect(calls).toEqual(["a", "b", "c"]);
+    composed(new Bump(), { v: 0 }, { v: 1 });
+    expect(calls).toEqual(["first", "second", "third"]);
   });
 
-  it("isolates throws", () => {
+  it("isolates throwing middleware so subsequent middleware still run", () => {
     const calls: string[] = [];
-    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const c = composeMiddleware<S>([
-      () => calls.push("a"),
+    const log = { error: fn() };
+    const composed = composeMiddleware<S>([
+      () => calls.push("first"),
       () => {
         throw new Error("boom");
       },
-      () => calls.push("c"),
-    ]);
-    c(new Bump(), { v: 0 }, { v: 1 });
-    expect(calls).toEqual(["a", "c"]);
-    expect(spy).toHaveBeenCalled();
-    spy.mockRestore();
+      () => calls.push("third"),
+    ], log);
+    composed(new Bump(), { v: 0 }, { v: 1 });
+    expect(calls).toEqual(["first", "third"]);
+    expect(log.error).toHaveBeenCalledTimes(1);
+    expect(log.error.mock.calls[0]?.[0]).toContain("middleware threw");
   });
 });
 
+function makeSink() {
+  return { groupCollapsed: fn(), log: fn(), groupEnd: fn() };
+}
+
 describe("loggerMiddleware", () => {
-  it("logs action name + changed keys", () => {
-    const g = vi.spyOn(console, "groupCollapsed").mockImplementation(() => {});
-    vi.spyOn(console, "groupEnd").mockImplementation(() => {});
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    loggerMiddleware<S>()(new Bump(), { v: 0 }, { v: 1 });
-    expect(g.mock.calls[0]?.[0]).toContain("Bump");
-    expect(g.mock.calls[0]?.[0]).toContain("v");
-    vi.restoreAllMocks();
+  it("logs action class name + changed keys", () => {
+    const sink = makeSink();
+    const m = loggerMiddleware<S>(sink);
+    m(new Bump(), { v: 0 }, { v: 1 });
+
+    expect(sink.groupCollapsed).toHaveBeenCalledTimes(1);
+    expect(sink.groupCollapsed.mock.calls[0]?.[0]).toContain("Bump");
+    expect(sink.groupCollapsed.mock.calls[0]?.[0]).toContain("v"); // the changed key
+    expect(sink.log).toHaveBeenCalledTimes(3);
+    expect(sink.groupEnd).toHaveBeenCalledTimes(1);
   });
 
-  it("'(none)' for no-op", () => {
-    const g = vi.spyOn(console, "groupCollapsed").mockImplementation(() => {});
-    vi.spyOn(console, "groupEnd").mockImplementation(() => {});
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    loggerMiddleware<S>()(new Bump(), { v: 0 }, { v: 0 });
-    expect(g.mock.calls[0]?.[0]).toContain("(none)");
-    vi.restoreAllMocks();
+  it("reports '(none)' for no-op dispatches", () => {
+    const sink = makeSink();
+    const m = loggerMiddleware<S>(sink);
+    m(new Bump(), { v: 0 }, { v: 0 });
+
+    expect(sink.groupCollapsed.mock.calls[0]?.[0]).toContain("(none)");
   });
 
-  it("atomic for non-object state", () => {
-    const g = vi.spyOn(console, "groupCollapsed").mockImplementation(() => {});
-    vi.spyOn(console, "groupEnd").mockImplementation(() => {});
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    class NA implements MosaicAction<number> {
+  it("treats non-object state as atomic", () => {
+    const sink = makeSink();
+    const m = loggerMiddleware<number>(sink);
+    class NumberAction implements MosaicAction<number> {
       apply(n: number): number {
         return n + 1;
       }
     }
-    loggerMiddleware<number>()(new NA(), 0, 1);
-    expect(g.mock.calls[0]?.[0]).toContain("<root>");
-    vi.restoreAllMocks();
+    m(new NumberAction(), 0, 1);
+
+    expect(sink.groupCollapsed.mock.calls[0]?.[0]).toContain("<root>");
+  });
+
+  it("opens the group before logging and closes it last", () => {
+    const order: string[] = [];
+    const sink = {
+      groupCollapsed: () => order.push("open"),
+      log: () => order.push("log"),
+      groupEnd: () => order.push("close"),
+    };
+    loggerMiddleware<S>(sink)(new Bump(), { v: 0 }, { v: 1 });
+    expect(order).toEqual(["open", "log", "log", "log", "close"]);
   });
 });

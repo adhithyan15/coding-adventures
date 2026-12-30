@@ -1,9 +1,24 @@
 //! Which elements a selector matches: compound, descendant, child, grouped,
 //! and pseudo selectors, through the public layout API.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
-#![allow(clippy::arithmetic_side_effects, clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-#![allow(clippy::let_underscore_must_use, clippy::integer_division_remainder_used, clippy::cast_precision_loss)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::string_slice
+)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+#![allow(
+    clippy::let_underscore_must_use,
+    clippy::integer_division_remainder_used,
+    clippy::cast_precision_loss
+)]
 
 mod common;
 
@@ -105,7 +120,10 @@ fn root_matches_only_the_document() {
         "<div style='color:black'><p>Target</p></div>",
         ":root{color:red;}"
     ));
-    assert!(is_red("<p>Target</p>", ":root{--c:red;} p{color:var(--c);}"));
+    assert!(is_red(
+        "<p>Target</p>",
+        ":root{--c:red;} p{color:var(--c);}"
+    ));
 }
 
 /// #23295: only the selector's own brackets are punctuation.
@@ -114,7 +132,10 @@ fn attribute_value_that_is_a_bracket_is_kept() {
     let html = "<p title=plain>Target</p>";
     assert!(!is_red(html, "[title=\"]\"]{color:red;}"));
     assert!(!is_red(html, "[title=\"[\"]{color:red;}"));
-    assert!(is_red("<p title=']'>Target</p>", "[title=\"]\"]{color:red;}"));
+    assert!(is_red(
+        "<p title=']'>Target</p>",
+        "[title=\"]\"]{color:red;}"
+    ));
 }
 
 /// #23121: an unknown media feature is false, not true.
@@ -127,7 +148,10 @@ fn unknown_media_features_do_not_apply() {
         "screen and (min-width: 10px) and (hover: hover)",
         "tv",
     ] {
-        assert!(!is_red(html, &format!("@media {query}{{p{{color:red;}}}}")), "{query}");
+        assert!(
+            !is_red(html, &format!("@media {query}{{p{{color:red;}}}}")),
+            "{query}"
+        );
     }
     for query in [
         "screen",
@@ -136,7 +160,10 @@ fn unknown_media_features_do_not_apply() {
         "(max-width: 900px) and (min-height: 10px)",
         "print, screen",
     ] {
-        assert!(is_red(html, &format!("@media {query}{{p{{color:red;}}}}")), "{query}");
+        assert!(
+            is_red(html, &format!("@media {query}{{p{{color:red;}}}}")),
+            "{query}"
+        );
     }
 }
 
@@ -162,7 +189,10 @@ fn the_universal_selector_does_not_restyle_text_over_its_element() {
     let html = "<p class=a>Target</p>";
     assert!(is_red(html, ".a{color:red;} *{color:blue;}"));
     assert!(is_red(html, "*{color:blue;} .a{color:red;}"));
-    assert!(is_red(html, "p{color:red !important;} *{color:blue !important;}"));
+    assert!(is_red(
+        html,
+        "p{color:red !important;} *{color:blue !important;}"
+    ));
 }
 
 /// Without whitespace a comment does not combine two type selectors, and two

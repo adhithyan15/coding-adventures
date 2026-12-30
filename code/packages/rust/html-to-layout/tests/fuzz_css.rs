@@ -2,14 +2,29 @@
 //! (CWE-20, CWE-190, CWE-248, CWE-770). Tests build with overflow checks on,
 //! so an arithmetic overflow anywhere in the pipeline fails here.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
-#![allow(clippy::arithmetic_side_effects, clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-#![allow(clippy::let_underscore_must_use, clippy::integer_division_remainder_used, clippy::cast_precision_loss)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::string_slice
+)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+#![allow(
+    clippy::let_underscore_must_use,
+    clippy::integer_division_remainder_used,
+    clippy::cast_precision_loss
+)]
 
 mod common;
 
-use common::rng::Rng;
 use common::render;
+use common::rng::Rng;
 use layout_block::layout_block;
 use layout_ir::{
     constraints_width, ExtValue, FontSpec, LayoutNode, MeasureResult, PositionedNode, SizeValue,
@@ -42,14 +57,92 @@ const PROPERTIES: &str = "color background background-image background-position 
     grid-auto-rows grid-auto-flow --v";
 
 const PIECES: &[&str] = &[
-    "0", "1", "-1", "2", "1000000000", "9223372036854775807", "18446744073709551616", "1e308",
-    "-1e999", "inf", "nan", "px", "em", "rem", "%", "fr", " ", " ", " ", "(", ")", ",", "/", ":",
-    ";", "{", "}", "\"", "'", "\\", "/*", "*/", "!important", "span ", "auto", "none", "repeat(",
-    "minmax(", "var(", "--v", "rgb(", "url(", "attr(", "counter(", "counters(", "calc(", "scale(",
-    "matrix(", "rotate(", "translate(", "blur(", "drop-shadow(", "linear-gradient(", "red", "#f00",
-    "solid", "dense", "column", "flex", "grid", "list-item", "@media ", "@import ", "screen", "and",
-    "min-width", "p", ".a", "#i", "*", ">", "+", "[", "]", "=", "::before", ":root", "é", "日",
-    "\u{0}", "\u{feff}", "\u{2028}", "\n", "\r", "\t", "\u{c}",
+    "0",
+    "1",
+    "-1",
+    "2",
+    "1000000000",
+    "9223372036854775807",
+    "18446744073709551616",
+    "1e308",
+    "-1e999",
+    "inf",
+    "nan",
+    "px",
+    "em",
+    "rem",
+    "%",
+    "fr",
+    " ",
+    " ",
+    " ",
+    "(",
+    ")",
+    ",",
+    "/",
+    ":",
+    ";",
+    "{",
+    "}",
+    "\"",
+    "'",
+    "\\",
+    "/*",
+    "*/",
+    "!important",
+    "span ",
+    "auto",
+    "none",
+    "repeat(",
+    "minmax(",
+    "var(",
+    "--v",
+    "rgb(",
+    "url(",
+    "attr(",
+    "counter(",
+    "counters(",
+    "calc(",
+    "scale(",
+    "matrix(",
+    "rotate(",
+    "translate(",
+    "blur(",
+    "drop-shadow(",
+    "linear-gradient(",
+    "red",
+    "#f00",
+    "solid",
+    "dense",
+    "column",
+    "flex",
+    "grid",
+    "list-item",
+    "@media ",
+    "@import ",
+    "screen",
+    "and",
+    "min-width",
+    "p",
+    ".a",
+    "#i",
+    "*",
+    ">",
+    "+",
+    "[",
+    "]",
+    "=",
+    "::before",
+    ":root",
+    "é",
+    "日",
+    "\u{0}",
+    "\u{feff}",
+    "\u{2028}",
+    "\n",
+    "\r",
+    "\t",
+    "\u{c}",
 ];
 
 fn soup(rng: &mut Rng, pieces: usize) -> String {
@@ -71,7 +164,9 @@ fn assert_finite_ext(value: &ExtValue, source: &str) {
     match value {
         ExtValue::Float(number) => assert!(number.is_finite(), "{number} from {source:?}"),
         ExtValue::List(list) => list.iter().for_each(|item| assert_finite_ext(item, source)),
-        ExtValue::Map(map) => map.values().for_each(|item| assert_finite_ext(item, source)),
+        ExtValue::Map(map) => map
+            .values()
+            .for_each(|item| assert_finite_ext(item, source)),
         _ => {}
     }
 }
@@ -137,7 +232,16 @@ fn fuzz_raw_stylesheets() {
 #[test]
 fn fuzz_declaration_values() {
     let properties = PROPERTIES.split_whitespace().collect::<Vec<_>>();
-    let selectors = ["p", ".g", "li::before", "*", ":root", "td", "input", "div > p"];
+    let selectors = [
+        "p",
+        ".g",
+        "li::before",
+        "*",
+        ":root",
+        "td",
+        "input",
+        "div > p",
+    ];
     let mut rng = Rng::new(0x5eed_0002);
     for round in 0..400 {
         let mut css = String::from(".g{display:grid;}");

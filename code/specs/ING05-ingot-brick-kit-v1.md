@@ -1067,6 +1067,9 @@ address or data register of a synchronous read, a single registered bus of
 *Sabotage of `read-reg`:* captures one clock late; enable ignored.
 *Consumers:* 4, 4X, 4M, 8, 8M.
 
+**The contract is written once**, in
+`code/programs/rust/brick-proofs/contracts/rom-cut.md` (B2). ING04 and ING07 point to it.
+
 **`rom-image` (contents are a parameter).**
 *Params:* `addr_w` (1..=16), `data_w` (1..=16), `image` (blob, 2.3), `read`.
 *Interface:* `addr[addr_w]` (and `clk`, `en` for `sync1`) -> `data[data_w]`;
@@ -1086,6 +1089,37 @@ reading 1; two images that differ in one word must give different module names
 *Consumers:* boot ROM (4M, 8M), FPGA profile (PF46 option B), 4001-like ROM when
 on-die, `onehot-encode` tables, golden tests. A boot ROM is `rom-image` plus
 software; the software is validated by lock-step, not by this brick.
+
+**As built (B2, #21578).** Decisions the three cards above left open, and two changes to them.
+
+* **Crate and dependency.** `rom-image` and `read-reg` are in `hnl-bricks-mem`. The builder
+  computes the image digest itself with `coding_adventures_sha256` (builders may not depend on
+  `brick-kit`, 3.1); a test in `brick-proofs` requires it to equal `brick_kit::blob::image_blob`.
+* **`rom-image` params** are `addr_w`, `data_w`, `image`, `read` (`async` or `sync1`); the depth
+  is `2^addr_w`, so `addr_w` is the depth key 2.3 asks for. The module name is
+  `rom_image_a<addr_w>_d<data_w>_<read>_<12 hex>`. An image longer than `2^addr_w` words, or a word
+  wider than `data_w`, is a typed error. The table is a shared decision diagram of `MUX2` cells,
+  capped at 32,768 distinct nodes (`ROM_MAX_NODES`); a larger one is refused, not truncated: a ROM
+  that size belongs behind `rom-cut`.
+* **`sync1` registers the address** (a `read-reg`), then reads the table. `rst`, not on the card,
+  clears the address, so after reset `data = image[0]`. `rom-image`'s ports for `sync1` are
+  `clk rst en addr -> data`.
+* **Registered sets.** `rom-image` is one brick with one kind (`comb`), so only `read=async` is
+  registered: real `addr_w=8;data_w=8` and twin `addr_w=3;data_w=4`, each with a fixed image
+  written in the brick file. `read=sync1` is built and simulated but cannot be cited. The proofs
+  program can build only registered images (a digest cannot be inverted).
+* **`read-reg`.** Params `width` (1 to 16); ports `clk rst en d -> q`, with `rst` added for the
+  reset row (2.2). Real `width=8`, twin `width=3`.
+* **`read-reg` sabotage.** "Captures one clock late" needs one more flip-flop than the netlist
+  has, so it cannot be a model sabotage over the netlist's state. It is a netlist mutant in
+  `tests/test_rom.rs`, rejected by co-simulation (`tested`). The model sabotages are enable
+  ignored, reset missing and read-through.
+* **Vote.** `hnl-verilog-votes` has one `rom-image` entry, the real registered instance, whose
+  gold model is a Verilog `case` table written from the image (not from the netlist). K5, the
+  general votes hook for bricks, is still pending.
+* **Ids.** `cut.rom.function-of-address` stays **proposed**. ING04 and ING07 keep
+  `gate.memory.external-rom-combinational` (ING00 6.2) for the chip's timing; `rom-cut.md` says how
+  the two relate.
 
 **`sram-port` + `ram-model` (the RAM contract; no rung).**
 Like `rom-cut`: **a contract, a model and an assumption id** (proposed
