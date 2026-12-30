@@ -137,11 +137,11 @@ impl std::error::Error for TinyDecoderError {}
 /// Callers that bypass this encoder must enforce the same bounds.
 pub fn encode_tiny_decoder_input(features: &[f32; 12]) -> Result<[u8; 48], TinyDecoderError> {
     let mut encoded = [0; 48];
-    for (value, bytes) in features.iter().zip(encoded.chunks_exact_mut(4)) {
+    for (value, bytes) in features.iter().zip(encoded.as_chunks_mut::<4>().0) {
         if !(-MAX_FEATURE..=MAX_FEATURE).contains(value) {
             return Err(TinyDecoderError::InputOutOfRange);
         }
-        bytes.copy_from_slice(&value.to_le_bytes());
+        *bytes = value.to_le_bytes();
     }
     Ok(encoded)
 }
