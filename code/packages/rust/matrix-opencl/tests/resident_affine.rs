@@ -15,6 +15,7 @@ struct Witness {
     releases: Vec<usize>,
     retained: BTreeSet<usize>,
     fault: Option<(usize, bool)>,
+    secondary_fault: Option<(usize, bool)>,
     next: usize,
 }
 
@@ -22,7 +23,9 @@ impl Witness {
     fn call(&mut self, stage: &'static str) -> Option<bool> {
         self.calls.push(stage);
         self.fault
-            .filter(|(index, _)| *index == self.calls.len())
+            .into_iter()
+            .chain(self.secondary_fault)
+            .find(|(index, _)| *index == self.calls.len())
             .map(|(_, after)| after)
     }
 }
@@ -261,6 +264,26 @@ fn release_refusal_once_before_or_after_effect_withholds_output() {
         ));
         assert_eq!(witness.lock().unwrap().calls.len(), length);
     }
+}
+
+#[test]
+fn command_and_cleanup_errors_are_both_returned() {
+    let (executor, witness) = executor();
+    {
+        let mut witness = witness.lock().unwrap();
+        witness.fault = Some((8, true));
+        witness.secondary_fault = Some((9, true));
+    }
+    assert_eq!(
+        run(&executor),
+        Err(ResidentAffineError::Execution {
+            command: Some(refused("affine")),
+            cleanup: Some(refused("release")),
+        })
+    );
+    let witness = witness.lock().unwrap();
+    assert_eq!(witness.releases, [4, 3, 2, 1]);
+    assert!(witness.retained.is_empty());
 }
 
 #[test]

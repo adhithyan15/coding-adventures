@@ -22,6 +22,7 @@ typedef struct {
 typedef struct {
     int status;
     unsigned affine;
+} Event;
 static const unsigned platforms[] = {0, 1};
 static const unsigned modes[] = {0, 1, 2, 3, 4};
 static unsigned live_events;
