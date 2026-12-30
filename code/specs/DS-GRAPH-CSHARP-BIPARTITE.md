@@ -1,0 +1,20 @@
+# C# undirected graph bipartite query
+
+## Source and purpose
+
+This bounded item is tracked by [issue #24379](https://github.com/adhithyan15/coding-adventures/issues/24379). The base is `main@8aaf3a363f90f684f81e3eeb5667a508f053b89b`, `code/packages/csharp/graph/Graph.cs` blob `80493990c98276e4c6d3114a8199d890ce96699f`, test blob `4638b276b82d5ae9bbfc7c5a8ab32ae7f69eed51`, and both BUILD fronts blob `104cf4926dca9228d490a2270dbc74ccc256106e`. The existing `GraphAlgorithms` has no bipartite query. Add one query without changing the `Graph<T>` storage or mutation contracts.
+
+## Public contract
+
+`GraphAlgorithms.IsBipartite<T>(Graph<T> graph) where T : notnull` returns `bool`. It tests whether each undirected edge joins opposite colors, across **all** connected components. Empty and isolate-only graphs return `true`; an odd cycle or any self-loop returns `false`; an even cycle returns `true`. Edge weight and property bags do not affect the answer. A zero-weight edge is present and must be tested. The method does not mutate the graph or expose a color map. It follows `Graph<T>`'s default `EqualityComparer<T>.Default` semantics, including two different reference objects that compare equal. It does not derive identity from `NodeOrdering.CanonicalKey` or formatted strings.
+
+Use an iterative queue and color dictionary/set. Begin a search from each uncolored node returned by `graph.Nodes()`. Give the start one color; for each `graph.Neighbors(node)`, reject a same-color neighbor and color/enqueue a new neighbor with the opposite color. No recursion or isolated traversal of only the first component. A self-loop is detected as a same-color neighbor. The query is for a stable graph during the call; no concurrent-mutation or snapshot guarantee is added. For adjacency list, expected work is O(V+E) plus existing neighbor sorting; matrix `Neighbors` scans rows, so do not claim O(V+E) for the matrix representation.
+
+## Verification before release
+
+1. Direct unit cases on both representations: empty, one isolate, disconnected isolate plus edge, a disconnected odd component, self-loop, zero-weight edge, even and odd cycles, remove/re-add edge, and custom label objects whose default equality collapses distinct references. Check that repeated read calls leave nodes/edges/weights unchanged.
+2. An independent finite oracle enumerates every two-color assignment for small labeled graphs (up to a fixed small node count) and tests each present undirected pair; the production traversal and its color result are not used by this oracle. Enumerate small edge subsets including loops; compare both representations against it.
+3. A seeded replayable history generator performs bounded add/remove node/edge operations and compares the final query to a separate pair-set model and finite oracle at each selected checkpoint. It must record seed and operation index on failure. Run an executed deliberately wrong-result mutant through the **same** assertion predicate and require failure. Include a long path to show the iterative query does not depend on call-stack depth. These finite/replay/deep checks provide bounded evidence, not proof for all graphs.
+4. Build and test with the package's `BUILD` recipe and inspect `BUILD_windows` equivalence; run a consumer outside the source tree against a copied built assembly. A missing Windows runner is disclosed rather than called a Windows pass. Run global doc-shard, boundary and corpus checks, normal validated full-tree plans, security/CI-S19, and independent exact-tree review. SAT is feasible for the finite two-color condition, but no unbounded SAT proof is claimed; state the exact finite bound if such a check is run.
+
+The package has a monolithic `CHANGELOG.md` blob `10c08469b8a0e116d1b8f61990a16360e7d18754`. Before feature source, migrate it byte-exactly into `CHANGELOG.d/` in its own reviewed commit using the repository doc-shard CLI, without committing a rendered monolith. Add one ranked feature shard after migration and audit rank across current main and relevant queued/warehouse C# graph refs at push time. Do not add a shared backlog row under `CLAUDE.md` rule 9.
