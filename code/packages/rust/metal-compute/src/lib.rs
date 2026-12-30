@@ -604,10 +604,10 @@ mod apple {
             &mut self,
             encode: impl FnOnce(&mut MetalComputeEncoder),
         ) -> Result<(), MetalCommandError> {
-            let buffer = self.buffer.as_ref().ok_or(MetalCommandError::Aborted)?;
+            // Unwinding out of the callback must drop the entire recording.
+            let buffer = self.buffer.take().ok_or(MetalCommandError::Aborted)?;
             let raw = unsafe { retain(msg!(buffer.0, "computeCommandEncoder")) };
             if raw.is_null() {
-                self.buffer = None;
                 return Err(MetalCommandError::EncoderUnavailable);
             }
 
@@ -618,9 +618,12 @@ mod apple {
                 }
             }
 
-            let _owner = AutoRelease(raw);
-            let _end = EndCompute(raw);
-            encode(&mut MetalComputeEncoder { encoder: raw });
+            {
+                let _owner = AutoRelease(raw);
+                let _end = EndCompute(raw);
+                encode(&mut MetalComputeEncoder { encoder: raw });
+            }
+            self.buffer = Some(buffer);
             Ok(())
         }
 
@@ -1039,6 +1042,17 @@ mod tests {
         let mut cancelled = queue.begin_commands().unwrap();
         cancelled.encode_compute(|enc| encode(enc, &source, &result)).unwrap();
         drop(cancelled);
+        assert_eq!(result.as_slice(), sentinel);
+
+        let mut aborted = queue.begin_commands().unwrap();
+        let captured = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            aborted.encode_compute(|enc| {
+                encode(enc, &source, &result);
+                panic!("recording fault");
+            }).unwrap();
+        }));
+        assert!(captured.is_err());
+        assert_eq!(aborted.finish(), Err(MetalCommandError::Aborted));
         assert_eq!(result.as_slice(), sentinel);
 
         let mut commands = queue.begin_commands().unwrap();
