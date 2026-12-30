@@ -1,0 +1,27 @@
+use std::collections::BTreeSet;
+
+use graph::{bridges, Graph, GraphRepr};
+
+fn pair(a: &str, b: &str) -> (String, String) {
+    if a < b { (a.into(), b.into()) } else { (b.into(), a.into()) }
+}
+
+fn main() {
+    for repr in [GraphRepr::AdjacencyList, GraphRepr::AdjacencyMatrix] {
+        let mut graph = Graph::new(repr);
+        assert!(bridges(&graph).is_empty());
+        graph.add_node("isolated");
+        graph.add_edge("a", "b", 0.0);
+        graph.add_edge("b", "c", 1.0);
+        graph.add_edge("c", "a", 0.0);
+        graph.add_edge("c", "d", 0.0);
+        assert_eq!(bridges(&graph), BTreeSet::from([pair("c", "d")]));
+        graph.add_edge("d", "d", 0.0);
+        assert_eq!(bridges(&graph), BTreeSet::from([pair("c", "d")]));
+        graph.remove_edge("c", "a").unwrap();
+        assert_eq!(bridges(&graph), BTreeSet::from([
+            pair("a", "b"), pair("b", "c"), pair("c", "d"),
+        ]));
+    }
+    println!("external copied-crate bridges consumer passed");
+}

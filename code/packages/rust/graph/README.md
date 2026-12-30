@@ -8,6 +8,8 @@ Weighted undirected graph for Rust with both adjacency-list and adjacency-matrix
 - Weighted undirected edges, including self-loops
 - `bfs`, `dfs`, `is_connected`, `connected_components`, `has_cycle`
 - `shortest_path` and `minimum_spanning_tree`
+- `bridges` returns canonical endpoint pairs whose deletion disconnects a
+  component; it supports both representations, zero-weight edges and self-loops
 - `TraversalGraph` for reusing BFS/DFS helpers from other graph-shaped crates
 
 ## Usage
