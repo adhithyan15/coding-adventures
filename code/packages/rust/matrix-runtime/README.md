@@ -10,6 +10,10 @@ G05 GPU-runtime simulator).  See:
 - [`code/specs/MX04-compute-runtime.md`](../../specs/MX04-compute-runtime.md) — contract
 - [`code/specs/MX00-matrix-execution-overview.md`](../../specs/MX00-matrix-execution-overview.md) — architecture
 
+A uniformly placed accelerator graph can stage its directly used literals at
+startup when the transfer price is unchanged and the logical graph fits the
+device profile. This avoids literal transfers between compute operations.
+
 ## What this crate does
 
 Lowers `matrix_ir::Graph` to `compute_ir::ComputeGraph` by routing each

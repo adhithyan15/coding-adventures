@@ -196,7 +196,16 @@ pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanErro
         }
         let uniform = vec![exec.id; graph.ops.len()];
         let total = score_schedule(graph, registry, &uniform, |_| exec.id);
-        if total < best_uniform_total {
+        // The greedy schedule already sends each used literal onto this
+        // device. Equal-cost ingress can happen up front instead, avoiding
+        // in-graph transfer boundaries for that one device.
+        let same_device = exec.id != CPU_EXECUTOR && placement.iter().all(|&id| id == exec.id);
+        let prefer_literal_ingress = best_uniform_exec.is_none()
+            && same_device
+            && total == best_uniform_total
+            && exec.profile.host_to_device_bw != 0
+            && fits_direct_literal_ingress(graph, exec.profile.on_device_mib);
+        if total < best_uniform_total || prefer_literal_ingress {
             best_uniform_total = total;
             best_uniform_exec = Some(exec.id);
         }
@@ -506,6 +515,24 @@ fn score_schedule(
         current.insert(op.output(), exec_id);
     }
     total
+}
+
+fn fits_direct_literal_ingress(graph: &Graph, device_mib: u32) -> bool {
+    if graph.constants.is_empty() || graph.ops.is_empty() {
+        return false;
+    }
+    let used: HashSet<_> = graph.ops.iter().flat_map(|op| op.inputs()).collect();
+    if !graph
+        .constants
+        .iter()
+        .all(|constant| used.contains(&constant.tensor.id))
+    {
+        return false;
+    }
+    let logical_bytes = graph.tensors.iter().try_fold(0u64, |total, tensor| {
+        total.checked_add(tensor.shape.byte_size(tensor.dtype)?)
+    });
+    logical_bytes.is_some_and(|bytes| bytes <= u64::from(device_mib) * 1024 * 1024)
 }
 
 fn compute_last_use(graph: &Graph) -> HashMap<TensorId, usize> {
