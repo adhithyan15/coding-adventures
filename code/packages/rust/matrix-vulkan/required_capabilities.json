@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/matrix-vulkan",
+  "capabilities": [
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "Vulkan",
+      "justification": "The optional native adapter uses a caller-owned Vulkan entry to execute a fixed offscreen I32 Add on the explicitly selected compute queue."
+    }
+  ],
+  "justification": "The default executor runs through an injected driver. Applications supply the Vulkan entry and select the device and compute queue for native execution."
+}
