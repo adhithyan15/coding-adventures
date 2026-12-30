@@ -1,4 +1,4 @@
-# neural-graph-vm
+# neural-graph-vm #
 
 The [native GRU](../../../specs/NN-native-vector-gru.md) lowers a frozen
 scalar-input, vector-state cell with reset-before and the NN11 update
