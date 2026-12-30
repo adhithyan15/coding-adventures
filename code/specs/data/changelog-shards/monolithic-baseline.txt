@@ -3945,7 +3945,6 @@ code/packages/rust/grammar-lsp-bridge
 code/packages/rust/grammar-tools
 code/packages/rust/grammar-type-checker
 code/packages/rust/grammar-wasm-support
-code/packages/rust/graph
 code/packages/rust/guest-microbenchmark-support
 code/packages/rust/hamurabi
 code/packages/rust/hardware-vm
