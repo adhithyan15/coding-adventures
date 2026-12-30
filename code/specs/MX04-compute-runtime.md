@@ -160,7 +160,7 @@ fn plan(graph, registry):
 
     # Pass 2: greedy cost minimisation, in topological order
     placement: HashMap<OpIndex, ExecutorId> = ...
-    residency: HashMap<TensorId, ExecutorId> = ...   # initially: inputs on host (cpu)
+    residency: HashMap<TensorId, ExecutorId> = ...   # initially: inputs and constants on host (cpu)
 
     for (i, op) in graph.ops:
         best_cost = INF
@@ -171,15 +171,18 @@ fn plan(graph, registry):
                 best_cost = cost
                 best_exec = exec_id
         placement[i] = best_exec
+        for input in distinct(op.inputs()):
+            residency[input] = best_exec
         residency[op.output] = best_exec
 
+    # Pass 2b compares this placement with uniform candidates (see below).
     # Pass 3: transfer insertion
     placed_ops: Vec<PlacedOp> = ...
-    current_residency: HashMap<TensorId, ExecutorId> = inputs_residency.clone()
+    current_residency = input_and_constant_birth_residencies
 
     for (i, op) in graph.ops:
         target = placement[i]
-        for input in op.inputs():
+        for input in distinct(op.inputs()):
             if current_residency[input] != target:
                 placed_ops.push(Transfer { input, src: current_residency[input], dst: target, ... })
                 current_residency[input] = target
@@ -210,10 +213,10 @@ fn compute_cost(op, exec_id, residency, registry):
 
     # Transfer cost
     transfer_ns = 0
-    for input in op.inputs():
+    for input in distinct(op.inputs()):
         if residency[input] != exec_id:
             bytes = input.shape.numel() * input.dtype.size_bytes()
-            transfer_ns += bytes / bandwidth(residency[input], exec_id, registry)
+            transfer_ns += route_cost(bytes, residency[input], exec_id, registry)
 
     return compute_ns + transfer_ns
 ```
@@ -233,10 +236,21 @@ fn compute_cost(op, exec_id, residency, registry):
 | Where | `numel(output)` |
 | Const | `0` (just an upload) |
 
-Transfer cost uses `BackendProfile.host_to_device_bw` for runtime↔executor
-transfers and (when the same executor is involved) `device_internal_bw`.
-For executor-to-executor transfers, V1 routes through the runtime's host
-memory, so cost is `bytes / source.device_to_host_bw + bytes / dest.host_to_device_bw`.
+The host is the CPU executor. A host-to-device move uses the destination's
+`host_to_device_bw` and transport latency. A device-to-host move uses the
+source's `device_to_host_bw` and transport latency. Moving between two
+different devices uses both legs through host memory. The planner sums the
+leg costs with saturating arithmetic and writes the same estimate into each
+emitted Transfer. A tensor already on the consuming executor has zero
+movement cost.
+
+Each op charges one move per distinct operand that needs to change
+executors. After choosing the executor, the greedy pass updates each
+operand's live residency and records the output's birth residency.
+The fixed-placement scorer and emitted graph follow the same sequence.
+A later use on a different executor must move from the current residency,
+including when revisiting an executor that hosted the tensor earlier.
+The planner tracks one logical location per tensor.
 
 ### Single-executor preference (V1.1)
 
@@ -283,39 +297,38 @@ doesn't look past the current op.
 Before pass 3, the planner runs an extra mini-pass:
 
 ```
-fn single_executor_total(graph, exec_id, registry):
-    # Sum compute_cost for every op as if it ran on exec_id, plus the
-    # one-time transfer-in cost for inputs and constants that start on
-    # CPU and need to move to exec_id.
-    if not all candidates[i].contains(exec_id) for i in graph.ops:
-        return INF                    # can't run the whole graph here
-    total = 0
-    transferred: HashSet<TensorId> = {}      # inputs already moved to exec_id
-    for op in graph.ops:
-        exec = registry[exec_id]
-        total += compute_ns(op, exec)
-        for input in op.inputs():
-            # Charge the transfer once per tensor (not once per op).
-            if !transferred.contains(input)
-              and starts_on_cpu(input)
-              and exec_id != CPU_EXECUTOR:
-                total += transfer_cost_ns(input.bytes, exec.profile, H2D)
-                transferred.insert(input)
+fn total_cost_for_placement(graph, placement, literal_executor, registry):
+    current = inputs_on_cpu_and_literals_on(literal_executor)
+    total = sum_of_literal_ingress_to(literal_executor)
+    for (i, op) in graph.ops:
+        target = placement[i]
+        total += compute_cost(op, target, current, registry)
+        for input in distinct(op.inputs()):
+            current[input] = target
+        current[op.output] = target
     return total
 
 fn maybe_replace_with_single_executor(graph, greedy_placement, registry):
-    greedy_total = total_cost_for_placement(graph, greedy_placement, registry)
     best_exec = None
-    best_total = greedy_total
+    best_total = total_cost_for_placement(graph, greedy_placement, CPU_EXECUTOR, registry)
     for exec in registry.healthy():
-        single_total = single_executor_total(graph, exec.id, registry)
-        if single_total < best_total:
-            best_total = single_total
-            best_exec = exec.id
+        if all candidate_sets_contain(exec.id):
+            candidate = [exec.id; graph.ops.len()]
+            single_total = total_cost_for_placement(graph, candidate, exec.id, registry)
+            if single_total < best_total:
+                best_total = single_total
+                best_exec = exec.id
     if best_exec.is_some():
-        return [best_exec; graph.ops.len()]      # uniform placement
+        return [best_exec; graph.ops.len()]
     return greedy_placement
 ```
+
+The emitted greedy graph places literal storage on the CPU. A winning
+uniform plan places its literal storage on the selected executor. For a
+non-CPU target, the score charges one host-to-device leg per corresponding
+`PlacedConstant` payload, using its byte length. These inline uploads have
+no explicit Transfer entry. Transfers for later operand uses start from
+the literal placement the selected graph actually declares.
 
 That is: try each registered executor as a *uniform* placement candidate.
 If any uniform placement beats the greedy total, replace `placement`
@@ -334,8 +347,8 @@ with the uniform vector.  Pass 3 (transfer insertion) and pass 4
   or wildly heterogeneous op costs) this falls back to greedy and the
   output is identical to V1.0.
 - **No changes to compute-ir, executor-protocol, or the wire format.**
-  Same `ComputeGraph` shape, same `PlacedOp` variants, same `Transfer`
-  semantics.  Only the *contents* of the placement vector change.
+  The `ComputeGraph`, `PlacedOp`, and `Transfer` formats carry the
+  selected placements and directional estimates.
 - **Composable with MX05.**  Tiered specialisation operates above the
   executor surface and can use either a uniform or greedy placement
   underneath.
