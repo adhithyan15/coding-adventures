@@ -42,11 +42,43 @@ pub(super) fn dispatch(
         return Err("Metal layout output is not on the selected executor".into());
     }
 
-    // Check every operand before any Concat section can be written.
-    let mut prepared = Vec::new();
-    let mut add_copy = |source, placement| -> Result<(), String> {
-        if let Some(copy) = prepare(context, live, source, output, axis, placement)? {
-            prepared.push(copy);
+    let output_buffer = checked_buffer(context, output.residency, output)?;
+    // Validate every source before recording any section. The second
+    // traversal uses the same immutable bindings without retaining a
+    // host-side copy of every command in a large Concat.
+    visit(context, graph, op, live, output, axis, |_| Ok(()))?;
+    if output.shape.dims.contains(&0) {
+        return Ok(());
+    }
+
+    let pipeline = context
+        .pipelines
+        .get(KERNEL)
+        .ok_or("Metal axis copy pipeline is missing")?;
+    let width = pipeline.preferred_threads_1d();
+    visit(context, graph, op, live, output, axis, |copy| {
+        record(&mut ctx.pending, context.queue, |encoder| {
+            encoder.set_pipeline(pipeline);
+            encoder.set_buffer(copy.source, 0);
+            encoder.set_buffer(output_buffer, 1);
+            encoder.set_bytes(&copy.arguments, 2);
+            encoder.dispatch_threads_1d(copy.words, width);
+        })
+    })
+}
+
+fn visit<'a>(
+    ctx: &'a DispatchCtx<'_>,
+    graph: &ComputeGraph,
+    op: &Op,
+    live: &HashMap<TensorId, Residency>,
+    output: &PlacedTensor,
+    axis: usize,
+    mut visit_copy: impl FnMut(Copy<'a>) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut admit = |source, placement| -> Result<(), String> {
+        if let Some(copy) = prepare(ctx, live, source, output, axis, placement)? {
+            visit_copy(copy)?;
         }
         Ok(())
     };
@@ -67,7 +99,7 @@ pub(super) fn dispatch(
             if count != output.shape.dims[axis] {
                 return Err("Metal slice extent differs from its output".into());
             }
-            add_copy(
+            admit(
                 source,
                 Placement {
                     source_start: *start,
@@ -92,7 +124,7 @@ pub(super) fn dispatch(
                 if end > output.shape.dims[axis] {
                     return Err("Metal concat input exceeds the output axis".into());
                 }
-                add_copy(
+                admit(
                     source,
                     Placement {
                         source_start: 0,
@@ -109,24 +141,7 @@ pub(super) fn dispatch(
         }
         _ => unreachable!("only axis layout operations reach this dispatcher"),
     }
-    let output_buffer = checked_buffer(context, output.residency, output)?;
-    if prepared.is_empty() {
-        return Ok(());
-    }
-    let pipeline = context
-        .pipelines
-        .get(KERNEL)
-        .ok_or("Metal axis copy pipeline is missing")?;
-    let width = pipeline.preferred_threads_1d();
-    record(&mut ctx.pending, context.queue, |encoder| {
-        encoder.set_pipeline(pipeline);
-        encoder.set_buffer(output_buffer, 1);
-        for copy in &prepared {
-            encoder.set_buffer(copy.source, 0);
-            encoder.set_bytes(&copy.arguments, 2);
-            encoder.dispatch_threads_1d(copy.words, width);
-        }
-    })
+    Ok(())
 }
 
 fn tensor(graph: &ComputeGraph, id: TensorId, axis: usize) -> Result<&PlacedTensor, String> {

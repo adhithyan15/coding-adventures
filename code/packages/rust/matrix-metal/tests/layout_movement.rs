@@ -359,3 +359,14 @@ fn empty_slice_checks_logical_input_and_output_allocations() {
         },
     );
 }
+
+#[test]
+fn repeated_concat_spans_the_retained_command_limit() {
+    let mut graph = GraphBuilder::new();
+    let word = 0x7fc02111;
+    let piece = graph.constant(DType::F32, Shape::from(&[1]), pack(&[word]));
+    let inputs = vec![&piece; 130];
+    let output = graph.concat(&inputs, 0);
+    graph.output(&output);
+    verify_layout(&native_device(), graph.build().unwrap(), &[word; 130]);
+}
