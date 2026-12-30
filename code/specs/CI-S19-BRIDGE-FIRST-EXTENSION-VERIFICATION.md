@@ -4,7 +4,9 @@
 
 This #24355 extension is stacked on independently reviewed CI-S19 base gate
 `warehouse/ci-s19-legacy-shard-migration-restack-main-4ef0c2a1@30e7b748831a588c00f8add974e2f80044a0fa3f`.
-The spec-only commit is `18c68bca92`; source/test/manifest/hook staged tree
+The branch spec-only commit is `81e54104`; its tree is byte-identical to
+the historical simulation spec commit `18c68bca92` after a trailer-only
+rewrite. The source/test/manifest/hook staged tree
 `c7a197684b6d2e344e7c15e505ab4062a06f8de8` equals clean complete-tree
 simulation `30f73e4fe5e2914dd9a4ba3aff3f4cf4ce46e06d`'s tree. The
 receipt-inclusive simulation `18ed9197d4d6a2bbc486e752edf595d94c37d011`
@@ -62,9 +64,10 @@ trusted-main manifest/validator behavior and exact gates, then queue it.
   `7bbae4df8fab097fa0b8874fbb02f660fab8052e6cd0a97a6340c57b723f3141`).
   Official Go 1.26.1 (task-owned tar SHA-256
   `031f088e5d955bab8657ede27ad4e3bc5b7c1ba281f05f245bcc304f327c987a`)
-  built the planner. Normal validated feature-only plan from spec
-  `18c68bca92` found 6,539 packages, zero affected and all 33 special jobs
-  false, including optional build-tool ports (JSON SHA-256
+  built the planner. The normal validated feature-only plan used historical
+  simulation spec `18c68bca92`, whose tree equals branch spec `81e54104`.
+  It found 6,539 packages, zero affected and all 33 special jobs false,
+  including optional build-tool ports (JSON SHA-256
   `7ab69145bd58d2ec98231282f20ad9e2568e295a1c799a087b01a7dcc8d5273e`,
   receipt-inclusive log SHA-256
   `868d32c02a3d78392ba54b1c74e3592ef4e242235ef9bdfc021522422075df69`).
