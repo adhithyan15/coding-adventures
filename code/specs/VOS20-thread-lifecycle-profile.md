@@ -1,10 +1,11 @@
 # VOS20 -- The Reduced Thread Lifecycle Profile
 
 **Status:** Accepted reduced model and feasibility decision (2026-11-29). This
-fixes the first reduced thread profile used to prepare VOS-C02c; it does not
-define the kernel record, a boot entry, a shipped configuration, or an
-implementation. The measured fixture is a scratch artifact, not a component
-package or evidence manifest.
+fixes the first reduced thread profile used to prepare VOS-C02c. Section 6
+adds the K0 static kernel composition over it (VOS-022a): the kernel record,
+the spine entries, ownership, and the boot ladder. Neither section defines a
+shipped configuration or an implementation. The measured fixture is a scratch
+artifact, not a component package or evidence manifest.
 
 **Layer:** Kernel model and evidence profile. It refines the thread row in
 [VOS04](VOS04-component-catalogue.md) and is a child of
@@ -225,3 +226,95 @@ thread slots, its ownership/reservation invariant, and the closure obligations
 for allocation and exit. It is outside this static profile. Boot-1 composition
 also requires the context, system-decode, and trap-decode decisions; no such
 image is selected here.
+
+## 6. K0: the kernel record, entries, ownership, and boot ladder (static family)
+
+K0 is the first static kernel composition over this profile: the T = 2
+thread table of section 1, one scheduler ready set, and one owner partition
+(VOS04 rule 11: the spine proves each applicable row closed under each
+spine entry over the `-any` models; VOS-022a states the record, the entries,
+and the obligations — the proofs themselves are later VOS work).
+
+### 6.1 The K record
+
+```text
+K = (threads, ready, owner, config)
+threads = ThreadState            -- section 1: (life[0], life[1], priority_map, tag[0], tag[1])
+ready   = set of U8              -- the scheduler ready set: task IDs selected to run
+owner   = partition tag          -- the single owner partition of K0 (tag0 = tag1 = false)
+config  = (priority_map, tag[0], tag[1])  -- the static descriptors of section 0
+```
+
+The priority map and the tags are configuration, not lifecycle state: every
+entry preserves them (section 2), and no operation rewrites them. K0 has no
+pool instance, no wait structures, no protection domains, no timers, and no
+capability space: rows of VOS04 rule 11 that name those components do not
+apply to K0 (section 6.4), and no K0 theorem may assume them.
+
+### 6.2 The spine entries
+
+The spine entries over K0 are the section 2 operations plus the boot entry,
+each a total deterministic function on invariant K states:
+
+| Entry | Abstract effect |
+|---|---|
+| `boot(config)` | `threads = init(config)`, `ready = {}`, `owner` set from the tags; the only entry that establishes the invariant from nothing |
+| `create(t)` | section 2 `create` on `threads`; on success the created ID joins `ready` |
+| `exit(t)` | section 2 `exit` on `threads`; the exited ID leaves `ready` |
+| `block(t)` | section 2 `block` on `threads`; a blocked ID leaves `ready` (the wait structure it would join does not exist in K0 — section 6.4, row I3) |
+| `unblock(t)` | section 2 `unblock` on `threads`; an unblocked ID joins `ready` |
+| `run(target)` | section 2 `run` on `threads`; `ready` unchanged (selection reads the set, it does not rewrite it) |
+
+`owner` is written only by `boot`. Every other entry preserves it. An entry
+that returns `OutOfRange` or `InvalidTransition` leaves the whole K record —
+threads, ready, and owner — unchanged.
+
+### 6.3 Entry-boundary join conditions
+
+At a completed spine-entry boundary the section 3 conditions hold, lifted to
+the K record:
+
+* every ID in `ready` names a `Runnable` slot (VOS04 I1);
+* no `Running` slot is named in `ready` (VOS04 I2);
+* the `Running` slot, if any, agrees with the task selected for resume, or
+  there is none when the scheduler selects `Idle`;
+* every ID in `ready` belongs to the `owner` partition (VOS04 I9, K0 case).
+
+### 6.4 Which rule-11 rows K0 carries
+
+A profile uses the rows whose components it contains (VOS04 rule 11). K0
+contains `sched` and `thread` only:
+
+* **I1** (ready is a subset of Runnable) — carried; closed under every entry
+  of section 6.2 by construction of the join/leave rules.
+* **I2** (running is not in ready) — carried; same closure.
+* **I9** (every id an instance hands out belongs to that instance's owner
+  partition) — carried in the K0 case: the single `owner` partition owns
+  both slots, and `create` hands out only IDs the owner holds. The
+  no-sharing-across-tags half is vacuous with one partition and becomes an
+  obligation the day K0 gains a second one.
+* **I3** (a Blocked thread is in exactly one wait structure) — **not
+  carried**: K0 has no `ep`, `sem`, or `timer` component. A blocked ID in K0
+  is in *no* wait structure; the row's K0 reading is "blocking removes the
+  ID from `ready` and records nothing elsewhere," and the full I3 becomes an
+  obligation on the first profile that adds a wait structure.
+* **I4, I5, I6, I7, I8, I10, I11** — **not carried**: each names a component
+  K0 does not contain (`prot`, `timer`, `cspace`, `psched`, `pt`, `pool`).
+  They are listed here so the exclusion is explicit, not an oversight, and
+  each becomes an obligation on the first profile that contains its
+  components.
+
+### 6.5 The boot ladder
+
+```text
+reset → boot(config) → create* → run* → …
+```
+
+`reset` is not an entry: it is the physical precondition that `boot` requires
+(memory the image may write, no live state). `boot(config)` establishes the
+K invariant from nothing and is the only entry that may run on a
+non-invariant state. After `boot`, only the section 6.2 entries run, and the
+section 6.3 join conditions hold at every boundary. The ladder has no
+trap-decode, no context switch, and no second privilege level: those are
+Boot-1 decisions (section 5), and a K0 image never includes them.
+
