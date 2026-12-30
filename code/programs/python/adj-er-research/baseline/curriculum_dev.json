@@ -1,0 +1,70 @@
+{
+  "audit_scored": false,
+  "audit_sha256": "e7d5d7128fccdca0e5763363e052d7ec158f39bfd5975d9c1f0086f7740607b8",
+  "new_cutoffs": {
+    "confidence_threshold": 0.6,
+    "margin_threshold": 0.3
+  },
+  "new_dev": {
+    "exact_span_f": 8510,
+    "f1": 0.7743755402884571,
+    "fn": 4820,
+    "fp": 139,
+    "gold": 13330,
+    "precision": 0.983928777893398,
+    "predictions": 8649,
+    "recall": 0.6384096024006002,
+    "specificity": 0.99971652322878,
+    "tp": 8510
+  },
+  "nn58_updates": 557056,
+  "normalized_training_phrase_overlap": {
+    "audit": 0,
+    "challenge": 0,
+    "dev": 0,
+    "test": 0
+  },
+  "notes": {
+    "dev": {
+      "notes": 4000,
+      "sha256": "73f7ba8da4bf2f1bce42c3b33c0db71bc012303ac9fc9abcd853767f42f10fe6",
+      "unique_inputs": 3359
+    },
+    "test": {
+      "notes": 8000,
+      "sha256": "fd0670512e7ce9de9f1d45a03e2f944656f151afe993572c01e090fae5e050db",
+      "unique_inputs": 6216
+    },
+    "train": {
+      "notes": 84000,
+      "sha256": "f431e384e2b8b4f6cf7ac1f2aa920f7440fd3a8488e8318931b6b3a3e5714b0c",
+      "unique_inputs": 72753
+    }
+  },
+  "old_dev": {
+    "exact_span_f": 7849,
+    "f1": 0.7412059115161245,
+    "fn": 5481,
+    "fp": 0,
+    "gold": 13330,
+    "precision": 1.0,
+    "predictions": 7849,
+    "recall": 0.5888222055513879,
+    "specificity": 1.0,
+    "tp": 7849
+  },
+  "pages_sha256": {
+    "measurement.json": "cc90d9fbc40acca5523406173d84f8f572f2f80c637030a6a11a33d4e099d2d3",
+    "neuro.json": "270be877420122d151ebc92c70d9272dd3e4628647ce47a468873d890ed28d40",
+    "router.json": "7917f14a1e58bd2ef2bfb9dac7c73327df97fb47010e4ed5f74c253edf4fc558",
+    "selective.json": "abe6b10012e043e92db86c8a83b6860ad190a2c94e9b88085f416b8b349f2330",
+    "symptom.json": "dca160c5bdd2684c56f5c352a61225127aac9d1b09323d63fd66af72a888f6f0",
+    "timeline.json": "b223b442188046ca791e66b5c3dcde2aea95d511d4f6b908422a267aa90a5a15"
+  },
+  "selection": "higher exact-finding F1 on frozen DEV compared with the previous selective reader",
+  "training": {
+    "added_train": 36000,
+    "base_train": 48000,
+    "seed": 731941
+  }
+}
