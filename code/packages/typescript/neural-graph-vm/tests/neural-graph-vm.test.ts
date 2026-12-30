@@ -666,6 +666,83 @@ describe("neural graph vm", () => {
     expect(disposed).toEqual(created);
   });
 
+  it("copies a backend scratch column before another read can overwrite it", async () => {
+    type Handle = ReturnType<AsyncTypeScriptMatrixBackend["constant"]>;
+    class ReusableColumnBackend extends AsyncTypeScriptMatrixBackend {
+      private readonly scratch = [0];
+
+      override toColumn(matrix: Handle): number[] {
+        this.scratch[0] = super.toColumn(matrix)[0]!;
+        return this.scratch;
+      }
+    }
+
+    const plan: NeuralMatrixPlan = {
+      ...makeBranchedMatrixPlan(),
+      instructions: [
+        { op: "LOAD_CONST_MATRIX", dst: "a", value: 1, sourceInstructionIndexes: [] },
+        { op: "LOAD_CONST_MATRIX", dst: "b", value: 2, sourceInstructionIndexes: [] },
+        { op: "STORE_OUTPUT_MATRIX", outputName: "a", input: "a", sourceInstructionIndexes: [] },
+        { op: "STORE_OUTPUT_MATRIX", outputName: "b", input: "b", sourceInstructionIndexes: [] },
+        { op: "STORE_OUTPUT_MATRIX", outputName: "alias", input: "a", sourceInstructionIndexes: [] },
+      ],
+    };
+    expect(await runNeuralMatrixPredictionsAsync(plan, {}, new ReusableColumnBackend()))
+      .toEqual({ a: [1], b: [2], alias: [1] });
+  });
+
+  it("settles later disposals when the first throws synchronously", async () => {
+    type Handle = ReturnType<AsyncTypeScriptMatrixBackend["constant"]>;
+
+    class FailedCleanupBackend extends AsyncTypeScriptMatrixBackend {
+      readonly calls: number[] = [];
+      settledLaterHandle = false;
+
+      constructor(private readonly failExecution: boolean) {
+        super();
+      }
+
+      override toColumn(matrix: Handle): number[] {
+        if (this.failExecution) throw new Error("primary prediction error");
+        return super.toColumn(matrix);
+      }
+
+      dispose(matrix: Handle): Promise<void> {
+        const value = super.toColumn(matrix)[0]!;
+        this.calls.push(value);
+        if (value === 1) throw new Error("cleanup error");
+        return Promise.resolve().then(() => {
+          this.settledLaterHandle = true;
+        });
+      }
+    }
+
+    const plan: NeuralMatrixPlan = {
+      ...makeBranchedMatrixPlan(),
+      instructions: [
+        { op: "LOAD_CONST_MATRIX", dst: "first", value: 1, sourceInstructionIndexes: [] },
+        { op: "LOAD_CONST_MATRIX", dst: "second", value: 2, sourceInstructionIndexes: [] },
+        { op: "STORE_OUTPUT_MATRIX", outputName: "first", input: "first", sourceInstructionIndexes: [] },
+      ],
+    };
+    const executionFailure = new FailedCleanupBackend(true);
+    const failedPrediction = runNeuralMatrixPredictionsAsync(plan, {}, executionFailure);
+    let error: unknown;
+    try {
+      await failedPrediction;
+    } catch (cause) {
+      error = cause;
+    }
+    expect(executionFailure.calls).toEqual([1, 2]);
+    expect(executionFailure.settledLaterHandle).toBe(true);
+    expect(error instanceof Error ? error.message : error).toBe("primary prediction error");
+
+    const cleanupOnly = new FailedCleanupBackend(false);
+    await expectRejectsWith(runNeuralMatrixPredictionsAsync(plan, {}, cleanupOnly), "cleanup error");
+    expect(cleanupOnly.calls).toEqual([1, 2]);
+    expect(cleanupOnly.settledLaterHandle).toBe(true);
+  });
+
   it("destroys a WebGPU device when backend construction fails", async () => {
     const gpu = new FakeGpu();
     gpu.device.failPipelineCreation = true;
