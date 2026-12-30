@@ -1,0 +1,21 @@
+use graph::{is_bipartite, Graph, GraphRepr};
+
+fn main() {
+    for repr in [GraphRepr::AdjacencyList, GraphRepr::AdjacencyMatrix] {
+        let mut graph = Graph::new(repr);
+        assert!(is_bipartite(&graph));
+        graph.add_node("isolated");
+        graph.add_edge("a", "b", 0.0);
+        graph.add_edge("b", "c", 1.0);
+        graph.add_edge("c", "d", 0.0);
+        graph.add_edge("d", "a", 1.0);
+        assert!(is_bipartite(&graph));
+        graph.add_edge("a", "c", 0.0);
+        assert!(!is_bipartite(&graph));
+        graph.remove_edge("a", "c").unwrap();
+        assert!(is_bipartite(&graph));
+        graph.add_edge("isolated", "isolated", 0.0);
+        assert!(!is_bipartite(&graph));
+    }
+    println!("external copied-crate bipartite consumer passed");
+}

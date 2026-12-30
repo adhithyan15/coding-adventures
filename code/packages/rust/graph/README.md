@@ -7,6 +7,7 @@ Weighted undirected graph for Rust with both adjacency-list and adjacency-matrix
 - `Graph` with `GraphRepr::AdjacencyList` and `GraphRepr::AdjacencyMatrix`
 - Weighted undirected edges, including self-loops
 - `bfs`, `dfs`, `is_connected`, `connected_components`, `has_cycle`
+- `is_bipartite` for an iterative two-color check across all components
 - `shortest_path` and `minimum_spanning_tree`
 - `TraversalGraph` for reusing BFS/DFS helpers from other graph-shaped crates
 
@@ -40,6 +41,13 @@ assert!(!mst.is_empty());
 
 Graph, node, and edge property bags are cloned on read. The canonical edge
 property `weight` is kept in sync with `edge_weight` and weighted algorithms.
+
+`is_bipartite(&graph)` returns a Boolean without changing the graph. Empty
+graphs, isolates and even cycles are bipartite; a self-loop or odd cycle in any
+component is not. Both representations count zero-weight edges as present.
+The query uses an explicit queue, so a long list-backed path does not consume
+recursive call-stack depth. It does not return a coloring or explain an odd
+cycle.
 
 ## Checked shortest paths
 

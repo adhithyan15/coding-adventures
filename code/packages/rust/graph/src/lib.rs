@@ -1,10 +1,12 @@
 pub mod algorithms;
+pub mod bipartite;
 pub mod graph;
 
 pub use algorithms::{
     bfs, connected_components, dfs, has_cycle, is_connected, minimum_spanning_tree, shortest_path,
     try_shortest_path, TraversalGraph,
 };
+pub use bipartite::is_bipartite;
 pub use graph::{
     Graph, GraphError, GraphPropertyBag, GraphPropertyValue, GraphRepr, InvalidPathWeight,
     WeightedEdge,
