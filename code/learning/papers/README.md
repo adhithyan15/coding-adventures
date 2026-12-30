@@ -14,7 +14,7 @@ then tiny reusable implementations in later pieces.
 | 4 | 1984 | Birrell and Nelson, Implementing RPCs | [read and experiment](./1984-01-rpc.md) |
 | 5 | 1986 | Accetta et al., Mach | [read and experiment](./1986-mach.md) |
 | 6 | 1987 | Ungar and Smith, Self | [1991-revision synthetic experiment; 1987 original gap open](./1987-self.md) |
-| 7 | 1987-88 | Sun: XDR, ONC RPC, NFS | queued |
+| 7 | 1987–89 | Sun: XDR, ONC RPC, NFSv2 | [synthetic range-read experiment and counterexample](./1987-89-sun-nfsv2.md) |
 | 8 | 1988 | Fidge and Mattern, vector clocks | queued |
 | 9 | 1989/98 | Lamport, The Part-Time Parliament | queued |
 | 10 | 1995 | Engler et al., Exokernel | queued |

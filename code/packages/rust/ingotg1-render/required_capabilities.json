@@ -1,0 +1,38 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/ingotg1-render",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "The ingotg1-render binary writes exactly two files, and only at the paths the caller names on its command line: the PPM at --out and, when --vcd is given, the VCD at --vcd. Each path is written once after the render: the bytes go to a temporary file in the same directory (opened with create_new, so a planted symlink is skipped, not followed) and std::fs::rename moves it over the path. The program creates no other file that it keeps, and deletes none (a failed write leaves its temporary file and names it). The same path for --out and --vcd is refused. No path is built from a fixed name, an environment variable or a directory listing. The target is '*' only because the paths are chosen by the caller, not by the program; the directory of each path is checked to exist before the render starts."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "*",
+      "justification": "The renderer checks, before the render, that the directory of each output path exists (Path::is_dir on the parent of --out and --vcd). It is a metadata probe of one directory, and it enumerates nothing."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "*",
+      "justification": "std::env::args reads the command-line arguments of the binary (the options named in src/cli.rs). No environment variable is read."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Prints the render summary and the --check report to standard output, and the usage text and error messages to standard error, through the Write handles the binary passes to cli::run."
+    },
+    {
+      "category": "proc",
+      "action": "signal",
+      "target": "*",
+      "justification": "std::process::exit sets the exit status of the binary (0, 1 or 2 as cli::run returns). It spawns no process and sends no signal."
+    }
+  ],
+  "justification": "A command-line renderer: it runs the Ingot-G1 netlist in memory, recovers a frame from the pins, and writes a PPM and optionally a VCD only to the paths named on its command line. The library part is pure; the only writes are in the binary's cli::run, to the explicit output paths. No network, no subprocess, no unsafe code."
+}

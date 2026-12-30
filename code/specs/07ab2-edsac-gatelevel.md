@@ -70,7 +70,9 @@ or delay-line model.
 - Repository full adders form 15-bit ripple chains for accumulator addition,
   rounding, collation, sequence-control movement, and product accumulation.
 - Negation, sign tests, E/G branch selection, I/O field replacement, T/U store
-  selection, and halt are Boolean-gate networks.
+  selection, and halt are Boolean-gate networks. F replaces only bits
+  12–16 of its short destination; the other selected store bits hold,
+  including sandwich bit 17 at an even destination.
 - R/L orders are explicit 71-wire permutations repeated for the decoded
   pulse count. The multiplier network is built from AND partial products and
   ripple-carry reductions; host multiplication is not an architectural path.
@@ -90,6 +92,10 @@ both legal operand lengths, short/long store packing, signed branches, serial
 shifts, multiplication, collation, rounding, paper-tape and teleprinter I/O,
 halt, complete snapshots, and every typed lifecycle/decode failure. Faults
 must leave all DFFs and host metadata unchanged.
+The O-then-F sequence also covers every five-bit output code at even
+set/clear and odd destinations. Its 96 paired cases compare complete frames
+and traces to an independent oracle and reject a dropped sandwich bit or a
+wrong emitted code.
 
 A transactional run fault after speculative input, memory writes, or output
 restores the complete state at the start of that call. A failed step keeps the

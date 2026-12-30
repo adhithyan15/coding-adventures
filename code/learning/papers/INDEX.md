@@ -75,3 +75,4 @@ within the active thread.
 | Year | Paper | Why it matters here |
 |------|-------|---------------------|
 | 1986 | Accetta et al., Mach [read and synthetic experiment](./1986-mach.md) | Send-time message snapshots, page-copy assumptions, and a bounded dense-write counterexample |
+| 1987–89 | Sun Microsystems, XDR, ONC RPC v2, and NFSv2 [citation-limited note and synthetic experiment](./1987-89-sun-nfsv2.md) | Counted opaque padding, RPC envelope costs, and a bounded range-coalescing rule with an independent counterexample |
