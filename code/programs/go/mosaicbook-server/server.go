@@ -82,7 +82,9 @@ func newServer(root string, compilerPath string, packageSearchPaths ...string) *
 	s.mux.HandleFunc("GET /api/backends", s.handleAPIBackends)
 
 	// Preview endpoint — subtree match so component IDs with slashes work.
-	s.mux.HandleFunc("GET /preview/", s.handlePreview)
+	s.mux.HandleFunc("GET /preview/", func(w http.ResponseWriter, r *http.Request) {
+		s.handlePreview(w, r, s.compileToBytes, previewCompileTimeout)
+	})
 
 	// Native-backend degradation ("what got dropped") panel — see
 	// degradations.go and spec UI19-mosaicbook.md §13.

@@ -242,6 +242,12 @@ GET /preview/html/src%2FButton/Default
 On compilation error, returns a styled HTML error page (not a 5xx response) so
 the iframe remains a useful debugging surface.
 
+Interactive preview compiles inherit the HTTP request context and have a
+15-second budget. Canceling a request stops its compiler subprocess; deadline
+and cancellation errors appear in the iframe as readable HTML diagnostics.
+Each story request gets its own context, so one failed or canceled compile does
+not affect later previews.
+
 ### `GET /events`
 
 Server-Sent Events stream.  The browser shell subscribes to this endpoint for

@@ -37,13 +37,24 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 )
+
+// The interactive preview keeps its own budget so a slow compile does not
+// occupy the same request indefinitely. The catalogue checker sets its own.
+const previewCompileTimeout = 15 * time.Second
+
+// A preview compiler finishes when its context is canceled. The server
+// supplies the subprocess adapter at the route boundary.
+type previewCompiler func(context.Context, Component, string, *Story) ([]byte, error)
 
 // validBackends is the set of directly previewable backends.
 var validBackends = map[string]bool{
@@ -58,7 +69,10 @@ var validBackends = map[string]bool{
 // URL path segments after /preview/ are parsed manually so we don't need a
 // third-party router — stdlib's ServeMux can route on /preview/ prefix and we
 // split the rest here.
-func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request, compile previewCompiler, timeout time.Duration) {
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+
 	// Strip the /preview/ prefix and split into parts.
 	// Path looks like: /preview/html/src%2FButton/Default
 	// After TrimPrefix: "html/src%2FButton/Default"
@@ -120,10 +134,11 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if backend == "paint" {
-		compiled, compileErr := s.compileToBytes(*found, backend, story)
+		compiled, compileErr := compile(ctx, *found, backend, story)
+		compileErr = previewDeadlineError(ctx, compileErr)
 		if compileErr != nil {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			fmt.Fprint(w, errorPage(compileErr.Error(), backend, found.ID, storyName))
+			fmt.Fprint(w, errorPage(previewDiagnostic(compileErr), backend, found.ID, storyName))
 			return
 		}
 		w.Header().Set("Content-Type", "image/png")
@@ -132,8 +147,8 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Compile the source file to the requested browser backend.
-	compiled, compileErr := s.compileToString(*found, backend, story)
+	compiled, compileErr := compile(ctx, *found, backend, story)
+	compileErr = previewDeadlineError(ctx, compileErr)
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// For the html backend the compiled output is a static HTML fragment with no
@@ -148,12 +163,32 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 	if compileErr != nil {
 		// Show a styled error page inside the iframe rather than a 5xx response.
 		// This makes it easy to see compiler errors without opening DevTools.
-		fmt.Fprint(w, errorPage(compileErr.Error(), backend, found.ID, storyName))
+		fmt.Fprint(w, errorPage(previewDiagnostic(compileErr), backend, found.ID, storyName))
 		return
 	}
 
 	// Wrap the compiled output in the appropriate HTML page for this backend.
-	fmt.Fprint(w, wrapForBackend(compiled, backend, *found, story))
+	fmt.Fprint(w, wrapForBackend(string(compiled), backend, *found, story))
+}
+
+// previewDeadlineError discards output produced after the request or preview
+// deadline, preserving the context error as the authoritative result.
+func previewDeadlineError(ctx context.Context, compileErr error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return compileErr
+}
+
+func previewDiagnostic(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "Preview compilation timed out."
+	case errors.Is(err, context.Canceled):
+		return "Preview compilation canceled."
+	default:
+		return err.Error()
+	}
 }
 
 var scriptEndTag = regexp.MustCompile(`(?i)</script`)

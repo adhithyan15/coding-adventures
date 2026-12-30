@@ -30,6 +30,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"time"
 )
 
 // maxCompilerOutputBytes is the maximum number of bytes we retain from the
@@ -79,19 +80,9 @@ func (c *cappedWriter) String() string {
 	return string(c.buf)
 }
 
-// compile invokes the external mosaic-compile binary to compile a component to
-// the given backend, writing output to outputPath.
-//
-// Returns a descriptive error if the binary is not found or exits non-zero.
-// Compiler output captured for error messages is capped at maxCompilerOutputBytes
-// (via cappedWriter) to avoid holding unbounded buffers in memory.
-func (s *Server) compile(c Component, backend string, outputPath string, story *Story) error {
-	return s.compileContext(context.Background(), c, backend, outputPath, story, false)
-}
-
-// compileContext is compile with cancellation. The interactive server uses a
-// background context, while the CI catalogue checker supplies a hard overall
-// deadline so a hung compiler cannot consume a runner indefinitely.
+// compileContext writes compiler output to outputPath and wraps failures with
+// bounded compiler diagnostics. The preview and catalogue checker supply their
+// respective request and check deadlines.
 //
 // strictFixtures makes a fixture value the backend cannot render a compile
 // failure (mosaic-compile --strict-fixtures, #15428). The catalogue check sets
@@ -121,6 +112,9 @@ func (s *Server) compileContext(ctx context.Context, c Component, backend string
 	}
 
 	cmd := exec.CommandContext(ctx, s.compilerPath, compilerArgs(c, backend, outputPath, fixturesPath, strictFixtures)...)
+	// A subprocess that leaves a child holding a diagnostic pipe open must
+	// not hold up the request even after the compiler itself exits.
+	cmd.WaitDelay = time.Second
 
 	// Capture combined stdout+stderr so we can surface compiler errors in the
 	// preview HTML page rather than just logging them server-side.
@@ -220,14 +214,16 @@ func compilerArgs(c Component, backend string, outputPath string, fixturesPath s
 	return append(args, "--backend", backend, "--output", outputPath)
 }
 
-// compileToBytes is a convenience wrapper around compile that returns the
-// compiled output without assuming it is UTF-8. Paint previews are PNG bytes;
-// browser backends use compileToString below.
+// compileToBytes is the interactive preview's subprocess adapter. It preserves
+// binary output for Paint and carries the request context through compilation.
 //
 // It creates a temp file in the OS temp directory, compiles into it, reads the
 // result, and removes the temp file.  The temp file approach keeps the
 // interface identical to the real compiler CLI (which always writes to a file).
-func (s *Server) compileToBytes(c Component, backend string, story *Story) ([]byte, error) {
+func (s *Server) compileToBytes(ctx context.Context, c Component, backend string, story *Story) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	// Create a temp file with an extension appropriate for the backend.
 	// The extension doesn't affect correctness but helps debugging when you
 	// inspect /tmp during development.
@@ -242,7 +238,7 @@ func (s *Server) compileToBytes(c Component, backend string, story *Story) ([]by
 	// Always remove the temp file, even on error.
 	defer os.Remove(tmpPath)
 
-	if err := s.compile(c, backend, tmpPath, story); err != nil {
+	if err := s.compileContext(ctx, c, backend, tmpPath, story, false); err != nil {
 		return nil, err
 	}
 
@@ -252,11 +248,6 @@ func (s *Server) compileToBytes(c Component, backend string, story *Story) ([]by
 	}
 
 	return data, nil
-}
-
-func (s *Server) compileToString(c Component, backend string, story *Story) (string, error) {
-	data, err := s.compileToBytes(c, backend, story)
-	return string(data), err
 }
 
 // backendExtension returns the conventional file extension for a compiler
