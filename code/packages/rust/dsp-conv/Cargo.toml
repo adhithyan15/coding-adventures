@@ -7,7 +7,9 @@ license = "MIT"
 
 [dependencies]
 dsp-fft = { path = "../dsp-fft" }
+matrix-ir = { path = "../matrix-ir" }
 
 [dev-dependencies]
+matrix-cpu = { path = "../matrix-cpu" }
 dsp-filters = { path = "../dsp-filters" }
 coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
