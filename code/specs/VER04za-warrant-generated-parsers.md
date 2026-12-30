@@ -103,6 +103,15 @@ The generated parser must keep every guarantee VER04c gives, because it parses u
   return to the same rule without consuming a token and repetitions whose
   body can succeed without consuming a token. Together with bounded lookahead,
   those checks keep parse work linear in the number of tokens.
+  The TypeScript grammar tools expose an explicit token-progress check for
+  the executable generator. Starting from the first rule, it examines every
+  reachable rule, including calls after a required token. For each such rule
+  it checks whether following calls through nullable prefixes can return to
+  the same rule. Lookahead and adjacency can succeed without consuming a
+  token and therefore do not establish progress. A repeated body must
+  consume a token on success. A separated repetition may have a nullable
+  element when its separator always consumes a token on later iterations.
+  The generator also needs its separate bounded-lookahead check.
 - **Closed errors.** Each lane uses its stable diagnostic code or kind and
   source location. Preserve the code, kind and span wherever the entry point
   exposes them.
