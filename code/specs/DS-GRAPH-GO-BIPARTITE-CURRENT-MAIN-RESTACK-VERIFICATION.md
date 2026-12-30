@@ -136,3 +136,70 @@ lands. Native Windows BUILD, SAT solver, hosted CI and PR outcomes are
 unclaimed. Require final exact-tree independent review, CI-S19/security,
 durable warehouse remote verification and read-only preflight before queue
 handoff.
+
+## Current-main merge renewal
+
+After the ranked release repair was independently fetched at
+`warehouse/go-graph-bipartite-current-main-restack@7a288947f5d5ce83bfd5bdccbe333f142a0d8346`,
+main advanced. The separately reviewed merge `238e1251748f75d62b08638cca732d246f00417c`
+has second parent `main@2d49abe67f1ace35b2e3ebe0b8d8a53afa558c2d` and tree
+`38014b772578f0f00838d2e469ecb790785f37ac`. Main advanced again, and
+the independently reviewed merge `bb29a43bddeb7f72610fd8558e55771e0d625ece`
+has second parent `main@6d70e0b51302712dac35dd299bb7c39e1af35771`
+and tree `699a81010acbadf81c847e410480d1ff4819b025`. The latter main
+drift adds Rust barcode files without overlapping Go graph, DS/VER backlog,
+or this receipt. The Go algorithm blob remains `1259f7d0dbe0520922258ff5603c338bf2116c8e`;
+the ranked shard blob remains `e1655d3697856a43b92358f774698bfa97dd2a52`.
+Previously reviewed package BUILD, model, fuzz, race, and external consumer
+evidence remains source-bound to identical Go graph and BUILD blobs.
+
+On the exact latest merge tree, CI-S20 passed with 665 shard directories and
+only inherited stale warnings (log SHA-256
+`b624e5183f22c13239d2f1bbfa9f9a3c33ae7960c4350b447902174715767bb0`).
+The already compiled document-shard CLI ran its global `--check` against
+that checkout through its explicit root argument and passed with an empty
+log (SHA-256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`).
+Boundary sync source and tests were unchanged by either main merge; the
+2d49 merged-tree run passed 45 tests (log
+`239bd62ded2bf069bd4977742bf995bed23e983e7110a55c87cf50d949fecd54`).
+
+Normal validated nonshallow Git-diff plans from the latest merge used
+`-diff-base origin/main`, `-validate-build-files`, `-detect-languages`, and
+`-emit-plan`, with no cache fallback or orphan error. The exact branch
+plan log/JSON SHA-256s are
+`35f9b670723a6e318feff733f169d9d298a388fcb77bb98e1c953f6413e2e8e0`/
+`11dded7bd4aab402974cd8fc3c2e7620d18c477810a04f86b01bea3b5e27e5c1`:
+6,539 packages, one changed and 65 affected, with only
+`build-windows-recipes` true among 33 special jobs. The disposable P0
+integration `52069529f9a00302b72e282fea8a7139bf220356` has parents the
+exact merge head and reviewed fix `62a4ae10442c7fea45c9475d327f90254108954f`,
+tree `e3ed7d2eb69f5925a763f6d50c30c6435bc1f399`, unchanged graph
+algorithm and the fix's detector blob `cc10f62d07941c185281ed1243b141726aa50d5e`.
+Its corpus suite passed 6/6 (log
+`28b01240d27e38a05094636a01eb3665bec0955caa62013ae4b345415e8ffae5`).
+The integration plan log/JSON SHA-256s are
+`6d3557014ff6bc8673ad8598d8204fd8d282c602167a2714b3d7fdf88253f18b`/
+`19f56bcb69e2a479f589a567f91421caa0dd0d282d5549106b0898cbf625d4d3`:
+the same package counts, Windows recipes plus `contracts-adj-stdlib`, and
+the comment-only corpus selector remains false. Integration evidence does
+not turn the exact branch's inherited corpus failure into a pass.
+
+Additional diagnostic checks on the 2d49 merged tree found two inherited
+limits outside this Go graph plan's selected jobs: a standalone native
+resolver Python fixture test fails because its test environment omits new
+Java/Kotlin/Dart selector variables (log
+`e29b3466ce10ca44233ec6b2305829c42d072dd0149201a088f2dcfcf0eac3ae`),
+and the broad Go build-tool `go test ./...` passes its planner and CI-gates
+packages but fails one registry-generator roundtrip in `internal/hasher`
+because `pwsh` is absent from this local environment (log
+`4d3d75ba1a55bba6fc18bc1ca20bad52f8ffadf09eb9046cc62887254dce80dd`).
+Neither the native resolver job nor the build-tool package is affected or
+selected by the normal Go graph plan. This receipt claims no pass for those
+diagnostics, native Windows execution, SAT, hosted CI, PR, or merge.
+Exact-head CI-S19/security, warehouse upload, remote verification and
+read-only preflight remain pending at this receipt stage.
+
+The current-main renewal receipt passed independent exact-tree review at
+`4dd5a784a04933021c654e0155e2d90dc62ba944`. Its separate CI-S19/security,
+warehouse upload, final remote check and preflight remain pending at this
+review-status stage.
