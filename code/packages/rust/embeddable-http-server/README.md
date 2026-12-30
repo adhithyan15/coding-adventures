@@ -17,3 +17,9 @@ EMBEDDABLE_HTTP_STRESS_REQUESTS_PER_CLIENT=8 \
   native_http_server_handles_pipelined_requests_under_concurrent_load \
   -- --ignored --nocapture
 ```
+
+## Request policy
+
+`HttpServer::bind_with_policy` takes an `HttpPolicy`: strict framing against
+request smuggling, a head check that runs before the body is read, custom
+error replies, `100 Continue`, and one request per connection.
