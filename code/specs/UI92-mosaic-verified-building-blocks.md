@@ -380,7 +380,7 @@ The alternatives are in §10, D3.
 |---|---|
 | component source and dependency packages | `PackageSource` simulation; fuzzing of B1–B3 |
 | props and fixtures | story fixtures; the hostile-fixture set (§6.2) |
-| user events | the recording `Kit`, firing arbitrary sequences |
+| user events | primitive-specific recording doubles, firing arbitrary contract action sequences |
 | host to core messages | `mosaic-wire` fuzzing; the simulated host |
 | effect completions (file contents, picker results) | `FileDialogs` and `StateStore` fault plans |
 | persisted state | `StateStore` fault plans (corrupt, huge, torn) |
@@ -423,7 +423,7 @@ ladder on one slice (VER27 P7: adoption beats features). The proposed slice
 - the roster entry and the lowering;
 - the `Kit` operation on the web (over `DomPort`) and on XAML, the backend A2
   found closest to injected hosts;
-- the recording `Kit` and scenario corpus on both;
+- the applicable primitive recording doubles and scenario corpus on both;
 - hostile fixtures and Warrant claims for the Rust blocks it touches;
 - an E6 adapter test on both platforms.
 

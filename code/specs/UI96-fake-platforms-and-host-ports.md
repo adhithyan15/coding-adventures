@@ -25,8 +25,8 @@ sandbox the agent interface reuses).
 exist. This spec says what they are for each platform, how the fakes are kept
 honest, how their value is measured, and in what order to build them. It makes
 one semantic tree the source of truth for accessibility and for agents (§5).
-It adds a tenth backend: the repository's own native rendering framework,
-built from crates already here (§9).
+It adds the repository's own native rendering framework as a first-party
+provider, assembled from small crates already here (§9).
 **Evidence:** read from `origin/main` at `bcfd994edda` on 2026-12-26. Nothing
 was built or run for this spec. Line numbers are from that commit.
 
@@ -117,7 +117,7 @@ Five things have to be said plainly at the start.
 | **Tier A, B, C** | The three places a vector can run: a Rust simulator, a fake in the target language on Linux, a real device or emulator (§6). |
 | **Escape** | A bug first seen in tier C, or by a user, that tiers A and B did not catch (§11). |
 | **Publish gate** | The check a crate or package must pass before it is published (§4.1). |
-| **Our engine** | `mosaic-kit-native`, the repository's own native rendering framework (§9). |
+| **Our engine** | the planned first-party engine provider, assembled from small primitive and rendering crates (§9). |
 
 ## 3. What the code calls today
 
@@ -594,7 +594,7 @@ narrowest reading:
 | Bind approvals to descriptions (brick 8) | `relate(.., DescribedBy, ..)` and removing a description target do not restamp the described element, so an approval binds to the `described_by` id set as well as the element's id |
 | Refuse the unnamed at dispatch (brick 8) | a `Dangling` element lists no actions, but the tree performs none either way. Dispatch refuses an action on a `Dangling` name itself |
 | Views are output only (brick 8) | `ViewText` and `AgentNode` can be built by anyone, so neither is ever accepted as input |
-| Strip before naming (brick 7) | some honest platform strings are refused by design (the crate README lists them), and white space must be trimmed and collapsed. A sanctioned stripping helper belongs to the kit, so hosts do not each write one |
+| Strip before naming (brick 7) | some honest platform strings are refused by design (the crate README lists them), and white space must be trimmed and collapsed. A sanctioned stripping helper belongs to the relevant primitive contract adapter, so hosts do not each write one |
 
 ### 5.2 Nothing is built without semantics
 
@@ -629,7 +629,7 @@ native action. The table is part of the adapter's tests.
 
 Tests for a mapping:
 
-- **Tier B:** the fake kit records the mapped native role, states and actions.
+- **Tier B:** the primitive-specific recording double records the mapped native role, states and actions.
   Every row of the table has a vector. A role with no row is a build failure,
   not a default.
 - **Tier C:** the platform's accessibility projection is read back through its own client
@@ -880,8 +880,8 @@ and accessibility input together.
 ### 6.3 Tier B: generated code against a fake host, in its own language
 
 Tier B compiles the real generated source with the real compiler for that
-language, on Linux, and links it to a fake kit and fake host ports written in
-that language. It catches what tier A cannot: the generated code not compiling,
+language, on Linux, and links it to primitive-specific recording doubles and
+fake host ports written in that language. It catches what tier A cannot: the generated code not compiling,
 a type error in a binding, a wrong optional, a closure that captures the wrong
 value.
 
@@ -895,15 +895,15 @@ What can and cannot exist on Linux, per language:
 | **Dart** | the Dart VM; with the Flutter SDK, `flutter test` | `package:flutter` under the plain Dart VM (it needs `dart:ui`) | either every widget type, or nothing if the lane uses `flutter test` (decision O4) |
 | **C++** | the compiler and standard library; Qt itself, headless | QML without Qt. There is no "QML without Qt" | every `Q*` type in the host logic |
 | **JS/TS** | Node, and the repo-owned `DomPort` fakes | a browser's layout and real events | the DOM, which `DomPort` already hides |
-| **Rust (our engine)** | everything. The generated code, the recording kit and the headless engine are ordinary Rust, with no GPU and no display | a window and a GPU, on a plain CI runner | the engine's own layout, scene and window types |
+| **Rust (planned first-party provider)** | everything. Generated code, primitive-specific recording doubles and the headless engine are ordinary Rust, with no GPU and no display | a window and a GPU, on a plain CI runner | the engine's own layout, scene and window types |
 
 Five honest consequences:
 
 1. **Swift is the cleanest hard case.** The generated view becomes a generic
-   function over a kit protocol, with no SwiftUI type in its signature. All
-   SwiftUI state (`@FocusState`, hover, the text field's binding) moves
+   function over injected Button adapter operations, with no SwiftUI type in
+   its signature. All SwiftUI state (`@FocusState`, hover, the text field's binding) moves
    *inside* the adapter's primitive views. The generated code is then pure:
-   props in, kit nodes out. It compiles with `swiftc` on Linux.
+   props in, Button contract calls out. It compiles with `swiftc` on Linux.
 2. **XAML is the worst case.** The view is markup that only the WinUI compiler
    on Windows can compile. Tier B for Windows covers the code-behind and the
    host. The markup is covered by tier A plus a structural check in Rust (well
@@ -916,11 +916,12 @@ Five honest consequences:
    injected (A2 §9.1). There is no fake QML engine and this spec proposes none.
 4. **Flutter is in between.** `flutter test` runs the real framework on a fake
    engine, headless, on Linux, and CI already uses it. That is a tier-B lane
-   that exists. A pure-Dart kit would be faster and need no Flutter SDK, but it
-   would test less.
-5. **For our own engine, tiers A and B meet.** The generated code is Rust and so is the
-   simulator, so the tier-A tree type *is* the tier-B recording kit. Tier B
-   adds only what the compiler adds: that the generated Rust type-checks.
+   that exists. A pure-Dart Button recording double would be faster and need
+   no Flutter SDK, but it would test less.
+5. **For our own engine, tiers A and B meet.** The generated code is Rust and
+   so is the simulator, so the tier-A tree type *is* the tier-B recording
+   implementation for that contract. Tier B adds only what the compiler adds:
+   that the generated Rust type-checks.
 
 ### 6.4 Tier C: real devices and emulators, required
 
@@ -1097,19 +1098,26 @@ chooses presentation; it does not grant itself authority.
 code/specs/contracts/host-mosaic-<name>/host-mosaic-<name>.warrant   the contract
 code/packages/<lang>/mosaic-host-ports/        mirror or generated interfaces, per language
 code/packages/<lang>/mosaic-semantics/         the semantic node (§5.1); Rust first, mirrors after
-code/packages/<lang>/mosaic-kit/               backend adapter interfaces from primitive/native-pattern contracts
+code/specs/contracts/mosaic-primitive-<name>/  one versioned contract module per primitive/pattern
+code/packages/<lang>/mosaic-<name>-contract/   optional small language mirror for one contract
+code/packages/<lang>/mosaic-<name>-adapter-<provider>/ provider adapter for that contract
 code/packages/rust/mosaic-agent-surface/       the agent surface core (§5.4)
 code/packages/<lang>/mosaic-host-fake/         fakes for the host ports      (test-only)
-code/packages/<lang>/mosaic-kit-fake/          recording adapter fakes       (test-only)
-code/packages/<lang>/mosaic-kit-<toolkit>/     the adapter: the only toolkit importer
+code/packages/<lang>/mosaic-<name>-recording/  recording double for one adapter contract (test-only)
 code/packages/rust/mosaic-platform-profiles/   the quirk tables (§6.2) and observations (§10.3)
 code/packages/rust/mosaic-sim-host/            tier A (UI92 R0)
 code/packages/rust/mosaic-host-vectors/        the corpus and its Rust runner (§10)
 ```
 
-Each mirror's header carries the `warrant-sha256` of its contract. Each
-`mosaic-host-ports` package checks its own digest and shape in its own BUILD.
-That is a package-local check. It does not add a repository-wide job (§12).
+Each contract mirror's header carries the `warrant-sha256` of its contract.
+Each package checks its own digest and shape in its own BUILD. Contract modules
+and crates stay scoped to one primitive or native pattern; they do not require
+a universal kit crate. Adapter packages may share backend internals when that
+keeps their implementations small and coherent. Recording doubles implement
+the selected contract for tests and do not register as providers. The first
+planned primitive is Button; further contracts are added as their needs are
+specified. These are path examples and plans, not claims that the packages or
+contracts already exist.
 
 ## 8. Backend adapters and native presentation
 
@@ -1157,11 +1165,14 @@ bringing things like our Paint VM and others up to speed. This might be a good
 experiment for it", and "GPUI is not one of the backends … I meant for our own
 rendering framework, we make sure that it accessible and agent friendly."
 
-So the tenth backend is the repository's own engine, **`mosaic-kit-native`**.
-It is one backend, built from crates already in the repository. It has two
-products: Mosaic apps that render natively with no toolkit underneath, and the
-layout, paint, text and window crates brought up to the verification bar,
-because an engine depends on them.
+The first-party engine is a planned provider registered through the same
+extensible provider registry as other backends. It is assembled from the
+repository's layout, paint, text and window crates plus small primitive adapter
+packages. It need not be represented by one universal Mosaic kit crate or one
+crate per provider; adapter packages may share backend internals. The engine
+has two goals: Mosaic apps that render without a toolkit underneath, and the
+layout, paint, text and window crates brought up to the verification bar.
+No implementation is claimed here.
 
 **GPUI is not a backend. It is never linked, not even as a development or test
 dependency** (decided; §16, O6). An earlier draft of this spec measured it:
@@ -1171,28 +1182,27 @@ for ideas (§9.6).
 ### 9.1 The pieces
 
 ```
- mosaic-emit-native          prints Rust text. Depends on no renderer (F12).
-        │ prints
+ mosaic-emit-native          planned emitter; depends on no renderer (F12).
+        │ emits calls against the selected primitive contracts
         ▼
- generated crate             `use mosaic_kit::Kit;` and nothing else from the engine (F1).
-   fn render<K: Kit>(…)      Generic over the kit.
-        │ linked with one of
-   ┌────┴────────────────────────────┬──────────────────────────────────┐
-   ▼                                 ▼
- mosaic-kit-fake                mosaic-kit-native
- RecordingKit: the semantic     semantic tree → layout → scene → paint VM → window
- tree and nothing else.         + platform accessibility providers
- Tiers A and B.                 + the agent surface (shared with every backend)
+ generated crate             injects adapter capabilities at composition root (F1).
+        │ provider selected by the extensible registry
+   ┌────┴──────────────────────────────┐
+   ▼                                    ▼
+ button-recording double          first-party engine provider
+ records Button contract          semantic tree → layout → scene → paint
+ test calls; never a provider     + window/accessibility adapters as staged
+ Tiers A and B                    + shared agent surface
 ```
 
 | Piece | Crate | New |
 |---|---|---|
-| Semantic tree | `rust/mosaic-semantics` (§5.1) | yes |
-| Kit trait | `rust/mosaic-kit` | yes |
-| Recording kit | `rust/mosaic-kit-fake` (test-only) | yes |
-| Agent surface | `rust/mosaic-agent-surface` (§5.4) | yes |
-| Emitter | `rust/mosaic-emit-native` | yes |
-| Engine | `rust/mosaic-kit-native` | yes; an assembly of the crates in §9.2 |
+| Semantic tree | `rust/mosaic-semantics` (§5.1) | planned |
+| Primitive contracts | one contract module per primitive or native pattern; Button starts the set | planned |
+| Recording double | Button contract recording double, test-only and not a provider | planned |
+| Agent surface | `rust/mosaic-agent-surface` (§5.4) | planned |
+| Emitter | `rust/mosaic-emit-native` | planned |
+| First-party provider | registry entry backed by small engine and adapter crates assembled from §9.2 | planned |
 
 **`mosaic-emit-native` is a sibling of the nine emitters and has their shape:**
 
@@ -1200,10 +1210,14 @@ for ideas (§9.6).
   style: &StyleDef)` and `from_pipeline_with_options(…, options: &EmitOptions)`,
   as `mosaic-emit-swiftui` does (`E/swiftui:3544`, `:400`; re-exported at
   `mosaic-emit-swiftui/src/lib.rs:105`);
-- it is added to `mosaic-compile`'s dependencies, next to the others
-  (`mosaic-compile/Cargo.toml:15`–`:27`), and to `Backend::ALL`, from which the
-  command line's backend list is derived (`mosaic-compile/src/main.rs:222`,
-  `:1518`);
+- it is integrated with `mosaic-compile` using the provider registry. The
+  registry exposes providers without requiring a hard-coded renderer enum or
+  an edit to a `Backend::ALL` list for each new provider. Existing source
+  locations are retained as historical evidence: at the evidence revision,
+  `mosaic-compile/Cargo.toml:15`–`:27` lists dependencies and
+  `mosaic-compile/src/main.rs:222`, `:1518` derives the CLI list from
+  `Backend::ALL`; that describes the old closed registration path, not this
+  spec's required extension mechanism;
 - it obeys the same component-name check as the others. Today that check has
   one test on `main`, `style_component_name_mismatch_is_reported`
   (`mosaic-compile/src/main.rs:2138`). The cross-emitter test
@@ -1211,8 +1225,9 @@ for ideas (§9.6).
   this commit; it comes with #23592 (branch
   `claude/compose-name-mismatch-1798279057`). When that lands, the native
   emitter gains its rows there, and brick N2's exit test requires it;
-- unlike the nine, it prints against the `Kit` from its first line, so it is
-  the first emitter whose golden output passes the F1 import scan.
+- unlike the nine, it prints against injected primitive contracts from its
+  first line, so its golden output can pass the F1 import scan. Contract
+  modules and adapter crates remain independently selectable and small.
 
 `mosaic-emit-paint` already renders a component straight to a `PaintScene` and
 a PNG (§3.1). It stays as it is. Brick R1 decides whether it folds into the
@@ -1257,8 +1272,9 @@ raises the floor of the repository as it goes, without stopping at every step.
 
 This is the owner's point, so it shapes the engine from its first stage.
 
-**The engine draws from the semantic tree.** In `mosaic-kit-native` the only
-way to put something on screen is to add a node to the tree of §5.1. Layout
+**The engine draws from the semantic tree.** In the first-party engine
+provider, the only way to put something on screen is to add a node to the tree
+of §5.1. Layout
 reads the tree; the scene is built from the laid-out tree. There is no second,
 "visual" tree that accessibility has to be kept in step with, and no
 third-party accessibility layer to wrap, because the engine owns the whole
@@ -1293,8 +1309,9 @@ gets F13 and F14 in full, and its own brick.
 
 ### 9.4 Stages
 
-Each stage is a version of `mosaic-kit-native` that does more. No stage passes
-unless its tree is complete and agent-drivable.
+Each stage adds capabilities to the planned first-party engine provider and its
+small supporting crates. No stage passes unless its tree is complete and
+agent-drivable.
 
 | Stage | What it adds | Exit test | Accessibility and agent exit test |
 |---|---|---|---|
@@ -1441,7 +1458,8 @@ record, stamped from the grant (§5.5), never from the driver's report.
 
 **Brick 1's exit.** The three counter vectors are core vectors and pass in
 `core` mode. No input or agent coverage is claimed: there is no committed UI
-vector until the kit (brick 7) and the agent surface (brick 8) exist. §15's
+vector until the Button contract and recording double (brick 7) and the agent
+surface (brick 8) exist. §15's
 "can be driven by input or by agent" is met by the format and the runner, not
 yet by a driver.
 
@@ -1450,7 +1468,7 @@ yet by a driver.
 | Runner | Runs | Vectors |
 |---|---|---|
 | Tier A | the Rust simulator with each named profile | all |
-| Tier B | each language's fake kit and fake ports, our engine's included | all whose fixture that backend supports |
+| Tier B | each language's primitive-specific recording doubles and host-port fakes, including those for the first-party provider | all whose fixture that backend supports |
 | Tier C | each real host, through a small driver that speaks the same step names | those marked `realizable` |
 
 This fixes UI92 finding 11 ("no shared test vectors; coverage already differs
@@ -1495,8 +1513,8 @@ Faults are plan entries, as in VER00 §6.2, and each belongs to a port.
 | `Lifecycle` | background in the middle of an awaited effect; **process death and restore** (the simulator drops the core and rebuilds it from the last snapshot the host actually wrote); a restore from a snapshot of an older schema; low-memory warnings |
 | `Navigation` | back during a transition; back pressed twice; back with a dialog and a text edit in progress |
 | `Environment` | **rotation in the middle of an edit**; storms of size changes; impossible sizes; a density change; dark mode toggled while a dialog is open; text scale at 200% |
-| `Kit` (input) | **IME composition**: start, several updates, then commit or cancel; autocorrect that replaces a range; a paste of 1 MB; events for a removed node; re-entrant events |
-| `Kit` (content) | BR04 §6's hostile text set: control characters, bidi controls, lone surrogates, template metacharacters |
+| Primitive contracts (input) | **IME composition**: start, several updates, then commit or cancel; autocorrect that replaces a range; a paste of 1 MB; events for a removed node; re-entrant events |
+| Primitive content contracts | BR04 §6's hostile text set: control characters, bidi controls, lone surrogates, template metacharacters |
 | `Clipboard` | read denied; empty; a 10 MB payload; non-text content |
 | `Permissions` | denied; denied permanently; granted then revoked while running |
 | `Diagnostics`, `Announcer` | the sink fails; an announcement is dropped |
@@ -1728,11 +1746,11 @@ already runs a package only when its files or its dependencies change.
 | Tier A vectors | `rust/mosaic-host-vectors` | a profile, the simulator, the corpus or a core changes |
 | Profile replay and negative controls | `rust/mosaic-platform-profiles` | a profile or an observation changes |
 | Mirror digest and shape | each `<lang>/mosaic-host-ports` | the contract or the mirror changes |
-| Tier B vectors | each `<lang>/mosaic-kit-fake` adapter-recording package and `mosaic-host-fake` | that language's kit, fake or the corpus changes |
+| Tier B vectors | each primitive-specific recording-double package and `mosaic-host-fake` | its primitive contract, fake or applicable corpus changes |
 | Import scan (F1, F2) and "no toolkit in the emitter" (F12) | each emitter crate, over its golden output and its own dependency list | the emitter changes |
 | "No fake in the artifact" (F5) | each project-scaffold crate | the scaffold changes |
-| Accessibility checker and agent parity (§5.7) | each `mosaic-kit-fake`, over the corpus | a kit, the semantics crate or the corpus changes |
-| Adapter suite, including its accessibility mapping table | each `mosaic-kit-<toolkit>` | the adapter changes; in that platform's existing lane |
+| Accessibility checker and agent parity (§5.7) | each primitive-specific recording-double package, over the applicable corpus | its primitive contract, semantics crate or applicable corpus changes |
+| Adapter suite, including its accessibility mapping table | each provider adapter package for the relevant primitive/pattern | the adapter changes; in that platform's existing lane |
 
 The corpus is a dependency of every runner, so a new vector reruns every
 runner. That is the intent.
@@ -1745,7 +1763,7 @@ flags the `detect` job sets from the changed paths.
 | Toolchain | Already in CI | Where | New for tier B |
 |---|---|---|---|
 | Swift on Linux | yes: the `download.swift.org` Ubuntu 24.04 tarball, version 6.3.3 | `.github/workflows/ci.yml:2561`, `:4828` | nothing. The repo's 184 Swift packages already build with `swift test` |
-| Kotlin and the JVM | yes | `ci.yml:1155`, `:5686` | nothing for a plain kit. The Compose runtime, if O3 picks it, comes from the existing Compose lane |
+| Kotlin and the JVM | yes | `ci.yml:1155`, `:5686` | nothing for a plain primitive adapter. The Compose runtime, if O3 picks it, comes from the existing Compose lane |
 | .NET | yes | `ci.yml:5905` | nothing |
 | Dart | yes, with Flutter | `ci.yml:3218`, `:5541` | nothing |
 | C++ | yes | the `needs_cpp` flag, `ci.yml:157` | nothing |
@@ -1822,8 +1840,9 @@ nothing.
 ## 13. The cost of the indirection in shipped apps
 
 The owner's worry is fair: a wrapper around every view could slow every frame.
-The answer differs for the kit, which is on the hot path, and the host ports,
-which are not.
+The answer differs for primitive adapters on the hot path and host ports,
+which are not. Each primitive contract is independently implemented; there is
+no universal kit interface whose dispatch cost every view must pay.
 
 **The semantic tree is not an extra cost.** It is the tree the view is drawn
 from, not a second one kept beside it. The agent surface costs nothing when no
@@ -1833,35 +1852,39 @@ grant is bound: no snapshot is taken unless one is asked for.
 microseconds to milliseconds. An interface call costs nanoseconds. Dynamic
 dispatch is fine here and is not optimised.
 
-**The kit** is called for every node on every rebuild. It must compile to the
-same code as a direct toolkit call. Each language has a way.
+**Primitive adapters** may be called for every rendered node or rebuild, so
+the measured hot-path contracts should compile to efficient calls. The required
+contract remains backend-neutral while each small adapter follows its language
+and renderer. These examples are options for an adapter's own implementation,
+not a mandate for one universal interface.
 
 | Language | How the choice is made at compile time | What the compiler then does |
 |---|---|---|
-| Swift | a generic parameter `K: MosaicKit`; the kit and the views are in one module, or the kit's methods are `@inlinable` | specialises the generic for the one concrete kit and inlines it |
-| Kotlin | the kit is a parameter of a concrete final type in the release source set; the fake is in the test source set | R8 sees one implementation and devirtualises; `inline` functions for the small wrappers |
-| C# | a generic `TKit` constrained to a struct that implements `IMosaicKit` | the JIT and NativeAOT generate specialised code for a struct type argument |
+| Swift | use a concrete or generic per-primitive adapter selected at composition | specialises a concrete implementation and may inline it |
+| Kotlin | select a concrete primitive adapter in the release source set; recording doubles stay in tests | R8 sees one implementation and may devirtualise; `inline` functions for small wrappers |
+| C# | a concrete primitive adapter or a narrow generic contract | the JIT and NativeAOT can specialise a struct implementation |
 | Dart | one implementation in the release program | AOT type-flow analysis devirtualises a call with one target and tree-shakes the rest |
 | C++ | a template parameter, or a `final` class chosen at link time | static dispatch |
 | QML, XAML | the import or the control library named in the project | nothing to do: the generated markup names the real components |
-| Rust (our engine) | a generic `K: Kit`; the app's `main.rs` names the engine's kit | monomorphisation: the generic call becomes a direct call, then inlines |
+| Rust (first-party provider) | a concrete adapter for each selected primitive, assembled at the composition root | monomorphisation can turn generic calls into direct calls and inline them |
 | JS/TS | the port object is built once | a call site that always sees one shape is inlined by the engine |
 
 Three rules keep this true:
 
-1. **The fake is not in the artifact** (F5). The release build has exactly one
-   kit. A scan of the built artifact for the fake's type names is a
-   package-local check with a negative control. For Rust the fake crate is a
-   dev-dependency, so the release dependency list cannot contain it.
+1. **Recording doubles are not in the artifact** (F5). A scan of the built
+   artifact for test-double type names is a package-local check with a negative
+   control. For Rust each recording crate is a dev-dependency, so the release
+   dependency list cannot contain it.
 2. **It is measured, not assumed.** The pilot builds the same screen both ways
    and compares build time per frame and binary size using
    `mosaic-microbenchmark`. The exit bar is "within run-to-run noise", and the
    number is recorded.
-3. **Known costs are stated.** In Swift, a kit node type of `AnyView` erases
-   types and costs SwiftUI some diffing precision. Today's generated code
-   already returns `AnyView` from `_mosaicButton` (`E/swiftui:4408`), so the
-   pilot starts no worse. If the measurement shows a cost, the kit moves to
-   associated opaque types per primitive.
+3. **Known costs are stated.** In Swift, a primitive adapter node type of
+   `AnyView` erases types and costs SwiftUI some diffing precision. Today's
+   generated code already returns `AnyView` from `_mosaicButton`
+   (`E/swiftui:4408`), so the pilot starts no worse. If the measurement shows
+   a cost, that primitive adapter moves to associated opaque types within its
+   contract.
 
 ## 14. Capabilities: ports are scoped and handed over
 
@@ -1871,7 +1894,7 @@ CLAUDE.md rules 17 and 18 and VER00 §8.6.4 apply to fakes and adapters alike.
 |---|---|
 | Hosts receive capabilities and never acquire them | The composition root binds each port. `StateStore` is bound to one file and its sibling names. `RuntimeLibrary` is bound to the bundle. `Documents` yields only handles the user picked. Nothing reads `MOSAIC_APP_LIBRARY` or `MOSAIC_APP_STATE_PATH` in production (§3.14, #22284). |
 | No default implementation | A port parameter has no default value. Omitting it is a compile error, not a silent native backend. This removes the `globalThis` default (A3 §9.2) and the `scheduleMicrotask` default (§3.11). |
-| Smallest authority | Clipboard read and write are separate grants. A component that only announces gets `Announcer`, not the kit. |
+| Smallest authority | Clipboard read and write are separate grants. A component that only announces gets `Announcer`, not unrelated UI adapter contracts. |
 | Attenuate before delegating | A port passed down can be narrowed, never widened. A dialog's subtree receives a `Navigation` narrowed to "close this dialog". |
 | Handles are sealed | A document handle is an opaque value made by its port. Another port's handle, or a forged one, is refused (BR04 §5.2 does this for DOM nodes). |
 | An agent's grant is a capability like any other | An `AgentSurface` is bound to one grant: a window, a subtree, a set of actions, a risk ceiling, a budget and a lifetime (§5.5). There is no default grant. It can be narrowed before it is passed on and never widened. |
@@ -1910,12 +1933,12 @@ native-default/branded acceptance gate, is tracked by #24377.
 | 7 | **Rust adapter and recording fake for `HostButton`**; the accessibility checker v0 (named, role valid, focusable, in focus order) and the reader transcript | S | 1, 6 | tier A2 mounts a button, presses it, sees one dispatch; a disabled button dispatches nothing; the reader says "Save, button" and, disabled, "Save, button, dimmed"; a seeded unnamed-at-run-time button fails the checker |
 | 8 | **Agent surface v0**, in process: `snapshot` and `act` (invoke, focus) under a grant, with generation-checked references, a budget, the actor on every dispatch and an audit record | M | 7 | every button vector passes agent-driven with the same required semantic outcome as every enabled profile input path; a stale reference, an action outside the grant, an invoke on a disabled button and a flood are each refused with the right reason; each refusal has a negative control |
 | R1 | **Engine inventory**: for each crate in §9.2, what it covers, its third-party dependencies, its gaps against the primitive/native-pattern contracts and against the bar; read GPUI's published source and confirm or strike each idea in §9.6 | S | — | a table checked into §9.2 with a dependency count per drawing path; §9.6 cites what was read; gaps filed |
-| N1 | **`mosaic-emit-native` for `HostButton`, `Text`, `Row`, `Column`**, printing against its injected backend adapter contract; registered in `mosaic-compile` and `Backend::ALL` | M | 7 | golden output passes the F1 scan; the crate's dependency list has no rendering crate (F12); the generated crate compiles against `RecordingKit` and passes the button vectors both ways |
+| N1 | **`mosaic-emit-native` for `HostButton`, `Text`, `Row`, `Column`**, printing against its injected backend adapter contract; registered through the extensible provider registry used by `mosaic-compile` | M | 7 | golden output passes the F1 scan; the crate's dependency list has no rendering crate (F12); the generated crate compiles against the Button recording double and passes the button vectors both ways |
 | N2 | **Conformance rows**: the native backend in every cross-emitter test, including the name-mismatch test when #23592 lands | S | N1 | every cross-emitter test lists ten backends; removing the native row fails |
-| R2 | **Stage E1**: `mosaic-kit-native` headless for the four primitives: tree, layout, scene, `raster3d-soft`; OS mapping tables against fakes | M | 8, N1, R1 | E1's two exit tests (§9.4): geometry and structure match; tree complete, agent-drivable, reader transcript and mapping tables pass |
-| 9 | **Swift primitive adapter, semantics mirror and fake**: `swift/mosaic-kit` and `swift/mosaic-kit-fake`, building with `swift test` on Linux | S | 6, 7 | the package builds on the Linux lane; a nameless button does not compile in Swift either; the recording kit round-trips the button vectors |
-| 10 | **SwiftUI emitter prints against the kit for `HostButton`**, behind an option; the generated file for a button-only component imports no toolkit | M | 9 | the generated Swift compiles on Linux against the fake and passes the button vectors both ways; the import scan passes, and fails on the old output |
-| 11 | **SwiftUI native adapter, its accessibility mapping, and the tier C leg**: `mosaic-kit-swiftui` implements the one operation and maps the node to UIAccessibility; the iOS simulator lane runs the vectors and writes a transcript | M | 10 | fake and simulator agree on required outcomes for every `realizable` vector; the accessibility snapshot read back in XCUITest satisfies the semantic projection (label, button trait, disabled); the transcript is committed |
+| R2 | **Stage E1**: first-party engine provider, headless and assembled from small crates for the four primitives: tree, layout, scene, `raster3d-soft`; OS mapping tables against fakes | M | 8, N1, R1 | E1's two exit tests (§9.4): geometry and structure match; tree complete, agent-drivable, reader transcript and mapping tables pass |
+| 9 | **Swift primitive adapter, semantics mirror and fake**: the Swift Button contract mirror and its recording double, building with `swift test` on Linux | S | 6, 7 | the package builds on the Linux lane; a nameless button does not compile in Swift either; the Button recording double round-trips the button vectors |
+| 10 | **SwiftUI emitter prints against the Button adapter contract for `HostButton`**, behind an option; the generated file for a button-only component imports no toolkit | M | 9 | the generated Swift compiles on Linux against the fake and passes the button vectors both ways; the import scan passes, and fails on the old output |
+| 11 | **SwiftUI native adapter, its accessibility mapping, and the tier C leg**: the SwiftUI Button adapter package implements the one operation and maps the node to UIAccessibility; the iOS simulator lane runs the vectors and writes a transcript | M | 10 | fake and simulator agree on required outcomes for every `realizable` vector; the accessibility snapshot read back in XCUITest satisfies the semantic projection (label, button trait, disabled); the transcript is committed |
 | 12 | **Agent invoke on iOS**: the agent surface in the host core drives the button on the simulator | S | 8, 11 | the agent-driven vectors pass on the simulator with the same result as tap-driven; the audit record is written |
 | 13 | **A person's VoiceOver check** of the pilot button on the simulator, from a written script, committed as an observation | S | 11 | the observation exists and matches the reader transcript, or the difference is in the ledger |
 | 14 | **Escape loop, exercised once**: take one real past bug per pilot platform, file it as a `fake-escape`, and close it by the rule of §11.2. One of them is an accessibility bug | S | 5, 11, R2 | each has a vector with `origin escape #<n>` that fails without the fix; the reconciliation query shows none unmatched |
@@ -1938,12 +1961,12 @@ native-default/branded acceptance gate, is tracked by #24377.
 | A5 | **Names in the corpus**: make a missing name a compile error for one primitive at a time, fixing or filing each use (§3.5) | S each | 6, A4 | per primitive: the count of unnamed uses is zero and the error cannot be turned off |
 | 18 | **Remaining host contracts**: documents, scheduler, runtime library, lifecycle, navigation, environment, announcer, confirmation | M | 5 | each has a Rust fake with its fault plan and at least one vector per fault |
 | 19 | **Swift host off the Objective-C runtime**: the host template uses the ports and no `@objc` or `NSDictionary` | M | 18 | the Swift effect driver, now macOS-only, runs on Linux |
-| 20 | **Kotlin leg**: kit, fake, Android profile and the `AccessibilityNodeInfo` mapping; back handling added because the back vector demands it | M | 17, O3 | the "dialog closes on back" vector passes in tiers A and B and on the emulator, both ways; the UI Automator accessibility projection satisfies the required semantic contract |
+| 20 | **Kotlin leg**: primitive-specific adapters and recording doubles, Android profile and the `AccessibilityNodeInfo` mapping; back handling added because the back vector demands it | M | 17, O3 | the "dialog closes on back" vector passes in tiers A and B and on the emulator, both ways; the UI Automator accessibility projection satisfies the required semantic contract |
 | 21 | **Lifecycle forwarded on every host** (the gap in §3.6) | M | 18 | the pause-then-kill vector passes on each host's fake |
 | 22 | **C# leg**: code-behind and host against ports on plain .NET; the Rust structural check for XAML markup; the UI Automation mapping | M | 17 | code-behind vectors pass on Linux; a misspelt XAML attribute fails the structural check; a UIA client reads back the tree on Windows |
 | 23 | **Dart leg**, with the Flutter semantics mapping | M | 17, O4 | vectors pass both ways in the chosen lane |
 | 24 | **Qt leg**: host ports injected into the QML context; host logic off `Q*` types or onto the host core; the `Accessible` mapping | M | 18 | the Qt lane runs the vectors with fake ports; an AT-SPI query reads back the tree |
-| 25 | **Web leg**: the kit over `DomPort` for the three web emitters (with BR04's bricks); the ARIA mapping | M | BR04 | vectors pass on the recording fake with no jsdom; roles and names are present as attributes |
+| 25 | **Web leg**: primitive-specific adapters over `DomPort` for the three web emitters (with BR04's bricks); the ARIA mapping | M | BR04 | vectors pass on the recording fake with no jsdom; roles and names are present as attributes |
 | 26 | **Widen primitives** leaf to root, one per brick, each with its semantics table and vectors on every leg that exists | S each | 17 | per primitive: fake and real agree, both ways |
 | 27 | **Retire the service locators**: `NSClassFromString`, the static `stateDirectory`, the two environment variables in production | S each | 18, 19 | a scan finds none in generated output; the old path fails to compile |
 | 28 | **The publish gate** (§12.5), as a package-local step, first for `mosaic-semantics` | S | 6 | a seeded gap in the weakness matrix, the fault plan, the accessibility report or the agent-parity report each stops the publish step |
@@ -1972,9 +1995,10 @@ Why our engine goes first:
   Nothing has to be migrated.
 - **Its first stage needs no window, no GPU and no toolchain** beyond Rust. E1
   is headless: tree, layout, scene, software pixels.
-- **Its kit is the shared foundation.** The native engine adapter, recording fake and `mosaic-semantics` establish
-  one tier-A contract implementation (§6.3). Every later leg uses the shared
-  contract with its own injected adapters.
+- **Its small primitive contracts are the shared foundation.** A Button
+  adapter and recording double plus `mosaic-semantics` establish one tier-A
+  implementation (§6.3). Every later leg uses the Button contract with its own
+  injected adapter; more primitive contracts are added independently.
 - **The agent surface is proved where it is simplest.** It lives in the host
   core, in Rust, and is then the same on every backend.
 
@@ -1992,7 +2016,7 @@ Why our engine alone is not enough, and iOS is the second leg:
   engine's own providers do not arrive until stage E5.
 - **The toolchain is already there.** Swift on Linux is in CI and builds 184
   packages (§12.2).
-- **The emitter is the closest to a kit.** The generated file already wraps
+- **The emitter is the closest to an adapter boundary.** The generated file already wraps
   primitives in `_mosaicButton` and `_mosaicText` (`E/swiftui:4403`, `:4408`).
 
 Why one button: it has props, a disabled state, an accessible name, focus, one
@@ -2036,8 +2060,8 @@ decision.
 |---|---|---|---|
 | O1 | **The pilot** | (a) `HostButton` on our own engine headless, then iOS with Swift on Linux (§15.1); (b) iOS alone; (c) UI92 D6 as written: web and XAML; (d) Android first | **(a)**, with the web leg of D6 kept because `DomPort` exists. XAML moves later: its markup cannot run off Windows, and §11.3 already shows it weakest. This amends UI92 D6. |
 | O2 | **How UI contracts are declared** | (a) shared per-primitive/native-pattern contracts with backend-specific injected adapter sets; (b) one universal `Kit` interface shape; (c) wait for a VER00 `ui` capability category | **(a)**. Shared contracts pin required behavior; adapters follow native language and renderer needs. Record the capability-category gap. |
-| O3 | **Compose: is generated code still `@Composable`?** | (a) yes; tier B runs it on the Compose runtime with a recording `Applier`; (b) no; a plain generic kit whose Compose adapter returns composable lambdas | **(a)**. It keeps recomposition and `remember` semantics under test, and the runtime is a plain JVM library the Compose lane already resolves. Confirm in brick 20 that it adds no dependency to any library package; if it does, take (b). |
-| O4 | **Flutter's tier B** | (a) `flutter test` with fake ports (exists, needs the Flutter SDK, tests the real framework and real layout); (b) a pure-Dart recording kit (faster, no SDK, tests less) | **(a)** first. §11.3's Flutter estimate depends on it. Add (b) only if the lane's time becomes a problem. |
+| O3 | **Compose: is generated code still `@Composable`?** | (a) yes; tier B runs it on the Compose runtime with a recording `Applier`; (b) no; a plain generic primitive adapter whose Compose implementation returns composable lambdas | **(a)**. It keeps recomposition and `remember` semantics under test, and the runtime is a plain JVM library the Compose lane already resolves. Confirm in brick 20 that it adds no dependency to any library package; if it does, take (b). |
+| O4 | **Flutter's tier B** | (a) `flutter test` with fake ports (exists, needs the Flutter SDK, tests the real framework and real layout); (b) pure-Dart recording doubles (faster, no SDK, tests less) | **(a)** first. §11.3's Flutter estimate depends on it. Add (b) only if the lane's time becomes a problem. |
 | O5 | **Host logic: once in Rust, or per language** (UI92 D4, restated because this spec leans on it) | (a) one Rust `mosaic-host-core`; (b) per-language hosts held together by the vectors | **(a)**. Then tier A tests the code that ships, and the agent surface is written once and is the same on every backend. |
 | O7 | **Where observations come from** | (a) recorded by the tier-C lanes and committed by a person; (b) committed automatically by a bot from `main` | **(a)**. An automatic commit of "what the platform did" would let a platform regression rewrite the fake unreviewed. |
 | O8 | **How much to model text input** | (a) the event vocabulary of §6.2 only; (b) also a model of each platform's autocorrect and IME behaviour | **(a)**. The model in (b) would be the largest unverifiable part of any fake. Real IME stays in tier C and in the ledger. |
