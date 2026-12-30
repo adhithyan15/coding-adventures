@@ -95,7 +95,7 @@ pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanErro
     //
     // Birth buffer IDs feed the emitted table. Greedy decisions track
     // logical operand locations separately as earlier uses move tensors.
-    let mut current = initial_locations(graph, CPU_EXECUTOR);
+    let mut current = initial_locations(graph, |_| CPU_EXECUTOR);
     let mut seen = HashSet::new();
     let mut residency: HashMap<TensorId, Residency> = HashMap::new();
     let mut next_buffer_id_per_executor: HashMap<ExecutorId, u64> = HashMap::new();
@@ -181,9 +181,9 @@ pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanErro
     // replace the greedy placement if a uniform alternative is
     // strictly cheaper end-to-end.
     //
-    // A uniform placement is feasible only when its executor is a
-    // candidate for every operation.
-    let greedy_total = total_cost_for_placement(graph, registry, &placement, CPU_EXECUTOR);
+    // Uniform placement is feasible only when the capability pass
+    // accepted that executor for every op, including their local forms.
+    let greedy_total = total_cost_for_placement(graph, registry, &placement, &residency);
     let mut best_uniform_total = greedy_total;
     let mut best_uniform_exec: Option<ExecutorId> = None;
     for exec in registry.healthy() {
@@ -195,7 +195,7 @@ pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanErro
             continue;
         }
         let uniform = vec![exec.id; graph.ops.len()];
-        let total = total_cost_for_placement(graph, registry, &uniform, exec.id);
+        let total = score_schedule(graph, registry, &uniform, |_| exec.id);
         if total < best_uniform_total {
             best_uniform_total = total;
             best_uniform_exec = Some(exec.id);
@@ -451,32 +451,44 @@ fn flops_for(graph: &Graph, op: &Op) -> u64 {
 
 fn initial_locations(
     graph: &Graph,
-    literal_executor: ExecutorId,
+    literal_executor: impl Fn(TensorId) -> ExecutorId,
 ) -> HashMap<TensorId, ExecutorId> {
     graph
         .inputs
         .iter()
         .map(|input| (input.id, CPU_EXECUTOR))
-        .chain(graph.constants.iter().map(|literal| (literal.tensor.id, literal_executor)))
+        .chain(graph.constants.iter().map(|literal| {
+            let id = literal.tensor.id;
+            (id, literal_executor(id))
+        }))
         .collect()
 }
 
-/// Score the same births and live-residency transitions as the emitter.
-/// An inline device literal has a host upload even when it needs no
-/// explicit Transfer. Repeated operands observe the first move within
-/// their op. A later move back to an older device still pays for its route.
+/// Score a schedule with the same literal births as its emitted graph.
 fn total_cost_for_placement(
     graph: &Graph,
     registry: &Registry,
     placement: &[ExecutorId],
-    literal_executor: ExecutorId,
+    residency: &HashMap<TensorId, Residency>,
+) -> u64 {
+    score_schedule(graph, registry, placement, |id| residency[&id].executor)
+}
+
+/// An inline device literal has a host upload even when it needs no
+/// explicit Transfer. Repeated operands observe the first move within
+/// their op. A later move back to an older device still pays for its route.
+fn score_schedule(
+    graph: &Graph,
+    registry: &Registry,
+    placement: &[ExecutorId],
+    literal_executor: impl Fn(TensorId) -> ExecutorId,
 ) -> u64 {
     let mut current = initial_locations(graph, literal_executor);
     let mut total = graph.constants.iter().fold(0u64, |total, literal| {
         total.saturating_add(route_cost_ns(
             literal.bytes.len() as u64,
             CPU_EXECUTOR,
-            literal_executor,
+            current[&literal.tensor.id],
             registry,
         ))
     });

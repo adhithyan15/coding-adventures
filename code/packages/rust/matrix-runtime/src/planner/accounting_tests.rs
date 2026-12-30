@@ -209,20 +209,28 @@ fn generated_schedule_scores_match_an_independent_emitted_ledger() {
         let placed = plan(&graph, &registry).unwrap();
         placed.validate().unwrap();
         let (schedule, ledger, emitted_total) = collect_ledger(&graph, &placed, &registry);
-        let literal_executor = placed.constants[0].residency.executor;
+        let literal_residencies = placed
+            .constants
+            .iter()
+            .map(|literal| (literal.tensor, literal.residency))
+            .collect();
         peer_moves += ledger
             .values()
             .flatten()
             .filter(|(a, b, _)| *a != CPU_EXECUTOR && *b != CPU_EXECUTOR)
             .count();
-        inline_device_literals += usize::from(literal_executor != CPU_EXECUTOR);
+        inline_device_literals += placed
+            .constants
+            .iter()
+            .filter(|literal| literal.residency.executor != CPU_EXECUTOR)
+            .count();
         assert_eq!(
             ledger,
             expected_movements(&graph, &placed, &schedule),
             "case {case}"
         );
         assert_eq!(
-            total_cost_for_placement(&graph, &registry, &schedule, literal_executor),
+            total_cost_for_placement(&graph, &registry, &schedule, &literal_residencies),
             emitted_total,
             "case {case}"
         );
@@ -255,7 +263,7 @@ fn peer_cost_saturates_with_two_unavailable_transfer_legs() {
     builder.output(&second);
     let graph = builder.build().unwrap();
     assert_eq!(
-        total_cost_for_placement(&graph, &registry, &[sender, receiver], CPU_EXECUTOR),
+        total_cost_for_placement(&graph, &registry, &[sender, receiver], &HashMap::new()),
         u64::MAX
     );
 }
