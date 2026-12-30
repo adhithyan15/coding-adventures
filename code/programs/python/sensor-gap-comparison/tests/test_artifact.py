@@ -379,6 +379,51 @@ def test_scanner_keeps_string_refusals_after_ascii_run(tail, message):
     assert str(caught.value) == message
 
 
+def test_writer_emits_long_unescaped_ascii_in_bounded_chunks():
+    from sensor_gap_comparison.artifact import _CappedWriter
+
+    key = "owned key \x7f" * 111
+    value = "owned value []{}:;/" * 173
+    document = {key: value}
+    canonical = json.dumps(
+        document, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    append_code = _CappedWriter._append.__code__
+    string_code = _CappedWriter._string.__code__
+    observed_lengths = []
+
+    def observe(frame, event, argument):
+        if (
+            event == "call"
+            and frame.f_code is append_code
+            and frame.f_back is not None
+            and frame.f_back.f_code is string_code
+        ):
+            observed_lengths.append(len(frame.f_locals["token"]))
+
+    saved = sys.getprofile()
+    sys.setprofile(observe)
+    try:
+        encoded = encode_artifact(document)
+    finally:
+        sys.setprofile(saved)
+
+    assert encoded == canonical
+    assert max(observed_lengths) <= 1024
+    # The payloads use at most two and four chunks. Four more appends emit
+    # their opening and closing quotes.
+    assert len(observed_lengths) <= 10
+
+
+def test_writer_plain_ascii_counts_quotes_and_object_syntax_at_wire_limit():
+    payload = "x" * (MAX_ARTIFACT_BYTES - len(b'{"k":""}'))
+    expected = json.dumps({"k": payload}, separators=(",", ":")).encode()
+    assert len(expected) == MAX_ARTIFACT_BYTES
+    assert encode_artifact({"k": payload}) == expected
+    with pytest.raises(ValueError, match="artifact exceeds the 32 KiB byte limit"):
+        encode_artifact({"k": payload + "x"})
+
+
 def test_encoding_checks_each_string_token_once():
     # A multibyte token still needs the bounded UTF-8 walk before it is written.
     document = {"α": "🌱"}
