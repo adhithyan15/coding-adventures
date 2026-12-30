@@ -102,6 +102,28 @@ Run the target parser with accepted and rejected inputs after changing a
 production. Changes to overlapping tokens also need a case that shows
 which token wins.
 
+## Generate TypeScript grammar modules
+
+Once the pair validates, use the TypeScript Grammar Tools command to embed
+both files in the consumer's source tree.
+
+```bash
+grammar-tools compile-tokens sum.tokens --out src/generated/sum-tokens.ts
+grammar-tools compile-grammar sum.grammar --out src/generated/sum-parser.ts
+```
+
+The generated modules export `TOKEN_GRAMMAR` and `PARSER_GRAMMAR`. Pass them
+to the target lexer and parser so the application can start without reading
+or parsing the grammar files. Validate the pair together before generation
+because each command compiles one input.
+
+Keep the generating command in the consumer's build. Regenerate in CI and
+compare the output with the committed modules. Test accepted and refused
+source against the generated modules, including overlapping tokens, an
+unfinished expression such as `2 +`, and token locations in reported errors.
+The Warrant front end also checks source admission and profile rules.
+[TypeScript Grammar Tools program](../packages/typescript/grammar-tools/README.md#program)
+
 ## Warrant
 
 The
