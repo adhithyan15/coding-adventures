@@ -720,6 +720,82 @@ def lcov_line_coverage(lcov_text: str, under: str, pkg_rel: str = "") -> tuple[i
     return hit, found
 
 
+_TS_COVERAGE_MINIMUM = 95
+_TS_COVERAGE_NAME = f"TypeScript coverage >= {_TS_COVERAGE_MINIMUM}% per source file (lines and branches)"
+_TS_COVERAGE_FIELDS = ("LF", "LH", "BRF", "BRH")
+_TS_SOURCE_SUFFIXES = (".ts", ".mts", ".cts", ".tsx", ".js", ".mjs", ".cjs", ".jsx")
+_TS_DECLARATION_SUFFIXES = (".d.ts", ".d.mts", ".d.cts")
+# The existing CLI Builder coverage guard excludes this erased type module.
+# Bind the exclusion to the reviewed content so adding code requires coverage.
+_TS_DECLARATION_CONTENT = {
+    "code/packages/typescript/cli-builder/src/types.ts":
+        "159c50dea075bdc9e8900741da53c6ed0943e9758c77d2b9515d40ffd4f4ce64",
+}
+
+
+def typescript_coverage_floor(repo: Path, pkg_rel: str, lcov_text: str) -> dict:
+    """Judge every tracked executable source independently of total coverage."""
+    source_prefix = f"{pkg_rel}/src/"
+    tracked = git(repo, "--literal-pathspecs", "ls-files", "-z", "--", source_prefix)
+    expected = {path for path in tracked.split("\0") if path.startswith(source_prefix)
+                and path.endswith(_TS_SOURCE_SUFFIXES) and not path.endswith(_TS_DECLARATION_SUFFIXES)}
+    for path in expected & _TS_DECLARATION_CONTENT.keys():
+        if is_repo_file(repo, path) and sha256_hex(read_capped(repo / path, MAX_TEXT_BYTES)) == _TS_DECLARATION_CONTENT[path]:
+            expected.remove(path)
+    if not expected:
+        return _check("F2", _TS_COVERAGE_NAME, "fail", "no tracked executable source files")
+
+    root_prefix = repo.as_posix().rstrip("/") + "/"
+    problems = {path: "source is not a regular file" for path in expected if not is_repo_file(repo, path)}
+    measured: set[str] = set()
+    active: str | None = None
+    counts: dict[str, int] = {}
+
+    for line in lcov_text.splitlines():
+        if line.startswith("SF:"):
+            if active is not None:
+                problems.setdefault(active, "unfinished LCOV record")
+            reported = line[3:].replace("\\", "/")
+            if reported.startswith(root_prefix):
+                reported = reported[len(root_prefix):]
+            elif reported.startswith("src/"):
+                reported = f"{pkg_rel}/{reported}"
+            active = reported if reported in expected else None
+            counts = {}
+            if active is not None and active in measured:
+                problems.setdefault(active, "duplicate LCOV record")
+        elif active is not None and line == "end_of_record":
+            measured.add(active)
+            if not all(field in counts for field in _TS_COVERAGE_FIELDS):
+                problems.setdefault(active, "missing line or branch totals")
+            else:
+                lines, covered_lines, branches, covered_branches = (counts[field] for field in _TS_COVERAGE_FIELDS)
+                if lines == 0 or covered_lines > lines or covered_branches > branches:
+                    problems.setdefault(active, "invalid line or branch totals")
+                elif (100 * covered_lines < _TS_COVERAGE_MINIMUM * lines
+                      or 100 * covered_branches < _TS_COVERAGE_MINIMUM * branches):
+                    problems.setdefault(active, f"{covered_lines}/{lines} lines, {covered_branches}/{branches} branches")
+            active = None
+        elif active is not None:
+            field, _, value = line.partition(":")
+            if field in _TS_COVERAGE_FIELDS:
+                if field in counts or re.fullmatch(r"[0-9]{1,9}", value) is None:
+                    problems.setdefault(active, "malformed line or branch total")
+                else:
+                    counts[field] = int(value)
+
+    if active is not None:
+        problems.setdefault(active, "unfinished LCOV record")
+    for path in expected - measured:
+        problems.setdefault(path, "missing LCOV record")
+    if problems:
+        examples = [f"{safe_text(path[len(source_prefix):])} ({reason})"
+                    for path, reason in sorted(problems.items())[:8]]
+        extra = f"; {len(problems) - len(examples)} more" if len(problems) > len(examples) else ""
+        return _check("F2", _TS_COVERAGE_NAME, "fail", "; ".join(examples) + extra)
+    return _check("F2", _TS_COVERAGE_NAME, "pass", f"{len(expected)} source files measured")
+
+
 def floor_static(pkg: Path, lang: str, version: str, report: dict, claims_from_lane: bool) -> list[dict]:
     """The floor checks the gate computes from files alone: F5-F9, F11 (part)."""
     manifest = read_manifest(pkg, lang)
@@ -1816,7 +1892,13 @@ def run_check(ctx: Context) -> dict:
     floor: list[dict] = []
     floor.append(_check("F1", "tests pass", "pass" if ctx.tests_ran else "not-run",
                         "package BUILD ran in this job" if ctx.tests_ran else "tests not run by the gate"))
-    if ctx.lcov is not None:
+    if ctx.lang == "typescript":
+        if ctx.lcov is None:
+            floor.append(_check("F2", _TS_COVERAGE_NAME, "not-run", "no coverage data"))
+        else:
+            coverage = read_capped(ctx.lcov, 64 * 1024 * 1024).decode("utf-8", "replace")
+            floor.append(typescript_coverage_floor(repo, ctx.pkg_rel, coverage))
+    elif ctx.lcov is not None:
         hit, found = lcov_line_coverage(read_capped(ctx.lcov, 64 * 1024 * 1024).decode("utf-8", "replace"),
                                         f"{ctx.pkg_rel}/src/", ctx.pkg_rel)
         pct = (100.0 * hit / found) if found else 0.0

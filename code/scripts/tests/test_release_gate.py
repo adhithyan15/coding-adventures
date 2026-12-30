@@ -1195,3 +1195,77 @@ class VersionAndTagRegexTests(unittest.TestCase):
         self.assertIsNone(rg.VERSION_RE.match("0.0.0" + "0" * 50_000 + "!"))
         self.assertIsNone(rg.TAG_RE.match("ruby/-/v0.0.0" + "0" * 50_000 + "!"))
         self.assertLess(time.monotonic() - start, 1.0)
+
+
+class TypeScriptCoverageTests(unittest.TestCase):
+    PKG = "code/packages/typescript/coverage-fixture"
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.repo = Path(temp.name)
+        rg.git(self.repo, "init", "-q")
+        for name in ("src/a.ts", "src/nested/b.mts", "src/externals.d.ts", "tests/fixture.ts"):
+            path = self.repo / self.PKG / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            body = "export declare const external: number;" if name.endswith(".d.ts") else "export const fixture = 1;"
+            path.write_text(body + "\n", encoding="utf-8")
+        rg.git(self.repo, "add", "--", self.PKG)
+        (self.repo / self.PKG / "src" / "untracked.ts").touch()
+
+    @staticmethod
+    def record(path: str, *, lines: tuple[int, int] = (20, 19), branches: tuple[int, int] = (20, 19)) -> str:
+        return (f"SF:{path}\nLF:{lines[0]}\nLH:{lines[1]}\nBRF:{branches[0]}\nBRH:{branches[1]}\n"
+                "end_of_record\n")
+
+    def test_every_source_needs_both_line_and_branch_counts(self) -> None:
+        a = self.record(f"{self.PKG}/src/a.ts")
+        b = self.record(str(self.repo / self.PKG / "src" / "nested" / "b.mts"), branches=(0, 0))
+        foreign = self.record(f"{self.PKG}/tests/fixture.ts", lines=(20, 0), branches=(20, 0))
+        check = rg.typescript_coverage_floor(self.repo, self.PKG, a + b + foreign)
+        self.assertEqual(check["status"], "pass")
+        self.assertEqual(check["detail"], "2 source files measured")
+        self.assertEqual(rg.typescript_coverage_floor(self.repo, self.PKG, self.record("src/a.ts") + b)["status"], "pass")
+
+    def test_a_good_file_cannot_hide_a_bad_or_missing_file(self) -> None:
+        record = self.record
+        good = record("src/a.ts")
+        covered = record("src/nested/b.mts", lines=(10000, 10000), branches=(10000, 10000))
+        for malformed, reason in (
+            (record("src/a.ts", lines=(100, 94)), "94/100 lines, 19/20 branches"),
+            (record("src/a.ts", branches=(100, 94)), "19/20 lines, 94/100 branches"),
+            (record("src/a.ts", lines=(0, 0)), "invalid line or branch totals"),
+            (record("src/a.ts", branches=(2, 3)), "invalid line or branch totals"),
+            (good.replace("BRF:20\n", ""), "missing line or branch totals"),
+            (good.replace("BRH:19\n", "BRH:1e2\n"), "malformed line or branch total"),
+            (good.replace("LH:19\n", "LH:20\nLH:19\n"), "malformed line or branch total"),
+            (good + record(f"{self.PKG}/src/a.ts"), "duplicate LCOV record"),
+            (good.removesuffix("end_of_record\n"), "unfinished LCOV record"),
+            ("", "missing LCOV record"),
+            (record(f"/unrelated/{self.PKG}/src/a.ts"), "missing LCOV record"),
+            (record(f"{self.PKG}/src/../src/a.ts"), "missing LCOV record"),
+        ):
+            with self.subTest(reason=reason, input=malformed):
+                check = rg.typescript_coverage_floor(self.repo, self.PKG, covered + malformed)
+                self.assertEqual(check["status"], "fail")
+                self.assertEqual(check["detail"], f"a.ts ({reason})")
+
+    def test_legacy_declaration_exclusion_is_bound_to_reviewed_bytes(self) -> None:
+        rel = f"{self.PKG}/src/types.ts"
+        types = b"export type Input = string;\n"
+        (self.repo / rel).write_bytes(types)
+        rg.git(self.repo, "add", "--", rel)
+        coverage = self.record("src/a.ts") + self.record("src/nested/b.mts")
+        without_policy = rg.typescript_coverage_floor(self.repo, self.PKG, coverage)
+        self.assertEqual(without_policy["status"], "fail")
+        with unittest.mock.patch.dict(rg._TS_DECLARATION_CONTENT, {rel: rg.sha256_hex(types)}):
+            self.assertEqual(rg.typescript_coverage_floor(self.repo, self.PKG, coverage)["status"], "pass")
+            (self.repo / rel).write_bytes(types + b"export const runtime = 1;\n")
+            changed = rg.typescript_coverage_floor(self.repo, self.PKG, coverage)
+            self.assertEqual(changed["status"], "fail")
+            self.assertEqual(changed["detail"], "types.ts (missing LCOV record)")
+
+    def test_an_empty_source_inventory_never_passes(self) -> None:
+        check = rg.typescript_coverage_floor(self.repo, "code/packages/typescript/empty", self.record("src/a.ts"))
+        self.assertEqual(check["status"], "fail")
+        self.assertEqual(check["detail"], "no tracked executable source files")
