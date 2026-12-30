@@ -88,4 +88,45 @@ struct RecoverableExecutionTests {
         let repaired = NeuralBytecodeModule(nodes: ["x", "y"], edges: [edge], functions: [function])
         #expect(try runNeuralBytecodeForward(repaired, inputs: [:]) == ["prediction": 0])
     }
+
+    @Test func rejectsAnOmittedOperandName() {
+        let model = forward([.init(op: "LOAD_INPUT", dst: "value")])
+        expectMissingValue { try runNeuralBytecodeForward(model, inputs: ["value": 1]) }
+    }
+
+    @Test func retainsBytecodeDefaultsDuringRecovery() throws {
+        let model = forward([
+            .init(op: "LOAD_CONST", dst: "zero"),
+            .init(op: "LOAD_EDGE_WEIGHT", dst: "one", edgeId: "legacy_default"),
+            .init(op: "ACTIVATE", dst: "rectified", input: "zero"),
+            .init(op: "ACTIVATE", dst: "identity", input: "one", activation: "linear"),
+            .init(op: "ACTIVATE", dst: "tanh_zero", input: "rectified", activation: "tanh"),
+            .init(op: "ADD", dst: "sum", inputs: ["identity", "tanh_zero"]),
+            .init(op: "STORE_OUTPUT", input: "sum"),
+        ])
+        #expect(model.magic == "CANN")
+        #expect(model.version == 0)
+        #expect(try runNeuralBytecodeForward(model, inputs: [:]) == ["output": 1])
+    }
+
+    @Test func reportsMissingForwardAndUnsupportedOpcode() {
+        let model = NeuralBytecodeModule(nodes: [], edges: [], functions: [])
+        do {
+            _ = try runNeuralBytecodeForward(model, inputs: [:])
+            Issue.record("Expected a missing-forward error")
+        } catch NeuralGraphVMError.missingForward {
+            // The runner recognized that the module cannot be executed.
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+
+        do {
+            _ = try runNeuralBytecodeForward(forward([.init(op: "UNKNOWN_OPCODE")]), inputs: [:])
+            Issue.record("Expected an unsupported-operation error")
+        } catch NeuralGraphVMError.unsupportedOperation(let name) {
+            #expect(name == "UNKNOWN_OPCODE")
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+    }
 }
