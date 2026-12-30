@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import argparse
 import subprocess
 import sys
 import tempfile
@@ -37,6 +38,28 @@ def request(number, branch, head, *, who="Alice", after="none", when=STAMP, revi
 
 
 class Parsing(unittest.TestCase):
+    def test_runner_families_collapse_versions_and_reject_custom_labels(self):
+        for label, family in (
+            ("ubuntu-latest", "ubuntu"), ("ubuntu-24.04", "ubuntu"),
+            ("windows-2022", "windows"), ("windows-latest", "windows"),
+            ("macos-14", "macos"), ("macos-latest", "macos"),
+            ("self-hosted", None), ("ubuntu-custom", None), ("linux", None),
+        ):
+            with self.subTest(label=label):
+                self.assertEqual(queue.runner_family(label), family)
+
+    def test_runner_footprints_are_exact_and_use_known_families_only(self):
+        main = "2" * 40
+        proof = queue.parse_runner_footprint(f"work/candidate@{SHA}@{main}=ubuntu,windows")
+        self.assertEqual((proof.branch, proof.head, proof.main), ("work/candidate", SHA, main))
+        self.assertEqual(proof.families, frozenset({"ubuntu", "windows"}))
+        for value in (
+            f"work/candidate@{SHA}=ubuntu", f"work/candidate@{SHA}@{main}=self-hosted",
+            f"work/candidate@{SHA}@{main}=ubuntu,",
+        ):
+            with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
+                queue.parse_runner_footprint(value)
+
     def test_review_verdict_must_be_bound_to_the_full_requested_sha(self):
         stale = "2" * 40
         for verdict, passed in (
@@ -199,6 +222,11 @@ class Parsing(unittest.TestCase):
         self.assertEqual(queue.arguments(["--after-merge", f"23720@{queue.ACTIVATION_MERGE[1]}"]).after_merge,
                          queue.ACTIVATION_MERGE)
         self.assertIsNone(queue.arguments([]).after_merge)
+        main = "2" * 40
+        self.assertEqual(
+            queue.arguments(["--runner-footprint", f"work/alpha@{SHA}@{main}=ubuntu"]).runner_footprint,
+            [queue.RunnerFootprint("work/alpha", SHA, main, frozenset({"ubuntu"}))],
+        )
         for argv in (["--limit", "0"], ["--main-fix", "work/alpha"], ["--owner", "alice"]):
             with self.assertRaises(SystemExit), redirect_stderr(StringIO()):
                 queue.arguments(argv)
@@ -312,6 +340,173 @@ class Parsing(unittest.TestCase):
             ])
 
 
+class RunnerEvidence(unittest.TestCase):
+    def test_actual_exact_check_job_labels_allow_only_disjoint_families(self):
+        head = "3" * 40
+        details = "https://github.com/adhithyan15/coding-adventures/actions/runs/123/job/456"
+        check_url = "https://api.github.com/repos/adhithyan15/coding-adventures/check-runs/789"
+        workflow = {
+            "id": 123, "head_sha": head, "event": "pull_request", "status": "in_progress",
+            "check_suite_id": 790, "run_attempt": 1,
+            "pull_requests": [{"number": 7, "head": {"sha": head}, "base": {"ref": "main"}}],
+        }
+        workflow_row = {**workflow, "name": "CI"}
+        runs = [workflow_row]
+        check = {
+            "id": 789, "url": check_url, "details_url": details, "head_sha": head, "status": "queued",
+            "check_suite": {"id": 790}, "app": {"slug": "github-actions"},
+        }
+        checks = [check]
+        job = {
+            "id": 456, "run_id": 123, "run_attempt": 1, "head_sha": head,
+            "check_run_url": check_url, "status": "queued", "labels": ["windows-2022"],
+        }
+        jobs = [job]
+        workflow_details = {123: workflow}
+        jobs_by_run = {123: jobs}
+
+        def run(command):
+            endpoint = urlsplit("/" + command[2]).path
+            if endpoint.startswith("/repos/adhithyan15/coding-adventures/actions/runs/"):
+                run_id = endpoint.split("/")[-1]
+                if run_id.isdecimal():
+                    return json.dumps(workflow_details.get(int(run_id), {}))
+            if endpoint.endswith("actions/runs"):
+                return json.dumps({"total_count": len(runs), "workflow_runs": runs})
+            if endpoint.endswith(f"commits/{head}/check-runs"):
+                return json.dumps({"total_count": len(checks), "check_runs": checks})
+            if endpoint.endswith("/jobs"):
+                rows = jobs_by_run.get(int(endpoint.split("/")[-2]), [])
+                return json.dumps({"total_count": len(rows), "jobs": rows})
+            raise AssertionError(command)
+
+        reader = queue.Reader(run)
+        pull = {"number": 7, "headRefOid": head, "baseRefName": "main", "statusCheckRollup": [{
+            "status": "QUEUED", "detailsUrl": details, "name": "CI",
+        }]}
+        self.assertEqual(reader.queued_runner_families(pull), frozenset({"windows"}))
+        checks.append({
+            "id": 790, "url": "https://api.github.com/repos/adhithyan15/coding-adventures/check-runs/790",
+            "details_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/123/job/459",
+            "head_sha": head, "status": "queued", "check_suite": {"id": 790},
+            "app": {"slug": "github-actions"},
+        })
+        self.assertIsNone(reader.queued_runner_families(pull))
+        checks.pop()
+        runs.append({
+            "id": 124, "head_sha": head, "event": "pull_request", "status": "queued",
+            "pull_requests": [{"number": 7, "head": {"sha": head}, "base": {"ref": "main"}}],
+        })
+        self.assertIsNone(reader.queued_runner_families(pull))
+        runs.pop()
+        workflow_details[124] = {
+            "id": 124, "head_sha": head, "event": "pull_request", "status": "in_progress",
+            "check_suite_id": 791, "run_attempt": 1,
+            "pull_requests": [{"number": 7, "head": {"sha": head}, "base": {"ref": "main"}}],
+        }
+        runs.append({**workflow_details[124], "name": "Other CI"})
+        jobs_by_run[124] = [{
+            "id": 458, "run_id": 124, "run_attempt": 1, "head_sha": head, "status": "in_progress",
+        }]
+        self.assertEqual(reader.queued_runner_families(pull), frozenset({"windows"}))
+        jobs_by_run[124][0]["status"] = None
+        self.assertIsNone(reader.queued_runner_families(pull))
+        jobs_by_run[124][0]["status"] = "in_progress"
+        jobs_by_run[124] = []
+        self.assertIsNone(reader.queued_runner_families(pull))
+        runs.pop()
+        main = "4" * 40
+        ubuntu = queue.RunnerFootprint("work/candidate", SHA, main, frozenset({"ubuntu"}))
+        windows = queue.RunnerFootprint("work/candidate", SHA, main, frozenset({"windows"}))
+        self.assertEqual(queue.candidate_runner_blockers(reader, [pull], {7}, ubuntu, main), [])
+        self.assertIn("queued windows", queue.candidate_runner_blockers(reader, [pull], {7}, windows, main)[0])
+        global_gate = {
+            "waiting_prs": [7],
+            "reasons": ["50 or more live queued runs", "queued or unreported checks on #7"],
+        }
+        self.assertEqual(
+            queue.capacity_reasons_for_candidate(
+                global_gate, reader, [pull], {7}, ubuntu, "work/candidate", SHA, main
+            ),
+            ["50 or more live queued runs"],
+        )
+        self.assertEqual(
+            queue.capacity_reasons_for_candidate(
+                global_gate, reader, [pull], set(), ubuntu, "work/candidate", SHA, main
+            ),
+            global_gate["reasons"],
+        )
+        self.assertIn(
+            "does not match", queue.capacity_reasons_for_candidate(
+                global_gate, reader, [pull], {7}, ubuntu, "work/other", SHA, main
+            )[-1],
+        )
+        jobs.append({
+            "id": 457, "run_id": 123, "run_attempt": 1, "head_sha": head,
+            "check_run_url": "https://api.github.com/repos/adhithyan15/coding-adventures/check-runs/791",
+            "status": "queued", "labels": ["ubuntu-24.04"],
+        })
+        self.assertEqual(reader.queued_runner_families(pull), frozenset({"ubuntu", "windows"}))
+        jobs[1]["check_run_url"] = None
+        self.assertIsNone(reader.queued_runner_families(pull))
+        jobs[1]["check_run_url"] = (
+            "https://api.github.com/repos/adhithyan15/coding-adventures/check-runs/791"
+        )
+        workflow["head_sha"] = "9" * 40
+        self.assertIsNone(reader.queued_runner_families(pull))
+        workflow["head_sha"] = head
+        job["run_id"] = 124
+        self.assertIsNone(reader.queued_runner_families(pull))
+        job["run_id"] = 123
+        job["head_sha"] = "9" * 40
+        self.assertIsNone(reader.queued_runner_families(pull))
+        job["head_sha"] = head
+        job["run_attempt"] = 2
+        self.assertIsNone(reader.queued_runner_families(pull))
+        job["run_attempt"] = 1
+        job["check_run_url"] = None
+        check["url"] = None
+        self.assertIsNone(reader.queued_runner_families(pull))
+        check["url"] = check_url
+        check["details_url"] = "https://example.invalid/adhithyan15/coding-adventures/actions/runs/123/job/456"
+        pull["statusCheckRollup"][0]["detailsUrl"] = check["details_url"]
+        job["check_run_url"] = check_url
+        self.assertIsNone(reader.queued_runner_families(pull))
+
+    def test_missing_or_unknown_runner_evidence_fails_closed(self):
+        head = "3" * 40
+        details = "https://github.com/adhithyan15/coding-adventures/actions/runs/123/job/456"
+
+        def missing(command):
+            endpoint = urlsplit("/" + command[2]).path
+            if endpoint.endswith(f"commits/{head}/check-runs"):
+                return json.dumps({"total_count": 1, "check_runs": [{
+                    "id": 789, "url": "https://api.github.com/check-runs/789", "details_url": details,
+                    "head_sha": head, "status": "queued", "check_suite": {"id": 790},
+                    "app": {"slug": "github-actions"},
+                }]})
+            if endpoint.endswith("actions/runs/123/jobs"):
+                return json.dumps({"total_count": 1, "jobs": [{
+                    "id": 456, "run_id": 123, "run_attempt": 1, "head_sha": head,
+                    "check_run_url": "https://api.github.com/check-runs/other", "status": "queued",
+                    "labels": ["self-hosted", "ubuntu-latest"],
+                }]})
+            raise AssertionError(command)
+
+        reader = queue.Reader(missing)
+        pull = {"number": 8, "headRefOid": head, "baseRefName": "main", "statusCheckRollup": [{
+            "status": "QUEUED", "detailsUrl": details,
+        }]}
+        main = "4" * 40
+        footprint = queue.RunnerFootprint("work/candidate", SHA, main, frozenset({"ubuntu"}))
+        self.assertIsNone(reader.queued_runner_families(pull))
+        self.assertIn("unknown", queue.candidate_runner_blockers(reader, [pull], {8}, footprint, main)[0])
+        self.assertIn("missing", queue.candidate_runner_blockers(reader, [pull], {8}, None, main)[0])
+        self.assertIn("anchored", queue.candidate_runner_blockers(
+            reader, [pull], {8}, footprint, "5" * 40
+        )[0])
+
+
 class LivePlan(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="warehouse-queue-test-")
@@ -350,6 +545,10 @@ class LivePlan(unittest.TestCase):
         self.queued, self.running = 0, 4
         self.main_ci = []
         self.jobs = []
+        self.check_runs_by_sha = {}
+        self.jobs_by_run = {}
+        self.workflow_runs_by_id = {}
+        self.workflow_runs_by_sha = {}
         self.reader = queue.Reader(self.run_command)
 
     def git(self, *args):
@@ -387,6 +586,13 @@ class LivePlan(unittest.TestCase):
         path = urlsplit("/" + command[2])
         endpoint = path.path.split("/", 4)[-1]
         data = parse_qs(path.query)
+        if endpoint.startswith("commits/") and endpoint.endswith("/check-runs"):
+            sha = endpoint.split("/")[1]
+            rows = self.check_runs_by_sha.get(sha, [])
+            return json.dumps({"total_count": len(rows), "check_runs": rows})
+        if endpoint.startswith("actions/runs/") and endpoint.split("/")[-1].isdecimal():
+            run_id = int(endpoint.split("/")[-1])
+            return json.dumps(self.workflow_runs_by_id.get(run_id, {}))
         if endpoint.endswith("/comments"):
             page = int(data["page"][0])
             return json.dumps(self.comments[(page - 1) * 100:page * 100])
@@ -401,13 +607,18 @@ class LivePlan(unittest.TestCase):
             return json.dumps({"object": {"sha": self.git("rev-parse", branch).strip()}})
         if endpoint == "actions/runs":
             if "head_sha" in data:
-                return json.dumps({"workflow_runs": self.main_ci})
+                if data.get("branch") == ["main"]:
+                    return json.dumps({"workflow_runs": self.main_ci})
+                rows = self.workflow_runs_by_sha.get(data["head_sha"][0], [])
+                return json.dumps({"total_count": len(rows), "workflow_runs": rows})
             if data["status"] == ["queued"]:
                 self.assertTrue(data["created"][0].startswith(">=2026-12-28T20:"))
                 return json.dumps({"total_count": self.queued})
             return json.dumps({"total_count": self.running})
         if endpoint.endswith("/jobs"):
-            return json.dumps({"jobs": self.jobs})
+            run_id = int(endpoint.split("/")[2])
+            rows = self.jobs_by_run.get(run_id, self.jobs)
+            return json.dumps({"total_count": len(rows), "jobs": rows})
         self.fail(f"unexpected API call: {command}")
 
     def ready(self, **options):
@@ -425,7 +636,7 @@ class LivePlan(unittest.TestCase):
     def open_pr(self, number, branch, head, status="IN_PROGRESS"):
         self.pulls.append({
             "number": number, "headRefName": branch, "headRefOid": head,
-            "isCrossRepository": False, "statusCheckRollup": [{"status": status}],
+            "baseRefName": "main", "isCrossRepository": False, "statusCheckRollup": [{"status": status}],
         })
 
     def merge_record(self, branch, squash, head=None):
@@ -450,6 +661,136 @@ class LivePlan(unittest.TestCase):
         self.assertEqual(result["next"]["head"], beta)
         self.pulls[0]["statusCheckRollup"] = [{"status": "QUEUED"}]
         self.assertIsNone(self.ready()["next"])
+
+    def test_runner_wait_does_not_suppress_later_disjoint_fair_candidate(self):
+        blocked = self.branch("work/older-windows", {"older": "W"})
+        ready = self.branch("work/newer-ubuntu", {"newer": "U"})
+        tracked = self.branch("work/tracked", {"tracked": "T"})
+        self.comments.extend([
+            request(1, "work/older-windows", blocked),
+            request(2, "work/newer-ubuntu", ready, when="2026-12-29T19:02:00Z"),
+            request(3, "work/tracked", tracked),
+            comment(4, "coordinator-note v1\n\nReleased: work/tracked is now #39"),
+        ])
+        details = "https://github.com/adhithyan15/coding-adventures/actions/runs/700/job/701"
+        check_url = "https://api.github.com/repos/adhithyan15/coding-adventures/check-runs/702"
+        self.open_pr(39, "work/tracked", tracked, "QUEUED")
+        self.pulls[0]["statusCheckRollup"] = [{"status": "QUEUED", "detailsUrl": details, "name": "CI"}]
+        self.check_runs_by_sha[tracked] = [{
+            "id": 702, "url": check_url, "details_url": details, "head_sha": tracked, "status": "queued",
+            "check_suite": {"id": 703}, "app": {"slug": "github-actions"},
+        }]
+        self.jobs_by_run[700] = [{
+            "id": 701, "run_id": 700, "run_attempt": 1, "head_sha": tracked,
+            "check_run_url": check_url, "status": "queued", "labels": ["windows-2022"],
+        }]
+        self.workflow_runs_by_id[700] = {
+            "id": 700, "head_sha": tracked, "event": "pull_request", "status": "in_progress",
+            "check_suite_id": 703, "run_attempt": 1,
+            "pull_requests": [{"number": 39, "head": {"sha": tracked}, "base": {"ref": "main"}}],
+        }
+        self.workflow_runs_by_sha[tracked] = [self.workflow_runs_by_id[700]]
+        main = self.git("rev-parse", "main").strip()
+        footprints = [
+            queue.RunnerFootprint("work/older-windows", blocked, main, frozenset({"windows"})),
+            queue.RunnerFootprint("work/newer-ubuntu", ready, main, frozenset({"ubuntu"})),
+        ]
+        result = self.ready(runner_footprints=footprints)
+        self.assertEqual(result["next"]["branch"], "work/newer-ubuntu")
+        self.assertEqual(result["blocked"][0]["branch"], "work/older-windows")
+        self.assertIn("queued windows runner work", result["blocked"][0]["reason"])
+
+    def test_runner_exemption_keeps_queued_tracked_head_in_git_independence_set(self):
+        tracked = self.branch("work/tracked", {"shared": "tracked"})
+        candidate = self.branch("work/candidate", {"shared": "candidate"})
+        self.comments.extend([
+            request(1, "work/candidate", candidate), request(2, "work/tracked", tracked),
+            comment(3, "coordinator-note v1\n\nReleased: work/tracked is now #39"),
+        ])
+        details = "https://github.com/adhithyan15/coding-adventures/actions/runs/700/job/701"
+        check_url = "https://api.github.com/repos/adhithyan15/coding-adventures/check-runs/702"
+        self.open_pr(39, "work/tracked", tracked, "QUEUED")
+        self.pulls[0]["statusCheckRollup"] = [{"status": "QUEUED", "detailsUrl": details}]
+        self.check_runs_by_sha[tracked] = [{
+            "id": 702, "url": check_url, "details_url": details, "head_sha": tracked,
+            "status": "queued", "check_suite": {"id": 703}, "app": {"slug": "github-actions"},
+        }]
+        self.jobs_by_run[700] = [{
+            "id": 701, "run_id": 700, "run_attempt": 1, "head_sha": tracked,
+            "check_run_url": check_url, "status": "queued", "labels": ["windows-2022"],
+        }]
+        self.workflow_runs_by_id[700] = {
+            "id": 700, "head_sha": tracked, "event": "pull_request", "status": "in_progress",
+            "check_suite_id": 703, "run_attempt": 1,
+            "pull_requests": [{"number": 39, "head": {"sha": tracked}, "base": {"ref": "main"}}],
+        }
+        self.workflow_runs_by_sha[tracked] = [self.workflow_runs_by_id[700]]
+        main = self.git("rev-parse", "main").strip()
+        proof = queue.RunnerFootprint("work/candidate", candidate, main, frozenset({"ubuntu"}))
+        result = self.ready(runner_footprints=[proof])
+        self.assertIsNone(result["next"])
+        self.assertTrue(any("parallel work on work/tracked" in row["reason"] for row in result["blocked"]))
+
+    def test_runner_api_read_is_followed_by_owner_ledger_recheck(self):
+        tracked = self.branch("work/tracked", {"tracked": "T"})
+        candidate = self.branch("work/candidate", {"candidate": "C"})
+        self.comments.extend([
+            request(1, "work/candidate", candidate), request(2, "work/tracked", tracked),
+            comment(3, "coordinator-note v1\n\nReleased: work/tracked is now #39"),
+        ])
+        details = "https://github.com/adhithyan15/coding-adventures/actions/runs/700/job/701"
+        check_url = "https://api.github.com/repos/adhithyan15/coding-adventures/check-runs/702"
+        self.open_pr(39, "work/tracked", tracked, "QUEUED")
+        self.pulls[0]["statusCheckRollup"] = [{"status": "QUEUED", "detailsUrl": details}]
+        self.check_runs_by_sha[tracked] = [{
+            "id": 702, "url": check_url, "details_url": details, "head_sha": tracked,
+            "status": "queued", "check_suite": {"id": 703}, "app": {"slug": "github-actions"},
+        }]
+        self.jobs_by_run[700] = [{
+            "id": 701, "run_id": 700, "run_attempt": 1, "head_sha": tracked,
+            "check_run_url": check_url, "status": "queued", "labels": ["windows-2022"],
+        }]
+        self.workflow_runs_by_id[700] = {
+            "id": 700, "head_sha": tracked, "event": "pull_request", "status": "in_progress",
+            "check_suite_id": 703, "run_attempt": 1,
+            "pull_requests": [{"number": 39, "head": {"sha": tracked}, "base": {"ref": "main"}}],
+        }
+        self.workflow_runs_by_sha[tracked] = [self.workflow_runs_by_id[700]]
+        calls = 0
+
+        def run(command):
+            nonlocal calls
+            result = self.run_command(command)
+            if "actions/runs/700/jobs" in command[2]:
+                calls += 1
+                if calls == 2:
+                    self.comments.append(comment(
+                        4, "coordinator-note v1\n\nUpdate-push slot granted for #42.",
+                        when="2026-12-29T20:14:59Z",
+                    ))
+            return result
+
+        main = self.git("rev-parse", "main").strip()
+        proof = queue.RunnerFootprint("work/candidate", candidate, main, frozenset({"ubuntu"}))
+        with self.assertRaisesRegex(queue.QueueError, "changed during runner verification"):
+            queue.plan(queue.Reader(run), NOW, after_merge=queue.ACTIVATION_MERGE,
+                       runner_footprints=[proof])
+
+        self.comments.pop()
+        calls = 0
+
+        def capacity_race(command):
+            nonlocal calls
+            result = self.run_command(command)
+            if "actions/runs/700/jobs" in command[2]:
+                calls += 1
+                if calls == 2:
+                    self.queued = 50
+            return result
+
+        with self.assertRaisesRegex(queue.QueueError, "global capacity changed"):
+            queue.plan(queue.Reader(capacity_race), NOW, after_merge=queue.ACTIVATION_MERGE,
+                       runner_footprints=[proof])
 
     def test_exact_hold_keeps_waiting_fairness_and_other_choices(self):
         held = self.branch("work/alice-held", {"held": "known failure"})
@@ -960,11 +1301,10 @@ class LivePlan(unittest.TestCase):
         with self.assertRaisesRegex(queue.QueueError, "queue or open PRs changed"):
             race(lambda: self.open_pr(44, "work/candidate", head))
         self.pulls.pop()
-        result = race(lambda: self.pulls[0]["statusCheckRollup"][0].update(status="QUEUED"))
-        self.assertIsNone(result["next"])
-        self.assertIn("#42", result["gate"]["reasons"][0])
+        with self.assertRaisesRegex(queue.QueueError, "queue or open PRs changed"):
+            race(lambda: self.pulls[0]["statusCheckRollup"][0].update(status="QUEUED"))
         self.pulls[0]["statusCheckRollup"][0]["status"] = "COMPLETED"
-        with self.assertRaisesRegex(queue.QueueError, "running checks changed"):
+        with self.assertRaisesRegex(queue.QueueError, "queue or open PRs changed"):
             race(lambda: self.pulls[0]["statusCheckRollup"][0].update(status="IN_PROGRESS"))
         self.assertIsNotNone(self.ready(clock=lambda: NOW.replace(minute=19, second=59))["next"])
         self.assertIsNotNone(self.ready(clock=lambda: NOW + timedelta(minutes=20))["next"])
