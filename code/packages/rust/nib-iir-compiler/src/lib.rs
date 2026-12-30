@@ -175,6 +175,13 @@ struct Compiler {
     /// variable can never clobber an outer variable of the same name (nor an
     /// enclosing loop's counter).  Everything else maps to itself.
     slots: HashMap<String, String>,
+    /// Lazily-created per-function `const 10` slot for N3 decimal wrap
+    /// (#23340): every bcd `+` in one function shares a single modulus
+    /// const instead of minting one per addition, so `{mod-10}` costs one
+    /// variable per add, not two.  Reset in [`compile_function`] with the
+    /// other per-function state: without the reset a second function would
+    /// reference a slot that lives in the first function's body.
+    bcd_ten: Option<String>,
 }
 
 impl Default for Compiler {
@@ -187,6 +194,7 @@ impl Default for Compiler {
             consts: HashMap::new(),
             statics: HashMap::new(),
             slots: HashMap::new(),
+            bcd_ten: None,
         }
     }
 }
@@ -252,6 +260,8 @@ impl Compiler {
         // Reset per-function counters for stable register naming.
         self.var_counter = 0;
         self.label_counter = 0;
+        // A fresh body needs its own modulus const (see `bcd_ten`).
+        self.bcd_ten = None;
         // Reset per-function source-map state.  The vec accumulates
         // one `SourceLoc` per emitted instruction so the resulting
         // `IIRFunction.source_map` stays in lockstep with
@@ -1282,6 +1292,9 @@ impl Compiler {
                 let max: i64 = match lookup_node_type(node, types) {
                     Some(NibType::U4) => 0xF,
                     Some(NibType::U8) => 0xFF,
+                    // N3: a bcd digit saturates at 9, not 255 (#23340: the
+                    // arm was missing, so `9 +? 1` clamped at the u8 max).
+                    Some(NibType::Bcd) => 9,
                     // Saturating needs a width; default to the u8 max when the
                     // context is unconstrained.
                     _ => 0xFF,
@@ -1376,7 +1389,32 @@ impl Compiler {
                     hint,
                 ),
             );
-            acc = dest;
+            // N3: decimal wrap. A `bcd` sum is `(a + b) mod 10`, but the IIR
+            // type system has no narrow bcd hint for the backends to mask by
+            // (E2 covers u4/u8 only), so the wrap is explicit here — a wide
+            // add followed by a mod-10, the same backend-agnostic shape the
+            // saturating-add clamp above uses. Every IIR-to-* backend already
+            // lowers `mod` on i64, so this heals all columns at once (#23340;
+            // the ledger pinned the same wrong result on beam/clr/jit/jvm/
+            // llvm/native/vm/wasm). Only `+` reaches here for bcd (the
+            // checker refuses `- * / %` and shifts on digits; `+?` returns
+            // through the clamp above).
+            if cir_op == "add" && matches!(lookup_node_type(node, types), Some(NibType::Bcd)) {
+                let ten = self.bcd_ten_var(out);
+                let wrapped = self.fresh_var();
+                self.emit_to(
+                    out,
+                    IIRInstr::new(
+                        "mod",
+                        Some(wrapped.clone()),
+                        vec![Operand::Var(dest), Operand::Var(ten)],
+                        "i64",
+                    ),
+                );
+                acc = wrapped;
+            } else {
+                acc = dest;
+            }
         }
 
         Ok(acc)
@@ -1490,6 +1528,23 @@ impl Compiler {
         let i = self.var_counter;
         self.var_counter += 1;
         format!("_n{i}")
+    }
+
+    /// The current function's shared `const 10` slot for N3 decimal wrap,
+    /// minted on first use.  Sharing one modulus const per function (rather
+    /// than one per addition) keeps register-tight backends compiling: the
+    /// edge corpus's 36-add bcd stress stays under BEAM's 255 x-registers.
+    fn bcd_ten_var(&mut self, out: &mut Vec<IIRInstr>) -> String {
+        if let Some(ten) = &self.bcd_ten {
+            return ten.clone();
+        }
+        let ten = self.fresh_var();
+        self.emit_to(
+            out,
+            IIRInstr::new("const", Some(ten.clone()), vec![Operand::Int(10)], "i64"),
+        );
+        self.bcd_ten = Some(ten.clone());
+        ten
     }
 
     fn fresh_label(&mut self) -> String {
@@ -1907,6 +1962,10 @@ fn fold_width(value: i64, declared: Option<&NibType>) -> i64 {
     match declared {
         Some(NibType::U4) => value & 0xF,
         Some(NibType::U8) => value & 0xFF,
+        // N3: a decimal digit wraps mod 10 (#23340: the arm was missing, so a
+        // folded `7 + 5` stayed 12 instead of 2). `rem_euclid` keeps the fold
+        // total on negatives the way the oracle's u16 arithmetic is.
+        Some(NibType::Bcd) => value.rem_euclid(10),
         Some(NibType::Bool) => bool_int(truthy(value)),
         _ => value,
     }
@@ -2308,6 +2367,61 @@ mod tests {
             "regression: `call_builtin \"+\"` leaked into IIR (would break IIR-to-* backends)"
         );
         assert!(body.iter().any(|i| i.op == "ret"));
+    }
+
+    #[test]
+    fn bcd_add_wraps_mod_ten_at_runtime() {
+        // N3 (#23340): `9 + 1` on variables must lower to a wide add followed
+        // by an explicit mod-10 — the IIR has no narrow bcd hint for backends
+        // to mask by, so a bare `add` leaked the raw sum (10) on every column.
+        let src = "fn main() -> bcd { let a: bcd = 9; let b: bcd = 1; let c: bcd = a + b; return c; }";
+        let m = compile_source(src, "test").expect("ok");
+        let body = &m.functions[0].instructions;
+        let has_mod = body.iter().any(|i| i.op == "mod");
+        let has_ten = body.iter().any(|i| {
+            i.op == "const" && i.srcs.iter().any(|s| matches!(s, Operand::Int(10)))
+        });
+        assert!(
+            has_mod && has_ten,
+            "bcd `+` must wrap mod 10; got body: {body:?}"
+        );
+    }
+
+    #[test]
+    fn bcd_add_folds_mod_ten() {
+        // A `const` initializer folds through `fold_width`: `7 + 5` is 2,
+        // not 12 — no runtime mod needed.
+        let src = "const C: bcd = 7 + 5; fn main() -> bcd { return C; }";
+        let m = compile_source(src, "test").expect("ok");
+        let body = &m.functions[0].instructions;
+        assert!(
+            !body.iter().any(|i| i.op == "mod"),
+            "a folded literal needs no runtime mod; got body: {body:?}"
+        );
+        assert!(
+            body.iter().any(|i| i.op == "const"
+                && i.srcs.iter().any(|s| matches!(s, Operand::Int(2)))),
+            "expected the folded 2; got body: {body:?}"
+        );
+    }
+
+    #[test]
+    fn bcd_saturating_add_clamps_at_nine() {
+        // N3 (#23340): the runtime `+?` clamp used the u8 max (255) for bcd;
+        // `9 +? 1` must clamp at 9.
+        let src = "fn main() -> bcd { let a: bcd = 9; let b: bcd = 1; let c: bcd = a +? b; return c; }";
+        let m = compile_source(src, "test").expect("ok");
+        let body = &m.functions[0].instructions;
+        assert!(
+            body.iter().any(|i| i.op == "const"
+                && i.srcs.iter().any(|s| matches!(s, Operand::Int(9)))),
+            "expected a clamp const of 9; got body: {body:?}"
+        );
+        assert!(
+            !body.iter().any(|i| i.op == "const"
+                && i.srcs.iter().any(|s| matches!(s, Operand::Int(255)))),
+            "the u8 max must not leak into bcd saturation; got body: {body:?}"
+        );
     }
 
     #[test]

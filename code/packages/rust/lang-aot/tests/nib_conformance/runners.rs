@@ -50,7 +50,7 @@ use std::time::{Duration, Instant};
 
 use lang_aot::Language;
 
-/// The eight columns, in the order the ledger prints them.
+/// The nine columns, in the order the ledger prints them.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
 pub enum Backend {
     Native,
@@ -61,10 +61,11 @@ pub enum Backend {
     Beam,
     Vm,
     Jit,
+    Rv32,
 }
 
 impl Backend {
-    pub const ALL: [Backend; 8] = [
+    pub const ALL: [Backend; 9] = [
         Backend::Native,
         Backend::Llvm,
         Backend::Wasm,
@@ -73,6 +74,7 @@ impl Backend {
         Backend::Beam,
         Backend::Vm,
         Backend::Jit,
+        Backend::Rv32,
     ];
 
     /// The name used in the ledger and the feature table.
@@ -86,6 +88,7 @@ impl Backend {
             Backend::Beam => "beam",
             Backend::Vm => "vm",
             Backend::Jit => "jit",
+            Backend::Rv32 => "rv32",
         }
     }
 }
@@ -175,7 +178,8 @@ fn dotnet_has_runtime_9() -> bool {
 /// Each answer is computed once per process.
 pub fn tool_missing(backend: Backend) -> Option<&'static str> {
     use std::sync::OnceLock;
-    static CACHE: [OnceLock<Option<&'static str>>; 8] = [
+    static CACHE: [OnceLock<Option<&'static str>>; 9] = [
+        OnceLock::new(),
         OnceLock::new(),
         OnceLock::new(),
         OnceLock::new(),
@@ -209,7 +213,7 @@ fn tool_missing_uncached(backend: Backend) -> Option<&'static str> {
             }
         }
         Backend::Llvm => (!on_path("clang")).then_some("clang"),
-        Backend::Wasm | Backend::Vm | Backend::Jit => None,
+        Backend::Wasm | Backend::Vm | Backend::Jit | Backend::Rv32 => None,
         Backend::Jvm => (!on_path("java")).then_some("java"),
         Backend::Clr => {
             if !on_path("dotnet") {
@@ -426,6 +430,7 @@ pub fn run(backend: Backend, src: &str) -> Run {
         Backend::Beam => run_beam(&src),
         Backend::Vm => run_vm(&src),
         Backend::Jit => run_jit(&src),
+        Backend::Rv32 => run_rv32(&src),
     });
     match r {
         Ok(run) => run,
@@ -937,5 +942,69 @@ fn run_jit(src: &str) -> Run {
             outcome: RunOutcome::Crash { stage: "jit-run", message: first_line(&format!("{e:?}")) },
             jit: Some(info),
         },
+    }
+}
+
+// ---------------------------------------------------------------------------
+// rv32
+// ---------------------------------------------------------------------------
+
+/// The simulator step budget for the rv32 column (#23340).  The corpus's
+/// slowest program (the 255x255 `u8` loop) needs 3,659,050 steps; 5M covers
+/// it with headroom while a genuinely non-halting program still fails closed
+/// (as a `Crash`, never a stall) once the budget is spent.
+const RV32_STEP_BUDGET: usize = 5_000_000;
+
+fn run_rv32(src: &str) -> Run {
+    // The frontend is run first so a refusal is reported as the frontend's,
+    // not as a failure of the rv32 emitter.
+    if let Err(f) = frontend(src) {
+        return Run::of(frontend_outcome(f));
+    }
+    let dir = tempfile::tempdir().expect("rv32: temp dir");
+    let src_path = dir.path().join("prog.nib");
+    let bin_path = dir.path().join("prog.bin");
+    if let Err(e) = std::fs::write(&src_path, src) {
+        return Run::of(RunOutcome::Crash {
+            stage: "rv32-run",
+            message: format!("write prog.nib: {e}"),
+        });
+    }
+    let request = lang_aot::LanguageRequest {
+        language: lang_aot::Language::Nib,
+        release: None,
+    };
+    if let Err(e) = lang_aot::compile_file_to_riscv32_bin(&src_path, &bin_path, request) {
+        return Run::of(RunOutcome::CompileError {
+            stage: "rv32-emit",
+            message: first_line(&format!("{e:?}")),
+        });
+    }
+    let bytes = match std::fs::read(&bin_path) {
+        Ok(b) => b,
+        Err(e) => {
+            return Run::of(RunOutcome::Crash {
+                stage: "rv32-run",
+                message: format!("read prog.bin: {e}"),
+            })
+        }
+    };
+    match riscv_backend::run_binary_with_budget(&bytes, &[], &[], RV32_STEP_BUDGET) {
+        Ok(r) => match r.exit_code {
+            // A resource exit (the stack-guard's memory-bounds status) is an
+            // execution failure, never a value: surfacing it as `Value(2)`
+            // would ratchet a silent wrong result.
+            Some(code) => Run::of(RunOutcome::Crash {
+                stage: "rv32-run",
+                message: format!("resource exit with status {code}"),
+            }),
+            // Full width, like the wasm column: masking here would hide a
+            // missing saturation the way `audit-const-sat-u8` once did.
+            None => Run::of(RunOutcome::Value(r.return_value as i64)),
+        },
+        Err(e) => Run::of(RunOutcome::Crash {
+            stage: "rv32-run",
+            message: first_line(&format!("{e:?}")),
+        }),
     }
 }

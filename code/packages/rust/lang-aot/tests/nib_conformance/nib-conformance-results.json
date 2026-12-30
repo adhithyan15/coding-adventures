@@ -117,6 +117,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -156,6 +159,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -192,6 +198,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -226,6 +235,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -280,6 +292,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -316,6 +331,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -350,6 +368,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -391,6 +412,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -427,6 +451,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -461,6 +488,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -500,6 +530,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -551,6 +584,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -588,6 +624,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -629,6 +668,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -666,6 +708,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -707,6 +752,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -744,6 +792,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -798,6 +849,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -835,6 +889,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -876,6 +933,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -913,6 +973,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -954,6 +1017,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -991,6 +1057,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -1034,6 +1103,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -1073,6 +1145,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -1124,6 +1199,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -1167,6 +1245,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -1221,6 +1302,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -1260,6 +1344,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -1294,6 +1381,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -1332,6 +1422,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -1366,6 +1459,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -1404,6 +1500,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -1438,6 +1537,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -1476,6 +1578,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -1510,6 +1615,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -1548,6 +1656,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -1582,6 +1693,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -1620,6 +1734,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -1654,6 +1771,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -1692,6 +1812,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -1726,6 +1849,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -1764,6 +1890,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -1798,6 +1927,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -1852,6 +1984,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -1886,6 +2021,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -1924,6 +2062,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -1960,6 +2101,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -1994,6 +2138,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -2035,6 +2182,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -2072,6 +2222,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -2141,6 +2294,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -2192,6 +2348,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -2231,6 +2390,13 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "compile-error",
+          "detail": "stage rv32-emit: RiscvBackendError(\"module <path> riscv-backend: function <path> riscv-backend: 20 argument...",
+          "issues": [
+            "#24369"
+          ]
+        },
         "vm": {
           "class": "pass"
         },
@@ -2269,6 +2435,13 @@
         },
         "native": {
           "class": "pass"
+        },
+        "rv32": {
+          "class": "compile-error",
+          "detail": "stage rv32-emit: RiscvBackendError(\"module <path> riscv-backend: function <path> riscv-backend: 14 argument...",
+          "issues": [
+            "#24369"
+          ]
         },
         "vm": {
           "class": "pass"
@@ -2322,6 +2495,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -2361,6 +2537,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -2398,6 +2577,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -2465,6 +2647,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -2502,6 +2687,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -2543,6 +2731,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -2582,6 +2773,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -2619,6 +2813,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -2673,6 +2870,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -2710,6 +2910,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -2759,6 +2962,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -2804,6 +3010,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -2841,6 +3050,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -2895,6 +3107,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -2931,6 +3146,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -2965,6 +3183,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -3014,6 +3235,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -3078,6 +3302,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -3112,6 +3339,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -3151,6 +3381,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -3200,6 +3433,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -3242,6 +3478,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -3276,6 +3515,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -3315,6 +3557,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -3366,6 +3611,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -3405,6 +3653,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -3439,6 +3690,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -3477,6 +3731,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -3511,6 +3768,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -3562,6 +3822,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -3611,6 +3874,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -3645,6 +3911,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -3683,6 +3952,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -3717,6 +3989,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -3768,6 +4043,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -3802,6 +4080,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -3840,6 +4121,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -3874,6 +4158,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -3925,6 +4212,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -3959,6 +4249,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -3997,6 +4290,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -4031,6 +4327,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -4069,6 +4368,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -4105,6 +4407,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -4139,6 +4444,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -4186,6 +4494,9 @@
           ]
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -4516,6 +4827,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -4552,6 +4866,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -4586,6 +4903,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -4679,6 +4999,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -4716,6 +5039,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -4757,6 +5083,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -4791,6 +5120,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -4871,6 +5203,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -4918,6 +5253,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -5530,6 +5868,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -5567,6 +5908,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -5608,6 +5952,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -5642,6 +5989,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -5683,6 +6033,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -5722,6 +6075,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -5756,6 +6112,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -5797,6 +6156,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -5836,6 +6198,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -5872,6 +6237,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -5906,6 +6274,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -5947,6 +6318,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -5981,6 +6355,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -6019,6 +6396,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -6053,6 +6433,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -6091,6 +6474,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -6125,6 +6511,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -6166,6 +6555,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -6200,6 +6592,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -6241,6 +6636,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -6277,6 +6675,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -6311,6 +6712,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -6362,6 +6766,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -6398,6 +6805,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -6432,6 +6842,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -6525,6 +6938,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -6588,6 +7004,9 @@
             "#21480"
           ]
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -6640,6 +7059,9 @@
           ]
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -6695,6 +7117,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -6738,6 +7163,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -6807,6 +7235,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -6846,6 +7277,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -6902,6 +7336,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -6949,6 +7386,9 @@
           ]
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -7022,6 +7462,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -7061,6 +7504,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -7105,6 +7551,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -7144,6 +7593,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -7187,6 +7639,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -7223,6 +7678,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -7264,6 +7722,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -7303,6 +7764,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -7337,6 +7801,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -7375,6 +7842,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -7409,6 +7879,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -7463,6 +7936,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -7502,6 +7978,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -7536,6 +8015,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -7577,6 +8059,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -7611,6 +8096,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -7649,6 +8137,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -7683,6 +8174,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -7750,6 +8244,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -7784,6 +8281,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -7825,6 +8325,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -7859,6 +8362,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -7999,6 +8505,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -8048,6 +8557,9 @@
           ]
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -8101,6 +8613,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -8152,6 +8667,9 @@
           ]
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -10449,60 +10967,35 @@
     "edge-bcd-add-fn": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -10516,60 +11009,35 @@
     "edge-bcd-add-lit": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -10583,60 +11051,39 @@
     "edge-bcd-add-var": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
+          "class": "compile-error",
+          "detail": "stage beam-emit: BeamBackendError(\"UnsupportedOp { function: <path> op: <path> needs 1 scratch register but...",
           "issues": [
-            "#21473"
+            "#21505"
           ]
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -10673,6 +11120,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -10718,6 +11168,13 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "crash",
+          "detail": "stage rv32-run: resource exit with status 2 (static observer variant only)",
+          "issues": [
+            "#24370"
+          ]
+        },
         "vm": {
           "class": "pass"
         },
@@ -10759,6 +11216,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -10804,6 +11264,13 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "crash",
+          "detail": "stage rv32-run: resource exit with status 2 (static observer variant only)",
+          "issues": [
+            "#24370"
+          ]
+        },
         "vm": {
           "class": "pass"
         },
@@ -10822,60 +11289,35 @@
     "edge-bcd-sat-fn": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -10896,53 +11338,32 @@
           ]
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -10963,53 +11384,32 @@
           ]
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "static r11 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -11042,6 +11442,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -11100,6 +11503,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -11137,6 +11543,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -11178,6 +11587,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -11215,6 +11627,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -11256,6 +11671,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -11295,6 +11713,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -11332,6 +11753,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -11377,6 +11801,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -11420,6 +11847,13 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "crash",
+          "detail": "stage rv32-run: resource exit with status 2 (static observer variant only)",
+          "issues": [
+            "#24370"
+          ]
+        },
         "vm": {
           "class": "pass"
         },
@@ -11461,6 +11895,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -11506,6 +11943,13 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "crash",
+          "detail": "stage rv32-run: resource exit with status 2 (static observer variant only)",
+          "issues": [
+            "#24370"
+          ]
+        },
         "vm": {
           "class": "pass"
         },
@@ -11543,6 +11987,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -11591,6 +12038,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -11635,6 +12085,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -11683,6 +12136,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -11720,6 +12176,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -11761,6 +12220,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -11798,6 +12260,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -11843,6 +12308,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -11886,6 +12354,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -11923,6 +12394,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -11964,6 +12438,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -12001,6 +12478,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -12042,6 +12522,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -12079,6 +12562,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -12120,6 +12606,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -12157,6 +12646,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -12198,6 +12690,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -12235,6 +12730,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -12276,6 +12774,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -12313,6 +12814,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -12354,6 +12858,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -12391,6 +12898,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -12432,6 +12942,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -12469,6 +12982,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -12510,6 +13026,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -12547,6 +13066,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -12588,6 +13110,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -12625,6 +13150,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -12666,6 +13194,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -12703,6 +13234,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -12748,6 +13282,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -12790,6 +13327,13 @@
         },
         "native": {
           "class": "pass"
+        },
+        "rv32": {
+          "class": "crash",
+          "detail": "stage rv32-run: resource exit with status 2 (static observer variant only)",
+          "issues": [
+            "#24370"
+          ]
         },
         "vm": {
           "class": "pass"
@@ -12834,6 +13378,13 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "crash",
+          "detail": "stage rv32-run: resource exit with status 2 (static observer variant only)",
+          "issues": [
+            "#24370"
+          ]
+        },
         "vm": {
           "class": "pass"
         },
@@ -12875,6 +13426,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -12920,6 +13474,13 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "crash",
+          "detail": "stage rv32-run: resource exit with status 2 (static observer variant only)",
+          "issues": [
+            "#24370"
+          ]
+        },
         "vm": {
           "class": "pass"
         },
@@ -12963,6 +13524,13 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "crash",
+          "detail": "stage rv32-run: resource exit with status 2 (static observer variant only)",
+          "issues": [
+            "#24370"
+          ]
+        },
         "vm": {
           "class": "pass"
         },
@@ -13000,6 +13568,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -13048,6 +13619,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -13092,6 +13666,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -13140,6 +13717,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -13177,6 +13757,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -13218,6 +13801,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -13255,6 +13841,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -13300,6 +13889,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -13343,6 +13935,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -13380,6 +13975,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -13421,6 +14019,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -13458,6 +14059,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -13499,6 +14103,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -13536,6 +14143,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -13577,6 +14187,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -13614,6 +14227,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -13655,6 +14271,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -13692,6 +14311,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -13733,6 +14355,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -13770,6 +14395,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -13811,6 +14439,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -13848,6 +14479,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -13889,6 +14523,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -13926,6 +14563,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -13967,6 +14607,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -14001,6 +14644,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -14039,6 +14685,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -14075,6 +14724,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -14109,6 +14761,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -14150,6 +14805,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -14186,6 +14844,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -14220,6 +14881,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -14261,6 +14925,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -14295,6 +14962,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -14336,6 +15006,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -14375,6 +15048,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -14393,60 +15069,35 @@
     "issue21473-bcd-add-wrap": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -14460,60 +15111,32 @@
     "issue21473-bcd-loop-sat": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 36",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 36",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 36",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 36",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 36",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 36",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 36",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 36",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -14527,60 +15150,32 @@
     "issue21473-bcd-sat-let": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -14594,60 +15189,32 @@
     "issue21473-bcd-sat-litlit": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -14661,60 +15228,35 @@
     "issue21473-bcd-static-sat": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -14765,6 +15307,9 @@
           ]
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -14822,6 +15367,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -14877,6 +15425,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -14922,6 +15473,9 @@
           ]
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -14977,6 +15531,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -15020,6 +15577,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -15057,6 +15617,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -15098,6 +15661,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -15135,6 +15701,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -15184,6 +15753,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -15226,6 +15798,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -15262,6 +15837,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -15296,6 +15874,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -15345,6 +15926,9 @@
           "issues": [
             "#21480"
           ]
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
           "class": "pass"
@@ -15397,6 +15981,9 @@
             "#21480"
           ]
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -15436,6 +16023,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -15700,6 +16290,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -15898,6 +16491,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -15944,6 +16540,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -15969,60 +16568,35 @@
     "n17-digit-of-bcd-sum": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -16058,6 +16632,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -16275,6 +16852,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -16332,6 +16912,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -16430,6 +17013,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -16540,6 +17126,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -16595,6 +17184,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -16639,6 +17231,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -16687,6 +17282,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -16733,6 +17331,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -16773,6 +17374,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -16819,6 +17423,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -16858,6 +17465,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -16906,6 +17516,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -16950,6 +17563,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -16998,6 +17614,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -17040,6 +17659,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -17131,6 +17753,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -17266,6 +17891,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -17310,6 +17938,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -17358,6 +17989,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -17398,6 +18032,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -17443,6 +18080,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -17477,6 +18117,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -17515,6 +18158,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -17551,6 +18197,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -17585,6 +18234,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -17626,6 +18278,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -17663,6 +18318,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -17704,6 +18362,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -17738,6 +18399,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -17776,6 +18440,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -17810,6 +18477,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -17852,6 +18522,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -17891,6 +18564,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -17927,6 +18603,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -17968,6 +18647,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -18002,6 +18684,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -18047,6 +18732,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -18090,6 +18778,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -18126,6 +18817,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -18144,60 +18838,35 @@
     "spec-example-1-bcd-digit-addition-01": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
+          "class": "interpreted",
+          "detail": "0/3 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -18230,6 +18899,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -18277,6 +18949,9 @@
           ]
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -18332,6 +19007,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -18356,11 +19034,7 @@
     "spec-example-5-saturating-accumulator-01": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
           "class": "compile-error",
@@ -18370,18 +19044,14 @@
           ]
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
           "class": "compile-error",
@@ -18391,18 +19061,13 @@
           ]
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
           "class": "compile-error",
@@ -18425,60 +19090,35 @@
     "spec-example-ex1-bcd-digit-addition": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
+          "class": "interpreted",
+          "detail": "0/3 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 1, got 0",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -18519,6 +19159,9 @@
           ]
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -18574,6 +19217,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -18598,11 +19244,7 @@
     "spec-example-ex5-saturating-accumulator": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
           "class": "compile-error",
@@ -18612,18 +19254,14 @@
           ]
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
           "class": "compile-error",
@@ -18633,18 +19271,13 @@
           ]
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12; a static of block 0 differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
           "class": "compile-error",
@@ -18687,6 +19320,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -18732,6 +19368,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -18773,6 +19412,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -18834,6 +19476,13 @@
             "#21507"
           ]
         },
+        "rv32": {
+          "class": "compile-error",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than...",
+          "issues": [
+            "#21507"
+          ]
+        },
         "vm": {
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than...",
@@ -18880,6 +19529,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -18935,6 +19587,13 @@
           ]
         },
         "native": {
+          "class": "compile-error",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
+          "issues": [
+            "#21507"
+          ]
+        },
+        "rv32": {
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
@@ -19008,6 +19667,13 @@
             "#21507"
           ]
         },
+        "rv32": {
+          "class": "compile-error",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:34: input nests deeper tha...",
+          "issues": [
+            "#21507"
+          ]
+        },
         "vm": {
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:34: input nests deeper tha...",
@@ -19055,6 +19721,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -19089,6 +19758,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -19131,6 +19803,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -19165,6 +19840,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -19210,6 +19888,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -19244,6 +19925,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -19282,6 +19966,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -19316,6 +20003,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -19357,6 +20047,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -19391,6 +20084,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -19429,6 +20125,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -19465,6 +20164,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -19483,60 +20185,32 @@
     "spec-n1-worked-results-12": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 2, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 2, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 2, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 2, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 2, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 2, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 2, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 2, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -19569,6 +20243,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -19605,6 +20282,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -19654,6 +20334,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -19699,6 +20382,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -19736,6 +20422,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -19793,6 +20482,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -19844,6 +20536,9 @@
             "#21480"
           ]
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -19882,6 +20577,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -19916,6 +20614,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -19969,6 +20670,9 @@
             "#21480"
           ]
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -20005,6 +20709,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -20046,6 +20753,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -20084,6 +20794,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -20118,6 +20831,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -20156,6 +20872,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -20190,6 +20909,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -20228,6 +20950,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -20262,6 +20987,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -20300,6 +21028,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -20318,60 +21049,32 @@
     "spec-n3-bcd-01": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 0, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -20385,60 +21088,32 @@
     "spec-n3-bcd-03": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 8, got 18",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -20452,60 +21127,32 @@
     "spec-n3-bcd-04": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 10",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -20519,60 +21166,32 @@
     "spec-n3-bcd-05": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "r: want 9, got 12",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -20602,6 +21221,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -20643,6 +21265,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -20682,6 +21307,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -20716,6 +21344,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -20754,6 +21385,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -20788,6 +21422,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -20826,6 +21463,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -20862,6 +21502,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -20896,6 +21539,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -20935,6 +21581,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -20980,6 +21629,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -21020,6 +21672,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -21054,6 +21709,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -21093,6 +21751,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -21136,6 +21797,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -21175,6 +21839,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -21218,6 +21885,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -21257,6 +21927,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -21300,6 +21973,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -21339,6 +22015,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -21382,6 +22061,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -21419,6 +22101,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -21460,6 +22145,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -21494,6 +22182,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -21532,6 +22223,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -21568,6 +22262,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -21602,6 +22299,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -21653,6 +22353,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -21700,6 +22403,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -21751,6 +22457,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -21785,6 +22494,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -21823,6 +22535,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -21857,6 +22572,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -21899,6 +22617,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -21939,6 +22660,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -21973,6 +22697,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -22022,6 +22749,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -22067,6 +22797,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -22101,6 +22834,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -22139,6 +22875,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -22173,6 +22912,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -22211,6 +22953,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -22245,6 +22990,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -22286,6 +23034,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -22322,6 +23073,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -22340,60 +23094,35 @@
     "spec-n9-statics-and-consts-01": {
       "cells": {
         "beam": {
-          "class": "wrong-result",
-          "detail": "static c differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "wrong-result",
-          "detail": "static c differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "wrong-result",
-          "detail": "static c differs from the oracle",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21473"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "wrong-result",
-          "detail": "static c differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "wrong-result",
-          "detail": "static c differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "wrong-result",
-          "detail": "static c differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
+        },
+        "rv32": {
+          "class": "pass"
         },
         "vm": {
-          "class": "wrong-result",
-          "detail": "static c differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "wrong-result",
-          "detail": "static c differs from the oracle",
-          "issues": [
-            "#21473"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -22431,6 +23160,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {
@@ -22482,6 +23214,9 @@
         "native": {
           "class": "pass"
         },
+        "rv32": {
+          "class": "pass"
+        },
         "vm": {
           "class": "pass"
         },
@@ -22525,6 +23260,9 @@
           "class": "pass"
         },
         "native": {
+          "class": "pass"
+        },
+        "rv32": {
           "class": "pass"
         },
         "vm": {

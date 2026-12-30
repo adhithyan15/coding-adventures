@@ -83,6 +83,24 @@ const FOUND: &[Found] = &[
     Found { issue: 22212, program: "spec-n5-comparisons-and-logic-01", backends: &["llvm"], classes: &[CompileError], detail: None },
     Found { issue: 22212, program: "spec-n5-comparisons-and-logic-02", backends: &["llvm"], classes: &[CompileError], detail: None },
     Found { issue: 22212, program: "spec-n6-precedence-08", backends: &["llvm", "wasm"], classes: &[CompileError], detail: None },
+    // #24369: the rv32 starter ABI has no stack-passed arguments (hard limit
+    // of 8 registers; Nib pairs each parameter).  The detail is matched on
+    // the error type, not the message tail: the ledger caps details at 90
+    // chars, which cuts the argument counts off.
+    Found { issue: 24369, program: "audit-fn-7-params", backends: &["rv32"], classes: &[CompileError], detail: Some("RiscvBackendError") },
+    Found { issue: 24369, program: "audit-fn-10-params-weighted", backends: &["rv32"], classes: &[CompileError], detail: Some("RiscvBackendError") },
+    // #24370: the rv32 runner sizes memory from the image alone, so an image
+    // that fits with frames that do not trips the stack guard.  Scoped to the
+    // exact observer variants that overflow the 64 KiB reference machine; a
+    // new resource exit elsewhere still reports NEW.
+    Found { issue: 24370, program: "edge-bcd-cmp-gt-ge-ne-var", backends: &["rv32"], classes: &[Crash], detail: Some("resource exit with status 2") },
+    Found { issue: 24370, program: "edge-bcd-cmp-lt-le-eq-var", backends: &["rv32"], classes: &[Crash], detail: Some("resource exit with status 2") },
+    Found { issue: 24370, program: "edge-u4-cmp-gt-ge-ne-var", backends: &["rv32"], classes: &[Crash], detail: Some("resource exit with status 2") },
+    Found { issue: 24370, program: "edge-u4-cmp-lt-le-eq-var", backends: &["rv32"], classes: &[Crash], detail: Some("resource exit with status 2") },
+    Found { issue: 24370, program: "edge-u8-cmp-gt-ge-ne-lit", backends: &["rv32"], classes: &[Crash], detail: Some("resource exit with status 2") },
+    Found { issue: 24370, program: "edge-u8-cmp-gt-ge-ne-var", backends: &["rv32"], classes: &[Crash], detail: Some("resource exit with status 2") },
+    Found { issue: 24370, program: "edge-u8-cmp-lt-le-eq-lit", backends: &["rv32"], classes: &[Crash], detail: Some("resource exit with status 2") },
+    Found { issue: 24370, program: "edge-u8-cmp-lt-le-eq-var", backends: &["rv32"], classes: &[Crash], detail: Some("resource exit with status 2") },
 ];
 
 /// The issues that explain a failing run cell, or `["NEW"]`.
@@ -107,8 +125,14 @@ pub fn attribute_run(entry: &Entry, backend: &str, class: &Class, detail: &str, 
             issues.push(format!("#{}", f.issue));
         }
     }
-    // #21505: BEAM x-register limit (255 distinct variables in one function).
-    if backend == "beam" && *class == CompileError && diagnostic.contains("too many distinct variables") {
+    // #21505: BEAM x-register limit (255 distinct variables in one function,
+    // or no scratch register left below x255 when a global-heavy function
+    // needs one — same ceiling, hit from the other side).
+    if backend == "beam"
+        && *class == CompileError
+        && (diagnostic.contains("too many distinct variables")
+            || diagnostic.contains("scratch register"))
+    {
         issues.push("#21505".to_string());
     }
     if issues.is_empty() {

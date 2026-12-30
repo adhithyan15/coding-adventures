@@ -2,6 +2,7 @@
 
 use jit_core::backend::{Backend, FunctionContext};
 use jit_core::cir::{CIRInstr, CIROperand, RAW_BYTES_LITERAL_NAME};
+use riscv_encoder::{assemble, encode_addi, encode_lw, encode_srai, encode_sw, A0, RET_WORD};
 use riscv_backend::{compile, compile_module, run_binary, run_binary_with_input, BackendError, ModuleFunction, Riscv32Backend};
 use riscv_simulator::HOST_ECALL_FLOAT_CONVERSION_FAULT_EXIT_CODE;
 use vm_core::value::Value;
@@ -67,9 +68,25 @@ fn canonical_twig_42_bytes_are_preserved_and_execute() {
         ci("ret_i64", None, vec![CIROperand::Var("v".into())], "i64"),
     ];
     let bytes = compile(&ctx("fortytwo", &[], "i64"), &cir).expect("lowering");
+    // The whole shape of the lowering, on the smallest program: a frame with
+    // one 8-byte slot, the constant computed into a register and stored (low
+    // word, then its sign), and the slot reloaded for the return.
+    let (sp, t0, t1, high) = (2, 5, 6, 27);
     assert_eq!(
         bytes,
-        vec![0x93, 0x02, 0xA0, 0x02, 0x13, 0x85, 0x02, 0x00, 0x67, 0x80, 0x00, 0x00,]
+        assemble(&[
+            encode_addi(sp, sp, -16),
+            encode_addi(t0, 0, 42),
+            encode_sw(t0, sp, 0),
+            encode_srai(high, t0, 31),
+            encode_sw(high, sp, 4),
+            encode_lw(t0, sp, 0),
+            encode_lw(t1, sp, 4),
+            encode_addi(A0, t0, 0),
+            encode_addi(11, t1, 0),
+            encode_addi(sp, sp, 16),
+            RET_WORD,
+        ])
     );
     assert_eq!(run_binary(&bytes, &[]).unwrap().return_value, 42);
 }
@@ -2810,4 +2827,365 @@ fn compares_two_spilled_wide_pairs_under_mixed_width_pressure() {
         ),
     ];
     assert_eq!(compile_and_run(&cir), 1);
+}
+
+// ── The entry stub (#23054) ─────────────────────────────────────────────────
+
+/// The stub only supplies a stack when nothing else did: reset leaves `sp` at
+/// 0, but a loader with its own memory map sets `sp` before jumping to 0.
+#[test]
+fn the_entry_stub_keeps_a_loaders_stack_pointer() {
+    let image = compile_module(&[], None).expect("an empty module links");
+    let mut empty = riscv_simulator::RiscVSimulator::new(64);
+    empty.load_program(&image);
+    assert!(empty.run_loaded_with_limit(8).halted, "no functions: a bare halt");
+
+    let cir = [ci("ret_void", None, vec![], "void")];
+    let functions = [ModuleFunction {
+        context: FunctionContext {
+            name: "main",
+            params: &[],
+            return_type: "void",
+        },
+        cir: &cir,
+    }];
+    let image = compile_module(&functions, Some("main")).expect("module linking");
+    for (before, after) in [(0_u32, 0x1_0000_u32), (0x4000, 0x4000)] {
+        let mut simulator = riscv_simulator::RiscVSimulator::new(65536);
+        simulator.load_program(&image);
+        simulator.regs.write(2, before);
+        assert!(simulator.run_loaded_with_limit(16).halted);
+        assert_eq!(simulator.regs.read(2), after, "sp on entry: {before:#x}");
+    }
+}
+
+/// The stub ends in `jal x0, 0`, so an `ecall` that returns (Linux user-mode
+/// rules) spins there instead of falling into `main` and running it again.
+#[test]
+fn the_entry_stub_ends_in_a_self_loop() {
+    let cir = [ci("ret_void", None, vec![], "void")];
+    let functions = [ModuleFunction {
+        context: FunctionContext {
+            name: "main",
+            params: &[],
+            return_type: "void",
+        },
+        cir: &cir,
+    }];
+    let image = compile_module(&functions, Some("main")).expect("module linking");
+    let words: Vec<u32> = image[..riscv_backend::ENTRY_STUB_BYTES]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|word| u32::from_le_bytes(*word))
+        .collect();
+    assert_eq!(
+        words,
+        [
+            0x0001_1463, // bne  sp, x0, +8
+            0x0001_0137, // lui  sp, 0x10
+            0x0100_00EF, // jal  ra, +16   (main at 0x18)
+            0x0000_0893, // addi a7, x0, 0
+            0x0000_0073, // ecall
+            0x0000_006F, // jal  x0, 0     (self-loop, last)
+        ]
+    );
+
+    // Step over the halting `ecall` as Linux would, by resuming after it.
+    let mut simulator = riscv_simulator::RiscVSimulator::new(65536);
+    simulator.load_program(&image);
+    assert!(simulator.run_loaded_with_limit(16).halted);
+    simulator.halted = false;
+    simulator.pc += 4;
+    let after = simulator.run_loaded_with_limit(16);
+    assert!(!after.halted);
+    assert_eq!(after.pc as usize, riscv_backend::ENTRY_STUB_BYTES - 4);
+}
+
+// ---------------------------------------------------------------------------
+// Values across control flow (#23340)
+//
+// CIR is not SSA.  Each test below was a wrong result, a non-halt or a refusal
+// while the lowering remembered a variable's register in text order.
+// ---------------------------------------------------------------------------
+
+fn var(name: &str) -> CIROperand {
+    CIROperand::Var(name.into())
+}
+
+fn int(dest: &str, value: i64) -> CIRInstr {
+    ci("const_i64", Some(dest), vec![CIROperand::Int(value)], "i64")
+}
+
+fn mov(dest: &str, source: &str) -> CIRInstr {
+    ci("mov_i64", Some(dest), vec![var(source)], "i64")
+}
+
+fn label(name: &str) -> CIRInstr {
+    ci("label", None, vec![var(name)], "void")
+}
+
+fn skip_unless(condition: &str, target: &str) -> CIRInstr {
+    ci("jmp_if_false", None, vec![var(condition), var(target)], "void")
+}
+
+fn ret(name: &str) -> CIRInstr {
+    ci("ret_i64", None, vec![var(name)], "i64")
+}
+
+/// Run `main` alone as a linked module, as a flat image runs.
+fn run_main(cir: &[CIRInstr]) -> riscv_backend::RunResult {
+    let functions = [ModuleFunction { context: ctx("main", &[], "i64"), cir }];
+    let binary = compile_module(&functions, Some("main")).expect("module linking");
+    run_binary(&binary, &[]).expect("simulator execution")
+}
+
+/// `acc = first && second`, the shape Nib lowers `&&` to: `acc` is assigned
+/// once before the branch and once inside it.
+#[test]
+fn a_variable_reassigned_on_one_arm_is_read_after_the_join() {
+    for (first, second, want) in [(1, 0, 0), (1, 1, 1), (0, 1, 0)] {
+        let cir = vec![
+            int("a", first),
+            mov("acc", "a"),
+            skip_unless("acc", "join"),
+            int("b", second),
+            mov("acc", "b"),
+            label("join"),
+            ret("acc"),
+        ];
+        assert_eq!(run_main(&cir).return_value, want, "{first} && {second}");
+    }
+}
+
+/// Both arms of an `if`/`else` assign `r`; only the arm that ran may be seen.
+#[test]
+fn an_if_else_assignment_reads_the_arm_that_ran() {
+    for (condition, want) in [(1, 7), (0, 2)] {
+        let cir = vec![
+            int("c", condition),
+            int("r", 0),
+            skip_unless("c", "else"),
+            int("x", 7),
+            mov("r", "x"),
+            ci("jmp", None, vec![var("end")], "void"),
+            label("else"),
+            int("y", 2),
+            mov("r", "y"),
+            label("end"),
+            ret("r"),
+        ];
+        assert_eq!(run_main(&cir).return_value, want, "condition {condition}");
+    }
+}
+
+/// `for i in 0..10 { total = total + i }`, with `i` and `total` reassigned on
+/// every turn and more live values than there are temporary registers.
+#[test]
+fn a_loop_reassigns_its_counter_and_accumulator() {
+    let mut cir = vec![
+        int("zero", 0),
+        int("one", 1),
+        int("limit", 10),
+        mov("i", "zero"),
+        mov("total", "zero"),
+    ];
+    // Values defined before the loop and read after it.
+    for k in 0..8 {
+        cir.push(int(&format!("keep{k}"), k));
+    }
+    cir.extend([
+        label("top"),
+        ci("cmp_lt_i64", Some("more"), vec![var("i"), var("limit")], "i64"),
+        skip_unless("more", "done"),
+        ci("add_i64", Some("total"), vec![var("total"), var("i")], "i64"),
+        ci("add_i64", Some("i"), vec![var("i"), var("one")], "i64"),
+        ci("jmp", None, vec![var("top")], "void"),
+        label("done"),
+    ]);
+    for k in 0..8 {
+        let name = format!("keep{k}");
+        cir.push(ci("add_i64", Some("total"), vec![var("total"), var(&name)], "i64"));
+    }
+    cir.push(ret("total"));
+    assert_eq!(run_main(&cir).return_value, 45 + 28);
+}
+
+/// `x = x + x` must read the old `x` for both words: the carry is computed
+/// from the left operand after the low word of the result is written.
+#[test]
+fn a_destination_that_is_also_an_operand_is_not_overwritten_early() {
+    let cir = vec![
+        int("x", 0xFFFF_FFFF),
+        ci("add_i64", Some("x"), vec![var("x"), var("x")], "i64"),
+        ret("x"),
+    ];
+    let run = run_main(&cir);
+    assert_eq!((run.return_value as u32, run.return_value_high), (0xFFFF_FFFE, 1));
+}
+
+/// A frame past the 12-bit load/store offset, and a conditional branch over
+/// more than the 4 KiB a `beq` reaches.
+#[test]
+fn a_large_frame_and_a_far_conditional_branch_work() {
+    let mut cir = vec![int("c", 0), int("sum", 0), int("one", 1), skip_unless("c", "far")];
+    for k in 0..400 {
+        cir.push(int(&format!("skipped{k}"), k));
+    }
+    cir.push(label("far"));
+    for k in 0..400 {
+        let name = format!("v{k}");
+        cir.push(int(&name, 1));
+        cir.push(ci("add_i64", Some("sum"), vec![var("sum"), var(&name)], "i64"));
+    }
+    cir.push(ret("sum"));
+    assert_eq!(run_main(&cir).return_value, 400);
+}
+
+/// Nib emits `_n = call f` for a statement call of a void function.
+#[test]
+fn a_void_call_with_an_unread_destination_is_accepted() {
+    let helper = vec![ci("ret_void", None, vec![], "void")];
+    let main = vec![
+        ci("call", Some("unused"), vec![var("helper")], "void"),
+        int("r", 3),
+        ret("r"),
+    ];
+    let functions = [
+        ModuleFunction { context: ctx("helper", &[], "void"), cir: &helper },
+        ModuleFunction { context: ctx("main", &[], "i64"), cir: &main },
+    ];
+    let binary = compile_module(&functions, Some("main")).expect("module linking");
+    assert_eq!(run_binary(&binary, &[]).unwrap().return_value, 3);
+}
+
+/// NIB00 N11: a void `main` reads as 0, whatever it last computed.
+#[test]
+fn returning_void_leaves_zero_in_the_result_register() {
+    // `print_i64` leaves its argument in `a0`.
+    let cir = vec![
+        int("x", 9),
+        ci("call_builtin", None, vec![var("print_i64"), var("x")], "void"),
+        ci("ret_void", None, vec![], "void"),
+    ];
+    let run = run_main(&cir);
+    assert_eq!((run.output, run.return_value), (vec![9], 0));
+}
+
+/// NIB00 N4: a shift count of the width or more gives 0.  RV32 itself shifts
+/// by the count modulo 32, so 33 would act as 1.
+#[test]
+fn a_narrow_shift_by_32_or_more_is_zero() {
+    for op in ["shl", "shr"] {
+        for ty in ["u4", "u8"] {
+            for (count, shifted) in [(1, true), (8, false), (32, false), (33, false)] {
+                let cir = vec![
+                    int("x", 6),
+                    int("n", count),
+                    ci(&format!("{op}_{ty}"), Some("r"), vec![var("x"), var("n")], ty),
+                    ret("r"),
+                ];
+                let want = match (shifted, op) {
+                    (false, _) => 0,
+                    (true, "shl") => 12,
+                    (true, _) => 3,
+                };
+                assert_eq!(run_main(&cir).return_value, want, "{op}_{ty} by {count}");
+            }
+        }
+    }
+}
+
+/// A frame that would reach into the image stops the program with the
+/// memory-bounds status instead of overwriting it.
+#[test]
+fn a_frame_that_would_overwrite_the_image_exits_with_the_memory_status() {
+    // The runner sizes the machine to the image plus a 64 KiB stack reserve,
+    // and the linker refuses frames bigger than the reserve outright, so the
+    // runtime guard fires when image and frame together overflow the fixed
+    // 64 KiB map.  Measured: 30 KiB of data plus 1000 live `i64` slots link
+    // to a 64,076-byte image (under 64 KiB, so no bigger machine) whose frame
+    // still reaches past the stack top.  (60 KiB of data plus 800 variables
+    // used to suffice before the bigger-machine rule; the bigger image it
+    // compiles to now earns a bigger machine, so the scenario moved, not the
+    // guard.)
+    let mut cir = vec![
+        int("size", 30_000),
+        ci("alloc_bytes", Some("buffer"), vec![var("size")], "i64"),
+    ];
+    for k in 0..1000 {
+        cir.push(int(&format!("v{k}"), k));
+    }
+    cir.push(ret("v999"));
+    let run = run_main(&cir);
+    assert_eq!(run.exit_code, Some(2), "{run:?}");
+
+    // The same function without the data fits, and computes its result.
+    cir[0] = int("size", 16);
+    let run = run_main(&cir);
+    assert_eq!((run.exit_code, run.return_value), (None, 999));
+}
+
+// An image bigger than the 64 KiB simulated memory gets a bigger machine
+// (its own pages plus stack reserve) instead of losing its tail to silent
+// truncation and tripping the stack guard: 1200 chained `add_u8` lower to a
+// ~200 KiB image that must still compute `(1 + 1200) mod 256` (#23340).
+#[test]
+fn an_image_bigger_than_memory_gets_a_bigger_machine() {
+    let mut cir = vec![int("acc", 1)];
+    for k in 0..1200 {
+        let c = format!("c{k}");
+        let a = format!("a{k}");
+        cir.push(int(&c, 1));
+        cir.push(ci("add_u8", Some(&a), vec![var("acc"), var(&c)], "u8"));
+        cir.push(mov("acc", &a));
+    }
+    cir.push(ret("acc"));
+    let functions = [ModuleFunction { context: ctx("main", &[], "i64"), cir: &cir }];
+    let binary = compile_module(&functions, Some("main")).expect("module linking");
+    assert!(binary.len() > 64 * 1024, "test must overflow the old map");
+    let run = run_binary(&binary, &[]).expect("simulator execution");
+    assert_eq!((run.exit_code, run.return_value), (None, 177));
+}
+
+/// The heap grows up and the stack grows down.  A runtime-sized buffer that
+/// would reach into the frames exits with the memory status, as does a call
+/// whose frame would reach into the heap.
+#[test]
+fn the_heap_and_the_stack_cannot_overlap() {
+    // Frame for 1000 variables: about 8 KiB below the 64 KiB stack top.
+    let big_frame = || (0..1000).map(|k| int(&format!("v{k}"), k));
+    // Allocate a computed (so: heap) buffer that ends at `end`, in a module
+    // whose `main` is `[buffer] + rest`, and run it.
+    let run_with_heap_up_to = |end: i64, rest: &[CIRInstr], helper: &[CIRInstr]| {
+        let link = |size: i64| {
+            let mut main = vec![
+                int("half", size / 2),
+                ci("add_i64", Some("size"), vec![var("half"), var("half")], "i64"),
+                ci("alloc_bytes", Some("buffer"), vec![var("size")], "i64"),
+            ];
+            main.extend_from_slice(rest);
+            let functions = [
+                ModuleFunction { context: ctx("helper", &[], "i64"), cir: helper },
+                ModuleFunction { context: ctx("main", &[], "i64"), cir: &main },
+            ];
+            compile_module(&functions, Some("main")).expect("module linking")
+        };
+        // The heap starts where the image ends.
+        let image = link(end).len() as i64;
+        run_binary(&link(end - image), &[]).expect("simulator execution")
+    };
+    let trivial = [int("r", 1), ret("r")];
+
+    let mut own_frame: Vec<CIRInstr> = big_frame().collect();
+    own_frame.push(ret("v999"));
+    let fits = run_with_heap_up_to(40_000, &own_frame, &trivial);
+    assert_eq!((fits.exit_code, fits.return_value), (None, 999));
+    let into_own_frame = run_with_heap_up_to(62_000, &own_frame, &trivial);
+    assert_eq!(into_own_frame.exit_code, Some(2), "the buffer reaches the frame");
+
+    // Below `main`'s small frame, but not below the callee's large one.
+    let call = [ci("call", Some("r"), vec![var("helper")], "i64"), ret("r")];
+    let into_callee_frame = run_with_heap_up_to(62_000, &call, &own_frame);
+    assert_eq!(into_callee_frame.exit_code, Some(2), "the frame reaches the buffer");
 }
