@@ -2,6 +2,8 @@ use std::collections::HashMap;
 
 use neural_network::{NeuralGraph, NeuralNetwork, PropertyValue};
 
+pub mod elman_adjoints;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Opcode {
     LoadInput,

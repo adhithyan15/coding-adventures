@@ -45,7 +45,7 @@ dR_t = h_{t-1}^T delta_t
 db_t = reduce_sum(delta_t, axis 0)
 ```
 
-The first preceding state is the supplied initial row for each image.
+The first preceding state is the supplied initial row for each sequence.
 Seed the reverse pass with the supplied final-state cotangent and visit
 time in reverse order. Return the final reverse carry as the initial
 state adjoint. Reduce over the batch in each MatMul or single-axis
