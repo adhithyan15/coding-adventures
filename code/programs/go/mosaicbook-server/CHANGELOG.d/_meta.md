@@ -1,0 +1,4 @@
+# Changelog — mosaicbook-server
+
+## Unreleased
+
