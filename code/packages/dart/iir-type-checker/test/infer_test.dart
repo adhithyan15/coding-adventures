@@ -15,11 +15,12 @@ iir.IIRModule _makeModule(List<iir.IIRInstr> instrs) {
   return iir.IIRModule(name: 'test', language: 'tetrad')..functions.add(fn_);
 }
 
-iir.IIRInstr _instr(String op,
-        {String? dest,
-        List<iir.Operand> srcs = const [],
-        required String typeHint}) =>
-    iir.IIRInstr(op: op, dest: dest, srcs: srcs, typeHint: typeHint);
+iir.IIRInstr _instr(
+  String op, {
+  String? dest,
+  List<iir.Operand> srcs = const [],
+  required String typeHint,
+}) => iir.IIRInstr(op: op, dest: dest, srcs: srcs, typeHint: typeHint);
 
 void main() {
   group('infer', () {
@@ -52,8 +53,12 @@ void main() {
       final m = _makeModule([
         _instr('const', dest: 'a', srcs: [iir.OpInt(1)], typeHint: 'any'),
         _instr('const', dest: 'b', srcs: [iir.OpInt(2)], typeHint: 'any'),
-        _instr('cmp_eq',
-            dest: 'c', srcs: [iir.OpVar('a'), iir.OpVar('b')], typeHint: 'any'),
+        _instr(
+          'cmp_eq',
+          dest: 'c',
+          srcs: [iir.OpVar('a'), iir.OpVar('b')],
+          typeHint: 'any',
+        ),
       ]);
       inferTypesMut(m);
       expect(m.functions[0].instructions[2].typeHint, equals('bool'));
@@ -63,8 +68,12 @@ void main() {
       final m = _makeModule([
         _instr('const', dest: 'a', srcs: [iir.OpInt(3)], typeHint: 'any'),
         _instr('const', dest: 'b', srcs: [iir.OpInt(4)], typeHint: 'any'),
-        _instr('add',
-            dest: 'c', srcs: [iir.OpVar('a'), iir.OpVar('b')], typeHint: 'any'),
+        _instr(
+          'add',
+          dest: 'c',
+          srcs: [iir.OpVar('a'), iir.OpVar('b')],
+          typeHint: 'any',
+        ),
       ]);
       inferTypesMut(m);
       // a and b both infer as i64, so c should also be i64.
@@ -84,8 +93,12 @@ void main() {
       final m = _makeModule([
         _instr('const', dest: 'a', srcs: [iir.OpInt(1)], typeHint: 'any'),
         _instr('const', dest: 'b', srcs: [iir.OpFloat(1.0)], typeHint: 'any'),
-        _instr('add',
-            dest: 'c', srcs: [iir.OpVar('a'), iir.OpVar('b')], typeHint: 'any'),
+        _instr(
+          'add',
+          dest: 'c',
+          srcs: [iir.OpVar('a'), iir.OpVar('b')],
+          typeHint: 'any',
+        ),
       ]);
       inferTypesMut(m);
       // a infers i64, b infers f64 — they differ, so c stays "any".

@@ -52,10 +52,10 @@ sealed class TypingTier {
 
   /// Return the typed fraction in `[0.0, 1.0]`.
   double typedFraction() => switch (this) {
-        Untyped() => 0.0,
-        FullyTyped() => 1.0,
-        Partial(:final fraction) => fraction,
-      };
+    Untyped() => 0.0,
+    FullyTyped() => 1.0,
+    Partial(:final fraction) => fraction,
+  };
 }
 
 /// All instructions carry `type_hint = "any"`.

@@ -109,15 +109,17 @@ iir.IIRModule _module(Uint8List input) {
   final module = iir.IIRModule(name: 'fuzz', language: 'tetrad');
   final nFuncs = _at(input, 0) % 3;
   for (var f = 0; f < nFuncs; f++) {
-    module.functions.add(iir.IIRFunction(
-      name: 'f$f',
-      params: [],
-      returnType: 'void',
-      instructions: [
-        for (var i = 0, n = _at(input, 1 + f) % 6; i < n; i++)
-          _instr(input, 8 + f * 24 + i * 5),
-      ],
-    ));
+    module.functions.add(
+      iir.IIRFunction(
+        name: 'f$f',
+        params: [],
+        returnType: 'void',
+        instructions: [
+          for (var i = 0, n = _at(input, 1 + f) % 6; i < n; i++)
+            _instr(input, 8 + f * 24 + i * 5),
+        ],
+      ),
+    );
   }
   return module;
 }
@@ -176,16 +178,22 @@ FuzzOutcome _target(Uint8List input, CoverageBitmap cov) {
     // any single function in isolation finds nothing new.
     for (final f in module.functions) {
       final solo = iir.IIRModule(name: 'solo', language: 'tetrad')
-        ..functions.add(iir.IIRFunction(
-          name: f.name,
-          params: [],
-          returnType: 'void',
-          instructions: [
-            for (final i in f.instructions)
-              iir.IIRInstr(
-                  op: i.op, dest: i.dest, srcs: i.srcs, typeHint: i.typeHint),
-          ],
-        ));
+        ..functions.add(
+          iir.IIRFunction(
+            name: f.name,
+            params: [],
+            returnType: 'void',
+            instructions: [
+              for (final i in f.instructions)
+                iir.IIRInstr(
+                  op: i.op,
+                  dest: i.dest,
+                  srcs: i.srcs,
+                  typeHint: i.typeHint,
+                ),
+            ],
+          ),
+        );
       // Rebuild pre-inference hints is impossible post-hoc; instead
       // check the solo module infers nothing further (fixed point).
       if (inferTypesMut(solo).isNotEmpty) {
@@ -200,34 +208,40 @@ FuzzOutcome _target(Uint8List input, CoverageBitmap cov) {
 }
 
 List<Uint8List> get _corpus => [
-      Uint8List(0),
-      Uint8List.fromList(List<int>.filled(16, 0x00)),
-      Uint8List.fromList(List<int>.filled(32, 0xff)),
-      Uint8List.fromList(List<int>.generate(48, (i) => (i * 7 + 3) & 0xff)),
-    ];
+  Uint8List(0),
+  Uint8List.fromList(List<int>.filled(16, 0x00)),
+  Uint8List.fromList(List<int>.filled(32, 0xff)),
+  Uint8List.fromList(List<int>.generate(48, (i) => (i * 7 + 3) & 0xff)),
+];
 
 /// Runs the campaign over [_corpus] with [_target].
 ///
 /// The committed test uses the defaults (2,000 iterations, seed
 /// 637); longer ad-hoc runs import this file and pass bigger budgets.
 FuzzReport runCampaign({int maxIterations = 2000, BigInt? seed}) => fuzzTarget(
-      _corpus,
-      FuzzOptions(
-          maxIterations: maxIterations,
-          maxInputLen: 64,
-          seed: seed ?? BigInt.from(637)),
-      _target,
-    );
+  _corpus,
+  FuzzOptions(
+    maxIterations: maxIterations,
+    maxInputLen: 64,
+    seed: seed ?? BigInt.from(637),
+  ),
+  _target,
+);
 
 void main() {
   group('fuzz campaign', () {
     test('bounded run: total, deterministic, consistent', () {
       final report = runCampaign();
-      expect(report.crashes, isEmpty,
-          reason: report.crashes
-              .map((c) =>
-                  '${c.signature} ${c.kind} ${c.frames} input=${c.minimalInput}')
-              .join('; '));
+      expect(
+        report.crashes,
+        isEmpty,
+        reason: report.crashes
+            .map(
+              (c) =>
+                  '${c.signature} ${c.kind} ${c.frames} input=${c.minimalInput}',
+            )
+            .join('; '),
+      );
       expect(report.iterations, greaterThan(100));
       expect(report.totalEdges, greaterThan(5));
     });

@@ -15,11 +15,12 @@ iir.IIRModule _makeModule(List<iir.IIRInstr> instrs) {
   return iir.IIRModule(name: 'test', language: 'tetrad')..functions.add(fn_);
 }
 
-iir.IIRInstr _instr(String op,
-        {String? dest,
-        List<iir.Operand> srcs = const [],
-        required String typeHint}) =>
-    iir.IIRInstr(op: op, dest: dest, srcs: srcs, typeHint: typeHint);
+iir.IIRInstr _instr(
+  String op, {
+  String? dest,
+  List<iir.Operand> srcs = const [],
+  required String typeHint,
+}) => iir.IIRInstr(op: op, dest: dest, srcs: srcs, typeHint: typeHint);
 
 void main() {
   group('infer and check', () {
@@ -55,10 +56,18 @@ void main() {
       final m = _makeModule([
         _instr('const', dest: 'a', srcs: [iir.OpInt(3)], typeHint: 'any'),
         _instr('const', dest: 'b', srcs: [iir.OpInt(4)], typeHint: 'any'),
-        _instr('add',
-            dest: 'c', srcs: [iir.OpVar('a'), iir.OpVar('b')], typeHint: 'any'),
-        _instr('cmp_gt',
-            dest: 'd', srcs: [iir.OpVar('c'), iir.OpInt(5)], typeHint: 'any'),
+        _instr(
+          'add',
+          dest: 'c',
+          srcs: [iir.OpVar('a'), iir.OpVar('b')],
+          typeHint: 'any',
+        ),
+        _instr(
+          'cmp_gt',
+          dest: 'd',
+          srcs: [iir.OpVar('c'), iir.OpInt(5)],
+          typeHint: 'any',
+        ),
         _instr('ret_void', typeHint: 'void'),
       ]);
       final report = inferAndCheck(m);
@@ -84,8 +93,12 @@ void main() {
       final m = _makeModule([
         _instr('const', dest: 'a', srcs: [iir.OpInt(1)], typeHint: 'u8'),
         // "load_mem" with a symbolic var src — can't infer.
-        _instr('load_mem',
-            dest: 'b', srcs: [iir.OpVar('ptr')], typeHint: 'any'),
+        _instr(
+          'load_mem',
+          dest: 'b',
+          srcs: [iir.OpVar('ptr')],
+          typeHint: 'any',
+        ),
         _instr('ret_void', typeHint: 'void'),
       ]);
       final report = inferAndCheck(m);

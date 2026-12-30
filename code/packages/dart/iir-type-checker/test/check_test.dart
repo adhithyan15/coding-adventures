@@ -15,11 +15,12 @@ iir.IIRModule _makeModule(List<iir.IIRInstr> instrs) {
   return iir.IIRModule(name: 'test', language: 'tetrad')..functions.add(fn_);
 }
 
-iir.IIRInstr _instr(String op,
-        {String? dest,
-        List<iir.Operand> srcs = const [],
-        required String typeHint}) =>
-    iir.IIRInstr(op: op, dest: dest, srcs: srcs, typeHint: typeHint);
+iir.IIRInstr _instr(
+  String op, {
+  String? dest,
+  List<iir.Operand> srcs = const [],
+  required String typeHint,
+}) => iir.IIRInstr(op: op, dest: dest, srcs: srcs, typeHint: typeHint);
 
 void main() {
   group('check', () {
@@ -32,9 +33,7 @@ void main() {
 
     test('ret void only module is untyped', () {
       // ret_void has no dest; it should not count in the denominator.
-      final module = _makeModule([
-        _instr('ret_void', typeHint: 'void'),
-      ]);
+      final module = _makeModule([_instr('ret_void', typeHint: 'void')]);
       final report = checkModule(module);
       expect(report.tier, equals(const Untyped()));
       expect(report.ok(), isTrue);
@@ -74,8 +73,12 @@ void main() {
       final module = _makeModule([
         _instr('const', dest: 'a', srcs: [iir.OpInt(1)], typeHint: 'u8'),
         _instr('const', dest: 'b', srcs: [iir.OpFloat(1.0)], typeHint: 'f64'),
-        _instr('add',
-            dest: 'c', srcs: [iir.OpVar('a'), iir.OpVar('b')], typeHint: 'u8'),
+        _instr(
+          'add',
+          dest: 'c',
+          srcs: [iir.OpVar('a'), iir.OpVar('b')],
+          typeHint: 'u8',
+        ),
         _instr('ret_void', typeHint: 'void'),
       ]);
       final report = checkModule(module);
@@ -87,8 +90,12 @@ void main() {
       final module = _makeModule([
         _instr('const', dest: 'a', srcs: [iir.OpInt(1)], typeHint: 'u8'),
         _instr('const', dest: 'b', srcs: [iir.OpInt(2)], typeHint: 'u8'),
-        _instr('add',
-            dest: 'c', srcs: [iir.OpVar('a'), iir.OpVar('b')], typeHint: 'u8'),
+        _instr(
+          'add',
+          dest: 'c',
+          srcs: [iir.OpVar('a'), iir.OpVar('b')],
+          typeHint: 'u8',
+        ),
         _instr('ret_void', typeHint: 'void'),
       ]);
       final report = checkModule(module);
@@ -98,8 +105,11 @@ void main() {
     test('conditional branch on non-bool produces error', () {
       final module = _makeModule([
         _instr('const', dest: 'x', srcs: [iir.OpInt(1)], typeHint: 'i64'),
-        _instr('jmp_if_true',
-            srcs: [iir.OpVar('x'), iir.OpVar('L')], typeHint: 'any'),
+        _instr(
+          'jmp_if_true',
+          srcs: [iir.OpVar('x'), iir.OpVar('L')],
+          typeHint: 'any',
+        ),
         _instr('label', srcs: [iir.OpVar('L')], typeHint: 'void'),
         _instr('ret_void', typeHint: 'void'),
       ]);
@@ -110,10 +120,17 @@ void main() {
 
     test('conditional branch on bool is ok', () {
       final module = _makeModule([
-        _instr('const',
-            dest: 'cond', srcs: [iir.OpBool(true)], typeHint: 'bool'),
-        _instr('jmp_if_true',
-            srcs: [iir.OpVar('cond'), iir.OpVar('L')], typeHint: 'any'),
+        _instr(
+          'const',
+          dest: 'cond',
+          srcs: [iir.OpBool(true)],
+          typeHint: 'bool',
+        ),
+        _instr(
+          'jmp_if_true',
+          srcs: [iir.OpVar('cond'), iir.OpVar('L')],
+          typeHint: 'any',
+        ),
         _instr('label', srcs: [iir.OpVar('L')], typeHint: 'void'),
         _instr('ret_void', typeHint: 'void'),
       ]);
@@ -126,8 +143,12 @@ void main() {
       final module = _makeModule([
         _instr('const', dest: 'a', srcs: [iir.OpInt(1)], typeHint: 'any'),
         _instr('const', dest: 'b', srcs: [iir.OpInt(2)], typeHint: 'any'),
-        _instr('add',
-            dest: 'c', srcs: [iir.OpVar('a'), iir.OpVar('b')], typeHint: 'any'),
+        _instr(
+          'add',
+          dest: 'c',
+          srcs: [iir.OpVar('a'), iir.OpVar('b')],
+          typeHint: 'any',
+        ),
         _instr('ret_void', typeHint: 'void'),
       ]);
       final report = checkModule(module);

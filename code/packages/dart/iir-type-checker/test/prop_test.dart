@@ -58,35 +58,42 @@ Gen<String> _op() => Gen.oneOf([for (final o in _ops) Gen.constant(o)]);
 Gen<String> _hint() => Gen.oneOf([for (final h in _hints) Gen.constant(h)]);
 
 Gen<String?> _dest() => Gen.oneOf([
-      Gen.constant(null),
-      ...[for (final n in _names) Gen.constant<String?>(n)],
-    ]);
+  Gen.constant(null),
+  ...[for (final n in _names) Gen.constant<String?>(n)],
+]);
 
 Gen<BigInt> _smallInt() => Gen.integer(BigInt.from(-99), BigInt.from(999));
 
 Gen<iir.Operand> _operand() => Gen.oneOf([
-      _smallInt().map((v) => iir.OpInt(v.toInt())),
-      Gen.boolean().map(iir.OpBool.new),
-      _smallInt().map((v) => iir.OpFloat(v.toInt().toDouble() + 0.5)),
-      Gen.oneOf([for (final n in _names) Gen.constant(n)]).map(iir.OpVar.new),
-      Gen.constant(const iir.OpStr('g')),
-    ]);
+  _smallInt().map((v) => iir.OpInt(v.toInt())),
+  Gen.boolean().map(iir.OpBool.new),
+  _smallInt().map((v) => iir.OpFloat(v.toInt().toDouble() + 0.5)),
+  Gen.oneOf([for (final n in _names) Gen.constant(n)]).map(iir.OpVar.new),
+  Gen.constant(const iir.OpStr('g')),
+]);
 
-Gen<iir.IIRInstr> _instr() => Gen.tuple3(
-        _op(), _dest(), Gen.tuple2(Gen.list(0, 3, _operand()), _hint()))
-    .map((t) =>
-        iir.IIRInstr(op: t.$1, dest: t.$2, srcs: t.$3.$1, typeHint: t.$3.$2));
+Gen<iir.IIRInstr> _instr() =>
+    Gen.tuple3(
+      _op(),
+      _dest(),
+      Gen.tuple2(Gen.list(0, 3, _operand()), _hint()),
+    ).map(
+      (t) =>
+          iir.IIRInstr(op: t.$1, dest: t.$2, srcs: t.$3.$1, typeHint: t.$3.$2),
+    );
 
 Gen<iir.IIRModule> _module() =>
     Gen.list(0, 3, Gen.list(0, 5, _instr())).map((funcs) {
       final module = iir.IIRModule(name: 'prop', language: 'tetrad');
       for (var i = 0; i < funcs.length; i++) {
-        module.functions.add(iir.IIRFunction(
-          name: 'f$i',
-          params: [],
-          returnType: 'void',
-          instructions: funcs[i],
-        ));
+        module.functions.add(
+          iir.IIRFunction(
+            name: 'f$i',
+            params: [],
+            returnType: 'void',
+            instructions: funcs[i],
+          ),
+        );
       }
       return module;
     });
@@ -128,12 +135,14 @@ void main() {
       // (covered by an edge test instead).
       final gen = Gen.list(1, 1, Gen.list(0, 5, _instr())).map((funcs) {
         final module = iir.IIRModule(name: 'prop', language: 'tetrad');
-        module.functions.add(iir.IIRFunction(
-          name: 'f0',
-          params: [],
-          returnType: 'void',
-          instructions: funcs[0],
-        ));
+        module.functions.add(
+          iir.IIRFunction(
+            name: 'f0',
+            params: [],
+            returnType: 'void',
+            instructions: funcs[0],
+          ),
+        );
         return module;
       });
       _check(

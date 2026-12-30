@@ -47,13 +47,16 @@ TypeCheckReport checkModule(iir.IIRModule module) {
       if (_isConditionalBranch(op) && instr.srcs.isNotEmpty) {
         final condType = _operandType(instr.srcs[0], srcTypes);
         if (condType != null && condType != 'bool') {
-          errors.add(TypeCheckError(
-            fnName: func.name,
-            instrIdx: idx,
-            kind: ErrorKind.ConditionNotBool,
-            message: "op '$op': condition operand has type "
-                "'$condType', expected 'bool'",
-          ));
+          errors.add(
+            TypeCheckError(
+              fnName: func.name,
+              instrIdx: idx,
+              kind: ErrorKind.ConditionNotBool,
+              message:
+                  "op '$op': condition operand has type "
+                  "'$condType', expected 'bool'",
+            ),
+          );
         }
       }
 
@@ -64,13 +67,16 @@ TypeCheckReport checkModule(iir.IIRModule module) {
 
       // ── Validate the type_hint string itself ──────────────────────
       if (!iir.isConcreteType(typeHint) && typeHint != 'void') {
-        errors.add(TypeCheckError(
-          fnName: func.name,
-          instrIdx: idx,
-          kind: ErrorKind.InvalidType,
-          message: "op '$op': type_hint '$typeHint' is not 'any', "
-              "'void', or a concrete type",
-        ));
+        errors.add(
+          TypeCheckError(
+            fnName: func.name,
+            instrIdx: idx,
+            kind: ErrorKind.InvalidType,
+            message:
+                "op '$op': type_hint '$typeHint' is not 'any', "
+                "'void', or a concrete type",
+          ),
+        );
         // Don't attempt further checks — type is broken.
         continue;
       }
@@ -86,20 +92,24 @@ TypeCheckReport checkModule(iir.IIRModule module) {
         final a = _operandType(instr.srcs[0], srcTypes);
         final b = _operandType(instr.srcs[1], srcTypes);
         if (a != null && b != null && a != b) {
-          errors.add(TypeCheckError(
-            fnName: func.name,
-            instrIdx: idx,
-            kind: ErrorKind.TypeMismatch,
-            message: "op '$op': src[0] is '$a' but src[1] is '$b' — "
-                'types must agree',
-          ));
+          errors.add(
+            TypeCheckError(
+              fnName: func.name,
+              instrIdx: idx,
+              kind: ErrorKind.TypeMismatch,
+              message:
+                  "op '$op': src[0] is '$a' but src[1] is '$b' — "
+                  'types must agree',
+            ),
+          );
         }
       }
     }
   }
 
-  final typedFraction =
-      totalDataInstrs == 0 ? 0.0 : typedDataInstrs / totalDataInstrs;
+  final typedFraction = totalDataInstrs == 0
+      ? 0.0
+      : typedDataInstrs / totalDataInstrs;
 
   return TypeCheckReport(
     tier: TypingTier.fromFraction(typedFraction),
@@ -132,36 +142,30 @@ double measureTier(iir.IIRModule module) {
 
 /// Data-flow ops (have a destination register and a meaningful type).
 bool _isDataOp(String op) => switch (op) {
-      'jmp' ||
-      'jmp_if_true' ||
-      'jmp_if_false' ||
-      'label' ||
-      'ret_void' =>
-        false,
-      _ => true,
-    };
+  'jmp' || 'jmp_if_true' || 'jmp_if_false' || 'label' || 'ret_void' => false,
+  _ => true,
+};
 
 /// Binary arithmetic/bitwise/comparison ops requiring operand agreement.
 bool _isBinaryDataOp(String op) => switch (op) {
-      'add' ||
-      'sub' ||
-      'mul' ||
-      'div' ||
-      'mod' ||
-      'and' ||
-      'or' ||
-      'xor' ||
-      'shl' ||
-      'shr' ||
-      'cmp_eq' ||
-      'cmp_ne' ||
-      'cmp_lt' ||
-      'cmp_le' ||
-      'cmp_gt' ||
-      'cmp_ge' =>
-        true,
-      _ => false,
-    };
+  'add' ||
+  'sub' ||
+  'mul' ||
+  'div' ||
+  'mod' ||
+  'and' ||
+  'or' ||
+  'xor' ||
+  'shl' ||
+  'shr' ||
+  'cmp_eq' ||
+  'cmp_ne' ||
+  'cmp_lt' ||
+  'cmp_le' ||
+  'cmp_gt' ||
+  'cmp_ge' => true,
+  _ => false,
+};
 
 /// Conditional branch ops requiring a bool condition.
 bool _isConditionalBranch(String op) =>

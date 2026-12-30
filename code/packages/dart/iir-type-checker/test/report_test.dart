@@ -9,12 +9,12 @@ import 'package:coding_adventures_iir_type_checker/iir_type_checker.dart';
 import 'package:test/test.dart';
 
 TypeCheckReport _fresh(double fraction) => TypeCheckReport(
-      tier: TypingTier.fromFraction(fraction),
-      typedFraction: fraction,
-      errors: [],
-      warnings: [],
-      inferredTypes: {},
-    );
+  tier: TypingTier.fromFraction(fraction),
+  typedFraction: fraction,
+  errors: [],
+  warnings: [],
+  inferredTypes: {},
+);
 
 void main() {
   group('report', () {
@@ -29,12 +29,14 @@ void main() {
 
     test('ok is false when errors present', () {
       final r = _fresh(1.0);
-      r.errors.add(TypeCheckError(
-        fnName: 'f',
-        instrIdx: 0,
-        kind: ErrorKind.InvalidType,
-        message: 'bad',
-      ));
+      r.errors.add(
+        TypeCheckError(
+          fnName: 'f',
+          instrIdx: 0,
+          kind: ErrorKind.InvalidType,
+          message: 'bad',
+        ),
+      );
       expect(r.ok(), isFalse);
     });
 
