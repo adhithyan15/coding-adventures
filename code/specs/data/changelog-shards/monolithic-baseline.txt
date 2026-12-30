@@ -3468,7 +3468,6 @@ code/packages/ruby/mosaic_lexer
 code/packages/ruby/mosaic_parser
 code/packages/ruby/mosaic_vm
 code/packages/ruby/network_stack
-code/packages/ruby/neural-framework
 code/packages/ruby/nib_ir_compiler
 code/packages/ruby/nib_lexer
 code/packages/ruby/nib_parser
