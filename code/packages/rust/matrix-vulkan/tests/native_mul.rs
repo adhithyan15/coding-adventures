@@ -1,15 +1,14 @@
 #![cfg(feature = "native-vulkan")]
 
-use std::{
-    collections::BTreeMap,
-    io::{BufReader, BufWriter, Read, Write},
-};
+use std::collections::BTreeMap;
 
 use matrix_ir::{DType, Graph, GraphBuilder, Shape};
 use matrix_vulkan::{
     native::{DeviceSelection, NativeMulDevice, VulkanEntry},
     AddDriver, DriverError, F32MulExecutor, F32MulPlan, I32AddPlan, MulDriver, Readback,
 };
+
+mod support;
 
 fn selected() -> NativeMulDevice {
     let path = std::env::var_os("MATRIX_VULKAN_TEST_LIBRARY").expect("trusted Vulkan library path");
@@ -119,49 +118,11 @@ fn selected_device_replays_named_signal_and_gain_and_shares_the_command_slot() {
     );
     println!("Vulkan {info:?}: signal × gain → scaled_signal, 11 bit-exact words");
     if let Some(source) = std::env::var_os("MATRIX_VULKAN_MUL_TEST_CORPUS") {
-        replay_corpus(&mut executor, &source);
+        support::replay_corpus(
+            &source,
+            "MATRIX_VULKAN_MUL_TEST_EXPECTED",
+            "MATRIX_VULKAN_MUL_TEST_OBSERVED",
+            |words, inputs| multiply(&mut executor, words, inputs),
+        );
     }
-}
-
-fn replay_corpus(executor: &mut F32MulExecutor<NativeMulDevice>, source: &std::ffi::OsStr) {
-    let expected =
-        std::env::var_os("MATRIX_VULKAN_MUL_TEST_EXPECTED").expect("expected words path");
-    let observed =
-        std::env::var_os("MATRIX_VULKAN_MUL_TEST_OBSERVED").expect("observed words path");
-    let mut corpus = BufReader::new(std::fs::File::open(source).unwrap());
-    let mut oracle = BufReader::new(std::fs::File::open(expected).unwrap());
-    let mut output = BufWriter::new(
-        std::fs::File::options()
-            .write(true)
-            .create_new(true)
-            .open(observed)
-            .unwrap(),
-    );
-    let mut counts = Vec::new();
-    loop {
-        let mut length = [0; 4];
-        if corpus.read(&mut length[..1]).unwrap() == 0 {
-            break;
-        }
-        corpus.read_exact(&mut length[1..]).unwrap();
-        let count = u32::from_le_bytes(length);
-        assert!((1..=65_536).contains(&count));
-        let extent = count as usize * 4;
-        let mut lhs = vec![0; extent];
-        let mut rhs = vec![0; extent];
-        corpus.read_exact(&mut lhs).unwrap();
-        corpus.read_exact(&mut rhs).unwrap();
-        let received = multiply(executor, count, [&lhs, &rhs]);
-        oracle.read_exact(&mut lhs).unwrap();
-        assert_eq!(received, lhs, "binary32 oracle, dispatch {}", counts.len());
-        output.write_all(&received).unwrap();
-        counts.push(count);
-    }
-    assert_eq!(oracle.read(&mut [0]).unwrap(), 0);
-    assert!(counts.contains(&65) && counts.contains(&65_536));
-    output.flush().unwrap();
-    println!(
-        "Vulkan corpus: {} bit-exact F32 words over {counts:?}",
-        counts.iter().sum::<u32>()
-    );
 }
