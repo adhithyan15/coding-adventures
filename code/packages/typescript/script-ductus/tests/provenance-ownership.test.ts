@@ -24,7 +24,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, it } from "@coding-adventures/test-bootstrap";
+import { expect } from "./support/expect.ts";
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ownerDirectory = resolve(packageRoot, "docs/stroke-sources");

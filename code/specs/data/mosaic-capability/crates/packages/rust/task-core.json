@@ -1,0 +1,8 @@
+{
+  "findings": {
+    "CAP001:time:read:*": 3,
+    "CAP003:#[$..]": 1
+  },
+  "capabilities": [],
+  "exceptions": []
+}

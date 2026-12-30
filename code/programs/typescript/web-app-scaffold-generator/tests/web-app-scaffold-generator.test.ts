@@ -85,6 +85,13 @@ describe("generateVisualizationApp", () => {
     const lattice = fs.readFileSync(path.join(appRoot, "src", "styles", "app.lattice"), "utf8");
     const viteConfig = fs.readFileSync(path.join(appRoot, "vite.config.ts"), "utf8");
     const workflow = fs.readFileSync(path.join(repoRoot, ".github", "workflows", "deploy-code39.yml"), "utf8");
+    const shards = path.join(appRoot, "CHANGELOG.d");
+
+    expect(fs.existsSync(path.join(appRoot, "CHANGELOG.md"))).toBe(false);
+    expect(fs.readFileSync(path.join(shards, "_meta.md"), "utf8")).toContain("# Changelog");
+    expect(
+      fs.readFileSync(path.join(shards, "00010-0-1-0-2026-03-25-efb78c7b.md"), "utf8"),
+    ).toContain("## [0.1.0] - 2026-03-25");
 
     expect(packageJson).toContain(`"@coding-adventures/code39": "file:../../../packages/typescript/code39"`);
     expect(packageJson).toContain(`"@coding-adventures/draw-instructions-svg": "file:../../../packages/typescript/draw-instructions-svg"`);

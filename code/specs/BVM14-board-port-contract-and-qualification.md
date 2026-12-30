@@ -141,3 +141,20 @@ Choose the first adapter and exact case set in a reviewed implementation plan. K
 
 - 2026-12-16: proposed from the pinned main source inventory above. Source inspection only; no tests, target builds, firmware upload, or hardware observation were run.
 - 2026-12-27: added the Uno reference procedure from the physical USB and wall-charger tests and the successful SerialUSB restore. Scope is one board, firmware pair and host configuration.
+
+## ESP32 DevKit V1 boardless dual-link qualification
+
+Use the real ESP32 DevKit V1 board adapter and firmware stream endpoint with
+an injected `Esp32Backend` for pin effects and virtual time. Test the actual
+ESP32 board ID and GPIO2 mapping. The USB-to-UART bridge is represented by
+a short-read/short-write byte stream under the production serial transport.
+The fake BLE peer provides the production GATT characteristic interface with
+bounded notifications. Each link has its own stream endpoint and both may
+use one board runtime, as on the dual-link firmware.
+
+The test oracle compares the same module's GPIO and clock effects across
+the links. It also exercises an incomplete request, a lost response to an
+executed RUN, and a provider reporting a notification count outside its
+buffer. A fresh link must be able to recover without replaying RUN. STOP
+must confirm zero open handles. Reserve electrical timing, USB enumeration,
+radio behavior, and Flash/OTA evidence for separate hardware tests.

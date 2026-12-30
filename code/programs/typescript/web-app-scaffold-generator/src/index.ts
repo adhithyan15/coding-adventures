@@ -93,11 +93,14 @@ function repoRelative(absPath: string, repoRoot: string): string {
 
 function commonFiles(name: string, description: string): FileMap {
   return {
-    "CHANGELOG.md": `# Changelog
+    // Sharded from the first commit (CI-S20). The date is fixed, so the shard
+    // name (rank, slug, SHA-256 prefix of the heading) is a constant.
+    "CHANGELOG.d/_meta.md": `# Changelog
 
 All notable changes to this package will be documented in this file.
 
-## [0.1.0] - 2026-03-25
+`,
+    "CHANGELOG.d/00010-0-1-0-2026-03-25-efb78c7b.md": `## [0.1.0] - 2026-03-25
 
 ### Added
 

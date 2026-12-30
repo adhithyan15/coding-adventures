@@ -1241,6 +1241,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-qualification-lab"
+version = "0.1.0"
+dependencies = [
+ "board-vm-bluetooth",
+ "board-vm-client",
+ "board-vm-device",
+ "board-vm-esp32",
+ "board-vm-esp32-firmware",
+ "board-vm-host",
+ "board-vm-ir",
+ "board-vm-loopback",
+ "board-vm-protocol",
+ "board-vm-runtime",
+ "board-vm-serial",
+]
+
+[[package]]
 name = "board-vm-runtime"
 version = "0.1.0"
 dependencies = [
@@ -7291,6 +7308,7 @@ name = "gallery-corpus"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_sha256",
+ "zip",
 ]
 
 [[package]]
@@ -8627,7 +8645,9 @@ version = "0.1.0"
 dependencies = [
  "coding_adventures_aes",
  "coding_adventures_ct_compare",
+ "coding_adventures_zeroize",
  "ieee802154-core",
+ "ieee802154-security",
 ]
 
 [[package]]
@@ -8926,6 +8946,7 @@ dependencies = [
  "gallery-corpus",
  "image-oracle",
  "pixel-container",
+ "zip",
 ]
 
 [[package]]
@@ -9006,6 +9027,19 @@ dependencies = [
  "cpu-lockstep",
  "hw-proof",
  "ingot4-netlist",
+ "intel4004-gatelevel",
+ "intel4004-simulator",
+]
+
+[[package]]
+name = "ingot4-isa-conformance"
+version = "0.1.0"
+dependencies = [
+ "cpu-lockstep",
+ "hw-proof",
+ "ingot4-isa",
+ "ingot4-netlist",
+ "ingot4-oracles",
  "intel4004-gatelevel",
  "intel4004-simulator",
 ]
@@ -11107,6 +11141,19 @@ dependencies = [
  "mosaic-parser",
  "parser",
  "state-machine",
+]
+
+[[package]]
+name = "mosaic-warrant-gate"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_bounded_json",
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_warrant_grammar",
+ "mosaic-package-manifest",
+ "moslayout-compiler",
+ "mosmodel-compiler",
+ "mosstyle-compiler",
 ]
 
 [[package]]
@@ -17158,9 +17205,11 @@ dependencies = [
  "browser-bookmarks-file",
  "html-to-layout",
  "html-to-paint",
+ "layout-ir",
  "layout-text-measure-native",
  "mosaic-package-artifact-builder",
  "paint-vm-direct2d",
+ "text-interfaces",
  "text-native",
  "venture-browser-core",
  "venture-browser-visual-fixtures",

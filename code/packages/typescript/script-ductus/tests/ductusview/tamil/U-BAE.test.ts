@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "@coding-adventures/test-bootstrap";
 import { DUCTUS } from "../../../src/strokes";
 import { ductusFor } from "../../../src/ductusview";
 

@@ -89,6 +89,19 @@ Limits flags:      0x00 (min only)  0x01 (min + max)
 
 - `wasm-leb128` — LEB128 encoding/decoding (listed as a dependency for downstream use)
 
+## The transcription tests
+
+These types are linked by the code that writes Wasm and by the code that reads
+it, so a wrong byte is invisible to both. `tests/spec_transcription.rs` compares
+the shared constants and encodings with values typed by hand from the
+WebAssembly specification. `tests/spec_coverage.rs` checks the other direction:
+a new `ValueType` variant will not compile without a sample, every byte is
+claimed by exactly one variant or none, and what the crate lacks is listed.
+
+One deviation is known: concrete type indices are written as unsigned LEB128
+where the specification says `s33`, so index 64 and above is wrong
+([#23661](https://github.com/adhithyan15/coding-adventures/issues/23661)).
+
 ## Development
 
 ```bash

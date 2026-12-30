@@ -2608,6 +2608,13 @@ class CapturedProducerOutputTests(unittest.TestCase):
 
 
 class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
+    def setUp(self) -> None:
+        if (
+            not cli_tests.HAS_POSIX_PINNED_FILESYSTEM
+            and self._testMethodName != "test_owner_argument_state_and_clock_guards_reject_bad_inputs"
+        ):
+            self.skipTest("owned evidence filesystem controls require the POSIX pinned-directory adapter")
+
     @staticmethod
     def _owner(retainer, *, clock=time.monotonic, max_bytes=_OwnedCaptureEvidence.MAX_BYTES, max_entries=_OwnedCaptureEvidence.MAX_ENTRIES, checkpoint=None):
         owner = _OwnedCaptureEvidence(
@@ -3042,6 +3049,9 @@ class OwnedEvidenceRetentionControlsTests(unittest.TestCase):
         for construct, error_type in constructor_cases:
             with self.subTest(constructor=error_type.__name__), self.assertRaises(error_type):
                 construct()
+
+        if not cli_tests.HAS_POSIX_PINNED_FILESYSTEM:
+            return
 
         owner = self._owner(lambda _snapshot: True)
         owner._check_budget("before finish start")
@@ -3563,6 +3573,22 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
         "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/release_read_http.py",
         "code/programs/python/scalar-affine-vm-experiment/src/scalar_affine_vm_experiment/release_state.py",
     )
+
+    def setUp(self) -> None:
+        portable = {
+            "test_tree_parser_rejects_malformed_nonblob_and_bad_blob_ids",
+            "test_git_missing_from_child_path_is_an_unsupported_control",
+            "test_git_locator_is_narrow_and_revalidates_each_result",
+            "test_root_and_factory_validation_refuse_invalid_bindings",
+            "test_bound_file_reports_reader_failures_without_replacing_primary_error",
+        }
+        if (
+            not cli_tests.HAS_POSIX_PINNED_FILESYSTEM
+            and self._testMethodName not in portable
+        ):
+            self.skipTest(
+                "current-commit source binding controls require the POSIX pinned-directory adapter"
+            )
     test_paths = (TEST_PATH, INSTRUMENT_PATH, CONTROLLER_PATH)
     input_paths: ClassVar[dict[str, str]] = {
         "dataset.jsonl": "code/datasets/scalar-threshold-v1/rows.jsonl",
@@ -4112,6 +4138,10 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
                 RawCommitObserver(rows).current_commit_tree()
 
     def test_bound_file_reports_reader_failures_without_replacing_primary_error(self):
+        with self.assertRaisesRegex(SourceBindingError, "reader is unavailable"):
+            _read_bound_file(Path("."), "selected.py", 64, read_at=7)
+        if not cli_tests.HAS_POSIX_PINNED_FILESYSTEM:
+            return
         with tempfile.TemporaryDirectory(prefix="nn59-source-binding-reader-error-") as temporary:
             root = Path(temporary)
             (root / "selected.py").write_bytes(b"selected")
@@ -4143,16 +4173,18 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
     def test_root_and_factory_validation_refuse_invalid_bindings(self):
         with self.assertRaisesRegex(SourceBindingError, "root must be absolute"):
             _root_identity(Path("relative-root"))
+        with self.assertRaisesRegex(TypeError, "selector factory"):
+            _GitSourceObserver(Path("."), time.monotonic() + 1, selector_factory=7)
+        with self.assertRaisesRegex(TypeError, "process factory"):
+            _GitSourceObserver(Path("."), time.monotonic() + 1, process_factory=7)
+        if not cli_tests.HAS_POSIX_PINNED_FILESYSTEM:
+            return
         with tempfile.TemporaryDirectory(prefix="nn59-source-binding-root-errors-") as temporary:
             root = Path(temporary)
             non_directory = root / "file"
             non_directory.write_bytes(b"file")
             with self.assertRaisesRegex(SourceBindingError, "not a pinned directory"):
                 _root_identity(non_directory)
-            with self.assertRaisesRegex(TypeError, "selector factory"):
-                _GitSourceObserver(root, time.monotonic() + 1, selector_factory=7)
-            with self.assertRaisesRegex(TypeError, "process factory"):
-                _GitSourceObserver(root, time.monotonic() + 1, process_factory=7)
 
     def test_git_missing_from_child_path_is_an_unsupported_control(self):
         with tempfile.TemporaryDirectory(prefix="nn59-source-binding-no-git-") as temporary:
@@ -4164,6 +4196,14 @@ class CurrentCommitSourceBindingRegressionTests(unittest.TestCase):
                 ROOT / "code/packages/python/neural-graph-vm/src",
             )
             child_path = os.pathsep.join((str(APP / "src"), str(APP / "tests"), *(str(path) for path in dependencies)))
+            child_environment = {
+                "PATH": str(empty_path),
+                "HOME": temporary,
+                "PYTHONPATH": child_path,
+                "PYTHONNOUSERSITE": "1",
+            }
+            if "SystemRoot" in os.environ:
+                child_environment["SystemRoot"] = os.environ["SystemRoot"]
             child_code = """import time
 from pathlib import Path
 from test_producer_output_binding import _GitSourceObserver, UnsupportedControllerBinding
@@ -4177,7 +4217,7 @@ raise SystemExit(9)
                 [sys.executable, "-c", child_code],
                 cwd=APP,
                 check=False,
-                env={"PATH": str(empty_path), "HOME": temporary, "PYTHONPATH": child_path, "PYTHONNOUSERSITE": "1"},
+                env=child_environment,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
@@ -4193,6 +4233,19 @@ raise SystemExit(9)
                     TypeError, "must be callable"
                 ):
                     _GitSourceObserver(root, time.monotonic() + 5, **{keyword: 7})
+            for locator, message in (
+                (lambda _name: None, "Git is unavailable"),
+                (lambda _name: str(root / "missing-git"), "Git executable is unavailable"),
+                (lambda _name: str(root), "not regular and executable"),
+            ):
+                with self.subTest(message=message), self.assertRaisesRegex(
+                    UnsupportedControllerBinding, message
+                ):
+                    _GitSourceObserver(root, time.monotonic() + 5, git_locator=locator)
+
+            if not cli_tests.HAS_POSIX_PINNED_FILESYSTEM:
+                return
+
             selected_git = shutil.which("git")
             self.assertIsNotNone(selected_git)
             calls = []
@@ -4210,16 +4263,6 @@ raise SystemExit(9)
             self.assertTrue(Path(observer.git).is_file())
             self.assertTrue(Path(observer.git).stat().st_mode & 0o111)
             self.assertTrue(observer._run(["version"]).startswith(b"git version "))
-
-            for locator, message in (
-                (lambda _name: None, "Git is unavailable"),
-                (lambda _name: str(root / "missing-git"), "Git executable is unavailable"),
-                (lambda _name: str(root), "not regular and executable"),
-            ):
-                with self.subTest(message=message), self.assertRaisesRegex(
-                    UnsupportedControllerBinding, message
-                ):
-                    _GitSourceObserver(root, time.monotonic() + 5, git_locator=locator)
 
     def test_process_cleanup_is_owned_bounded_and_error_ordered(self):
         query_error = RuntimeError("query primary control")
