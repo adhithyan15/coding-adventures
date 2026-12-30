@@ -46,6 +46,11 @@ use std::sync::{Arc, Mutex};
 
 /// What `vm-core` needs from the outside world to emit output: append bytes,
 /// flush them. Nothing about files, consoles, or processes.
+///
+/// Reentrancy note: the VM holds the sink lock across `write_bytes` +
+/// `flush`, and the lock is a non-reentrant `Mutex`. A sink that calls back
+/// into the VM and emits on the same sink would self-deadlock — sinks must
+/// treat these two calls as leaf operations that never re-enter.
 pub trait OutputSink: Send + Sync {
     /// Append `bytes` to the sink. `Err` surfaces to the program as a typed
     /// `VMError::Custom("<builtin> write failed: ..")` — the fault-injection
