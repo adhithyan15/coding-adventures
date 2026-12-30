@@ -37,26 +37,24 @@ mean = sum(p[i] * upstream[i] for p[i] > 0)
 gradient[i] = p[i] * (upstream[i] - mean)  if p[i] > 0, else +0
 ```
 
-The CPU uses the pairwise Jacobian identity, factored into two reductions,
-to preserve small terms when a probability rounds to one or large upstream
-derivatives cancel. It chooses a binary scale `s` of `0.25` when the largest
-absolute participating derivative exceeds `MaxFloat64/4`, and `1` otherwise.
+The CPU uses the pairwise Jacobian identity factored into two exact dyadic
+reductions, then rounds each output once to binary64.
 
 ```text
 mass = sum(p[i] for p[i] > 0)
-moment = sum(p[i] * (s * upstream[i]) for p[i] > 0)
-gradient[i] = (p[i] / s) * ((s * upstream[i]) * mass - moment)
+moment = sum(p[i] * upstream[i] for p[i] > 0)
+gradient[i] = p[i] * (upstream[i] * mass - moment)
 ```
 
-Use binary64 Neumaier-compensated sums for the mass and scaled moment in
-increasing column order. Use `math.FMA(a, b, -(a*b))` with an explicitly
-rounded product to collect each moment product's rounding residual. When
-subtracting the moment, keep the high and correction components of the
-scaled mass product and the moment separate until after the subtraction.
-This retains finite small derivatives without forming a huge rounded mean.
-Quarter scaling protects opposing extreme signs. A constant derivative on
-the participating columns yields an all-positive-zero gradient. Forward
-uses the platform's Go `math.Exp`.
+Use fixed 4,608-bit Go `math/big.Float` temporaries. Each represented
+probability and finite derivative is a multiple of `2^-1074`. With at most
+`2^16` columns and each probability at most one, the magnitude of a scaled
+mass product or moment is below `2^1040`. The subtraction is below `2^1041`,
+and the final product is a multiple of `2^-3222`. That range fits well within
+the fixed precision. This retains small gradients through saturation and
+cancellation across widely separated exponents. A constant derivative on
+the participating columns yields an all-positive-zero gradient without
+scratch arithmetic. Forward uses the platform's Go `math.Exp`.
 
 ## Limits, ownership, and failure
 
@@ -68,8 +66,9 @@ uses the platform's Go `math.Exp`.
   `ErrMaskedSoftmaxRow`. A refused backward call leaves the result usable.
 - The result retains only its owned probability row. Both caller inputs and
   exposed result slices are independent. Forward and backward run in `O(N)`
-  time and allocate at most one row of 65,536 binary64 values per call. No
-  capability or dependency is added.
+  time and allocate at most one row of 65,536 binary64 values per call.
+  Backward reuses a fixed set of bounded-precision arithmetic temporaries.
+  No capability or dependency outside the Go standard library is added.
 
 Test mixed, singleton and fully masked rows, shape and finite refusal paths,
 extreme finite logits and derivatives, input and output ownership, masked-column
