@@ -77,6 +77,83 @@ fn make_executor() -> Option<MetalExecutor> {
     }
 }
 
+fn rebinding_graph(birth: Residency, moved: Residency, transfer_bytes: u64) -> ComputeGraph {
+    let shape = Shape::from(&[2]);
+    let source = placed_metal(0, DType::F32, shape.clone(), birth);
+    let result = placed_metal(1, DType::F32, shape, birth);
+    ComputeGraph {
+        format_version: compute_ir::WIRE_FORMAT_VERSION,
+        inputs: vec![source.clone()],
+        outputs: vec![result.clone()],
+        constants: vec![],
+        ops: vec![
+            PlacedOp::Alloc { residency: moved, bytes: 8 },
+            PlacedOp::Transfer {
+                tensor: source.id,
+                src: birth,
+                dst: moved,
+                bytes: transfer_bytes,
+                timing: PlanOpTiming { estimated_ns: 0 },
+            },
+            PlacedOp::Free { residency: birth },
+            PlacedOp::Alloc { residency: birth, bytes: 8 },
+            PlacedOp::Compute {
+                op: Op::Neg { input: source.id, output: result.id },
+                executor: METAL_ID,
+                timing: PlanOpTiming { estimated_ns: 0 },
+            },
+        ],
+        tensors: vec![source, result],
+    }
+}
+
+fn uploaded_values(executor: &MetalExecutor, values: &[f32]) -> Residency {
+    let data = f32_bytes(values);
+    let ExecutorResponse::BufferAllocated { buffer } = executor.handle(ExecutorRequest::AllocBuffer { bytes: data.len() as u64 }) else {
+        panic!("allocation failed");
+    };
+    assert!(matches!(executor.handle(ExecutorRequest::UploadBuffer { buffer, offset: 0, data }), ExecutorResponse::BufferUploaded { .. }));
+    Residency { executor: METAL_ID, buffer }
+}
+
+fn download_values(executor: &MetalExecutor, residency: Residency) -> Vec<f32> {
+    let ExecutorResponse::BufferData { data, .. } = executor.handle(ExecutorRequest::DownloadBuffer { buffer: residency.buffer, offset: 0, len: 8 }) else {
+        panic!("readback failed");
+    };
+    from_f32(&data)
+}
+
+#[test]
+fn transfer_rebinds_an_operand_even_when_birth_buffer_is_reused() {
+    let Some(executor) = make_executor() else { return };
+    let birth = uploaded_values(&executor, &[-3.0, 11.0]);
+    let destination = metal_buf(99);
+    let graph = rebinding_graph(birth, destination, 8);
+    graph.validate().unwrap();
+    assert!(matches!(executor.handle(ExecutorRequest::Dispatch { job_id: 101, graph }), ExecutorResponse::DispatchDone { job_id: 101, .. }));
+    assert_eq!(download_values(&executor, birth), [3.0, -11.0]);
+}
+
+#[test]
+fn partial_transfer_reports_error_and_leaves_the_destination_intact() {
+    let Some(executor) = make_executor() else { return };
+    let birth = uploaded_values(&executor, &[-3.0, 11.0]);
+    let destination = uploaded_values(&executor, &[3.5, -22.0]);
+    let mut bad = rebinding_graph(birth, destination, 4);
+    bad.ops.remove(0);
+    let destination_input = placed_metal(2, DType::F32, Shape::from(&[2]), destination);
+    bad.inputs.push(destination_input.clone());
+    bad.tensors.push(destination_input);
+    bad.validate().unwrap();
+    let report = executor.handle(ExecutorRequest::Dispatch { job_id: 102, graph: bad.clone() });
+    assert!(matches!(report, ExecutorResponse::Error { job_id: Some(102), .. }), "{report:?}");
+    assert_eq!(download_values(&executor, destination), [3.5, -22.0]);
+    let PlacedOp::Transfer { bytes, .. } = &mut bad.ops[0] else { unreachable!() };
+    *bytes = 8;
+    assert!(matches!(executor.handle(ExecutorRequest::Dispatch { job_id: 103, graph: bad }), ExecutorResponse::DispatchDone { job_id: 103, .. }));
+    assert_eq!(download_values(&executor, birth), [3.0, -11.0]);
+}
+
 // ─────────────────── 1. Unary ───────────────────
 
 #[test]
