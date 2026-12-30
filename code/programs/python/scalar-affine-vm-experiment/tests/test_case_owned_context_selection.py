@@ -118,13 +118,14 @@ class CaseOwnedContextSelectionTests(unittest.TestCase):
         )
         self.assertEqual(ordinary._context("full-run"), cli_tests._context("full-run"))
 
+        root = Path(__file__).resolve().parent
         profile = cli_tests.InstalledCliProfile(
-            Path("/usr/bin/python3"),
-            Path("/tmp"),
-            (Path("/tmp/data.jsonl"), Path("/tmp/config.json"), Path("/tmp/graph.json")),
+            root / "python.exe",
+            root,
+            (root / "data.jsonl", root / "config.json", root / "graph.json"),
             OTHER_REVISION,
             "Python 3.13.17",
-            Path("/tmp/captures"),
+            root / "captures",
         )
         installed = cli_tests.PublicLifecycleCliTests(
             "test_train_resume_and_offline_inference_match_independent_oracles"
