@@ -492,6 +492,7 @@ export class SpecLoader {
       }
     }
 
+    const repeatable = raw["repeatable"] === true;
     return {
       id,
       short,
@@ -501,7 +502,9 @@ export class SpecLoader {
       description,
       type,
       required: raw["required"] === true,
-      default: this._parseDefault(raw["default"], path),
+      default: this._parseDefault(
+        raw["default"], path, repeatable && type !== "count" ? type : undefined, enumValues,
+      ),
       valueName:
         typeof raw["value_name"] === "string" ? raw["value_name"] : undefined,
       enumValues,
@@ -515,7 +518,7 @@ export class SpecLoader {
       requiredUnless: Array.isArray(raw["required_unless"])
         ? (raw["required_unless"] as string[])
         : [],
-      repeatable: raw["repeatable"] === true,
+      repeatable,
     };
   }
 
@@ -626,7 +629,7 @@ export class SpecLoader {
       variadic,
       variadicMin,
       variadicMax,
-      default: this._parseDefault(raw["default"], path),
+      default: this._parseDefault(raw["default"], path, variadic ? type : undefined, enumValues),
       enumValues,
       requiredUnlessFlag: Array.isArray(raw["required_unless_flag"])
         ? (raw["required_unless_flag"] as string[])
@@ -886,15 +889,57 @@ export class SpecLoader {
    * A `default` is a string, a number, a boolean, or a list of those for a
    * flag or argument that takes several. An object is a value of no type.
    */
-  private _parseDefault(raw: unknown, path: string): unknown {
+  private _parseDefault(
+    raw: unknown, path: string, listType: ValueType | undefined, enumValues: readonly string[],
+  ): unknown {
     if (raw === undefined || raw === null) return null;
-    const entries: unknown[] = Array.isArray(raw) ? raw : [raw];
-    if (entries.some((entry) => entry !== null && typeof entry === "object")) {
-      throw new SpecError(
-        `${path}.default must be a string, number, boolean, or a list of those`,
-      );
+    if (!Array.isArray(raw) || listType === undefined) {
+      const entries: unknown[] = Array.isArray(raw) ? raw : [raw];
+      if (entries.some((entry) => entry !== null && typeof entry === "object")) {
+        throw new SpecError(
+          `${path}.default must be a string, number, boolean, or a list of those`,
+        );
+      }
+      return raw;
     }
-    return raw;
+
+    // The shape walk visits populated entries. Bound the declared length
+    // before visiting empty slots in a hand-built object.
+    const length = raw.length;
+    if (length > this.limits.maxSpecBytes) {
+      throw new SpecLimitError("SPEC_TOO_LARGE", "maxSpecBytes", `${path}.default exceeds the spec value budget`);
+    }
+    const values: unknown[] = [];
+    for (let index = 0; index < length; index++) {
+      if (!Object.hasOwn(raw, index)) {
+        throw new SpecError(`${path}.default must not contain empty slots`);
+      }
+      values.push(raw[index]);
+    }
+    let valid: boolean;
+    switch (listType) {
+      case "boolean":
+        valid = values.every((value) => typeof value === "boolean");
+        break;
+      case "integer":
+      case "count":
+        valid = values.every(Number.isSafeInteger);
+        break;
+      case "float":
+        valid = values.every(Number.isFinite);
+        break;
+      case "enum": {
+        const choices = new Set(enumValues);
+        valid = values.every((value) => typeof value === "string" && choices.has(value));
+        break;
+      }
+      default:
+        valid = values.every((value) => typeof value === "string" && value.length > 0);
+    }
+    if (!valid) {
+      throw new SpecError(`${path}.default entries must match type "${listType}"`);
+    }
+    return values;
   }
 
   /** Refuse a name longer than `maxNameBytes`. Absent names are not judged. */

@@ -550,7 +550,9 @@ export class PositionalResolver {
 
     // Apply default for variadic if no tokens (and no error)
     if (coercedVariadic.length === 0 && !errors.some(e => e.errorType === "too_few_arguments")) {
-      result.set(variadicDef.id, variadicDef.default !== null ? [variadicDef.default] : []);
+      const fallback = variadicDef.default;
+      const values = Array.isArray(fallback) ? fallback.slice() : (fallback === null ? [] : [fallback]);
+      result.set(variadicDef.id, values);
     } else {
       result.set(variadicDef.id, coercedVariadic);
     }

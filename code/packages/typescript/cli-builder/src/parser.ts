@@ -1034,7 +1034,7 @@ export class Parser {
           // even when the flag is marked repeatable.
           parsedFlags.set(flag.id, 0);
         } else if (flag.repeatable) {
-          parsedFlags.set(flag.id, []);
+          parsedFlags.set(flag.id, Array.isArray(flag.default) ? flag.default.slice() : []);
         } else if (flag.type === "boolean") {
           parsedFlags.set(flag.id, false);
         } else {

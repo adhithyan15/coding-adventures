@@ -86,6 +86,81 @@ const refused = (extra: Raw): string => {
   return "loaded";
 };
 
+describe("repeatable and variadic defaults (D11 and D12)", () => {
+  it("copies a variadic list default without nesting it", () => {
+    const spec = load({ arguments: [argument("items", { variadic: true, default: [".", "base"] })] });
+    const defaults = parse(spec).arguments["items"] as string[];
+    expect(defaults).toEqual([".", "base"]);
+    defaults.push("changed");
+    expect(parse(spec).arguments["items"]).toEqual([".", "base"]);
+    expect(parse(spec, "actual").arguments["items"]).toEqual(["actual"]);
+  });
+
+  it("keeps scalar and missing variadic defaults compatible", () => {
+    const scalar = load({ arguments: [argument("items", { variadic: true, default: "." })] });
+    const missing = load({ arguments: [argument("items", { variadic: true })] });
+    expect(parse(scalar).arguments["items"]).toEqual(["."]);
+    expect(parse(missing).arguments["items"]).toEqual([]);
+  });
+
+  it("rejects wrong-typed entries in list defaults before parsing", () => {
+    for (const [type, value] of [
+      ["integer", ["wrong-type"]],
+      ["integer", [1.5]],
+      ["float", ["1.5"]],
+      ["float", [Infinity]],
+      ["boolean", [null]],
+      ["enum", ["unknown"]],
+      ["enum", [1]],
+      ["path", [""]],
+    ] as const) {
+      const options = { default: value, enum_values: ["allowed"] };
+      expect(() => load({ flags: [flag("list", type, { ...options, repeatable: true })] }))
+        .toThrow(`default entries must match type "${type}"`);
+      expect(() => load({ arguments: [argument("list", { ...options, type, variadic: true })] }))
+        .toThrow(`default entries must match type "${type}"`);
+    }
+  });
+
+  it("bounds declared list length and rejects empty slots in object specs", () => {
+    const makeSpec = (value: unknown[]) => ({
+      cli_builder_spec_version: "1.0", name: "t", description: "d",
+      flags: [flag("list", "string", { repeatable: true, default: value })],
+    });
+    const loader = new SpecLoader("(test)", { limits: { maxSpecBytes: 64 } });
+    expect(() => loader.loadFromObject(makeSpec(new Array(65)))).toThrow("exceeds the spec value budget");
+    const partial = new Array<string>(2);
+    partial[1] = "existing";
+    expect(() => loader.loadFromObject(makeSpec(partial))).toThrow("must not contain empty slots");
+  });
+
+  it("uses typed list defaults without calling the path service", () => {
+    const paths = ["/base"];
+    const spec = load({ flags: [
+      flag("source", "file", { repeatable: true, default: paths }),
+      flag("mode", "enum", { repeatable: true, enum_values: ["on"], default: ["on"] }),
+      flag("rate", "float", { repeatable: true, default: [1.5] }),
+      flag("on", "boolean", { repeatable: true, default: [false, true] }),
+    ], arguments: [argument("count", { type: "integer", variadic: true, default: [2] })] });
+    paths.push("/mutated");
+    const result = parse(spec);
+    expect(result.flags["source"]).toEqual(["/base"]);
+    expect(result.flags["mode"]).toEqual(["on"]);
+    expect(result.flags["rate"]).toEqual([1.5]);
+    expect(result.flags["on"]).toEqual([false, true]);
+    expect(result.arguments["count"]).toEqual([2]);
+  });
+
+  it("copies a repeatable flag default only when the flag is absent", () => {
+    const spec = load({ flags: [flag("include", "string", { repeatable: true, default: ["base"] })] });
+    const defaults = parse(spec).flags["include"] as string[];
+    expect(defaults).toEqual(["base"]);
+    defaults.push("changed");
+    expect(parse(spec).flags["include"]).toEqual(["base"]);
+    expect(parse(spec, "--include", "one", "--include", "two").flags["include"]).toEqual(["one", "two"]);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // 1. One argument, one reading
 // ---------------------------------------------------------------------------

@@ -81,8 +81,8 @@ What the fixes do not yet match:
 | D8 | **Fixed (#22609).** Was: A `count` flag marked `repeatable` is never "present": its conflicts, requirements and groups are ignored | `flag-validator.ts:230-232` | present when counted | observed |
 | D9 | **Fixed (#22609).** Was: `--b=false` on a boolean yields the string `"false"`; `--c=abc` on a count yields `"abc"`; `--version=x` returns a result with flag `__builtin_version="x"` | `positional-resolver.ts:66-74`; `parser.ts:660-694` | `UNEXPECTED_VALUE` | observed |
 | D10 | **Fixed (#22609).** Was: `--n=` and blank give integer or float `0`; `0x10` gives 16; `1e3` gives 1000; `Infinity` is a float | `positional-resolver.ts:88-135` | `INVALID_VALUE` | observed |
-| D11 | A variadic argument with a list default returns it nested: `[["."]]` | `positional-resolver.ts:532-533` | `["."]` | observed |
-| D12 | A repeatable flag ignores its `default` | `parser.ts:993-995` | the default applies | observed |
+| D11 | **Fixed.** A variadic argument with a list default used to return it nested: `[["."]]` | `positional-resolver.ts:532-533` | `["."]` | observed |
+| D12 | **Fixed.** A repeatable flag used to ignore its list `default` | `parser.ts:993-995` | the default applies | observed |
 | D13 | **Fixed (#22609).** Was: `long_aliases` (in the v1.0 format, used by one repository spec) is not implemented | `spec-loader.ts:322-345` | resolves | observed |
 | D14 | **Fixed (#22609).** Was: `subcommand_first` is accepted and does nothing; `unknown_command` is never produced | `parser.ts:812-822`; `spec-loader.ts:199` | `UNKNOWN_COMMAND` | observed |
 | D15 | Traditional mode treats a one-character first argument (`tar t`) as positional | `parser.ts:526-545` | a flag | observed |
