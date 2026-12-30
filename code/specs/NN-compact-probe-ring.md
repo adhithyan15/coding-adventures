@@ -104,11 +104,14 @@ slots directly in the immutable image before constructing or copying the
 ring. An invalid slot in that input requires no retained ring buffer. Other
 buffer inputs, including read-only views that may alias mutable storage, use
 the owned copy for slot validation. Both paths use the same slot rules and
-error order. Slot validation inspects bitmap bytes in place within each
-slot. An occupied slot with unused bits needs only its last bitmap byte.
-An unoccupied slot requires a zero step and an all-zero bitmap. The
-padding check scans that bitmap's exact range without creating a slice
-or iterating individual bytes in Python. The input wire image (`W`) plus
+error order. Slot validation visits occupied slots in chronological order.
+An occupied slot with unused bits needs only its last bitmap byte. The
+checked cursor rules require the occupied slots of a partial ring to form
+a physical prefix, so all unused steps and bitmaps form a single suffix.
+After validating the occupied prefix, check that this entire suffix is
+zero with one bounded in-place byte count, without unpacking unused step
+IDs or allocating a slice. Full rings validate occupied slots only and
+have no unused suffix. The input wire image (`W`) plus
 the new owned ring buffer (`W`) fits the reserved `2W`. The new
 `bytearray` is initialized directly from the contiguous input view. The
 decoded ring adopts that buffer and initializes its cursors from the
