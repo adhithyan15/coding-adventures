@@ -5,10 +5,12 @@ use std::fmt;
 use matrix_ir::{DType, Graph, Op, TensorId};
 
 mod command;
+mod float_add;
 mod multiply;
 
 pub use command::CommandError;
 use command::CommandExecutor;
+pub use float_add::{F32AddDriver, F32AddError, F32AddExecutor, F32AddPlan};
 pub use multiply::{F32MulExecutor, F32MulPlan, MulDriver, MulError};
 
 #[cfg(feature = "native-vulkan")]
@@ -51,6 +53,7 @@ impl I32AddPlan {
 enum Kernel {
     I32Add,
     F32Mul,
+    F32Add,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +74,7 @@ impl BinaryLayout {
         let (lhs, rhs, target, dtype) = match (kernel, op) {
             (Kernel::I32Add, Op::Add { lhs, rhs, output }) => (*lhs, *rhs, *output, DType::I32),
             (Kernel::F32Mul, Op::Mul { lhs, rhs, output }) => (*lhs, *rhs, *output, DType::F32),
+            (Kernel::F32Add, Op::Add { lhs, rhs, output }) => (*lhs, *rhs, *output, DType::F32),
             _ => return None,
         };
         let [first_in_table, second_in_table, output_in_table] = graph.tensors.as_slice() else {

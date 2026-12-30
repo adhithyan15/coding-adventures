@@ -81,14 +81,14 @@ fn selected_device_runs_named_f32_add_and_shares_the_slot_among_three_kernels() 
     ));
     drop(mul);
 
-    let mut add = device.prepare_f32_add(f32_add, operands).unwrap();
-    device.submit(&mut add).unwrap();
+    let mut add_command = device.prepare_f32_add(f32_add, operands).unwrap();
+    device.submit(&mut add_command).unwrap();
     assert!(matches!(
         device.prepare_mul(f32_mul, operands),
         Err(DriverError::Busy)
     ));
     assert_eq!(
-        device.wait(&mut add, 10_000_000_000),
+        device.wait(&mut add_command, 10_000_000_000),
         Ok(FenceState::Complete)
     );
     assert!(matches!(
@@ -96,9 +96,9 @@ fn selected_device_runs_named_f32_add_and_shares_the_slot_among_three_kernels() 
         Err(DriverError::Busy)
     ));
     let mut result = [0; 4];
-    assert_eq!(device.readback(&mut add, &mut result), Ok(4));
+    assert_eq!(device.readback(&mut add_command, &mut result), Ok(4));
     assert_eq!(result, 3.5f32.to_le_bytes());
-    drop(add);
+    drop(add_command);
 
     let mut legacy = device
         .prepare(i32_add, [&i32::MAX.to_le_bytes(), &1i32.to_le_bytes()])
@@ -145,7 +145,7 @@ fn selected_device_runs_named_f32_add_and_shares_the_slot_among_three_kernels() 
             &source,
             "MATRIX_VULKAN_F32_ADD_TEST_EXPECTED",
             "MATRIX_VULKAN_F32_ADD_TEST_OBSERVED",
-            |words, inputs| self::add(&mut executor, words, inputs),
+            |words, inputs| add(&mut executor, words, inputs),
         );
     }
 }

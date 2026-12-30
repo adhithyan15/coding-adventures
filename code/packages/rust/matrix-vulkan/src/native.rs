@@ -11,9 +11,11 @@ use crate::{
     MAX_WORDS, WORD_BYTES, WORKGROUP_WORDS,
 };
 
+mod f32_add;
 mod job;
 mod storage;
 
+pub use f32_add::NativeF32AddDevice;
 use job::{create_command, CommandResources};
 use storage::Buffer;
 
@@ -61,6 +63,7 @@ struct Device {
     layout: vk::PipelineLayout,
     add_pipeline: vk::Pipeline,
     mul_pipeline: vk::Pipeline,
+    f32_add_pipeline: vk::Pipeline,
     usable: Cell<bool>,
     active: Cell<bool>,
 }
@@ -69,6 +72,7 @@ impl Drop for Device {
     fn drop(&mut self) {
         // Commands hold this device alive until their resources are released.
         unsafe {
+            self.raw.destroy_pipeline(self.f32_add_pipeline, None);
             self.raw.destroy_pipeline(self.mul_pipeline, None);
             self.raw.destroy_pipeline(self.add_pipeline, None);
             self.raw.destroy_pipeline_layout(self.layout, None);
@@ -87,6 +91,13 @@ pub struct NativeDevice {
 /// A selected device with fixed I32 Add and F32 Mul pipelines on one queue.
 pub struct NativeMulDevice(NativeDevice);
 
+#[derive(Clone, Copy)]
+enum KernelSet {
+    I32Add,
+    WithF32Mul,
+    WithF32AddAndMul,
+}
+
 impl NativeDevice {
     /// Create the compute pipeline on the caller's selected Vulkan device.
     ///
@@ -98,13 +109,13 @@ impl NativeDevice {
         entry: VulkanEntry,
         selection: DeviceSelection,
     ) -> Result<Self, DriverError> {
-        unsafe { Self::initialize(entry, selection, false) }
+        unsafe { Self::initialize(entry, selection, KernelSet::I32Add) }
     }
 
     unsafe fn initialize(
         entry: VulkanEntry,
         selection: DeviceSelection,
-        enable_mul: bool,
+        kernels: KernelSet,
     ) -> Result<Self, DriverError> {
         if !cfg!(target_endian = "little") {
             return Err(DriverError::Unavailable(
@@ -194,10 +205,11 @@ impl NativeDevice {
             layout: vk::PipelineLayout::null(),
             add_pipeline: vk::Pipeline::null(),
             mul_pipeline: vk::Pipeline::null(),
+            f32_add_pipeline: vk::Pipeline::null(),
             usable: Cell::new(true),
             active: Cell::new(false),
         };
-        device.create_pipelines(enable_mul)?;
+        device.create_pipelines(kernels)?;
         Ok(Self {
             device: Rc::new(device),
         })
@@ -218,6 +230,7 @@ impl NativeDevice {
             DriverError::Unavailable(kernel.label(
                 "Add input lengths differ from the plan",
                 "Mul input lengths differ from the plan",
+                "F32 Add input lengths differ from the plan",
             ))
         })?;
         let slot = CommandSlot::reserve(&self.device)?;
@@ -307,10 +320,11 @@ impl Device {
         match kernel {
             Kernel::I32Add => self.add_pipeline,
             Kernel::F32Mul => self.mul_pipeline,
+            Kernel::F32Add => self.f32_add_pipeline,
         }
     }
 
-    fn create_pipelines(&mut self, enable_mul: bool) -> Result<(), DriverError> {
+    fn create_pipelines(&mut self, kernels: KernelSet) -> Result<(), DriverError> {
         let bindings = [0, 1, 2].map(|binding| {
             vk::DescriptorSetLayoutBinding::builder()
                 .binding(binding)
@@ -332,8 +346,11 @@ impl Device {
             )
         })?;
         self.add_pipeline = self.create_pipeline(Kernel::I32Add)?;
-        if enable_mul {
+        if matches!(kernels, KernelSet::WithF32Mul | KernelSet::WithF32AddAndMul) {
             self.mul_pipeline = self.create_pipeline(Kernel::F32Mul)?;
+        }
+        if matches!(kernels, KernelSet::WithF32AddAndMul) {
+            self.f32_add_pipeline = self.create_pipeline(Kernel::F32Add)?;
         }
         Ok(())
     }
@@ -341,7 +358,11 @@ impl Device {
     fn create_pipeline(&self, kernel: Kernel) -> Result<vk::Pipeline, DriverError> {
         let words = compile_shader(kernel)?;
         let shader = vk_call(
-            kernel.label("create Add shader module", "create Mul shader module"),
+            kernel.label(
+                "create Add shader module",
+                "create Mul shader module",
+                "create F32 Add shader module",
+            ),
             unsafe {
                 self.raw
                     .create_shader_module(&vk::ShaderModuleCreateInfo::builder().code(&words), None)
@@ -368,7 +389,11 @@ impl Device {
                     unsafe { self.raw.destroy_pipeline(pipeline, None) };
                 }
                 Err(driver_error(
-                    kernel.label("create Add pipeline", "create Mul pipeline"),
+                    kernel.label(
+                        "create Add pipeline",
+                        "create Mul pipeline",
+                        "create F32 Add pipeline",
+                    ),
                     error,
                 ))
             }
@@ -377,10 +402,16 @@ impl Device {
 }
 
 impl Kernel {
-    fn label(self, add: &'static str, mul: &'static str) -> &'static str {
+    fn label(
+        self,
+        i32_add: &'static str,
+        f32_mul: &'static str,
+        f32_add: &'static str,
+    ) -> &'static str {
         match self {
-            Self::I32Add => add,
-            Self::F32Mul => mul,
+            Self::I32Add => i32_add,
+            Self::F32Mul => f32_mul,
+            Self::F32Add => f32_add,
         }
     }
 
@@ -388,6 +419,7 @@ impl Kernel {
         match self {
             Self::I32Add => include_str!("add_i32.wgsl"),
             Self::F32Mul => include_str!("multiply_f32.wgsl"),
+            Self::F32Add => include_str!("add_f32.wgsl"),
         }
     }
 
@@ -395,6 +427,7 @@ impl Kernel {
         match self {
             Self::I32Add => c"add_i32",
             Self::F32Mul => c"multiply_f32",
+            Self::F32Add => c"add_f32",
         }
     }
 }
@@ -405,6 +438,7 @@ fn compile_shader(kernel: Kernel) -> Result<Vec<u32>, DriverError> {
         DriverError::Unavailable(kernel.label(
             "fixed Add WGSL parsing failed",
             "fixed Mul WGSL parsing failed",
+            "fixed F32 Add WGSL parsing failed",
         ))
     })?;
     let validation = naga::valid::Validator::new(
@@ -416,6 +450,7 @@ fn compile_shader(kernel: Kernel) -> Result<Vec<u32>, DriverError> {
         DriverError::Unavailable(kernel.label(
             "fixed Add WGSL validation failed",
             "fixed Mul WGSL validation failed",
+            "fixed F32 Add WGSL validation failed",
         ))
     })?;
     naga::back::spv::write_vec(
@@ -435,6 +470,7 @@ fn compile_shader(kernel: Kernel) -> Result<Vec<u32>, DriverError> {
         DriverError::Unavailable(kernel.label(
             "fixed Add SPIR-V emission failed",
             "fixed Mul SPIR-V emission failed",
+            "fixed F32 Add SPIR-V emission failed",
         ))
     })
 }
@@ -546,7 +582,10 @@ impl AddDriver for NativeDevice {
                 Err(DriverError::DeviceLost)
             }
             Err(error) => Err(driver_error(
-                command.resources().kernel.label("submit Add", "submit Mul"),
+                command
+                    .resources()
+                    .kernel
+                    .label("submit Add", "submit Mul", "submit F32 Add"),
                 error,
             )),
         }
@@ -578,10 +617,11 @@ impl AddDriver for NativeDevice {
                 Err(DriverError::DeviceLost)
             }
             Err(error) => Err(driver_error(
-                command
-                    .resources()
-                    .kernel
-                    .label("wait for Add", "wait for Mul"),
+                command.resources().kernel.label(
+                    "wait for Add",
+                    "wait for Mul",
+                    "wait for F32 Add",
+                ),
                 error,
             )),
         }
@@ -616,7 +656,7 @@ impl NativeMulDevice {
         selection: DeviceSelection,
     ) -> Result<Self, DriverError> {
         Ok(Self(unsafe {
-            NativeDevice::initialize(entry, selection, true)?
+            NativeDevice::initialize(entry, selection, KernelSet::WithF32Mul)?
         }))
     }
 
@@ -688,12 +728,21 @@ mod tests {
 
     #[test]
     fn multiply_shader_uses_only_core_u32_and_i32_arithmetic() {
+        assert_integer_shader(Kernel::F32Mul, &[(32, 0), (32, 1)]);
+    }
+
+    #[test]
+    fn binary32_add_shader_uses_only_core_u32_arithmetic() {
+        assert_integer_shader(Kernel::F32Add, &[(32, 0)]);
+    }
+
+    fn assert_integer_shader(kernel: Kernel, types: &[(u32, u32)]) {
         const CAPABILITY: u32 = 17;
         const TYPE_INT: u32 = 21;
         const TYPE_FLOAT: u32 = 22;
         const SHADER: u32 = 1;
 
-        let words = compile_shader(Kernel::F32Mul).unwrap();
+        let words = compile_shader(kernel).unwrap();
         assert_eq!(words[0], 0x07230203);
         let mut capabilities = Vec::new();
         let mut integer_types = Vec::new();
@@ -712,7 +761,7 @@ mod tests {
         }
         integer_types.sort_unstable();
         assert_eq!(capabilities, [SHADER]);
-        assert_eq!(integer_types, [(32, 0), (32, 1)]);
+        assert_eq!(integer_types, types);
     }
 
     #[test]

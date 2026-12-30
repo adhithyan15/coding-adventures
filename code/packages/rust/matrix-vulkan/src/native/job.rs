@@ -56,7 +56,11 @@ pub(super) fn create_command(
     };
     let native = &job.device.raw;
     job.pool = vk_call(
-        kernel.label("create Add command pool", "create Mul command pool"),
+        kernel.label(
+            "create Add command pool",
+            "create Mul command pool",
+            "create F32 Add command pool",
+        ),
         unsafe {
             native.create_command_pool(
                 &vk::CommandPoolCreateInfo::builder()
@@ -71,7 +75,11 @@ pub(super) fn create_command(
         descriptor_count: 3,
     }];
     job.descriptors = vk_call(
-        kernel.label("create Add descriptor pool", "create Mul descriptor pool"),
+        kernel.label(
+            "create Add descriptor pool",
+            "create Mul descriptor pool",
+            "create F32 Add descriptor pool",
+        ),
         unsafe {
             native.create_descriptor_pool(
                 &vk::DescriptorPoolCreateInfo::builder()
@@ -82,7 +90,11 @@ pub(super) fn create_command(
         },
     )?;
     let [descriptor] = vk_call(
-        kernel.label("allocate Add descriptors", "allocate Mul descriptors"),
+        kernel.label(
+            "allocate Add descriptors",
+            "allocate Mul descriptors",
+            "allocate F32 Add descriptors",
+        ),
         unsafe {
             native.allocate_descriptor_sets(
                 &vk::DescriptorSetAllocateInfo::builder()
@@ -110,7 +122,11 @@ pub(super) fn create_command(
     });
     unsafe { native.update_descriptor_sets(&writes, &[]) };
     let [command] = vk_call(
-        kernel.label("allocate Add command", "allocate Mul command"),
+        kernel.label(
+            "allocate Add command",
+            "allocate Mul command",
+            "allocate F32 Add command",
+        ),
         unsafe {
             native.allocate_command_buffers(
                 &vk::CommandBufferAllocateInfo::builder()
@@ -124,7 +140,11 @@ pub(super) fn create_command(
     .map_err(|_| DriverError::Unavailable("Vulkan returned the wrong command count"))?;
     job.command = command;
     job.fence = vk_call(
-        kernel.label("create Add fence", "create Mul fence"),
+        kernel.label(
+            "create Add fence",
+            "create Mul fence",
+            "create F32 Add fence",
+        ),
         unsafe { native.create_fence(&vk::FenceCreateInfo::default(), None) },
     )?;
     record(&job, descriptor, layout)?;
@@ -138,7 +158,11 @@ fn record(
 ) -> Result<(), DriverError> {
     let native = &job.device.raw;
     vk_call(
-        job.kernel.label("begin Add command", "begin Mul command"),
+        job.kernel.label(
+            "begin Add command",
+            "begin Mul command",
+            "begin F32 Add command",
+        ),
         unsafe {
             native.begin_command_buffer(
                 job.command,
@@ -184,7 +208,8 @@ fn record(
         );
     }
     vk_call(
-        job.kernel.label("end Add command", "end Mul command"),
+        job.kernel
+            .label("end Add command", "end Mul command", "end F32 Add command"),
         unsafe { native.end_command_buffer(job.command) },
     )
 }

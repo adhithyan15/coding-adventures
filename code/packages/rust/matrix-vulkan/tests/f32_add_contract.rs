@@ -161,7 +161,8 @@ fn add_plan_requires_f32_equal_vector_declarations_and_exact_payloads() {
 
 #[test]
 fn rejected_stages_and_device_loss_publish_nothing_and_release_as_appropriate() {
-    let stages: [(Stage, fn(DriverError) -> CommandError); 4] = [
+    type StageError = fn(DriverError) -> CommandError;
+    let stages: [(Stage, StageError); 4] = [
         (Stage::Prepare, CommandError::Prepare),
         (Stage::Submit, CommandError::Submit),
         (Stage::Wait, CommandError::Wait),
