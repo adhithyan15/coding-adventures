@@ -36,6 +36,9 @@ pub struct Function {
     pub kind: String,
     pub instructions: Vec<Instruction>,
 }
+/// Bounded native F32 lowering for one tiny causal decoder block.
+pub mod tiny_decoder;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct GraphEdge {
     pub id: String,
