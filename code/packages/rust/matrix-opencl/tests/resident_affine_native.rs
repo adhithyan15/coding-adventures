@@ -1,8 +1,7 @@
 #![cfg(all(feature = "native-opencl", unix))]
 
 use compute_ir::{
-    BufferId, ComputeGraph, ExecutorId, OpTiming, PlacedOp, PlacedTensor, Residency,
-    WIRE_FORMAT_VERSION,
+    BufferId, ComputeGraph, OpTiming, PlacedOp, PlacedTensor, Residency, WIRE_FORMAT_VERSION,
 };
 use executor_protocol::{ExecutorRequest as Request, ExecutorResponse as Reply};
 use matrix_ir::{DType, Op, Shape, TensorId};
