@@ -81,14 +81,20 @@ touch ``GITHUB_ENV`` at all: what they write cannot be decided from the text.
 
 A script may only *read* those two variables: assigning one (``RUST_VERSION=x``,
 ``read``, ``for``) would change what the later words mean. The rustup installer
-(``rustup-init``, ``sh.rustup.rs``) must be given ``--default-toolchain`` on the
-same line.
+(``rustup-init``, ``sh.rustup.rs``) must be given ``--default-toolchain`` in the
+same command (pipeline).
+
+Shells disagree about comments, continuations and redirections, and the checker
+does not know which one will run a script. Where they differ it reads the text
+more than one way and reports whatever any reading selects.
 
 This reads text; it does not run a shell. It cannot see: a program started by
 ``run:`` that itself calls rustup or writes ``GITHUB_ENV``; a command, variable
 name or option assembled at run time (``$RUSTUP default``, ``eval``, base64);
-a ``rust-toolchain`` file written by a script; or what a third-party action does
-(including what it writes to ``GITHUB_ENV``).
+a ``rust-toolchain`` file written by a script; a command held in a matrix or
+``env:`` value and expanded into part of a script; or what a third-party action
+does. In particular a third-party action, or a name built at run time, can put
+``RUSTUP_TOOLCHAIN`` in ``GITHUB_ENV`` for later plain ``cargo`` steps.
 
 How workflows are read
 ======================
@@ -495,11 +501,27 @@ def check_workflow(path: str, text: str, pins: Pins,
         jobs.append(mapping(document.get("runs")))
     for job in jobs:
         steps = items(job.get("steps"))
+        # `defaults.run.shell` runs for every `run:` step that names no shell.
+        for scope in (document, job):
+            shell = mapping(mapping(scope.get("defaults")).get("run")).get("shell")
+            if text_of(shell):
+                known = version_is_defined((job.get("env"), document.get("env")))
+                yield from check_run(path, shell, known, pins, seen_deviations)
+        # A whole `env:` computed at run time can set RUSTUP_TOOLCHAIN unseen.
+        for env in [document.get("env"), job.get("env"),
+                    *(mapping(step).get("env") for step in steps)]:
+            if text_of(env):
+                yield Finding(path, env.start_mark.line + 1,
+                              "an `env:` that is an expression cannot be checked")
         for step_node in steps:
             step = mapping(step_node)
             action = action_name(text_of(step.get("uses")))
             options = mapping(step.get("with"))
             required = REQUIRED_INPUT.get(action)
+            uses = text_of(step.get("uses")).replace("\\", "/")
+            if required and not uses.startswith("./"):
+                yield Finding(path, step_node.start_mark.line + 1,
+                              f"use {action} by its local path; a ref may run other code")
             if required and not text_of(options.get(required)):
                 yield Finding(path, step_node.start_mark.line + 1,
                               f"{action} without `{required}:` installs a floating version")
@@ -520,6 +542,9 @@ def check_workflow(path: str, text: str, pins: Pins,
                     yield from check_rust(path, entry, scopes, pins, seen_deviations)
                 elif not value.startswith("${{"):
                     yield from check_value(path, entry, name, pins, seen_deviations)
+            if re.fullmatch(r"\$\{\{[^{}]*\}\}", text_of(step.get("run"))):
+                yield Finding(path, step_node.start_mark.line + 1,
+                              "a `run:` that is only an expression cannot be checked")
             # `shell:` is a command line too (`shell: rustup run X bash {0}`).
             for script in (step.get("run"), step.get("shell")):
                 if text_of(script):
@@ -550,29 +575,52 @@ def normalise(line: str) -> str:
 
 
 def logical_lines(script: str) -> Iterator[tuple[int, str]]:
-    """``(offset of first line, text)`` with continued lines joined.
+    """``(offset of first line, text)``: continued lines joined, and more.
 
-    Comment lines go first: in a shell, a backslash at the end of a comment
-    does not continue it, so joining first would hide the next command.
-    A continuation is ``\\`` (sh), a backquote (PowerShell) or ``^`` (cmd).
+    A ``#`` line is a comment, unless it may be the end of a quoted string or of
+    a PowerShell ``<# ... #>`` block opened earlier, when it is read. Comments go
+    before joining: in a shell, a backslash at the end of one does not continue
+    it. A continuation is ``\\`` (sh), a backquote (PowerShell) or ``^`` (cmd) --
+    but only in that shell (``cd C:\\`` ends nothing in PowerShell), so every
+    line that was joined onto another is also yielded on its own.
     """
 
     start, text = 0, ""
+    open_quote = {'"': False, "'": False}
     for offset, line in enumerate(script.split("\n")):
         stripped = line.strip()
-        # Only `#`: to sh, `rem x; cmd` and `:: || cmd` still run `cmd`.
         if stripped.startswith("#"):
-            continue
+            if not (any(open_quote.values()) or stripped.startswith("#>")):
+                continue
+            line = stripped.lstrip("#>")
+        for quote in open_quote:
+            open_quote[quote] ^= line.count(quote) % 2 == 1
+        continues = stripped.endswith(("\\", "`", "^"))
+        # sh joins `rust\<newline>up` into one word; the others separate.
+        body = line.rstrip()[:-1] if continues else line
         if not text:
             start = offset
-        if stripped.endswith(("\\", "`", "^")):
-            # sh joins `rust\<newline>up` into one word; the others separate.
-            text += line.rstrip()[:-1] + ("" if stripped.endswith("\\") else " ")
+        else:
+            yield offset, body
+        if continues:
+            text += body + ("" if stripped.endswith("\\") else " ")
             continue
         yield start, text + line
         text = ""
     if text:
         yield start, text
+
+
+def readings(line: str) -> list[str]:
+    """One line as the shells might see it.
+
+    First with each redirection and its target removed (``rustup default >log x``
+    selects ``x``), then with ``>`` ending a command instead, because in
+    PowerShell ``<# c #> rustup ...`` runs what follows the ``>``.
+    """
+
+    split = re.sub(r"(?<!\d)\d*>+&?\d*", " ; ", line)
+    return [normalise(line), normalise(split)]
 
 
 def program(word: str) -> str:
@@ -619,6 +667,9 @@ def rustup_toolchains(arguments: list[str], fed_by_xargs: bool) -> Iterator[str]
     if not arguments:
         return
     command, rest = arguments[0], arguments[1:]
+    if command in ("toolchain", "override"):
+        while rest and rest[0].startswith("-"):
+            rest = rest[1:]
     if command in ("toolchain", "override") and rest:
         command, rest = f"{command} {rest[0]}", rest[1:]
     positional, skip = [], False
@@ -628,7 +679,7 @@ def rustup_toolchains(arguments: list[str], fed_by_xargs: bool) -> Iterator[str]
         skip = word in VALUE_OPTIONS
 
     if command in ("toolchain install", "toolchain add", "toolchain update",
-                   "install", "update"):
+                   "toolchain upgrade", "install", "update", "upgrade"):
         # With no name, rustup updates every channel or obeys a toolchain file.
         yield from positional or [""]
     elif command in ("default", "override set", "override add"):
@@ -663,26 +714,39 @@ def check_run(path: str, node: yaml.Node, version_defined: bool, pins: Pins,
 
     # A block scalar's text starts on the line after its `|` or `>`.
     first = node.start_mark.line + (2 if node.style in ("|", ">") else 1)
-    for offset, line in logical_lines(node.value):
-        line = normalise(line)
-        if VARIABLE_WRITE.search(line):
+    seen: set[tuple[int, str]] = set()
+    for offset, raw in logical_lines(node.value):
+        names: list[str] = []
+        written = False
+        for line in readings(raw):
+            # `RUST_VERSI""ON=x` and `RUST_VERSI\ON=x` assign RUST_VERSION.
+            unquoted = line.replace('"', "").replace("'", "")
+            for form in (line, unquoted, unquoted.replace("\\", "")):
+                written = written or bool(VARIABLE_WRITE.search(form))
+                names.extend(match[1] for match in RUSTUP_ASSIGNMENT.finditer(form))
+            # The installer's flag must be in its own command; a pipeline is one
+            # (`curl ... | sh -s -- --default-toolchain X`). A trailing comment
+            # does not count.
+            for pipeline in re.split(r";|&&|\|\|", re.sub(r"\s#.*", "", line)):
+                if INSTALLER.search(pipeline) and "--default-toolchain" not in pipeline:
+                    names.append("")
+            # Commands are split first, then quotes removed: `"rustup" default`
+            # and `ru""stup default` are both `rustup default`.
+            for command in re.split(r"[;|&(){}`]", line):
+                bare = command.replace('"', "").replace("'", "")
+                names.extend(named_toolchains(bare.split()))
+                # `ru\stup def\ault` is `rustup default` to sh. Windows paths
+                # need their backslashes, so read the command both ways.
+                if "\\" in bare:
+                    names.extend(named_toolchains(bare.replace("\\", "").split()))
+        if written:
             yield Finding(path, first + offset,
                           "a script may only read RUST_VERSION or RUSTUP_TOOLCHAIN; "
                           "assigning one changes which compiler later words select")
-        names = [match[1] for match in RUSTUP_ASSIGNMENT.finditer(line)]
-        # A flag that is only mentioned in a trailing comment does not count.
-        if INSTALLER.search(line) and "--default-toolchain" not in re.sub(r"\s#.*", "", line):
-            names.append("")
-        # Commands are split first, then quotes removed: `"rustup" default` and
-        # `ru""stup default` are both `rustup default`.
-        for command in re.split(r"[;|&(){}`]", line):
-            bare = command.replace('"', "").replace("'", "")
-            names.extend(named_toolchains(bare.split()))
-            # `ru\stup def\ault` is `rustup default` to sh. Windows paths need
-            # their backslashes, so read the command both ways.
-            if "\\" in bare:
-                names.extend(named_toolchains(bare.replace("\\", "").split()))
         for name in dict.fromkeys(names):
+            if (offset, name) in seen:
+                continue
+            seen.add((offset, name))
             if name in RUST_VERSION_WORDS and version_defined:
                 continue
             # A rustup-action script passes its already validated input.
@@ -712,7 +776,7 @@ def check_environment_writes(path: str, steps: list[yaml.Node],
         values = [text_of(value) for key in ("env", "with")
                   for value in mapping(step.get(key)).values()]
         script = "\n".join(text for _, text in logical_lines(run))
-        script = script.replace('"', "").replace("'", "")
+        script = script.replace('"', "").replace("'", "").replace("\\", "")
         everything = (run, text_of(step.get("shell")), *values)
         if writers and any("rust_version" in text.lower() for text in everything):
             for writer in writers:

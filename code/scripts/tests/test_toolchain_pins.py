@@ -671,6 +671,41 @@ class GapTests(RepoCase):
         for name in ("1.99.1", "none"):
             self.assertEqual(self.run_step(pinned + name), [])
 
+    def test_gap_7_shell_differences_do_not_hide_a_command(self) -> None:
+        for script in (
+            "true # see C:\\\nrustup default stable",
+            "cd C:\\tools\\\nrustup default stable",
+            "<# c #> rustup default stable",
+            'echo "a\n#b"; rustup default stable',
+            "#>; rustup default stable",
+            "rustup default >log stable",
+            "RUSTUP_TOOL\"\"CHAIN=stable cargo build",
+            "rustup toolchain -v install stable",
+            "rustup upgrade stable",
+            "echo --default-toolchain none; curl https://sh.rustup.rs | sh",
+        ):
+            with self.subTest(script=script):
+                self.assert_reports(self.run_step(script), "rustup: toolchain")
+        head = 'env:\n RUST_VERSION: "1.99.1"\n'
+        script = 'export RUST_VERSI""ON=stable\nrustup default "$RUST_VERSION"'
+        self.assert_reports(self.run_step(script, head), "may only read")
+
+    def test_gap_7_default_shells_and_expression_commands(self) -> None:
+        shell = " run:\n  shell: rustup run beta bash {0}\n"
+        for text in (f"defaults:\n{shell}jobs:\n x:\n  steps: []\n",
+                     "jobs:\n x:\n  defaults:\n" + textwrap.indent(shell, "  ")):
+            with self.subTest(text=text):
+                self.write(".github/workflows/a.yml", text)
+                self.assert_reports(self.messages(), "'beta'")
+        self.assert_reports(self.workflow("- run: ${{ matrix.cmd }}"), "only an expression")
+        env = "- run: cargo build\n  env: ${{ fromJSON(x) }}"
+        self.assert_reports(self.workflow(env), "`env:` that is an expression")
+
+    def test_gap_3_a_self_reference_is_refused_even_when_it_matches(self) -> None:
+        step = ("- uses: adhithyan15/coding-adventures/.github/actions/rust-toolchain@main\n"
+                '  with:\n    toolchain: "1.99.1"')
+        self.assert_reports(self.workflow(step), "by its local path")
+
     def test_composite_actions_anywhere_and_unparseable_ones(self) -> None:
         for rel in ("action.yml", "tools/x/action.yaml"):
             with self.subTest(rel=rel):
