@@ -414,6 +414,7 @@ code/sites/data/portfolio-activity.json
 code/sites/data/open-prs.json
 
 # D21l byte-preserving changelog shards and optional local views.
+/code/packages/java/graph/CHANGELOG.md
 /code/packages/typescript/capability-ts-generator/CHANGELOG.md
 /code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md
 /code/programs/dotnet/build-tool-csharp/CHANGELOG.md

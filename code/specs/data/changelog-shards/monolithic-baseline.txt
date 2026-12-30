@@ -1965,7 +1965,6 @@ code/packages/java/fenwick-tree
 code/packages/java/gf256
 code/packages/java/gradient-descent
 code/packages/java/grammar-tools
-code/packages/java/graph
 code/packages/java/hamurabi
 code/packages/java/hash-map
 code/packages/java/hash-set

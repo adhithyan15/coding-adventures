@@ -123,6 +123,13 @@ export function defaultRepoRoot(): string {
  */
 export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
+    // Java graph historical monolith: preserve Unreleased bullets byte-for-byte.
+    path: "code/packages/java/graph/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
     // Python storage-sqlite: one section per release, newest first. Sharded
     // so concurrent fixes add files instead of sharing one append point.
     path: "code/packages/python/storage-sqlite/CHANGELOG.md",
