@@ -21,8 +21,11 @@ fresh copy of the output. A zero-value result has a nil output.
 `(*FeedForwardRow).Backward(result FeedForwardRowResult, upstream []float64)`
 returns `FeedForwardRowGradients` with `Input`, `WeightGradients [2]Grid`,
 and `BiasGradients [2][]float64`. The arrays use forward layer order. A result
-must come from that same block instance. A caller can sum independently
-returned parameter gradients across positions before applying its optimizer.
+must come from the same immutable parameter allocation. A block value copy
+shares that allocation. Constructing another block or assigning it to the
+original variable does not transfer the earlier result. A caller can sum
+independently returned parameter gradients across positions before applying
+its optimizer.
 
 ## Arithmetic
 
@@ -50,14 +53,14 @@ coordinate unchanged.
   count `I*H + H*O` is at most 65,536. Check this bound before owned layer or
   output allocation. Each call takes work linear in the combined kernel
   cell count. The block owns its two kernels and biases. A forward result
-  owns three feature rows and holds a reference to its block.
+  owns three feature rows and references its immutable parameters.
 - Reject ragged/mismatched shapes, nonfinite parameters, input or upstream
   cells, and any nonfinite rounded product or sum. Validate every supplied
   cell even when a corresponding activation is inactive. An invalid call
   returns a nil block or an empty result with `ErrFeedForwardRow`.
 - Nil and zero-value blocks, zero-value forward results, and foreign
   forward results are rejected. Callers can reuse a valid forward result
-  after an invalid backward call. The block and its saved rows are
+  after an invalid backward call. Block parameters and saved rows are
   read-only after construction. Callers own returned copies and gradients.
 
 Verify positive, negative, and signed-zero activation branches, exact

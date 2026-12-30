@@ -325,3 +325,47 @@ func TestFeedForwardRowArithmeticOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestFeedForwardRowRejectsReplacedBlock(t *testing.T) {
+	first, second := feedForwardTestLayers()
+	block, err := nn.NewFeedForwardRow(first, second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := block.Forward([]float64{2, 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"same shape", "different shape", "zero"} {
+		t.Run(name, func(t *testing.T) {
+			original := *block
+			defer func() { *block = original }()
+			switch name {
+			case "same shape":
+				replacementFirst, replacementSecond := feedForwardTestLayers()
+				replacementSecond.Weights[0][0] = -44
+				replacement, err := nn.NewFeedForwardRow(replacementFirst, replacementSecond)
+				if err != nil {
+					t.Fatal(err)
+				}
+				*block = *replacement
+			case "different shape":
+				replacement, err := nn.NewFeedForwardRow(makeFFNLayer(1, 1, nn.ReLU), makeFFNLayer(1, 1, nn.Linear))
+				if err != nil {
+					t.Fatal(err)
+				}
+				*block = *replacement
+			case "zero":
+				*block = nn.FeedForwardRow{}
+			}
+			gradient, err := block.Backward(result, []float64{1.5, -2})
+			checkFFNBackwardRefusal(t, gradient, err)
+		})
+	}
+	copied := *block
+	gradient, err := copied.Backward(result, []float64{1.5, -2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkFFNVector(t, gradient.Input, []float64{5, 10}, 0)
+}

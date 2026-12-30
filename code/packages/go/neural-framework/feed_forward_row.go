@@ -12,15 +12,19 @@ const (
 var ErrFeedForwardRow = errors.New("feed-forward row requires a bounded ReLU-linear block and finite arithmetic")
 
 // FeedForwardRow owns the parameters shared by individual positions.
-// A block is immutable after construction.
+// Copies of the block share the same immutable parameters.
 type FeedForwardRow struct {
-	layers []Layer
+	parameters *feedForwardRowParameters
+}
+
+type feedForwardRowParameters struct {
+	first, second Layer
 }
 
 // FeedForwardRowResult holds one position's saved forward rows and the block
 // that produced them. A zero value cannot drive backward.
 type FeedForwardRowResult struct {
-	owner                 *FeedForwardRow
+	parameters            *feedForwardRowParameters
 	input, hidden, output []float64
 }
 
@@ -53,7 +57,9 @@ func NewFeedForwardRow(first, second Layer) (*FeedForwardRow, error) {
 	if err != nil {
 		return nil, ErrFeedForwardRow
 	}
-	return &FeedForwardRow{layers: checked.layers}, nil
+	return &FeedForwardRow{parameters: &feedForwardRowParameters{
+		first: checked.layers[0], second: checked.layers[1],
+	}}, nil
 }
 
 func validFeedForwardInput(values []float64, width int) bool {
@@ -97,27 +103,35 @@ func feedForwardAffine(input []float64, layer Layer) ([]float64, error) {
 
 // Forward computes and saves one input row independently of other positions.
 func (block *FeedForwardRow) Forward(input []float64) (FeedForwardRowResult, error) {
-	if block == nil || len(block.layers) != 2 || !validFeedForwardInput(input, len(block.layers[0].Weights)) {
+	if block == nil || block.parameters == nil {
 		return FeedForwardRowResult{}, ErrFeedForwardRow
 	}
-	hidden, err := feedForwardAffine(input, block.layers[0])
+	parameters := block.parameters
+	if !validFeedForwardInput(input, len(parameters.first.Weights)) {
+		return FeedForwardRowResult{}, ErrFeedForwardRow
+	}
+	hidden, err := feedForwardAffine(input, parameters.first)
 	if err != nil {
 		return FeedForwardRowResult{}, err
 	}
-	output, err := feedForwardAffine(hidden, block.layers[1])
+	output, err := feedForwardAffine(hidden, parameters.second)
 	if err != nil {
 		return FeedForwardRowResult{}, err
 	}
-	return FeedForwardRowResult{owner: block, input: append([]float64(nil), input...), hidden: hidden, output: output}, nil
+	return FeedForwardRowResult{
+		parameters: parameters, input: append([]float64(nil), input...), hidden: hidden, output: output,
+	}, nil
 }
 
 // Backward applies a context-independent upstream derivative to an owned row
 // from this block. An inactive ReLU returns positive-zero local gradients.
 func (block *FeedForwardRow) Backward(result FeedForwardRowResult, upstream []float64) (FeedForwardRowGradients, error) {
-	if block == nil || result.owner != block || !validFeedForwardInput(upstream, len(result.output)) {
+	parameters := result.parameters
+	if block == nil || parameters == nil || block.parameters != parameters ||
+		!validFeedForwardInput(upstream, len(result.output)) {
 		return FeedForwardRowGradients{}, ErrFeedForwardRow
 	}
-	first, second := block.layers[0], block.layers[1]
+	first, second := parameters.first, parameters.second
 	dSecond := zeros(len(result.hidden), len(upstream))
 	dHidden := make([]float64, len(result.hidden))
 	for j, activation := range result.hidden {
