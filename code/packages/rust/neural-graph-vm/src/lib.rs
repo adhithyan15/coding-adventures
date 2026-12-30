@@ -273,6 +273,9 @@ pub fn compile_neural_graph_to_bytecode(graph: &NeuralGraph) -> Result<Module, S
     })
 }
 
+/// Native fixed-step F32 LSTM cell and hidden readback.
+pub mod lstm_forward;
+
 pub fn run_neural_bytecode_forward(
     module: &Module,
     inputs: &HashMap<String, f64>,
