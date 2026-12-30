@@ -239,6 +239,25 @@ export class SourceDocument {
     return { start: this.#position(start), end: this.#position(end) };
   }
 
+  /** Decode a normalized byte range on UTF-8 code point boundaries. */
+  normalizedText([start, end]: ByteRange): string | undefined {
+    if (start > end || !this.#isBoundary(start) || !this.#isBoundary(end)) return undefined;
+    let text = "";
+    for (let offset = start; offset < end;) {
+      const first = this.#normalized[offset++];
+      if (first < 0x80) {
+        text += String.fromCharCode(first);
+        continue;
+      }
+      // Admission checked the code units and these endpoints cannot cut a scalar.
+      const width = first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4;
+      let scalar = first & (0x7f >> width);
+      for (let read = 1; read < width; read++) scalar = (scalar << 6) | (this.#normalized[offset++] & 0x3f);
+      text += String.fromCodePoint(scalar);
+    }
+    return text;
+  }
+
   #isBoundary(offset: number): boolean {
     return Number.isInteger(offset) && offset >= 0 && offset <= this.#normalized.length
       && (offset === this.#normalized.length || (this.#normalized[offset] & 0xc0) !== 0x80);

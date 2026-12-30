@@ -18,6 +18,7 @@ snapshot and folds CRLF to LF. The original and normalized byte arrays remain
 private. `originalByteAt` and `normalizedByteAt` return individual bytes.
 `originalSpan` accepts half-open normalized byte ranges on UTF-8 boundaries
 and returns byte offsets, one-based line numbers, and one-based byte columns.
+`normalizedText([start, end])` decodes the same range as a string.
 
 `SourceDocument.admit` throws `SourceAdmissionError` with code `W0001`, a closed
 refusal kind, and an original byte range where applicable. You can lower the
