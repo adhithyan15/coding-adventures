@@ -4,6 +4,11 @@ NN41 independently implements NN37 dense training using the existing native
 Go matrix package. It is not a binding or a teaching-only warm start. Layers
 support different widths and linear, sigmoid, tanh and ReLU activations.
 
+For token prediction, `CrossEntropyLogitsRow` returns stable negative
+log-likelihood and an owned logit gradient for one target. The caller
+applies its position or batch reduction.
+See the [logit cross-entropy contract](../../../specs/NN15-go-logit-cross-entropy.md).
+
 ```go
 model, err := neuralframework.Seeded(
     []int{2, 4, 1},
