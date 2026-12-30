@@ -1935,11 +1935,15 @@ fn handle_gc_field_store(
             // silently corrupt an address in release builds where a
             // debug-only assert would have compiled out.
             if r.addr() & (FIELD_TAG_MASK as usize) != 0 {
-                return Err(VMError::Custom(format!(
-                    "gc_field_store: HeapRef address {:#x} is not tag-aligned \
-                     (FlatHeap's 16-byte alignment guarantee must hold)",
-                    r.addr()
-                )));
+                // No address in the message: VM errors can reach whoever
+                // supplied the program or the host arguments, and a heap
+                // address is exactly the layout detail an attacker would reuse
+                // (same policy as `checked_field_offset`'s not-a-base trap).
+                return Err(VMError::Custom(
+                    "gc_field_store: HeapRef is not tag-aligned \
+                     (low 3 bits must be clear for the tagged field encoding)"
+                        .into(),
+                ));
             }
             (r.addr() as i64) | FIELD_TAG_HEAP_REF
         }
