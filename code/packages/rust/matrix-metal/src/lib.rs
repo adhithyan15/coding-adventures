@@ -45,6 +45,8 @@ mod command_batch;
 pub mod dispatch;
 #[cfg(target_vendor = "apple")]
 mod kernels;
+#[cfg(target_vendor = "apple")]
+mod isolated_region;
 /// **MX05 Phase 4.2.**  Pure code-generator for specialised MSL
 /// kernels.  Lives on every platform (including non-Apple CI runners)
 /// because emitting a string requires no Metal device.
@@ -164,6 +166,15 @@ pub fn profile() -> BackendProfile {
         max_tensor_rank: 4,
         max_dim: 65535,
     }
+}
+
+/// Published only after successful completion of a private Metal graph run.
+#[derive(Debug)]
+pub struct IsolatedMetalOutput {
+    /// Detached tensor bytes in MatrixIR output order.
+    pub outputs: Vec<Vec<u8>>,
+    /// Native command buffers that completed successfully.
+    pub command_buffers: usize,
 }
 
 // ─────────────────────────── MetalExecutor (Apple) ───────────────────────────
@@ -682,6 +693,15 @@ pub struct MetalExecutor;
 impl MetalExecutor {
     pub fn new() -> Result<Self, String> {
         Err("matrix-metal: this platform is not Apple; no Metal device available".to_string())
+    }
+
+    /// Returns an unavailable-device error on non-Apple targets.
+    pub fn run_isolated_graph(
+        &self,
+        _graph: &matrix_ir::Graph,
+        _inputs: &[&[u8]],
+    ) -> Result<IsolatedMetalOutput, String> {
+        Err("matrix-metal: not available on this platform".into())
     }
 
     pub fn handle(&self, _req: ExecutorRequest) -> ExecutorResponse {

@@ -18,11 +18,11 @@ mod layout;
 
 use crate::buffers::BufferStore;
 use crate::command_batch::{Batch, Submissions};
-use compute_ir::{ComputeGraph, PlacedOp, Residency, CPU_EXECUTOR};
+use compute_ir::{BufferId, ComputeGraph, PlacedOp, Residency, CPU_EXECUTOR};
 use executor_protocol::OpTiming;
 use matrix_ir::{Op, TensorId};
 use metal_compute::{MetalCommandBatch, MetalCommandError, MetalCommandQueue, MetalComputeEncoder, MetalComputePipeline, MetalDevice};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub struct DispatchCtx<'a> {
     pub device: &'a MetalDevice,
@@ -36,6 +36,7 @@ struct GraphDispatch<'context, 'queue> {
     context: &'context mut DispatchCtx<'queue>,
     pending: Submissions<MetalCommandBatch<'queue>>,
     live: HashMap<TensorId, Residency>,
+    virgin_allocations: Option<HashSet<BufferId>>,
 }
 
 impl Batch for MetalCommandBatch<'_> {
@@ -60,11 +61,30 @@ impl GraphDispatch<'_, '_> {
         self.pending.finish().map_err(|error| error.to_string())
     }
 
-    fn retire(&mut self, buffer: compute_ir::BufferId) -> Result<(), String> {
+    fn retire(&mut self, buffer: BufferId) -> Result<(), String> {
+        self.mark_access(buffer);
         if let Some(bytes) = self.context.buffers.allocation_bytes(buffer) {
             self.pending.retire(bytes).map_err(|error| error.to_string())?;
         }
         Ok(())
+    }
+
+    fn mark_access(&mut self, buffer: BufferId) {
+        if let Some(virgin) = &mut self.virgin_allocations {
+            virgin.remove(&buffer);
+        }
+    }
+
+    fn take_virgin_literal_target(&mut self, graph: &ComputeGraph, constant: u32, output: TensorId) -> bool {
+        let Some(virgin) = &mut self.virgin_allocations else {
+            return false;
+        };
+        let (Some(literal), Some(tensor)) = (graph.constants.get(constant as usize), graph.tensor(output)) else {
+            return false;
+        };
+        let buffer = tensor.residency.buffer;
+        virgin.remove(&buffer)
+            && self.context.buffers.allocation_bytes(buffer) == Some(literal.bytes.len())
     }
 
     fn input_location(&self, graph: &ComputeGraph, id: TensorId) -> Result<Residency, String> {
@@ -94,7 +114,20 @@ pub fn run(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<Vec<OpTimi
         context: ctx,
         pending: Submissions::default(),
         live: HashMap::new(),
+        virgin_allocations: None,
     }, graph)
+}
+
+/// The caller supplies a private store and consumes all output after success.
+pub(super) fn run_isolated(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<usize, String> {
+    let mut dispatch = GraphDispatch {
+        context: ctx,
+        pending: Submissions::default(),
+        live: HashMap::new(),
+        virgin_allocations: Some(HashSet::new()),
+    };
+    execute(&mut dispatch, graph)?;
+    Ok(dispatch.pending.completed())
 }
 
 fn execute(ctx: &mut GraphDispatch<'_, '_>, graph: &ComputeGraph) -> Result<Vec<OpTiming>, String> {
@@ -133,6 +166,9 @@ fn execute(ctx: &mut GraphDispatch<'_, '_>, graph: &ComputeGraph) -> Result<Vec<
             PlacedOp::Alloc { residency: r, bytes } => {
                 ctx.retire(r.buffer)?;
                 ctx.context.buffers.alloc(ctx.context.device, r.buffer, *bytes as usize)?;
+                if let Some(virgin) = &mut ctx.virgin_allocations {
+                    virgin.insert(r.buffer);
+                }
             }
             PlacedOp::Free { residency: r } => {
                 ctx.retire(r.buffer)?;
@@ -164,6 +200,8 @@ fn execute(ctx: &mut GraphDispatch<'_, '_>, graph: &ComputeGraph) -> Result<Vec<
                     return Err(format!("transfer destination buffer {} is too short", dst.buffer.0));
                 }
                 ctx.input_location(graph, *tensor)?;
+                ctx.mark_access(src.buffer);
+                ctx.mark_access(dst.buffer);
                 ctx.finish_pending()?;
                 let data = ctx.context.buffers.read(src.buffer, 0, extent)?;
                 if !ctx.context.buffers.contains(dst.buffer) {
@@ -199,6 +237,16 @@ fn execute(ctx: &mut GraphDispatch<'_, '_>, graph: &ComputeGraph) -> Result<Vec<
                 let _ = ctx.context.our_id;
                 let output = op.output();
                 let birth = output_location(graph, output)?;
+                if let Some(virgin) = &mut ctx.virgin_allocations {
+                    if !matches!(op, Op::Const { .. }) {
+                        virgin.remove(&birth.buffer);
+                        for input in op.inputs() {
+                            if let Some(location) = ctx.live.get(&input) {
+                                virgin.remove(&location.buffer);
+                            }
+                        }
+                    }
+                }
                 match op {
                     Op::Slice { .. } | Op::Concat { .. } => layout::dispatch(ctx, graph, op, *executor)?,
                     _ => exec_compute(ctx, graph, op)?,
@@ -223,7 +271,9 @@ fn exec_compute(
 ) -> Result<(), String> {
     match op {
         Op::Const { constant, output } => {
-            ctx.finish_pending()?;
+            if !ctx.take_virgin_literal_target(graph, *constant, *output) {
+                ctx.finish_pending()?;
+            }
             let c = graph
                 .constants
                 .get(*constant as usize)

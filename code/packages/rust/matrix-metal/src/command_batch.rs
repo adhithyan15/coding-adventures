@@ -15,6 +15,7 @@ pub(super) struct Submissions<B> {
     passes: usize,
     retired_bytes: usize,
     retired_allocations: usize,
+    completed: usize,
 }
 
 impl<B> Default for Submissions<B> {
@@ -24,6 +25,7 @@ impl<B> Default for Submissions<B> {
             passes: 0,
             retired_bytes: 0,
             retired_allocations: 0,
+            completed: 0,
         }
     }
 }
@@ -65,14 +67,20 @@ impl<B: Batch> Submissions<B> {
         }
     }
 
+    #[cfg(target_vendor = "apple")]
+    pub(super) fn completed(&self) -> usize {
+        self.completed
+    }
+
     pub(super) fn finish(&mut self) -> Result<(), B::Error> {
         self.passes = 0;
         self.retired_bytes = 0;
         self.retired_allocations = 0;
-        match self.current.take() {
-            Some(batch) => batch.finish(),
-            None => Ok(()),
+        if let Some(batch) = self.current.take() {
+            batch.finish()?;
+            self.completed += 1;
         }
+        Ok(())
     }
 }
 

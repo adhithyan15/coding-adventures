@@ -139,3 +139,17 @@ Slice and Concat move F32 storage words across any axis of a rank 1–4 tensor.
 Their checked layout plans preserve signed zeros and NaN payloads. Empty
 operands add no compute dispatch, and shape movements use the same command
 completion path as the rest of the graph.
+
+## Isolated execution on a selected Metal device
+
+`MetalExecutor::run_isolated_graph` accepts a bounded F32 MatrixIR graph
+and borrowed little-endian input bytes in declaration order. It returns
+owned output bytes in declaration order and the count of completed native
+command buffers. An inference manifest can supply the names for those
+same positions. This entry point uses only the selected Metal device.
+
+The run owns its buffer store. A materialized literal can populate a
+fresh, untouched allocation while earlier kernels are being recorded.
+The ordinary request API retains its host fences and raw buffer behavior.
+See [MX03 isolated execution](../../../specs/MX03-metal-isolated-region.md)
+for admission limits, output publication, and allocation lifetime rules.
