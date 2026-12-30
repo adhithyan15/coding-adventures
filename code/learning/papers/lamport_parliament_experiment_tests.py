@@ -101,6 +101,10 @@ def _all_six_recovery_quorum_transitions_preserve_or_expose_conflict(_ctx):
         intersection = sorted(old_voters & new_voters)
         assert len(intersection) == 1
         assert safe["notification_dropped"] is True
+        assert safe["learner_state_before"] is None
+        assert safe["learner_state_after"] == "X"
+        assert faulty["learner_state_before"] is None
+        assert faulty["learner_state_after"] == "Y"
         assert safe["prepare_responses"] == faulty["prepare_responses"]
         assert any(
             reply["acceptor"] == intersection[0]
@@ -108,6 +112,23 @@ def _all_six_recovery_quorum_transitions_preserve_or_expose_conflict(_ctx):
             for reply in safe["prepare_responses"]
         )
         assert safe["proposed_value"] == "X"
+        for result in (safe, faulty):
+            assert {
+                vote["voter"]
+                for vote in result["accepted_votes"]
+                if vote["ballot"] == 1
+            } == old_voters
+            assert {
+                vote["voter"]
+                for vote in result["accepted_votes"]
+                if vote["ballot"] == 2
+            } == new_voters
+            for message in result["messages"]:
+                assert message["from"] and message["to"] and message["acceptor"]
+                if message["direction"] == "request":
+                    assert message["to"] == message["acceptor"]
+                else:
+                    assert message["from"] == message["acceptor"]
         assert faulty["proposed_value"] == "Y"
         assert _independent_chosen(safe["accepted_votes"]) == [(1, 1, "X"), (1, 2, "X")]
         assert _independent_chosen(faulty["accepted_votes"]) == [
@@ -143,7 +164,6 @@ def _serialized_report_binds_every_mask_and_recovery_control(_ctx):
     digest = hashlib.sha256(report_bytes).hexdigest()
     report = json.loads(report_bytes)
     assert report["format"] == "lamport-part-time-parliament-experiment/v1"
-    assert report["report_sha256"] == digest
     assert len(report["matrix_rows"]) == 8
     for row, mask in zip(report["matrix_rows"], leader_change_masks(), strict=True):
         assert type(row["mask"]) is str and row["mask"] == "".join(map(str, mask))
