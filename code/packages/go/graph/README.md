@@ -14,6 +14,7 @@ fmt.Println(properties["weight"]) // 300
 
 path, _ := graph.ShortestPath(g, "London", "Paris")
 bridges := graph.Bridges(g)
+bipartite := graph.IsBipartite(g)
 mst, _ := graph.MinimumSpanningTree(g)
 forest, _ := graph.MinimumSpanningForest(g)
 ```
@@ -50,6 +51,16 @@ Disconnected targets keep the existing empty-path result; a finite alternative
 is returned even when another route overflows. Distance calculations follow
 IEEE-754 `float64` addition semantics.
 
+`IsBipartite` asks whether the graph can be split into two sides with every
+edge crossing sides. It returns `true` for empty or isolated graphs, `false`
+for any self-loop or odd cycle (including one in a disconnected component),
+and ignores edge weights and properties. It uses an iterative BFS over all
+components. Both representations give the same boolean answer; the graph is
+not modified. The tests check every one of the 32,768 loop-inclusive five-node
+topologies with an independent brute-force color oracle, plus 512 seeded
+40-step mutation histories per representation. This is bounded evidence, not
+an arbitrary-size proof.
+
 `Bridges` returns the undirected edges whose removal increases the number of
 connected components. Endpoints are canonicalized and results are ordered by
 left endpoint, then right endpoint; each result retains the edge's weight.
@@ -77,6 +88,7 @@ go test -run=^$ -fuzz=FuzzShortestPathDistanceOverflow -fuzztime=5s -parallel=1 
 go test -run=^$ -fuzz=FuzzCheckedEdgeMutationClasses -fuzztime=5s -parallel=1 .
 go test -run=^$ -fuzz=FuzzMinimumSpanningForest -fuzztime=300x -parallel=1 .
 go test -run=^$ -fuzz=FuzzBridgesDeletionOracle -fuzztime=30000x -parallel=1 .
+go test -run=^$ -fuzz=FuzzIsBipartiteAssignmentModel -fuzztime=3000x -parallel=1 .
 ```
 
 ## Concurrent use

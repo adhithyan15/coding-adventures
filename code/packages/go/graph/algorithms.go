@@ -65,6 +65,37 @@ func DFS(g *Graph, start string) ([]string, error) {
 	return result, nil
 }
 
+// IsBipartite reports whether every edge joins opposite sides of a two-color
+// partition. A self-loop therefore fails, while empty and isolated graphs pass.
+// Each component needs its own starting color: checking only one BFS tree would
+// miss an odd cycle elsewhere. Edge weights and properties do not matter.
+// The queue cursor avoids copying its remaining suffix at every step.
+func IsBipartite(g *Graph) bool {
+	colors := make(map[string]bool, g.Size())
+	for _, start := range g.Nodes() {
+		if _, seen := colors[start]; seen {
+			continue
+		}
+		colors[start] = false
+		queue := []string{start}
+		for head := 0; head < len(queue); head++ {
+			node := queue[head]
+			neighbors, _ := g.Neighbors(node) // node came from this graph
+			for _, next := range neighbors {
+				if side, seen := colors[next]; seen {
+					if side == colors[node] {
+						return false
+					}
+				} else {
+					colors[next] = !colors[node]
+					queue = append(queue, next)
+				}
+			}
+		}
+	}
+	return true
+}
+
 func IsConnected(g *Graph) bool {
 	nodes := g.Nodes()
 	if len(nodes) == 0 {
@@ -234,7 +265,6 @@ func Bridges(g *Graph) []WeightedEdge {
 	})
 	return bridges
 }
-
 
 func HasCycle(g *Graph) bool {
 	visited := map[string]bool{}
