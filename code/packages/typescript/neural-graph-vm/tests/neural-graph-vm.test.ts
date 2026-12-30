@@ -104,6 +104,7 @@ interface FakeCommandBuffer {
 class FakeGpuDevice {
   destroyed = false;
   failPipelineCreation = false;
+  readbackCopies = 0;
   readonly queue = {
     writeBuffer: (
       buffer: FakeGpuBuffer,
@@ -118,6 +119,7 @@ class FakeGpuDevice {
     submit: (commands: readonly FakeCommandBuffer[]): void => {
       for (const command of commands) {
         for (const copy of command.copies) {
+          this.readbackCopies += 1;
           bufferCopy(copy.source, copy.sourceOffset, copy.destination, copy.destinationOffset, copy.size);
         }
       }
@@ -317,6 +319,19 @@ function makeTinyWeightedSumGraph(): NeuralGraph {
   addOutput(graph, "out", "relu", "prediction", {}, "relu_to_out");
 
   return graph;
+}
+
+function makeBranchedMatrixPlan() {
+  const graph = createNeuralGraph("branched-matrix-prediction");
+  addInput(graph, "x");
+  addActivation(graph, "positive", "x", "relu", {}, "x-to-positive");
+  addWeightedSum(graph, "negative", [
+    { from: "x", weight: -1, edgeId: "x-to-negative" },
+  ]);
+  addOutput(graph, "first-out", "positive", "first", {}, "positive-to-first");
+  addOutput(graph, "alias-out", "positive", "alias", {}, "positive-to-alias");
+  addOutput(graph, "other-out", "negative", "other", {}, "negative-to-other");
+  return compileBytecodeToMatrixPlan(compileNeuralGraphToBytecode(graph));
 }
 
 describe("neural graph vm", () => {
@@ -543,6 +558,21 @@ describe("neural graph vm", () => {
     });
     backend.destroy();
     expect(gpu.device.destroyed).toBe(true);
+  });
+
+  it("reads each distinct prediction column once through WebGPU", async () => {
+    const gpu = new FakeGpu();
+    const backend = await WebGpuMatrixBackend.create(gpu);
+    try {
+      const { outputs } = await runNeuralMatrixForwardAsync(
+        makeBranchedMatrixPlan(), { x: [-3, 2] }, backend
+      );
+
+      expect(outputs).toEqual({ first: [0, 2], alias: [0, 2], other: [3, -2] });
+      expect(gpu.device.readbackCopies).toBe(2);
+    } finally {
+      backend.destroy();
+    }
   });
 
   it("destroys a WebGPU device when backend construction fails", async () => {
