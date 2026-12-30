@@ -27,6 +27,32 @@ the owned record API operates on already-allocated typed data. Checkpoints
 contain data only, never executable code or paths. The deterministic uint32
 LCG is for reproducibility, not cryptography.
 
+## Masked softmax
+
+`MaskedSoftmaxRow` normalizes a single attention score row over the columns
+where the mask is `true`. It returns a detached probability copy on request.
+`MaskedSoftmaxRowBackward` routes the derivative through that forward result.
+A fully masked row produces only positive zeros in both directions.
+
+```go
+row, err := neuralframework.MaskedSoftmaxRow(
+    []float64{0, 1000, 0}, []bool{true, false, true},
+)
+if err != nil {
+    return err
+}
+gradient, err := neuralframework.MaskedSoftmaxRowBackward(row, []float64{2, 3, -2})
+if err != nil {
+    return err
+}
+fmt.Println(row.Probabilities(), gradient) // [0.5 0 0.5] [1 0 -1]
+```
+
+The [Go masked-softmax spec](../../../specs/NN13-go-masked-softmax-row.md)
+defines bounds, finite input validation, and extreme-value arithmetic.
+
+## Dense framework checks
+
 From this module directory:
 
 ```sh
