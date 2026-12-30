@@ -1412,18 +1412,69 @@ func TestADJStdlibNearMissDoesNotFire(t *testing.T) {
 	}
 }
 
-func TestRealRegistryDeclaresBothClausesForEveryJobGate(t *testing.T) {
+func TestRealRegistryDeclaresRequiredClausesForEveryJobGate(t *testing.T) {
 	// A job gate with no path clause cannot see fixture, grammar, spec or script
 	// edits, because those map to zero packages. Enforce the invariant rather
 	// than trusting review to catch it.
 	reg := loadRealRegistry(t)
 	for _, id := range jobGates(reg) {
 		gate := reg.Gates[id]
-		if len(gate.Packages) == 0 {
+		// NN49 is path-only: an unrelated C++ graph package can affect
+		// c/iso-harness through BUILD closure without editing NN49 inputs.
+		if len(gate.Packages) == 0 && id != "neural-framework-conformance" {
 			t.Errorf("job gate %q declares no packages", id)
 		}
 		if len(gate.Paths) == 0 {
 			t.Errorf("job gate %q declares no paths; it cannot see fixture or script edits", id)
+		}
+	}
+}
+
+func TestNeuralFrameworkConformanceUsesDirectInputs(t *testing.T) {
+	reg := loadRealRegistry(t)
+	const gate = "neural-framework-conformance"
+
+	affected := map[string]bool{"c/iso-harness": true, "cpp/graph": true}
+	for _, path := range []string{
+		"code/packages/cpp/graph/include/graph.hpp",
+		"code/packages/cpp/graph/BUILD",
+	} {
+		if mustEvaluate(t, reg, affected, []string{path}, false)[gate] {
+			t.Errorf("unrelated graph path %q selected NN49", path)
+		}
+	}
+	rustAffected := map[string]bool{"rust/graph": true, "rust/bounded-json": true}
+	for _, path := range []string{
+		"code/packages/rust/graph/src/algorithms.rs",
+		"code/packages/rust/graph/BUILD",
+	} {
+		if mustEvaluate(t, reg, rustAffected, []string{path}, false)[gate] {
+			t.Errorf("unrelated Rust graph path %q selected NN49", path)
+		}
+	}
+	// Executed negative control: restoring the historical shared-prerequisite
+	// package clause makes the same graph-only change select NN49 again.
+	old := &Registry{SchemaVersion: reg.SchemaVersion, Gates: make(map[string]Gate, len(reg.Gates))}
+	for id, entry := range reg.Gates {
+		old.Gates[id] = entry
+	}
+	oldGate := old.Gates[gate]
+	oldGate.Packages = []string{"c/iso-harness", "rust/bounded-json"}
+	old.Gates[gate] = oldGate
+	if !mustEvaluate(t, old, affected, []string{"code/packages/cpp/graph/include/graph.hpp"}, false)[gate] {
+		t.Error("historical prerequisite clause did not reproduce the graph false positive")
+	}
+	if !mustEvaluate(t, old, rustAffected, []string{"code/packages/rust/graph/src/algorithms.rs"}, false)[gate] {
+		t.Error("historical prerequisite clause did not reproduce the Rust graph false positive")
+	}
+	for _, path := range []string{
+		"code/packages/c/iso-harness/src/harness.c",
+		"code/packages/c/matrix/src/matrix.c",
+		"code/packages/python/neural-framework/src/model.py",
+		"code/specs/fixtures/neural-framework-v1/sample.json",
+	} {
+		if !mustEvaluate(t, reg, map[string]bool{}, []string{path}, false)[gate] {
+			t.Errorf("direct NN49 input %q did not select conformance", path)
 		}
 	}
 }
