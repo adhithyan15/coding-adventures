@@ -206,11 +206,13 @@ def replay_development_prefix(
     prepared_arm: str | None = None
     prepared: _NativeInputs | None = None
     for record in admitted.inputs.checkpoints:
-        model = _restore_native_model(record)
-        if record.arm != prepared_arm:
-            # Admission keeps each arm contiguous. Drop the old matrix
-            # before allocating the next one. Native predict copies its input.
+        new_arm = record.arm != prepared_arm
+        if new_arm:
+            # Admission keeps each arm contiguous. Release its scratch
+            # before restoring the first model of the next arm.
             prepared = None
+        model = _restore_native_model(record)
+        if new_arm:
             prepared = _prepare_native_inputs(windows, scalers[record.arm])
             prepared_arm = record.arm
         errors, failure = _native_errors(model, record.seed, prepared)
@@ -220,6 +222,8 @@ def replay_development_prefix(
             failed.add(record.seed)
         stream = candidate if record.family == "tanh4" else simple
         stream.extend(errors)
+    del prepared
+
     if simple_family != "linear":
         simple.extend(_shared_errors(windows, simple_family))
 
