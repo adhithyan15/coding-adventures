@@ -39,6 +39,11 @@ streams for reproducibility, not cryptography. Training/model sizes are
 caller-owned: this is a small CPU reference framework, not a hostile workload
 scheduler or a measured large-model backend.
 
+The [vector Elman encoder](../../../specs/NN-rust-vector-elman.md) trains
+one scalar sequence at a time with a vector tanh state. Its fixed length
+and width bound the forward tape. Backpropagation returns detached
+derivatives for all shared weights, the initial state, and each sample.
+
 From this package, in the real Rust workspace:
 
 ```sh

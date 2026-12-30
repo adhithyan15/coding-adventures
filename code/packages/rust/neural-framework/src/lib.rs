@@ -196,6 +196,9 @@ fn transpose(a: &Grid) -> Grid {
     Matrix::new_2d(a.clone()).transpose().data
 }
 
+/// Bounded vector-state Elman training.
+pub mod vector_elman;
+
 impl DenseNetwork {
     /// Validate all shapes and numbers before exposing a usable model.
     pub fn new(layers: Vec<DenseLayer>) -> Result<Self, Error> {
