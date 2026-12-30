@@ -453,6 +453,28 @@ The CPU executor supports **every op** in the V1 set on **every dtype**
 implementation is straight-line Rust, single-threaded in V1; SIMD and
 multi-threading are V2 optimisations.
 
+### CPU layout copies
+
+The CPU implementations of explicit `Slice`, `Concat`, and `Broadcast`
+materialize dense row-major output by copying encoded bytes. The operations
+preserve each dtype's bit patterns, including floating-point NaN payloads and
+signed zeros. A zero-size output has no bytes.
+
+For `Slice` and `Concat`, split dimensions into the axes before the selected
+axis, the selected axis, and the axes after it. For each row of the prefix,
+one selected position on the axis names a contiguous block covering the whole
+suffix. `Slice` copies the requested span as one block for step 1 and chooses
+positions `start + j * step < end` for larger steps. `Concat` appends each
+input's entire axis-and-suffix span for that prefix row, in operand order.
+A zero-size operand contributes an empty span.
+
+For `Broadcast`, the unchanged trailing axes form a contiguous block. Each
+output prefix selects the corresponding input prefix with singleton input
+coordinates fixed at zero. The evaluator computes these offsets directly
+without per-element coordinate vectors. If every input prefix dimension is
+one, every output prefix selects the same block, which can be repeated.
+Broadcasting to the original shape copies the input bytes unchanged.
+
 ## Errors
 
 ```rust
