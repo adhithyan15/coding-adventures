@@ -47,10 +47,11 @@ same upstream matrix along axis 0 for the bias adjoint.
 
 This graph needs only F32 `Const`, `Reshape`, `MatMul`,
 `Transpose`, and a single-axis `ReduceSum`. It uses 2,528 dense
-multiply-add terms per image, including packed zeros, and at most
-11,026 logical F32 words (44,104 bytes), counting all tensors plus
-the literal copies of the two constants. The largest single extent
-is 256, and the largest tensor fits in 6,400 bytes. Shape and sample
+multiply-add terms per image, including packed zeros. At batch 16,
+tensor descriptors account for 11,026 F32 words (44,104 bytes),
+including both sides of each constant. The serialized literal values
+add 2,400 words (9,600 bytes) for a combined 53,704 logical bytes.
+The largest single extent is 256 and the largest tensor fits in 6,400 bytes. Shape and sample
 bounds keep every admitted result and operation finite. Floating
 results are compared within tolerance across backends.
 

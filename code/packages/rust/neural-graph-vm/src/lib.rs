@@ -1,3 +1,5 @@
+pub mod conv2d_adjoints;
+
 use std::collections::HashMap;
 
 use neural_network::{NeuralGraph, NeuralNetwork, PropertyValue};
