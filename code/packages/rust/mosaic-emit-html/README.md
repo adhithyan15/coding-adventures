@@ -79,6 +79,12 @@ println!("Written to ProfileCard.html");
 
 Slots absent from the fixture render as `[slot: name]` placeholders.
 
+### Static Button stories
+
+The HTML compiler applies supplied `HostButton` label, accessible-name, and
+disabled fixtures to the static story fragment. A hosted HTML project keeps
+the bindings so its host can update the Button after startup.
+
 ### UI49 `one-of` style states
 
 The three-file pipeline treats HTML as a static snapshot. Call

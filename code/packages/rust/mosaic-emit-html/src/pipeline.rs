@@ -360,7 +360,10 @@ pub fn from_pipeline_with_options(
         // Author-supplied fixtures win over generated samples, for both
         // fragment and project builds. A story that sets `variant: danger`
         // has to paint danger, or the story is decoration.
-        from_pipeline_with_slot_values(interface, layout, style, &options.slot_values)?
+        // A static story has no host to apply these values after the first
+        // render. A project still needs the original runtime bindings.
+        let snapshot_slots = (!options.emit_project).then_some(&options.slot_values);
+        emit_fragment(interface, layout, style, &options.slot_values, snapshot_slots)?
     } else if options.emit_project {
         from_pipeline_with_sample_slot_values(interface, layout, style)?
     } else {
@@ -1626,6 +1629,16 @@ pub fn from_pipeline_with_slot_values(
     style: &StyleDef,
     slot_values: &HashMap<String, String>,
 ) -> Result<PipelineEmitResult, PipelineEmitError> {
+    emit_fragment(interface, layout, style, slot_values, None)
+}
+
+fn emit_fragment(
+    interface: &MosmodelComponent,
+    layout: &LayoutDef,
+    style: &StyleDef,
+    slot_values: &HashMap<String, String>,
+    snapshot_slots: Option<&HashMap<String, String>>,
+) -> Result<PipelineEmitResult, PipelineEmitError> {
     // Reset the per-call HostDialog id counter so two emits of the same
     // input produce byte-identical output.
     reset_dialog_id_counter();
@@ -1645,6 +1658,7 @@ pub fn from_pipeline_with_slot_values(
     let part_styles = HtmlStyles {
         parts: build_part_style_map(interface, style, slot_values),
         table_font: false,
+        snapshot_slots,
     };
 
     // 2. Emit the banner + component-tagged root wrapper. The wrapper
@@ -1692,10 +1706,18 @@ pub fn from_pipeline_with_sample_slot_values(
 // Tree walker
 // =====================================================================
 
-/// Author styles and the nearest table's typography scope.
-struct HtmlStyles {
+/// Author styles, the nearest table's typography scope, and optional fixed
+/// story values. A hosted template keeps its slot markers for runtime updates.
+struct HtmlStyles<'a> {
     parts: HashMap<String, String>,
     table_font: bool,
+    snapshot_slots: Option<&'a HashMap<String, String>>,
+}
+
+impl HtmlStyles<'_> {
+    fn snapshot_value(&self, slot: &str) -> Option<&str> {
+        self.snapshot_slots?.get(slot).map(String::as_str)
+    }
 }
 
 /// The pieces needed to format a single HTML element of a primitive.
@@ -2376,7 +2398,11 @@ fn emit_host_button(
         Some(LayoutPropValue::Keyword(k)) if k == "true" => attrs.push_str(" disabled"),
         Some(LayoutPropValue::Keyword(k)) if k == "false" => {}
         Some(LayoutPropValue::SlotRef(s)) => {
-            write!(attrs, " data-disabled=\"{{{{{}}}}}\"", camel(s)).unwrap();
+            match part_styles.snapshot_value(s) {
+                Some("true") => attrs.push_str(" disabled"),
+                Some("false") => {}
+                _ => write!(attrs, " data-disabled=\"{{{{{}}}}}\"", camel(s)).unwrap(),
+            }
         }
         _ => {}
     }
@@ -2400,7 +2426,12 @@ fn emit_host_button(
             write!(attrs, " aria-label=\"{safe}\"").unwrap();
         }
         Some(LayoutPropValue::SlotRef(slot)) => {
-            write!(attrs, " aria-label=\"{{{{{}}}}}\"", camel(slot)).unwrap();
+            if let Some(value) = part_styles.snapshot_value(slot) {
+                let safe = escape_mustache_braces(&escape_html_attr(value));
+                write!(attrs, " aria-label=\"{safe}\"").unwrap();
+            } else {
+                write!(attrs, " aria-label=\"{{{{{}}}}}\"", camel(slot)).unwrap();
+            }
         }
         Some(LayoutPropValue::Keyword(k)) => {
             let safe = escape_mustache_braces(&escape_html_attr(k));
@@ -2427,10 +2458,13 @@ fn emit_host_button(
     // Text primitive's mustache-binding path so `label: item` inside a
     // `For (as: item)` renders the current row.
     match find_prop(node, "label") {
-        Some(LayoutPropValue::SlotRef(s)) => Ok(format!(
-            "{pad}<button{attrs}{style_attr}>{{{{{slot}}}}}</button>\n",
-            slot = camel(s)
-        )),
+        Some(LayoutPropValue::SlotRef(s)) => {
+            let label = match part_styles.snapshot_value(s) {
+                Some(value) => escape_mustache_braces(&escape_html_text(value)),
+                None => format!("{{{{{}}}}}", camel(s)),
+            };
+            Ok(format!("{pad}<button{attrs}{style_attr}>{label}</button>\n"))
+        }
         Some(LayoutPropValue::String(lit)) => Ok(format!(
             "{pad}<button{attrs}{style_attr}>{esc}</button>\n",
             esc = escape_html_text(lit)
@@ -3242,6 +3276,7 @@ fn emit_table_node(
         scoped_styles = HtmlStyles {
             parts: part_styles.parts.clone(),
             table_font: has_native_font_size(node),
+            snapshot_slots: part_styles.snapshot_slots,
         };
         &scoped_styles
     } else {
@@ -5859,6 +5894,53 @@ mod tests {
             out.contains("<button data-on-click=\"onSave\">{{label}}</button>"),
             "expected button with label placeholder and hydration marker, got:\n{out}"
         );
+    }
+
+    #[test]
+    fn static_button_fixtures_are_visible_and_hosted_projects_keep_their_bindings() {
+        let interface = component("B", vec![]);
+        let layout = layout(
+            "B",
+            node_with_props(
+                "HostButton",
+                vec![
+                    prop_slot("label", "label"),
+                    prop_slot("a11y-label", "accessible-name"),
+                    prop_slot("disabled", "disabled"),
+                ],
+            ),
+        );
+        let style = empty_style("B");
+        let mut options = EmitOptions {
+            emit_project: false,
+            slot_values: HashMap::from([
+                ("label".to_string(), "Save < draft & review".to_string()),
+                ("accessible-name".to_string(), "Save \"draft\"".to_string()),
+                ("disabled".to_string(), "true".to_string()),
+            ]),
+        };
+
+        let render = |options: &EmitOptions| {
+            from_pipeline_with_options(&interface, &layout, &style, options)
+                .unwrap()
+                .output
+        };
+        let disabled = render(&options);
+        assert!(disabled.contains(" disabled"), "{disabled}");
+        assert!(disabled.contains("aria-label=\"Save &quot;draft&quot;\""), "{disabled}");
+        assert!(disabled.contains(">Save &lt; draft &amp; review</button>"), "{disabled}");
+        assert!(!disabled.contains("data-disabled"), "{disabled}");
+
+        options.slot_values.insert("disabled".into(), "false".into());
+        let enabled = render(&options);
+        assert!(!enabled.contains(" disabled"), "{enabled}");
+        assert!(!enabled.contains("data-disabled"), "{enabled}");
+
+        options.emit_project = true;
+        let hosted = render(&options);
+        assert!(hosted.contains(">{{label}}</button>"), "{hosted}");
+        assert!(hosted.contains("aria-label=\"{{accessibleName}}\""), "{hosted}");
+        assert!(hosted.contains("data-disabled=\"{{disabled}}\""), "{hosted}");
     }
 
     // -------------------------------------------------------------------
