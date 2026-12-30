@@ -38,6 +38,7 @@ export {
   SpecLimitError,
   SpecUnsafeTextError,
   ParseErrors,
+  UnknownCommandPathError,
 } from "./errors.js";
 export { escapeText } from "./text-safety.js";
 export { DEFAULT_LIMITS } from "./limits.js";

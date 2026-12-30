@@ -88,7 +88,7 @@ What the fixes do not yet match:
 | D15 | Traditional mode treats a one-character first argument (`tar t`) as positional | `parser.ts:526-545` | a flag | observed |
 | D16 | **Fixed (#22609).** Was: `-h` inside a stack (`-lh`) sets `__builtin_help=true` and shows no help | `parser.ts:720-732`, `895-929` | help | observed |
 | D17 | **Fixed (#22609).** Was: A default_when_present flag that is not last in a stack (`-cl`) reports "l is not an enum value", against v1.1 §2.5 | `parser.ts:895-929`, `token-classifier.ts:279-286` | default, stack goes on | observed |
-| D18 | `help` of an unknown command path prints it back as if it existed | `help-generator.ts:216-232`, `246-248` | `UNKNOWN_COMMAND_PATH` | observed |
+| D18 | **Fixed.** `help` of an unknown command path used to print it back as if it existed | `help-generator.ts:216-232`, `246-248` | `UNKNOWN_COMMAND_PATH` | observed |
 | D20 | **Fixed (#22609).** Was: In a stack that starts with a boolean, the characters after a value-taking flag are dropped: with boolean `v` and string `m`, `-vmfoo bar` gives `m="bar"` and "foo" vanishes | `token-classifier.ts` `_tryStack` | the flag takes the rest | observed |
 | D19 | `loadFromObject` returns the first spec it cached, whatever it is given next | `spec-loader.ts:110-116` | `load` depends only on its argument | read |
 

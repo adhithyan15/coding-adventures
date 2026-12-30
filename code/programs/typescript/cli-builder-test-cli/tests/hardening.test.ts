@@ -733,10 +733,9 @@ describe("spec strings with terminal controls are refused at load (CWE-150)", ()
     expect(version).toEqual({ version: "1\\u001b" });
   });
 
-  it("escapes a command path given to the help generator", () => {
+  it("refuses an unknown command path without printing its text", () => {
     const spec = new CoreSpecLoader(specText()).load();
-    const text = new HelpGenerator(spec, ["x\u001b"]).generate();
-    expect(findUnsafe(text.replaceAll("\n", ""))).toBe(undefined);
+    expect(() => new HelpGenerator(spec, ["x\u001b"]).generate()).toThrow(/^Unknown command path$/);
   });
 
   it("escapes a spec file path in the load error", () => {

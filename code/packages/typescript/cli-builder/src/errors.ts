@@ -60,6 +60,16 @@ export class CliBuilderError extends Error {
   }
 }
 
+/** A help request for a command path absent from the spec. */
+export class UnknownCommandPathError extends CliBuilderError {
+  readonly code = "UNKNOWN_COMMAND_PATH";
+
+  constructor() {
+    super("Unknown command path");
+    this.name = "UnknownCommandPathError";
+  }
+}
+
 // ---------------------------------------------------------------------------
 // SpecError — fatal, thrown at load time
 // ---------------------------------------------------------------------------

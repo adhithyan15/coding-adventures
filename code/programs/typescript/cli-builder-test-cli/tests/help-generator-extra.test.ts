@@ -13,7 +13,7 @@
  * 6. Single-dash-long flag in OPTIONS → _flagSignature with singleDashLong
  * 7. Flag with only singleDashLong (no short, no long) → signature is "-name"
  * 8. Flag with both long and singleDashLong
- * 9. _resolveCommandNode with invalid path (unknown segment) → null
+ * 9. _resolveCommandNode refuses an unknown path segment
  * 10. _buildFlagLines with single flag → no alignment padding issues
  * 11. Flag with long, type is non-boolean but no valueName → uses type.toUpperCase()
  * 12. Flag with singleDashLong, non-boolean, no valueName → uses type.toUpperCase()
@@ -26,6 +26,7 @@
  */
 
 import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { UnknownCommandPathError } from "@coding-adventures/cli-builder/src/core.js";
 import { HelpGenerator } from "@coding-adventures/cli-builder/src/help-generator.js";
 import { SpecLoader } from "@coding-adventures/cli-builder/src/spec-loader.js";
 import type { CliSpec } from "@coding-adventures/cli-builder/src/types.js";
@@ -394,7 +395,7 @@ describe("HelpGenerator — ARGUMENTS section formatting", () => {
 // ---------------------------------------------------------------------------
 
 describe("HelpGenerator — _resolveCommandNode with unknown path", () => {
-  it("generates help at root level when command path segment doesn't match", () => {
+  it("refuses unknown root and nested command paths", () => {
     const spec = loadSpec({
       cli_builder_spec_version: "1.0",
       name: "git",
@@ -403,12 +404,10 @@ describe("HelpGenerator — _resolveCommandNode with unknown path", () => {
         { id: "cmd-commit", name: "commit", description: "Commit" },
       ],
     });
-    // "nonexistent" doesn't match any command → falls back to null (root level)
-    const gen = new HelpGenerator(spec, ["nonexistent"]);
-    const help = gen.generate();
-    // Should not crash; generates root-level help
-    expect(help).toContain("USAGE");
-    expect(help).toContain("git");
+    for (const path of [["nonexistent"], ["commit", "unknown"]]) {
+      expect(() => new HelpGenerator(spec, path).generate()).toThrow(UnknownCommandPathError);
+      expect(new UnknownCommandPathError().code).toBe("UNKNOWN_COMMAND_PATH");
+    }
   });
 });
 

@@ -63,6 +63,7 @@
  * @module help-generator
  */
 
+import { UnknownCommandPathError } from "./errors.js";
 import { escapeText } from "./text-safety.js";
 import type { ArgDef, CliSpec, CommandDef, FlagDef } from "./types.js";
 
@@ -173,6 +174,7 @@ export class HelpGenerator {
 
   /**
    * Generate and return the help text string.
+   * @throws UnknownCommandPathError when the path has no matching command.
    */
   generate(): string {
     const spec = this._spec;
@@ -284,7 +286,7 @@ export class HelpGenerator {
       const found = commands.find(
         (c) => c.name === segment || c.aliases.includes(segment),
       );
-      if (!found) break;
+      if (!found) throw new UnknownCommandPathError();
       node = found;
       commands = found.commands;
     }
