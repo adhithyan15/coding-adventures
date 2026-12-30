@@ -1,5 +1,9 @@
 # matrix-cpu
 
+For a placed CPU dispatch, operands follow their live tensor bindings after
+local transfers. The runtime coordinates inter-executor transfers. See the
+[CPU residency contract](../../../specs/MX-cpu-local-residency.md).
+
 CPU reference executor for the matrix execution layer.  The
 always-available safety-net executor — supports every `matrix-ir` op
 on every dtype using straight-line Rust.

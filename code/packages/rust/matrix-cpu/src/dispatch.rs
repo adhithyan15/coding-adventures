@@ -42,6 +42,7 @@ pub fn run(buffers: &mut BufferStore, graph: &ComputeGraph) -> Result<Vec<OpTimi
         }
     }
     for inp in &graph.inputs {
+        require_cpu_residency(inp.residency)?;
         let bytes = inp.shape.byte_size(inp.dtype).unwrap() as usize;
         match buffers.get(inp.residency.buffer) {
             Ok(buf) if buf.len() >= bytes => {} // OK
@@ -63,6 +64,7 @@ pub fn run(buffers: &mut BufferStore, graph: &ComputeGraph) -> Result<Vec<OpTimi
         }
     }
     for c in &graph.constants {
+        require_cpu_residency(c.residency)?;
         let pt = graph
             .tensor(c.tensor)
             .ok_or_else(|| format!("constant references unknown tensor {}", c.tensor.0))?;
@@ -113,10 +115,13 @@ pub fn run(buffers: &mut BufferStore, graph: &ComputeGraph) -> Result<Vec<OpTimi
                 residency: r,
                 bytes,
             } => {
+                require_cpu_residency(*r)?;
                 buffers.alloc(r.buffer, *bytes as usize);
             }
             PlacedOp::Free { residency: r } => {
+                require_cpu_residency(*r)?;
                 buffers.free(r.buffer);
+                residency.retain(|_, current| current != r);
             }
             PlacedOp::Transfer {
                 tensor,
@@ -125,10 +130,19 @@ pub fn run(buffers: &mut BufferStore, graph: &ComputeGraph) -> Result<Vec<OpTimi
                 bytes,
                 ..
             } => {
-                // Copy bytes from src buffer to dst buffer.  Since CPU
-                // is the only executor here, src and dst are both in
-                // our local store.
-                let src_bytes = buffers.read(src.buffer, 0, *bytes as usize)?;
+                require_cpu_residency(*src)?;
+                require_cpu_residency(*dst)?;
+                if residency.get(tensor) != Some(src) {
+                    return Err(format!("transfer source does not hold tensor {}", tensor.0));
+                }
+                let expected = tensor_bytes(graph, *tensor)?;
+                if *bytes != expected {
+                    return Err(format!(
+                        "transfer of tensor {} declares {} bytes, expected {}",
+                        tensor.0, bytes, expected
+                    ));
+                }
+                let src_bytes = buffers.read(src.buffer, 0, expected as usize)?;
                 if !buffers.contains(dst.buffer) {
                     buffers.alloc(dst.buffer, *bytes as usize);
                 }
@@ -146,7 +160,18 @@ pub fn run(buffers: &mut BufferStore, graph: &ComputeGraph) -> Result<Vec<OpTimi
                         op_idx, executor.0
                     ));
                 }
-                exec_compute(buffers, graph, op)?;
+                let output = op.output();
+                let birth = graph
+                    .tensor(output)
+                    .ok_or_else(|| format!("tensor {} not in graph", output.0))?
+                    .residency;
+                require_cpu_residency(birth)?;
+                let operands = OperandContext {
+                    placed: graph,
+                    live: &residency,
+                };
+                exec_compute(buffers, &operands, op)?;
+                residency.insert(output, birth);
                 timings.push(OpTiming {
                     op_index: op_idx as u32,
                     ns: 0,
@@ -158,9 +183,40 @@ pub fn run(buffers: &mut BufferStore, graph: &ComputeGraph) -> Result<Vec<OpTimi
     Ok(timings)
 }
 
+/// Immutable tensor descriptors and the bindings established by earlier
+/// operations in this dispatch. Result buffers still come from the table.
+struct OperandContext<'a> {
+    placed: &'a ComputeGraph,
+    live: &'a HashMap<TensorId, Residency>,
+}
+
+fn require_cpu_residency(residency: Residency) -> Result<(), String> {
+    if residency.executor != CPU_EXECUTOR {
+        return Err(format!(
+            "non-CPU residency for executor {} in CpuExecutor",
+            residency.executor.0
+        ));
+    }
+    Ok(())
+}
+
+fn tensor_bytes(graph: &ComputeGraph, id: TensorId) -> Result<u64, String> {
+    let tensor = graph
+        .tensor(id)
+        .ok_or_else(|| format!("tensor {} not in graph", id.0))?;
+    tensor
+        .shape
+        .byte_size(tensor.dtype)
+        .ok_or_else(|| format!("tensor {} byte_size overflows u64", id.0))
+}
+
 /// Execute a single matrix-ir `Op` against the buffer store.  The
 /// output buffer must already be allocated by a prior `PlacedOp::Alloc`.
-fn exec_compute(buffers: &mut BufferStore, graph: &ComputeGraph, op: &Op) -> Result<(), String> {
+fn exec_compute(
+    buffers: &mut BufferStore,
+    graph: &OperandContext<'_>,
+    op: &Op,
+) -> Result<(), String> {
     match op {
         // ──── Elementwise unary ────
         Op::Neg { input, output } => {
@@ -517,6 +573,7 @@ fn exec_compute(buffers: &mut BufferStore, graph: &ComputeGraph, op: &Op) -> Res
             // SSA — its buffer is separately allocated and needs to
             // receive the constant's bytes here.
             let c = graph
+                .placed
                 .constants
                 .get(*constant as usize)
                 .ok_or_else(|| format!("constant index {} out of range", constant))?;
@@ -540,8 +597,9 @@ struct Meta {
     shape: Shape,
 }
 
-fn lookup_meta(graph: &ComputeGraph, id: TensorId) -> Result<Meta, String> {
+fn lookup_meta(graph: &OperandContext<'_>, id: TensorId) -> Result<Meta, String> {
     let pt = graph
+        .placed
         .tensor(id)
         .ok_or_else(|| format!("tensor {} not in graph", id.0))?;
     Ok(Meta {
@@ -551,8 +609,9 @@ fn lookup_meta(graph: &ComputeGraph, id: TensorId) -> Result<Meta, String> {
     })
 }
 
-fn lookup_residency(graph: &ComputeGraph, id: TensorId) -> Result<Residency, String> {
+fn lookup_residency(graph: &OperandContext<'_>, id: TensorId) -> Result<Residency, String> {
     let pt = graph
+        .placed
         .tensor(id)
         .ok_or_else(|| format!("tensor {} not in graph", id.0))?;
     Ok(pt.residency)
@@ -560,16 +619,25 @@ fn lookup_residency(graph: &ComputeGraph, id: TensorId) -> Result<Residency, Str
 
 fn lookup_buffer<'b>(
     buffers: &'b BufferStore,
-    graph: &ComputeGraph,
+    graph: &OperandContext<'_>,
     id: TensorId,
 ) -> Result<&'b [u8], String> {
-    let r = lookup_residency(graph, id)?;
-    buffers.get(r.buffer)
+    let residency = graph
+        .live
+        .get(&id)
+        .ok_or_else(|| format!("tensor {} has no live CPU binding", id.0))?;
+    let bytes = tensor_bytes(graph.placed, id)? as usize;
+    buffers.get(residency.buffer)?.get(..bytes).ok_or_else(|| {
+        format!(
+            "buffer {} is too short for tensor {} (expected {} bytes)",
+            residency.buffer.0, id.0, bytes
+        )
+    })
 }
 
 fn unary_op(
     buffers: &mut BufferStore,
-    graph: &ComputeGraph,
+    graph: &OperandContext<'_>,
     input: TensorId,
     output: TensorId,
     f: impl FnOnce(DType, &[u8], &mut [u8], usize),
@@ -588,7 +656,7 @@ fn unary_op(
 
 fn bin_op(
     buffers: &mut BufferStore,
-    graph: &ComputeGraph,
+    graph: &OperandContext<'_>,
     lhs: TensorId,
     rhs: TensorId,
     output: TensorId,
@@ -610,7 +678,7 @@ fn bin_op(
 
 fn compare_op(
     buffers: &mut BufferStore,
-    graph: &ComputeGraph,
+    graph: &OperandContext<'_>,
     lhs: TensorId,
     rhs: TensorId,
     output: TensorId,
@@ -663,7 +731,7 @@ fn compare_op(
 
 fn where_op(
     buffers: &mut BufferStore,
-    graph: &ComputeGraph,
+    graph: &OperandContext<'_>,
     predicate: TensorId,
     true_value: TensorId,
     false_value: TensorId,
@@ -696,7 +764,7 @@ enum ReduceKind {
 
 fn reduce_op(
     buffers: &mut BufferStore,
-    graph: &ComputeGraph,
+    graph: &OperandContext<'_>,
     input: TensorId,
     axes: &[u32],
     keep_dims: bool,

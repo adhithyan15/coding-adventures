@@ -14,7 +14,8 @@ to the given destination. Subsequent reads use that destination. The
 previous binding can then be freed and reused for a different tensor.
 Freeing a buffer removes bindings still referring to it, while bindings
 already moved to another buffer remain live. A later allocation at the
-same buffer ID does not by itself restore any earlier binding.
+same buffer ID does not by itself restore any earlier binding. An
+operand reads its declared byte extent, even in a larger allocation.
 
 Transfers and compute operate on the CPU store. A transfer's source
 must match the named tensor's live binding and its byte count must match
