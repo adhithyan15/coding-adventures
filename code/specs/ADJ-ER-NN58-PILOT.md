@@ -72,3 +72,19 @@ the exact same pooled reader for both synthetic and real inputs. Report
 only cohort sizes, activations, paging counts, and UTF-8 byte-span integrity.
 Exclude narratives, case identifiers, and per-record outputs from release
 artifacts. Interpret the results as a stress probe without gold annotations.
+
+## Prose routing and learned span windows
+
+Train a sentence-aware four-head router with punctuation-separated segments
+and compare it against the original router with and without segmentation.
+Train four independent span classifiers with lexical support, historical
+context features and a null class. Use synthetic prose variations of TRAIN
+evidence and distinct prose scaffolding around ordinary DEV evidence.
+Evaluate frozen configurations with both routing policies.
+
+When sentence splitting adds candidates, select the prose path. Keep the
+compact path for ordinary notes. Store the additional router in the resident
+router file and each span matrix in its own expert page. Combine the two
+exports without extra resident weights. Submit exact original UTF-8 byte
+offsets to the same native ADJ interpreter. Compare the frozen prose audit
+and public NEISS probe without selecting parameters on either.
