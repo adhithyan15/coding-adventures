@@ -105,11 +105,14 @@ error order. Slot validation inspects bitmap bytes in place within each
 slot. An occupied slot with unused bits needs only its last bitmap byte.
 An unoccupied slot requires a zero step and an all-zero bitmap. The
 padding check scans that bitmap's exact range without creating a slice
-or iterating individual bytes in Python. The input wire image (`W`) plus new owned ring buffer (`W`)
-fits the reserved `2W`. Copy directly into the new buffer without an
-intermediate wire-sized object, including an implicit copy from a
-`memoryview`. Decode releases its temporary input views after the copy and
-before checking the owned slots, or before propagating an earlier error. A
+or iterating individual bytes in Python. The input wire image (`W`) plus
+the new owned ring buffer (`W`) fits the reserved `2W`. The new
+`bytearray` is initialized directly from the contiguous input view. The
+decoded ring adopts that buffer and initializes its cursors from the
+validated image. Fresh construction and reset write a header; decode
+keeps the copied header. There is no intermediate wire-sized object.
+Decode releases its temporary input views after the copy and before checking
+the owned slots, or before propagating an earlier error. A
 caught validation error and its retained traceback do not keep the caller's
 buffer exported by decode. Any memoryview supplied by the caller remains
 caller-owned. Reset clears the existing slot region using fixed-size zeroing
