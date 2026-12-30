@@ -3,8 +3,8 @@
   "version": "0.5.0",
   "description": "Zero-dependency Level 0-3 bootstrap harness, TFV runner, pure matchers, PBT, fuzz, Warrant, and CDCL SAT solver (TF01 / VER05a / VER06b / VER04g / VER09a)",
   "type": "module",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "files": [
     "dist/cli.mjs",
     "dist/*.js",
@@ -29,9 +29,93 @@
       "types": "./dist/never-pass.d.ts",
       "import": "./dist/never-pass.js"
     },
-    "./*": {
-      "types": "./dist/*.d.ts",
-      "import": "./dist/*.js"
+    "./cli_builder": {
+      "types": "./dist/cli_builder.d.ts",
+      "import": "./dist/cli_builder.js"
+    },
+    "./cli_spec": {
+      "types": "./dist/cli_spec.d.ts",
+      "import": "./dist/cli_spec.js"
+    },
+    "./corpus": {
+      "types": "./dist/corpus.d.ts",
+      "import": "./dist/corpus.js"
+    },
+    "./deep_equal": {
+      "types": "./dist/deep_equal.d.ts",
+      "import": "./dist/deep_equal.js"
+    },
+    "./each": {
+      "types": "./dist/each.d.ts",
+      "import": "./dist/each.js"
+    },
+    "./equality": {
+      "types": "./dist/equality.d.ts",
+      "import": "./dist/equality.js"
+    },
+    "./fuzz": {
+      "types": "./dist/fuzz.d.ts",
+      "import": "./dist/fuzz.js"
+    },
+    "./harness": {
+      "types": "./dist/harness.d.ts",
+      "import": "./dist/harness.js"
+    },
+    "./host-ports": {
+      "types": "./dist/host-ports.d.ts",
+      "import": "./dist/host-ports.js"
+    },
+    "./index": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./matchers": {
+      "types": "./dist/matchers.d.ts",
+      "import": "./dist/matchers.js"
+    },
+    "./mock": {
+      "types": "./dist/mock.d.ts",
+      "import": "./dist/mock.js"
+    },
+    "./pbt": {
+      "types": "./dist/pbt.d.ts",
+      "import": "./dist/pbt.js"
+    },
+    "./prng": {
+      "types": "./dist/prng.d.ts",
+      "import": "./dist/prng.js"
+    },
+    "./runner.host": {
+      "types": "./dist/runner.host.d.ts",
+      "import": "./dist/runner.host.js"
+    },
+    "./sat": {
+      "types": "./dist/sat.d.ts",
+      "import": "./dist/sat.js"
+    },
+    "./strict_equal": {
+      "types": "./dist/strict_equal.d.ts",
+      "import": "./dist/strict_equal.js"
+    },
+    "./tap-out": {
+      "types": "./dist/tap-out.d.ts",
+      "import": "./dist/tap-out.js"
+    },
+    "./tfv": {
+      "types": "./dist/tfv.d.ts",
+      "import": "./dist/tfv.js"
+    },
+    "./types": {
+      "types": "./dist/types.d.ts",
+      "import": "./dist/types.js"
+    },
+    "./verdict": {
+      "types": "./dist/verdict.d.ts",
+      "import": "./dist/verdict.js"
+    },
+    "./warrant": {
+      "types": "./dist/warrant.d.ts",
+      "import": "./dist/warrant.js"
     }
   },
   "scripts": {
