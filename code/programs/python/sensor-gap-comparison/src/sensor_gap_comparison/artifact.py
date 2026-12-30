@@ -1250,7 +1250,8 @@ class _CappedWriter:
         elif type(value) is float:
             if not math.isfinite(value):
                 raise ValueError("artifact numbers must be finite")
-            self._append(json.dumps(value, allow_nan=False, separators=(",", ":")))
+            # Match the JSON encoder's representation for a finite built-in float.
+            self._append(float.__repr__(value))
         elif type(value) is str:
             self._string(value)
         elif type(value) is list:
