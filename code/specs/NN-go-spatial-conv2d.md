@@ -37,9 +37,8 @@ copies. `Parameters()` returns owned kernel and bias slices.
 
 `Backward(input, upstream []float64)` returns owned
 `Conv2DGradients` fields `Input`, `Kernel`, and `Bias`. Their
-layouts match the corresponding primal operands. Visit the upstream rows,
-columns, images and channels in their contiguous NHWC storage order
-(batch first, then row, column, channel). For each output gradient g,
+layouts match the corresponding primal operands. Visit output coordinates in
+increasing flat NHWC order. For each output gradient g,
 add g to its bias adjoint, add `g * K[dy,dx,ci,co]` to its input adjoint
 and add `g * X[b,y*Sy+dy,x*Sx+dx,ci]` to its kernel adjoint. All adjoint
 sums begin at positive zero. Uncovered input positions retain zero.
@@ -72,3 +71,20 @@ Qualification covers asymmetric multiple-channel layouts and strides,
 batched 5×5 feature maps, distinct forward and adjoint reference paths,
 independent finite differences, ownership, overflow, admission, and
 bounded native fuzz.
+
+## Example
+
+```go
+conv, err := neuralframework.NewConv2D(neuralframework.Conv2DShape{
+    Batch: 1, InputHeight: 2, InputWidth: 2, InputChannels: 1,
+    KernelHeight: 2, KernelWidth: 2, OutputChannels: 1,
+    StrideHeight: 1, StrideWidth: 1,
+}, []float64{1, 2, 3, 4}, []float64{0.5})
+if err != nil { panic(err) }
+input := []float64{1, 2, 3, 4}
+output, err := conv.Forward(input)
+if err != nil { panic(err) }
+gradient, err := conv.Backward(input, []float64{2})
+if err != nil { panic(err) }
+fmt.Println(output, gradient.Bias) // [30.5] [2]
+```

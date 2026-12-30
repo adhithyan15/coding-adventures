@@ -1,7 +1,10 @@
 # Native Go Neural Framework
 
 NN41 independently implements NN37 dense training using the existing native
-Go matrix package. It is not a binding or a teaching-only warm start. Layers
+Go matrix package. It is not a binding or a teaching-only warm start.
+For spatial models, [valid Conv2D](../../../specs/NN-go-spatial-conv2d.md)
+operates on NHWC images and returns input, kernel, and bias gradients.
+Dense layers
 support different widths and linear, sigmoid, tanh and ReLU activations.
 
 ```go
