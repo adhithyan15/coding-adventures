@@ -8,9 +8,8 @@ import tracemalloc
 import unittest
 from types import FrameType
 
-from test_public_api import reference_encode
-
 from neural_probe_trace import ProbeRing, decode
+from test_public_api import reference_encode
 
 RUN = b"r" * 16
 PROBES = b"p" * 16
@@ -27,6 +26,51 @@ def budget(capacity: int, probes: int) -> int:
     sys.implementation.name == "cpython", "CPython scratch and call diagnostics"
 )
 class WireScratchTests(unittest.TestCase):
+    def test_append_advances_bounded_head_and_saturates_count(self) -> None:
+        minimum_calls: list[int] = []
+        previous_profile = sys.getprofile()
+        append_code = ProbeRing.append.__code__
+
+        def profile(frame: FrameType, event: str, argument: object) -> None:
+            if event == "c_call" and frame.f_code is append_code and argument is min:
+                minimum_calls.append(frame.f_lineno)
+
+        cases = [
+            (3, [(4, 1)], [(4, 1)]),
+            (3, [(4, 1), (5, 2)], [(4, 1), (5, 2)]),
+            (3, [(4, 1), (5, 2), (6, 3)], [(4, 1), (5, 2), (6, 3)]),
+            (3, [(4, 1), (5, 2), (6, 3), (7, 4)], [(5, 2), (6, 3), (7, 4)]),
+            (1, [(4, 1)], [(4, 1)]),
+        ]
+        try:
+            sys.setprofile(profile)
+            for capacity, appends, expected_entries in cases:
+                ring = ProbeRing(budget(capacity, 8), 8, RUN, PROBES)
+                for step, bitmap in appends:
+                    ring.append(step, bitmap)
+                expected = reference_encode(
+                    budget(capacity, 8), 8, RUN, PROBES, appends
+                )
+                actual = bytearray(len(expected))
+                self.assertEqual(ring.encode_into(actual), len(expected))
+                self.assertEqual(actual, expected)
+                self.assertEqual(
+                    list(ring.iter_entries()),
+                    [(step, bytes([bitmap])) for step, bitmap in expected_entries],
+                )
+                if capacity == 1:
+                    self.assertIsNone(ring.reset(RESTART, RESTART_PROBES))
+                    ring.append(0, 0)
+                    reset_expected = reference_encode(
+                        budget(capacity, 8), 8, RESTART, RESTART_PROBES, [(0, 0)]
+                    )
+                    ring.encode_into(actual)
+                    self.assertEqual(actual, reset_expected)
+        finally:
+            sys.setprofile(previous_profile)
+
+        self.assertEqual(minimum_calls, [])
+
     def test_integer_append_does_not_build_a_shifted_bitmap_bound(self) -> None:
         append_code = ProbeRing.append.__code__
         shifts = {
