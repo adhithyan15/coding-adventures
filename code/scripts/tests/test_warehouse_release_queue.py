@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import warehouse_release_queue as queue
 
 NOW = datetime(2026, 12, 29, 20, 15, tzinfo=UTC)
-STAMP = "2026-12-29T19:01:00Z"
+STAMP = "2026-12-29T02:43:00Z"
 SHA = "1" * 40
 
 
@@ -198,6 +198,7 @@ class Parsing(unittest.TestCase):
         )
         self.assertEqual(queue.arguments(["--after-merge", f"23720@{queue.ACTIVATION_MERGE[1]}"]).after_merge,
                          queue.ACTIVATION_MERGE)
+        self.assertIsNone(queue.arguments([]).after_merge)
         for argv in (["--limit", "0"], ["--main-fix", "work/alpha"], ["--owner", "alice"]):
             with self.assertRaises(SystemExit), redirect_stderr(StringIO()):
                 queue.arguments(argv)
@@ -208,13 +209,42 @@ class Parsing(unittest.TestCase):
     def test_merge_trigger_receipts_are_owner_only_and_exact(self):
         event = queue.ACTIVATION_MERGE
         marker = f"Merge-trigger: #{event[0]}@{event[1]}"
-        tagged = comment(1, f"coordinator-note v1\n\nReleased: work/alpha is now #38\n{marker}")
-        self.assertIn(event, queue.read_queue([tagged], NOW).merge_triggers)
+        tagged = comment(
+            2,
+            f"coordinator-note v1\n\nReleased: work/alpha is now #38\n"
+            f"Reviewed head {SHA}\n{marker}",
+        )
+        comments = [request(1, "work/alpha", SHA), tagged]
+        self.assertIn(event, queue.read_queue(comments, NOW).merge_triggers)
         tagged["author_association"] = "CONTRIBUTOR"
-        self.assertNotIn(event, queue.read_queue([tagged], NOW).merge_triggers)
-        malformed = comment(2, "coordinator-note v1\n\nReleased: work/alpha is now #38\nMerge-trigger: #23720@short")
+        self.assertNotIn(event, queue.read_queue(comments, NOW).merge_triggers)
+        malformed = comment(
+            3,
+            f"coordinator-note v1\n\nReleased: work/alpha is now #38\n"
+            f"Reviewed head {SHA}\nMerge-trigger: #23720@short",
+        )
         with self.assertRaisesRegex(queue.QueueError, "invalid Merge-trigger"):
-            queue.read_queue([malformed], NOW)
+            queue.read_queue([comments[0], malformed], NOW)
+        missing_head = comment(
+            4, f"coordinator-note v1\n\nReleased: work/alpha is now #38\n{marker}"
+        )
+        with self.assertRaisesRegex(queue.QueueError, "reviewed head"):
+            queue.read_queue([comments[0], missing_head], NOW)
+        tagged["author_association"] = "OWNER"
+        duplicate = comment(
+            5,
+            f"coordinator-note v1\n\nReleased: work/alpha is now #39\n"
+            f"Reviewed head {SHA}\n{marker}\n{marker}",
+        )
+        with self.assertRaisesRegex(queue.QueueError, "one Merge-trigger"):
+            queue.read_queue([comments[0], duplicate], NOW)
+        conflicting = comment(
+            6,
+            f"coordinator-note v1\n\nReleased: work/alpha is now #39\n"
+            f"Reviewed head {SHA}\nMerge-trigger: #23720@{'2' * 40}",
+        )
+        with self.assertRaisesRegex(queue.QueueError, "conflicting Merge-trigger SHAs"):
+            queue.read_queue([comments[0], tagged, conflicting], NOW)
 
     def test_cli_holds_require_an_exact_head_and_unambiguous_reason(self):
         for value in (
@@ -264,6 +294,9 @@ class LivePlan(unittest.TestCase):
                 "base": {"ref": "main", "sha": self.base},
             },
         }
+        self.merge_ancestry = {
+            (queue.ACTIVATION_MERGE[1], self.merge_events[24316]["merge_commit_sha"]),
+        }
         self.unreachable_merges = set()
         self.queued, self.running = 0, 4
         self.main_ci = []
@@ -290,10 +323,15 @@ class LivePlan(unittest.TestCase):
             if "merge-base" in command and "--is-ancestor" in command:
                 candidate_sha, main_sha = command[-2:]
                 known_merges = {row["merge_commit_sha"] for row in self.merge_events.values()}
-                if candidate_sha in known_merges and main_sha == self.git("rev-parse", "main").strip():
-                    if candidate_sha in self.unreachable_merges:
+                if candidate_sha in known_merges:
+                    if main_sha == self.git("rev-parse", "main").strip():
+                        if candidate_sha in self.unreachable_merges:
+                            raise subprocess.CalledProcessError(1, command)
+                        return ""
+                    if (candidate_sha, main_sha) in self.merge_ancestry:
+                        return ""
+                    if main_sha in known_merges:
                         raise subprocess.CalledProcessError(1, command)
-                    return ""
             return self.git(*command[1:])
         if command[1:3] == ["pr", "list"]:
             return json.dumps(self.pulls)
@@ -324,6 +362,7 @@ class LivePlan(unittest.TestCase):
         self.fail(f"unexpected API call: {command}")
 
     def ready(self, **options):
+        options.setdefault("after_merge", queue.ACTIVATION_MERGE)
         return queue.plan(self.reader, NOW, **options)
 
     def add_candidate_event(self, number=24316, sha=None, merged_at=None):
@@ -613,6 +652,33 @@ class LivePlan(unittest.TestCase):
                     f"Merge-trigger: #{event[0]}@{event[1]}",
                 )
 
+    def test_unconfigured_planner_is_a_closed_read_only_preview(self):
+        head = self.branch("work/candidate", {"candidate": "ready"})
+        self.comments.append(request(1, "work/candidate", head))
+        result = queue.plan(self.reader, NOW)
+        self.assertIsNone(result["next"])
+        self.assertEqual(result["eligible"][0]["head"], head)
+        self.assertIn("requires --after-merge", result["gate"]["reasons"][-1])
+
+    def test_event_mode_snapshot_ignores_legacy_tick_at_boundary(self):
+        head = self.branch("work/candidate", {"candidate": "ready"})
+        self.comments.append(request(1, "work/candidate", head))
+        marker = f"Merge-trigger: #{queue.ACTIVATION_MERGE[0]}@{queue.ACTIVATION_MERGE[1]}"
+        boundary = NOW.replace(minute=19, second=59)
+        self.comments.append(comment(
+            2,
+            f"coordinator-note v1\n\nUpdate-push slot granted for #24321\n"
+            f"Reviewed head {head}\n{marker}",
+            when=boundary.isoformat().replace("+00:00", "Z"),
+        ))
+        result = queue.plan(
+            self.reader,
+            boundary,
+            after_merge=(24316, self.merge_events[24316]["merge_commit_sha"]),
+            clock=lambda: boundary + timedelta(seconds=1),
+        )
+        self.assertEqual(result["next"]["head"], head)
+
     def test_missing_incorrect_unmerged_and_pre_activation_events_fail_closed(self):
         with self.assertRaisesRegex(queue.QueueError, "requested merge event"):
             self.reader.merge_event(99999, SHA, self.base)
@@ -625,6 +691,17 @@ class LivePlan(unittest.TestCase):
         self.add_candidate_event(merged_at="2026-12-29T02:49:59Z")
         with self.assertRaisesRegex(queue.QueueError, "predates.*activation baseline"):
             queue.verify_admission_event(self.reader, self.base, (24316, self.merge_events[24316]["merge_commit_sha"]))
+        self.add_candidate_event(merged_at="2026-12-29T02:50:02Z")
+        same_second = queue.verify_admission_event(
+            self.reader, self.base, (24316, self.merge_events[24316]["merge_commit_sha"])
+        )
+        self.assertEqual(same_second.merged_at, datetime(2026, 12, 29, 2, 50, 2, tzinfo=UTC))
+        self.add_candidate_event(merged_at="2026-12-29T02:50:03Z")
+        self.merge_ancestry.clear()
+        with self.assertRaisesRegex(queue.QueueError, "not after.*activation baseline"):
+            queue.verify_admission_event(
+                self.reader, self.base, (24316, self.merge_events[24316]["merge_commit_sha"])
+            )
         self.unreachable_merges.add(self.merge_events[24316]["merge_commit_sha"])
         with self.assertRaisesRegex(queue.QueueError, "not an ancestor"):
             self.reader.merge_event(24316, self.merge_events[24316]["merge_commit_sha"], self.base)
@@ -665,7 +742,8 @@ class LivePlan(unittest.TestCase):
         self.comments.pop()
         marker = f"Merge-trigger: #{event[0]}@{event[1]}"
         self.comments.append(comment(
-            5, f"coordinator-note v1\n\nReleased: work/tagged is now #24319\n{marker}",
+            5, f"coordinator-note v1\n\nUpdate-push slot granted for #24319\n"
+            f"Reviewed head {head}\n{marker}",
             when="2026-12-29T02:43:00Z",
         ))
         self.assertIsNone(self.ready(after_merge=event)["next"])
@@ -678,7 +756,8 @@ class LivePlan(unittest.TestCase):
         def race(command):
             if command[0] == "gh" and command[-1].endswith("git/ref/heads/work/candidate"):
                 self.comments.append(comment(
-                    2, f"coordinator-note v1\n\nReleased: work/claimed is now #24320\n{marker}",
+                    2, f"coordinator-note v1\n\nUpdate-push slot granted for #24320\n"
+                    f"Reviewed head {head}\n{marker}",
                     when="2026-12-29T02:51:00Z",
                 ))
             return self.run_command(command)
@@ -790,7 +869,7 @@ class LivePlan(unittest.TestCase):
                     change()
                 return self.run_command(command)
 
-            return queue.plan(queue.Reader(run), NOW)
+            return queue.plan(queue.Reader(run), NOW, after_merge=queue.ACTIVATION_MERGE)
 
         def slot_claimed():
             self.comments.append(comment(3, "coordinator-note v1\n\nUpdate-push slot granted for #43.",
@@ -809,15 +888,18 @@ class LivePlan(unittest.TestCase):
         with self.assertRaisesRegex(queue.QueueError, "running checks changed"):
             race(lambda: self.pulls[0]["statusCheckRollup"][0].update(status="IN_PROGRESS"))
         self.assertIsNotNone(self.ready(clock=lambda: NOW.replace(minute=19, second=59))["next"])
-        with self.assertRaisesRegex(queue.QueueError, "release tick changed"):
-            self.ready(clock=lambda: NOW + timedelta(minutes=20))
+        self.assertIsNotNone(self.ready(clock=lambda: NOW + timedelta(minutes=20))["next"])
 
-    def test_tick_change_during_final_recheck_closes_the_plan(self):
+    def test_merge_mode_has_no_tick_change_during_final_recheck(self):
         head = self.branch("work/candidate", {"candidate": "ready"})
         self.comments.append(request(1, "work/candidate", head))
-        moments = iter((NOW, NOW + timedelta(minutes=20)))
-        with self.assertRaisesRegex(queue.QueueError, "tick changed during the final recheck"):
-            queue.plan(self.reader, NOW, clock=lambda: next(moments))
+        result = queue.plan(
+            self.reader,
+            NOW,
+            after_merge=queue.ACTIVATION_MERGE,
+            clock=lambda: NOW + timedelta(minutes=20),
+        )
+        self.assertEqual(result["next"]["head"], head)
 
     def test_rechecks_canonical_candidate_ref(self):
         head = self.branch("work/candidate", {"candidate": "ready"})

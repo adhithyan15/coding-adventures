@@ -67,6 +67,7 @@ class Queue:
     slot_used: bool
     slot_receipts: list[tuple[datetime, tuple[int, str] | None]]
     merge_triggers: set[tuple[int, str]]
+    merge_triggers_by_pr: dict[int, str]
 
 
 @dataclass(frozen=True)
@@ -117,10 +118,10 @@ def release_tick(moment: datetime) -> datetime:
     return utc.replace(minute=(utc.minute // TICK_MINUTES) * TICK_MINUTES, second=0, microsecond=0)
 
 
-def read_queue(comments: list[dict], now: datetime) -> Queue:
+def read_queue(comments: list[dict], now: datetime, *, tick_based: bool = True) -> Queue:
     """Interpret owner comments in creation order. A change of head keeps a turn."""
-    queue = Queue({}, defaultdict(set), {}, set(), False, [], set())
-    current_tick = release_tick(now)
+    queue = Queue({}, defaultdict(set), {}, set(), False, [], set(), {})
+    current_tick = release_tick(now) if tick_based else None
     for row in sorted(comments, key=lambda row: (row["created_at"], row["id"])):
         if row["author_association"] != "OWNER":
             continue
@@ -135,16 +136,32 @@ def read_queue(comments: list[dict], now: datetime) -> Queue:
                     continue
                 number = match["plain_number"] or link_number
                 releases.append((match[1], int(number)))
-            slots = {int(number) for number in UPDATE_SLOT.findall(body)}
+            slot_numbers = [int(number) for number in UPDATE_SLOT.findall(body)]
+            slots = set(slot_numbers)
             triggers = []
             for line in body.splitlines():
                 if line.startswith("Merge-trigger:"):
+                    if kind != "coordinator-note v1":
+                        raise QueueError("Merge-trigger requires coordinator-note v1")
                     match = MERGE_TRIGGER.fullmatch(line)
                     if match is None:
                         raise QueueError("invalid Merge-trigger receipt")
                     triggers.append((int(match[1]), match[2]))
-            if len(set(triggers)) > 1:
-                raise QueueError("a release receipt cannot claim multiple merge credits")
+            if triggers and len(triggers) != 1:
+                raise QueueError("a release receipt must contain one Merge-trigger")
+            if triggers:
+                number, sha = triggers[0]
+                previous_sha = queue.merge_triggers_by_pr.get(number)
+                if previous_sha is not None and previous_sha != sha:
+                    raise QueueError("conflicting Merge-trigger SHAs for one PR")
+                queue.merge_triggers_by_pr[number] = sha
+                reviewed_heads = re.findall(r"(?i)\breviewed head ([0-9a-f]{40})\b", body)
+                if len(reviewed_heads) != 1:
+                    raise QueueError("Merge-trigger receipt must name one reviewed head")
+                if len(releases) + len(slot_numbers) != 1:
+                    raise QueueError("Merge-trigger receipt must contain one release or update action")
+                if any(event_number == number and event_sha != sha for event_number, event_sha in queue.merge_triggers):
+                    raise QueueError("conflicting Merge-trigger SHAs for one PR")
             queue.releases.update(releases)
             queue.update_slots.update(slots)
             created_at = datetime.fromisoformat(row["created_at"])
@@ -158,7 +175,8 @@ def read_queue(comments: list[dict], now: datetime) -> Queue:
                 queue.slot_receipts.append((max(created_at, updated_at).astimezone(UTC), trigger))
                 if trigger is not None:
                     queue.merge_triggers.add(trigger)
-                queue.slot_used |= release_tick(created_at) == current_tick
+                if tick_based:
+                    queue.slot_used |= release_tick(created_at) == current_tick
             elif triggers:
                 raise QueueError("Merge-trigger receipt does not name a release or update slot")
             continue
@@ -434,8 +452,10 @@ def verify_admission_event(reader: Reader, main: str, requested: tuple[int, str]
     event = reader.merge_event(*requested, main)
     if event.number == baseline.number and event.sha == baseline.sha:
         return event
-    if event.merged_at <= baseline.merged_at:
+    if event.merged_at < baseline.merged_at:
         raise QueueError("the admission merge predates the #23720 activation baseline")
+    if event.sha == baseline.sha or not reader.ancestor(baseline.sha, event.sha):
+        raise QueueError("the admission merge is not after the #23720 activation baseline")
     return event
 
 
@@ -464,7 +484,7 @@ def plan(
     after_merge: tuple[int, str] | None = None,
 ) -> dict:
     """Return a ranked set that can proceed in parallel without Git conflicts."""
-    queue = read_queue(reader.comments(), now)
+    queue = read_queue(reader.comments(), now, tick_based=after_merge is None)
     pulls = reader.open_pulls()
     refs = reader.refs()
     main = refs.get("main")
@@ -476,6 +496,7 @@ def plan(
     event = None
     if after_merge is None:
         gate = capacity(reader, now, queue, pulls)
+        gate["reasons"].append("merge-trigger admission requires --after-merge")
     else:
         reader.objects(refs, ["main"])
         event = verify_admission_event(reader, main, after_merge)
@@ -508,7 +529,8 @@ def plan(
         f"{r.branch}@{r.head}" != priority, open_counts[r.requester], first[r.requester], r.first, r.comment,
     ))
     ready, blocked = [], []
-    if gate["reasons"] and not preview:
+    preview_only = preview or after_merge is None
+    if gate["reasons"] and not preview_only:
         return {
             "main": main, "next": None, "eligible": [], "blocked": [],
             "waiting_requests": len(eligible), "unexamined": len(eligible),
@@ -563,7 +585,7 @@ def plan(
         current_time = clock() if clock else now
         if after_merge is None and release_tick(current_time) != release_tick(now):
             raise QueueError("the release tick changed during planning")
-        fresh_queue = read_queue(reader.comments(), current_time)
+        fresh_queue = read_queue(reader.comments(), current_time, tick_based=after_merge is None)
         fresh_pulls = reader.open_pulls()
         if fresh_queue != queue or pull_heads(fresh_pulls) != pull_heads(pulls):
             raise QueueError("the queue or open PRs changed during planning")

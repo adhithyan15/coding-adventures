@@ -12,8 +12,7 @@ Sessions finish, review and push work; **they do not open its PR.** One release
 coordinator opens every warehouse PR from a shared queue,
 [issue #23732](https://github.com/adhithyan15/coding-adventures/issues/23732).
 
-The coordinator can inspect the release order with the local queue planner.
-The issue records the requests and the coordinator records each release. **Add no
+The procedure is followed by hand. No tool or CI check enforces it. **Add no
 new per-PR CI check for it** (owner, 2026-12-22): tools run locally or from a
 package BUILD.
 
@@ -576,10 +575,7 @@ cannot loosen a gate this spec defines. Agreed on 2026-12-26:
   ghost, holds no runner and is not counted);
 - at least one run in progress;
 - no PR the coordinator opened still has queued checks;
-- one PR per 20-minute UTC tick, beginning at :00, :20 and :40;
-- record an update to an existing PR with a `Same-turn correction:` line;
-  this line does not consume a tick, and a release or update-slot line in the
-  same note still does;
+- one PR per 20-minute tick;
 - anything that cannot be read means closed.
 
 For now the coordinator also opens nothing while 50 or more PRs are open
@@ -592,11 +588,11 @@ changes until CI is ready."
 ### Release planning
 
 `python3 -I code/scripts/warehouse_release_queue.py` reads the live owner queue,
-remote branch heads, open PRs and Actions capacity. It reports the next release
-and other independent candidates. The output names the issue comment and
-reviewed SHA that the coordinator must recheck before opening a PR.
-`--preview` calculates eligibility during a closed gate and leaves the
-next release unset.
+remote branch heads, open PRs and Actions capacity. Without `--after-merge`, it
+is a read-only preview and leaves `next` unset. The output names the issue
+comment and reviewed SHA that the coordinator must recheck before opening a PR.
+`--preview` calculates eligibility during a closed gate and leaves the next
+release unset.
 
 Before a request can use a slot, its reviewed SHA must still be the remote
 branch tip, the branch must have no open PR, and the declared dependencies must
@@ -610,15 +606,22 @@ coordinator PR already in CI, or another candidate in the plan, wait for that
 work. This checks declared dependencies and Git merge behavior. Authors still
 record dependencies that Git cannot see.
 
-Apply the issue's capacity and 20-minute UTC tick rules before selecting the next
-release.
+For actionable merge-mode planning, pass `--after-merge PR@FULL_MERGE_SHA`.
+The planner verifies the exact GitHub PR merge into `main`, its full merge SHA
+and ancestry in current `main`, and the owner-recorded activation baseline.
+Each verified merge supplies one admission credit, with no timer. An exact
+`Merge-trigger: #PR@FULL_MERGE_SHA` marker in a canonical owner release or
+update receipt spends that event. A later untagged release or update receipt
+also spends any older eligible event conservatively. The receipt must include
+one action, one trigger marker and one `reviewed head FULL_SHA` description.
+
 A PR waiting for CI results can coexist with independently eligible releases
 when it has no queued checks. A caller can put a verified repair first with
 `--main-fix BRANCH@SHA`. The planner must confirm a CI failure for the current
 `main` commit and apply the same head, dependency, conflict and capacity checks
-to the repair. Before returning a release, read the current tick, owner queue,
-open PR heads, and capacity again. Immediately before opening the PR, the
-coordinator must recheck the current slot, gate, main SHA and reviewed branch
+to the repair. Before returning a release, read the selected merge event, owner
+queue, open PR heads and capacity again. Immediately before opening the PR, the
+coordinator must recheck the merge credit, gate, main SHA and reviewed branch
 head. A read failure leaves the gate closed. The planner performs no GitHub
 writes and runs no branch code.
 
