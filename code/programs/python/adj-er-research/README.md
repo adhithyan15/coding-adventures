@@ -110,3 +110,30 @@ adj-er-evaluate --model-dir run/selective/model --adj-cli "$ADJ_LANG_CLI" \
   --data study/challenge.jsonl --expected-sha256 a6634af65725854c4e96dabd03d060346af7353fdb003df12a908c2365e7b9cf
 adj-er-temporal --cases study/temporal.json --adj-cli "$ADJ_LANG_CLI" --output run/temporal
 ```
+
+## Error-driven training round
+
+DEV errors motivated 36,000 additional TRAIN notes with matched symptom polarity, contextual lookalikes, and mixed findings. The augmented TRAIN split has 84,000 rows. No augmented evidence phrase matched a normalized DEV, TEST, challenge, or audit phrase. These notes are generated from the checked-in curriculum with fixed seed 731941.
+
+```sh
+adj-er-train --extra-train 36000 --skip-test --output run/curriculum
+adj-er-calibrate --model-root run/curriculum --dev run/dev.jsonl \
+  --output-dir run/curriculum-selective --test-to-copy run/test.jsonl
+```
+
+The refit kept the same 557,056 NN58 update budget. The run took 59 seconds on the M2 Max. DEV exact-finding F1 rose from 0.741 to 0.774, selecting the augmented stack before scoring the independent audit. [DEV freeze](baseline/curriculum_dev.json), [independent audit manifest](baseline/curriculum_audit_manifest.json).
+
+| Learned-routing comparison | Previous selective | Augmented selective |
+| --- | ---: | ---: |
+| Reused 8,000-note TEST exact ADJ output | 1,645 | 1,794 |
+| Reused TEST extra findings | 4,072 | 4,670 |
+| Reused TEST missed findings | 17,555 | 16,638 |
+| Reused TEST notes with an extra hypothesis | 102 | 348 |
+| First-pass 32-note audit exact ADJ output | 12 | 13 |
+| First-pass audit extra findings | 7 | 3 |
+| First-pass audit missed findings | 28 | 32 |
+| First-pass audit expert calls | 41 | 21 |
+
+On the reused TEST, added data recovered 809 exact chest-pressure-present findings and 804 dyspnea-absent findings from zero. Confusion-present and dyspnea-uncertain remained at zero, and exact sweating-present findings fell from 814 to zero. The audit's symptom routing recall fell from 15/16 to 4/16. A separate control reused the original router and the augmented readers, calibrating again on DEV before replaying the already observed audit. It restored symptom recall to 15/16 and reached 14/32 exact ADJ outputs at 41 expert calls. The control is exploratory. [Aggregate results](baseline/curriculum_results.json).
+
+To reproduce the control, copy the four augmented expert JSON files to a new run directory, copy the original `router.json` into that directory, then run `adj-er-calibrate` against the same DEV split.

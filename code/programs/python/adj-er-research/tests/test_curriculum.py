@@ -11,7 +11,6 @@ def test_curriculum_is_deterministic_and_byte_exact():
     assert rows == list(generate_training(144))
     assert len({note["id"] for note in rows}) == 144
     assert len({note["input"] for note in rows}) == 144
-    assert Counter(note["family"] for note in rows).values()
     assert set(Counter(note["family"] for note in rows).values()) == {12}
     assert any(not note["facts"] for note in rows)
     for note in rows:

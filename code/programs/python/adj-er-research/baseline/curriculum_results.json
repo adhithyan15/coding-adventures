@@ -1,0 +1,4387 @@
+{
+  "primary_selection_freeze": "4b60ba6feb3e3f865af97a9e41a256cc92481be4",
+  "results": {
+    "baseline_audit": {
+      "demo_uncached_interpreter_calls": 9,
+      "interpreter_sha256": "a7bbd4a67b1b03006921a2c0921bafb849af76b727dd6c9870e48f16635fa233",
+      "notes": 32,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 8,
+          "by_family": {
+            "attribution_mixed": {
+              "exact_findings": 0,
+              "exact_queries": 1,
+              "extra_findings": 10,
+              "missed_findings": 11,
+              "notes": 8
+            },
+            "negation": {
+              "exact_findings": 1,
+              "exact_queries": 6,
+              "extra_findings": 2,
+              "missed_findings": 7,
+              "notes": 8
+            },
+            "novel_wording": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 5,
+              "missed_findings": 8,
+              "notes": 8
+            },
+            "uncertainty": {
+              "exact_findings": 1,
+              "exact_queries": 1,
+              "extra_findings": 6,
+              "missed_findings": 6,
+              "notes": 8
+            }
+          },
+          "by_finding_label": {
+            "chest_pressure:absent": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 2
+            },
+            "chest_pressure:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "chest_pressure:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:present": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:absent": {
+              "fn": 1,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 0,
+              "fp": 18,
+              "precision": 0.05263157894736842,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "ecg:concerning": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:nonconcerning": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 2
+            },
+            "glucose:low": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:not_low": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "last_known_well:absent": {
+              "fn": 0,
+              "fp": 2,
+              "precision": 0.0,
+              "recall": null,
+              "tp": 0
+            },
+            "last_known_well:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "last_known_well:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "speech_change:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:present": {
+              "fn": 1,
+              "fp": 2,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sudden_onset:absent": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "sudden_onset:present": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            }
+          },
+          "expert_calls": 128,
+          "findings_and_queries_exact": 2,
+          "findings_exact": 2,
+          "findings_outside_gold": 23,
+          "hypotheses": {},
+          "missed_findings": 32,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 19,
+          "notes_with_missed_hypotheses": 0,
+          "query_sets_exact": {
+            "follow_up": 8,
+            "hypothesis": 32,
+            "uncertainty": 8
+          },
+          "routing_recall": {
+            "measurement": [
+              9,
+              9
+            ],
+            "neuro": [
+              8,
+              8
+            ],
+            "symptom": [
+              16,
+              16
+            ],
+            "timeline": [
+              2,
+              2
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 9,
+          "by_family": {
+            "attribution_mixed": {
+              "exact_findings": 0,
+              "exact_queries": 1,
+              "extra_findings": 8,
+              "missed_findings": 11,
+              "notes": 8
+            },
+            "negation": {
+              "exact_findings": 1,
+              "exact_queries": 6,
+              "extra_findings": 2,
+              "missed_findings": 7,
+              "notes": 8
+            },
+            "novel_wording": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 4,
+              "missed_findings": 8,
+              "notes": 8
+            },
+            "uncertainty": {
+              "exact_findings": 2,
+              "exact_queries": 2,
+              "extra_findings": 3,
+              "missed_findings": 6,
+              "notes": 8
+            }
+          },
+          "by_finding_label": {
+            "chest_pressure:absent": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 2
+            },
+            "chest_pressure:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "chest_pressure:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:present": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:absent": {
+              "fn": 1,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 0,
+              "fp": 12,
+              "precision": 0.07692307692307693,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "ecg:concerning": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:nonconcerning": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 2
+            },
+            "glucose:low": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:not_low": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "last_known_well:absent": {
+              "fn": 0,
+              "fp": 2,
+              "precision": 0.0,
+              "recall": null,
+              "tp": 0
+            },
+            "last_known_well:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "last_known_well:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "speech_change:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:present": {
+              "fn": 1,
+              "fp": 2,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sudden_onset:absent": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "sudden_onset:present": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            }
+          },
+          "expert_calls": 41,
+          "findings_and_queries_exact": 3,
+          "findings_exact": 3,
+          "findings_outside_gold": 17,
+          "hypotheses": {},
+          "missed_findings": 32,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 15,
+          "notes_with_missed_hypotheses": 0,
+          "query_sets_exact": {
+            "follow_up": 9,
+            "hypothesis": 32,
+            "uncertainty": 9
+          },
+          "routing_recall": {
+            "measurement": [
+              8,
+              9
+            ],
+            "neuro": [
+              8,
+              8
+            ],
+            "symptom": [
+              15,
+              16
+            ],
+            "timeline": [
+              2,
+              2
+            ]
+          }
+        }
+      },
+      "rules_sha256": {
+        "er.adj": "874280b4d3fcb817d2bbb9263dfebdf5babd95914d4d844f3c90d006c9f5dd77",
+        "queries.adj": "ac210a778a499b8bab87b9bc13356036e31e32d0608cff9a804b3f571f1dcdf4"
+      },
+      "scope": "Synthetic agreement with the same ADJ rules fed gold findings. No clinical validation.",
+      "test_cache": {
+        "key": "Sorted unique (field,value) pairs shared across gold and both policies. Only TEST label sets omit order, repetition and spans. Finding comparisons include UTF-8 byte spans. Proofs are never reused.",
+        "unique_interpreter_calls": 40
+      },
+      "test_sha256": "e7d5d7128fccdca0e5763363e052d7ec158f39bfd5975d9c1f0086f7740607b8"
+    },
+    "curriculum_audit": {
+      "demo_uncached_interpreter_calls": 9,
+      "interpreter_sha256": "a7bbd4a67b1b03006921a2c0921bafb849af76b727dd6c9870e48f16635fa233",
+      "notes": 32,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 14,
+          "by_family": {
+            "attribution_mixed": {
+              "exact_findings": 2,
+              "exact_queries": 3,
+              "extra_findings": 3,
+              "missed_findings": 10,
+              "notes": 8
+            },
+            "negation": {
+              "exact_findings": 1,
+              "exact_queries": 8,
+              "extra_findings": 0,
+              "missed_findings": 7,
+              "notes": 8
+            },
+            "novel_wording": {
+              "exact_findings": 2,
+              "exact_queries": 2,
+              "extra_findings": 0,
+              "missed_findings": 6,
+              "notes": 8
+            },
+            "uncertainty": {
+              "exact_findings": 1,
+              "exact_queries": 1,
+              "extra_findings": 0,
+              "missed_findings": 7,
+              "notes": 8
+            }
+          },
+          "by_finding_label": {
+            "chest_pressure:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 1
+            },
+            "chest_pressure:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 2
+            },
+            "chest_pressure:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:present": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:concerning": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:nonconcerning": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 1
+            },
+            "glucose:low": {
+              "fn": 1,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 1
+            },
+            "glucose:not_low": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "last_known_well:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "last_known_well:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "speech_change:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:present": {
+              "fn": 1,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sudden_onset:absent": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "sudden_onset:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "sudden_onset:uncertain": {
+              "fn": 0,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": null,
+              "tp": 0
+            },
+            "sweating:absent": {
+              "fn": 1,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            }
+          },
+          "expert_calls": 128,
+          "findings_and_queries_exact": 6,
+          "findings_exact": 6,
+          "findings_outside_gold": 3,
+          "hypotheses": {},
+          "missed_findings": 30,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 3,
+          "notes_with_missed_hypotheses": 0,
+          "query_sets_exact": {
+            "follow_up": 14,
+            "hypothesis": 32,
+            "uncertainty": 14
+          },
+          "routing_recall": {
+            "measurement": [
+              9,
+              9
+            ],
+            "neuro": [
+              8,
+              8
+            ],
+            "symptom": [
+              16,
+              16
+            ],
+            "timeline": [
+              2,
+              2
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 13,
+          "by_family": {
+            "attribution_mixed": {
+              "exact_findings": 2,
+              "exact_queries": 3,
+              "extra_findings": 3,
+              "missed_findings": 11,
+              "notes": 8
+            },
+            "negation": {
+              "exact_findings": 1,
+              "exact_queries": 8,
+              "extra_findings": 0,
+              "missed_findings": 7,
+              "notes": 8
+            },
+            "novel_wording": {
+              "exact_findings": 1,
+              "exact_queries": 1,
+              "extra_findings": 0,
+              "missed_findings": 7,
+              "notes": 8
+            },
+            "uncertainty": {
+              "exact_findings": 1,
+              "exact_queries": 1,
+              "extra_findings": 0,
+              "missed_findings": 7,
+              "notes": 8
+            }
+          },
+          "by_finding_label": {
+            "chest_pressure:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 1
+            },
+            "chest_pressure:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "chest_pressure:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:present": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:concerning": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:nonconcerning": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 1
+            },
+            "glucose:low": {
+              "fn": 1,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 1
+            },
+            "glucose:not_low": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "last_known_well:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "last_known_well:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "speech_change:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:present": {
+              "fn": 1,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sudden_onset:absent": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "sudden_onset:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "sudden_onset:uncertain": {
+              "fn": 0,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": null,
+              "tp": 0
+            },
+            "sweating:absent": {
+              "fn": 1,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            }
+          },
+          "expert_calls": 21,
+          "findings_and_queries_exact": 5,
+          "findings_exact": 5,
+          "findings_outside_gold": 3,
+          "hypotheses": {},
+          "missed_findings": 32,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 3,
+          "notes_with_missed_hypotheses": 0,
+          "query_sets_exact": {
+            "follow_up": 13,
+            "hypothesis": 32,
+            "uncertainty": 13
+          },
+          "routing_recall": {
+            "measurement": [
+              7,
+              9
+            ],
+            "neuro": [
+              7,
+              8
+            ],
+            "symptom": [
+              4,
+              16
+            ],
+            "timeline": [
+              2,
+              2
+            ]
+          }
+        }
+      },
+      "rules_sha256": {
+        "er.adj": "874280b4d3fcb817d2bbb9263dfebdf5babd95914d4d844f3c90d006c9f5dd77",
+        "queries.adj": "ac210a778a499b8bab87b9bc13356036e31e32d0608cff9a804b3f571f1dcdf4"
+      },
+      "scope": "Synthetic agreement with the same ADJ rules fed gold findings. No clinical validation.",
+      "test_cache": {
+        "key": "Sorted unique (field,value) pairs shared across gold and both policies. Only TEST label sets omit order, repetition and spans. Finding comparisons include UTF-8 byte spans. Proofs are never reused.",
+        "unique_interpreter_calls": 35
+      },
+      "test_sha256": "e7d5d7128fccdca0e5763363e052d7ec158f39bfd5975d9c1f0086f7740607b8"
+    },
+    "curriculum_challenge": {
+      "demo_uncached_interpreter_calls": 9,
+      "interpreter_sha256": "a7bbd4a67b1b03006921a2c0921bafb849af76b727dd6c9870e48f16635fa233",
+      "notes": 40,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 9,
+          "by_family": {
+            "attribution": {
+              "exact_findings": 0,
+              "exact_queries": 1,
+              "extra_findings": 2,
+              "missed_findings": 14,
+              "notes": 8
+            },
+            "contradiction": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 4,
+              "missed_findings": 18,
+              "notes": 8
+            },
+            "distractor_only": {
+              "exact_findings": 7,
+              "exact_queries": 7,
+              "extra_findings": 1,
+              "missed_findings": 0,
+              "notes": 8
+            },
+            "mixed": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 1,
+              "missed_findings": 32,
+              "notes": 8
+            },
+            "negation_uncertainty": {
+              "exact_findings": 0,
+              "exact_queries": 1,
+              "extra_findings": 2,
+              "missed_findings": 21,
+              "notes": 8
+            }
+          },
+          "by_finding_label": {
+            "chest_pressure:absent": {
+              "fn": 2,
+              "fp": 1,
+              "precision": 0.6666666666666666,
+              "recall": 0.5,
+              "tp": 2
+            },
+            "chest_pressure:present": {
+              "fn": 5,
+              "fp": 2,
+              "precision": 0.5,
+              "recall": 0.2857142857142857,
+              "tp": 2
+            },
+            "chest_pressure:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:absent": {
+              "fn": 0,
+              "fp": 1,
+              "precision": 0.6666666666666666,
+              "recall": 1.0,
+              "tp": 2
+            },
+            "confusion:present": {
+              "fn": 4,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.2,
+              "tp": 1
+            },
+            "confusion:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:absent": {
+              "fn": 2,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:present": {
+              "fn": 5,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:concerning": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:nonconcerning": {
+              "fn": 3,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.25,
+              "tp": 1
+            },
+            "ecg:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:low": {
+              "fn": 8,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:not_low": {
+              "fn": 5,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "last_known_well:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.3333333333333333,
+              "tp": 1
+            },
+            "last_known_well:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.3333333333333333,
+              "tp": 1
+            },
+            "last_known_well:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:absent": {
+              "fn": 4,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:present": {
+              "fn": 5,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sudden_onset:absent": {
+              "fn": 3,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sudden_onset:present": {
+              "fn": 5,
+              "fp": 2,
+              "precision": 0.6,
+              "recall": 0.375,
+              "tp": 3
+            },
+            "sudden_onset:uncertain": {
+              "fn": 2,
+              "fp": 2,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 2
+            },
+            "sweating:present": {
+              "fn": 6,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:absent": {
+              "fn": 3,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:present": {
+              "fn": 4,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.2,
+              "tp": 1
+            },
+            "unilateral_weakness:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            }
+          },
+          "expert_calls": 160,
+          "findings_and_queries_exact": 7,
+          "findings_exact": 7,
+          "findings_outside_gold": 10,
+          "hypotheses": {
+            "possible_acs": {
+              "fn": 3,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "possible_hypoglycemia": {
+              "fn": 3,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "possible_stroke": {
+              "fn": 3,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            }
+          },
+          "missed_findings": 85,
+          "notes_with_extra_hypotheses": 1,
+          "notes_with_findings_outside_gold": 9,
+          "notes_with_missed_hypotheses": 6,
+          "query_sets_exact": {
+            "follow_up": 9,
+            "hypothesis": 33,
+            "uncertainty": 9
+          },
+          "routing_recall": {
+            "measurement": [
+              18,
+              18
+            ],
+            "neuro": [
+              14,
+              14
+            ],
+            "symptom": [
+              22,
+              22
+            ],
+            "timeline": [
+              15,
+              15
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 10,
+          "by_family": {
+            "attribution": {
+              "exact_findings": 0,
+              "exact_queries": 1,
+              "extra_findings": 2,
+              "missed_findings": 14,
+              "notes": 8
+            },
+            "contradiction": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 4,
+              "missed_findings": 19,
+              "notes": 8
+            },
+            "distractor_only": {
+              "exact_findings": 8,
+              "exact_queries": 8,
+              "extra_findings": 0,
+              "missed_findings": 0,
+              "notes": 8
+            },
+            "mixed": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 1,
+              "missed_findings": 34,
+              "notes": 8
+            },
+            "negation_uncertainty": {
+              "exact_findings": 0,
+              "exact_queries": 1,
+              "extra_findings": 2,
+              "missed_findings": 21,
+              "notes": 8
+            }
+          },
+          "by_finding_label": {
+            "chest_pressure:absent": {
+              "fn": 2,
+              "fp": 1,
+              "precision": 0.6666666666666666,
+              "recall": 0.5,
+              "tp": 2
+            },
+            "chest_pressure:present": {
+              "fn": 6,
+              "fp": 2,
+              "precision": 0.3333333333333333,
+              "recall": 0.14285714285714285,
+              "tp": 1
+            },
+            "chest_pressure:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:absent": {
+              "fn": 0,
+              "fp": 1,
+              "precision": 0.6666666666666666,
+              "recall": 1.0,
+              "tp": 2
+            },
+            "confusion:present": {
+              "fn": 4,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.2,
+              "tp": 1
+            },
+            "confusion:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:absent": {
+              "fn": 2,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:present": {
+              "fn": 5,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:concerning": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:nonconcerning": {
+              "fn": 3,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.25,
+              "tp": 1
+            },
+            "ecg:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:low": {
+              "fn": 8,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:not_low": {
+              "fn": 5,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "last_known_well:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.3333333333333333,
+              "tp": 1
+            },
+            "last_known_well:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.3333333333333333,
+              "tp": 1
+            },
+            "last_known_well:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:absent": {
+              "fn": 4,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:present": {
+              "fn": 5,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sudden_onset:absent": {
+              "fn": 3,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sudden_onset:present": {
+              "fn": 6,
+              "fp": 2,
+              "precision": 0.5,
+              "recall": 0.25,
+              "tp": 2
+            },
+            "sudden_onset:uncertain": {
+              "fn": 2,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:absent": {
+              "fn": 3,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.25,
+              "tp": 1
+            },
+            "sweating:present": {
+              "fn": 6,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:absent": {
+              "fn": 3,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:present": {
+              "fn": 4,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.2,
+              "tp": 1
+            },
+            "unilateral_weakness:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            }
+          },
+          "expert_calls": 38,
+          "findings_and_queries_exact": 8,
+          "findings_exact": 8,
+          "findings_outside_gold": 9,
+          "hypotheses": {
+            "possible_acs": {
+              "fn": 3,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "possible_hypoglycemia": {
+              "fn": 3,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "possible_stroke": {
+              "fn": 3,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            }
+          },
+          "missed_findings": 88,
+          "notes_with_extra_hypotheses": 1,
+          "notes_with_findings_outside_gold": 8,
+          "notes_with_missed_hypotheses": 6,
+          "query_sets_exact": {
+            "follow_up": 10,
+            "hypothesis": 33,
+            "uncertainty": 10
+          },
+          "routing_recall": {
+            "measurement": [
+              8,
+              18
+            ],
+            "neuro": [
+              9,
+              14
+            ],
+            "symptom": [
+              12,
+              22
+            ],
+            "timeline": [
+              8,
+              15
+            ]
+          }
+        }
+      },
+      "rules_sha256": {
+        "er.adj": "874280b4d3fcb817d2bbb9263dfebdf5babd95914d4d844f3c90d006c9f5dd77",
+        "queries.adj": "ac210a778a499b8bab87b9bc13356036e31e32d0608cff9a804b3f571f1dcdf4"
+      },
+      "scope": "Synthetic agreement with the same ADJ rules fed gold findings. No clinical validation.",
+      "test_cache": {
+        "key": "Sorted unique (field,value) pairs shared across gold and both policies. Only TEST label sets omit order, repetition and spans. Finding comparisons include UTF-8 byte spans. Proofs are never reused.",
+        "unique_interpreter_calls": 47
+      },
+      "test_sha256": "a6634af65725854c4e96dabd03d060346af7353fdb003df12a908c2365e7b9cf"
+    },
+    "curriculum_original_router_reused_audit": {
+      "demo_uncached_interpreter_calls": 9,
+      "interpreter_sha256": "a7bbd4a67b1b03006921a2c0921bafb849af76b727dd6c9870e48f16635fa233",
+      "notes": 32,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 14,
+          "by_family": {
+            "attribution_mixed": {
+              "exact_findings": 2,
+              "exact_queries": 3,
+              "extra_findings": 3,
+              "missed_findings": 9,
+              "notes": 8
+            },
+            "negation": {
+              "exact_findings": 1,
+              "exact_queries": 8,
+              "extra_findings": 0,
+              "missed_findings": 7,
+              "notes": 8
+            },
+            "novel_wording": {
+              "exact_findings": 2,
+              "exact_queries": 2,
+              "extra_findings": 0,
+              "missed_findings": 6,
+              "notes": 8
+            },
+            "uncertainty": {
+              "exact_findings": 1,
+              "exact_queries": 1,
+              "extra_findings": 0,
+              "missed_findings": 7,
+              "notes": 8
+            }
+          },
+          "by_finding_label": {
+            "chest_pressure:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 1
+            },
+            "chest_pressure:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 2
+            },
+            "chest_pressure:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:present": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:concerning": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:nonconcerning": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 1
+            },
+            "glucose:low": {
+              "fn": 1,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 1
+            },
+            "glucose:not_low": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "last_known_well:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "last_known_well:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "speech_change:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:present": {
+              "fn": 1,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sudden_onset:absent": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "sudden_onset:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "sudden_onset:uncertain": {
+              "fn": 0,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": null,
+              "tp": 0
+            },
+            "sweating:absent": {
+              "fn": 1,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:present": {
+              "fn": 1,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 1
+            },
+            "unilateral_weakness:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            }
+          },
+          "expert_calls": 128,
+          "findings_and_queries_exact": 6,
+          "findings_exact": 6,
+          "findings_outside_gold": 3,
+          "hypotheses": {},
+          "missed_findings": 29,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 3,
+          "notes_with_missed_hypotheses": 0,
+          "query_sets_exact": {
+            "follow_up": 14,
+            "hypothesis": 32,
+            "uncertainty": 14
+          },
+          "routing_recall": {
+            "measurement": [
+              9,
+              9
+            ],
+            "neuro": [
+              8,
+              8
+            ],
+            "symptom": [
+              16,
+              16
+            ],
+            "timeline": [
+              2,
+              2
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 14,
+          "by_family": {
+            "attribution_mixed": {
+              "exact_findings": 2,
+              "exact_queries": 3,
+              "extra_findings": 3,
+              "missed_findings": 9,
+              "notes": 8
+            },
+            "negation": {
+              "exact_findings": 1,
+              "exact_queries": 8,
+              "extra_findings": 0,
+              "missed_findings": 7,
+              "notes": 8
+            },
+            "novel_wording": {
+              "exact_findings": 2,
+              "exact_queries": 2,
+              "extra_findings": 0,
+              "missed_findings": 6,
+              "notes": 8
+            },
+            "uncertainty": {
+              "exact_findings": 1,
+              "exact_queries": 1,
+              "extra_findings": 0,
+              "missed_findings": 7,
+              "notes": 8
+            }
+          },
+          "by_finding_label": {
+            "chest_pressure:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 1
+            },
+            "chest_pressure:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 2
+            },
+            "chest_pressure:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:present": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:concerning": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:nonconcerning": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 1
+            },
+            "glucose:low": {
+              "fn": 1,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 1
+            },
+            "glucose:not_low": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "last_known_well:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "last_known_well:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "speech_change:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:present": {
+              "fn": 1,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sudden_onset:absent": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "sudden_onset:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "sudden_onset:uncertain": {
+              "fn": 0,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": null,
+              "tp": 0
+            },
+            "sweating:absent": {
+              "fn": 1,
+              "fp": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:present": {
+              "fn": 1,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 1
+            },
+            "unilateral_weakness:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            }
+          },
+          "expert_calls": 41,
+          "findings_and_queries_exact": 6,
+          "findings_exact": 6,
+          "findings_outside_gold": 3,
+          "hypotheses": {},
+          "missed_findings": 29,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 3,
+          "notes_with_missed_hypotheses": 0,
+          "query_sets_exact": {
+            "follow_up": 14,
+            "hypothesis": 32,
+            "uncertainty": 14
+          },
+          "routing_recall": {
+            "measurement": [
+              8,
+              9
+            ],
+            "neuro": [
+              8,
+              8
+            ],
+            "symptom": [
+              15,
+              16
+            ],
+            "timeline": [
+              2,
+              2
+            ]
+          }
+        }
+      },
+      "rules_sha256": {
+        "er.adj": "874280b4d3fcb817d2bbb9263dfebdf5babd95914d4d844f3c90d006c9f5dd77",
+        "queries.adj": "ac210a778a499b8bab87b9bc13356036e31e32d0608cff9a804b3f571f1dcdf4"
+      },
+      "scope": "Synthetic agreement with the same ADJ rules fed gold findings. No clinical validation.",
+      "test_cache": {
+        "key": "Sorted unique (field,value) pairs shared across gold and both policies. Only TEST label sets omit order, repetition and spans. Finding comparisons include UTF-8 byte spans. Proofs are never reused.",
+        "unique_interpreter_calls": 35
+      },
+      "test_sha256": "e7d5d7128fccdca0e5763363e052d7ec158f39bfd5975d9c1f0086f7740607b8"
+    },
+    "curriculum_test": {
+      "demo_uncached_interpreter_calls": 9,
+      "interpreter_sha256": "a7bbd4a67b1b03006921a2c0921bafb849af76b727dd6c9870e48f16635fa233",
+      "notes": 8000,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 1451,
+          "by_family": {
+            "acs_classic": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 645,
+              "missed_findings": 1853,
+              "notes": 533
+            },
+            "acs_partial": {
+              "exact_findings": 44,
+              "exact_queries": 44,
+              "extra_findings": 401,
+              "missed_findings": 799,
+              "notes": 533
+            },
+            "ambiguous_chest": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 423,
+              "missed_findings": 1315,
+              "notes": 533
+            },
+            "ambiguous_sweating": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 688,
+              "missed_findings": 1073,
+              "notes": 533
+            },
+            "cardiac_negative": {
+              "exact_findings": 57,
+              "exact_queries": 410,
+              "extra_findings": 123,
+              "missed_findings": 806,
+              "notes": 533
+            },
+            "glucose_autonomic": {
+              "exact_findings": 0,
+              "exact_queries": 143,
+              "extra_findings": 143,
+              "missed_findings": 534,
+              "notes": 534
+            },
+            "glucose_mixed": {
+              "exact_findings": 100,
+              "exact_queries": 100,
+              "extra_findings": 681,
+              "missed_findings": 550,
+              "notes": 534
+            },
+            "glucose_neuroglycopenic": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 429,
+              "missed_findings": 534,
+              "notes": 534
+            },
+            "mixed_tracks": {
+              "exact_findings": 0,
+              "exact_queries": 30,
+              "extra_findings": 664,
+              "missed_findings": 1338,
+              "notes": 533
+            },
+            "multisignal_ambiguous": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 389,
+              "missed_findings": 1564,
+              "notes": 533
+            },
+            "no_evidence_control": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 928,
+              "missed_findings": 3751,
+              "notes": 533
+            },
+            "pure_noise_control": {
+              "exact_findings": 204,
+              "exact_queries": 310,
+              "extra_findings": 329,
+              "missed_findings": 0,
+              "notes": 533
+            },
+            "stroke_focal": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 163,
+              "missed_findings": 1068,
+              "notes": 534
+            },
+            "stroke_language": {
+              "exact_findings": 414,
+              "exact_queries": 414,
+              "extra_findings": 120,
+              "missed_findings": 0,
+              "notes": 534
+            },
+            "stroke_mimic_uncertain": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 139,
+              "missed_findings": 1321,
+              "notes": 533
+            }
+          },
+          "by_finding_label": {
+            "chest_pressure:absent": {
+              "fn": 543,
+              "fp": 790,
+              "precision": 0.3983244478293983,
+              "recall": 0.4906191369606004,
+              "tp": 523
+            },
+            "chest_pressure:present": {
+              "fn": 790,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5059412132582864,
+              "tp": 809
+            },
+            "chest_pressure:uncertain": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:absent": {
+              "fn": 283,
+              "fp": 1174,
+              "precision": 0.175561797752809,
+              "recall": 0.46904315196998125,
+              "tp": 250
+            },
+            "confusion:present": {
+              "fn": 1067,
+              "fp": 89,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:uncertain": {
+              "fn": 536,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.49765698219306465,
+              "tp": 531
+            },
+            "dyspnea:absent": {
+              "fn": 795,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5028142589118199,
+              "tp": 804
+            },
+            "dyspnea:present": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 1066,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:concerning": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:nonconcerning": {
+              "fn": 549,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.4849906191369606,
+              "tp": 517
+            },
+            "ecg:uncertain": {
+              "fn": 747,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5328330206378987,
+              "tp": 852
+            },
+            "glucose:low": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 2135
+            },
+            "glucose:not_low": {
+              "fn": 1066,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:uncertain": {
+              "fn": 525,
+              "fp": 274,
+              "precision": 0.6638036809815951,
+              "recall": 0.5075046904315197,
+              "tp": 541
+            },
+            "last_known_well:absent": {
+              "fn": 533,
+              "fp": 260,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "last_known_well:present": {
+              "fn": 534,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "last_known_well:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 534
+            },
+            "speech_change:absent": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:present": {
+              "fn": 0,
+              "fp": 258,
+              "precision": 0.6742424242424242,
+              "recall": 1.0,
+              "tp": 534
+            },
+            "speech_change:uncertain": {
+              "fn": 533,
+              "fp": 275,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sudden_onset:absent": {
+              "fn": 276,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.4821763602251407,
+              "tp": 257
+            },
+            "sudden_onset:present": {
+              "fn": 0,
+              "fp": 258,
+              "precision": 0.8054298642533937,
+              "recall": 1.0,
+              "tp": 1068
+            },
+            "sudden_onset:uncertain": {
+              "fn": 255,
+              "fp": 263,
+              "precision": 0.5138632162661737,
+              "recall": 0.5215759849906192,
+              "tp": 278
+            },
+            "sweating:absent": {
+              "fn": 543,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.49109653233364575,
+              "tp": 524
+            },
+            "sweating:present": {
+              "fn": 1600,
+              "fp": 2624,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:uncertain": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:absent": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:present": {
+              "fn": 534,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:uncertain": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            }
+          },
+          "expert_calls": 32000,
+          "findings_and_queries_exact": 819,
+          "findings_exact": 819,
+          "findings_outside_gold": 6265,
+          "hypotheses": {
+            "possible_acs": {
+              "fn": 941,
+              "fp": 65,
+              "precision": 0.6578947368421053,
+              "recall": 0.11726078799249531,
+              "tp": 125
+            },
+            "possible_hypoglycemia": {
+              "fn": 1169,
+              "fp": 283,
+              "precision": 0.6041958041958042,
+              "recall": 0.26983135540287323,
+              "tp": 432
+            },
+            "possible_stroke": {
+              "fn": 534,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 534
+            }
+          },
+          "missed_findings": 16506,
+          "notes_with_extra_hypotheses": 348,
+          "notes_with_findings_outside_gold": 4626,
+          "notes_with_missed_hypotheses": 2236,
+          "query_sets_exact": {
+            "follow_up": 1678,
+            "hypothesis": 5416,
+            "uncertainty": 1678
+          },
+          "routing_recall": {
+            "measurement": [
+              6399,
+              6399
+            ],
+            "neuro": [
+              2667,
+              2667
+            ],
+            "symptom": [
+              5866,
+              5866
+            ],
+            "timeline": [
+              2134,
+              2134
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 1794,
+          "by_family": {
+            "acs_classic": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 791,
+              "missed_findings": 1853,
+              "notes": 533
+            },
+            "acs_partial": {
+              "exact_findings": 44,
+              "exact_queries": 44,
+              "extra_findings": 401,
+              "missed_findings": 799,
+              "notes": 533
+            },
+            "ambiguous_chest": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 160,
+              "missed_findings": 1315,
+              "notes": 533
+            },
+            "ambiguous_sweating": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 650,
+              "missed_findings": 1205,
+              "notes": 533
+            },
+            "cardiac_negative": {
+              "exact_findings": 57,
+              "exact_queries": 410,
+              "extra_findings": 123,
+              "missed_findings": 806,
+              "notes": 533
+            },
+            "glucose_autonomic": {
+              "exact_findings": 0,
+              "exact_queries": 143,
+              "extra_findings": 143,
+              "missed_findings": 534,
+              "notes": 534
+            },
+            "glucose_mixed": {
+              "exact_findings": 100,
+              "exact_queries": 100,
+              "extra_findings": 681,
+              "missed_findings": 550,
+              "notes": 534
+            },
+            "glucose_neuroglycopenic": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 0,
+              "missed_findings": 534,
+              "notes": 534
+            },
+            "mixed_tracks": {
+              "exact_findings": 0,
+              "exact_queries": 30,
+              "extra_findings": 664,
+              "missed_findings": 1338,
+              "notes": 533
+            },
+            "multisignal_ambiguous": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 129,
+              "missed_findings": 1564,
+              "notes": 533
+            },
+            "no_evidence_control": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 928,
+              "missed_findings": 3751,
+              "notes": 533
+            },
+            "pure_noise_control": {
+              "exact_findings": 533,
+              "exact_queries": 533,
+              "extra_findings": 0,
+              "missed_findings": 0,
+              "notes": 533
+            },
+            "stroke_focal": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 0,
+              "missed_findings": 1068,
+              "notes": 534
+            },
+            "stroke_language": {
+              "exact_findings": 534,
+              "exact_queries": 534,
+              "extra_findings": 0,
+              "missed_findings": 0,
+              "notes": 534
+            },
+            "stroke_mimic_uncertain": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 0,
+              "missed_findings": 1321,
+              "notes": 533
+            }
+          },
+          "by_finding_label": {
+            "chest_pressure:absent": {
+              "fn": 543,
+              "fp": 790,
+              "precision": 0.3983244478293983,
+              "recall": 0.4906191369606004,
+              "tp": 523
+            },
+            "chest_pressure:present": {
+              "fn": 790,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5059412132582864,
+              "tp": 809
+            },
+            "chest_pressure:uncertain": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:absent": {
+              "fn": 283,
+              "fp": 803,
+              "precision": 0.23741690408357075,
+              "recall": 0.46904315196998125,
+              "tp": 250
+            },
+            "confusion:present": {
+              "fn": 1067,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:uncertain": {
+              "fn": 668,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.3739456419868791,
+              "tp": 399
+            },
+            "dyspnea:absent": {
+              "fn": 795,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5028142589118199,
+              "tp": 804
+            },
+            "dyspnea:present": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 1066,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:concerning": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:nonconcerning": {
+              "fn": 549,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.4849906191369606,
+              "tp": 517
+            },
+            "ecg:uncertain": {
+              "fn": 747,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5328330206378987,
+              "tp": 852
+            },
+            "glucose:low": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 2135
+            },
+            "glucose:not_low": {
+              "fn": 1066,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:uncertain": {
+              "fn": 525,
+              "fp": 420,
+              "precision": 0.562955254942768,
+              "recall": 0.5075046904315197,
+              "tp": 541
+            },
+            "last_known_well:absent": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "last_known_well:present": {
+              "fn": 534,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "last_known_well:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 534
+            },
+            "speech_change:absent": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:present": {
+              "fn": 0,
+              "fp": 258,
+              "precision": 0.6742424242424242,
+              "recall": 1.0,
+              "tp": 534
+            },
+            "speech_change:uncertain": {
+              "fn": 533,
+              "fp": 275,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sudden_onset:absent": {
+              "fn": 276,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.4821763602251407,
+              "tp": 257
+            },
+            "sudden_onset:present": {
+              "fn": 0,
+              "fp": 258,
+              "precision": 0.8054298642533937,
+              "recall": 1.0,
+              "tp": 1068
+            },
+            "sudden_onset:uncertain": {
+              "fn": 255,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5215759849906192,
+              "tp": 278
+            },
+            "sweating:absent": {
+              "fn": 543,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.49109653233364575,
+              "tp": 524
+            },
+            "sweating:present": {
+              "fn": 1600,
+              "fp": 1866,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:uncertain": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:absent": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:present": {
+              "fn": 534,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:uncertain": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            }
+          },
+          "expert_calls": 18004,
+          "findings_and_queries_exact": 1268,
+          "findings_exact": 1268,
+          "findings_outside_gold": 4670,
+          "hypotheses": {
+            "possible_acs": {
+              "fn": 941,
+              "fp": 65,
+              "precision": 0.6578947368421053,
+              "recall": 0.11726078799249531,
+              "tp": 125
+            },
+            "possible_hypoglycemia": {
+              "fn": 1333,
+              "fp": 283,
+              "precision": 0.4863883847549909,
+              "recall": 0.16739537788881947,
+              "tp": 268
+            },
+            "possible_stroke": {
+              "fn": 534,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 534
+            }
+          },
+          "missed_findings": 16638,
+          "notes_with_extra_hypotheses": 348,
+          "notes_with_findings_outside_gold": 3211,
+          "notes_with_missed_hypotheses": 2400,
+          "query_sets_exact": {
+            "follow_up": 1813,
+            "hypothesis": 5252,
+            "uncertainty": 1813
+          },
+          "routing_recall": {
+            "measurement": [
+              6142,
+              6399
+            ],
+            "neuro": [
+              2667,
+              2667
+            ],
+            "symptom": [
+              5200,
+              5866
+            ],
+            "timeline": [
+              2134,
+              2134
+            ]
+          }
+        }
+      },
+      "rules_sha256": {
+        "er.adj": "874280b4d3fcb817d2bbb9263dfebdf5babd95914d4d844f3c90d006c9f5dd77",
+        "queries.adj": "ac210a778a499b8bab87b9bc13356036e31e32d0608cff9a804b3f571f1dcdf4"
+      },
+      "scope": "Synthetic agreement with the same ADJ rules fed gold findings. No clinical validation.",
+      "test_cache": {
+        "key": "Sorted unique (field,value) pairs shared across gold and both policies. Only TEST label sets omit order, repetition and spans. Finding comparisons include UTF-8 byte spans. Proofs are never reused.",
+        "unique_interpreter_calls": 259
+      },
+      "test_sha256": "fd0670512e7ce9de9f1d45a03e2f944656f151afe993572c01e090fae5e050db"
+    },
+    "prior_selective_audit": {
+      "demo_uncached_interpreter_calls": 9,
+      "interpreter_sha256": "a7bbd4a67b1b03006921a2c0921bafb849af76b727dd6c9870e48f16635fa233",
+      "notes": 32,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 12,
+          "by_family": {
+            "attribution_mixed": {
+              "exact_findings": 1,
+              "exact_queries": 2,
+              "extra_findings": 4,
+              "missed_findings": 8,
+              "notes": 8
+            },
+            "negation": {
+              "exact_findings": 1,
+              "exact_queries": 7,
+              "extra_findings": 1,
+              "missed_findings": 7,
+              "notes": 8
+            },
+            "novel_wording": {
+              "exact_findings": 2,
+              "exact_queries": 2,
+              "extra_findings": 0,
+              "missed_findings": 6,
+              "notes": 8
+            },
+            "uncertainty": {
+              "exact_findings": 1,
+              "exact_queries": 1,
+              "extra_findings": 2,
+              "missed_findings": 7,
+              "notes": 8
+            }
+          },
+          "by_finding_label": {
+            "chest_pressure:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 1
+            },
+            "chest_pressure:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "chest_pressure:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:present": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:absent": {
+              "fn": 1,
+              "fp": 2,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:concerning": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:nonconcerning": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 2
+            },
+            "ecg:uncertain": {
+              "fn": 0,
+              "fp": 1,
+              "precision": 0.6666666666666666,
+              "recall": 1.0,
+              "tp": 2
+            },
+            "glucose:low": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:not_low": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "last_known_well:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "last_known_well:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "speech_change:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:present": {
+              "fn": 0,
+              "fp": 2,
+              "precision": 0.3333333333333333,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "speech_change:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sudden_onset:absent": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "sudden_onset:present": {
+              "fn": 0,
+              "fp": 1,
+              "precision": 0.5,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "sweating:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:present": {
+              "fn": 0,
+              "fp": 1,
+              "precision": 0.6666666666666666,
+              "recall": 1.0,
+              "tp": 2
+            },
+            "unilateral_weakness:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            }
+          },
+          "expert_calls": 128,
+          "findings_and_queries_exact": 5,
+          "findings_exact": 5,
+          "findings_outside_gold": 7,
+          "hypotheses": {},
+          "missed_findings": 28,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 7,
+          "notes_with_missed_hypotheses": 0,
+          "query_sets_exact": {
+            "follow_up": 12,
+            "hypothesis": 32,
+            "uncertainty": 12
+          },
+          "routing_recall": {
+            "measurement": [
+              9,
+              9
+            ],
+            "neuro": [
+              8,
+              8
+            ],
+            "symptom": [
+              16,
+              16
+            ],
+            "timeline": [
+              2,
+              2
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 12,
+          "by_family": {
+            "attribution_mixed": {
+              "exact_findings": 1,
+              "exact_queries": 2,
+              "extra_findings": 4,
+              "missed_findings": 8,
+              "notes": 8
+            },
+            "negation": {
+              "exact_findings": 1,
+              "exact_queries": 7,
+              "extra_findings": 1,
+              "missed_findings": 7,
+              "notes": 8
+            },
+            "novel_wording": {
+              "exact_findings": 2,
+              "exact_queries": 2,
+              "extra_findings": 0,
+              "missed_findings": 6,
+              "notes": 8
+            },
+            "uncertainty": {
+              "exact_findings": 1,
+              "exact_queries": 1,
+              "extra_findings": 2,
+              "missed_findings": 7,
+              "notes": 8
+            }
+          },
+          "by_finding_label": {
+            "chest_pressure:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5,
+              "tp": 1
+            },
+            "chest_pressure:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "chest_pressure:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:present": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:absent": {
+              "fn": 1,
+              "fp": 2,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:concerning": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:nonconcerning": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 2
+            },
+            "ecg:uncertain": {
+              "fn": 0,
+              "fp": 1,
+              "precision": 0.6666666666666666,
+              "recall": 1.0,
+              "tp": 2
+            },
+            "glucose:low": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:not_low": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "glucose:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "last_known_well:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "last_known_well:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "speech_change:absent": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "speech_change:present": {
+              "fn": 0,
+              "fp": 2,
+              "precision": 0.3333333333333333,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "speech_change:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sudden_onset:absent": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "sudden_onset:present": {
+              "fn": 0,
+              "fp": 1,
+              "precision": 0.5,
+              "recall": 1.0,
+              "tp": 1
+            },
+            "sweating:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:present": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:uncertain": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:absent": {
+              "fn": 1,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:present": {
+              "fn": 0,
+              "fp": 1,
+              "precision": 0.6666666666666666,
+              "recall": 1.0,
+              "tp": 2
+            },
+            "unilateral_weakness:uncertain": {
+              "fn": 2,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            }
+          },
+          "expert_calls": 41,
+          "findings_and_queries_exact": 5,
+          "findings_exact": 5,
+          "findings_outside_gold": 7,
+          "hypotheses": {},
+          "missed_findings": 28,
+          "notes_with_extra_hypotheses": 0,
+          "notes_with_findings_outside_gold": 7,
+          "notes_with_missed_hypotheses": 0,
+          "query_sets_exact": {
+            "follow_up": 12,
+            "hypothesis": 32,
+            "uncertainty": 12
+          },
+          "routing_recall": {
+            "measurement": [
+              8,
+              9
+            ],
+            "neuro": [
+              8,
+              8
+            ],
+            "symptom": [
+              15,
+              16
+            ],
+            "timeline": [
+              2,
+              2
+            ]
+          }
+        }
+      },
+      "rules_sha256": {
+        "er.adj": "874280b4d3fcb817d2bbb9263dfebdf5babd95914d4d844f3c90d006c9f5dd77",
+        "queries.adj": "ac210a778a499b8bab87b9bc13356036e31e32d0608cff9a804b3f571f1dcdf4"
+      },
+      "scope": "Synthetic agreement with the same ADJ rules fed gold findings. No clinical validation.",
+      "test_cache": {
+        "key": "Sorted unique (field,value) pairs shared across gold and both policies. Only TEST label sets omit order, repetition and spans. Finding comparisons include UTF-8 byte spans. Proofs are never reused.",
+        "unique_interpreter_calls": 35
+      },
+      "test_sha256": "e7d5d7128fccdca0e5763363e052d7ec158f39bfd5975d9c1f0086f7740607b8"
+    },
+    "prior_selective_test": {
+      "demo_uncached_interpreter_calls": 9,
+      "interpreter_sha256": "a7bbd4a67b1b03006921a2c0921bafb849af76b727dd6c9870e48f16635fa233",
+      "notes": 8000,
+      "policies": {
+        "always_all": {
+          "all_queries_exact": 1645,
+          "by_family": {
+            "acs_classic": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 668,
+              "missed_findings": 1876,
+              "notes": 533
+            },
+            "acs_partial": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 137,
+              "missed_findings": 1320,
+              "notes": 533
+            },
+            "ambiguous_chest": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 160,
+              "missed_findings": 1315,
+              "notes": 533
+            },
+            "ambiguous_sweating": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 145,
+              "missed_findings": 1337,
+              "notes": 533
+            },
+            "cardiac_negative": {
+              "exact_findings": 0,
+              "exact_queries": 410,
+              "extra_findings": 123,
+              "missed_findings": 1330,
+              "notes": 533
+            },
+            "glucose_autonomic": {
+              "exact_findings": 104,
+              "exact_queries": 141,
+              "extra_findings": 402,
+              "missed_findings": 524,
+              "notes": 534
+            },
+            "glucose_mixed": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 131,
+              "missed_findings": 1084,
+              "notes": 534
+            },
+            "glucose_neuroglycopenic": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 164,
+              "missed_findings": 798,
+              "notes": 534
+            },
+            "mixed_tracks": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 375,
+              "missed_findings": 1596,
+              "notes": 533
+            },
+            "multisignal_ambiguous": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 129,
+              "missed_findings": 1564,
+              "notes": 533
+            },
+            "no_evidence_control": {
+              "exact_findings": 0,
+              "exact_queries": 96,
+              "extra_findings": 897,
+              "missed_findings": 4001,
+              "notes": 533
+            },
+            "pure_noise_control": {
+              "exact_findings": 399,
+              "exact_queries": 399,
+              "extra_findings": 134,
+              "missed_findings": 0,
+              "notes": 533
+            },
+            "stroke_focal": {
+              "exact_findings": 185,
+              "exact_queries": 185,
+              "extra_findings": 163,
+              "missed_findings": 277,
+              "notes": 534
+            },
+            "stroke_language": {
+              "exact_findings": 414,
+              "exact_queries": 414,
+              "extra_findings": 120,
+              "missed_findings": 0,
+              "notes": 534
+            },
+            "stroke_mimic_uncertain": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 139,
+              "missed_findings": 533,
+              "notes": 533
+            }
+          },
+          "by_finding_label": {
+            "chest_pressure:absent": {
+              "fn": 1066,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "chest_pressure:present": {
+              "fn": 1599,
+              "fp": 786,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "chest_pressure:uncertain": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:absent": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:present": {
+              "fn": 1067,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:uncertain": {
+              "fn": 1067,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:absent": {
+              "fn": 1599,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:present": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 1066,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:concerning": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:nonconcerning": {
+              "fn": 549,
+              "fp": 250,
+              "precision": 0.6740547588005215,
+              "recall": 0.4849906191369606,
+              "tp": 517
+            },
+            "ecg:uncertain": {
+              "fn": 747,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5328330206378987,
+              "tp": 852
+            },
+            "glucose:low": {
+              "fn": 1076,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.4960187353629977,
+              "tp": 1059
+            },
+            "glucose:not_low": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1066
+            },
+            "glucose:uncertain": {
+              "fn": 525,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5075046904315197,
+              "tp": 541
+            },
+            "last_known_well:absent": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "last_known_well:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 534
+            },
+            "last_known_well:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 534
+            },
+            "speech_change:absent": {
+              "fn": 258,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5159474671669794,
+              "tp": 275
+            },
+            "speech_change:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 534
+            },
+            "speech_change:uncertain": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sudden_onset:absent": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sudden_onset:present": {
+              "fn": 0,
+              "fp": 515,
+              "precision": 0.6746683512318383,
+              "recall": 1.0,
+              "tp": 1068
+            },
+            "sudden_onset:uncertain": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:absent": {
+              "fn": 543,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.49109653233364575,
+              "tp": 524
+            },
+            "sweating:present": {
+              "fn": 786,
+              "fp": 2081,
+              "precision": 0.28117443868739206,
+              "recall": 0.50875,
+              "tp": 814
+            },
+            "sweating:uncertain": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:absent": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:present": {
+              "fn": 277,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.4812734082397004,
+              "tp": 257
+            },
+            "unilateral_weakness:uncertain": {
+              "fn": 0,
+              "fp": 255,
+              "precision": 0.6763959390862944,
+              "recall": 1.0,
+              "tp": 533
+            }
+          },
+          "expert_calls": 32000,
+          "findings_and_queries_exact": 1102,
+          "findings_exact": 1102,
+          "findings_outside_gold": 3887,
+          "hypotheses": {
+            "possible_acs": {
+              "fn": 931,
+              "fp": 66,
+              "precision": 0.6716417910447762,
+              "recall": 0.12664165103189493,
+              "tp": 135
+            },
+            "possible_hypoglycemia": {
+              "fn": 1187,
+              "fp": 36,
+              "precision": 0.92,
+              "recall": 0.2585883822610868,
+              "tp": 414
+            },
+            "possible_stroke": {
+              "fn": 277,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.7406367041198502,
+              "tp": 791
+            }
+          },
+          "missed_findings": 17555,
+          "notes_with_extra_hypotheses": 102,
+          "notes_with_findings_outside_gold": 3103,
+          "notes_with_missed_hypotheses": 2055,
+          "query_sets_exact": {
+            "follow_up": 1645,
+            "hypothesis": 5875,
+            "uncertainty": 1645
+          },
+          "routing_recall": {
+            "measurement": [
+              6399,
+              6399
+            ],
+            "neuro": [
+              2667,
+              2667
+            ],
+            "symptom": [
+              5866,
+              5866
+            ],
+            "timeline": [
+              2134,
+              2134
+            ]
+          }
+        },
+        "learned": {
+          "all_queries_exact": 1645,
+          "by_family": {
+            "acs_classic": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 668,
+              "missed_findings": 1876,
+              "notes": 533
+            },
+            "acs_partial": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 137,
+              "missed_findings": 1320,
+              "notes": 533
+            },
+            "ambiguous_chest": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 160,
+              "missed_findings": 1315,
+              "notes": 533
+            },
+            "ambiguous_sweating": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 145,
+              "missed_findings": 1337,
+              "notes": 533
+            },
+            "cardiac_negative": {
+              "exact_findings": 0,
+              "exact_queries": 410,
+              "extra_findings": 123,
+              "missed_findings": 1330,
+              "notes": 533
+            },
+            "glucose_autonomic": {
+              "exact_findings": 104,
+              "exact_queries": 141,
+              "extra_findings": 402,
+              "missed_findings": 524,
+              "notes": 534
+            },
+            "glucose_mixed": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 131,
+              "missed_findings": 1084,
+              "notes": 534
+            },
+            "glucose_neuroglycopenic": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 164,
+              "missed_findings": 798,
+              "notes": 534
+            },
+            "mixed_tracks": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 375,
+              "missed_findings": 1596,
+              "notes": 533
+            },
+            "multisignal_ambiguous": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 129,
+              "missed_findings": 1564,
+              "notes": 533
+            },
+            "no_evidence_control": {
+              "exact_findings": 0,
+              "exact_queries": 96,
+              "extra_findings": 897,
+              "missed_findings": 4001,
+              "notes": 533
+            },
+            "pure_noise_control": {
+              "exact_findings": 399,
+              "exact_queries": 399,
+              "extra_findings": 134,
+              "missed_findings": 0,
+              "notes": 533
+            },
+            "stroke_focal": {
+              "exact_findings": 185,
+              "exact_queries": 185,
+              "extra_findings": 163,
+              "missed_findings": 277,
+              "notes": 534
+            },
+            "stroke_language": {
+              "exact_findings": 414,
+              "exact_queries": 414,
+              "extra_findings": 120,
+              "missed_findings": 0,
+              "notes": 534
+            },
+            "stroke_mimic_uncertain": {
+              "exact_findings": 0,
+              "exact_queries": 0,
+              "extra_findings": 324,
+              "missed_findings": 533,
+              "notes": 533
+            }
+          },
+          "by_finding_label": {
+            "chest_pressure:absent": {
+              "fn": 1066,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "chest_pressure:present": {
+              "fn": 1599,
+              "fp": 786,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "chest_pressure:uncertain": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:absent": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:present": {
+              "fn": 1067,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "confusion:uncertain": {
+              "fn": 1067,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:absent": {
+              "fn": 1599,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:present": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "dyspnea:uncertain": {
+              "fn": 1066,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:concerning": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "ecg:nonconcerning": {
+              "fn": 549,
+              "fp": 250,
+              "precision": 0.6740547588005215,
+              "recall": 0.4849906191369606,
+              "tp": 517
+            },
+            "ecg:uncertain": {
+              "fn": 747,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5328330206378987,
+              "tp": 852
+            },
+            "glucose:low": {
+              "fn": 1076,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.4960187353629977,
+              "tp": 1059
+            },
+            "glucose:not_low": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 1066
+            },
+            "glucose:uncertain": {
+              "fn": 525,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5075046904315197,
+              "tp": 541
+            },
+            "last_known_well:absent": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "last_known_well:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 534
+            },
+            "last_known_well:uncertain": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 534
+            },
+            "speech_change:absent": {
+              "fn": 258,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.5159474671669794,
+              "tp": 275
+            },
+            "speech_change:present": {
+              "fn": 0,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "tp": 534
+            },
+            "speech_change:uncertain": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sudden_onset:absent": {
+              "fn": 533,
+              "fp": 185,
+              "precision": 0.0,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sudden_onset:present": {
+              "fn": 0,
+              "fp": 515,
+              "precision": 0.6746683512318383,
+              "recall": 1.0,
+              "tp": 1068
+            },
+            "sudden_onset:uncertain": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "sweating:absent": {
+              "fn": 543,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.49109653233364575,
+              "tp": 524
+            },
+            "sweating:present": {
+              "fn": 786,
+              "fp": 2081,
+              "precision": 0.28117443868739206,
+              "recall": 0.50875,
+              "tp": 814
+            },
+            "sweating:uncertain": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:absent": {
+              "fn": 533,
+              "fp": 0,
+              "precision": null,
+              "recall": 0.0,
+              "tp": 0
+            },
+            "unilateral_weakness:present": {
+              "fn": 277,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.4812734082397004,
+              "tp": 257
+            },
+            "unilateral_weakness:uncertain": {
+              "fn": 0,
+              "fp": 255,
+              "precision": 0.6763959390862944,
+              "recall": 1.0,
+              "tp": 533
+            }
+          },
+          "expert_calls": 19973,
+          "findings_and_queries_exact": 1102,
+          "findings_exact": 1102,
+          "findings_outside_gold": 4072,
+          "hypotheses": {
+            "possible_acs": {
+              "fn": 931,
+              "fp": 66,
+              "precision": 0.6716417910447762,
+              "recall": 0.12664165103189493,
+              "tp": 135
+            },
+            "possible_hypoglycemia": {
+              "fn": 1187,
+              "fp": 36,
+              "precision": 0.92,
+              "recall": 0.2585883822610868,
+              "tp": 414
+            },
+            "possible_stroke": {
+              "fn": 277,
+              "fp": 0,
+              "precision": 1.0,
+              "recall": 0.7406367041198502,
+              "tp": 791
+            }
+          },
+          "missed_findings": 17555,
+          "notes_with_extra_hypotheses": 102,
+          "notes_with_findings_outside_gold": 3288,
+          "notes_with_missed_hypotheses": 2055,
+          "query_sets_exact": {
+            "follow_up": 1645,
+            "hypothesis": 5875,
+            "uncertainty": 1645
+          },
+          "routing_recall": {
+            "measurement": [
+              6271,
+              6399
+            ],
+            "neuro": [
+              2667,
+              2667
+            ],
+            "symptom": [
+              5866,
+              5866
+            ],
+            "timeline": [
+              2134,
+              2134
+            ]
+          }
+        }
+      },
+      "rules_sha256": {
+        "er.adj": "874280b4d3fcb817d2bbb9263dfebdf5babd95914d4d844f3c90d006c9f5dd77",
+        "queries.adj": "ac210a778a499b8bab87b9bc13356036e31e32d0608cff9a804b3f571f1dcdf4"
+      },
+      "scope": "Synthetic agreement with the same ADJ rules fed gold findings. No clinical validation.",
+      "test_cache": {
+        "key": "Sorted unique (field,value) pairs shared across gold and both policies. Only TEST label sets omit order, repetition and spans. Finding comparisons include UTF-8 byte spans. Proofs are never reused.",
+        "unique_interpreter_calls": 105
+      },
+      "test_sha256": "fd0670512e7ce9de9f1d45a03e2f944656f151afe993572c01e090fae5e050db"
+    }
+  },
+  "scope": "Synthetic research. The original TEST and first challenge are reused diagnostics. The first three audit runs used frozen policies. The original-router control reused the audit after a routing failure was observed."
+}

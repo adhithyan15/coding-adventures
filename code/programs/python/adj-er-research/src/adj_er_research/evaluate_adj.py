@@ -11,7 +11,7 @@ from .adj import QUERIES, ROOT, compile_case, summarize
 from .native import replay
 from .notes import fixtures
 from .pool import Pool
-from .schema import GROUPS
+from .schema import EXPERT, GROUPS
 
 POLICIES = {"learned": False, "always_all": True}
 
@@ -124,13 +124,27 @@ def evaluate(model_dir, cli, path, *, data_path=None, expected_sha256=None):
         totals, exact = Counter(), Counter()
         hypotheses = defaultdict(Counter)
         families = defaultdict(Counter)
+        finding_labels = defaultdict(Counter)
+        required_routes, covered_routes = Counter(), Counter()
         for record in records:
             raw = record["input"].encode("utf-8")
-            facts = pool.read(record["input"], always_all=always_all)["facts"]
+            read = pool.read(record["input"], always_all=always_all)
+            facts = read["facts"]
+            expected_routes = {EXPERT[fact["field"]] for fact in record["facts"]}
+            required_routes.update(expected_routes)
+            covered_routes.update(expected_routes.intersection(read["routes"]))
+            totals["expert_calls"] += len(read["routes"])
             reference, found = (
                 cited_facts(raw, record["facts"]),
                 cited_facts(raw, facts),
             )
+            for evidence, outcome in (
+                (found & reference, "tp"),
+                (found - reference, "fp"),
+                (reference - found, "fn"),
+            ):
+                for field, value, _, _ in evidence:
+                    finding_labels[f"{field}:{value}"][outcome] += 1
             gold, predicted = labels(raw, record["facts"]), labels(raw, facts)
             totals.update(
                 all_queries_exact=int(predicted == gold),
@@ -163,6 +177,13 @@ def evaluate(model_dir, cli, path, *, data_path=None, expected_sha256=None):
             **totals,
             "query_sets_exact": dict(exact),
             "by_family": dict(families),
+            "routing_recall": {
+                expert: [covered_routes[expert], required_routes[expert]]
+                for expert in GROUPS
+            },
+            "by_finding_label": {
+                label: rates(counts) for label, counts in finding_labels.items()
+            },
             "hypotheses": {k: rates(v) for k, v in hypotheses.items()},
         }
     checks = check_demo(path, cli, pool)
