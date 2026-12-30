@@ -634,6 +634,29 @@ only once Phase 1b has published them.
   if any file outside the overlay list differs from `upstream`. Pull requests
   to mirrored paths are closed with a pointer to this repository.
 
+### Rehearsing a mirror sync
+
+Use the same tracked path list for patch selection and the tree comparison.
+It includes both curriculum packages and their mirrored build dependencies
+as well as the curriculum data. A source commit can change a TypeScript
+package without changing the curriculum tree. A sync that checks only the
+curriculum would miss that package change.
+
+The local replay rehearsal from source commit `522d00821b` used two batches.
+The batch through `0b9b4ebc00` included the Script Ductus move to
+`test-bootstrap`. The second batch reached `a9625f6f09`. After each batch,
+the curriculum, `human-language-data` and `script-ductus` trees matched the
+corresponding source commit exactly. The imported curriculum tree already
+matched `a9625f6f09`. Both imported package trees still matched
+`522d00821b` and needed the replay.
+
+Use a package-only change as a fidelity control. Omit a commit that touches
+one mirrored package. The curriculum tree should still match and the
+comparison should refuse the package tree. Restore the patch, verify all
+replayed trees, and check that a second run at the same source commit adds no
+duplicate commits. Record scheduled verification of the full mirror and its
+book and package gates separately from a local selective replay.
+
 ### Building and publishing on its own
 
 - Port the three book and data workflows. Keep their action pins and
