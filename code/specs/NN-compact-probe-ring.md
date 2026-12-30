@@ -60,7 +60,10 @@ separately, not used to claim compliance.
 
 `append(step_id, success_bitmap)` takes a strict u64 integer step ID and
 exactly `Q` bytes (or an integer in `0..2^K-1`) for the full probe set; bools
-are not accepted as integers. IDs strictly increase within a run and cannot
+are not accepted as integers. The integer bounds check uses the sign and
+occupied bit count, without constructing a power-of-two threshold on append.
+The exact-width byte path still checks unused bits. Step IDs strictly
+increase within a run and cannot
 wrap. Appending overwrites the oldest slot at capacity; head always identifies
 the next slot to write, and head is zero in an empty ring. `reset(run_id, probe_set_id)` requires objects of exact type `bytes`, each
 exactly 16 bytes; it validates both before mutation, keeps the same `K`, `B`,
