@@ -104,7 +104,13 @@ then nine humidity cells. A cell is byte 00 for missing, or byte 01 followed
 by its little-endian IEEE-754 binary64 bytes. Temperature and humidity
 follow the existing task bounds of [-50, 60] °C and [0, 100] percent.
 Preserve original binary64 values, including signed zero. An appended
-suffix is never hashed or inspected.
+suffix is never hashed or inspected. Reuse one 150-byte scratch buffer
+for the row frames. Each channel can contain at most eight present
+cells and one missing marker for room six, so a complete row uses at
+most four step bytes plus twice 73 channel bytes. Validate the channels
+in temperature-then-humidity order, pack their tags and values into the
+buffer, and update the digest once per verified row using only the
+written bytes. This leaves the v1 identity bytes and refusal order intact.
 
 After verification, apply the existing task mask and baseline feature
 projection on the 18 scheduled train and validation gaps. Use the fixed
