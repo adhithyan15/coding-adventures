@@ -35,3 +35,18 @@ Keep the same architecture and per-head VM update budget. Refit the byte-feature
 ## Local release record
 
 Prepare local model and dataset repository layouts and a reproducibility archive. Copy the exact DEV-selected model pages and overlay, validated original data and curriculum splits, independent audits, curated aggregate results, and the Python source. Map dataset splits explicitly. Verify source and artifact hashes, a deterministic archive round trip, and offline hosted-interpreter-free Python extraction plus local native ADJ replay. Publication is a separate action.
+
+## Targeted symptom heads and span proposal controls
+
+Add a second reproducible synthetic curriculum that varies assertion for the
+same observed cue and includes family, history, and administrative
+lookalikes. Refit the confusion-present, dyspnea-uncertain, and
+sweating-present heads on TRAIN, with the original router and untargeted
+heads fixed. Use DEV for calibration and native ADJ agreement checks.
+
+Attribute errors to candidate coverage, routing, or the reader. Benchmark
+an opt-in symbolic span proposal and assertion guard as a separate
+architecture control on embedded and coreference-style phrasing. Extend
+provenance diagnostics to identify which evidence came from this guard.
+Hold the native ADJ interpreter and rulebook fixed. Score the already
+frozen independent audit after DEV selection and report all regressions.
