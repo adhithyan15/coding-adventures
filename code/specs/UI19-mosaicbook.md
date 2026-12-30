@@ -505,6 +505,22 @@ Instead of PNG snapshots, v2 allows embedding a live native Qt window inside
 the browser shell. This enables real mouse/keyboard interaction with the
 rendered component.
 
+### 8.0 Native macOS Button host pilot (#24363)
+
+MosaicBook Native is a standalone macOS pilot for platform interaction. It
+builds a local app bundle from the generated SwiftUI toolkit Button and its
+authored story catalogue. Selecting a story mounts that control with the
+story's typed fixture values in a native window. The host exposes the control's
+platform accessibility role, label, disabled state, and generated identifier.
+An in-window action count and last event report what the generated control
+actually dispatches.
+
+Primary must expose a Button labeled Primary and dispatch a single `onClick`
+on a click. Disabled must expose the disabled state and dispatch zero actions
+when clicked. The shipped pilot supports inspection using standard macOS
+accessibility tools. A reusable test driver and control on additional platform
+runtimes remain follow-up work.
+
 ### 8.1 Electron shell
 
 In v2, MosaicBook is wrapped in an **Electron** application. Electron gives
