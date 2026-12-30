@@ -95,8 +95,13 @@ while the caller is responsible for the arithmetic cost of operations.
 Every tensor buffer ID is reserved through the endpoint's allocator.
 Inputs and constants receive their declared capacity. An operation
 output reserves one byte and is allocated at its final capacity by the
-dispatch's corresponding `Alloc` operation. All reservations are freed
-in reverse order on success or failure. The transaction checks the
+dispatch's corresponding `Alloc` operation. On success and failure, the
+runner attempts to free every acknowledged reservation once in reverse
+order and reports IDs whose release remains unconfirmed. The adapter must
+leave no reservation on rejected allocation. If an adapter replaces a
+successful allocation reply with a failure, it owns recovery of the hidden ID.
+
+The transaction checks the
 reported upload and download buffer IDs, download lengths and dispatch
 job ID. Optional timings must refer to distinct compute operations. It
 returns results after all releases succeed. It reports the
