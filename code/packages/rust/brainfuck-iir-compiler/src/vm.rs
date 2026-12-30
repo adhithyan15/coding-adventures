@@ -126,7 +126,24 @@ use crate::{
 /// This prevents OOM when a Brainfuck program produces unbounded output (e.g.
 /// `+[.]` with no fuel cap).  Programs that need more output should lower
 /// their logic into the IIR layer and manage output streaming themselves.
+///
+/// Hitting the cap is a typed error, never silent truncation (#23324): every
+/// limit must end in a typed error (LANG107 E7a).
 const MAX_OUTPUT_BYTES: usize = 64 * 1024 * 1024; // 64 MiB
+
+/// The typed error for a program that outgrows the output cap, shared by the
+/// interpreter and JIT paths so both report the same message.
+pub(crate) fn output_limit_message(cap: usize) -> String {
+    format!("output limit exceeded: program produced more than {cap} bytes")
+}
+
+/// Enforce the output cap for one more byte: `Ok` when `len` still fits.
+fn check_output_cap(len: usize, cap: usize) -> Result<(), VMError> {
+    if len >= cap {
+        return Err(VMError::Custom(output_limit_message(cap)));
+    }
+    Ok(())
+}
 
 // ---------------------------------------------------------------------------
 // BrainfuckVM
@@ -325,8 +342,11 @@ impl BrainfuckVM {
 
         // putchar(value) — append byte to output buffer.
         // The output buffer is capped at MAX_OUTPUT_BYTES; if the program
-        // overflows it (e.g. `+[.]` with no fuel cap), we return a VMError
-        // that surfaces as a BrainfuckError to the caller.
+        // overflows it (e.g. `+[.]` with no fuel cap), the builtin returns
+        // Err: the handler type is `Fn(&[Value]) -> Result<Value, VMError>`,
+        // so the error halts the run and surfaces as a BrainfuckError
+        // through the exec_result mapping below. No silent truncation
+        // (#23324).
         let out_clone = Arc::clone(&output);
         vm.builtins_mut().register("putchar", move |args: &[Value]| {
             let byte = match args.first() {
@@ -336,13 +356,7 @@ impl BrainfuckVM {
             };
             // Recover from a poisoned mutex rather than cascading panics.
             let mut buf = out_clone.lock().unwrap_or_else(|e| e.into_inner());
-            if buf.len() >= MAX_OUTPUT_BYTES {
-                // We cannot propagate a VMError from a builtin (the builtin
-                // return type is `Value`, not `Result`). Silently truncate:
-                // the caller will observe output capped at MAX_OUTPUT_BYTES.
-                // For a proper error path, the caller should set max_steps.
-                return Ok(Value::Null);
-            }
+            check_output_cap(buf.len(), MAX_OUTPUT_BYTES)?;
             buf.push(byte);
             Ok(Value::Null)
         });
@@ -634,6 +648,38 @@ mod tests {
     fn jit_enabled_accessor() {
         let v = BrainfuckVM::new(true, 100, None).unwrap();
         assert!(v.jit_enabled());
+    }
+
+    // --- The output cap is a typed error, never silent truncation (#23324) ---
+
+    #[test]
+    fn output_cap_boundary() {
+        // One byte below the cap fits; at the cap the next byte errors.
+        assert!(check_output_cap(MAX_OUTPUT_BYTES - 1, MAX_OUTPUT_BYTES).is_ok());
+        assert!(check_output_cap(MAX_OUTPUT_BYTES, MAX_OUTPUT_BYTES).is_err());
+        assert!(check_output_cap(MAX_OUTPUT_BYTES + 1, MAX_OUTPUT_BYTES).is_err());
+    }
+
+    #[test]
+    fn output_cap_error_is_typed() {
+        // The error names the limit: a harness can classify it without
+        // parsing anything else (LANG107 E7a: every limit ends in a typed
+        // error). An empty buffer and a zero cap fail the same way.
+        let err = check_output_cap(0, 0).expect_err("zero cap rejects the first byte");
+        assert!(err.to_string().contains("output limit exceeded"), "{err}");
+        assert!(err.to_string().contains('0'), "{err}");
+        let err = check_output_cap(MAX_OUTPUT_BYTES, MAX_OUTPUT_BYTES)
+            .expect_err("the 64 MiB + 1st byte errors");
+        assert!(err.to_string().contains("67108864"), "{err}");
+    }
+
+    #[test]
+    fn jit_and_interpreter_share_the_message() {
+        // Both paths report the same text, so engine swaps stay unobservable.
+        assert_eq!(
+            output_limit_message(64 * 1024 * 1024),
+            "output limit exceeded: program produced more than 67108864 bytes"
+        );
     }
 
     // --- Security: tape_size > i64::MAX rejected ---

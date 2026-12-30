@@ -335,11 +335,15 @@ impl Backend for BrainfuckCirJit {
                     pc += 1;
                     let byte = (regs[src] & 0xFF) as u8;
                     let mut buf = self.output.lock().unwrap_or_else(|e| e.into_inner());
-                    if buf.len() < self.output_cap {
-                        buf.push(byte);
+                    if buf.len() >= self.output_cap {
+                        // Match the interpreter path: the cap is a typed
+                        // error, never a silent drop (#23324). The shared
+                        // slot surfaces it as a BrainfuckError after the run;
+                        // returning here halts this run.
+                        self.set_error(crate::vm::output_limit_message(self.output_cap));
+                        return Value::Null;
                     }
-                    // Match the interpreter path: silently drop bytes beyond
-                    // the cap rather than erroring out.
+                    buf.push(byte);
                 }
                 opcode::GETCHAR => {
                     // [dst:u8]
