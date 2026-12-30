@@ -8,7 +8,7 @@ The historical source is Leslie Lamport, “The Part-Time Parliament,” *ACM Tr
 
 The 1989 report is identified by two public mirrors, each reported as 325,539 bytes with SHA-256 `3472205d119f0712badbaaf9824c4449dd38e7de48a40509c87f3af3853ece54`. The corrected author copy is identified as 568,998 bytes with SHA-256 `cd9544e9615bcd417a2c10063671cecca0b28ad4bc5db3f64467a83ecc7028d3`. The report's sheet 4 contains conditional permission language; no affirmative redistribution clearance is asserted. Store citation metadata and edition identities only. Do not store a PDF, OCR, excerpt, source-derived byte pin, or claim text. A later account, *Paxos Made Simple* (2001), §3 is separate corroboration, not a substitute edition.
 
-Lamport §2.1, internal p. 5, introduces the problem and parliament analogy; §§2.3–2.4, internal pp. 11–14, describe ballots, promises and accepted decrees; §3.1, internal pp. 18–19 of the 1989 report, describes sharing the first phase across multiple decree numbers. Credit phase-1 coalescing to the paper. The simulation compares costs and safety outcomes; it does not claim that coalescing is a new idea.
+Lamport's corrected 2000 author copy, §2.1 internal p. 5, states ballot conditions B1–B3; §§2.3–2.4, internal pp. 11–14, describe ballots, promises and accepted decrees; §3.1, internal pp. 18–19 of the 1989 report, describes sharing the first phase across multiple decree numbers. Credit phase-1 coalescing to the paper. The simulation compares costs and safety outcomes; it does not claim that coalescing is a new idea.
 
 ## Deterministic message-count comparison
 
