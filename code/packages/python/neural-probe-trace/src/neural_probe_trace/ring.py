@@ -55,18 +55,32 @@ class ProbeRing:
             raise ValueError(
                 "budget_bytes cannot hold one entry and export reservation"
             )
+        wire_size = _HEADER.size + capacity * (8 + (probes + 7) // 8)
+        self._initialize_storage(budget, probes, capacity, bytearray(wire_size))
+        self._write_header(run, probe_set)
+
+    def _initialize_storage(
+        self,
+        budget: int,
+        probes: int,
+        capacity: int,
+        storage: bytearray,
+        *,
+        head: int = 0,
+        count: int = 0,
+        last_step: int | None = None,
+    ) -> None:
         self._budget = budget
         self._probes = probes
         self._capacity = capacity
         self._bitmap_width = (probes + 7) // 8
         self._slot_width = 8 + self._bitmap_width
-        self._wire_size = _HEADER.size + capacity * self._slot_width
-        self._buffer = bytearray(self._wire_size)
-        self._head = 0
-        self._count = 0
-        self._last_step: int | None = None
+        self._wire_size = len(storage)
+        self._buffer = storage
+        self._head = head
+        self._count = count
+        self._last_step = last_step
         self._reset_marker = object()
-        self._write_header(run, probe_set)
 
     @property
     def capacity(self) -> int:
@@ -243,8 +257,8 @@ def decode(
                 capacity,
                 head,
                 count,
-                run,
-                probe_set,
+                _run,
+                _probe_set,
             ) = fields
             if magic != _MAGIC or version != _VERSION or flags != 0 or reserved != 0:
                 raise ValueError("invalid magic, version, or reserved header field")
@@ -269,14 +283,14 @@ def decode(
             # before the copy. Even a read-only view can wrap mutable storage.
             if type(data) is bytes:
                 last_step = _validate_slots(data, head, count, capacity, width, probes)
-            ring = ProbeRing(budget, probes, run, probe_set)
-            # A bytearray slice assignment can copy a memoryview before
-            # assigning it.
-            with memoryview(ring._buffer) as target:
-                target[:] = raw
-    ring._head = head
-    ring._count = count
+            # Copy the contiguous wire image directly into its owned storage.
+            storage = bytearray(raw)
     if type(data) is not bytes:
-        last_step = _validate_slots(ring._buffer, head, count, capacity, width, probes)
-    ring._last_step = last_step
+        last_step = _validate_slots(storage, head, count, capacity, width, probes)
+
+    # The validated image already holds the header and both identities.
+    ring = ProbeRing.__new__(ProbeRing)
+    ring._initialize_storage(
+        budget, probes, capacity, storage, head=head, count=count, last_step=last_step
+    )
     return ring
