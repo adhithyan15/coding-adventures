@@ -277,6 +277,62 @@ def test_canonical_emission_matches_json_for_escapes_unicode_and_numbers():
     )
 
 
+def test_public_encode_emits_finite_float_tokens_without_json_dispatch():
+    values = [
+        0.0, -0.0, 0.1, 1e-7, 1e20, float.fromhex("0x1p-1074"),
+        sys.float_info.min, -sys.float_info.max,
+    ]
+    document = {"floats": values, "other": [False, True, 0]}
+    expected = (
+        b'{"floats":[0.0,-0.0,0.1,1e-07,1e+20,5e-324,'
+        b'2.2250738585072014e-308,-1.7976931348623157e+308],"other":[false,true,0]}'
+    )
+    dumps_code = json.dumps.__code__
+    dispatches = 0
+
+    def observe(frame, event, _arg):
+        nonlocal dispatches
+        if event == "call" and frame.f_code is dumps_code:
+            dispatches += 1
+
+    previous = sys.getprofile()
+    sys.setprofile(observe)
+    try:
+        encoded = encode_artifact(document)
+    finally:
+        sys.setprofile(previous)
+
+    assert encoded == expected
+    digest = hashlib.sha256(expected).hexdigest()
+    restored = read_artifact(encoded, expected_sha256=digest)
+    assert [value.hex() for value in restored["floats"]] == [
+        value.hex() for value in values
+    ]
+    assert tuple(type(value) for value in restored["other"]) == (bool, bool, int)
+    assert dispatches == 0
+
+
+def test_finite_float_token_counts_toward_aggregate_wire_limit():
+    fixed_wire = b'{"fill":"","float":-0.0}'
+    fill = "x" * (MAX_ARTIFACT_BYTES - len(fixed_wire))
+    expected = b'{"fill":"' + fill.encode() + b'","float":-0.0}'
+    assert len(expected) == MAX_ARTIFACT_BYTES
+    assert encode_artifact({"fill": fill, "float": -0.0}) == expected
+    with pytest.raises(ValueError, match="artifact exceeds the 32 KiB byte limit"):
+        encode_artifact({"fill": fill + "x", "float": -0.0})
+
+
+def test_float_writer_keeps_nonfinite_and_subclass_refusals():
+    class FloatSubclass(float):
+        pass
+
+    for value in (math.nan, math.inf, -math.inf):
+        with pytest.raises(ValueError, match="artifact numbers must be finite"):
+            encode_artifact({"value": value})
+    with pytest.raises(ValueError, match="non-JSON"):
+        encode_artifact({"value": FloatSubclass(1.0)})
+
+
 def _observe_artifact_utf8_checks(operation, *args, **kwargs):
     from sensor_gap_comparison.artifact import _bounded_utf8_size
 
