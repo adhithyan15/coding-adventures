@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from itertools import chain
 from typing import Literal
 
 __all__ = [
@@ -142,6 +143,11 @@ def _metrics(pairs: tuple[_Pair, ...]) -> PairedMetrics:
     simple_absolute = tuple(map(abs, simple))
     count = len(pairs)
     rank = (19 * count + 19) // 20 - 1
+    # Accumulate both sides together so canceling large terms preserve
+    # residuals that a separate subtraction for each pair would round away.
+    excess = math.fsum(
+        chain(candidate_absolute, (-error for error in simple_absolute))
+    ) / count
     return PairedMetrics(
         math.fsum(candidate) / count,
         math.fsum(simple) / count,
@@ -149,10 +155,7 @@ def _metrics(pairs: tuple[_Pair, ...]) -> PairedMetrics:
         math.fsum(simple_absolute) / count,
         sorted(candidate_absolute)[rank],
         sorted(simple_absolute)[rank],
-        math.fsum(
-            a - b for a, b in zip(candidate_absolute, simple_absolute, strict=True)
-        )
-        / count,
+        excess,
     )
 
 
