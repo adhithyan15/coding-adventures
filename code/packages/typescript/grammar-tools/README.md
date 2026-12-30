@@ -96,16 +96,26 @@ It lowers a parsed definition to ordered byte operations using the bounded
 dialect in [VER04za §5.2](../../../specs/VER04za-warrant-generated-parsers.md#52-typescript-byte-pattern-compilation).
 
 ```typescript
-import { compileByteTokenPattern, parseTokenGrammar } from "@coding-adventures/grammar-tools";
+import {
+  compileByteTokenMachineSource,
+  compileByteTokenPattern,
+  parseTokenGrammar,
+} from "@coding-adventures/grammar-tools";
 
 const grammar = parseTokenGrammar('NAME = /[A-Za-z_][A-Za-z_0-9]*/');
 const program = compileByteTokenPattern(grammar.definitions[0]);
+const typescript = compileByteTokenMachineSource([
+  ...grammar.skipDefinitions,
+  ...grammar.definitions,
+]);
 ```
 
 `program.entry` identifies the first operation. A split tries `first` before
 `second`. The emitter uses this ordering to retain leftmost alternatives and
-greedy repetitions. The scanner backend accounts for work across definitions
-and preserves UTF-8 byte boundaries.
+greedy repetitions. The emitted TypeScript exports `BYTE_TOKEN_START`,
+`advanceByteToken`, and `acceptedByteToken`. Acceptance gives the index of the
+definition in the supplied order. The document scanner accounts for
+checkpoints and scan work and preserves UTF-8 byte boundaries.
 
 ### Program
 
