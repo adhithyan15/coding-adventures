@@ -146,11 +146,8 @@ fn slice_faults_preserve_the_destination_and_allow_retry() {
     let wrong_axis = slice_graph((&[2, 3], input), (&[2, 1], output), [2, 0, 1, 1]);
     let zero_step = slice_graph((&[2, 3], input), (&[2, 1], output), [1, 1, 3, 0]);
     let wrong_shape = slice_graph((&[2, 3], input), (&[1, 2], output), [1, 1, 3, 2]);
-    let too_deep = slice_graph(
-        (&[2, 3, 1, 1, 1], input),
-        (&[2, 1, 1, 1, 1], output),
-        [1, 1, 3, 2],
-    );
+    let scalar = slice_graph((&[], input), (&[], output), [0, 0, 1, 1]);
+    let rank_mismatch = slice_graph((&[2, 3], input), (&[2, 1, 1], output), [1, 1, 3, 2]);
     let no_input = slice_graph((&[2, 3], unavailable), (&[2, 1], output), [1, 1, 3, 2]);
     let no_output = slice_graph((&[2, 3], input), (&[2, 1], unavailable), [1, 1, 3, 2]);
     let short_input = slice_graph((&[2, 3], short), (&[2, 1], output), [1, 1, 3, 2]);
@@ -165,7 +162,8 @@ fn slice_faults_preserve_the_destination_and_allow_retry() {
         wrong_axis,
         zero_step,
         wrong_shape,
-        too_deep,
+        scalar,
+        rank_mismatch,
         no_input,
         no_output,
         short_input,
@@ -285,4 +283,36 @@ fn generated_regions_agree_with_input_axis_filter() {
         free(&exec, input);
         free(&exec, output);
     }
+}
+
+#[test]
+fn rank_five_slice_can_be_planned_and_executed_on_metal() {
+    let Some(exec) = device() else { return };
+    let shape = Shape::from(&[2, 1, 3, 1, 2]);
+    let mut builder = matrix_ir::GraphBuilder::new();
+    let input = builder.input(DType::F32, shape.clone());
+    let output = builder.slice(&input, 2, 1, 3, 1);
+    builder.output(&output);
+    let graph = builder.build().unwrap();
+
+    // Deliberately give the planner a single capable registered device.
+    let mut cpu = profile();
+    cpu.supported_ops &= !(1 << 0x1c);
+    let (mut registry, _) = matrix_runtime::Registry::with_cpu(cpu);
+    let metal_id = registry.register("metal".into(), profile());
+    let placed = matrix_runtime::plan(&graph, &registry).unwrap();
+    placed.validate().unwrap();
+    assert!(placed.ops.iter().any(|op| matches!(
+        op, PlacedOp::Compute { op: Op::Slice { .. }, executor, .. } if *executor == metal_id
+    )));
+
+    let input = buffer(&exec, &(0..12).collect::<Vec<_>>());
+    let output = buffer(&exec, &[ORIGINAL; 8]);
+    let graph = slice_graph(
+        (&shape.dims, input),
+        (&[2, 1, 2, 1, 2], output),
+        [2, 1, 3, 1],
+    );
+    assert_done(execute(&exec, graph));
+    assert_eq!(download(&exec, output, 8), [2, 3, 4, 5, 8, 9, 10, 11]);
 }
