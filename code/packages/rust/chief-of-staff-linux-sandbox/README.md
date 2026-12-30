@@ -13,6 +13,13 @@ first instruction:
 | Landlock | can open only its own executable, the shared libraries, `/dev/null`, `/dev/urandom`, and the files the plan grants; no TCP; no abstract unix sockets or signals outside its own domain |
 | seccomp | an allowlist of syscalls; anything else kills the process (`SIGSYS`) |
 
+Randomness and the clock are not withheld from anyone: every agent may call
+`getrandom` and the clock syscalls and read `/dev/urandom`, with or without a
+`rand` or `time` capability (ambient, D18S S-P1a). Threads are the same:
+every agent may `clone` with `CLONE_THREAD`, with or without a `thread`
+capability, while a `clone` without it (a new process), or with any
+`CLONE_NEW*` namespace flag, is killed.
+
 It sits on top of `chief-of-staff-spawn-isolation`, which `apply` runs first.
 So the agent also starts with no inherited descriptors, a `/dev/null`
 stderr, and no terminal.
@@ -46,7 +53,8 @@ let child = command.spawn()?; // a spawn error if any step failed
 
 - **Killed by seccomp:**
   - `socket` and `socketpair`;
-  - `fork`, `vfork`, and `clone` without `CLONE_THREAD`;
+  - `fork`, `vfork`, `clone` without `CLONE_THREAD`, and `clone` with any
+    `CLONE_NEW*` namespace flag;
   - `io_uring_*`, `ptrace`, `kill` and its relatives, `bpf`, `mount`,
     `unshare`, `setns`, the `pidfd` family, SysV and POSIX IPC,
     `perf_event_open`, `userfaultfd` and `keyctl`;

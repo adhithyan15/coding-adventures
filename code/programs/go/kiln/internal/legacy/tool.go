@@ -1,7 +1,6 @@
 package legacy
 
 import (
-	"fmt"
 	"path"
 	"sort"
 	"strings"
@@ -59,7 +58,7 @@ func goModReplaces(gomod string) ([]string, error) {
 			continue
 		}
 		if norm != target {
-			return nil, fmt.Errorf("go.mod replace target %q contains a backslash", short(target))
+			return nil, errReplaceBackslash(short(target))
 		}
 		out = append(out, target)
 	}
@@ -103,7 +102,7 @@ func goWorkDirs(gowork string) ([]string, error) {
 	}
 	for _, d := range out {
 		if strings.Contains(d, "\\") {
-			return nil, fmt.Errorf("go.work use target %q contains a backslash", short(d))
+			return nil, errUseBackslash(short(d))
 		}
 	}
 	return append(out, reps...), nil
@@ -128,7 +127,7 @@ func (pl *planner) buildToolFiles() ([]string, error) {
 	add := func(base, target, from string) error {
 		dir := path.Join(base, target)
 		if dir == "." || dir == ".." || strings.HasPrefix(dir, "../") {
-			return fmt.Errorf("%s: target %q leaves the repository or names its root", from, short(target))
+			return errTargetLeaves(from, short(target))
 		}
 		if !seen[dir] {
 			seen[dir] = true
@@ -143,7 +142,7 @@ func (pl *planner) buildToolFiles() ([]string, error) {
 		}
 		targets, err := goWorkDirs(string(data))
 		if err != nil {
-			return nil, fmt.Errorf("go.work: %w", err)
+			return nil, wrap(msgGoWork, err)
 		}
 		for _, t := range targets {
 			if err := add(".", t, "go.work"); err != nil {
@@ -155,7 +154,7 @@ func (pl *planner) buildToolFiles() ([]string, error) {
 		mod := dirs[i] + "/go.mod"
 		if !pl.fileSet[mod] {
 			if dirs[i] == BuildToolPath {
-				return nil, fmt.Errorf("%s: not in the source tree", mod)
+				return nil, errNotInTree(mod)
 			}
 			continue // a used or replaced directory without go.mod is still hashed
 		}
@@ -165,7 +164,7 @@ func (pl *planner) buildToolFiles() ([]string, error) {
 		}
 		targets, err := goModReplaces(string(data))
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", mod, err)
+			return nil, wrap(mod, err)
 		}
 		for _, t := range targets {
 			if err := add(dirs[i], t, mod); err != nil {
@@ -180,7 +179,7 @@ func (pl *planner) buildToolFiles() ([]string, error) {
 		}
 	}
 	if len(pl.under(BuildToolPath)) == 0 {
-		return nil, fmt.Errorf("%s: no files in the source tree", BuildToolPath)
+		return nil, errNoFilesInTree(BuildToolPath)
 	}
 	for _, f := range []string{"go.work", "go.work.sum"} {
 		if pl.fileSet[f] {

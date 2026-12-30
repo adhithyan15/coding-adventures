@@ -35,7 +35,17 @@ export {
   type GraphPropertyBag,
   type GraphPropertyValue,
   type WeightedEdge,
+  type CondensationEdge,
+  type CondensationGraph,
 } from "./graph.js";
 export { LabeledDirectedGraph } from "./labeled-graph.js";
-export { toDot, toMermaid, toAsciiTable } from "./visualization.js";
-export type { DotOptions, MermaidOptions } from "./visualization.js";
+export {
+  toDot,
+  toMermaid,
+  toAsciiTable,
+  InvalidOptionError,
+  OutputLimitExceededError,
+  type DotOptions,
+  type MermaidOptions,
+  type AsciiTableOptions,
+} from "./visualization.js";

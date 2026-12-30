@@ -470,6 +470,21 @@ func compileGrammarTwigCommand(grammarPath, tokensPath, outputPath string, force
 		return 1
 	}
 
+	// F12: a `relex:` section tells a parser to re-read a token in another
+	// lexer mode when the grammar expects something else there. A Twig CST
+	// parser works on a token list that was lexed up front, so there is
+	// nothing to re-read: generating one would silently drop the section and
+	// misparse every input that needs it (a `/` read as division where a
+	// regex was meant, say). Refuse instead, even with --force, which only
+	// skips validation. A grammar without the section (Relex == nil) is
+	// unaffected.
+	if parserGrammar.Relex != nil {
+		fmt.Fprintln(os.Stderr, "UNSUPPORTED")
+		fmt.Fprintf(os.Stderr, "  %s has a relex: section (%d rule(s)); Twig parsers read a pre-lexed token list and cannot re-read tokens\n",
+			filepath.Base(grammarPath), len(parserGrammar.Relex))
+		return 1
+	}
+
 	tokenGrammar, err := grammartools.ParseTokenGrammar(string(tokensContent))
 	if err != nil {
 		// Fallback: empty token grammar

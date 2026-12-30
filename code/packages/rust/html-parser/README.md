@@ -110,6 +110,48 @@ The current parser surface includes:
   elements, and landmark-like regions such as `main`, `nav`, `aside`,
   `header`, and `footer`
 
+## Limits
+
+Markup is hostile input, so one parse is bounded by `HtmlParseOptions::limits`
+(see BR03 §7):
+
+| limit | default | past it |
+|---|---|---|
+| `max_input_bytes`, decoded UTF-8 | 64 MiB | `ParseError::InputTooLarge` |
+| `max_tree_depth`, at most 512 | 512 | the document ends there, or well short of it (see below), with one `tree-depth-limit` diagnostic |
+| `max_diagnostics` | 4,096 | counted in `diagnostics_dropped`; `tree-depth-limit` is stored anyway |
+| `max_copy_bytes` | 8 MiB | elements are no longer copied, with one diagnostic |
+
+To tell whether a parse was cut, look for `tree-depth-limit` in
+`parser_diagnostics`. It is there exactly once whenever the parser ended the
+document, even when the diagnostic limit was already reached (the list then
+holds one entry more than `max_diagnostics`). A tree you built yourself and
+pass to a browser projection is cut at 512 levels without a diagnostic.
+
+The document can end 64 or more levels short of `max_tree_depth`. The parser
+counts its open elements (or the current element's depth, if greater), a
+missing `html` or `body`, implied table sections, up to 64 pending formatting
+elements and the new element. Content moved out in front of a table stays on
+the open stack above the table but sits beside it in the tree, so repeating
+`<table><div>` ends the document with the tree about half as deep as the limit.
+The tree is never deeper than the limit.
+
+```rust
+use coding_adventures_html_parser::{
+    parse_html_with_diagnostics_and_options, HtmlParseOptions, HtmlParserLimits,
+};
+
+let options = HtmlParseOptions {
+    limits: HtmlParserLimits {
+        max_input_bytes: 1 << 20,
+        ..HtmlParserLimits::default()
+    },
+    ..HtmlParseOptions::default()
+};
+let output = parse_html_with_diagnostics_and_options("<p>Hi", options).unwrap();
+assert_eq!(output.diagnostics_dropped, 0);
+```
+
 ## Browser-Readiness Completion Boundary
 
 The browser-readiness pass is complete when `BrowserDocument` exposes stable,
@@ -190,8 +232,9 @@ exact report with `--write-report` or `--check-report`. The Rust integration
 tests also parse that report and compare its local corpus counts against the
 checked tree-construction and tokenizer fixtures.
 
-The prioritized completion queue and intake rules live in
-`CONFORMANCE-BACKLOG.md`.
+Open work is tracked in GitHub issues labelled
+[`venture`](https://github.com/adhithyan15/coding-adventures/issues?q=is%3Aopen+label%3Aventure).
+The completion boundary and intake rules live in `CONFORMANCE-BACKLOG.md`.
 
 Tree-construction data also carries legacy `#errors` rows. The shared test
 loader retains those rows and the main tree-construction test ratchets whether

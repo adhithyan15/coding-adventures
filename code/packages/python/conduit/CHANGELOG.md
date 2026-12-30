@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Changed — tests ported off pytest
+
+- Ported the test suite off `pytest` / `pytest-cov` onto the zero-dependency
+  `coding_adventures_test_bootstrap` TAP v14 harness. Every module under `tests/`
+  runs standalone and `tests/run_tests.py` registers them all into one
+  deterministic `Suite`; all 134 tests are preserved (126 methods of the `Test*` classes
+  plus the 8 real-socket E2E tests), `unittest.mock` usage is unchanged.
+- `pytest.raises` became the shared `raises(...)` and collection (including `Test*` class methods) became `register_namespace`, both from `coding_adventures_test_bootstrap`.
+  The module-scoped `server` fixture became a lazily started shared server that
+  `shutdown()` stops after the run.
+- `BUILD` / `BUILD_windows` still build the Rust extension, then run
+  `tests/run_tests.py` with `PYTHONPATH` including `../test-bootstrap/src`; the
+  virtualenv and `pytest` / `pytest-cov` installs and `[tool.pytest.ini_options]`
+  were removed (the former `--cov-fail-under=80` gate is no longer enforced).
+
+
 ### Fixed — Windows build
 
 - Added `BUILD_windows` and made the extension's `build.rs` find the Python

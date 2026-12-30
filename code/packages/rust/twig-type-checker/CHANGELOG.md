@@ -1,5 +1,44 @@
 # Changelog — twig-type-checker
 
+## Unreleased — TW06c finite parsed-guard Warrant binding
+
+### Tests
+
+- Bind actual facts from 242 parsed strict-source guard fixtures to the existing
+  unchanged Warrant consequence kernel over all 49 environments in the declared
+  two-variable domain. Check exact source shape, independent branch/predicate
+  semantics, conservative no-fact rows and nonvacuous evaluation totals.
+- Add actual checker sink controls for atomic/conjunction/nested-negation facts
+  and conservative false-conjunction, shadowed-builtin and opaque-child cases.
+- Check the actual Warrant kernel truth table and hold one independently false
+  consequence fixed across wrong-input and checked constant-true model controls.
+- This is finite test evidence, not new guard syntax, a production proof API,
+  unbounded soundness, complete source admission or coverage qualification.
+
+
+## Unreleased — TW06b bounded return obligations
+
+### Added
+
+- Explicit function return annotations check the final body expression using
+  bounded literal and same-frame formal evidence. Strict mode refuses unsafe
+  and unknown outcomes; lenient mode diagnoses known unsafe outcomes while
+  preserving acceptance. Lowercase `any` opts out.
+- Known non-integer results under integer range or membership annotations are
+  classified as unsafe; unknown integer range facts remain unknown.
+- Return diagnostics retain parser-provided final-expression positions, including
+  compound expressions and string literals.
+
+### Tests
+
+- Added checked Warrant policy evaluation over all 18 valid Boolean encodings,
+  explicit rejection of 14 invalid encodings, and actual parsed-source checker
+  binding for finite literal/range/member/kind cases in every mode. Wrong-input
+  and parsed constant-true model controls preserve the same refused record.
+- Added parsed-source coverage for return annotation retention, mode behavior,
+  range and membership boundaries, parameter identity, duplicate names,
+  opaque annotations, and known wrong-kind values.
+
 ## Unreleased — LANG86 same-program direct-call base-kind checks
 
 ### Added

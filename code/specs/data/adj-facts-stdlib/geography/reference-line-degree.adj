@@ -50,10 +50,11 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME sentence already quoted
 % inside `reference-lines.adj`'s own header, from the SAME NOAA NESDIS "What
-% Is a Solstice?" page that table already cites -- no new WebFetch, only a
-% different schema decoding a different clause of that already-verified
-% quote. `trust authoritative` -- the same tier the parent table already
-% carries (NOAA NESDIS is a primary U.S. government reference).
+% Is a Solstice?" page that table already cites -- copied and not re-checked
+% against the page at authoring; only the schema differs, decoding a different
+% clause of that already-verified quote. `trust authoritative` -- the same tier
+% the parent table already carries (NOAA NESDIS is a primary U.S. government
+% reference).
 % (See ../README.md.)
 % ============================================================================
 

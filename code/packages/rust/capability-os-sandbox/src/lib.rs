@@ -76,11 +76,25 @@ impl fmt::Display for OsFamily {
 /// [`SandboxPlan::launch_preconditions`]). Lowering in this crate never
 /// produces `Advisory` any more: what used to be advisory is now routed
 /// through the broker, or reported as unsupported.
+///
+/// `Ambient` is different from both: it is launchable, and it claims
+/// nothing. It exists so that a plan can be truthful about the capabilities
+/// the base sandbox cannot withhold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SandboxCoverage {
     Direct,
     Brokered,
     LaunchTime,
+    /// Granted to every agent by the base sandbox, declared or not; not
+    /// enforced per capability (D18S S-P1a). Today that is `rand:read`,
+    /// `time:read`, `time:sleep`, `thread:spawn` and `thread:message`: a
+    /// program cannot run without the OS random source and the clock, and
+    /// Rust std and most runtimes need threads.
+    ///
+    /// So the absence of such a rule says nothing. A manifest with no
+    /// `rand`, `time` or `thread` capability does **not** make its agent
+    /// deterministic, replayable or single-threaded.
+    Ambient,
     /// Narrows a class of behaviour without constraining the exact target.
     /// A defence, not an enforcement claim, so never a grant (S-P2).
     Advisory,
@@ -95,6 +109,7 @@ impl SandboxCoverage {
             Self::Direct => "direct",
             Self::Brokered => "brokered",
             Self::LaunchTime => "launch_time",
+            Self::Ambient => "ambient",
             Self::Advisory => "advisory",
             Self::Unsupported => "unsupported",
         }
@@ -127,7 +142,10 @@ impl SandboxRule {
     }
 
     pub fn is_native(&self) -> bool {
-        self.coverage != SandboxCoverage::Unsupported && !self.primitive.contains("host_broker")
+        !matches!(
+            self.coverage,
+            SandboxCoverage::Unsupported | SandboxCoverage::Ambient
+        ) && !self.primitive.contains("host_broker")
     }
 }
 
@@ -386,9 +404,12 @@ impl SandboxPlan {
                 SandboxCoverage::Unsupported => {
                     rejections.push(PlanRejection::UnsupportedRule(key))
                 }
+                // `Ambient` launches: the declaration is true, it just
+                // restricts nothing (S-P1a).
                 SandboxCoverage::Direct
                 | SandboxCoverage::Brokered
-                | SandboxCoverage::LaunchTime => {}
+                | SandboxCoverage::LaunchTime
+                | SandboxCoverage::Ambient => {}
             }
         }
         if rejections.is_empty() {
@@ -414,12 +435,16 @@ impl SandboxPlan {
                 SandboxCoverage::Direct => summary.direct_rules += 1,
                 SandboxCoverage::Brokered => summary.brokered_rules += 1,
                 SandboxCoverage::LaunchTime => summary.launch_time_rules += 1,
+                SandboxCoverage::Ambient => summary.ambient_rules += 1,
                 SandboxCoverage::Advisory => summary.advisory_rules += 1,
                 SandboxCoverage::Unsupported => summary.unsupported_rules += 1,
             }
             if rule.primitive.contains("host_broker") {
                 summary.host_broker_rules += 1;
-            } else if rule.coverage != SandboxCoverage::Unsupported {
+            } else if !matches!(
+                rule.coverage,
+                SandboxCoverage::Unsupported | SandboxCoverage::Ambient
+            ) {
                 summary.native_rules += 1;
             }
         }
@@ -440,6 +465,9 @@ pub struct SandboxPlanSummary {
     pub direct_rules: usize,
     pub brokered_rules: usize,
     pub launch_time_rules: usize,
+    /// Rules that restrict nothing because the base grants their class to
+    /// every agent. Never part of the brokered or native counts.
+    pub ambient_rules: usize,
     pub advisory_rules: usize,
     pub unsupported_rules: usize,
     pub native_rules: usize,
@@ -464,6 +492,7 @@ impl Default for SandboxPlanSummary {
             direct_rules: 0,
             brokered_rules: 0,
             launch_time_rules: 0,
+            ambient_rules: 0,
             advisory_rules: 0,
             unsupported_rules: 0,
             native_rules: 0,
@@ -938,33 +967,45 @@ fn lower_capability(capability: &Capability, os: OsFamily) -> SandboxRule {
 /// The lowering, cross-platform rules first.
 ///
 /// A `Direct` label is an enforcement claim: the kernel primitive names the
-/// exact target the manifest declared (S-P2). Three classes of grant can
-/// never meet that on any platform, so they are settled here, before any
-/// platform table is consulted, and no table can round them up:
+/// exact target the manifest declared (S-P2). A `Brokered` label is one too:
+/// the base denies the operation, so the broker is the only way to it. Some
+/// classes of grant have the same answer on every platform, so they are
+/// settled here, before any platform table is consulted, and no table can
+/// round them up:
 ///
 /// ```text
 ///   category / target        every OS                 why
 ///   ----------------------   ----------------------   ------------------------------
 ///   ffi:*                    Unsupported              in-process code; nothing to broker (S-K6, S-I6)
-///   thread:*                 Unsupported              threads share the agent's address space;
-///                                                     no primitive names a worker role and
-///                                                     no broker can start one inside the agent
 ///   ui:*                     Unsupported              a view or DOM node lives in the agent's
 ///                                                     process; no primitive names one view
 ///                                                     and no UI broker exists
 ///   proc:*                   Brokered (host_broker)   no primitive names a program or a PID;
 ///                                                     the supervisor spawns (spawn_verified)
 ///   net:*                    Brokered (host_broker)   no unprivileged primitive names a host
-///   rand:read                Brokered (host_broker)   no primitive scopes getrandom or
-///                                                     /dev/urandom; the broker serves entropy,
-///                                                     which a simulated host can also seed
+///   rand:read                Ambient (base)           every agent has getrandom and
+///   time:read, time:sleep    Ambient (base)           /dev/urandom, and the clock; libc and
+///                                                     Rust std cannot run without them (S-P1a)
+///   thread:*                 Ambient (base)           every agent may create threads and pass
+///                                                     data between them; Rust std and most
+///                                                     runtimes need them (S-P1a)
 ///   Direct + wildcard        Brokered (host_broker)   "*", "**", globs: nothing exact to name
 /// ```
 ///
-/// `thread` and `ui` are D21's nondeterminism categories (VER00 §6.3). Being
-/// unsupported here means a manifest that declares them cannot launch under
-/// a kernel sandbox at all (S-P3): it is never quietly run with the thread or
-/// view authority left unconfined.
+/// `ui` is one of D21's nondeterminism categories (VER00 §6.3). Being
+/// unsupported here means a manifest that declares it cannot launch under
+/// a kernel sandbox at all (S-P3): it is never quietly run with the view
+/// authority left unconfined.
+///
+/// `rand`, `time` and `thread` are D21's too, but they are **not** controlled
+/// here: an agent without them is not deterministic (D18S S-P1a). Anything
+/// that needs determinism needs a separate mechanism.
+///
+/// Threads are `Ambient` rather than `Unsupported` because of what the base
+/// does, not what a primitive could do. The base policy already lets every
+/// agent create threads (the Linux filter allows `clone(CLONE_THREAD)`), so
+/// refusing only the manifest that *admits* to a worker pool confined nothing
+/// and misstated the cage (#22549).
 ///
 /// Portable has no kernel boundary at all, so everything else on it is the
 /// broker; `launch_preconditions` refuses it anyway (`NoKernelBoundary`).
@@ -977,18 +1018,36 @@ fn lower_rule(capability: &Capability, os: OsFamily) -> (String, SandboxCoverage
                 "native code runs inside the agent's own address space; no sandbox can target-scope it and no broker can perform it",
             )
         }
-        Category::Thread => {
-            return (
-                format!("{os}.thread.unenforceable"),
-                SandboxCoverage::Unsupported,
-                "threads run inside the agent's own address space; seccomp, Seatbelt, AppContainer, Capsicum and pledge can refuse thread creation but cannot scope it to a worker role, and no broker can start a thread inside the agent",
-            )
-        }
         Category::Ui => {
             return (
                 format!("{os}.ui.unenforceable"),
                 SandboxCoverage::Unsupported,
                 "a view or DOM node lives inside the agent's own process or display session; no sandbox primitive can scope access to one view and no UI broker exists",
+            )
+        }
+        // Settled for Portable too: with no kernel boundary there is, if
+        // anything, even less to stop a process reading either.
+        Category::Rand => {
+            return (
+                format!("{os}.base.ambient_entropy"),
+                SandboxCoverage::Ambient,
+                "every agent has the OS random source, declared or not: libc and Rust std need it, so the base grants it and no rule enforces this capability; a manifest without it is not deterministic",
+            )
+        }
+        Category::Time => {
+            return (
+                format!("{os}.base.ambient_clock"),
+                SandboxCoverage::Ambient,
+                "every agent can read and wait on the clock, declared or not: the runtime needs it and the vDSO and CPU counters are outside any syscall filter, so no rule enforces this capability; a manifest without it is not deterministic",
+            )
+        }
+        // Both actions, any target: a worker role is a name inside the
+        // agent's own address space, which the base neither sees nor limits.
+        Category::Thread => {
+            return (
+                format!("{os}.base.ambient_threads"),
+                SandboxCoverage::Ambient,
+                "every agent may create threads and pass data between them, declared or not: Rust std and most runtimes need them, so the base grants them and no rule enforces this capability or its role; an agent without it is not single-threaded",
             )
         }
         _ => {}
@@ -1017,13 +1076,6 @@ fn lower_rule(capability: &Capability, os: OsFamily) -> (String, SandboxCoverage
                 format!("{os}.host_broker.net"),
                 SandboxCoverage::Brokered,
                 "no unprivileged primitive can scope a socket to one host, so the broker makes the connection",
-            )
-        }
-        Category::Rand => {
-            return (
-                format!("{os}.host_broker.entropy"),
-                SandboxCoverage::Brokered,
-                "no platform primitive can scope getrandom or /dev/urandom reads, so the broker serves entropy, as it answers the clock",
             )
         }
         _ => {}
@@ -1135,11 +1187,6 @@ fn lower_linux(capability: &Capability) -> (&'static str, SandboxCoverage, &'sta
             SandboxCoverage::LaunchTime,
             "environment capabilities are enforced by constructing the child env block",
         ),
-        Category::Time => (
-            "linux.host_broker.clock",
-            SandboxCoverage::Brokered,
-            "time reads cannot be target-scoped by seccomp, so the broker answers them",
-        ),
         Category::Stdin | Category::Stdout => (
             "linux.fd_table",
             SandboxCoverage::LaunchTime,
@@ -1149,6 +1196,7 @@ fn lower_linux(capability: &Capability) -> (&'static str, SandboxCoverage, &'sta
         | Category::Proc
         | Category::Ffi
         | Category::Rand
+        | Category::Time
         | Category::Thread
         | Category::Ui => unreachable_lowering(),
     }
@@ -1175,11 +1223,6 @@ fn lower_macos(capability: &Capability) -> (&'static str, SandboxCoverage, &'sta
             SandboxCoverage::LaunchTime,
             "stdio authority is selected through inherited descriptors",
         ),
-        Category::Time => (
-            "macos.host_broker.clock",
-            SandboxCoverage::Brokered,
-            "Seatbelt cannot target-scope time reads, so the broker answers them",
-        ),
         Category::Fs => (
             "macos.seatbelt.profile",
             SandboxCoverage::Direct,
@@ -1189,6 +1232,7 @@ fn lower_macos(capability: &Capability) -> (&'static str, SandboxCoverage, &'sta
         | Category::Proc
         | Category::Ffi
         | Category::Rand
+        | Category::Time
         | Category::Thread
         | Category::Ui => unreachable_lowering(),
     }
@@ -1206,11 +1250,6 @@ fn lower_windows(capability: &Capability) -> (&'static str, SandboxCoverage, &'s
             SandboxCoverage::LaunchTime,
             "the child environment block is built from the manifest allowlist",
         ),
-        Category::Time => (
-            "windows.host_broker.clock",
-            SandboxCoverage::Brokered,
-            "Windows sandbox primitives cannot target-scope time reads, so the broker answers them",
-        ),
         Category::Stdin | Category::Stdout => (
             "windows.handle_inheritance",
             SandboxCoverage::LaunchTime,
@@ -1220,6 +1259,7 @@ fn lower_windows(capability: &Capability) -> (&'static str, SandboxCoverage, &'s
         | Category::Proc
         | Category::Ffi
         | Category::Rand
+        | Category::Time
         | Category::Thread
         | Category::Ui => unreachable_lowering(),
     }
@@ -1237,11 +1277,6 @@ fn lower_freebsd(capability: &Capability) -> (&'static str, SandboxCoverage, &'s
             SandboxCoverage::LaunchTime,
             "the child environment is built from the manifest allowlist",
         ),
-        Category::Time => (
-            "freebsd.host_broker.clock",
-            SandboxCoverage::Brokered,
-            "capability mode cannot target-scope time reads, so the broker answers them",
-        ),
         Category::Stdin | Category::Stdout => (
             "freebsd.capsicum.fd_rights",
             SandboxCoverage::LaunchTime,
@@ -1251,6 +1286,7 @@ fn lower_freebsd(capability: &Capability) -> (&'static str, SandboxCoverage, &'s
         | Category::Proc
         | Category::Ffi
         | Category::Rand
+        | Category::Time
         | Category::Thread
         | Category::Ui => unreachable_lowering(),
     }
@@ -1273,15 +1309,11 @@ fn lower_openbsd(capability: &Capability) -> (&'static str, SandboxCoverage, &'s
             SandboxCoverage::LaunchTime,
             "stdio authority is selected by inherited descriptors",
         ),
-        Category::Time => (
-            "openbsd.host_broker.clock",
-            SandboxCoverage::Brokered,
-            "pledge cannot target-scope time reads, so the broker answers them",
-        ),
         Category::Net
         | Category::Proc
         | Category::Ffi
         | Category::Rand
+        | Category::Time
         | Category::Thread
         | Category::Ui => unreachable_lowering(),
     }
@@ -1511,18 +1543,15 @@ mod tests {
     }
 
     #[test]
-    fn thread_and_ui_are_unsupported_on_every_platform() {
-        // D21 nondeterminism categories that live in the agent's own
-        // process. No platform can scope them and no broker can perform
-        // them, so a plan holding one must refuse to launch (S-P3), never
+    fn ui_is_unsupported_on_every_platform() {
+        // A D21 nondeterminism category that lives in the agent's own
+        // process. No platform can scope it and no broker can perform
+        // it, so a plan holding one must refuse to launch (S-P3), never
         // run with the authority silently unconfined.
         use Action::*;
         use Category::*;
         for os in OsFamily::all_supported() {
             for (category, action, target) in [
-                (Thread, Spawn, "decode-pool"),
-                (Thread, Message, "decode-pool"),
-                (Thread, Spawn, "*"),
                 (Ui, Read, "#editor"),
                 (Ui, Write, "#editor"),
                 (Ui, Event, "*"),
@@ -1553,51 +1582,131 @@ mod tests {
         }
     }
 
+    /// The five capability classes the base sandbox hands every agent
+    /// (D18S S-P1a). Written out here, not read from the lowering, so that a
+    /// change to either side has to be made twice and on purpose.
+    const AMBIENT: [(Category, Action, &str); 5] = [
+        (Category::Rand, Action::Read, "ambient_entropy"),
+        (Category::Time, Action::Read, "ambient_clock"),
+        (Category::Time, Action::Sleep, "ambient_clock"),
+        (Category::Thread, Action::Spawn, "ambient_threads"),
+        (Category::Thread, Action::Message, "ambient_threads"),
+    ];
+
     #[test]
-    fn ambient_randomness_is_brokered_like_the_clock() {
-        // No kernel primitive can scope getrandom or /dev/urandom, so the
-        // broker serves entropy. That is a launchable coverage, unlike
-        // thread and ui, and it is never labelled Direct.
-        let rand = Capability::new(Category::Rand, Action::Read, "*", "session ids").unwrap();
-        for os in kernel_oses() {
-            let rule = lower_capability(&rand, os);
-            assert_eq!(rule.coverage, SandboxCoverage::Brokered, "{os}");
-            assert_eq!(rule.primitive, format!("{os}.host_broker.entropy"));
-            let mut plan = SandboxPlan::empty("rust/keys", os);
-            plan.rules.push(rule);
-            assert_eq!(plan.launch_preconditions(), Ok(()), "{os}");
-            let summary = plan.summary();
-            assert_eq!(summary.brokered_rules, 1, "{os}");
-            assert_eq!(summary.host_broker_rules, 1, "{os}");
+    fn rand_time_and_thread_are_ambient_on_every_platform() {
+        // Every applier gives every agent entropy, the clock and threads, so
+        // no rule may claim to enforce any of them (#22161, #22549).
+        for os in OsFamily::all_supported() {
+            for (category, action, primitive) in AMBIENT {
+                let capability = Capability::new(category, action, "*", "x").unwrap();
+                let rule = lower_capability(&capability, os);
+                let what = format!("{os} {category}:{action}");
+                assert_eq!(rule.coverage.as_str(), "ambient", "{what}");
+                assert_eq!(rule.primitive, format!("{os}.base.{primitive}"), "{what}");
+                // Ambient is not enforcement of any kind.
+                assert!(!rule.is_native(), "{what}");
+
+                let mut plan = SandboxPlan::empty("rust/keys", os);
+                plan.rules.push(rule);
+                // The declaration is honest, so it launches. Portable is
+                // refused for its own reason, never for this rule.
+                let expected = if os == OsFamily::Portable {
+                    Err(vec![PlanRejection::NoKernelBoundary])
+                } else {
+                    Ok(())
+                };
+                assert_eq!(plan.launch_preconditions(), expected, "{what}");
+                let summary = plan.summary();
+                assert_eq!(summary.brokered_rules, 0, "{what}");
+                assert_eq!(summary.host_broker_rules, 0, "{what}");
+                assert_eq!(summary.native_rules, 0, "{what}");
+            }
         }
     }
 
     #[test]
-    fn a_manifest_declaring_a_thread_cannot_launch() {
-        // End to end from JSON: the thread rule is planned, reported as
-        // unsupported, and the launch is refused on every kernel OS, while
-        // the brokered rand rule alongside it is fine.
-        let manifest = r#"{
-          "version": 1,
-          "package": "rust/decoder",
-          "capabilities": [
-            {"category": "rand", "action": "read", "target": "*",
-             "justification": "Seeds the shuffle of the work queue."},
-            {"category": "thread", "action": "spawn", "target": "decode-pool",
-             "justification": "Decodes frames on worker threads."}
-          ],
-          "justification": "A frame decoder with a worker pool."
-        }"#;
-        for os in kernel_oses() {
-            let plan = plan_from_json(manifest, os).unwrap();
-            assert_eq!(plan.summary().unsupported_rules, 1, "{os}");
-            assert_eq!(
-                plan.launch_preconditions(),
-                Err(vec![PlanRejection::UnsupportedRule(
-                    "thread:spawn:decode-pool".to_string()
-                )]),
-                "{os}"
+    fn a_manifest_declaring_a_thread_launches() {
+        // End to end from JSON (#22549). The base already lets every agent
+        // create threads, so a manifest that says so is telling the truth and
+        // must not be the one that is refused. A role name and the wildcard
+        // lower alike: there is nothing narrower to grant in either case.
+        for target in ["decode-pool", "*"] {
+            let manifest = format!(
+                r#"{{
+                  "version": 1,
+                  "package": "rust/decoder",
+                  "capabilities": [
+                    {{"category": "thread", "action": "spawn", "target": "{target}",
+                     "justification": "Decodes frames on worker threads."}},
+                    {{"category": "thread", "action": "message", "target": "{target}",
+                     "justification": "Sends frames to the workers."}}
+                  ],
+                  "justification": "A frame decoder with a worker pool."
+                }}"#
             );
+            for os in kernel_oses() {
+                let plan = plan_from_json(&manifest, os).unwrap();
+                assert_eq!(plan.launch_preconditions(), Ok(()), "{os} {target}");
+                let summary = plan.summary();
+                assert_eq!(summary.ambient_rules, 2, "{os} {target}");
+                assert_eq!(summary.unsupported_rules, 0, "{os} {target}");
+                assert_eq!(summary.native_rules, 0, "{os} {target}");
+                assert_eq!(summary.host_broker_rules, 0, "{os} {target}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_modelled_bases_without_a_filter_test_withhold_no_ambient_class() {
+        // Linux has a seccomp program and macOS a profile text, and their
+        // appliers' tests run them. Windows, FreeBSD and OpenBSD have only
+        // this list to read at the plan level, so it is pinned exactly: a
+        // primitive added here has to be checked against the `ambient` labels
+        // before this test will pass again.
+        //
+        //   primitive                         leaves threads, clock, entropy?
+        //   --------------------------------  --------------------------------
+        //   AppContainer, no capabilities     yes: gates named resources only
+        //   job object, no child processes    yes: counts processes, not threads
+        //   Capsicum capability mode          yes: cuts off global namespaces
+        //   pledge("stdio")                   yes: the promise includes them
+        //   empty env, closed descriptors     yes: nothing to do with any
+        let expected: [(OsFamily, &[&str]); 3] = [
+            (
+                OsFamily::Windows,
+                &[
+                    "windows.appcontainer.no_capabilities",
+                    "windows.job_object.no_child_processes",
+                    "windows.createprocess.empty_environment_block",
+                    "windows.handle_inheritance.explicit_list",
+                ],
+            ),
+            (
+                OsFamily::FreeBsd,
+                &[
+                    "freebsd.capsicum.capability_mode",
+                    "freebsd.posix_spawn.empty_env",
+                    "freebsd.closefrom.inherited_fds",
+                ],
+            ),
+            (
+                OsFamily::OpenBsd,
+                &[
+                    "openbsd.pledge.stdio_only",
+                    "openbsd.unveil.lock_empty",
+                    "openbsd.execve.empty_env",
+                    "openbsd.closefrom.inherited_fds",
+                ],
+            ),
+        ];
+        for (os, primitives) in expected {
+            assert_eq!(BasePolicy::for_os(os).primitives, primitives, "{os}");
+            for (category, action, _) in AMBIENT {
+                let capability = Capability::new(category, action, "*", "x").unwrap();
+                let rule = lower_capability(&capability, os);
+                assert_eq!(rule.coverage, SandboxCoverage::Ambient, "{os} {category}");
+            }
         }
     }
 

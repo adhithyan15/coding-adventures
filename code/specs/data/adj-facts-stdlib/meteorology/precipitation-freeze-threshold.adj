@@ -3,6 +3,11 @@
 % threshold in degrees Fahrenheit an already-cited NWS sentence states,
 % decoded as its own row (adj-facts-stdlib, METEOROLOGY).
 % ============================================================================
+% NOTE (#15199): `precipitation-types.adj` now cites NOAA NESDIS and NSSL. Where
+% this header says that table quotes the NWS Glossary or NWS, it means the
+% sentences recorded in its header comments, no longer its citations. This
+% table still cites weather.gov, which blocks automated access.
+%
 % A sibling to the already-shipped `precipitation-types.adj`
 % (`precip_form(precip, form)`, ONE defining physical form per precipitation
 % type — freezing_rain → glaze_of_ice). That table's own header already
@@ -42,11 +47,11 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME NWS sentence
 % `precipitation-types.adj`'s own header already quotes in full for
-% freezing_rain -- no new WebFetch, only a different schema decoding the
-% numeric clause as its own row instead of folding the whole sentence into
-% one compound `form` atom. `trust authoritative` -- the same tier
-% `precipitation-types.adj` already carries (NOAA NWS, a primary U.S.
-% government source).
+% freezing_rain -- copied and not re-checked against the page at authoring;
+% only the schema differs, decoding the numeric clause as its own row instead
+% of folding the whole sentence into one compound `form` atom. `trust
+% authoritative` -- the same tier `precipitation-types.adj` already carries
+% (NOAA NWS, a primary U.S. government source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

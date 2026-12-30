@@ -10,7 +10,11 @@ capped at Tier 1.
 The adapter resolves `~/` only against an explicit home directory. It rejects
 missing paths, final-component symlinks, directories, devices, files of any
 other length, and path replacement detected between inspection and the opened
-file handle. Error messages expose neither configured paths nor key bytes. It
+file handle. On Unix, each key file and every directory above it must also be
+owned by the effective user or root and not writable by group or other (a sticky
+ancestor such as `/tmp` excepted), and no directory on the path may be a
+symlink; 0644 files in 0755 directories are fine. Windows ACLs are not yet
+inspected. Error messages expose neither configured paths nor key bytes. It
 never reads the process environment or writes key material.
 
 ## Validation

@@ -25,16 +25,16 @@ reusable package, so you can pick up just the part you need.
 <!-- readme-stats:begin -->
 | Measure | Count |
 |---|---:|
-| Commits on `main` | 19,190 |
-| Packages | 6,286 |
+| Commits on `main` | 19,759 |
+| Packages | 6,354 |
 | Host language lanes | 18 |
-| Programs and apps | 241 |
-| Specifications | 2,884 |
-| Lesson files (one per recorded mistake) | 2,962 |
-| Packages with a capability manifest | 4,325 |
-| Grammar families | 63 |
+| Programs and apps | 256 |
+| Specifications | 3,083 |
+| Lesson files (one per recorded mistake) | 3,402 |
+| Packages with a capability manifest | 4,464 |
+| Grammar families | 66 |
 
-As of `80a90c7cfc3f` (2026-12-17).
+As of `466d81d8cd03` (2026-12-28).
 <!-- readme-stats:end -->
 
 Agent platforms are recorded in git: of the merged pull requests, 8,872 came
@@ -72,16 +72,29 @@ rigor varies by lane.
 | Line | Flagship products |
 |---|---|
 | **Developer infrastructure** | build tool, Kiln, Forme, CLI Builder, scaffold generator |
-| **Trust and security** | Warrant, proof kernel, capability security, adjudication (research), vault-pm |
+| **Trust and security** | Warrant, proof kernel, capability security, SafeX (building blocks), adjudication (research), vault-pm |
 | **Languages and compilers** | grammar engine, Lattice, Twig, Nib, language platform (IIR, AOT, JIT) |
 | **Interfaces and apps** | Mosaic, Trestle, Engram, Journal, Venture browser |
 | **Systems and data** | database from NAND cells up, mini-sqlite, conduit, compression, board VM |
-| **Machines** | build-a-computer, gate-level vintage CPUs, silicon stack, SPICE, neural lab |
+| **Machines** | build-a-computer, Ingot, gate-level vintage CPUs, silicon stack, SPICE, neural lab |
 | [**Learn**](https://adhithyan15.github.io/coding-adventures/#paths) | human-language curriculum, books, visualizers |
 
 Forty-four Rust packages model processors at gate level, from the Manchester
 Baby and the PDP-8 through the Z80, 6502 and IBM System/360 to ARMv7, AArch64
-and x86-64. Scope notes: the JavaScript work is a test262 parse-level gate, not
+and x86-64. [Ingot](./code/specs/ING00-ingot-cpu-family.md) is a CPU family of
+our own, wired from our own gates: Ingot-4 runs Nib programs as a netlist and is
+machine-checked against its instruction-set model (`checked`, not proved), while
+[Ingot-8](./code/specs/ING07-ingot-8.md) and a [brick kit](./code/specs/ING05-ingot-brick-kit-v1.md)
+of reusable hardware blocks are in progress; nothing has been fabricated.
+
+[SafeX](./code/specs/SAFEX00-checked-pattern-language.md) is a pattern language
+designed to be safe by construction: front ends (its own readable syntax, a
+bounded regex import, and Pomsky- and Rosie-style subsets) lower to one
+[metered pattern VM](./code/specs/SAFEX21-pattern-vm.md) that never backtracks
+and runs under explicit budgets. It is a track, not a finished engine: its
+safety claims stay `not-live` until their evidence passes.
+
+Scope notes: the JavaScript work is a test262 parse-level gate, not
 an engine; the TLS and X.509 packages are a Web PKI foundation and explicitly
 not an endpoint; nothing here is published to a package registry; the 18 host
 languages are tested ports and mirrors, not 18 independently proved

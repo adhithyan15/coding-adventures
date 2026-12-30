@@ -23,6 +23,12 @@ MIGRATION_BASE_COMMIT = "c79cf8564c91836c271be3c3846229631006c1f3"
 MIGRATION_HARNESS_PATH = "code/scripts/validate_dsp_filter_assurance_inventory.py"
 MIGRATION_HARNESS_BASE_BLOB = "d209f13418af5fb17b582b7c78989dc5416a84f9"
 EXPECTED_SOURCE_MIGRATIONS = {
+    "code/packages/rust/test-bootstrap/src/fuzz.rs": (
+        "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
+        "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
+        "3064693111b983e7c2cb9d5a15dde8d2753768ed",
+        "#22882 Rust fuzz engine: guarded budgets (iteration/time/input-size caps) for IIR pipeline fuzzing",
+    ),
     "code/packages/python/test-bootstrap/src/coding_adventures_test_bootstrap/fuzz.py": (
         "bacba911ed01d142cb992138e6aaee1e22139f47",
         "bacba911ed01d142cb992138e6aaee1e22139f47",
@@ -110,14 +116,20 @@ EXPECTED_SOURCE_MIGRATIONS = {
     "code/packages/typescript/test-bootstrap/tests/fuzz.test.ts": (
         "63d4b83469ea5d75556078af37de0f05bf0223b2",
         "63d4b83469ea5d75556078af37de0f05bf0223b2",
-        "1ae38bf583109c6cba312f037a5604e6db07f785",
-        "AF-04c1 bootstrap fuzz outcome and limit tests",
+        "315bb86ef7c539a022987baf119abc74a37da816",
+        "AF-04c1 bootstrap fuzz outcome and limit tests; read the fuzz-v1 corpus at module load so a missing fixture fails the run",
+    ),
+    "code/packages/typescript/test-bootstrap/src/pbt.ts": (
+        "ed9190c3961393d3a75adb54fa3cd3a2b29d521c",
+        "ed9190c3961393d3a75adb54fa3cd3a2b29d521c",
+        "7a9be40ffc4a1d4823021eaef709fbffb1d8dfb7",
+        "PbtOptions.isCi replaced by revealCounterexamples: property failures redacted unless the caller opts in; assertProperty obeys the sabotage preload",
     ),
     "code/packages/typescript/dsp-filters/tests/checked-properties.test.ts": (
         "814be9be1251ff767859bfca847ad3da27968956",
         "814be9be1251ff767859bfca847ad3da27968956",
-        "987974f57dfd8f9a4bf841c342babf03916b2127",
-        "AF-04c1 public DSP campaign ledger assertions",
+        "fb96a5b4523039b9caf54757d05ee8d692ba0b1a",
+        "AF-04c1 public DSP campaign ledger assertions; drop the removed isCi option (redaction is now the default)",
     ),
     "code/packages/rust/dsp-filters/tests/biquad_sos.rs": (
         "56675007a65110692428ef702a73e509bd59adce",

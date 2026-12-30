@@ -4,6 +4,13 @@ Follow `CLAUDE.md` at the repo root: it is the single source of truth for workin
 principles, repo standards, workflow and the build system, and it applies to every
 coding agent here, not just Claude Code.
 
+## CI is saturated: keep working (the warehouse)
+
+GitHub Actions runs on the free plan. Never wait on it: push reviewed work to
+branches with no PR, stack on top of them, and queue finished branches for
+release instead of opening their PRs yourself. The procedure is
+[CI-S19](code/specs/CI-S19-warehouse-pattern.md).
+
 ## Worktrees: clean up after your PR merges
 
 Do not leave worktrees behind. When the PR for your branch merges (or is closed):

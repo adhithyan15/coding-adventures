@@ -42,10 +42,11 @@
 % ("two_thousandths", "five_hundredths") rather than embedding a literal
 % decimal point — ADJ atoms cannot contain a `.` (confirmed empirically: a
 % `less_than_0.002_millimeters` atom fails to parse, "Expected COMMA or
-% RPAREN, got \".002\""). The exact verbatim figures ("0.002 mm", "0.05 mm")
-% are preserved unaltered in each row's quoted `source` span above, so the
-% precise number stays independently checkable even though the atom itself
-% is a word-only paraphrase.
+% RPAREN, got \".002\""). The figures are preserved in each row's `source`
+% sentence: the envelope quotes the clay sentence, and the silt and sand rows
+% carry their own. The page writes a no-break space (U+00A0) between each
+% number and "mm", and the quoted strings keep it, so type that character (not
+% a plain space) when searching for them.
 %
 % Picked using the mandatory full-tree-grep-before-scoping discipline —
 % zero hits for `soil_texture_class`/`sand`/`silt`/`clay` before writing.
@@ -68,10 +69,14 @@ table soil_texture_class {
     columns class, description
 
     row (clay, less_than_two_thousandths_of_a_millimeter_in_diameter)
-    row (silt, between_two_thousandths_and_five_hundredths_of_a_millimeter)
-    row (sand, larger_than_five_hundredths_of_a_millimeter_in_diameter)
+    row (silt, between_two_thousandths_and_five_hundredths_of_a_millimeter) {
+        source "The next smallest particles are silt particles and have diameters between 0.002 mm and 0.05 mm (in USDA Soil Taxonomy)."
+    }
+    row (sand, larger_than_five_hundredths_of_a_millimeter_in_diameter) {
+        source "The largest particles are sand particles and are larger than 0.05 mm in diameter."
+    }
 
-    source "The smallest particles are clay particles and are classified as having diameters of less than 0.002 mm."
+    source "The smallest particles are clay particles and are classified as having diameters of less than 0.002 mm."
     locator "https://en.wikipedia.org/wiki/Soil_texture"
     trust consensus
 }

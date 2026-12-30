@@ -1,0 +1,1 @@
+- Keep credentials, endpoints, terminal access, and connection setup outside argv parsing.
