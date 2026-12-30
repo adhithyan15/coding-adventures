@@ -419,7 +419,6 @@ code/packages/csharp/gf256
 code/packages/csharp/gfm-parser
 code/packages/csharp/gradient-descent
 code/packages/csharp/grammar-tools
-code/packages/csharp/graph
 code/packages/csharp/hamurabi
 code/packages/csharp/hash-functions
 code/packages/csharp/hash-map
