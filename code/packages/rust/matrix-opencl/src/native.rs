@@ -8,7 +8,7 @@ use std::sync::Arc;
 pub use libloading::Library as OpenClLibrary;
 
 use crate::plan::BinaryKernel;
-use crate::{AddDevice, DeviceError, MulDevice, MAX_BUFFER};
+use crate::{AddDevice, AffineDevice, DeviceError, MulDevice, MAX_BUFFER};
 
 type Handle = *mut c_void;
 type Release = unsafe extern "system" fn(Handle) -> i32;
@@ -84,7 +84,7 @@ opencl_api! {
 }
 
 struct Owned {
-    raw: NonNull<c_void>,
+    raw: Option<NonNull<c_void>>,
     release: Release,
     _api: Arc<Api>,
 }
@@ -104,22 +104,33 @@ impl Owned {
         let raw = create(&mut status);
         check(status, operation)?;
         Ok(Self {
-            raw: NonNull::new(raw)
-                .ok_or(DeviceError::Unavailable("driver returned a null handle"))?,
+            raw: Some(
+                NonNull::new(raw)
+                    .ok_or(DeviceError::Unavailable("driver returned a null handle"))?,
+            ),
             release,
             _api: Arc::clone(api),
         })
     }
 
     fn raw(&self) -> Handle {
-        self.raw.as_ptr()
+        self.raw.expect("live OpenCL handle").as_ptr()
+    }
+
+    fn release_once(mut self, operation: &'static str) -> Result<(), DeviceError> {
+        let raw = self.raw.take().expect("live OpenCL handle");
+        // Even an error can follow an actual release. Disarm before calling
+        // the driver so Drop never releases an unconfirmed handle again.
+        check(unsafe { (self.release)(raw.as_ptr()) }, operation)
     }
 }
 
 impl Drop for Owned {
     fn drop(&mut self) {
         // This handle owns one reference, with its driver library still loaded.
-        unsafe { (self.release)(self.raw()) };
+        if let Some(raw) = self.raw {
+            unsafe { (self.release)(raw.as_ptr()) };
+        }
     }
 }
 
@@ -138,6 +149,18 @@ pub struct NativeDevice {
 pub struct NativeMulDevice {
     multiply: Owned,
     add: NativeDevice,
+}
+
+/// A selected native GPU with a separately compiled resident affine kernel.
+pub struct NativeAffineDevice {
+    affine: Owned,
+    mul: NativeMulDevice,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EventCleanup {
+    Ordinary,
+    Checked,
 }
 
 pub struct NativeBuffer {
@@ -263,25 +286,47 @@ impl NativeDevice {
         buffers: [&NativeBuffer; 3],
         elements: usize,
     ) -> Result<(), DeviceError> {
+        let (operation, alias_error) = match kind {
+            BinaryKernel::Add => ("dispatch Add", "OpenCL Add output must have its own buffer"),
+            BinaryKernel::Mul => ("dispatch Mul", "OpenCL Mul output must have its own buffer"),
+        };
+        self.launch_kernel(
+            kernel,
+            &buffers,
+            elements,
+            operation,
+            alias_error,
+            EventCleanup::Ordinary,
+        )
+    }
+
+    fn launch_kernel(
+        &mut self,
+        kernel: Handle,
+        buffers: &[&NativeBuffer],
+        elements: usize,
+        operation: &'static str,
+        alias_error: &'static str,
+        cleanup: EventCleanup,
+    ) -> Result<(), DeviceError> {
         let bytes = elements
             .checked_mul(4)
             .ok_or(DeviceError::Unavailable("OpenCL element count overflow"))?;
         for buffer in buffers {
             self.validate_range(buffer, 0, bytes)?;
         }
-        let (operation, alias_error) = match kind {
-            BinaryKernel::Add => ("dispatch Add", "OpenCL Add output must have its own buffer"),
-            BinaryKernel::Mul => ("dispatch Mul", "OpenCL Mul output must have its own buffer"),
-        };
-        let [lhs, rhs, output] = buffers;
-        if lhs.memory.raw() == output.memory.raw() || rhs.memory.raw() == output.memory.raw() {
+        let (output, inputs) = buffers.split_last().expect("kernel has an output argument");
+        if inputs
+            .iter()
+            .any(|input| input.memory.raw() == output.memory.raw())
+        {
             return Err(DeviceError::Unavailable(alias_error));
         }
         if elements == 0 {
             return Ok(());
         }
         self.ensure_usable()?;
-        for (index, buffer) in buffers.into_iter().enumerate() {
+        for (index, buffer) in buffers.iter().enumerate() {
             let handle = buffer.memory.raw();
             check(
                 unsafe {
@@ -295,7 +340,7 @@ impl NativeDevice {
                 "bind tensor",
             )?;
         }
-        self.complete(operation, |api, queue, event| unsafe {
+        self.complete(operation, cleanup, |api, queue, event| unsafe {
             (api.dispatch)(
                 queue,
                 kernel,
@@ -321,6 +366,7 @@ impl NativeDevice {
     fn complete(
         &mut self,
         operation: &'static str,
+        cleanup: EventCleanup,
         enqueue: impl FnOnce(&Api, Handle, *mut Handle) -> i32,
     ) -> Result<(), DeviceError> {
         self.ensure_usable()?;
@@ -333,7 +379,7 @@ impl NativeDevice {
             ));
         };
         let event = Owned {
-            raw,
+            raw: Some(raw),
             release: self.api.release_event,
             _api: Arc::clone(&self.api),
         };
@@ -341,17 +387,24 @@ impl NativeDevice {
             unsafe { (self.api.wait)(1, &event.raw()) },
             "wait for OpenCL command",
         );
-        if result.is_err() {
+        let released = match cleanup {
+            EventCleanup::Ordinary => {
+                drop(event);
+                Ok(())
+            }
+            EventCleanup::Checked => event.release_once("release OpenCL completion event"),
+        };
+        if result.is_err() || released.is_err() {
             self.usable = false;
         }
-        result
+        result.and(released)
     }
-}
 
-impl AddDevice for NativeDevice {
-    type Buffer = NativeBuffer;
-
-    fn allocate(&mut self, bytes: usize) -> Result<NativeBuffer, DeviceError> {
+    fn allocate_with_cleanup(
+        &mut self,
+        bytes: usize,
+        cleanup: EventCleanup,
+    ) -> Result<NativeBuffer, DeviceError> {
         if !(1..=MAX_BUFFER).contains(&bytes) {
             return Err(DeviceError::Unavailable("invalid OpenCL allocation size"));
         }
@@ -372,7 +425,7 @@ impl AddDevice for NativeDevice {
         )?;
         // Clear undefined device bytes before making a buffer downloadable.
         let zero = 0_u8;
-        self.complete("clear buffer", |api, queue, event| unsafe {
+        let cleared = self.complete("clear buffer", cleanup, |api, queue, event| unsafe {
             (api.fill)(
                 queue,
                 memory.raw(),
@@ -384,7 +437,15 @@ impl AddDevice for NativeDevice {
                 ptr::null(),
                 event,
             )
-        })?;
+        });
+        if let Err(error) = cleared {
+            if cleanup == EventCleanup::Checked
+                && memory.release_once("release affine buffer").is_err()
+            {
+                self.usable = false;
+            }
+            return Err(error);
+        }
         Ok(NativeBuffer {
             memory,
             owner: Arc::clone(&self.owner),
@@ -392,18 +453,19 @@ impl AddDevice for NativeDevice {
         })
     }
 
-    fn upload(
+    fn upload_with_cleanup(
         &mut self,
         buffer: &NativeBuffer,
         offset: usize,
         data: &[u8],
+        cleanup: EventCleanup,
     ) -> Result<(), DeviceError> {
         self.validate_range(buffer, offset, data.len())?;
         if data.is_empty() {
             return Ok(());
         }
         // Blocking writes finish reading the borrowed host bytes before return.
-        self.complete("upload buffer", |api, queue, event| unsafe {
+        self.complete("upload buffer", cleanup, |api, queue, event| unsafe {
             (api.write)(
                 queue,
                 buffer.memory.raw(),
@@ -418,17 +480,18 @@ impl AddDevice for NativeDevice {
         })
     }
 
-    fn download(
+    fn download_with_cleanup(
         &mut self,
         buffer: &NativeBuffer,
         offset: usize,
         data: &mut [u8],
+        cleanup: EventCleanup,
     ) -> Result<(), DeviceError> {
         self.validate_range(buffer, offset, data.len())?;
         if data.is_empty() {
             return Ok(());
         }
-        self.complete("download buffer", |api, queue, event| unsafe {
+        self.complete("download buffer", cleanup, |api, queue, event| unsafe {
             (api.read)(
                 queue,
                 buffer.memory.raw(),
@@ -441,6 +504,32 @@ impl AddDevice for NativeDevice {
                 event,
             )
         })
+    }
+}
+
+impl AddDevice for NativeDevice {
+    type Buffer = NativeBuffer;
+
+    fn allocate(&mut self, bytes: usize) -> Result<NativeBuffer, DeviceError> {
+        self.allocate_with_cleanup(bytes, EventCleanup::Ordinary)
+    }
+
+    fn upload(
+        &mut self,
+        buffer: &NativeBuffer,
+        offset: usize,
+        data: &[u8],
+    ) -> Result<(), DeviceError> {
+        self.upload_with_cleanup(buffer, offset, data, EventCleanup::Ordinary)
+    }
+
+    fn download(
+        &mut self,
+        buffer: &NativeBuffer,
+        offset: usize,
+        data: &mut [u8],
+    ) -> Result<(), DeviceError> {
+        self.download_with_cleanup(buffer, offset, data, EventCleanup::Ordinary)
     }
 
     fn add(
@@ -471,24 +560,36 @@ impl NativeMulDevice {
         platform_index: usize,
         gpu_index: usize,
     ) -> Result<Self, DeviceError> {
-        let (add, multiply) = unsafe {
+        let (device, ()) =
+            unsafe { Self::initialize(library, platform_index, gpu_index, |_, _, _| Ok(()))? };
+        Ok(device)
+    }
+
+    unsafe fn initialize<Extra>(
+        library: OpenClLibrary,
+        platform_index: usize,
+        gpu_index: usize,
+        extension: impl FnOnce(&Arc<Api>, &Owned, Handle) -> Result<Extra, DeviceError>,
+    ) -> Result<(Self, Extra), DeviceError> {
+        let (add, (multiply, extra)) = unsafe {
             NativeDevice::initialize(
                 library,
                 platform_index,
                 gpu_index,
                 |api, context, device| {
-                    build_kernel(
+                    let multiply = build_kernel(
                         api,
                         context,
                         device,
                         include_bytes!("multiply.cl"),
                         c"multiply_f32",
                         "build Mul kernel",
-                    )
+                    )?;
+                    Ok((multiply, extension(api, context, device)?))
                 },
             )?
         };
-        Ok(Self { multiply, add })
+        Ok((Self { multiply, add }, extra))
     }
 
     pub fn device_name(&self) -> &str {
@@ -546,6 +647,151 @@ impl MulDevice for NativeMulDevice {
             [lhs, rhs, output],
             elements,
         )
+    }
+}
+
+impl NativeAffineDevice {
+    /// Resolve an already opened driver and additionally compile resident affine.
+    ///
+    /// # Safety
+    /// The caller must supply a trusted library providing the standard OpenCL
+    /// 1.2 ABI for every resolved symbol.
+    pub unsafe fn from_library(
+        library: OpenClLibrary,
+        platform_index: usize,
+        gpu_index: usize,
+    ) -> Result<Self, DeviceError> {
+        let (mul, affine) = unsafe {
+            NativeMulDevice::initialize(
+                library,
+                platform_index,
+                gpu_index,
+                |api, context, device| {
+                    let fragments: &[&[u8]] = &[
+                        include_bytes!("add.cl"),
+                        b"\n",
+                        include_bytes!("multiply.cl"),
+                        b"\n",
+                        include_bytes!("affine.cl"),
+                    ];
+                    build_kernel(
+                        api,
+                        context,
+                        device,
+                        &fragments.concat(),
+                        c"affine_f32",
+                        "build affine kernel",
+                    )
+                },
+            )?
+        };
+        Ok(Self { affine, mul })
+    }
+
+    pub fn device_name(&self) -> &str {
+        self.mul.device_name()
+    }
+}
+
+impl AddDevice for NativeAffineDevice {
+    type Buffer = NativeBuffer;
+
+    fn allocate(&mut self, bytes: usize) -> Result<NativeBuffer, DeviceError> {
+        self.mul.allocate(bytes)
+    }
+
+    fn upload(
+        &mut self,
+        buffer: &NativeBuffer,
+        offset: usize,
+        data: &[u8],
+    ) -> Result<(), DeviceError> {
+        self.mul.upload(buffer, offset, data)
+    }
+
+    fn download(
+        &mut self,
+        buffer: &NativeBuffer,
+        offset: usize,
+        data: &mut [u8],
+    ) -> Result<(), DeviceError> {
+        self.mul.download(buffer, offset, data)
+    }
+
+    fn add(
+        &mut self,
+        lhs: &NativeBuffer,
+        rhs: &NativeBuffer,
+        output: &NativeBuffer,
+        elements: usize,
+    ) -> Result<(), DeviceError> {
+        self.mul.add(lhs, rhs, output, elements)
+    }
+}
+
+impl MulDevice for NativeAffineDevice {
+    fn mul(
+        &mut self,
+        lhs: &NativeBuffer,
+        rhs: &NativeBuffer,
+        output: &NativeBuffer,
+        elements: usize,
+    ) -> Result<(), DeviceError> {
+        self.mul.mul(lhs, rhs, output, elements)
+    }
+}
+
+impl AffineDevice for NativeAffineDevice {
+    fn allocate_affine_buffer(&mut self, bytes: usize) -> Result<NativeBuffer, DeviceError> {
+        self.mul
+            .add
+            .allocate_with_cleanup(bytes, EventCleanup::Checked)
+    }
+
+    fn upload_affine_buffer(
+        &mut self,
+        buffer: &NativeBuffer,
+        data: &[u8],
+    ) -> Result<(), DeviceError> {
+        self.mul
+            .add
+            .upload_with_cleanup(buffer, 0, data, EventCleanup::Checked)
+    }
+
+    fn download_affine_buffer(
+        &mut self,
+        buffer: &NativeBuffer,
+        data: &mut [u8],
+    ) -> Result<(), DeviceError> {
+        self.mul
+            .add
+            .download_with_cleanup(buffer, 0, data, EventCleanup::Checked)
+    }
+
+    fn affine(
+        &mut self,
+        input: &NativeBuffer,
+        scale: &NativeBuffer,
+        bias: &NativeBuffer,
+        output: &NativeBuffer,
+        elements: usize,
+    ) -> Result<(), DeviceError> {
+        self.mul.add.launch_kernel(
+            self.affine.raw(),
+            &[input, scale, bias, output],
+            elements,
+            "dispatch affine",
+            "OpenCL affine output must have its own buffer",
+            EventCleanup::Checked,
+        )
+    }
+
+    fn release_affine_buffer(&mut self, buffer: NativeBuffer) -> Result<(), DeviceError> {
+        let result = buffer.memory.release_once("release affine buffer");
+        if result.is_err() {
+            self.mul.add.usable = false;
+        }
+        result
     }
 }
 

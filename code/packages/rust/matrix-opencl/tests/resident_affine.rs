@@ -142,10 +142,9 @@ impl AffineDevice for Driver {
 
 fn executor() -> (OpenClExecutor<Driver>, Arc<Mutex<Witness>>) {
     let witness = Arc::new(Mutex::new(Witness::default()));
-    let mut runtime = Runtime::new(matrix_opencl::profile());
     let mut cpu = matrix_opencl::profile();
     cpu.kind = "cpu".into();
-    runtime.update_profile(compute_ir::CPU_EXECUTOR, cpu);
+    let mut runtime = Runtime::new(cpu);
     let executor =
         OpenClExecutor::attach_with_mul(Driver(Arc::clone(&witness)), &mut runtime).unwrap();
     (executor, witness)

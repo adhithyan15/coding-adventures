@@ -6,22 +6,48 @@
 typedef struct {
     unsigned mode;
     unsigned kernels;
+    unsigned affine_enabled;
 } Context;
 typedef struct {
     size_t length;
+    unsigned affine_result;
     unsigned char bytes[];
 } Memory;
 typedef struct {
     Context *context;
-    Memory *args[3];
+    Memory *args[4];
     unsigned multiply;
+    unsigned affine;
 } Kernel;
 typedef struct {
     int status;
-} Event;
+    unsigned affine;
 static const unsigned platforms[] = {0, 1};
 static const unsigned modes[] = {0, 1, 2, 3, 4};
 static unsigned live_events;
+static unsigned live_memory;
+static unsigned affine_fault;
+static unsigned affine_kernels;
+static unsigned affine_readbacks;
+static Memory *unreleased_memory;
+static Event *unreleased_event;
+
+void mock_affine_fault(unsigned fault) { affine_fault = fault; }
+unsigned mock_live_memory(void) { return live_memory; }
+unsigned mock_affine_kernels(void) { return affine_kernels; }
+unsigned mock_affine_readbacks(void) { return affine_readbacks; }
+void mock_recover_affine_objects(void) {
+    if (unreleased_memory) {
+        free(unreleased_memory);
+        unreleased_memory = NULL;
+        live_memory--;
+    }
+    if (unreleased_event) {
+        free(unreleased_event);
+        unreleased_event = NULL;
+        live_events--;
+    }
+}
 
 unsigned mock_live_events(void) { return live_events; }
 
@@ -139,14 +165,18 @@ int clBuildProgram(void *program, unsigned count, void *const *devices,
 }
 void *clCreateKernel(void *ctx, const char *name, int *status) {
     unsigned multiply = strcmp(name, "multiply_f32") == 0;
-    if ((!multiply && strcmp(name, "add_f32") != 0) ||
-        (multiply && ((Context *)ctx)->mode == 4)) {
+    unsigned affine = strcmp(name, "affine_f32") == 0;
+    if ((!multiply && !affine && strcmp(name, "add_f32") != 0) ||
+        (multiply && ((Context *)ctx)->mode == 4) ||
+        (affine && affine_fault == 7)) {
         *status = -46;
         return NULL;
     }
     Kernel *kernel = calloc(1, sizeof(*kernel));
     kernel->context = ctx;
     kernel->multiply = multiply;
+    kernel->affine = affine;
+    ((Context *)ctx)->affine_enabled |= affine;
     *status = 0;
     return kernel;
 }
@@ -157,6 +187,7 @@ void *clCreateBuffer(void *ctx, uint64_t flags, size_t length, void *host,
     (void)host;
     Memory *value = calloc(1, sizeof(*value) + length);
     value->length = length;
+    live_memory++;
     *status = 0;
     return value;
 }
@@ -164,6 +195,7 @@ static int completion(void **event, int status) {
     if (event) {
         Event *record = malloc(sizeof(*record));
         record->status = status;
+        record->affine = 0;
         *event = record;
         live_events++;
     }
@@ -208,14 +240,17 @@ int clEnqueueReadBuffer(void *queue, void *handle, unsigned block,
         return -30;
     }
     memcpy(target, value->bytes + offset, size);
-    return completion(event, ctx->mode == 3 ? -5 : 0);
+    affine_readbacks += value->affine_result;
+    return completion(event, ctx->mode == 3 || (value->affine_result && affine_fault == 6) ? -5 : 0);
 }
 int clSetKernelArg(void *kernel, unsigned index, size_t size,
                    const void *data) {
-    if (index >= 3 || size != sizeof(Memory *)) {
+    Kernel *value = kernel;
+    if (index >= (value->affine ? 4u : 3u) || size != sizeof(Memory *) ||
+        (value->affine && affine_fault == 1 && index == 2)) {
         return -30;
     }
-    memcpy(&((Kernel *)kernel)->args[index], data, size);
+    memcpy(&value->args[index], data, size);
     return 0;
 }
 int clEnqueueNDRangeKernel(void *queue, void *kernel, unsigned dims,
@@ -232,8 +267,28 @@ int clEnqueueNDRangeKernel(void *queue, void *kernel, unsigned dims,
         return -30;
     }
     ctx->kernels++;
-    if (ctx->mode == 0 && ctx->kernels == 2) {
+    if (ctx->mode == 0 && !ctx->affine_enabled && ctx->kernels == 2) {
         return completion(event, -5);
+    }
+    if (value->affine) {
+        affine_kernels++;
+        value->args[3]->affine_result = 1;
+        for (size_t i = 0; i < global[0]; i++) {
+            float a, b, bias, result;
+            memcpy(&a, value->args[0]->bytes + 4 * i, 4);
+            memcpy(&b, value->args[1]->bytes + 4 * i, 4);
+            memcpy(&bias, value->args[2]->bytes + 4 * i, 4);
+            volatile float product = a * b;
+            result = product + bias;
+            memcpy(value->args[3]->bytes + 4 * i, &result, 4);
+        }
+        if (affine_fault == 9) {
+            *event = NULL;
+            return 0;
+        }
+        completion(event, affine_fault == 2 ? -5 : 0);
+        ((Event *)*event)->affine = 1;
+        return 0;
     }
     for (size_t i = 0; i < global[0]; i++) {
         float a, b, c;
@@ -255,13 +310,26 @@ int clWaitForEvents(unsigned n, void *const *events) {
     return ((Event *)events[0])->status < 0 ? -14 : 0;
 }
 int clReleaseEvent(void *event) {
-    free(event);
+    Event *record = event;
+    if (record->affine && affine_fault == 8) {
+        unreleased_event = record;
+        return -58;
+    }
+    int status = record->affine && affine_fault == 3 ? -58 : 0;
+    free(record);
     live_events--;
-    return 0;
+    return status;
 }
 int clReleaseMemObject(void *value) {
-    free(value);
-    return 0;
+    Memory *record = value;
+    if (record->affine_result && affine_fault == 5) {
+        unreleased_memory = record;
+        return -38;
+    }
+    int status = record->affine_result && affine_fault == 4 ? -38 : 0;
+    free(record);
+    live_memory--;
+    return status;
 }
 int clReleaseKernel(void *kernel) {
     free(kernel);

@@ -40,3 +40,14 @@ OPENCL_MOCK_LIBRARY="$mock_dir/libMockOpenCL.dylib" cargo test --features native
 
 The same fixture can be built with `cc -shared -fPIC` on Linux. It models
 failed command completion independently of the physical GPU test.
+
+
+## Resident affine vectors
+
+Choose `NativeAffineDevice` to compile the optional resident affine kernel.
+`ResidentAffinePlan` borrows equal little-endian F32 input, scale and bias
+vectors. Call `run_resident_affine` on a compatible `OpenClExecutor` to run
+one device kernel with separate binary32 multiplication and addition
+rounding, then read back the final output. The four private buffers share
+the executor's resource budget and stay outside the ordinary buffer map.
+The call withholds its result if execution or confirmed cleanup fails.

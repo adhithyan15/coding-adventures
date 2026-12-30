@@ -3,7 +3,10 @@
 #[cfg(feature = "native-opencl")]
 pub mod native;
 
+mod affine;
 mod plan;
+
+pub use affine::{AffineDevice, ResidentAffineError, ResidentAffinePlan};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -137,6 +140,7 @@ struct State<D: AddDevice> {
     multiply: Option<BinaryCall<D, D::Buffer>>,
     next_buffer: u64,
     stopping: bool,
+    affine_ready: bool,
 }
 
 struct Buffer<B> {
@@ -182,6 +186,7 @@ impl<D: AddDevice> OpenClExecutor<D> {
                 multiply,
                 next_buffer: 1,
                 stopping: false,
+                affine_ready: true,
             }),
         })
     }
@@ -217,6 +222,22 @@ impl<D: AddDevice> OpenClExecutor<D> {
 }
 
 impl<D: AddDevice> State<D> {
+    fn fits_resident(&self, additional_bytes: usize, additional_buffers: usize) -> bool {
+        let resident = self
+            .buffers
+            .values()
+            .map(|buffer| buffer.length)
+            .sum::<usize>();
+        resident
+            .checked_add(additional_bytes)
+            .is_some_and(|bytes| bytes <= MAX_RESIDENT)
+            && self
+                .buffers
+                .len()
+                .checked_add(additional_buffers)
+                .is_some_and(|count| count <= MAX_TENSORS)
+    }
+
     fn request(
         &mut self,
         id: ExecutorId,
@@ -244,12 +265,7 @@ impl<D: AddDevice> State<D> {
             }),
             ExecutorRequest::AllocBuffer { bytes } => {
                 let length = extent(bytes)?;
-                let total = self
-                    .buffers
-                    .values()
-                    .map(|buffer| buffer.length)
-                    .sum::<usize>();
-                if total + length > MAX_RESIDENT || self.buffers.len() >= MAX_TENSORS {
+                if !self.fits_resident(length, 1) {
                     return Err(Failure::limit());
                 }
                 while self.buffers.contains_key(&BufferId(self.next_buffer)) {
