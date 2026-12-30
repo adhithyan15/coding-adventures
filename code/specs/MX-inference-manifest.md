@@ -20,8 +20,10 @@ including its own integer `matrix_ir_version`.
 | `input_names` | Names in the order of `graph.inputs`. |
 | `output_names` | Names in the order of `graph.outputs`. |
 
-Each name is nonempty and at most 128 UTF-8 bytes. Names are unique
-within each direction and compared byte-for-byte. An input and an output
+Each name is 1 to 128 ASCII bytes from `A–Z`, `a–z`, `0–9`, `_`, `-`
+and `.`. Names are case-sensitive and unique within each direction.
+The alphabet keeps name equality consistent across language runtimes,
+including runtimes that compare Unicode strings in normalized form. An input and an output
 may share a name. Several output names may refer to the same tensor ID
 and retain their individual positions. A graph may have zero inputs.
 At least one output is required.
@@ -77,7 +79,7 @@ parameter updates.
 The shared fixture uses the existing affine MatrixIR graph and adds
 one named alias of the output. Check it with the canonical Rust parser
 and an independent language's JSON reader, then use their established
-typed payload conventions. Bad versions, binding lengths, duplicates,
+typed payload conventions. Bad versions, binding lengths, nonportable labels, duplicates,
 declarations, out-of-budget shapes and malformed wire data must return
 errors. Successful encode/decode preserves graph operations, literal
 bytes, binding order and aliases.
