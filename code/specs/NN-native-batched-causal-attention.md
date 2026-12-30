@@ -52,7 +52,9 @@ rounding is verified against a tolerance for eligible results.
 ## Bounds and qualification
 
 The graph uses rank at most four and single-axis reductions. It emits 37
-operators and at most 262,144 pair-feature products. Let `R = B*T` and
+operators. The score and context contractions use at most 262,144
+pair-feature products. Value isolation adds at most 131,072 products.
+Let `R = B*T` and
 `P = B*T*T`. Across all logical tensor descriptors, including both
 descriptors for each constant and all temporaries, the F32 element count is
 
