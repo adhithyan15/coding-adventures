@@ -1,0 +1,56 @@
+{
+  "baseline": {
+    "exact_span_f": 7066,
+    "f1": 0.46908089089521027,
+    "fn": 6264,
+    "fp": 9731,
+    "gold": 13330,
+    "precision": 0.42067035780198847,
+    "predictions": 16797,
+    "recall": 0.5300825206301576,
+    "specificity": 0.9801545866133703,
+    "tp": 7066
+  },
+  "baseline_tp_target": 6360,
+  "candidate": {
+    "exact_span_f": 7849,
+    "f1": 0.7412059115161245,
+    "fn": 5481,
+    "fp": 0,
+    "gold": 13330,
+    "precision": 1.0,
+    "predictions": 7849,
+    "recall": 0.5888222055513879,
+    "specificity": 1.0,
+    "tp": 7849
+  },
+  "candidate_spans": 16789,
+  "dev_records": 4000,
+  "inputs_sha256": {
+    "dev.jsonl": "73f7ba8da4bf2f1bce42c3b33c0db71bc012303ac9fc9abcd853767f42f10fe6",
+    "measurement.json": "e951a2fd1e502abb9c78081b0f6a55b072a6892d0bc0a6cf00f62a7fa4f8ad36",
+    "neuro.json": "d95cdba26ddeeb241b1145951ab30105cd11de68d44e91d3c35758eb165a02ad",
+    "router.json": "c2e747f4c9b717de241f448c75eff62d9c1fd5f8ae93bdd6544515ef1163acb6",
+    "symptom.json": "a0775527532ad45046523f30b54d9f7a6b5bfd02bcd0235b2317a6b09604b922",
+    "test.jsonl": "fd0670512e7ce9de9f1d45a03e2f944656f151afe993572c01e090fae5e050db",
+    "timeline.json": "217ac7e87fac7f604d189c5705a73b5dcda21139b103526f5c1f08f5663359ff"
+  },
+  "label_calibrators": 30,
+  "methodology_note": "DEV alone fit the overlay and selected thresholds. TEST was previously used for the baseline and one post-selection runtime smoke read one row. This freeze predates aggregate selective TEST scoring.",
+  "overlay_sha256": "d4f64c757ebc780c1e2f56cc43282e8daf49042ecb1671e23af07682caf59ab1",
+  "selected_policy": {
+    "confidence_threshold": 0.5,
+    "exact_span_f": 7849,
+    "f1": 0.7412059115161245,
+    "fn": 5481,
+    "fp": 0,
+    "gold": 13330,
+    "margin_threshold": 0.45,
+    "precision": 1.0,
+    "predictions": 7849,
+    "recall": 0.5888222055513879,
+    "specificity": 1.0,
+    "tp": 7849
+  },
+  "test_used_for_selection": false
+}

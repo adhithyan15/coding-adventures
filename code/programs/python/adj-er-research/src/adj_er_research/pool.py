@@ -29,6 +29,8 @@ class Pool:
         self.root = root
         self.limit = limit
         self.router = load(root / "router.json")
+        overlay = root / "selective.json"
+        self.selective = load(overlay) if overlay.is_file() else None
         self.resident = OrderedDict()
         self.loaded = set()
 
@@ -65,6 +67,10 @@ class Pool:
         return facts
 
     def read(self, text, *, always_all=False):
+        if self.selective is not None:
+            from .selective import read_selective
+
+            return read_selective(self, text, always_all=always_all)
         raw = text.encode("utf-8")
         spans = [(span, features(raw[span[0] : span[1]])) for span in candidates(raw)]
         scores = {
