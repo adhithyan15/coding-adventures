@@ -30,6 +30,9 @@ pub struct Instruction {
     pub source_edge: Option<String>,
 }
 
+/// Fixed-step vector Elman state readback in MatrixIR.
+pub mod vector_elman_forward;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Function {
     pub id: String,

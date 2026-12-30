@@ -195,7 +195,8 @@ fn resource_boundaries_accept_last_batch_and_reject_next() {
     assert_eq!(graph.ops.len(), 84);
 
     let narrow = params(&[0.25], &[0.5], &[0.0]);
-    let batch = (16 * 1024 * 1024 - 6) / 388;
+    let columns = 6 * 64 + 2;
+    let batch = (16 * 1024 * 1024 - 6) / columns;
     let graph = build_vector_elman_forward_graph(batch, 64, narrow)
         .unwrap()
         .graph;
@@ -204,8 +205,8 @@ fn resource_boundaries_accept_last_batch_and_reject_next() {
         .iter()
         .map(|tensor| tensor.shape.byte_size(tensor.dtype).unwrap())
         .sum();
-    assert_eq!(bytes, 4 * (388 * u64::from(batch) + 6));
-    assert!(bytes <= 64 * 1024 * 1024 && bytes + 4 * 388 > 64 * 1024 * 1024);
+    assert_eq!(bytes, 4 * (u64::from(columns) * u64::from(batch) + 6));
+    assert!(bytes <= 64 * 1024 * 1024 && bytes + 4 * u64::from(columns) > 64 * 1024 * 1024);
     assert!(matches!(
         build_vector_elman_forward_graph(batch + 1, 64, narrow),
         Err(TensorStorageLimit),
