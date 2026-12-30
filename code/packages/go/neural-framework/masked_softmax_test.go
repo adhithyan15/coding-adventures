@@ -247,6 +247,7 @@ func TestMaskedSoftmaxRowPreservesSaturatedTail(t *testing.T) {
 	}{
 		{-50, math.MaxFloat64},
 		{-700, 1},
+		{-740, math.MaxFloat64},
 	} {
 		result, err := nn.MaskedSoftmaxRow([]float64{0, tc.gap}, []bool{true, true})
 		if err != nil {
@@ -285,4 +286,18 @@ func TestMaskedSoftmaxRowPreservesCancellationTerms(t *testing.T) {
 		// The exact mean is 1/4, including the otherwise easy-to-lose 1.
 		checkSoftmaxRow(t, []float64{gradient[tc.indexWithZero], gradient[tc.indexWithSmallOne]}, []float64{-0.0625, 0.1875}, 0)
 	}
+}
+
+func TestMaskedSoftmaxRowPreservesThreeScaleCancellation(t *testing.T) {
+	large, middle := math.MaxFloat64, math.Ldexp(1, 500)
+	result, err := nn.MaskedSoftmaxRow(make([]float64, 8), []bool{true, true, true, true, true, true, true, true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gradient, err := nn.MaskedSoftmaxRowBackward(result, []float64{large, middle, 8, -middle, -large, 0, 0, 0})
+	if err != nil || len(gradient) != 8 {
+		t.Fatalf("three-scale derivative was refused: %v", err)
+	}
+	// Both opposite pairs cancel exactly. The remaining 8 gives mean 1.
+	checkSoftmaxRow(t, []float64{gradient[2], gradient[5], gradient[6], gradient[7]}, []float64{0.875, -0.125, -0.125, -0.125}, 0)
 }

@@ -3,9 +3,15 @@ package neuralframework
 import (
 	"errors"
 	"math"
+	"math/big"
 )
 
-const maxMaskedSoftmaxRowWidth = 1 << 16
+const (
+	maxMaskedSoftmaxRowWidth = 1 << 16
+	// Products of three binary64 factors have least quantum 2^-3222. The
+	// row limit keeps vector-Jacobian intermediates below 2^1041 in magnitude.
+	maskedSoftmaxExactBits = 4608
+)
 
 // ErrMaskedSoftmaxRow identifies a bad row shape, forward result, or number.
 var ErrMaskedSoftmaxRow = errors.New("masked softmax requires matching bounded rows and finite values")
@@ -79,51 +85,34 @@ func MaskedSoftmaxRowBackward(result MaskedSoftmaxRowResult, upstream []float64)
 	if low >= high {
 		return gradient, nil
 	}
-	scale := 1.0
-	if math.Max(math.Abs(low), math.Abs(high)) > math.MaxFloat64/4 {
-		scale = 0.25
+	// Factor the pairwise Jacobian into two dyadic reductions. A bounded
+	// exact intermediate keeps small terms even when several larger scales
+	// cancel. Convert to float64 only after multiplying by the probability.
+	var mass, moment, probability, derivative, work big.Float
+	for _, number := range []*big.Float{&mass, &moment, &probability, &derivative, &work} {
+		number.SetPrec(maskedSoftmaxExactBits)
 	}
-	// Factor the pairwise Jacobian into probability mass and a weighted
-	// moment. Retain their corrections through subtraction, otherwise a
-	// representable tail or small term between extreme signs can disappear.
-	var mass, moment softmaxSum
-	for i, probability := range p {
-		if probability > 0 {
-			value := float64(upstream[i] * scale)
-			weighted := float64(value * probability)
-			mass.add(probability)
-			moment.add(weighted)
-			moment.add(math.FMA(value, probability, -weighted))
+	for i, value := range p {
+		if value > 0 {
+			probability.SetFloat64(value)
+			derivative.SetFloat64(upstream[i])
+			mass.Add(&mass, &probability)
+			work.Mul(&probability, &derivative)
+			moment.Add(&moment, &work)
 		}
 	}
-	for i, probability := range p {
-		if probability > 0 {
-			value := float64(upstream[i] * scale)
-			product := float64(value * mass.high)
-			correction := float64(math.FMA(value, mass.high, -product) + float64(value*mass.low))
-			difference := float64(float64(product-moment.high) + float64(correction-moment.low))
-			gradient[i] = float64(float64(probability/scale) * difference)
+	for i, value := range p {
+		if value > 0 {
+			probability.SetFloat64(value)
+			derivative.SetFloat64(upstream[i])
+			work.Mul(&derivative, &mass)
+			work.Sub(&work, &moment)
+			work.Mul(&work, &probability)
+			gradient[i], _ = work.Float64()
 			if !finite(gradient[i]) {
 				return nil, ErrMaskedSoftmaxRow
 			}
 		}
 	}
 	return gradient, nil
-}
-
-// A Neumaier sum retains the part rounded out when the next term changes the
-// main accumulator. Keeping that correction separate is essential when the
-// main terms later cancel or are subtracted from another reduction.
-type softmaxSum struct {
-	high, low float64
-}
-
-func (sum *softmaxSum) add(value float64) {
-	updated := float64(sum.high + value)
-	if math.Abs(sum.high) >= math.Abs(value) {
-		sum.low += float64(float64(sum.high-updated) + value)
-	} else {
-		sum.low += float64(float64(value-updated) + sum.high)
-	}
-	sum.high = updated
 }
