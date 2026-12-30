@@ -4213,7 +4213,6 @@ code/packages/rust/matlab-runtime
 code/packages/rust/matlab-to-semantic-ir
 code/packages/rust/matrix
 code/packages/rust/matrix-cpu
-code/packages/rust/matrix-cuda
 code/packages/rust/matrix-ir
 code/packages/rust/matrix-ir-json
 code/packages/rust/matrix-metal

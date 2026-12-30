@@ -1,0 +1,8 @@
+# Preserve section-boundary bytes from the historical changelog.
+CHANGELOG.d/_meta.md whitespace=-blank-at-eof
+CHANGELOG.d/00070-0-7-0-2026-05-13-c6faa71a.md whitespace=-blank-at-eof
+CHANGELOG.d/00060-0-6-0-2026-05-13-c3e35b87.md whitespace=-blank-at-eof
+CHANGELOG.d/00050-0-5-0-2026-05-13-8fe9a585.md whitespace=-blank-at-eof
+CHANGELOG.d/00040-0-4-0-2026-05-13-82486d9c.md whitespace=-blank-at-eof
+CHANGELOG.d/00030-0-3-0-2026-05-13-04a45579.md whitespace=-blank-at-eof
+CHANGELOG.d/00020-0-2-0-2026-05-13-928388a3.md whitespace=-blank-at-eof
