@@ -128,7 +128,27 @@ evidence only. A finite reachability/vertex-deletion SAT encoding is
 feasible, but no solver run or certificate is claimed. Independent
 correctness/security review passed at exact staged tree
 `4ae248372b674b87ca919ce97286ea73573455ed`, warehouse-only.
-CI-S19/security history scan, warehouse upload and fresh remote
-verification remain pending. PR, hosted CI, merge and any second
-queue request are held for the P0 corpus release sequence and
-the separate optional-selector integration.
+Exact implementation commit `9fb098c15295050173830da01e0256d8e939f36b`
+passed CI-S19/security review: the full history scan had only eight
+generated Codex author/committer mail hits (log SHA-256
+`1a0a211caa5e869910ae6757460ef608a1a0775397b4eccaa2c6770e9ce49530`);
+private, trigger and open-PR gates passed. One-time reviewed warehouse
+upload succeeded, and an independent fresh ls-remote/fetch verified
+that exact commit, tree `67c4227839f90e4f640e251847d51457c92c6520`,
+source/test blobs and trailers with no remote/local diff. The durable
+backlog pin and its docs-only normal plan are recorded separately. PR,
+hosted CI, merge and any second queue request are held for the P0
+corpus release sequence and the separate optional-selector integration.
+
+The docs-only disposable simulation `8e0b8cdc4ee0b90b9e1153038142d842b5dad102`
+has exact implementation parent `9fb098c15295050173830da01e0256d8e939f36b`
+and staged metadata tree `01e5cbcab9836537a0b715bc93c589386390b28f`.
+Its normal validated plan discovered 6,538 packages, no package files
+changed, all 33 special jobs false and orphan checks OK (log/JSON
+SHA-256 `a7f7452248695b9d34c42e9df696e28cfeb05a8025860f105c5f613baced84af` /
+`c4cf58ae19f587785660b823e9818f9a01725ecad054ce916b5b06c023b9d6f9`).
+This is planner evidence, not a package BUILD run.
+Independent docs-only review passed at exact staged tree
+`59d5e1a5e371270b21a82b4075f123f817865fd9`.
+Metadata CI-S19/security scan, warehouse upload and final fresh remote
+verification remain pending.
