@@ -130,6 +130,21 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    path: "code/packages/rust/font-subset/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/glyph-parser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/pdf/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     path: "code/packages/rust/board-vm-client/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
@@ -241,21 +256,6 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   },
   {
     path: "code/packages/typescript/parser/CHANGELOG.md",
-    headingLevel: 2,
-    newestFirst: true,
-  },
-  {
-    path: "code/packages/rust/font-subset/CHANGELOG.md",
-    headingLevel: 2,
-    newestFirst: true,
-  },
-  {
-    path: "code/packages/rust/glyph-parser/CHANGELOG.md",
-    headingLevel: 2,
-    newestFirst: true,
-  },
-  {
-    path: "code/packages/rust/pdf/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
   },

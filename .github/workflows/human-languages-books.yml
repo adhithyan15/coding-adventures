@@ -145,9 +145,6 @@ jobs:
               'code/packages/typescript/grammar-tools/CHANGELOG.d/*.md'
               'code/packages/typescript/lexer/CHANGELOG.d/*.md'
               'code/packages/typescript/parser/CHANGELOG.d/*.md'
-              'code/packages/rust/font-subset/CHANGELOG.d/*.md'
-              'code/packages/rust/glyph-parser/CHANGELOG.d/*.md'
-              'code/packages/rust/pdf/CHANGELOG.d/*.md'
               'code/packages/go/storage-leveldb-read-write/CHANGELOG.d/*.md'
               'code/packages/go/storage-lsm-run-store/CHANGELOG.d/*.md'
               'code/programs/typescript/language-ladder/CHANGELOG.d/*.md'
@@ -304,6 +301,9 @@ jobs:
               'code/programs/typescript/engram-electron/CHANGELOG.d/*.md'
               'code/packages/rust/jit-loader-macos/CHANGELOG.d/*.md'
               'code/packages/rust/twig-aot/CHANGELOG.d/*.md'
+              'code/packages/rust/font-subset/CHANGELOG.d/*.md'
+              'code/packages/rust/glyph-parser/CHANGELOG.d/*.md'
+              'code/packages/rust/pdf/CHANGELOG.d/*.md'
               'code/packages/rust/wasm-types/CHANGELOG.d/*.md'
               'code/packages/rust/wasm-opcodes/CHANGELOG.d/*.md'
               'code/packages/rust/html-lexer/CHANGELOG.d/*.md'
@@ -396,9 +396,6 @@ jobs:
             code/packages/typescript/grammar-tools/CHANGELOG.md \
             code/packages/typescript/lexer/CHANGELOG.md \
             code/packages/typescript/parser/CHANGELOG.md \
-            code/packages/rust/font-subset/CHANGELOG.md \
-            code/packages/rust/glyph-parser/CHANGELOG.md \
-            code/packages/rust/pdf/CHANGELOG.md \
             code/packages/go/storage-leveldb-read-write/CHANGELOG.md \
             code/packages/go/storage-lsm-run-store/CHANGELOG.md \
             code/packages/typescript/script-ductus/CHANGELOG.md \
@@ -555,6 +552,9 @@ jobs:
             code/programs/typescript/engram-electron/CHANGELOG.md \
             code/packages/rust/jit-loader-macos/CHANGELOG.md \
             code/packages/rust/twig-aot/CHANGELOG.md \
+            code/packages/rust/font-subset/CHANGELOG.md \
+            code/packages/rust/glyph-parser/CHANGELOG.md \
+            code/packages/rust/pdf/CHANGELOG.md \
             code/packages/rust/wasm-types/CHANGELOG.md \
             code/packages/rust/wasm-opcodes/CHANGELOG.md \
             code/packages/rust/html-lexer/CHANGELOG.md \
