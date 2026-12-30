@@ -287,21 +287,30 @@ def test_unavailable_projected_rows_do_not_shift_exact_native_or_shared_keys():
         DevelopmentWindow,
         DevelopmentWindowLabels,
     )
-    from sensor_gap_comparison.development_replay import _native_errors, _shared_errors
+    from sensor_gap_comparison.development_replay import (
+        _native_errors,
+        _prepare_native_inputs,
+        _restore_native_model,
+        _shared_errors,
+    )
 
     inputs = _owned_inputs()
     record, scaler = inputs.checkpoints[0], inputs.scalers[0].scaler
+    model = _restore_native_model(record)
     labels = DevelopmentWindowLabels("train", 36, (20.0, 20.0, 20.0))
 
     empty = DevelopmentWindow("train", 0, 36, 3, 35, ProjectedGap("train", (None,) * 3))
     pair = ((empty, labels),)
-    assert _native_errors(pair, record, scaler) == ((), None)
+    prepared = _prepare_native_inputs(pair, scaler)
+    assert _native_errors(model, record.seed, prepared) == ((), None)
     assert _shared_errors(pair, "carry-forward") == ()
 
     row = (19.0, 1.0, 0.25, 0.0, 0.0, 0.0, 0.0, 0.0)
     partial = replace(empty, features=ProjectedGap("train", (row, None, row)))
     pair = ((partial, labels),)
-    native, failure = _native_errors(pair, record, scaler)
+    native, failure = _native_errors(
+        model, record.seed, _prepare_native_inputs(pair, scaler)
+    )
     shared = _shared_errors(pair, "neighbor-change")
     assert failure is None
     assert tuple(item.key for item in native) == ((_SERIES, 36, 0), (_SERIES, 36, 2))

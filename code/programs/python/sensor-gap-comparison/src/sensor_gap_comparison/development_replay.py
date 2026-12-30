@@ -37,6 +37,8 @@ from sensor_gap_comparison.replay_inputs import (
 __all__ = ["DevelopmentReplay", "ReplaySeedSummary", "replay_development_prefix"]
 
 _WindowPair = tuple[DevelopmentWindow, DevelopmentWindowLabels]
+_ErrorContext = tuple[str, tuple[str, int, int], float, float]
+_NativeInputs = tuple[list[list[float]], list[_ErrorContext]]
 _FailureStage = Literal["scaler", "prediction", "error-bound"]
 
 
@@ -82,20 +84,24 @@ def _require_step_256(model: DenseNetwork) -> None:
         )
 
 
-def _native_errors(
-    windows: tuple[_WindowPair, ...], record: ReplayCheckpoint, scaler: FeatureScaler
-) -> tuple[tuple[DevelopmentError, ...], _FailureStage | None]:
+def _restore_native_model(record: ReplayCheckpoint) -> DenseNetwork:
     # Admission already checked canonical bounded native JSON and each
     # record's integrity. Restore only after prefix projection also passed.
     model = DenseNetwork.from_checkpoint(json.loads(record.slot.document_json))
     _require_step_256(model)
+    return model
+
+
+def _prepare_native_inputs(
+    windows: tuple[_WindowPair, ...], scaler: FeatureScaler
+) -> _NativeInputs | None:
     matrix: list[list[float]] = []
-    contexts: list[tuple[str, tuple[str, int, int], float, float]] = []
+    contexts: list[_ErrorContext] = []
     for window, labels in windows:
         try:
             scaled = transform(window.features, scaler)
         except (ValueError, ArithmeticError):
-            return (), "scaler"
+            return None
         for offset, (raw, row, target) in enumerate(
             zip(window.features.rows, scaled.rows, labels.values_c, strict=True)
         ):
@@ -104,7 +110,15 @@ def _native_errors(
                 contexts.append(
                     (window.role, (_SERIES, window.start_step, offset), raw[0], target)
                 )
+    return matrix, contexts
 
+
+def _native_errors(
+    model: DenseNetwork, seed: int, prepared: _NativeInputs | None
+) -> tuple[tuple[DevelopmentError, ...], _FailureStage | None]:
+    if prepared is None:
+        return (), "scaler"
+    matrix, contexts = prepared
     if not matrix:
         return (), None
     try:
@@ -121,7 +135,7 @@ def _native_errors(
         error = anchor + residual - target
         if not -_MAX_ABSOLUTE_ERROR_C <= error <= _MAX_ABSOLUTE_ERROR_C:
             return (), "error-bound"
-        errors.append(DevelopmentError(role, record.seed, key, error))
+        errors.append(DevelopmentError(role, seed, key, error))
     return tuple(errors), None
 
 
@@ -189,8 +203,18 @@ def replay_development_prefix(
     simple: list[DevelopmentError] = []
     learned_seeds: list[ReplaySeedSummary] = []
     failed: set[int] = set()
+    prepared_arm: str | None = None
+    prepared: _NativeInputs | None = None
     for record in admitted.inputs.checkpoints:
-        errors, failure = _native_errors(windows, record, scalers[record.arm])
+        model = _restore_native_model(record)
+        if record.arm != prepared_arm:
+            # Admission keeps each arm contiguous. Drop the old matrix
+            # before allocating the next one. Native predict copies its input.
+            prepared = None
+            prepared = _prepare_native_inputs(windows, scalers[record.arm])
+            prepared_arm = record.arm
+        errors, failure = _native_errors(model, record.seed, prepared)
+        del model
         learned_seeds.append(_summarize(record, errors, failure))
         if failure is not None:
             failed.add(record.seed)
