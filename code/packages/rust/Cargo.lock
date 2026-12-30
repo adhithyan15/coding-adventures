@@ -6292,7 +6292,7 @@ version = "0.1.0"
 
 [[package]]
 name = "data-matrix"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "barcode-2d",
  "paint-instructions",
@@ -8072,6 +8072,7 @@ dependencies = [
 name = "hnl-bricks-mem"
 version = "0.1.1"
 dependencies = [
+ "coding_adventures_sha256",
  "gate-netlist-format",
  "hardware-vm",
  "hnl-bricks-comb",
