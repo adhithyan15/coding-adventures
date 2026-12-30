@@ -340,3 +340,54 @@ def test_label_key_and_native_step_invariants_raise_instead_of_marking_lane_fail
     checkpoint["step"] = 255
     with pytest.raises(RuntimeError, match="step 256"):
         _require_step_256(DenseNetwork.from_checkpoint(checkpoint))
+
+
+@pytest.mark.parametrize(
+    ("family", "arm"),
+    [
+        ("carry-forward", None),
+        ("linear", "real"),
+        ("linear", "synthetic"),
+        ("linear", "mixed"),
+    ],
+)
+def test_owned_replay_prepares_each_admitted_arm_once(owned_prefix, family, arm):
+    from neural_framework import DenseNetwork
+    from sensor_gap_baseline import transform
+
+    inputs = _inputs(owned_prefix, family, arm)
+    pins = _independent_pins(inputs)
+    scaler_ids = {id(record.scaler): record.arm for record in inputs.scalers}
+    restore_code = DenseNetwork.from_checkpoint.__func__.__code__
+    transform_code = transform.__code__
+    predict_code = DenseNetwork.predict.__code__
+    events = []
+
+    def observe(frame, event, _arg):
+        if event != "call":
+            return
+        if frame.f_code is restore_code:
+            events.append(("restore", len(frame.f_locals["document"]["layers"])))
+        elif frame.f_code is transform_code:
+            events.append(("transform", scaler_ids[id(frame.f_locals["scaler"])]))
+        elif frame.f_code is predict_code:
+            events.append(("predict", None))
+
+    previous = sys.getprofile()
+    try:
+        sys.setprofile(observe)
+        for _ in range(2):
+            replay = _replay(owned_prefix, inputs, pins)
+            assert replay.diagnostic.failed_seeds == ()
+    finally:
+        sys.setprofile(previous)
+
+    expected = []
+    prepared = set()
+    for record in inputs.checkpoints:
+        expected.append(("restore", 2 if record.family == "tanh4" else 1))
+        if record.arm not in prepared:
+            expected.extend([("transform", record.arm)] * len(_STARTS))
+            prepared.add(record.arm)
+        expected.append(("predict", None))
+    assert events == expected * 2
