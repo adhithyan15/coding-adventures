@@ -986,6 +986,14 @@ def _validate_development_example(example: object, mask: list[Any]) -> None:
 
 def _bounded_utf8_size(value: str) -> int:
     """Count UTF-8 bytes without allocating an unbounded encoded copy."""
+    # ASCII code points occupy one UTF-8 byte each, even when JSON escapes
+    # them later. The writer independently caps the complete escaped output.
+    if value.isascii():
+        size = len(value)
+        if size > MAX_ARTIFACT_BYTES:
+            raise ValueError("artifact string exceeds the byte limit")
+        return size
+
     size = 0
     for character in value:
         codepoint = ord(character)
@@ -1216,7 +1224,6 @@ class _CappedWriter:
                 raise ValueError("artifact numbers must be finite")
             self._append(json.dumps(value, allow_nan=False, separators=(",", ":")))
         elif type(value) is str:
-            _bounded_utf8_size(value)
             self._string(value)
         elif type(value) is list:
             if len(value) > MAX_COLLECTION_ITEMS:
