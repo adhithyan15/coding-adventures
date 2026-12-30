@@ -3470,3 +3470,74 @@ LLVM backends are not in `twig-vm`'s graph.
   JVM). CLR and BEAM are compile-checked there.
 - The older builtin tables are checked against `OP_SUPPORT`, not yet derived
   from it.
+
+## Input builtin semantics (#23334)
+
+Each input builtin is specified once, here. Every engine's lowering and
+host runtime must match; swapping the engine is unobservable. Rows marked
+**rule** apply an owner rule already decided (typed errors, LANG107 E7a;
+raw bytes, #23323; one char per byte, PR5b). Rows marked **proposal** settle
+an open case; review may change them before engines are aligned. `Trap.ParseError`
+and `Trap.InputLimit` are new kinds proposed here (the closed table grows by
+spec amendment, as `Trap.Overflow` and `Trap.Unbound` did); their stable ids
+are assigned when they land in `exception_kind.rs`, and engine alignment
+implements them then.
+
+### `getchar` — one raw byte, or -1 at EOF (**rule**)
+
+Reads one raw byte from stdin (never a text decode, #23323) and returns it
+0..255. At end of file returns -1. The Brainfuck front end's convention
+(EOF as cell value) sits in the front end, not in the builtin: the JVM
+`BFRuntime` and the VM hosts return 0 today and must return -1.
+
+### `input_more` — is there input? (**rule**)
+
+Reports whether a subsequent read would return a byte (not EOF). It
+consults the same byte stream `getchar` reads: the BEAM whole-line cache
+and the JVM direct-`System.in` read both bypass the pushback byte today, so
+a peek followed by `getchar` skips input there. After alignment, peek-then-
+read never skips on any engine.
+
+### `input_str` — one line as bytes (**rule** + **proposal**)
+
+Reads one line and returns one char per input byte (PR5b Latin-1; the CLR
+launcher sets `Console.InputEncoding`). The line terminator is LF; a lone
+CR is data, CRLF yields the line without the CR (**proposal**: one rule for
+every engine; today they differ). The terminator is consumed, never
+returned. Embedded NUL bytes are data on every engine (the native 4095-byte
+reader stops at NUL today and must not). EOF before any byte returns the
+empty string; EOF after bytes returns them without a terminator.
+
+Maximum line length: 64 KiB (**rule** by LANG107 E7a: every limit ends in a
+typed error). Past it the builtin traps `Trap.InputLimit` instead of
+growing; the tail is not silently made the next line (the native 63/4095
+byte limits cut the tail into the next line today) and not truncated (Wasm
+drops the tail past 256 bytes today). The limit counts bytes, and a huge
+line without LF ends in the trap, never in out-of-memory (case 10).
+
+### `input_i64` — one integer (**rule** + **proposal**)
+
+Reads one line under the same line discipline as `input_str` (terminator,
+limit, EOF). The line must match `sign? digits` with at least one digit,
+after stripping ASCII spaces and tabs on both ends (**proposal**: leading
+`" 5"` reads 5; `"12abc"`, `""`, `"+-"`, control characters and NUL all
+fail — no `sscanf` prefix accept, no `trim()` of bytes up to 0x20, no
+trailing-NUL pass). Overflow of `i64` traps `Trap.Overflow` (**rule**: the
+owner's typed-error rule; BEAM's bignum and `sscanf`'s saturation both go).
+Any parse failure traps `Trap.ParseError`, never 0 (**rule**: typed errors,
+not zero).
+
+### Negative controls (normative)
+
+Each row is a gate obligation on every engine: the setup **must** produce
+the stated outcome.
+
+| # | Setup | Must |
+|---|---|---|
+| N1 | `C3 A9 FF` at EOF through `,` | bytes 195, 169, 255 then -1 (never U+00E9 U+FFFD) |
+| N2 | empty input through `,` | -1 (never 0) |
+| N3 | peek then `,` | the peeked byte is read (never skipped) |
+| N4 | `"12abc"`, `""`, `" 5"` (BEAM), `"\\x015"`, `"5\\0"` through `input_i64` | `"12abc"`, `""`, `"\\x015"`, `"5\\0"` trap `Trap.ParseError`; `" 5"` reads 5 |
+| N5 | `MAX+1`, `MIN-1`, huge digits through `input_i64` | trap `Trap.Overflow` (never bignum, saturation, or 0) |
+| N6 | a 64 KiB + 1 byte line without LF through `input_str`/`input_i64` | trap `Trap.InputLimit` (never OOM, truncation, or tail-as-next-line) |
+| N7 | embedded NUL in a line | data on every engine (never end-of-line) |
