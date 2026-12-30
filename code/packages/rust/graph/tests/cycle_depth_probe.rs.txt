@@ -1,0 +1,11 @@
+use graph::{has_cycle, Graph, GraphRepr};
+fn main() {
+    let mut graph = Graph::new(GraphRepr::AdjacencyList);
+    for node in 0..12_000 {
+        graph.add_edge(node.to_string(), (node + 1).to_string(), 0.0);
+    }
+    assert!(!has_cycle(&graph));
+    graph.add_edge("0", "12000", 0.0);
+    assert!(has_cycle(&graph));
+    println!("cycle depth probe PASS");
+}

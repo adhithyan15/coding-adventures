@@ -10,6 +10,10 @@ Weighted undirected graph for Rust with both adjacency-list and adjacency-matrix
 - `shortest_path` and `minimum_spanning_tree`
 - `TraversalGraph` for reusing BFS/DFS helpers from other graph-shaped crates
 
+`has_cycle` uses an explicit traversal stack. Long adjacency-list paths no longer
+consume one call-stack frame per node. It still treats self-loops as cycles and
+zero-weight edges as present in both representations.
+
 ## Usage
 
 ```rust

@@ -86,29 +86,43 @@ pub fn connected_components(graph: &Graph) -> Vec<Vec<String>> {
 }
 
 pub fn has_cycle(graph: &Graph) -> bool {
-    fn visit(
-        graph: &Graph,
-        node: &str,
-        parent: Option<&str>,
-        visited: &mut BTreeSet<String>,
-    ) -> bool {
-        visited.insert(node.to_string());
-        for neighbor in graph.neighbors(node).expect("node must exist") {
-            if !visited.contains(&neighbor) {
-                if visit(graph, &neighbor, Some(node), visited) {
-                    return true;
-                }
-            } else if Some(neighbor.as_str()) != parent {
-                return true;
-            }
-        }
-        false
+    struct Frame {
+        node: String,
+        parent: Option<String>,
+        neighbors: Vec<String>,
+        next_neighbor: usize,
     }
 
     let mut visited = BTreeSet::new();
-    for node in graph.nodes() {
-        if !visited.contains(&node) && visit(graph, &node, None, &mut visited) {
-            return true;
+    for root in graph.nodes() {
+        if !visited.insert(root.clone()) {
+            continue;
+        }
+        let mut stack = vec![Frame {
+            neighbors: graph.neighbors(&root).expect("node must exist"),
+            node: root,
+            parent: None,
+            next_neighbor: 0,
+        }];
+
+        while let Some(frame) = stack.last_mut() {
+            if frame.next_neighbor == frame.neighbors.len() {
+                stack.pop();
+                continue;
+            }
+            let neighbor = frame.neighbors[frame.next_neighbor].clone();
+            frame.next_neighbor += 1;
+            if visited.insert(neighbor.clone()) {
+                let parent = frame.node.clone();
+                stack.push(Frame {
+                    neighbors: graph.neighbors(&neighbor).expect("node must exist"),
+                    node: neighbor,
+                    parent: Some(parent),
+                    next_neighbor: 0,
+                });
+            } else if frame.parent.as_deref() != Some(neighbor.as_str()) {
+                return true;
+            }
         }
     }
     false
