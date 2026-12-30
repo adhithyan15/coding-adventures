@@ -11,7 +11,7 @@ FIELD_NAMES = tuple(EXPERT)
 
 BREAK = re.compile(
     rb"[.;!|\r\n]+(?=\s|$)|\s+(?:and|but|while|alongside|plus|then|as well as|together with)\s+",
-    re.I,
+    re.IGNORECASE,
 )
 WORD = re.compile(rb"\S+")
 HISTORY = re.compile(
@@ -129,10 +129,18 @@ def read_prose(pool, text, routes):
             FIELD_NAMES[k - HASH] for k, _ in vec if HASH <= k < HASH + len(FIELD_NAMES)
         }
         options.append((i, j, vec, cues))
+    inline = None
+    if routes and pool.inline is not None:
+        from .inline_overlay import InlineRequest
+
+        inline = InlineRequest(text, pool.inline)
     hits = []
 
     def read_page(group):
-        weights = pool.page(group, events)["_span_reader"]
+        page = pool.page(group, events)
+        if inline is not None:
+            inline.score_page(group, page["_inline_reader"])
+        weights = page["_span_reader"]
         for i, j, vec, cues in options:
             if require_cue and not any(EXPERT[field] == group for field in cues):
                 continue
@@ -150,6 +158,8 @@ def read_prose(pool, text, routes):
             continue
         field, value = label.split(":")
         facts.append({"field": field, "value": value, "span": [i, j]})
+    if inline is not None:
+        facts = inline.combine(facts)
     return {
         "input": text,
         "routes": routes,

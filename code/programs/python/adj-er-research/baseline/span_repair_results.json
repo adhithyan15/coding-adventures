@@ -1,0 +1,121 @@
+{
+  "baseline_and_profile_order": [
+    "hybrid_reader",
+    "span_repair_reader"
+  ],
+  "clean_native_parity": {
+    "cache_events": {
+      "1": {
+        "evict": 278,
+        "hit": 32,
+        "load": 4,
+        "reload": 275
+      },
+      "2": {
+        "evict": 174,
+        "hit": 135,
+        "load": 4,
+        "reload": 172
+      }
+    },
+    "counts": {
+      "calls": 311,
+      "exact_facts": 17,
+      "exact_native_outputs": 90,
+      "false_findings": 113,
+      "notes": 168
+    },
+    "matches_at_both_limits": true
+  },
+  "independent_test": {
+    "empty_controls": 48,
+    "facts": 229,
+    "learned_by_shape": {
+      "compact": {
+        "candidate": 3,
+        "gold": 69,
+        "incumbent": 1
+      },
+      "fragment": {
+        "candidate": 3,
+        "gold": 120,
+        "incumbent": 4
+      },
+      "sentence": {
+        "candidate": 11,
+        "gold": 40,
+        "incumbent": 0
+      }
+    },
+    "notes": 168,
+    "policies": {
+      "forced": {
+        "exact_facts": [
+          6,
+          18
+        ],
+        "exact_native_outputs": [
+          84,
+          87
+        ],
+        "false_findings": [
+          125,
+          128
+        ],
+        "met_routing_policy_gate": false,
+        "paired_95_f1_difference": [
+          0.026737649890330728,
+          0.10070208913244029
+        ],
+        "routes_expert_calls": 672
+      },
+      "learned": {
+        "exact_facts": [
+          5,
+          17
+        ],
+        "exact_native_outputs": [
+          87,
+          90
+        ],
+        "false_findings": [
+          111,
+          113
+        ],
+        "met_routing_policy_gate": true,
+        "paired_95_f1_difference": [
+          0.028417819262893478,
+          0.1053728528265403
+        ],
+        "routes_expert_calls": 311
+      }
+    }
+  },
+  "paired_training": {
+    "compact": 1345,
+    "controls": 837,
+    "fragment": 3385,
+    "hypothetical": 903,
+    "notes": 4200,
+    "other_actor": 858,
+    "paired_locator_changes": 3385,
+    "prior": 890,
+    "rejected": 863,
+    "sentence": 1704
+  },
+  "single_cache": {
+    "cache_limits": [
+      1,
+      2
+    ],
+    "comparisons": 1200,
+    "complete_read_events": 3458,
+    "evictions": 3160,
+    "exact_ordered_routes_and_facts": true,
+    "policies": [
+      "learned",
+      "forced"
+    ]
+  },
+  "verified_platform": "Apple M2 Max macOS arm64 CPython 3.12.13 with NumPy 2.2.6"
+}

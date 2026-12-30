@@ -388,3 +388,42 @@ inside decoys and 71/96 exact native ADJ outputs. Three incorrect facts
 remain on the paired current-patient notes under learned routing. These
 are synthetic agreement measurements from a small independent audit.
 [Aggregate attribution results](baseline/attribution_results.json).
+
+## Optional prose span repair
+
+The version-one profile adds a 64-unit NumPy head to each expert's existing
+page. The router and compact reader use the existing dispatch path. With
+prose dispatch, each expert scores the original UTF-8 source while its
+complete page is resident. The added head can refine a nested locator when
+the field and state agree and can add a finding for a missing field. Native
+ADJ still derives conclusions and uncertainty from the resulting evidence.
+
+Use the existing architecture extra for NumPy 2.2.6. A prepared model
+directory has its usual JSON pages plus inline.json and the four NPZ files
+under inline-experts. The version-one configuration records threshold 2.0,
+label margin 1.0, and a SHA-256 digest per expert file. Both weight files for
+an expert enter and leave the same resident cache slot.
+
+Rebuild the four pages from the exact local training recipe supplied with the
+synthetic release.
+
+```sh
+PYTHONPATH=src python -m adj_er_research.train_inline \
+  --train /path/to/recipe-train.jsonl --out run/span-repair-training
+```
+
+Run the prepared profile with the pinned native CLI.
+
+```sh
+PYTHONPATH=src python -m adj_er_research.adj --adj-cli "$ADJ_LANG_CLI" \
+  demo --model-dir /path/to/span-repair-model --limits 1 2 \
+  --output run/span-repair-replay
+```
+
+On 168 independent synthetic notes with 229 annotated facts, learned routing
+used 311 expert calls for both readers. Exact facts increased from 5 to 17.
+False findings increased from 111 to 113. Exact native outcomes increased
+from 87 to 90. The gain concentrated in complete sentences. Inline fragments
+went from four to three exact matches out of 120. Forced routing and the
+cache and proof comparisons are in
+[the aggregate results](baseline/span_repair_results.json).

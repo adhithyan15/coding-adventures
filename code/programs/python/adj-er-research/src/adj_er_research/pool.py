@@ -38,6 +38,14 @@ class Pool:
         self.prose_reader = (self.selective or {}).get("prose_reader")
         self.enclosure = (self.selective or {}).get("enclosure")
         self._enclosure_request = None
+        self.inline = None
+        profile = root / "inline.json"
+        if profile.exists():
+            from .inline_overlay import load_profile
+
+            self.inline = load_profile(profile)
+            if self.prose_reader is None:
+                raise ValueError("inline profile requires a prose reader")
         self.resident = OrderedDict()
         self.loaded = set()
 
@@ -55,7 +63,12 @@ class Pool:
                 evicted = next(iter(self.resident))
                 del self.resident[evicted]
                 record("evict", evicted)
-            self.resident[expert] = load(self.root / f"{expert}.json")
+            page = load(self.root / f"{expert}.json")
+            if self.inline is not None:
+                from .inline_overlay import load_expert
+
+                page["_inline_reader"] = load_expert(self.root, expert, self.inline)
+            self.resident[expert] = page
             record("reload" if expert in self.loaded else "load", expert)
             self.loaded.add(expert)
         page = self.resident[expert]
