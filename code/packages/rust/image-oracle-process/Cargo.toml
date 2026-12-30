@@ -5,6 +5,7 @@ edition = "2021"
 description = "IC19: a reference decoder that asks djpeg or gif2rgb through an injected process runner"
 
 [dependencies]
+zip = { path = "../zip" }
 gallery-corpus = { path = "../gallery-corpus" }
 image-oracle = { path = "../image-oracle" }
 pixel-container = { path = "../pixel-container" }
