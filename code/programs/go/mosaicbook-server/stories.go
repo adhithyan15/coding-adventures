@@ -89,7 +89,8 @@ type Component struct {
 	// The browser shell needs only id/title/stories.
 	InterfacePath string `json:"-"`
 	LayoutPath    string `json:"-"`
-	StylePath     string `json:"-"`
+	StylePath     string `json:"-"` // preferred stylesheet for previews
+	DarkStylePath string `json:"-"` // checked separately when both themes exist
 
 	// ManifestPath points at the owning package's mosaic-package.toml.
 	// Passing it as --package-manifest is what lets a component reference
@@ -180,12 +181,13 @@ func threeFileComponent(root, resolvedRoot, milPath, fileName string) (Component
 
 	// Prefer the light stylesheet; fall back to dark so a dark-only
 	// component still previews rather than rendering unstyled.
+	darkStyle := filepath.Join(dir, base+".dark.msl")
+	if !isRegularFileWithin(resolvedRoot, darkStyle) {
+		darkStyle = ""
+	}
 	style := filepath.Join(dir, base+".light.msl")
 	if !isRegularFileWithin(resolvedRoot, style) {
-		style = filepath.Join(dir, base+".dark.msl")
-		if !isRegularFileWithin(resolvedRoot, style) {
-			style = ""
-		}
+		style = darkStyle
 	}
 
 	rel, err := filepath.Rel(root, milPath)
@@ -243,6 +245,7 @@ func threeFileComponent(root, resolvedRoot, milPath, fileName string) (Component
 		InterfacePath:     milPath,
 		LayoutPath:        layout,
 		StylePath:         style,
+		DarkStylePath:     darkStyle,
 		ManifestPath:      manifestPath,
 		PackageSearchPath: packageSearchPath,
 		Stories:           stories,

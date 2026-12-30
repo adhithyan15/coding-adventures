@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -83,6 +85,63 @@ func TestCheckDiscoveredStoriesCompilesEveryStoryAndBackend(t *testing.T) {
 	}
 	if len(seen) != summary.Compilations {
 		t.Fatalf("compiled %d unique tasks, want %d: %v", len(seen), summary.Compilations, seen)
+	}
+}
+
+func TestCheckDiscoveredStoriesChecksEachAuthoredTheme(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		light      bool
+		dark       bool
+		wantStyles []string
+	}{
+		{name: "both", light: true, dark: true, wantStyles: []string{"Button.light.msl", "Button.dark.msl"}},
+		{name: "dark only", dark: true, wantStyles: []string{"Button.dark.msl"}},
+		{name: "light only", light: true, wantStyles: []string{"Button.light.msl"}},
+		{name: "unstyled", wantStyles: []string{""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeThreeFileComponent(t, dir, "Button", "")
+			mustWrite(t, filepath.Join(dir, "Button.stories.json"), `{"stories":[{"name":"Enabled"}]}`)
+			if tc.light {
+				mustWrite(t, filepath.Join(dir, "Button.light.msl"), "style Button {}")
+			}
+			if tc.dark {
+				mustWrite(t, filepath.Join(dir, "Button.dark.msl"), "broken dark stylesheet")
+			}
+			components, err := discoverComponents(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var seen []string
+			summary, err := checkDiscoveredStories(context.Background(), components, []string{"html"}, 1, nil,
+				func(_ context.Context, c Component, _ string, _ *Story) error {
+					style := c.StylePath
+					if style != "" {
+						style = filepath.Base(style)
+					}
+					seen = append(seen, style)
+					if style == "Button.dark.msl" {
+						return errors.New("broken stylesheet")
+					}
+					return nil
+				})
+			if tc.dark {
+				const want = "Button story \"Enabled\" on html (dark theme): broken stylesheet"
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("expected dark-theme compiler failure, got %v", err)
+				}
+			} else if err != nil {
+				t.Errorf("unexpected compiler failure: %v", err)
+			}
+			if !slices.Equal(seen, tc.wantStyles) {
+				t.Errorf("styles compiled = %q, want %q", seen, tc.wantStyles)
+			}
+			if summary.Stories != 1 || summary.Compilations != len(tc.wantStyles) {
+				t.Errorf("unexpected summary: %+v", summary)
+			}
+		})
 	}
 }
 

@@ -77,7 +77,7 @@ func (d recordedDegradation) label() string {
 }
 
 // checkStories discovers the real catalogue, rejects missing or invalid story
-// files, then compiles every explicit story through every preview backend.
+// files, then compiles every explicit story and authored theme through every preview backend.
 // Known isolation gaps may be recorded against tracking issues; stale records
 // fail so a fixed emitter cannot leave its exception behind indefinitely.
 func (s *Server) checkStories(ctx context.Context, workers int, degradationsPath string) (storyCheckSummary, error) {
@@ -130,14 +130,22 @@ func checkDiscoveredStories(
 		}
 
 		summary.Stories += len(component.Stories)
-		for _, story := range component.Stories {
-			for _, backend := range backends {
-				tasks = append(tasks, storyCheckTask{
-					component: component,
-					story:     story,
-					backend:   backend,
-					index:     len(tasks),
-				})
+		styles := []string{component.StylePath}
+		if component.DarkStylePath != "" && component.DarkStylePath != component.StylePath {
+			styles = append(styles, component.DarkStylePath)
+		}
+		for _, style := range styles {
+			themed := component
+			themed.StylePath = style
+			for _, story := range component.Stories {
+				for _, backend := range backends {
+					tasks = append(tasks, storyCheckTask{
+						component: themed,
+						story:     story,
+						backend:   backend,
+						index:     len(tasks),
+					})
+				}
 			}
 		}
 	}
@@ -158,13 +166,15 @@ func checkDiscoveredStories(
 			defer group.Done()
 			for task := range jobs {
 				if err := compile(ctx, task.component, task.backend, &task.story); err != nil {
-					errorsByTask[task.index] = fmt.Errorf(
-						"%s story %q on %s: %w",
-						task.component.ID,
-						task.story.Name,
-						task.backend,
-						err,
-					)
+					target := task.backend
+					switch {
+					case strings.HasSuffix(task.component.StylePath, ".light.msl"):
+						target += " (light theme)"
+					case strings.HasSuffix(task.component.StylePath, ".dark.msl"):
+						target += " (dark theme)"
+					}
+					errorsByTask[task.index] = fmt.Errorf("%s story %q on %s: %w",
+						task.component.ID, task.story.Name, target, err)
 				}
 			}
 		}()

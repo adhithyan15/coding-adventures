@@ -397,6 +397,7 @@ func TestComponentJSON_OmitsAbsolutePaths(t *testing.T) {
 		InterfacePath: "/home/someone/secret/Button.mil",
 		LayoutPath:    "/home/someone/secret/Button.mll",
 		StylePath:     "/home/someone/secret/Button.light.msl",
+		DarkStylePath: "/home/someone/secret/Button.dark.msl",
 		ManifestPath:  "/home/someone/secret/mosaic-package.toml",
 	}
 	blob, err := json.Marshal(c)

@@ -70,7 +70,8 @@ go build -o mosaicbook-server .
 Then open `http://localhost:7331` in your browser.
 
 For the non-interactive CI gate, compile every explicit story through the three
-browser emitters and Paint, verify Paint emitted a PNG, and exit:
+browser emitters and Paint for each authored light and dark stylesheet,
+verify Paint emitted a PNG, and exit:
 
 ```bash
 ./mosaicbook-server \
