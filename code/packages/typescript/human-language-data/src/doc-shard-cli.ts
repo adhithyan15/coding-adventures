@@ -227,6 +227,13 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 3,
     newestFirst: true,
   },
+  {
+    // Keep version headings and the historical sections byte-for-byte, with
+    // one shard per level-three entry for future changes.
+    path: "code/packages/typescript/neural-graph-vm/CHANGELOG.md",
+    headingLevel: 3,
+    newestFirst: true,
+  },
   // Keep the TypeScript grammar front end's version histories in their
   // existing order and give future changes independent changelog shards.
   {
