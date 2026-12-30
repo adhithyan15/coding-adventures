@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - `sharded_http_server_serves_concurrent_clients_across_shards` runs on Windows
@@ -55,6 +53,3 @@
 - Add an ignored native-server stress test for concurrent HTTP/1 pipelined
   requests over real sockets.
 
-## 0.1.0
-
-- Add the initial HTTP/1 embeddable server primitive.
