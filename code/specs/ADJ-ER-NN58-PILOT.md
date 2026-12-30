@@ -50,3 +50,15 @@ architecture control on embedded and coreference-style phrasing. Extend
 provenance diagnostics to identify which evidence came from this guard.
 Hold the native ADJ interpreter and rulebook fixed. Score the already
 frozen independent audit after DEV selection and report all regressions.
+
+## Alternative learned assertion architecture
+
+Compare a shared hidden-layer assertion classifier with the scalar NN58
+refit and symbolic control. Keep the router, other expert pages, and ADJ
+rules fixed. Train on synthetic TRAIN with historical and attribution hard
+negatives. Choose configurations on ordinary and embedded-span DEV. Evaluate
+the frozen candidates on independent prose and report the span-coverage ceiling.
+
+Place the numeric matrix in the existing symptom page. Keep only scalar
+scores and proposed byte ranges between expert loads. Verify exported CPU
+predictions and replay after eviction and reload.
