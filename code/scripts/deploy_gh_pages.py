@@ -63,6 +63,13 @@ is never in a URL, a command line, a ``.git/config`` file or a log line.
 
 The commit message is read back later: ``check_human_language_book_publication
 .py`` expects exactly ``deploy: <40 hex digits>``.
+
+What reaches the log
+====================
+
+File names from the build or the branch, ``git``'s error output, and system
+errors that quote a file name are not ours, and could spell a workflow command.
+Each goes through ``ci_log.log_value`` before it is part of a message.
 """
 
 from __future__ import annotations
@@ -78,6 +85,12 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+
+# ``python3 -I`` leaves the script's own directory off the import path. Add just
+# that directory, which holds reviewed code, to share the log escaping.
+sys.path.append(str(Path(__file__).resolve().parent))
+
+from ci_log import log_value
 
 BRANCH = "gh-pages"
 ATTEMPTS = 5
@@ -178,7 +191,7 @@ def destination_path(text: str) -> PurePosixPath:
     if "\\" in text or any(
         part in {"", ".", ".."} or part.lower() == ".git" for part in parts
     ):
-        raise DeployError(f"unsafe destination directory: {text!r}")
+        raise DeployError(f"unsafe destination directory: {log_value(text)}")
     return PurePosixPath(*parts)
 
 
@@ -193,7 +206,9 @@ def files_to_publish(publish_dir: Path) -> list[Path]:
     (Links already committed on ``gh-pages`` are checked in ``copy_site``.)
     """
     if publish_dir.is_symlink() or not publish_dir.is_dir():
-        raise DeployError(f"publish directory does not exist: {publish_dir}")
+        raise DeployError(
+            f"publish directory does not exist: {log_value(str(publish_dir))}"
+        )
     found: list[Path] = []
     for folder, directories, files in os.walk(publish_dir):
         here = Path(folder)
@@ -204,14 +219,16 @@ def files_to_publish(publish_dir: Path) -> list[Path]:
         )
         for name in [*directories, *files]:
             if (here / name).is_symlink():
-                raise DeployError(f"refusing a symbolic link: {here / name}")
+                raise DeployError(
+                    f"refusing a symbolic link: {log_value(str(here / name))}"
+                )
         found += [
             (here / name).relative_to(publish_dir)
             for name in sorted(files)
             if name != ".git"
         ]
     if not found:
-        raise DeployError(f"nothing to publish in {publish_dir}")
+        raise DeployError(f"nothing to publish in {log_value(str(publish_dir))}")
     return found
 
 
@@ -229,7 +246,9 @@ def copy_site(
         for part in (*destination.parts, *relative.parts):
             target = target / part
             if target.is_symlink():
-                raise DeployError(f"symbolic link on {BRANCH}: {target.name}")
+                raise DeployError(
+                    f"symbolic link on {BRANCH}: {log_value(target.name)}"
+                )
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(publish_dir / relative, target)
     # Without this marker GitHub's Jekyll pass drops names starting with "_".
@@ -262,7 +281,9 @@ def deploy(
     def call(*arguments: str, cwd: Path = checkout, online: bool = False) -> str:
         result = git(arguments, cwd, networked if online else quiet)
         if result.returncode != 0:
-            raise DeployError(f"git {arguments[0]} failed: {result.stderr.strip()}")
+            raise DeployError(
+                f"git {arguments[0]} failed: {log_value(result.stderr.strip())}"
+            )
         return result.stdout.strip()
 
     call(
@@ -293,7 +314,10 @@ def deploy(
             copy_site(publish_dir, files, checkout, target)
             call("add", "--all", "--force")
             if not call("status", "--porcelain"):
-                log(f"{destination}: already up to date, nothing to publish")
+                log(
+                    f"{log_value(destination)}: already up to date, "
+                    "nothing to publish"
+                )
                 return False
             call(
                 "-c",
@@ -314,7 +338,7 @@ def deploy(
             networked,
         )
         if push.returncode == 0:
-            log(f"{destination}: published to {BRANCH} as {ours}")
+            log(f"{log_value(destination)}: published to {BRANCH} as {ours}")
             return True
 
         # Refused or broken off. Ask the server where the branch is now; if
@@ -326,14 +350,14 @@ def deploy(
         )
         tip = call("rev-parse", "FETCH_HEAD") if fetch.returncode == 0 else ""
         if tip == ours:  # the push landed although git reported an error
-            log(f"{destination}: published to {BRANCH} as {ours}")
+            log(f"{log_value(destination)}: published to {BRANCH} as {ours}")
             return True
         if tip and tip != base:  # somebody else moved the branch
             if call("ls-tree", base, "--", str(target)) != call(
                 "ls-tree", tip, "--", str(target)
             ):
                 raise DeployError(
-                    f"another deploy changed {destination}/ on {BRANCH}; "
+                    f"another deploy changed {log_value(f'{destination}/')} on {BRANCH}; "
                     "not overwriting it"
                 )
             call("reset", "--quiet", "--hard", tip)
@@ -343,7 +367,8 @@ def deploy(
             log(f"push failed; retrying (attempt {attempt} of {ATTEMPTS})")
             sleep(2**attempt)
     raise DeployError(
-        f"gave up after {ATTEMPTS} failed pushes: {push.stderr.strip()}"
+        f"gave up after {ATTEMPTS} failed pushes: "
+        f"{log_value(push.stderr.strip())}"
     )
 
 
@@ -379,10 +404,18 @@ def main(
                 work_root=Path(work),
             )
     except KeyError as error:
-        print(f"Pages deploy failed: {error} is not set", file=sys.stderr)
+        print(
+            f"Pages deploy failed: {log_value(error.args[0])} is not set",
+            file=sys.stderr,
+        )
         return 1
-    except (DeployError, OSError) as error:
+    except DeployError as error:
+        # Already safe: every outside value in it went through log_value.
         print(f"Pages deploy failed: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        # Python's own text, which quotes file names.
+        print(f"Pages deploy failed: {log_value(str(error))}", file=sys.stderr)
         return 1
     return 0
 

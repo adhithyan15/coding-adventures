@@ -158,7 +158,15 @@ pkg.setdefault("overrides", {})["cross-spawn@>=7.0.0 <7.1.2"] = "^7.1.2"
 #                journal-app and todo-app use.
 #   semver       app-builder-lib asks ~7.7.3 (GHSA-rfgr-cjwv-66j6, fixed in
 #                7.8.6). Scoped to that one range.
-pkg.setdefault("overrides", {})["minimatch@>=7.0.0 <11.0.1"] = "^11.0.9"
+# (GHSA-3924-r96c-gp9w raised the minimatch floor to 11.0.10.)
+pkg.setdefault("overrides", {})["minimatch@>=7.0.0 <11.0.10"] = "^11.0.10"
+# @electron/universal needs its own entry. Its two 3.x consumers are held at
+# 3.x, so the entry does not lift them onto a major they cannot load.
+pkg.setdefault("overrides", {})["@electron/universal"] = {
+    "minimatch": "^11.0.10",
+    "@electron/asar": {"minimatch": "^3.1.5"},
+    "dir-compare": {"minimatch": "^3.1.5"},
+}
 pkg.setdefault("overrides", {})["semver@~7.7.3"] = "^7.8.6"
 
 pkg["build"] = {
