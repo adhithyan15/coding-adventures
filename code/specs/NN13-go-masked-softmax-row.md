@@ -37,24 +37,26 @@ mean = sum(p[i] * upstream[i] for p[i] > 0)
 gradient[i] = p[i] * (upstream[i] - mean)  if p[i] > 0, else +0
 ```
 
-Backward uses the first largest-probability column as its reference. It
-chooses a binary scale of `0.25` when the largest absolute participating
-derivative exceeds `MaxFloat64/4`, and `1` otherwise.
+The CPU uses the pairwise Jacobian identity, factored into two reductions,
+to preserve small terms when a probability rounds to one or large upstream
+derivatives cancel. It chooses a binary scale `s` of `0.25` when the largest
+absolute participating derivative exceeds `MaxFloat64/4`, and `1` otherwise.
 
 ```text
-reference = s * upstream[first largest p]
-offset[i] = s * upstream[i] - reference
-offsetMean = sum(p[i] * offset[i] for p[i] > 0)
-gradient[i] = (p[i] / s) * (offset[i] - offsetMean)  if p[i] > 0, else +0
+mass = sum(p[i] for p[i] > 0)
+moment = sum(p[i] * (s * upstream[i]) for p[i] > 0)
+gradient[i] = (p[i] / s) * ((s * upstream[i]) * mass - moment)
 ```
 
-Accumulate offsets in increasing column order and clamp their mean to the
-finite range of participating offsets. Keep the mean in offset coordinates
-so a small but representable dominant-column gradient survives when the
-largest probability rounds to one. Quarter scaling protects intermediate
-subtractions at opposite extreme signs. A constant derivative on the
-participating columns yields an all-positive-zero gradient. Arithmetic uses
-separate binary64 operations and the platform's Go `math.Exp`.
+Use binary64 Neumaier-compensated sums for the mass and scaled moment in
+increasing column order. Use `math.FMA(a, b, -(a*b))` with an explicitly
+rounded product to collect each moment product's rounding residual. When
+subtracting the moment, keep the high and correction components of the
+scaled mass product and the moment separate until after the subtraction.
+This retains finite small derivatives without forming a huge rounded mean.
+Quarter scaling protects opposing extreme signs. A constant derivative on
+the participating columns yields an all-positive-zero gradient. Forward
+uses the platform's Go `math.Exp`.
 
 ## Limits, ownership, and failure
 
