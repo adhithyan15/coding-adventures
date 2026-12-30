@@ -9,12 +9,12 @@ import 'package:coding_adventures_iir_type_checker/iir_type_checker.dart';
 import 'package:test/test.dart';
 
 TypeCheckReport _fresh(double fraction) => TypeCheckReport(
-  tier: TypingTier.fromFraction(fraction),
-  typedFraction: fraction,
-  errors: [],
-  warnings: [],
-  inferredTypes: {},
-);
+      tier: TypingTier.fromFraction(fraction),
+      typedFraction: fraction,
+      errors: [],
+      warnings: [],
+      inferredTypes: {},
+    );
 
 void main() {
   group('report', () {

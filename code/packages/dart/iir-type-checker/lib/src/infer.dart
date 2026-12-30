@@ -158,18 +158,24 @@ String? _resolveOperandType(iir.Operand operand, Map<String, String> env) =>
     };
 
 bool _isCmpOp(String op) => switch (op) {
-  'cmp_eq' || 'cmp_ne' || 'cmp_lt' || 'cmp_le' || 'cmp_gt' || 'cmp_ge' => true,
-  _ => false,
-};
+      'cmp_eq' ||
+      'cmp_ne' ||
+      'cmp_lt' ||
+      'cmp_le' ||
+      'cmp_gt' ||
+      'cmp_ge' =>
+        true,
+      _ => false,
+    };
 
 bool _isArithOp(String op) => switch (op) {
-  'add' || 'sub' || 'mul' || 'div' || 'mod' => true,
-  _ => false,
-};
+      'add' || 'sub' || 'mul' || 'div' || 'mod' => true,
+      _ => false,
+    };
 
 bool _isBitwiseOp(String op) => switch (op) {
-  'and' || 'or' || 'xor' || 'shl' || 'shr' => true,
-  _ => false,
-};
+      'and' || 'or' || 'xor' || 'shl' || 'shr' => true,
+      _ => false,
+    };
 
 bool _isUnaryOp(String op) => op == 'neg' || op == 'not';

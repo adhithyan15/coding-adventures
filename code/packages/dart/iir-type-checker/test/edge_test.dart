@@ -21,15 +21,16 @@ iir.IIRInstr _instr(
   String? dest,
   List<iir.Operand> srcs = const [],
   required String typeHint,
-}) => iir.IIRInstr(op: op, dest: dest, srcs: srcs, typeHint: typeHint);
+}) =>
+    iir.IIRInstr(op: op, dest: dest, srcs: srcs, typeHint: typeHint);
 
 TypeCheckReport _report(double fraction, TypingTier tier) => TypeCheckReport(
-  tier: tier,
-  typedFraction: fraction,
-  errors: [],
-  warnings: [],
-  inferredTypes: {},
-);
+      tier: tier,
+      typedFraction: fraction,
+      errors: [],
+      warnings: [],
+      inferredTypes: {},
+    );
 
 void main() {
   group('tier edges', () {
@@ -126,11 +127,11 @@ void main() {
 
     test('error equality and hash codes', () {
       TypeCheckError make([String m = 'x']) => TypeCheckError(
-        fnName: 'f',
-        instrIdx: 1,
-        kind: ErrorKind.InvalidType,
-        message: m,
-      );
+            fnName: 'f',
+            instrIdx: 1,
+            kind: ErrorKind.InvalidType,
+            message: m,
+          );
       expect(make() == make(), isTrue);
       expect(make() == make('y'), isFalse);
       expect(

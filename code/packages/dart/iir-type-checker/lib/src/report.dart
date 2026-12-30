@@ -26,9 +26,9 @@ class TypeCheckReport {
     required List<TypeCheckError> errors,
     required List<TypeCheckWarning> warnings,
     required Map<String, String> inferredTypes,
-  }) : errors = List.of(errors),
-       warnings = List.of(warnings),
-       inferredTypes = Map.of(inferredTypes);
+  })  : errors = List.of(errors),
+        warnings = List.of(warnings),
+        inferredTypes = Map.of(inferredTypes);
 
   /// The typing tier of the module.
   final TypingTier tier;

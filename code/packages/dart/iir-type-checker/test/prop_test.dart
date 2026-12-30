@@ -58,22 +58,21 @@ Gen<String> _op() => Gen.oneOf([for (final o in _ops) Gen.constant(o)]);
 Gen<String> _hint() => Gen.oneOf([for (final h in _hints) Gen.constant(h)]);
 
 Gen<String?> _dest() => Gen.oneOf([
-  Gen.constant(null),
-  ...[for (final n in _names) Gen.constant<String?>(n)],
-]);
+      Gen.constant(null),
+      ...[for (final n in _names) Gen.constant<String?>(n)],
+    ]);
 
 Gen<BigInt> _smallInt() => Gen.integer(BigInt.from(-99), BigInt.from(999));
 
 Gen<iir.Operand> _operand() => Gen.oneOf([
-  _smallInt().map((v) => iir.OpInt(v.toInt())),
-  Gen.boolean().map(iir.OpBool.new),
-  _smallInt().map((v) => iir.OpFloat(v.toInt().toDouble() + 0.5)),
-  Gen.oneOf([for (final n in _names) Gen.constant(n)]).map(iir.OpVar.new),
-  Gen.constant(const iir.OpStr('g')),
-]);
+      _smallInt().map((v) => iir.OpInt(v.toInt())),
+      Gen.boolean().map(iir.OpBool.new),
+      _smallInt().map((v) => iir.OpFloat(v.toInt().toDouble() + 0.5)),
+      Gen.oneOf([for (final n in _names) Gen.constant(n)]).map(iir.OpVar.new),
+      Gen.constant(const iir.OpStr('g')),
+    ]);
 
-Gen<iir.IIRInstr> _instr() =>
-    Gen.tuple3(
+Gen<iir.IIRInstr> _instr() => Gen.tuple3(
       _op(),
       _dest(),
       Gen.tuple2(Gen.list(0, 3, _operand()), _hint()),

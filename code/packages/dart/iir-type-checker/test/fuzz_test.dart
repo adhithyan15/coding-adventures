@@ -208,25 +208,25 @@ FuzzOutcome _target(Uint8List input, CoverageBitmap cov) {
 }
 
 List<Uint8List> get _corpus => [
-  Uint8List(0),
-  Uint8List.fromList(List<int>.filled(16, 0x00)),
-  Uint8List.fromList(List<int>.filled(32, 0xff)),
-  Uint8List.fromList(List<int>.generate(48, (i) => (i * 7 + 3) & 0xff)),
-];
+      Uint8List(0),
+      Uint8List.fromList(List<int>.filled(16, 0x00)),
+      Uint8List.fromList(List<int>.filled(32, 0xff)),
+      Uint8List.fromList(List<int>.generate(48, (i) => (i * 7 + 3) & 0xff)),
+    ];
 
 /// Runs the campaign over [_corpus] with [_target].
 ///
 /// The committed test uses the defaults (2,000 iterations, seed
 /// 637); longer ad-hoc runs import this file and pass bigger budgets.
 FuzzReport runCampaign({int maxIterations = 2000, BigInt? seed}) => fuzzTarget(
-  _corpus,
-  FuzzOptions(
-    maxIterations: maxIterations,
-    maxInputLen: 64,
-    seed: seed ?? BigInt.from(637),
-  ),
-  _target,
-);
+      _corpus,
+      FuzzOptions(
+        maxIterations: maxIterations,
+        maxInputLen: 64,
+        seed: seed ?? BigInt.from(637),
+      ),
+      _target,
+    );
 
 void main() {
   group('fuzz campaign', () {

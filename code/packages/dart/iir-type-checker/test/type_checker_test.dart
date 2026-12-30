@@ -20,7 +20,8 @@ iir.IIRInstr _instr(
   String? dest,
   List<iir.Operand> srcs = const [],
   required String typeHint,
-}) => iir.IIRInstr(op: op, dest: dest, srcs: srcs, typeHint: typeHint);
+}) =>
+    iir.IIRInstr(op: op, dest: dest, srcs: srcs, typeHint: typeHint);
 
 void main() {
   group('infer and check', () {

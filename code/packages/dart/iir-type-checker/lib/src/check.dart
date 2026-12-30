@@ -52,8 +52,7 @@ TypeCheckReport checkModule(iir.IIRModule module) {
               fnName: func.name,
               instrIdx: idx,
               kind: ErrorKind.ConditionNotBool,
-              message:
-                  "op '$op': condition operand has type "
+              message: "op '$op': condition operand has type "
                   "'$condType', expected 'bool'",
             ),
           );
@@ -72,8 +71,7 @@ TypeCheckReport checkModule(iir.IIRModule module) {
             fnName: func.name,
             instrIdx: idx,
             kind: ErrorKind.InvalidType,
-            message:
-                "op '$op': type_hint '$typeHint' is not 'any', "
+            message: "op '$op': type_hint '$typeHint' is not 'any', "
                 "'void', or a concrete type",
           ),
         );
@@ -97,8 +95,7 @@ TypeCheckReport checkModule(iir.IIRModule module) {
               fnName: func.name,
               instrIdx: idx,
               kind: ErrorKind.TypeMismatch,
-              message:
-                  "op '$op': src[0] is '$a' but src[1] is '$b' — "
+              message: "op '$op': src[0] is '$a' but src[1] is '$b' — "
                   'types must agree',
             ),
           );
@@ -107,9 +104,8 @@ TypeCheckReport checkModule(iir.IIRModule module) {
     }
   }
 
-  final typedFraction = totalDataInstrs == 0
-      ? 0.0
-      : typedDataInstrs / totalDataInstrs;
+  final typedFraction =
+      totalDataInstrs == 0 ? 0.0 : typedDataInstrs / totalDataInstrs;
 
   return TypeCheckReport(
     tier: TypingTier.fromFraction(typedFraction),
@@ -142,30 +138,36 @@ double measureTier(iir.IIRModule module) {
 
 /// Data-flow ops (have a destination register and a meaningful type).
 bool _isDataOp(String op) => switch (op) {
-  'jmp' || 'jmp_if_true' || 'jmp_if_false' || 'label' || 'ret_void' => false,
-  _ => true,
-};
+      'jmp' ||
+      'jmp_if_true' ||
+      'jmp_if_false' ||
+      'label' ||
+      'ret_void' =>
+        false,
+      _ => true,
+    };
 
 /// Binary arithmetic/bitwise/comparison ops requiring operand agreement.
 bool _isBinaryDataOp(String op) => switch (op) {
-  'add' ||
-  'sub' ||
-  'mul' ||
-  'div' ||
-  'mod' ||
-  'and' ||
-  'or' ||
-  'xor' ||
-  'shl' ||
-  'shr' ||
-  'cmp_eq' ||
-  'cmp_ne' ||
-  'cmp_lt' ||
-  'cmp_le' ||
-  'cmp_gt' ||
-  'cmp_ge' => true,
-  _ => false,
-};
+      'add' ||
+      'sub' ||
+      'mul' ||
+      'div' ||
+      'mod' ||
+      'and' ||
+      'or' ||
+      'xor' ||
+      'shl' ||
+      'shr' ||
+      'cmp_eq' ||
+      'cmp_ne' ||
+      'cmp_lt' ||
+      'cmp_le' ||
+      'cmp_gt' ||
+      'cmp_ge' =>
+        true,
+      _ => false,
+    };
 
 /// Conditional branch ops requiring a bool condition.
 bool _isConditionalBranch(String op) =>
