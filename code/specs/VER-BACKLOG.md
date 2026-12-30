@@ -1,5 +1,19 @@
 # VER delivery backlog
 
+## Native Go build-tool resolver CI fixture repair (P0; main-rooted)
+
+On `main@6d70e0b51302712dac35dd299bb7c39e1af35771`, the standalone
+`test_go_build_tool_native_resolver_ci.py` suite fails seven subtests because
+its Bash fixture environments omit the Java, Kotlin and Dart optional-port
+selector values now read by the unchanged CI workflow. The exact untouched
+main negative is logged; the bounded repair on
+`warehouse/go-native-resolver-fixture-current-main` adds only missing
+optional-port fixture values, preserving the workflow, selector registry
+and fail-closed production
+checks. Require independent spec/source review, fixed and adjacent tests,
+normal validated plan, global gates, CI-S19/security and warehouse remote
+verification before a queue request. No PR, hosted CI or release is claimed.
+
 ## Go minimum spanning forest current-main restack (READY LOCAL)
 
 The additive Go MSF candidate is ready locally on current main at
