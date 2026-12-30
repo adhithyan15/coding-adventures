@@ -140,8 +140,15 @@ within a paragraph. Bound the dense scoring work in batches and retain five
 scalar candidates per expert. The selected policy refines a nested locator
 only when the field and state agree and the revised citation avoids another
 finding. It can add a finding for a missing field when its source interval is
-disjoint. The same UTF-8 source bytes and native ADJ rulebook define the
-evaluation target.
+disjoint. Evaluate each proposal against the unchanged incumbent facts
+before interval selection. Skip no-op locators and proposals that the
+same-state repair policy would discard. Choose the compatible subset with
+the greatest sum of scores above the configured threshold. At most one
+proposal per field can be selected, and selected byte intervals cannot
+overlap. Break ties deterministically in end-offset order. This keeps a
+duplicate field or a blocked state from excluding a valid citation.
+The same UTF-8 source bytes and native ADJ rulebook define the evaluation
+target.
 
 Freeze the profile and thresholds before a fresh authored evaluation.
 Report exact typed spans, false findings, native result equality, source
