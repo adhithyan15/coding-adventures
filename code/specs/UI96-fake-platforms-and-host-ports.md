@@ -1284,6 +1284,18 @@ semantic tree, instead of adding one later.
 
 ## 10. Shared vectors and fake-versus-real conformance
 
+### 10.0 Headless SwiftUI Button compilation pilot (#24366)
+
+Compile the unchanged Swift emitted for the toolkit Button against a small
+source-compatible SwiftUI test module. The module records the platform calls
+that construct the Button. Assert the fixture label, stable accessibility
+identifier, enabled state, font size, and padding and drive the recorded
+activation. A disabled control refuses activation and emits no event.
+
+The fake covers the SDK operations used by this component. The macOS native
+host checks the same label, state and action on real SwiftUI. The fake does
+not claim iOS windowing, VoiceOver, touch or layout fidelity.
+
 ### 10.1 One corpus
 
 A vector is data. It has no code in any language.
