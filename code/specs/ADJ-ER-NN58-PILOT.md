@@ -98,3 +98,19 @@ page loading and eviction and produces a native ADJ proof. Keep external
 data off the release and include only approved aggregate stress metrics.
 Record the one-command training reproduction and validate model replay
 in an isolated, offline Python environment.
+
+## Optional context-gated enclosed evidence
+
+Train auxiliary specialist classifiers on complete quoted or parenthesized
+windows and a resident attribution gate on phrase-matched contexts. The
+gate sees the preceding and following sentence context and excludes the
+enclosed phrase. Generate matched current-patient and out-of-scope notes
+in synthetic TRAIN, select the gate on DEV, and freeze it before independent
+paired audit scoring. Reuse the same pager and language runtime.
+
+An optional export stores the gate with the selective configuration and
+the auxiliary classifier within its existing expert page. The gate filters
+windows before scoring. Each routed page evaluates its own surviving
+windows while it is resident. Only scores and offsets survive eviction.
+Keep the default release unchanged for this experiment. Report attribution
+controls, missed findings, exact native agreement, and expert-call counts.
