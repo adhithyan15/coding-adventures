@@ -1,0 +1,1 @@
+- Add an iterative bipartite query for undirected Java Graph with zero-weight, self-loop, and disconnected-component coverage

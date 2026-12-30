@@ -19,6 +19,7 @@ public final class GraphTest {
 
     public static void main(String[] args) {
         Suite suite = new Suite();
+        BipartiteTest.register(suite);
         test(suite, "undirectedEdgesAreSymmetric", GraphTest::undirectedEdgesAreSymmetric);
         test(suite, "traversalsUseSharedHelpers", GraphTest::traversalsUseSharedHelpers);
         test(suite, "connectedComponentsSplitDisconnectedSubgraphs", GraphTest::connectedComponentsSplitDisconnectedSubgraphs);
