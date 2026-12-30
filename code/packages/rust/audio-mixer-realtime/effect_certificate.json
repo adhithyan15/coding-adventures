@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/audio-mixer-realtime",
-  "source_digest": "d13e0a0eb06e76e38a97b161e80a4937657b114c4b5815590490fa2099e49eb6",
+  "source_digest": "44112e9be8f005b7f52f658a9d633dae55cf9047e58303cf19ba49ca54adc03b",
   "manifest_digest": "5f56209f880820b0ca200863a56e461066768fe82d4f5d2319a4e1c96999c9e0",
   "declared_effects": [],
   "entry_points": [
@@ -137,7 +137,7 @@
     },
     {
       "name": "export_to_sink_buffer",
-      "signature": "pub fn export_to_sink_buffer( samples: &[i16], sample_rate_hz: u32, ) -> Result<audio_device_sink::PcmPlaybackBuffer, MixerError>",
+      "signature": "pub fn export_to_sink_buffer( samples: &[i16], sample_rate_hz: u32, ) -> Result<audio_device_sink_contract::PcmPlaybackBuffer, MixerError>",
       "effects": []
     },
     {

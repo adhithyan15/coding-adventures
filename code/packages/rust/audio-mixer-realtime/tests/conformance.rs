@@ -6,7 +6,7 @@
 //! - CWE-125: Out-of-bounds source slice and cursor safety.
 //! - Q16.16 fixed-point gain, pitch stepping, panning, and voice loop cycling.
 //! - Voice allocation and lowest-priority voice stealing.
-//! - Device sink (`audio_device_sink::PcmPlaybackBuffer`) and container (`pcm_audio::PcmAudio`) bridges.
+//! - Device sink (`audio_device_sink_contract::PcmPlaybackBuffer`) and container (`pcm_audio::PcmAudio`) bridges.
 //! - Pure mathematical kernel functions and error representations.
 
 use audio_mixer_realtime::{

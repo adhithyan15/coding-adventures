@@ -9,7 +9,7 @@ license = "MIT"
 swf-container = { path = "../swf-container" }
 pcm-audio = { path = "../pcm-audio" }
 audio-mixer-realtime = { path = "../audio-mixer-realtime" }
-audio-device-sink = { path = "../audio-device-sink" }
+audio-device-sink-contract = { path = "../audio-device-sink-contract" }
 game-clock = { path = "../game-clock" }
 
 [dev-dependencies]

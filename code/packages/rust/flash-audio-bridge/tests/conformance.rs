@@ -685,7 +685,7 @@ fn test_actionscript_sound_api_clipping_and_bridges() {
         Err(AudioBridgeError::VoiceLimitExceeded)
     );
 
-    // Export to pcm_audio::PcmAudio and audio_device_sink::PcmPlaybackBuffer
+    // Export to pcm_audio::PcmAudio and audio_device_sink_contract::PcmPlaybackBuffer
     let pcm = export_flash_audio_to_pcm_audio(&mut engine, 32).expect("export pcm-audio");
     assert_eq!(pcm.sample_count(), 32);
 

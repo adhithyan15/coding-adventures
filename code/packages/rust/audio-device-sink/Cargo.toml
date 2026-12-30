@@ -10,6 +10,7 @@ readme = "README.md"
 name = "audio_device_sink"
 
 [dependencies]
+audio-device-sink-contract = { path = "../audio-device-sink-contract" }
 
 [dev-dependencies]
 coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

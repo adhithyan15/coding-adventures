@@ -5,7 +5,7 @@
 //!   [`UNITY_GAIN_Q16`], and [`MAX_GAIN_Q16`].
 //! - [`game_clock`] (`GAME10`): [`GameClockConfig`], [`GameClockState`], [`advance_frame`].
 //! - [`pcm_audio`] (`MUS01`/`MUS02`): [`pcm_audio::PcmAudio`] export bridge.
-//! - [`audio_device_sink`] (`MUS02`): [`audio_device_sink::PcmPlaybackBuffer`] export bridge.
+//! - [`audio_device_sink_contract`] (`MUS02`): [`audio_device_sink_contract::PcmPlaybackBuffer`] export bridge.
 //!
 //! ## Hot-Path Zero-Allocation Contract (`VER07`)
 //!
@@ -846,11 +846,11 @@ pub fn export_flash_audio_to_pcm_audio(
         .map_err(|_| AudioBridgeError::PcmExportFailure)
 }
 
-/// Offline bridge: renders `sample_count` mono samples into an [`audio_device_sink::PcmPlaybackBuffer`].
+/// Offline bridge: renders `sample_count` mono samples into an [`audio_device_sink_contract::PcmPlaybackBuffer`].
 pub fn export_flash_audio_to_sink_buffer(
     state: &mut FlashAudioState,
     sample_count: usize,
-) -> Result<audio_device_sink::PcmPlaybackBuffer, AudioBridgeError> {
+) -> Result<audio_device_sink_contract::PcmPlaybackBuffer, AudioBridgeError> {
     if sample_count > MAX_SOUND_SAMPLES as usize {
         return Err(AudioBridgeError::SampleCountExceeded {
             count: sample_count as u32,

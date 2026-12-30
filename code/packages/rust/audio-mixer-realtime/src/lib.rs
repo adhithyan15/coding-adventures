@@ -128,7 +128,7 @@ pub enum MixerError {
     EmptyBuffer,
     /// Output buffer is smaller than requested frame count.
     BufferTooSmall,
-    /// Error interfacing with [`audio_device_sink`].
+    /// Error interfacing with [`audio_device_sink_contract`].
     SinkBufferError,
 }
 
@@ -638,19 +638,19 @@ pub fn mix_channels_into(
     Ok(out_mono.len())
 }
 
-/// Export a slice of mixed samples into an owned [`audio_device_sink::PcmPlaybackBuffer`].
+/// Export a slice of mixed samples into an owned [`audio_device_sink_contract::PcmPlaybackBuffer`].
 pub fn export_to_sink_buffer(
     samples: &[i16],
     sample_rate_hz: u32,
-) -> Result<audio_device_sink::PcmPlaybackBuffer, MixerError> {
+) -> Result<audio_device_sink_contract::PcmPlaybackBuffer, MixerError> {
     if !(MIN_SAMPLE_RATE_HZ..=MAX_SAMPLE_RATE_HZ).contains(&sample_rate_hz) {
         return Err(MixerError::InvalidSampleRate {
             rate: sample_rate_hz,
         });
     }
-    let format = audio_device_sink::PcmFormat::new(sample_rate_hz, 1, 16)
+    let format = audio_device_sink_contract::PcmFormat::new(sample_rate_hz, 1, 16)
         .map_err(|_| MixerError::SinkBufferError)?;
-    audio_device_sink::PcmPlaybackBuffer::new(samples.to_vec(), format)
+    audio_device_sink_contract::PcmPlaybackBuffer::new(samples.to_vec(), format)
         .map_err(|_| MixerError::SinkBufferError)
 }
 

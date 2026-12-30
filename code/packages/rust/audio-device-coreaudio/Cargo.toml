@@ -8,4 +8,4 @@ description = "Core Audio backend for the audio-device-sink contract"
 name = "audio_device_coreaudio"
 
 [dependencies]
-audio-device-sink = { path = "../audio-device-sink" }
+audio-device-sink-contract = { path = "../audio-device-sink-contract" }

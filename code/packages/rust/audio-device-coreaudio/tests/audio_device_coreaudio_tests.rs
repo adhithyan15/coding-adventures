@@ -1,8 +1,8 @@
 use audio_device_coreaudio::{play_default_output_blocking, CoreAudioSink, BACKEND_NAME};
-use audio_device_sink::{AudioSink, PcmFormat, PcmPlaybackBuffer};
+use audio_device_sink_contract::{AudioSink, PcmFormat, PcmPlaybackBuffer};
 
 #[cfg(not(target_os = "macos"))]
-use audio_device_sink::AudioSinkError;
+use audio_device_sink_contract::AudioSinkError;
 
 #[test]
 fn backend_name_is_stable() {

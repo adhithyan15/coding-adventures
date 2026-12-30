@@ -1,0 +1,10 @@
+[package]
+name = "audio-device-sink-contract"
+version = "0.1.0"
+edition = "2021"
+description = "Interface-definition crate for backend-neutral PCM audio device sinks"
+license = "MIT"
+readme = "README.md"
+
+[lib]
+name = "audio_device_sink_contract"

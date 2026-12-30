@@ -2,7 +2,7 @@
 //!
 //! macOS Core Audio backend for the backend-neutral `audio-device-sink` crate.
 
-use audio_device_sink::{AudioSink, AudioSinkError, PcmPlaybackBuffer, PlaybackReport};
+use audio_device_sink_contract::{AudioSink, AudioSinkError, PcmPlaybackBuffer, PlaybackReport};
 
 /// Crate version, kept explicit for examples and integration tests.
 pub const VERSION: &str = "0.1.0";
@@ -62,7 +62,7 @@ mod macos {
     use std::sync::{Condvar, Mutex};
     use std::time::Duration;
 
-    use audio_device_sink::{AudioSinkError, PcmPlaybackBuffer};
+    use audio_device_sink_contract::{AudioSinkError, PcmPlaybackBuffer};
 
     type OSStatus = i32;
     type AudioQueueRef = *mut c_void;

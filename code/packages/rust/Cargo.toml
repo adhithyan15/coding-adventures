@@ -47,6 +47,7 @@ members = [
     "activation-functions",
     "audio-device-coreaudio",
     "audio-device-sink",
+    "audio-device-sink-contract",
     "audio-mixer-realtime",
     "daw-time-fx",
     "arcade-sfx",

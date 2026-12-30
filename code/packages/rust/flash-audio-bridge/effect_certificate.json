@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/flash-audio-bridge",
-  "source_digest": "b56662c89958ebc19d5fbab2045e867e9c289996d2d1bdb01ceda14884dc228c",
+  "source_digest": "65dcf9d1c3746c46b4e424f14e2ed883bb5fb102cea67cf2fdfdd54cf846d0c4",
   "manifest_digest": "19256a36b79d8d5e67e7d335f5954132632848797e2d96974aa9a8dca62b1570",
   "declared_effects": [],
   "entry_points": [
