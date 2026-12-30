@@ -1,0 +1,2 @@
+# Changelog: `hnl-bricks-bus`
+
