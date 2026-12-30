@@ -1,5 +1,6 @@
 """Native development replay controls using fabricated observations and weights."""
 
+import gc
 import math
 import sys
 from dataclasses import replace
@@ -400,3 +401,64 @@ def test_owned_replay_prepares_each_admitted_arm_once(owned_prefix, family, arm)
             prepared.add(record.arm)
         expected.append(("predict", None))
     assert events == expected * 2
+
+
+@pytest.mark.skipif(
+    sys.implementation.name != "cpython", reason="checks immediate reference release"
+)
+@pytest.mark.parametrize(
+    ("family", "arm", "restores"),
+    [
+        ("neighbor-change", None, (0, 2, 2)),
+        ("linear", "real", (0, 2, 2, 2, 2, 2)),
+        ("linear", "mixed", (0, 2, 2, 0, 2, 2)),
+    ],
+)
+def test_owned_replay_releases_preparation_at_handoffs(
+    owned_prefix, family, arm, restores
+):
+    from sensor_gap_comparison import development_replay
+
+    inputs = _inputs(owned_prefix, family, arm)
+    pins = _independent_pins(inputs)
+    prepare_code = development_replay._prepare_native_inputs.__code__
+    handoffs = {
+        development_replay._restore_native_model.__code__: "restore",
+        development_replay._shared_errors.__code__: "shared",
+        development_replay.diagnose_development.__code__: "diagnose",
+    }
+    parts = {}
+    observed = {name: [] for name in handoffs.values()}
+    preparations = []
+
+    def observe(frame, event, result):
+        if frame.f_code is prepare_code and event == "return":
+            # Keep only identity markers, without retaining the mutable buffers.
+            # The length and first item identity distinguish a recycled list ID.
+            parts.clear()
+            parts.update((id(part), (len(part), id(part[0]))) for part in result)
+            preparations.append(len(parts))
+        elif event == "call" and frame.f_code in handoffs:
+            live = sum(
+                type(obj) is list
+                and id(obj) in parts
+                and bool(obj)
+                and parts[id(obj)] == (len(obj), id(obj[0]))
+                for obj in gc.get_objects()
+            )
+            observed[handoffs[frame.f_code]].append(live)
+
+    previous = sys.getprofile()
+    try:
+        sys.setprofile(observe)
+        replay = _replay(owned_prefix, inputs, pins)
+    finally:
+        sys.setprofile(previous)
+
+    assert replay.diagnostic.failed_seeds == ()
+    assert preparations == [2] * len(inputs.scalers)
+    assert observed == {
+        "restore": list(restores),
+        "shared": [0] if family != "linear" else [],
+        "diagnose": [0],
+    }
