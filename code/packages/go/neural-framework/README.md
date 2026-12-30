@@ -40,7 +40,38 @@ python ../../../scripts/validate_neural_framework_go.py
 `go run ./cmd/xor --resume` accepts only a checkpoint JSON document on stdin
 and advances exactly one step. The receipt contains `checkpoint`,
 `predictions`, `initial_loss`, and `final_loss`. This proves native training
-and native portable reload/resume. NN49's separate conformance runner
+and native portable reload/resume.
+
+## Vector Elman sequence training
+
+The [vector Elman encoder](../../../specs/NN10-go-vector-elman-training.md)
+uses one parameter set across a fixed-length scalar sequence and returns a
+vector state. Each example supplies its own initial state.
+
+```go
+model, err := neuralframework.NewVectorElman(2, neuralframework.VectorElmanParameters{
+    InputWeights: []float64{0.4, -0.2},
+    RecurrentWeights: neuralframework.Grid{{0.3, -0.1}, {0.2, 0.4}},
+    Biases: []float64{0, 0},
+})
+if err != nil { panic(err) }
+trained, report, err := model.TrainStep([]float64{0.5, -0.2}, []float64{0, 0}, []float64{0.1, -0.1}, 0.08)
+if err != nil { panic(err) }
+record, err := trained.MarshalBinary()
+if err != nil { panic(err) }
+restored, err := neuralframework.ParseVectorElmanCheckpoint(record)
+if err != nil { panic(err) }
+fmt.Println(restored.Step(), len(report.Prediction)) // 1 2
+```
+
+Use the restored step to select the next example and rate.
+`ReadVectorElmanCheckpoint` accepts caller-owned streams.
+`TrainStepAndPublish` accepts an atomic replacement callback and returns the
+new model only after publication succeeds.
+
+## Dense checkpoint conformance
+
+NN49's separate conformance runner
 `python code/scripts/validate_neural_framework_interchange.py` (repository root,
 with Node/TypeScript dependencies, Cargo, Go and Ruby installed, plus
 `--c-executable PATH` for the harness-built C peer) executes all thirty
