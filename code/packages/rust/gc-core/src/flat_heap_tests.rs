@@ -4457,6 +4457,118 @@ fn clear_alloc_fault_disarms_without_firing() {
     assert_eq!(heap.faults_injected(), 0);
 }
 
+/// The kind registry assigns sequential ids, looks them up, and reports its
+/// size honestly — the contract the compiler's `alloc` emission relies on.
+#[test]
+fn kind_registry_assigns_sequential_ids_and_looks_them_up() {
+    use crate::kind::{HeapKind, KindRegistry};
+    let mut reg = KindRegistry::new();
+    assert!(reg.is_empty());
+    assert_eq!(reg.len(), 0);
+    let a = reg.register(HeapKind::opaque(16, "pair"));
+    let b = reg.register(HeapKind::opaque(32, "vec"));
+    assert_eq!((a, b), (0, 1));
+    assert!(!reg.is_empty());
+    assert_eq!(reg.len(), 2);
+    assert_eq!(reg.lookup(0).unwrap().size, 16);
+    assert_eq!(reg.lookup(1).unwrap().size, 32);
+    assert!(reg.lookup(2).is_none());
+    let names: Vec<_> = reg.iter().map(|k| k.type_name.clone()).collect();
+    assert_eq!(names, vec!["pair".to_string(), "vec".to_string()]);
+}
+
+/// Every algorithm names itself and reports availability; the default
+/// policy never recommends a switch; the adaptive policy recommends the
+/// right algorithm for each pressure signal — and stays quiet on thin data.
+#[test]
+fn policies_name_algorithms_and_recommend_correctly() {
+    use crate::policy::{AdaptivePolicy, DefaultPolicy, GcAlgorithm, GcPolicy, PolicyDecision};
+    for (alg, name) in [
+        (GcAlgorithm::MarkAndSweep, "mark-and-sweep"),
+        (GcAlgorithm::Compacting, "compacting"),
+        (GcAlgorithm::Generational, "generational"),
+        (GcAlgorithm::Incremental, "incremental"),
+    ] {
+        assert_eq!(alg.name(), name);
+        assert!(alg.is_available());
+    }
+    let thin = GcProfile::default();
+    assert_eq!(DefaultPolicy.evaluate(&thin), PolicyDecision::Continue);
+    assert_eq!(AdaptivePolicy::default().evaluate(&thin), PolicyDecision::Continue);
+
+    // Pause pressure → incremental.
+    let mut p = GcProfile::default();
+    p.total_collections = 5;
+    p.max_pause_ns = 20_000_000;
+    assert!(matches!(
+        AdaptivePolicy::default().evaluate(&p),
+        PolicyDecision::SuggestSwitch(GcAlgorithm::Incremental, _)
+    ));
+    // Short-lived trash → generational.
+    let mut p = GcProfile::default();
+    p.total_collections = 5;
+    p.ema_survival_ratio = 0.05;
+    assert!(matches!(
+        AdaptivePolicy::default().evaluate(&p),
+        PolicyDecision::SuggestSwitch(GcAlgorithm::Generational, _)
+    ));
+    // Fragmentation → compacting.
+    let mut p = GcProfile::default();
+    p.total_collections = 5;
+    p.ema_survival_ratio = 0.9;
+    p.last_fragmentation = 0.8;
+    assert!(matches!(
+        AdaptivePolicy::default().evaluate(&p),
+        PolicyDecision::SuggestSwitch(GcAlgorithm::Compacting, _)
+    ));
+    // Healthy heap → continue.
+    let mut p = GcProfile::default();
+    p.total_collections = 5;
+    p.ema_survival_ratio = 0.9;
+    p.last_fragmentation = 0.1;
+    assert_eq!(AdaptivePolicy::default().evaluate(&p), PolicyDecision::Continue);
+}
+
+/// The profile accumulates counters, derives EMA/fragmentation/averages,
+/// and answers every recommendation predicate — including the empty
+/// (divide-by-zero guarded) and thin-data states.
+#[test]
+fn profile_accumulates_and_derives_everything() {
+    use crate::profile::{GcCycleStats, GcProfile};
+    let mut p = GcProfile::default();
+    assert_eq!(p.avg_pause_ns(), 0);
+    assert_eq!(p.avg_allocs_per_gc(), 0.0);
+    assert!(!p.suggests_generational());
+    assert!(!p.suggests_compacting());
+    assert!(!p.suggests_incremental());
+    assert!(!p.suggests_heap_growth());
+    p.record_allocation(16);
+    p.record_allocation(32);
+    p.record_cycle(&GcCycleStats {
+        freed: 8,
+        survived: 2,
+        pause_ns: 100,
+        heap_size_before: 100,
+        heap_size_after: 90,
+    });
+    assert_eq!(p.avg_pause_ns(), 100);
+    assert_eq!(p.avg_allocs_per_gc(), 2.0);
+    assert_eq!(GcCycleStats { freed: 0, survived: 0, pause_ns: 0, heap_size_before: 0, heap_size_after: 0 }.survival_ratio(), 0.0);
+    assert!(!p.summary().is_empty());
+    // Five trash-heavy cycles → generational suggested.
+    for _ in 0..5 {
+        p.record_allocation(16);
+        p.record_cycle(&GcCycleStats {
+            freed: 95,
+            survived: 5,
+            pause_ns: 10,
+            heap_size_before: 100,
+            heap_size_after: 95,
+        });
+    }
+    assert!(p.suggests_generational());
+}
+
 /// A forced failure disturbs nothing: live-byte and object accounting skip
 /// the failed alloc exactly as they skip a real OOM null.
 #[test]

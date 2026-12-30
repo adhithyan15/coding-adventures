@@ -32,12 +32,12 @@
 //! is masked with `& 0xFF`.  The mask is applied inside each arithmetic handler,
 //! not in the dispatch loop.
 
-use std::cmp::Ordering;
-use std::collections::HashMap;
-use interpreter_ir::instr::{IIRInstr, Operand};
 use crate::errors::VMError;
 use crate::frame::VMFrame;
 use crate::value::Value;
+use interpreter_ir::instr::{IIRInstr, Operand};
+use std::cmp::Ordering;
+use std::collections::HashMap;
 
 // ---------------------------------------------------------------------------
 // DispatchCtx — mutable execution state
@@ -153,11 +153,7 @@ pub type JitHandlerMap = HashMap<String, JitHandler>;
 /// `jit_handlers` is passed separately so the handler can look up compiled
 /// functions without borrowing through `DispatchCtx`.
 pub type OpcodeHandler = Box<
-    dyn Fn(
-            &mut DispatchCtx<'_>,
-            &JitHandlerMap,
-            &IIRInstr,
-        ) -> Result<Option<Value>, VMError>
+    dyn Fn(&mut DispatchCtx<'_>, &JitHandlerMap, &IIRInstr) -> Result<Option<Value>, VMError>
         + Send
         + Sync,
 >;
@@ -172,10 +168,10 @@ fn resolve_operand(frame: &VMFrame, operand: &Operand) -> Result<Value, VMError>
             .resolve(name)
             .cloned()
             .ok_or_else(|| VMError::UndefinedVariable(name.clone())),
-        Operand::Int(n)   => Ok(Value::Int(*n)),
+        Operand::Int(n) => Ok(Value::Int(*n)),
         Operand::Float(f) => Ok(Value::Float(*f)),
-        Operand::Bool(b)  => Ok(Value::Bool(*b)),
-        Operand::Str(s)   => Ok(Value::str(s)),
+        Operand::Bool(b) => Ok(Value::Bool(*b)),
+        Operand::Str(s) => Ok(Value::str(s)),
         // LANG83 PR5b: a raw-byte literal is a string of exactly its bytes.
         Operand::Bytes(b) => Ok(Value::str(b)),
     }
@@ -219,10 +215,7 @@ fn mask_result(v: i64, type_hint: &str, u8_wrap: bool) -> Value {
     Value::Int(if u8_wrap { v & 0xFF } else { v })
 }
 
-fn int_srcs(
-    frame: &VMFrame,
-    srcs: &[Operand],
-) -> Result<(i64, i64), VMError> {
+fn int_srcs(frame: &VMFrame, srcs: &[Operand]) -> Result<(i64, i64), VMError> {
     let a = resolve_src(frame, srcs, 0)?
         .as_i64()
         .ok_or_else(|| VMError::Custom("arithmetic on non-integer".into()))?;
@@ -260,9 +253,7 @@ fn float_srcs(
     if !is_float {
         return Ok(None);
     }
-    let widen = |v: &Value| -> Option<f64> {
-        v.as_f64().or_else(|| v.as_i64().map(|n| n as f64))
-    };
+    let widen = |v: &Value| -> Option<f64> { v.as_f64().or_else(|| v.as_i64().map(|n| n as f64)) };
     let af = widen(&a).ok_or_else(|| VMError::Custom("float arithmetic on non-number".into()))?;
     let bf = widen(&b).ok_or_else(|| VMError::Custom("float arithmetic on non-number".into()))?;
     Ok(Some((af, bf)))
@@ -280,7 +271,10 @@ fn float_srcs(
 
 fn handle_const(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let value = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("empty frame stack".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("empty frame stack".into()))?;
         resolve_src(frame, &instr.srcs, 0)?
     };
     if let Some(dest) = &instr.dest {
@@ -329,7 +323,10 @@ fn handle_div(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
     // a real-division program agrees across every backend. Only *integer*
     // division traps on a zero divisor.
     let result = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         if let Some((a, b)) = float_srcs(frame, &instr.srcs, &instr.type_hint)? {
             Value::Float(a / b)
         } else {
@@ -344,14 +341,20 @@ fn handle_div(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
         }
     };
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
 
 fn handle_mod(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (a, b) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         int_srcs(frame, &instr.srcs)?
     };
     // Routed through `int_ops`: zero divisor is `DivZero`, `MIN % -1` is 0,
@@ -361,7 +364,10 @@ fn handle_mod(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
         .map(Value::Int)
         .map_err(crate::int_ops::trap_error)?;
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
@@ -388,7 +394,9 @@ fn handle_mod(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
 
 /// The trap a VM raises for a registered kind.
 fn trap(kind: &str) -> VMError {
-    VMError::Trap { kind: kind.to_string() }
+    VMError::Trap {
+        kind: kind.to_string(),
+    }
 }
 
 /// Floor quotient and remainder of `a / b` with LANG83's defined edges.
@@ -410,7 +418,10 @@ fn floor_divmod(a: i64, b: i64) -> Result<(i64, i64), VMError> {
 /// `i64_div_floor dest <- a, b` — floor division (LANG83 PR1b).
 fn handle_i64_div_floor(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (a, b) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         int_srcs(frame, &instr.srcs)?
     };
     if a == i64::MIN && b == -1 {
@@ -418,7 +429,10 @@ fn handle_i64_div_floor(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Optio
     }
     let result = Value::Int(floor_divmod(a, b)?.0);
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
@@ -426,12 +440,18 @@ fn handle_i64_div_floor(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Optio
 /// `i64_mod_floor dest <- a, b` — floor modulo (LANG83 PR1b); `MIN mod -1` is 0.
 fn handle_i64_mod_floor(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (a, b) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         int_srcs(frame, &instr.srcs)?
     };
     let result = Value::Int(floor_divmod(a, b)?.1);
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
@@ -481,7 +501,10 @@ fn checked_i64_op(
     f: fn(i64, i64) -> Option<i64>,
 ) -> Result<Option<Value>, VMError> {
     let (a, b) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         if unary {
             let a = resolve_src(frame, &instr.srcs, 0)?
                 .as_i64()
@@ -491,9 +514,13 @@ fn checked_i64_op(
             int_srcs(frame, &instr.srcs)?
         }
     };
-    let result = Value::Int(f(a, b).ok_or_else(|| trap(interpreter_ir::exception_kind::TRAP_OVERFLOW))?);
+    let result =
+        Value::Int(f(a, b).ok_or_else(|| trap(interpreter_ir::exception_kind::TRAP_OVERFLOW))?);
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
@@ -520,16 +547,22 @@ fn handle_i64_neg_ovf(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<
 
 fn handle_neg(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let result = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         let v = resolve_src(frame, &instr.srcs, 0)?;
         // Negating a float (or an f64-typed op) stays in `f64`; integer neg is
         // width-masked as before.
         if instr.type_hint == "f64" || instr.type_hint == "f32" || matches!(v, Value::Float(_)) {
-            let f = v.as_f64().or_else(|| v.as_i64().map(|n| n as f64))
+            let f = v
+                .as_f64()
+                .or_else(|| v.as_i64().map(|n| n as f64))
                 .ok_or_else(|| VMError::Custom("neg on non-number".into()))?;
             Value::Float(-f)
         } else {
-            let a = v.as_i64()
+            let a = v
+                .as_i64()
                 .ok_or_else(|| VMError::Custom("neg on non-integer".into()))?;
             // P0 #22826: plain `-a` panicked on `MIN` in debug, wrapped in
             // release. Routes through `int_ops` like every other integer op.
@@ -540,7 +573,10 @@ fn handle_neg(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
         }
     };
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
@@ -572,7 +608,10 @@ binary_bitwise_handler!(handle_xor, ^);
 
 fn handle_not(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let a = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         resolve_src(frame, &instr.srcs, 0)?
             .as_i64()
             .ok_or_else(|| VMError::Custom("not on non-integer".into()))?
@@ -581,16 +620,24 @@ fn handle_not(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
     // must flip exactly 8 bits (`~0 == 255`, not `-1`).
     let result = mask_result(!a, &instr.type_hint, ctx.u8_wrap);
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
 
 fn handle_shl(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (a, n) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        (resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0),
-         resolve_src(frame, &instr.srcs, 1)?.as_i64().unwrap_or(0))
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
+        (
+            resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0),
+            resolve_src(frame, &instr.srcs, 1)?.as_i64().unwrap_or(0),
+        )
     };
     // Owner rule (P0 #23308): an amount outside `0..width` traps
     // `Trap.Overflow`. This changes the legacy silent clamp; the conformance
@@ -600,16 +647,24 @@ fn handle_shl(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
         .map(Value::Int)
         .map_err(crate::int_ops::trap_error)?;
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
 
 fn handle_shr(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (a, n) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        (resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0),
-         resolve_src(frame, &instr.srcs, 1)?.as_i64().unwrap_or(0))
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
+        (
+            resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0),
+            resolve_src(frame, &instr.srcs, 1)?.as_i64().unwrap_or(0),
+        )
     };
     // Same trap rule as `shl` (P0 #23308): out-of-range amounts trap rather
     // than clamping. In-range results stay masked for narrow widths.
@@ -618,7 +673,10 @@ fn handle_shr(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
         .map(Value::Int)
         .map_err(crate::int_ops::trap_error)?;
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
@@ -652,24 +710,42 @@ macro_rules! int_cmp_handler {
 
 fn handle_cmp_eq(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (a, b) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        (resolve_src(frame, &instr.srcs, 0)?, resolve_src(frame, &instr.srcs, 1)?)
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
+        (
+            resolve_src(frame, &instr.srcs, 0)?,
+            resolve_src(frame, &instr.srcs, 1)?,
+        )
     };
     let result = Value::Bool(a == b);
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
 
 fn handle_cmp_ne(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (a, b) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        (resolve_src(frame, &instr.srcs, 0)?, resolve_src(frame, &instr.srcs, 1)?)
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
+        (
+            resolve_src(frame, &instr.srcs, 0)?,
+            resolve_src(frame, &instr.srcs, 1)?,
+        )
     };
     let result = Value::Bool(a != b);
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
@@ -691,7 +767,9 @@ fn find_label_ip(
     fn_name: &str,
     label: &str,
 ) -> Result<usize, VMError> {
-    let fn_ = fns.iter().find(|f| f.name == fn_name)
+    let fn_ = fns
+        .iter()
+        .find(|f| f.name == fn_name)
         .ok_or_else(|| VMError::Custom(format!("function {fn_name:?} not found")))?;
     fn_.label_index(label)
         .ok_or_else(|| VMError::UndefinedLabel {
@@ -702,8 +780,13 @@ fn find_label_ip(
 
 fn handle_jmp(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (fn_name, label, source_ip) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        let label = instr.srcs.first()
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let label = instr
+            .srcs
+            .first()
             .and_then(|s| s.as_var())
             .ok_or_else(|| VMError::Custom("jmp missing label".into()))?
             .to_string();
@@ -726,13 +809,23 @@ fn handle_jmp(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
 
 fn handle_jmp_if_true(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (fn_name, cond, label, source_ip) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         let cond = resolve_src(frame, &instr.srcs, 0)?;
-        let label = instr.srcs.get(1)
+        let label = instr
+            .srcs
+            .get(1)
             .and_then(|s| s.as_var())
             .ok_or_else(|| VMError::Custom("jmp_if_true missing label".into()))?
             .to_string();
-        (frame.fn_name.clone(), cond, label, frame.ip.saturating_sub(1))
+        (
+            frame.fn_name.clone(),
+            cond,
+            label,
+            frame.ip.saturating_sub(1),
+        )
     };
     let taken = cond.is_truthy();
     // Record branch stats (always-on, O(1) per branch).
@@ -760,13 +853,23 @@ fn handle_jmp_if_true(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<
 
 fn handle_jmp_if_false(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (fn_name, cond, label, source_ip) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         let cond = resolve_src(frame, &instr.srcs, 0)?;
-        let label = instr.srcs.get(1)
+        let label = instr
+            .srcs
+            .get(1)
             .and_then(|s| s.as_var())
             .ok_or_else(|| VMError::Custom("jmp_if_false missing label".into()))?
             .to_string();
-        (frame.fn_name.clone(), cond, label, frame.ip.saturating_sub(1))
+        (
+            frame.fn_name.clone(),
+            cond,
+            label,
+            frame.ip.saturating_sub(1),
+        )
     };
     let taken = !cond.is_truthy();
     // Record branch stats.
@@ -794,7 +897,10 @@ fn handle_jmp_if_false(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option
 
 fn handle_ret(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (value, return_dest) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         let value = if instr.srcs.is_empty() {
             Value::Null
         } else {
@@ -840,7 +946,9 @@ const MAX_REGISTER_IDX: usize = VMFrame::MAX_FRAME_REGISTERS - 1;
 /// specialise the program.
 fn handle_mov(ctx: &mut DispatchCtx<'_>, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let value = {
-        let frame = ctx.frames.last()
+        let frame = ctx
+            .frames
+            .last()
             .ok_or_else(|| VMError::Custom("no frame".into()))?;
         resolve_src(frame, &instr.srcs, 0)?
     };
@@ -852,12 +960,19 @@ fn handle_mov(ctx: &mut DispatchCtx<'_>, instr: &IIRInstr) -> Result<Option<Valu
 
 fn handle_load_reg(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let value = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         let raw = resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0);
         if raw < 0 || raw as usize > MAX_REGISTER_IDX {
             return Err(VMError::Custom(format!("invalid register index: {raw}")));
         }
-        frame.registers.get(raw as usize).cloned().unwrap_or(Value::Null)
+        frame
+            .registers
+            .get(raw as usize)
+            .cloned()
+            .unwrap_or(Value::Null)
     };
     if let Some(dest) = &instr.dest {
         ctx.frames.last_mut().unwrap().assign(dest, value.clone())?;
@@ -867,7 +982,10 @@ fn handle_load_reg(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Val
 
 fn handle_store_reg(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (idx, value) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         let raw = resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0);
         if raw < 0 || raw as usize > MAX_REGISTER_IDX {
             return Err(VMError::Custom(format!("invalid register index: {raw}")));
@@ -885,7 +1003,10 @@ fn handle_store_reg(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Va
 
 fn handle_load_mem(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let addr = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0)
     };
     let value = ctx.memory.get(&addr).cloned().unwrap_or(Value::Int(0));
@@ -897,7 +1018,10 @@ fn handle_load_mem(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Val
 
 fn handle_store_mem(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (addr, value) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         let addr = resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0);
         let value = resolve_src(frame, &instr.srcs, 1)?;
         (addr, value)
@@ -907,7 +1031,8 @@ fn handle_store_mem(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Va
     // process.  Reject new addresses once the cap is reached.
     if !ctx.memory.contains_key(&addr) && ctx.memory.len() >= ctx.max_memory_entries {
         return Err(VMError::Custom(format!(
-            "memory entry limit {} exceeded", ctx.max_memory_entries
+            "memory entry limit {} exceeded",
+            ctx.max_memory_entries
         )));
     }
     ctx.memory.insert(addr, value);
@@ -944,7 +1069,10 @@ fn handle_global_load(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<
 fn handle_global_store(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let name = global_name(instr, 0)?;
     let value = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         resolve_src(frame, &instr.srcs, 1)?
     };
     ctx.globals.insert(name, value);
@@ -996,7 +1124,12 @@ fn str_concat_exceeds(la: usize, lb: usize, ceiling: usize) -> bool {
 
 /// The string operand at `srcs[idx]`: its bytes, shared (an `Arc` clone, not
 /// a copy of the bytes).
-fn string_src(frame: &VMFrame, srcs: &[Operand], idx: usize, op: &str) -> Result<std::sync::Arc<[u8]>, VMError> {
+fn string_src(
+    frame: &VMFrame,
+    srcs: &[Operand],
+    idx: usize,
+    op: &str,
+) -> Result<std::sync::Arc<[u8]>, VMError> {
     match resolve_src(frame, srcs, idx)? {
         Value::Str(s) => Ok(s),
         other => Err(VMError::TypeError {
@@ -1010,11 +1143,16 @@ fn string_src(frame: &VMFrame, srcs: &[Operand], idx: usize, op: &str) -> Result
 fn handle_str_const(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     // A `Str` literal (its UTF-8) or a raw-byte `Bytes` literal (LANG83
     // PR5b): either way the string is exactly those bytes.
-    let bytes = instr.srcs.first()
+    let bytes = instr
+        .srcs
+        .first()
         .and_then(Operand::as_lit_bytes)
-        .ok_or_else(|| VMError::Custom(
-            "str_const expects srcs[0] to be a string literal (Operand::Str or Operand::Bytes)".into(),
-        ))?;
+        .ok_or_else(|| {
+            VMError::Custom(
+                "str_const expects srcs[0] to be a string literal (Operand::Str or Operand::Bytes)"
+                    .into(),
+            )
+        })?;
     let value = Value::str(bytes);
     if let Some(dest) = &instr.dest {
         ctx.frames.last_mut().unwrap().assign(dest, value.clone())?;
@@ -1024,7 +1162,10 @@ fn handle_str_const(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Va
 
 fn handle_str_len(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let len = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         string_src(frame, &instr.srcs, 0, "str_len")?.len() as i64
     };
     let value = Value::Int(len);
@@ -1036,16 +1177,17 @@ fn handle_str_len(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Valu
 
 fn handle_str_index(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let byte = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         let s = string_src(frame, &instr.srcs, 0, "str_index")?;
         let idx_value = resolve_src(frame, &instr.srcs, 1)?;
-        let idx = idx_value
-            .as_i64()
-            .ok_or_else(|| VMError::TypeError {
-                expected: "i64".into(),
-                actual: idx_value.iir_type_name().into(),
-                context: "str_index".into(),
-            })?;
+        let idx = idx_value.as_i64().ok_or_else(|| VMError::TypeError {
+            expected: "i64".into(),
+            actual: idx_value.iir_type_name().into(),
+            context: "str_index".into(),
+        })?;
         if !str_index_in_range(idx, s.len()) {
             return Err(trap(interpreter_ir::exception_kind::TRAP_BOUNDS));
         }
@@ -1060,7 +1202,10 @@ fn handle_str_index(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Va
 
 fn handle_str_concat(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let value = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         let a = string_src(frame, &instr.srcs, 0, "str_concat")?;
         let b = string_src(frame, &instr.srcs, 1, "str_concat")?;
         // Checked before the allocation, so an over-long result never exists.
@@ -1081,7 +1226,10 @@ fn handle_str_concat(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<V
 
 fn handle_str_slice(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let value = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         let s = string_src(frame, &instr.srcs, 0, "str_slice")?;
         let start_value = resolve_src(frame, &instr.srcs, 1)?;
         let end_value = resolve_src(frame, &instr.srcs, 2)?;
@@ -1111,7 +1259,10 @@ fn handle_str_slice(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Va
 
 fn handle_str_eq(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let same = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         let a = string_src(frame, &instr.srcs, 0, "str_eq")?;
         let b = string_src(frame, &instr.srcs, 1, "str_eq")?;
         a == b
@@ -1125,7 +1276,10 @@ fn handle_str_eq(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value
 
 fn handle_str_cmp(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let ordering = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         let a = string_src(frame, &instr.srcs, 0, "str_cmp")?;
         let b = string_src(frame, &instr.srcs, 1, "str_cmp")?;
         a.cmp(&b)
@@ -1143,7 +1297,10 @@ fn handle_str_cmp(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Valu
 
 fn handle_print_str(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let s = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         Value::Str(string_src(frame, &instr.srcs, 0, "print_str")?)
     };
     ctx.builtins.call("print_str", &[s])?;
@@ -1186,7 +1343,10 @@ fn handle_alloc_bytes(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<
 /// wasm `i32.load8_u` / CLR `ldelem.u1` / JVM `baload`+mask / LLVM `load i8`+`zext`.
 fn handle_load_byte(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let addr = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         let base = resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0);
         let idx = resolve_src(frame, &instr.srcs, 1)?.as_i64().unwrap_or(0);
         base.wrapping_add(idx)
@@ -1205,7 +1365,10 @@ fn handle_load_byte(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Va
 /// `trunc i8`+`store`. Reuses `store_mem`'s memory-entry cap.
 fn handle_store_byte(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (addr, value) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         let base = resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0);
         let idx = resolve_src(frame, &instr.srcs, 1)?.as_i64().unwrap_or(0);
         let val = resolve_src(frame, &instr.srcs, 2)?.as_i64().unwrap_or(0) & 0xFF;
@@ -1215,7 +1378,8 @@ fn handle_store_byte(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<V
     // grow the HashMap without bound and OOM the process.
     if !ctx.memory.contains_key(&addr) && ctx.memory.len() >= ctx.max_memory_entries {
         return Err(VMError::Custom(format!(
-            "memory entry limit {} exceeded", ctx.max_memory_entries
+            "memory entry limit {} exceeded",
+            ctx.max_memory_entries
         )));
     }
     ctx.memory.insert(addr, value);
@@ -1237,12 +1401,18 @@ fn handle_store_byte(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<V
 /// each element the default for `T` (`f64` → `0.0`, everything else → `0`).
 fn handle_alloc_array(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let count = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        resolve_src(frame, &instr.srcs, 0)?.as_i64()
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
+        resolve_src(frame, &instr.srcs, 0)?
+            .as_i64()
             .ok_or_else(|| VMError::Custom("alloc_array count must be an integer".into()))?
     };
     if count < 0 {
-        return Err(VMError::Custom(format!("alloc_array negative count {count}")));
+        return Err(VMError::Custom(format!(
+            "alloc_array negative count {count}"
+        )));
     }
     // Make `max_memory_entries` a true **aggregate** ceiling for array storage,
     // so neither a single huge `alloc_array i64::MAX` nor a loop allocating many
@@ -1253,7 +1423,8 @@ fn handle_alloc_array(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<
     // `max_memory_entries` guard, generalised across allocations.)
     if ctx.arrays.len() >= ctx.max_memory_entries {
         return Err(VMError::Custom(format!(
-            "array count exceeds the {} allocation cap", ctx.max_memory_entries
+            "array count exceeds the {} allocation cap",
+            ctx.max_memory_entries
         )));
     }
     let live_elems: usize = ctx.arrays.iter().map(|a| a.len()).sum();
@@ -1317,7 +1488,10 @@ fn reserve_nil_handle(ctx: &mut DispatchCtx) {
 /// kind-aware test can say so (`iir-builtin-lowering::vm_lisp`).
 fn handle_is_null(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let x = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         resolve_src(frame, &instr.srcs, 0)?
     };
     let is_null = match &x {
@@ -1327,7 +1501,10 @@ fn handle_is_null(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Valu
     };
     let result = Value::Bool(is_null);
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
@@ -1344,7 +1521,10 @@ fn handle_is_null(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Valu
 /// it is a no-op copy.
 fn handle_box(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let v = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         resolve_src(frame, &instr.srcs, 0)?
     };
     if let Some(dest) = &instr.dest {
@@ -1426,16 +1606,21 @@ fn handle_box(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
 /// kind 0 (conservative, always sound, just not movable).
 fn handle_gc_alloc(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let bytes = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         match instr.srcs.first() {
-            Some(_) => resolve_src(frame, &instr.srcs, 0)?.as_i64().ok_or_else(|| {
-                VMError::Custom("gc_alloc size must be an integer".into())
-            })?,
+            Some(_) => resolve_src(frame, &instr.srcs, 0)?
+                .as_i64()
+                .ok_or_else(|| VMError::Custom("gc_alloc size must be an integer".into()))?,
             None => 16,
         }
     };
     if bytes <= 0 {
-        return Err(VMError::Custom(format!("gc_alloc size must be positive, got {bytes}")));
+        return Err(VMError::Custom(format!(
+            "gc_alloc size must be positive, got {bytes}"
+        )));
     }
     // Two aggregate ceilings, mirroring the two `handle_alloc`/`handle_alloc_array`
     // used to enforce against `ctx.arrays.len()`/total element count:
@@ -1457,7 +1642,8 @@ fn handle_gc_alloc(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Val
     //    — see `VMCore::max_gc_heap_bytes`.
     if *ctx.gc_object_count >= ctx.max_memory_entries {
         return Err(VMError::Custom(format!(
-            "gc_alloc count exceeds the {} live-object cap", ctx.max_memory_entries
+            "gc_alloc count exceeds the {} live-object cap",
+            ctx.max_memory_entries
         )));
     }
     let live_bytes = ctx.heap.live_bytes();
@@ -1552,7 +1738,9 @@ fn symbol_field_word(id: u32) -> i64 {
 fn decode_field_word(word: i64) -> Result<Value, VMError> {
     let value = match word & FIELD_TAG_MASK {
         0b000 => Value::Int(word >> FIELD_TAG_BITS),
-        FIELD_TAG_HEAP_REF => Value::HeapRef(gc_core::HeapRef::new((word & !FIELD_TAG_MASK) as usize)),
+        FIELD_TAG_HEAP_REF => {
+            Value::HeapRef(gc_core::HeapRef::new((word & !FIELD_TAG_MASK) as usize))
+        }
         _ if word == FIELD_WORD_NIL => Value::Null,
         _ if word == FIELD_WORD_FALSE => Value::Bool(false),
         _ if word == FIELD_WORD_TRUE => Value::Bool(true),
@@ -1627,7 +1815,9 @@ fn checked_field_offset(
     // different field than the program asked for. `try_from` refuses instead.
     // On 64-bit targets every non-negative `i64` fits, so this never fires there.
     let idx_words = usize::try_from(idx).map_err(|_| {
-        VMError::Custom(format!("{op}: index {idx} does not fit in this target's address width"))
+        VMError::Custom(format!(
+            "{op}: index {idx} does not fit in this target's address width"
+        ))
     })?;
     let size = heap.payload_size_at_base(obj.addr()).ok_or_else(|| {
         VMError::Custom(format!(
@@ -1674,10 +1864,15 @@ fn checked_field_offset(
 /// [`handle_gc_field_store`]'s encoding exactly.
 fn handle_gc_field_load(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (obj, idx) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        let o = resolve_src(frame, &instr.srcs, 0)?.as_heap_ref()
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let o = resolve_src(frame, &instr.srcs, 0)?
+            .as_heap_ref()
             .ok_or_else(|| VMError::Custom("gc_field_load: obj must be a heap ref".into()))?;
-        let i = resolve_src(frame, &instr.srcs, 1)?.as_i64()
+        let i = resolve_src(frame, &instr.srcs, 1)?
+            .as_i64()
             .ok_or_else(|| VMError::Custom("gc_field_load: index must be an integer".into()))?;
         (o, i)
     };
@@ -1710,12 +1905,20 @@ fn handle_gc_field_load(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Optio
 /// list of booleans or symbols, and a closure that captures `#f`, work.
 /// `Value::Float`/`Value::Str` are rejected: neither fits this tag scheme
 /// without its own boxed heap allocation.
-fn handle_gc_field_store(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
+fn handle_gc_field_store(
+    ctx: &mut DispatchCtx,
+    instr: &IIRInstr,
+) -> Result<Option<Value>, VMError> {
     let (obj, idx, val) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        let o = resolve_src(frame, &instr.srcs, 0)?.as_heap_ref()
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let o = resolve_src(frame, &instr.srcs, 0)?
+            .as_heap_ref()
             .ok_or_else(|| VMError::Custom("gc_field_store: obj must be a heap ref".into()))?;
-        let i = resolve_src(frame, &instr.srcs, 1)?.as_i64()
+        let i = resolve_src(frame, &instr.srcs, 1)?
+            .as_i64()
             .ok_or_else(|| VMError::Custom("gc_field_store: index must be an integer".into()))?;
         let v = resolve_src(frame, &instr.srcs, 2)?;
         (o, i, v)
@@ -1746,7 +1949,8 @@ fn handle_gc_field_store(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Opti
                 return Err(VMError::Custom(format!(
                     "gc_field_store: integer {n} out of range for a dynamically-typed \
                      GC field (fits values in [{}, {}])",
-                    i64::MIN >> FIELD_TAG_BITS, i64::MAX >> FIELD_TAG_BITS
+                    i64::MIN >> FIELD_TAG_BITS,
+                    i64::MAX >> FIELD_TAG_BITS
                 )));
             }
             shifted
@@ -1758,10 +1962,12 @@ fn handle_gc_field_store(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Opti
         Value::Bool(false) => FIELD_WORD_FALSE,
         Value::Bool(true) => FIELD_WORD_TRUE,
         Value::Symbol(id) => symbol_field_word(*id),
-        other => return Err(VMError::Custom(format!(
-            "gc_field_store: unsupported value kind {other:?} — only heap refs, \
+        other => {
+            return Err(VMError::Custom(format!(
+                "gc_field_store: unsupported value kind {other:?} — only heap refs, \
              integers, nil, booleans and symbols can be stored in a raw GC field"
-        ))),
+            )))
+        }
     };
     let field_addr = obj.addr() + byte_off;
     // (AOT00-T10) A `pair_kind`-tagged object's soundness depends entirely on this
@@ -1933,8 +2139,12 @@ fn handle_gc_collect(ctx: &mut DispatchCtx, _instr: &IIRInstr) -> Result<Option<
 /// `array_len dest <- arr` — the element count of array `arr`.
 fn handle_array_len(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let handle = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        resolve_src(frame, &instr.srcs, 0)?.as_i64()
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
+        resolve_src(frame, &instr.srcs, 0)?
+            .as_i64()
             .ok_or_else(|| VMError::Custom("array_len: arr handle must be an integer".into()))?
     };
     let arr = array_ref(ctx, handle)?;
@@ -1948,10 +2158,15 @@ fn handle_array_len(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Va
 /// `array_get dest <- arr, idx` — bounds-checked load `dest = arr[idx]`.
 fn handle_array_get(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (handle, idx) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        let h = resolve_src(frame, &instr.srcs, 0)?.as_i64()
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let h = resolve_src(frame, &instr.srcs, 0)?
+            .as_i64()
             .ok_or_else(|| VMError::Custom("array_get: arr handle must be an integer".into()))?;
-        let i = resolve_src(frame, &instr.srcs, 1)?.as_i64()
+        let i = resolve_src(frame, &instr.srcs, 1)?
+            .as_i64()
             .ok_or_else(|| VMError::Custom("array_get: index must be an integer".into()))?;
         (h, i)
     };
@@ -1966,10 +2181,15 @@ fn handle_array_get(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Va
 /// `array_set arr, idx, val` (no dest) — bounds-checked store `arr[idx] = val`.
 fn handle_array_set(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (handle, idx, val) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        let h = resolve_src(frame, &instr.srcs, 0)?.as_i64()
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let h = resolve_src(frame, &instr.srcs, 0)?
+            .as_i64()
             .ok_or_else(|| VMError::Custom("array_set: arr handle must be an integer".into()))?;
-        let i = resolve_src(frame, &instr.srcs, 1)?.as_i64()
+        let i = resolve_src(frame, &instr.srcs, 1)?
+            .as_i64()
             .ok_or_else(|| VMError::Custom("array_set: index must be an integer".into()))?;
         let v = resolve_src(frame, &instr.srcs, 2)?;
         (h, i, v)
@@ -1988,7 +2208,8 @@ fn array_ref<'c>(ctx: &'c DispatchCtx, handle: i64) -> Result<&'c Vec<Value>, VM
     if handle < 0 {
         return Err(VMError::Custom(format!("invalid array handle {handle}")));
     }
-    ctx.arrays.get(handle as usize)
+    ctx.arrays
+        .get(handle as usize)
         .ok_or_else(|| VMError::Custom(format!("invalid array handle {handle}")))
 }
 
@@ -1996,7 +2217,8 @@ fn array_ref<'c>(ctx: &'c DispatchCtx, handle: i64) -> Result<&'c Vec<Value>, VM
 fn bounds_checked<'c>(arr: &'c [Value], idx: i64, op: &str) -> Result<&'c Value, VMError> {
     if idx < 0 || idx as usize >= arr.len() {
         return Err(VMError::Custom(format!(
-            "{op}: index {idx} out of bounds for array of length {}", arr.len()
+            "{op}: index {idx} out of bounds for array of length {}",
+            arr.len()
         )));
     }
     Ok(&arr[idx as usize])
@@ -2017,12 +2239,18 @@ fn handle_call(
     // Step 1: Extract everything we need from the current frame BEFORE any other
     // borrows.  This releases the frame borrow so we can mutate ctx later.
     let (fn_name, args, dest_name) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        let fn_name = instr.srcs.first()
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let fn_name = instr
+            .srcs
+            .first()
             .and_then(|s| s.as_var())
             .ok_or_else(|| VMError::Custom("call missing function name".into()))?
             .to_string();
-        let args: Vec<Value> = instr.srcs[1..].iter()
+        let args: Vec<Value> = instr.srcs[1..]
+            .iter()
             .map(|s| resolve_operand(frame, s))
             .collect::<Result<_, _>>()?;
         let dest_name = instr.dest.clone();
@@ -2040,17 +2268,26 @@ fn handle_call(
         *ctx.metrics_jit_hits += 1;
         let result = handler(&args)?;
         if let Some(dest) = &dest_name {
-            ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+            ctx.frames
+                .last_mut()
+                .unwrap()
+                .assign(dest, result.clone())?;
         }
         return Ok(Some(result));
     }
 
     // Step 3: Interpreter path.
-    let callee_idx = ctx.module_fns.iter().position(|f| f.name == fn_name)
+    let callee_idx = ctx
+        .module_fns
+        .iter()
+        .position(|f| f.name == fn_name)
         .ok_or_else(|| VMError::UnknownOpcode(format!("function {fn_name:?}")))?;
 
     if ctx.frames.len() >= ctx.max_frames {
-        return Err(VMError::FrameOverflow { depth: ctx.max_frames, callee: fn_name.clone() });
+        return Err(VMError::FrameOverflow {
+            depth: ctx.max_frames,
+            callee: fn_name.clone(),
+        });
     }
 
     // Step 4: Determine the return-value register slot in the CALLER frame.
@@ -2085,8 +2322,7 @@ fn handle_call(
 
     // Use saturating_add to prevent wrap-around that would make a hot function
     // appear cold again (defeating JIT tier-promotion logic).
-    ctx.module_fns[callee_idx].call_count =
-        ctx.module_fns[callee_idx].call_count.saturating_add(1);
+    ctx.module_fns[callee_idx].call_count = ctx.module_fns[callee_idx].call_count.saturating_add(1);
     let count = ctx.fn_call_counts.entry(fn_name).or_insert(0);
     *count = count.saturating_add(1);
     ctx.frames.push(callee_frame);
@@ -2096,12 +2332,18 @@ fn handle_call(
 
 fn handle_call_builtin(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (name, args) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
-        let name = instr.srcs.first()
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let name = instr
+            .srcs
+            .first()
             .and_then(|s| s.as_var())
             .ok_or_else(|| VMError::Custom("call_builtin missing name".into()))?
             .to_string();
-        let args: Vec<Value> = instr.srcs[1..].iter()
+        let args: Vec<Value> = instr.srcs[1..]
+            .iter()
             .map(|s| resolve_operand(frame, s))
             .collect::<Result<_, _>>()?;
         (name, args)
@@ -2109,7 +2351,10 @@ fn handle_call_builtin(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option
     // builtins is &BuiltinRegistry (immutable), ctx.frames is the only mutable borrow — fine.
     let result = ctx.builtins.call(&name, &args)?;
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
@@ -2118,7 +2363,10 @@ fn handle_call_builtin(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option
 
 fn handle_io_in(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let port = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0)
     };
     let value = ctx.memory.get(&port).cloned().unwrap_or(Value::Int(0));
@@ -2130,7 +2378,10 @@ fn handle_io_in(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>
 
 fn handle_io_out(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (port, value) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         let port = resolve_src(frame, &instr.srcs, 0)?.as_i64().unwrap_or(0);
         let value = resolve_src(frame, &instr.srcs, 1)?;
         (port, value)
@@ -2138,7 +2389,8 @@ fn handle_io_out(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value
     // Apply the same memory-entry cap as store_mem.
     if !ctx.memory.contains_key(&port) && ctx.memory.len() >= ctx.max_memory_entries {
         return Err(VMError::Custom(format!(
-            "memory entry limit {} exceeded", ctx.max_memory_entries
+            "memory entry limit {} exceeded",
+            ctx.max_memory_entries
         )));
     }
     ctx.memory.insert(port, value);
@@ -2149,34 +2401,47 @@ fn handle_io_out(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value
 
 fn handle_cast(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (value, target) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         let value = resolve_src(frame, &instr.srcs, 0)?;
-        let target = instr.srcs.get(1)
+        let target = instr
+            .srcs
+            .get(1)
             .and_then(|s| s.as_var())
             .unwrap_or(instr.type_hint.as_str())
             .to_string();
         (value, target)
     };
     let result = match target.as_str() {
-        "u8"       => Value::Int(value.as_i64().unwrap_or(0) & 0xFF),
-        "u16"      => Value::Int(value.as_i64().unwrap_or(0) & 0xFFFF),
-        "u32"      => Value::Int(value.as_i64().unwrap_or(0) & 0xFFFF_FFFF),
-        "u64"|"i64" => Value::Int(value.as_i64().unwrap_or(0)),
-        "bool"     => Value::Bool(value.is_truthy()),
-        "str"      => Value::str(value.to_string()),
-        _          => value,
+        "u8" => Value::Int(value.as_i64().unwrap_or(0) & 0xFF),
+        "u16" => Value::Int(value.as_i64().unwrap_or(0) & 0xFFFF),
+        "u32" => Value::Int(value.as_i64().unwrap_or(0) & 0xFFFF_FFFF),
+        "u64" | "i64" => Value::Int(value.as_i64().unwrap_or(0)),
+        "bool" => Value::Bool(value.is_truthy()),
+        "str" => Value::str(value.to_string()),
+        _ => value,
     };
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
 
 fn handle_type_assert(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (fn_name, value, expected) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         let value = resolve_src(frame, &instr.srcs, 0)?;
-        let expected = instr.srcs.get(1)
+        let expected = instr
+            .srcs
+            .get(1)
             .and_then(|s| s.as_var())
             .unwrap_or(instr.type_hint.as_str())
             .to_string();
@@ -2241,46 +2506,70 @@ pub fn real_to_i64_checked(t: f64) -> Result<i64, VMError> {
 /// exact for |x| < 2⁵³).
 fn handle_int_to_real(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let n = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         resolve_src(frame, &instr.srcs, 0)?
             .as_i64()
             .ok_or_else(|| VMError::Custom("int_to_real: operand is not an integer".into()))?
     };
     let result = Value::Float(n as f64);
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
 
 /// `real_to_int_trunc` — round a `real` toward **zero** (C / most BASIC
 /// `INT()`): `2.7 → 2`, `-2.7 → -2`.  Traps on NaN/±∞/out-of-range.
-fn handle_real_to_int_trunc(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
+fn handle_real_to_int_trunc(
+    ctx: &mut DispatchCtx,
+    instr: &IIRInstr,
+) -> Result<Option<Value>, VMError> {
     let f = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         resolve_src(frame, &instr.srcs, 0)?
             .as_f64()
             .ok_or_else(|| VMError::Custom("real_to_int_trunc: operand is not a real".into()))?
     };
     let result = Value::Int(real_to_i64_checked(f.trunc())?);
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
 
 /// `real_to_int_floor` — round a `real` toward **−∞** (ALGOL `entier`):
 /// `2.7 → 2`, `-2.7 → -3`.  Traps on NaN/±∞/out-of-range.
-fn handle_real_to_int_floor(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
+fn handle_real_to_int_floor(
+    ctx: &mut DispatchCtx,
+    instr: &IIRInstr,
+) -> Result<Option<Value>, VMError> {
     let f = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         resolve_src(frame, &instr.srcs, 0)?
             .as_f64()
             .ok_or_else(|| VMError::Custom("real_to_int_floor: operand is not a real".into()))?
     };
     let result = Value::Int(real_to_i64_checked(f.floor())?);
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
@@ -2290,14 +2579,20 @@ fn handle_real_to_int_floor(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<O
 /// propagates naturally; negative operands produce NaN per IEEE-754.
 fn handle_f64_sqrt(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let f = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         resolve_src(frame, &instr.srcs, 0)?
             .as_f64()
             .ok_or_else(|| VMError::Custom("f64_sqrt: operand is not a real".into()))?
     };
     let result = Value::Float(f.sqrt());
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
@@ -2311,14 +2606,20 @@ fn handle_f64_transcendental(
     f: fn(f64) -> f64,
 ) -> Result<Option<Value>, VMError> {
     let x = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         resolve_src(frame, &instr.srcs, 0)?
             .as_f64()
             .ok_or_else(|| VMError::Custom(format!("{op_name}: operand is not a real")))?
     };
     let result = Value::Float(f(x));
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
@@ -2327,7 +2628,10 @@ fn handle_f64_transcendental(
 /// Maps to Rust `f64::powf`.  NaN / ±inf propagate per IEEE-754 (same as libm `pow`).
 fn handle_f64_pow(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, VMError> {
     let (base, exp_) = {
-        let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+        let frame = ctx
+            .frames
+            .last()
+            .ok_or_else(|| VMError::Custom("no frame".into()))?;
         let b = resolve_src(frame, &instr.srcs, 0)?
             .as_f64()
             .ok_or_else(|| VMError::Custom("f64_pow: srcs[0] is not a real".into()))?;
@@ -2338,7 +2642,10 @@ fn handle_f64_pow(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Valu
     };
     let result = Value::Float(base.powf(exp_));
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
@@ -2355,7 +2662,10 @@ fn handle_f64_pow(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Valu
 
 /// Read `srcs[i]` of an `f64` op as a float, or fail with a typed error.
 fn f64_operand(ctx: &DispatchCtx, instr: &IIRInstr, i: usize) -> Result<f64, VMError> {
-    let frame = ctx.frames.last().ok_or_else(|| VMError::Custom("no frame".into()))?;
+    let frame = ctx
+        .frames
+        .last()
+        .ok_or_else(|| VMError::Custom("no frame".into()))?;
     resolve_src(frame, &instr.srcs, i)?
         .as_f64()
         .ok_or_else(|| VMError::Custom(format!("{}: srcs[{i}] is not a real", instr.op)))
@@ -2373,7 +2683,10 @@ fn handle_f64_ieee_binop(
     let b = f64_operand(ctx, instr, 1)?;
     let result = Value::Float(op(a, b));
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
@@ -2397,7 +2710,10 @@ fn handle_f64_neg(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Valu
     let x = f64_operand(ctx, instr, 0)?;
     let result = Value::Float(-x);
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
@@ -2408,7 +2724,10 @@ fn handle_f64_signbit(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<
     let x = f64_operand(ctx, instr, 0)?;
     let result = Value::Int(i64::from(x.is_sign_negative()));
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
@@ -2429,11 +2748,18 @@ fn handle_f64_signbit(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<
 // check as every other `f64` op.
 
 /// Shared body of the three PR7b handlers: `dest = Int(query(x))`.
-fn handle_f64_query(ctx: &mut DispatchCtx, instr: &IIRInstr, query: fn(f64) -> i64) -> Result<Option<Value>, VMError> {
+fn handle_f64_query(
+    ctx: &mut DispatchCtx,
+    instr: &IIRInstr,
+    query: fn(f64) -> i64,
+) -> Result<Option<Value>, VMError> {
     let x = f64_operand(ctx, instr, 0)?;
     let result = Value::Int(query(x));
     if let Some(dest) = &instr.dest {
-        ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
+        ctx.frames
+            .last_mut()
+            .unwrap()
+            .assign(dest, result.clone())?;
     }
     Ok(Some(result))
 }
@@ -2472,7 +2798,6 @@ fn handle_f64_tan(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Valu
     handle_f64_transcendental(ctx, instr, "f64_tan", f64::tan)
 }
 
-
 // ---------------------------------------------------------------------------
 // Standard opcode dispatch table
 // ---------------------------------------------------------------------------
@@ -2481,110 +2806,110 @@ type StdHandlerFn = fn(&mut DispatchCtx<'_>, &IIRInstr) -> Result<Option<Value>,
 
 pub(crate) fn lookup_standard(op: &str) -> Option<StdHandlerFn> {
     match op {
-        "const"        => Some(handle_const),
-        "mov"          => Some(handle_mov),
-        "add"          => Some(handle_add),
-        "sub"          => Some(handle_sub),
-        "mul"          => Some(handle_mul),
-        "div"          => Some(handle_div),
-        "mod"          => Some(handle_mod),
-        "neg"          => Some(handle_neg),
+        "const" => Some(handle_const),
+        "mov" => Some(handle_mov),
+        "add" => Some(handle_add),
+        "sub" => Some(handle_sub),
+        "mul" => Some(handle_mul),
+        "div" => Some(handle_div),
+        "mod" => Some(handle_mod),
+        "neg" => Some(handle_neg),
         "i64_div_floor" => Some(handle_i64_div_floor),
         "i64_mod_floor" => Some(handle_i64_mod_floor),
-        "i64_add_ovf"  => Some(handle_i64_add_ovf),
-        "i64_sub_ovf"  => Some(handle_i64_sub_ovf),
-        "i64_mul_ovf"  => Some(handle_i64_mul_ovf),
-        "i64_neg_ovf"  => Some(handle_i64_neg_ovf),
-        "trap"         => Some(handle_trap),
-        "and"          => Some(handle_and),
-        "or"           => Some(handle_or),
-        "xor"          => Some(handle_xor),
-        "not"          => Some(handle_not),
-        "shl"          => Some(handle_shl),
-        "shr"          => Some(handle_shr),
-        "cmp_eq"       => Some(handle_cmp_eq),
-        "cmp_ne"       => Some(handle_cmp_ne),
-        "cmp_lt"       => Some(handle_cmp_lt),
-        "cmp_le"       => Some(handle_cmp_le),
-        "cmp_gt"       => Some(handle_cmp_gt),
-        "cmp_ge"       => Some(handle_cmp_ge),
-        "label"        => Some(handle_label),
-        "jmp"          => Some(handle_jmp),
-        "jmp_if_true"  => Some(handle_jmp_if_true),
+        "i64_add_ovf" => Some(handle_i64_add_ovf),
+        "i64_sub_ovf" => Some(handle_i64_sub_ovf),
+        "i64_mul_ovf" => Some(handle_i64_mul_ovf),
+        "i64_neg_ovf" => Some(handle_i64_neg_ovf),
+        "trap" => Some(handle_trap),
+        "and" => Some(handle_and),
+        "or" => Some(handle_or),
+        "xor" => Some(handle_xor),
+        "not" => Some(handle_not),
+        "shl" => Some(handle_shl),
+        "shr" => Some(handle_shr),
+        "cmp_eq" => Some(handle_cmp_eq),
+        "cmp_ne" => Some(handle_cmp_ne),
+        "cmp_lt" => Some(handle_cmp_lt),
+        "cmp_le" => Some(handle_cmp_le),
+        "cmp_gt" => Some(handle_cmp_gt),
+        "cmp_ge" => Some(handle_cmp_ge),
+        "label" => Some(handle_label),
+        "jmp" => Some(handle_jmp),
+        "jmp_if_true" => Some(handle_jmp_if_true),
         "jmp_if_false" => Some(handle_jmp_if_false),
-        "ret"          => Some(handle_ret),
-        "ret_void"     => Some(handle_ret_void),
-        "load_reg"     => Some(handle_load_reg),
-        "store_reg"    => Some(handle_store_reg),
-        "load_mem"     => Some(handle_load_mem),
-        "store_mem"    => Some(handle_store_mem),
-        "alloc_bytes"  => Some(handle_alloc_bytes),
-        "load_byte"    => Some(handle_load_byte),
-        "store_byte"   => Some(handle_store_byte),
-        "global_load"  => Some(handle_global_load),
+        "ret" => Some(handle_ret),
+        "ret_void" => Some(handle_ret_void),
+        "load_reg" => Some(handle_load_reg),
+        "store_reg" => Some(handle_store_reg),
+        "load_mem" => Some(handle_load_mem),
+        "store_mem" => Some(handle_store_mem),
+        "alloc_bytes" => Some(handle_alloc_bytes),
+        "load_byte" => Some(handle_load_byte),
+        "store_byte" => Some(handle_store_byte),
+        "global_load" => Some(handle_global_load),
         "global_store" => Some(handle_global_store),
-        "str_const"    => Some(handle_str_const),
-        "str_len"      => Some(handle_str_len),
-        "str_index"    => Some(handle_str_index),
-        "str_concat"   => Some(handle_str_concat),
-        "str_slice"    => Some(handle_str_slice),
-        "str_eq"       => Some(handle_str_eq),
-        "str_cmp"      => Some(handle_str_cmp),
-        "print_str"    => Some(handle_print_str),
-        "alloc_array"  => Some(handle_alloc_array),
-        "array_len"    => Some(handle_array_len),
-        "array_get"    => Some(handle_array_get),
-        "array_set"    => Some(handle_array_set),
+        "str_const" => Some(handle_str_const),
+        "str_len" => Some(handle_str_len),
+        "str_index" => Some(handle_str_index),
+        "str_concat" => Some(handle_str_concat),
+        "str_slice" => Some(handle_str_slice),
+        "str_eq" => Some(handle_str_eq),
+        "str_cmp" => Some(handle_str_cmp),
+        "print_str" => Some(handle_print_str),
+        "alloc_array" => Some(handle_alloc_array),
+        "array_len" => Some(handle_array_len),
+        "array_get" => Some(handle_array_get),
+        "array_set" => Some(handle_array_set),
         // E6d heap objects (records/unions/closures) — a cons cell is a 2-word
         // object on the shared, real FlatHeap collector (see the module
         // comment above handle_gc_alloc); `field_*` share `gc_field_*`'s
         // handle+index model verbatim.
-        "alloc"        => Some(handle_gc_alloc),
-        "field_store"  => Some(handle_gc_field_store),
-        "field_load"   => Some(handle_gc_field_load),
-        "is_null"      => Some(handle_is_null),
+        "alloc" => Some(handle_gc_alloc),
+        "field_store" => Some(handle_gc_field_store),
+        "field_load" => Some(handle_gc_field_load),
+        "is_null" => Some(handle_is_null),
         // Direct GC-op aliases (`gc_alloc`/`gc_field_load`/`gc_field_store`
         // are the same handlers `alloc`/`field_store`/`field_load` route to
         // above; kept as distinct opcode strings for IIR that wants to name
         // the GC ops explicitly, e.g. hand-built test/smoke-test modules).
-        "gc_alloc"        => Some(handle_gc_alloc),
-        "gc_field_load"   => Some(handle_gc_field_load),
-        "gc_field_store"  => Some(handle_gc_field_store),
-        "safepoint"       => Some(handle_safepoint),
-        "gc_collect"      => Some(handle_gc_collect),
+        "gc_alloc" => Some(handle_gc_alloc),
+        "gc_field_load" => Some(handle_gc_field_load),
+        "gc_field_store" => Some(handle_gc_field_store),
+        "safepoint" => Some(handle_safepoint),
+        "gc_collect" => Some(handle_gc_collect),
         // Dynamic-value box/unbox are the identity on the VM (a `Value` is already
         // the dynamic value); union `match` emits `box` on tags/fields.
-        "box"          => Some(handle_box),
-        "unbox"        => Some(handle_box),
+        "box" => Some(handle_box),
+        "unbox" => Some(handle_box),
         "call_builtin" => Some(handle_call_builtin),
-        "io_in"        => Some(handle_io_in),
-        "io_out"       => Some(handle_io_out),
-        "cast"         => Some(handle_cast),
-        "type_assert"  => Some(handle_type_assert),
-        "int_to_real"       => Some(handle_int_to_real),
+        "io_in" => Some(handle_io_in),
+        "io_out" => Some(handle_io_out),
+        "cast" => Some(handle_cast),
+        "type_assert" => Some(handle_type_assert),
+        "int_to_real" => Some(handle_int_to_real),
         "real_to_int_trunc" => Some(handle_real_to_int_trunc),
         "real_to_int_floor" => Some(handle_real_to_int_floor),
-        "f64_sqrt"          => Some(handle_f64_sqrt),
-        "f64_sin"           => Some(handle_f64_sin),
-        "f64_cos"           => Some(handle_f64_cos),
-        "f64_ln"            => Some(handle_f64_ln),
-        "f64_exp"           => Some(handle_f64_exp),
-        "f64_atan"          => Some(handle_f64_atan),
-        "f64_tan"           => Some(handle_f64_tan),
-        "f64_pow"           => Some(handle_f64_pow),
+        "f64_sqrt" => Some(handle_f64_sqrt),
+        "f64_sin" => Some(handle_f64_sin),
+        "f64_cos" => Some(handle_f64_cos),
+        "f64_ln" => Some(handle_f64_ln),
+        "f64_exp" => Some(handle_f64_exp),
+        "f64_atan" => Some(handle_f64_atan),
+        "f64_tan" => Some(handle_f64_tan),
+        "f64_pow" => Some(handle_f64_pow),
         // LANG83 PR6c.
-        "f64_add"           => Some(handle_f64_add),
-        "f64_sub"           => Some(handle_f64_sub),
-        "f64_mul"           => Some(handle_f64_mul),
-        "f64_div"           => Some(handle_f64_div),
-        "f64_neg"           => Some(handle_f64_neg),
-        "f64_signbit"       => Some(handle_f64_signbit),
+        "f64_add" => Some(handle_f64_add),
+        "f64_sub" => Some(handle_f64_sub),
+        "f64_mul" => Some(handle_f64_mul),
+        "f64_div" => Some(handle_f64_div),
+        "f64_neg" => Some(handle_f64_neg),
+        "f64_signbit" => Some(handle_f64_signbit),
         // LANG83 PR7b.
-        "f64_class"         => Some(handle_f64_class),
-        "f64_digits"        => Some(handle_f64_digits),
-        "f64_exp10"         => Some(handle_f64_exp10),
+        "f64_class" => Some(handle_f64_class),
+        "f64_digits" => Some(handle_f64_digits),
+        "f64_exp10" => Some(handle_f64_exp10),
         // `call` is handled specially (needs jit_handlers) — see dispatch loop.
-        _              => None,
+        _ => None,
     }
 }
 
@@ -2616,9 +2941,11 @@ pub(crate) fn run_dispatch_loop(
     // body mutates `ctx`. (A plain `while let Some(f) = ctx.frames.last()` would
     // hold that borrow across the body and fail to compile.)
     while let Some((fn_name, ip)) = ctx.frames.last().map(|f| (f.fn_name.clone(), f.ip)) {
-
         // Find the function in the module.
-        let fn_idx = ctx.module_fns.iter().position(|f| f.name == fn_name)
+        let fn_idx = ctx
+            .module_fns
+            .iter()
+            .position(|f| f.name == fn_name)
             .ok_or_else(|| VMError::Custom(format!("function {fn_name:?} not in module")))?;
 
         // Check end-of-function.
@@ -2633,7 +2960,8 @@ pub(crate) fn run_dispatch_loop(
 
         // Snapshot registers *before* dispatch (only on execute_traced path).
         let registers_before: Vec<Value> = if ctx.tracer.is_some() {
-            ctx.frames.last()
+            ctx.frames
+                .last()
                 .map(|f| f.registers.clone())
                 .unwrap_or_default()
         } else {
@@ -2698,7 +3026,9 @@ pub(crate) fn run_dispatch_loop(
 
         // Instruction trace (execute_traced path only).
         if let Some(tracer) = ctx.tracer.as_deref_mut() {
-            let registers_after = ctx.frames.last()
+            let registers_after = ctx
+                .frames
+                .last()
                 .map(|f| f.registers.clone())
                 .unwrap_or_default();
             tracer.push(crate::trace::VMTrace {

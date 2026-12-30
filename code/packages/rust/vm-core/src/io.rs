@@ -134,7 +134,10 @@ impl OutputSink for NullSink {
 /// other thread panicked while writing. Kept crate-private and inlined at
 /// the single call site (`write_through`): the guard never crosses a
 /// function boundary, so no lifetime alias is needed.
-pub(crate) fn lock_sink_for_write(sink: &SharedSink, f: impl FnOnce(&mut dyn OutputSink) -> Result<(), String>) -> Result<(), String> {
+pub(crate) fn lock_sink_for_write(
+    sink: &SharedSink,
+    f: impl FnOnce(&mut dyn OutputSink) -> Result<(), String>,
+) -> Result<(), String> {
     let mut guard = sink.lock().unwrap_or_else(|e| e.into_inner());
     f(&mut *guard)
 }

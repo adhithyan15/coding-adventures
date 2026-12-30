@@ -131,10 +131,10 @@
 //! extension, say) is trusted and outside the accounting; it should grow a
 //! file only through [`VMFrame::store_index`] or [`VMFrame::assign`].
 
-use std::collections::{HashMap, HashSet};
-use interpreter_ir::IIRFunction;
 use crate::errors::VMError;
 use crate::value::Value;
+use interpreter_ir::IIRFunction;
+use std::collections::{HashMap, HashSet};
 
 /// Per-call-frame state of the interpreter.
 #[derive(Debug)]
@@ -198,7 +198,11 @@ impl VMFrame {
     /// A frame built here is *standalone*: it is not part of a VM call
     /// stack, so only the per-frame limit applies to it, not the VM-wide
     /// register-slot budget (see the module docs).
-    pub fn new(fn_name: impl Into<String>, register_count: usize, return_dest: Option<usize>) -> Self {
+    pub fn new(
+        fn_name: impl Into<String>,
+        register_count: usize,
+        return_dest: Option<usize>,
+    ) -> Self {
         VMFrame {
             fn_name: fn_name.into(),
             ip: 0,
@@ -221,7 +225,10 @@ impl VMFrame {
     ///
     /// [`VMError::RegisterLimitExceeded`] if the function has more parameters
     /// than a frame has registers.
-    pub fn for_function(function: &IIRFunction, return_dest: Option<usize>) -> Result<Self, VMError> {
+    pub fn for_function(
+        function: &IIRFunction,
+        return_dest: Option<usize>,
+    ) -> Result<Self, VMError> {
         Self::for_call(function, return_dest, 0, usize::MAX)
     }
 
@@ -428,12 +435,19 @@ impl VMFrame {
     /// count and the limit.
     pub fn check_register_limit(function: &IIRFunction) -> Result<(), VMError> {
         let n_params = function.params.len();
-        let dests = function.instructions.iter().filter(|i| i.dest.is_some()).count();
+        let dests = function
+            .instructions
+            .iter()
+            .filter(|i| i.dest.is_some())
+            .count();
         if n_params.saturating_add(dests) <= Self::MAX_FRAME_REGISTERS {
             return Ok(());
         }
-        let param_names: HashSet<&str> =
-            function.params.iter().map(|(name, _)| name.as_str()).collect();
+        let param_names: HashSet<&str> = function
+            .params
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
         let locals: HashSet<&str> = function
             .instructions
             .iter()
@@ -544,8 +558,16 @@ mod tests {
     /// A function with the given parameter names, a `register_count` hint
     /// and an empty body (just `ret_void`).
     fn fn_with_params(names: &[&str], register_count: usize) -> IIRFunction {
-        let params = names.iter().map(|n| (n.to_string(), "any".to_string())).collect();
-        let mut f = IIRFunction::new("f", params, "void", vec![IIRInstr::new("ret_void", None, vec![], "void")]);
+        let params = names
+            .iter()
+            .map(|n| (n.to_string(), "any".to_string()))
+            .collect();
+        let mut f = IIRFunction::new(
+            "f",
+            params,
+            "void",
+            vec![IIRInstr::new("ret_void", None, vec![], "void")],
+        );
         f.register_count = register_count;
         f
     }
@@ -622,7 +644,9 @@ mod tests {
     fn assign_past_the_limit_is_an_error_not_a_silent_drop() {
         let mut frame = VMFrame::new("big", 0, None);
         for i in 0..VMFrame::MAX_FRAME_REGISTERS {
-            frame.assign(&format!("r{i}"), Value::Int(i as i64)).unwrap();
+            frame
+                .assign(&format!("r{i}"), Value::Int(i as i64))
+                .unwrap();
         }
         // Re-assigning an existing name at the limit is still fine.
         frame.assign("r0", Value::Int(-1)).unwrap();
@@ -630,7 +654,11 @@ mod tests {
 
         let err = frame.assign("one_too_many", Value::Int(7)).unwrap_err();
         match err {
-            VMError::RegisterLimitExceeded { function, registers, limit } => {
+            VMError::RegisterLimitExceeded {
+                function,
+                registers,
+                limit,
+            } => {
                 assert_eq!(function, "big");
                 assert_eq!(registers, VMFrame::MAX_FRAME_REGISTERS + 1);
                 assert_eq!(limit, VMFrame::MAX_FRAME_REGISTERS);
@@ -654,7 +682,11 @@ mod tests {
         frame.assign("x", Value::Int(99)).unwrap();
         assert_eq!(frame.name_to_reg["x"], 2);
         assert_eq!(frame.registers[0], Value::Int(10));
-        assert_eq!(frame.registers[1], Value::Int(20), "argument 2 must survive");
+        assert_eq!(
+            frame.registers[1],
+            Value::Int(20),
+            "argument 2 must survive"
+        );
         assert_eq!(frame.resolve("x"), Some(&Value::Int(99)));
     }
 
@@ -666,7 +698,9 @@ mod tests {
         let names = vec!["a"; VMFrame::MAX_FRAME_REGISTERS + 1];
         let f = fn_with_params(&names, 0);
         match VMFrame::for_function(&f, None) {
-            Err(VMError::RegisterLimitExceeded { registers, limit, .. }) => {
+            Err(VMError::RegisterLimitExceeded {
+                registers, limit, ..
+            }) => {
                 assert_eq!(registers, VMFrame::MAX_FRAME_REGISTERS + 1);
                 assert_eq!(limit, VMFrame::MAX_FRAME_REGISTERS);
             }
@@ -733,7 +767,10 @@ mod tests {
         let f = fn_with_params(&names, 0);
         assert!(matches!(
             VMFrame::check_register_limit(&f),
-            Err(VMError::RegisterLimitExceeded { registers: 65_537, .. })
+            Err(VMError::RegisterLimitExceeded {
+                registers: 65_537,
+                ..
+            })
         ));
     }
 
@@ -750,7 +787,10 @@ mod tests {
         // 2 params + 65,535 locals = 65,537.
         assert!(matches!(
             VMFrame::check_register_limit(&f),
-            Err(VMError::RegisterLimitExceeded { registers: 65_537, .. })
+            Err(VMError::RegisterLimitExceeded {
+                registers: 65_537,
+                ..
+            })
         ));
     }
 
@@ -761,7 +801,10 @@ mod tests {
         f.params = vec![("extra".into(), "any".into())];
         assert!(matches!(
             VMFrame::check_register_limit(&f),
-            Err(VMError::RegisterLimitExceeded { registers: 65_537, .. })
+            Err(VMError::RegisterLimitExceeded {
+                registers: 65_537,
+                ..
+            })
         ));
     }
 
@@ -771,7 +814,14 @@ mod tests {
     fn check_counts_distinct_names_not_instructions() {
         let mut f = function_with_registers("loopy", 0);
         let body: Vec<IIRInstr> = (0..VMFrame::MAX_FRAME_REGISTERS * 2)
-            .map(|i| IIRInstr::new("const", Some(format!("r{}", i % 3)), vec![Operand::Int(1)], "any"))
+            .map(|i| {
+                IIRInstr::new(
+                    "const",
+                    Some(format!("r{}", i % 3)),
+                    vec![Operand::Int(1)],
+                    "any",
+                )
+            })
             .collect();
         f.instructions.splice(0..0, body);
         assert!(VMFrame::check_register_limit(&f).is_ok());
@@ -799,7 +849,11 @@ mod tests {
 
         let before = frame.registers.clone();
         match frame.store_index(40, Value::Int(8)).unwrap_err() {
-            VMError::RegisterBudgetExceeded { function, slots, budget } => {
+            VMError::RegisterBudgetExceeded {
+                function,
+                slots,
+                budget,
+            } => {
                 assert_eq!(function, "f");
                 assert_eq!(slots, 101);
                 assert_eq!(budget, 100);
@@ -821,11 +875,19 @@ mod tests {
         }
         assert!(matches!(
             frame.assign("d", Value::Int(1)),
-            Err(VMError::RegisterBudgetExceeded { slots: 4, budget: 3, .. })
+            Err(VMError::RegisterBudgetExceeded {
+                slots: 4,
+                budget: 3,
+                ..
+            })
         ));
         assert!(frame.resolve("d").is_none());
         assert_eq!(frame.name_to_reg().len(), 3);
-        assert_eq!(frame.register_index("c").unwrap(), 2, "known names still resolve");
+        assert_eq!(
+            frame.register_index("c").unwrap(),
+            2,
+            "known names still resolve"
+        );
     }
 
     /// Capacity, not length, is what the budget counts, so growth must not
@@ -836,7 +898,10 @@ mod tests {
         let mut frame = budgeted(0, 1_000);
         for i in 0..1_000 {
             frame.assign(&format!("r{i}"), Value::Int(i)).unwrap();
-            assert!(frame.registers.capacity() <= 1_000, "capacity overshot at {i}");
+            assert!(
+                frame.registers.capacity() <= 1_000,
+                "capacity overshot at {i}"
+            );
         }
         assert_eq!(frame.stack_slots(), 1_000);
         // Doubling still happens below the limit (amortised O(1) appends).
@@ -854,10 +919,18 @@ mod tests {
         let f = fn_with_params(&["a", "b", "c"], 64);
         assert!(matches!(
             VMFrame::for_call(&f, None, 98, 100),
-            Err(VMError::RegisterBudgetExceeded { slots: 101, budget: 100, .. })
+            Err(VMError::RegisterBudgetExceeded {
+                slots: 101,
+                budget: 100,
+                ..
+            })
         ));
         let frame = VMFrame::for_call(&f, None, 96, 100).unwrap();
-        assert_eq!(frame.registers.len(), 4, "hint 64 capped by params + instructions");
+        assert_eq!(
+            frame.registers.len(),
+            4,
+            "hint 64 capped by params + instructions"
+        );
         assert_eq!(frame.stack_slots(), 100);
     }
 
@@ -868,7 +941,11 @@ mod tests {
         let mut frame = VMFrame::new("f", 0, None);
         assert!(matches!(
             frame.store_index(VMFrame::MAX_FRAME_REGISTERS, Value::Null),
-            Err(VMError::RegisterLimitExceeded { registers: 65_537, limit: 65_536, .. })
+            Err(VMError::RegisterLimitExceeded {
+                registers: 65_537,
+                limit: 65_536,
+                ..
+            })
         ));
         assert!(frame.registers.is_empty());
     }
@@ -877,7 +954,9 @@ mod tests {
     #[test]
     fn a_standalone_frame_is_bounded_only_by_the_frame_limit() {
         let mut frame = VMFrame::new("f", 0, None);
-        frame.store_index(VMFrame::MAX_FRAME_REGISTERS - 1, Value::Int(1)).unwrap();
+        frame
+            .store_index(VMFrame::MAX_FRAME_REGISTERS - 1, Value::Int(1))
+            .unwrap();
         assert_eq!(frame.stack_slots(), VMFrame::MAX_FRAME_REGISTERS);
     }
 

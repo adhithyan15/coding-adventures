@@ -43,9 +43,32 @@ fn gc_alloc_store_load_roundtrips_both_fields() {
             ins("const", Some("v0"), vec![Operand::Int(42)], "i64"),
             ins("const", Some("v1"), vec![Operand::Int(7)], "i64"),
             ins("gc_alloc", Some("c"), vec![], "ref<pair>"),
-            ins("gc_field_store", None, vec![Operand::Var("c".into()), Operand::Int(0), Operand::Var("v0".into())], "void"),
-            ins("gc_field_store", None, vec![Operand::Var("c".into()), Operand::Int(1), Operand::Var("v1".into())], "void"),
-            ins("gc_field_load", Some("r"), vec![Operand::Var("c".into()), Operand::Int(idx)], "i64"),
+            ins(
+                "gc_field_store",
+                None,
+                vec![
+                    Operand::Var("c".into()),
+                    Operand::Int(0),
+                    Operand::Var("v0".into()),
+                ],
+                "void",
+            ),
+            ins(
+                "gc_field_store",
+                None,
+                vec![
+                    Operand::Var("c".into()),
+                    Operand::Int(1),
+                    Operand::Var("v1".into()),
+                ],
+                "void",
+            ),
+            ins(
+                "gc_field_load",
+                Some("r"),
+                vec![Operand::Var("c".into()), Operand::Int(idx)],
+                "i64",
+            ),
             ins("ret", None, vec![Operand::Var("r".into())], "i64"),
         ]
     };
@@ -62,13 +85,41 @@ fn gc_alloc_chains_through_a_nested_heap_ref_field() {
     let result = run(vec![
         ins("const", Some("seven"), vec![Operand::Int(7)], "i64"),
         ins("gc_alloc", Some("inner"), vec![], "ref<pair>"),
-        ins("gc_field_store", None, vec![Operand::Var("inner".into()), Operand::Int(0), Operand::Var("seven".into())], "void"),
+        ins(
+            "gc_field_store",
+            None,
+            vec![
+                Operand::Var("inner".into()),
+                Operand::Int(0),
+                Operand::Var("seven".into()),
+            ],
+            "void",
+        ),
         ins("gc_alloc", Some("outer"), vec![], "ref<pair>"),
         // Store the nested HeapRef — this exercises the write-barrier path too.
-        ins("gc_field_store", None, vec![Operand::Var("outer".into()), Operand::Int(1), Operand::Var("inner".into())], "void"),
+        ins(
+            "gc_field_store",
+            None,
+            vec![
+                Operand::Var("outer".into()),
+                Operand::Int(1),
+                Operand::Var("inner".into()),
+            ],
+            "void",
+        ),
         // Load it back typed as a ref, then chase it for its own field 0.
-        ins("gc_field_load", Some("got_inner"), vec![Operand::Var("outer".into()), Operand::Int(1)], "ref<pair>"),
-        ins("gc_field_load", Some("r"), vec![Operand::Var("got_inner".into()), Operand::Int(0)], "i64"),
+        ins(
+            "gc_field_load",
+            Some("got_inner"),
+            vec![Operand::Var("outer".into()), Operand::Int(1)],
+            "ref<pair>",
+        ),
+        ins(
+            "gc_field_load",
+            Some("r"),
+            vec![Operand::Var("got_inner".into()), Operand::Int(0)],
+            "i64",
+        ),
         ins("ret", None, vec![Operand::Var("r".into())], "i64"),
     ]);
     assert_eq!(result, Some(Value::Int(7)));
@@ -83,9 +134,32 @@ fn distinct_gc_allocs_do_not_alias() {
         ins("const", Some("two"), vec![Operand::Int(2)], "i64"),
         ins("gc_alloc", Some("c1"), vec![], "ref<pair>"),
         ins("gc_alloc", Some("c2"), vec![], "ref<pair>"),
-        ins("gc_field_store", None, vec![Operand::Var("c1".into()), Operand::Int(0), Operand::Var("one".into())], "void"),
-        ins("gc_field_store", None, vec![Operand::Var("c2".into()), Operand::Int(0), Operand::Var("two".into())], "void"),
-        ins("gc_field_load", Some("r"), vec![Operand::Var("c1".into()), Operand::Int(0)], "i64"),
+        ins(
+            "gc_field_store",
+            None,
+            vec![
+                Operand::Var("c1".into()),
+                Operand::Int(0),
+                Operand::Var("one".into()),
+            ],
+            "void",
+        ),
+        ins(
+            "gc_field_store",
+            None,
+            vec![
+                Operand::Var("c2".into()),
+                Operand::Int(0),
+                Operand::Var("two".into()),
+            ],
+            "void",
+        ),
+        ins(
+            "gc_field_load",
+            Some("r"),
+            vec![Operand::Var("c1".into()), Operand::Int(0)],
+            "i64",
+        ),
         ins("ret", None, vec![Operand::Var("r".into())], "i64"),
     ]);
     assert_eq!(result, Some(Value::Int(1)));
@@ -97,17 +171,27 @@ fn distinct_gc_allocs_do_not_alias() {
 #[test]
 fn gc_field_access_out_of_bounds_traps() {
     let f = IIRFunction::new(
-        "main", vec![], "i64",
+        "main",
+        vec![],
+        "i64",
         vec![
             ins("gc_alloc", Some("c"), vec![], "ref<pair>"), // 2 words: idx 0,1 valid
-            ins("gc_field_load", Some("r"), vec![Operand::Var("c".into()), Operand::Int(2)], "i64"),
+            ins(
+                "gc_field_load",
+                Some("r"),
+                vec![Operand::Var("c".into()), Operand::Int(2)],
+                "i64",
+            ),
             ins("ret", None, vec![Operand::Var("r".into())], "i64"),
         ],
     );
     let mut m = IIRModule::new("gc_heap", "gc_heap");
     m.add_or_replace(f);
     let r = VMCore::new().execute(&mut m, "main", &[]);
-    assert!(r.is_err(), "out-of-bounds gc_field_load must trap, got {r:?}");
+    assert!(
+        r.is_err(),
+        "out-of-bounds gc_field_load must trap, got {r:?}"
+    );
 }
 
 /// A `gc_field_load`/`gc_field_store` on a non-heap-ref value (e.g. a plain
@@ -116,17 +200,32 @@ fn gc_field_access_out_of_bounds_traps() {
 #[test]
 fn gc_field_access_on_non_heap_ref_traps() {
     let f = IIRFunction::new(
-        "main", vec![], "i64",
+        "main",
+        vec![],
+        "i64",
         vec![
-            ins("const", Some("not_an_obj"), vec![Operand::Int(0x1000)], "i64"),
-            ins("gc_field_load", Some("r"), vec![Operand::Var("not_an_obj".into()), Operand::Int(0)], "i64"),
+            ins(
+                "const",
+                Some("not_an_obj"),
+                vec![Operand::Int(0x1000)],
+                "i64",
+            ),
+            ins(
+                "gc_field_load",
+                Some("r"),
+                vec![Operand::Var("not_an_obj".into()), Operand::Int(0)],
+                "i64",
+            ),
             ins("ret", None, vec![Operand::Var("r".into())], "i64"),
         ],
     );
     let mut m = IIRModule::new("gc_heap", "gc_heap");
     m.add_or_replace(f);
     let r = VMCore::new().execute(&mut m, "main", &[]);
-    assert!(r.is_err(), "gc_field_load on a non-heap-ref must trap, got {r:?}");
+    assert!(
+        r.is_err(),
+        "gc_field_load on a non-heap-ref must trap, got {r:?}"
+    );
 }
 
 /// Storing an unsupported `Value` kind (a string) into a raw GC field traps —
@@ -135,18 +234,37 @@ fn gc_field_access_on_non_heap_ref_traps() {
 #[test]
 fn gc_field_store_rejects_unsupported_value_kinds() {
     let f = IIRFunction::new(
-        "main", vec![], "i64",
+        "main",
+        vec![],
+        "i64",
         vec![
             ins("gc_alloc", Some("c"), vec![], "ref<pair>"),
-            ins("str_const", Some("s"), vec![Operand::Str("hi".into())], "str"),
-            ins("gc_field_store", None, vec![Operand::Var("c".into()), Operand::Int(0), Operand::Var("s".into())], "void"),
+            ins(
+                "str_const",
+                Some("s"),
+                vec![Operand::Str("hi".into())],
+                "str",
+            ),
+            ins(
+                "gc_field_store",
+                None,
+                vec![
+                    Operand::Var("c".into()),
+                    Operand::Int(0),
+                    Operand::Var("s".into()),
+                ],
+                "void",
+            ),
             ins("ret", None, vec![Operand::Int(0)], "i64"),
         ],
     );
     let mut m = IIRModule::new("gc_heap", "gc_heap");
     m.add_or_replace(f);
     let r = VMCore::new().execute(&mut m, "main", &[]);
-    assert!(r.is_err(), "storing a Str into a raw GC field must trap, got {r:?}");
+    assert!(
+        r.is_err(),
+        "storing a Str into a raw GC field must trap, got {r:?}"
+    );
 }
 
 /// `gc_alloc` is capped by `max_memory_entries`, exactly like `alloc_array` —
@@ -160,7 +278,9 @@ fn gc_field_store_rejects_unsupported_value_kinds() {
 #[test]
 fn gc_alloc_is_capped_and_collection_frees_room_under_the_cap() {
     let f = IIRFunction::new(
-        "main", vec![], "i64",
+        "main",
+        vec![],
+        "i64",
         vec![
             ins("gc_alloc", Some("c"), vec![], "ref<pair>"),
             ins("ret", None, vec![Operand::Int(1)], "i64"),
@@ -175,18 +295,29 @@ fn gc_alloc_is_capped_and_collection_frees_room_under_the_cap() {
     assert!(vm.execute(&mut m, "main", &[]).unwrap().is_some());
     assert!(vm.execute(&mut m, "main", &[]).unwrap().is_some());
     // The third exceeds the cap and must trap, not silently grow past it.
-    assert!(vm.execute(&mut m, "main", &[]).is_err(), "gc_alloc must respect max_memory_entries");
+    assert!(
+        vm.execute(&mut m, "main", &[]).is_err(),
+        "gc_alloc must respect max_memory_entries"
+    );
 
     // Collect: every prior allocation is unrooted (each ran in its own
     // execute() call, whose root frame is gone once execute() returns), so
     // all of them are reclaimed and the live count drops back to 0.
-    let collect_fn = IIRFunction::new("main", vec![], "i64", vec![ins("gc_collect", None, vec![], "void")]);
+    let collect_fn = IIRFunction::new(
+        "main",
+        vec![],
+        "i64",
+        vec![ins("gc_collect", None, vec![], "void")],
+    );
     let mut cm = IIRModule::new("gc_heap", "gc_heap");
     cm.add_or_replace(collect_fn);
     vm.execute(&mut cm, "main", &[]).unwrap();
 
     // Allocation succeeds again now that the cap has room.
-    assert!(vm.execute(&mut m, "main", &[]).unwrap().is_some(), "collection must free room under the cap");
+    assert!(
+        vm.execute(&mut m, "main", &[]).unwrap().is_some(),
+        "collection must free room under the cap"
+    );
 }
 
 /// `gc_alloc` is *also* capped by `max_gc_heap_bytes` — a separate,
@@ -199,9 +330,16 @@ fn gc_alloc_is_capped_and_collection_frees_room_under_the_cap() {
 #[test]
 fn gc_alloc_is_capped_by_aggregate_byte_budget_independent_of_object_count() {
     let f = IIRFunction::new(
-        "main", vec![], "i64",
+        "main",
+        vec![],
+        "i64",
         vec![
-            ins("gc_alloc", Some("c"), vec![Operand::Int(1_000)], "ref<bytes>"),
+            ins(
+                "gc_alloc",
+                Some("c"),
+                vec![Operand::Int(1_000)],
+                "ref<bytes>",
+            ),
             ins("ret", None, vec![Operand::Int(1)], "i64"),
         ],
     );
@@ -229,7 +367,16 @@ fn gc_collect_reclaims_unreachable_and_preserves_reachable() {
     let (result, vm) = run_with_vm(vec![
         ins("const", Some("v"), vec![Operand::Int(99)], "i64"),
         ins("gc_alloc", Some("keep"), vec![], "ref<pair>"),
-        ins("gc_field_store", None, vec![Operand::Var("keep".into()), Operand::Int(0), Operand::Var("v".into())], "void"),
+        ins(
+            "gc_field_store",
+            None,
+            vec![
+                Operand::Var("keep".into()),
+                Operand::Int(0),
+                Operand::Var("v".into()),
+            ],
+            "void",
+        ),
         // `garbage`'s only reference is this register; once we stop naming it
         // (we never read it again) it is unreachable garbage, exactly like a
         // Rust value that goes out of scope — except vm-core's registers
@@ -237,14 +384,27 @@ fn gc_collect_reclaims_unreachable_and_preserves_reachable() {
         // collection (not Rust's own memory model) proves reclamation.
         ins("gc_alloc", Some("garbage"), vec![], "ref<pair>"),
         ins("gc_collect", None, vec![], "void"),
-        ins("gc_field_load", Some("r"), vec![Operand::Var("keep".into()), Operand::Int(0)], "i64"),
+        ins(
+            "gc_field_load",
+            Some("r"),
+            vec![Operand::Var("keep".into()), Operand::Int(0)],
+            "i64",
+        ),
         ins("ret", None, vec![Operand::Var("r".into())], "i64"),
     ]);
-    assert_eq!(result, Some(Value::Int(99)), "the reachable object's field survives collection intact");
+    assert_eq!(
+        result,
+        Some(Value::Int(99)),
+        "the reachable object's field survives collection intact"
+    );
     // `garbage` is still live here because the register holding it (`garbage`)
     // is part of the root frame and hasn't been overwritten — this proves
     // gc_collect does NOT free something still named by a register.
-    assert_eq!(vm.gc_heap().object_count(), 2, "both objects still rooted by their registers");
+    assert_eq!(
+        vm.gc_heap().object_count(),
+        2,
+        "both objects still rooted by their registers"
+    );
 }
 
 /// The same reclamation proof, but with `garbage`'s register genuinely
@@ -255,17 +415,35 @@ fn gc_collect_frees_an_object_whose_only_root_was_overwritten() {
     let (result, vm) = run_with_vm(vec![
         ins("const", Some("v"), vec![Operand::Int(99)], "i64"),
         ins("gc_alloc", Some("keep"), vec![], "ref<pair>"),
-        ins("gc_field_store", None, vec![Operand::Var("keep".into()), Operand::Int(0), Operand::Var("v".into())], "void"),
+        ins(
+            "gc_field_store",
+            None,
+            vec![
+                Operand::Var("keep".into()),
+                Operand::Int(0),
+                Operand::Var("v".into()),
+            ],
+            "void",
+        ),
         ins("gc_alloc", Some("garbage"), vec![], "ref<pair>"),
         // Overwrite the only register that named `garbage` — it is now
         // genuinely unreachable.
         ins("const", Some("garbage"), vec![Operand::Int(0)], "i64"),
         ins("gc_collect", None, vec![], "void"),
-        ins("gc_field_load", Some("r"), vec![Operand::Var("keep".into()), Operand::Int(0)], "i64"),
+        ins(
+            "gc_field_load",
+            Some("r"),
+            vec![Operand::Var("keep".into()), Operand::Int(0)],
+            "i64",
+        ),
         ins("ret", None, vec![Operand::Var("r".into())], "i64"),
     ]);
     assert_eq!(result, Some(Value::Int(99)));
-    assert_eq!(vm.gc_heap().object_count(), 1, "the unrooted garbage object was reclaimed");
+    assert_eq!(
+        vm.gc_heap().object_count(),
+        1,
+        "the unrooted garbage object was reclaimed"
+    );
 }
 
 /// A paced `safepoint` **over** threshold actually collects — one big
@@ -283,17 +461,44 @@ fn safepoint_over_threshold_collects_and_reclaims() {
     let (result, vm) = run_with_vm(vec![
         ins("const", Some("v"), vec![Operand::Int(7)], "i64"),
         ins("gc_alloc", Some("keep"), vec![], "ref<pair>"),
-        ins("gc_field_store", None, vec![Operand::Var("keep".into()), Operand::Int(0), Operand::Var("v".into())], "void"),
-        ins("gc_alloc", Some("garbage"), vec![Operand::Int(1_100_000)], "ref<bytes>"),
+        ins(
+            "gc_field_store",
+            None,
+            vec![
+                Operand::Var("keep".into()),
+                Operand::Int(0),
+                Operand::Var("v".into()),
+            ],
+            "void",
+        ),
+        ins(
+            "gc_alloc",
+            Some("garbage"),
+            vec![Operand::Int(1_100_000)],
+            "ref<bytes>",
+        ),
         // Overwrite the only register naming `garbage` — it is now unreachable.
         ins("const", Some("garbage"), vec![Operand::Int(0)], "i64"),
         ins("safepoint", None, vec![], "void"),
-        ins("gc_field_load", Some("r"), vec![Operand::Var("keep".into()), Operand::Int(0)], "i64"),
+        ins(
+            "gc_field_load",
+            Some("r"),
+            vec![Operand::Var("keep".into()), Operand::Int(0)],
+            "i64",
+        ),
         ins("ret", None, vec![Operand::Var("r".into())], "i64"),
     ]);
     assert_eq!(result, Some(Value::Int(7)));
-    assert_eq!(vm.gc_heap().collection_count(), 1, "over threshold — safepoint must actually collect");
-    assert_eq!(vm.gc_heap().object_count(), 1, "the unrooted 1 MiB garbage block was reclaimed");
+    assert_eq!(
+        vm.gc_heap().collection_count(),
+        1,
+        "over threshold — safepoint must actually collect"
+    );
+    assert_eq!(
+        vm.gc_heap().object_count(),
+        1,
+        "the unrooted 1 MiB garbage block was reclaimed"
+    );
 }
 
 /// A paced `safepoint` under threshold is a no-op — proven by allocating one
@@ -305,13 +510,31 @@ fn safepoint_under_threshold_does_not_collect() {
     let (result, vm) = run_with_vm(vec![
         ins("const", Some("v"), vec![Operand::Int(5)], "i64"),
         ins("gc_alloc", Some("c"), vec![], "ref<pair>"),
-        ins("gc_field_store", None, vec![Operand::Var("c".into()), Operand::Int(0), Operand::Var("v".into())], "void"),
+        ins(
+            "gc_field_store",
+            None,
+            vec![
+                Operand::Var("c".into()),
+                Operand::Int(0),
+                Operand::Var("v".into()),
+            ],
+            "void",
+        ),
         ins("safepoint", None, vec![], "void"),
-        ins("gc_field_load", Some("r"), vec![Operand::Var("c".into()), Operand::Int(0)], "i64"),
+        ins(
+            "gc_field_load",
+            Some("r"),
+            vec![Operand::Var("c".into()), Operand::Int(0)],
+            "i64",
+        ),
         ins("ret", None, vec![Operand::Var("r".into())], "i64"),
     ]);
     assert_eq!(result, Some(Value::Int(5)));
-    assert_eq!(vm.gc_heap().collection_count(), 0, "well under the 1 MiB threshold — safepoint must no-op");
+    assert_eq!(
+        vm.gc_heap().collection_count(),
+        0,
+        "well under the 1 MiB threshold — safepoint must no-op"
+    );
 }
 
 /// A paced `safepoint` picks the **minor** path over full/compacting when
@@ -358,7 +581,12 @@ fn safepoint_over_threshold_picks_minor_when_policy_recommends_it() {
     // safepoint, so nothing else can reclaim it in the meantime.
     instrs.push(ins("const", Some("old"), vec![Operand::Int(0)], "i64"));
     // A large, unrooted YOUNG block crosses the 1 MiB threshold.
-    instrs.push(ins("gc_alloc", Some("big"), vec![Operand::Int(1_100_000)], "ref<bytes>"));
+    instrs.push(ins(
+        "gc_alloc",
+        Some("big"),
+        vec![Operand::Int(1_100_000)],
+        "ref<bytes>",
+    ));
     instrs.push(ins("const", Some("big"), vec![Operand::Int(0)], "i64"));
     instrs.push(ins("safepoint", None, vec![], "void"));
     instrs.push(ins("const", Some("done"), vec![Operand::Int(1)], "i64"));
@@ -366,7 +594,11 @@ fn safepoint_over_threshold_picks_minor_when_policy_recommends_it() {
 
     let (result, vm) = run_with_vm(instrs);
     assert_eq!(result, Some(Value::Int(1)));
-    assert_eq!(vm.gc_heap().collection_count(), 8, "the final safepoint ran exactly one more cycle");
+    assert_eq!(
+        vm.gc_heap().collection_count(),
+        8,
+        "the final safepoint ran exactly one more cycle"
+    );
     assert_eq!(
         vm.gc_heap().object_count(),
         1,
@@ -430,7 +662,12 @@ fn safepoint_stays_minor_scoped_when_should_compact_minor_also_fires() {
     // safepoint, so nothing else can reclaim it in the meantime.
     instrs.push(ins("const", Some("old"), vec![Operand::Int(0)], "i64"));
     // A large, unrooted YOUNG block crosses the 1 MiB threshold.
-    instrs.push(ins("gc_alloc", Some("big"), vec![Operand::Int(1_100_000)], "ref<bytes>"));
+    instrs.push(ins(
+        "gc_alloc",
+        Some("big"),
+        vec![Operand::Int(1_100_000)],
+        "ref<bytes>",
+    ));
     instrs.push(ins("const", Some("big"), vec![Operand::Int(0)], "i64"));
     instrs.push(ins("safepoint", None, vec![], "void"));
     instrs.push(ins("const", Some("done"), vec![Operand::Int(1)], "i64"));
@@ -438,7 +675,11 @@ fn safepoint_stays_minor_scoped_when_should_compact_minor_also_fires() {
 
     let (result, vm) = run_with_vm(instrs);
     assert_eq!(result, Some(Value::Int(1)));
-    assert_eq!(vm.gc_heap().collection_count(), 7, "the final safepoint ran exactly one more cycle");
+    assert_eq!(
+        vm.gc_heap().collection_count(),
+        7,
+        "the final safepoint ran exactly one more cycle"
+    );
     assert_eq!(
         vm.gc_heap().object_count(),
         1,
@@ -515,17 +756,50 @@ fn gc_alloc_pair_relocates_and_stays_correct_under_a_compacting_minor_collection
     setup.push(ins("const", Some("v0"), vec![Operand::Int(111)], "i64"));
     setup.push(ins("const", Some("v1"), vec![Operand::Int(222)], "i64"));
     setup.push(ins("gc_alloc", Some("pair"), vec![], "ref<pair>"));
-    setup.push(ins("gc_field_store", None, vec![Operand::Var("pair".into()), Operand::Int(0), Operand::Var("v0".into())], "void"));
-    setup.push(ins("gc_field_store", None, vec![Operand::Var("pair".into()), Operand::Int(1), Operand::Var("v1".into())], "void"));
-    setup.push(ins("global_store", None, vec![Operand::Str("p".into()), Operand::Var("pair".into())], "void"));
-    setup.push(ins("ret", None, vec![Operand::Var("pair".into())], "ref<pair>"));
+    setup.push(ins(
+        "gc_field_store",
+        None,
+        vec![
+            Operand::Var("pair".into()),
+            Operand::Int(0),
+            Operand::Var("v0".into()),
+        ],
+        "void",
+    ));
+    setup.push(ins(
+        "gc_field_store",
+        None,
+        vec![
+            Operand::Var("pair".into()),
+            Operand::Int(1),
+            Operand::Var("v1".into()),
+        ],
+        "void",
+    ));
+    setup.push(ins(
+        "global_store",
+        None,
+        vec![Operand::Str("p".into()), Operand::Var("pair".into())],
+        "void",
+    ));
+    setup.push(ins(
+        "ret",
+        None,
+        vec![Operand::Var("pair".into())],
+        "ref<pair>",
+    ));
     m.add_or_replace(IIRFunction::new("main", vec![], "ref<pair>", setup));
     let before = vm.execute(&mut m, "main", &[]).unwrap().unwrap();
     let addr_before = before.as_heap_ref().unwrap().addr();
 
     // --- Call 2 ("trigger"): force the compacting minor collection.
     let trigger = vec![
-        ins("gc_alloc", Some("big"), vec![Operand::Int(1_100_000)], "ref<bytes>"),
+        ins(
+            "gc_alloc",
+            Some("big"),
+            vec![Operand::Int(1_100_000)],
+            "ref<bytes>",
+        ),
         ins("const", Some("big"), vec![Operand::Int(0)], "i64"),
         ins("safepoint", None, vec![], "void"),
         ins("ret", None, vec![Operand::Int(1)], "i64"),
@@ -540,7 +814,12 @@ fn gc_alloc_pair_relocates_and_stays_correct_under_a_compacting_minor_collection
 
     // --- Call 3 ("readback"): re-load the global and compare addresses.
     let readback_addr = vec![
-        ins("global_load", Some("pair"), vec![Operand::Str("p".into())], "ref<pair>"),
+        ins(
+            "global_load",
+            Some("pair"),
+            vec![Operand::Str("p".into())],
+            "ref<pair>",
+        ),
         ins("ret", None, vec![Operand::Var("pair".into())], "ref<pair>"),
     ];
     m.add_or_replace(IIRFunction::new("main", vec![], "ref<pair>", readback_addr));
@@ -555,8 +834,18 @@ fn gc_alloc_pair_relocates_and_stays_correct_under_a_compacting_minor_collection
     );
 
     let readback_f0 = vec![
-        ins("global_load", Some("pair"), vec![Operand::Str("p".into())], "ref<pair>"),
-        ins("gc_field_load", Some("r"), vec![Operand::Var("pair".into()), Operand::Int(0)], "i64"),
+        ins(
+            "global_load",
+            Some("pair"),
+            vec![Operand::Str("p".into())],
+            "ref<pair>",
+        ),
+        ins(
+            "gc_field_load",
+            Some("r"),
+            vec![Operand::Var("pair".into()), Operand::Int(0)],
+            "i64",
+        ),
         ins("ret", None, vec![Operand::Var("r".into())], "i64"),
     ];
     m.add_or_replace(IIRFunction::new("main", vec![], "i64", readback_f0));
@@ -567,8 +856,18 @@ fn gc_alloc_pair_relocates_and_stays_correct_under_a_compacting_minor_collection
     );
 
     let readback_f1 = vec![
-        ins("global_load", Some("pair"), vec![Operand::Str("p".into())], "ref<pair>"),
-        ins("gc_field_load", Some("r"), vec![Operand::Var("pair".into()), Operand::Int(1)], "i64"),
+        ins(
+            "global_load",
+            Some("pair"),
+            vec![Operand::Str("p".into())],
+            "ref<pair>",
+        ),
+        ins(
+            "gc_field_load",
+            Some("r"),
+            vec![Operand::Var("pair".into()), Operand::Int(1)],
+            "i64",
+        ),
         ins("ret", None, vec![Operand::Var("r".into())], "i64"),
     ];
     m.add_or_replace(IIRFunction::new("main", vec![], "i64", readback_f1));
@@ -622,30 +921,63 @@ use gc_core::HeapRef;
 /// `FlatHeap`'s threshold (1 MiB initially), and these tests hold a few dozen
 /// bytes. Either reason alone keeps the block live for the whole test.
 fn alloc_filled(vm: &mut VMCore, bytes: i64, fill: &[i64]) -> usize {
-    let mut instrs = vec![ins("gc_alloc", Some("c"), vec![Operand::Int(bytes)], "ref<bytes>")];
+    let mut instrs = vec![ins(
+        "gc_alloc",
+        Some("c"),
+        vec![Operand::Int(bytes)],
+        "ref<bytes>",
+    )];
     for (i, v) in fill.iter().enumerate() {
         instrs.push(ins(
             "gc_field_store",
             None,
-            vec![Operand::Var("c".into()), Operand::Int(i as i64), Operand::Int(*v)],
+            vec![
+                Operand::Var("c".into()),
+                Operand::Int(i as i64),
+                Operand::Int(*v),
+            ],
             "void",
         ));
     }
-    instrs.push(ins("ret", None, vec![Operand::Var("c".into())], "ref<bytes>"));
+    instrs.push(ins(
+        "ret",
+        None,
+        vec![Operand::Var("c".into())],
+        "ref<bytes>",
+    ));
     let mut m = IIRModule::new("gc_heap", "gc_heap");
     m.add_or_replace(IIRFunction::new("main", vec![], "ref<bytes>", instrs));
-    let v = vm.execute(&mut m, "main", &[]).unwrap().expect("gc_alloc returns the object");
-    v.as_heap_ref().expect("a gc_alloc result is a HeapRef").addr()
+    let v = vm
+        .execute(&mut m, "main", &[])
+        .unwrap()
+        .expect("gc_alloc returns the object");
+    v.as_heap_ref()
+        .expect("a gc_alloc result is a HeapRef")
+        .addr()
 }
 
 /// Run `r = gc_field_load p, idx; ret r` with `p` bound to `HeapRef(addr)`.
-fn probe_load(vm: &mut VMCore, addr: usize, idx: i64) -> Result<Option<Value>, vm_core::errors::VMError> {
+fn probe_load(
+    vm: &mut VMCore,
+    addr: usize,
+    idx: i64,
+) -> Result<Option<Value>, vm_core::errors::VMError> {
     let instrs = vec![
-        ins("gc_field_load", Some("r"), vec![Operand::Var("p".into()), Operand::Int(idx)], "i64"),
+        ins(
+            "gc_field_load",
+            Some("r"),
+            vec![Operand::Var("p".into()), Operand::Int(idx)],
+            "i64",
+        ),
         ins("ret", None, vec![Operand::Var("r".into())], "i64"),
     ];
     let mut m = IIRModule::new("gc_heap", "gc_heap");
-    m.add_or_replace(IIRFunction::new("probe", vec![("p".into(), "ref<any>".into())], "i64", instrs));
+    m.add_or_replace(IIRFunction::new(
+        "probe",
+        vec![("p".into(), "ref<any>".into())],
+        "i64",
+        instrs,
+    ));
     vm.execute(&mut m, "probe", &[Value::HeapRef(HeapRef::new(addr))])
 }
 
@@ -657,7 +989,16 @@ fn probe_store(
     v: Value,
 ) -> Result<Option<Value>, vm_core::errors::VMError> {
     let instrs = vec![
-        ins("gc_field_store", None, vec![Operand::Var("p".into()), Operand::Int(idx), Operand::Var("v".into())], "void"),
+        ins(
+            "gc_field_store",
+            None,
+            vec![
+                Operand::Var("p".into()),
+                Operand::Int(idx),
+                Operand::Var("v".into()),
+            ],
+            "void",
+        ),
         ins("ret", None, vec![Operand::Int(0)], "i64"),
     ];
     let mut m = IIRModule::new("gc_heap", "gc_heap");
@@ -677,8 +1018,14 @@ fn assert_not_a_base_trap(r: Result<Option<Value>, vm_core::errors::VMError>, op
         Ok(v) => panic!("{op} on a non-base HeapRef must trap, but it returned {v:?}"),
     };
     assert!(err.contains(op), "the trap names the op: {err}");
-    assert!(err.contains("HeapRef is not the base address"), "the trap says why: {err}");
-    assert!(!err.contains("0x"), "the trap must not echo a heap address: {err}");
+    assert!(
+        err.contains("HeapRef is not the base address"),
+        "the trap says why: {err}"
+    );
+    assert!(
+        !err.contains("0x"),
+        "the trap must not echo a heap address: {err}"
+    );
 }
 
 /// The control: a `HeapRef` that is a real block's base, handed in from the
@@ -688,16 +1035,26 @@ fn gc_field_ops_accept_a_host_supplied_base_heap_ref() {
     let mut vm = VMCore::new();
     let base = alloc_filled(&mut vm, 32, &[11, 22, 33, 44]);
     assert_eq!(probe_load(&mut vm, base, 0).unwrap(), Some(Value::Int(11)));
-    assert_eq!(probe_load(&mut vm, base, 3).unwrap(), Some(Value::Int(44)), "the last word is in bounds");
+    assert_eq!(
+        probe_load(&mut vm, base, 3).unwrap(),
+        Some(Value::Int(44)),
+        "the last word is in bounds"
+    );
     probe_store(&mut vm, base, 1, Value::Int(99)).unwrap();
     assert_eq!(probe_load(&mut vm, base, 1).unwrap(), Some(Value::Int(99)));
     // A heap-ref value stored at a base address takes the write-barrier path.
     let other = alloc_filled(&mut vm, 16, &[5]);
     probe_store(&mut vm, base, 2, Value::HeapRef(HeapRef::new(other))).unwrap();
-    assert_eq!(probe_load(&mut vm, base, 2).unwrap(), Some(Value::HeapRef(HeapRef::new(other))));
+    assert_eq!(
+        probe_load(&mut vm, base, 2).unwrap(),
+        Some(Value::HeapRef(HeapRef::new(other)))
+    );
     // Bounds still apply at a genuine base: word 4 of a 32-byte object is out.
     let err = probe_load(&mut vm, base, 4).unwrap_err().to_string();
-    assert!(err.contains("out of bounds"), "a real base keeps the size check: {err}");
+    assert!(
+        err.contains("out of bounds"),
+        "a real base keeps the size check: {err}"
+    );
 }
 
 /// A `HeapRef` into the middle of a block traps on load. Before #18471 both
@@ -723,7 +1080,10 @@ fn gc_field_store_traps_on_an_interior_heap_ref_and_writes_nothing() {
     let base = alloc_filled(&mut vm, 32, &[11, 22, 33, 44]);
     let other = alloc_filled(&mut vm, 16, &[]);
     let interior = base + 16;
-    assert_not_a_base_trap(probe_store(&mut vm, interior, 0, Value::Int(-1)), "gc_field_store");
+    assert_not_a_base_trap(
+        probe_store(&mut vm, interior, 0, Value::Int(-1)),
+        "gc_field_store",
+    );
     assert_not_a_base_trap(
         probe_store(&mut vm, interior, 1, Value::HeapRef(HeapRef::new(other))),
         "gc_field_store",
@@ -748,7 +1108,10 @@ fn gc_field_ops_trap_on_a_one_past_the_end_heap_ref() {
     let base = alloc_filled(&mut vm, 16, &[7, 8]);
     let one_past_end = base + 16;
     assert_not_a_base_trap(probe_load(&mut vm, one_past_end, 0), "gc_field_load");
-    assert_not_a_base_trap(probe_store(&mut vm, one_past_end, 0, Value::Int(1)), "gc_field_store");
+    assert_not_a_base_trap(
+        probe_store(&mut vm, one_past_end, 0, Value::Int(1)),
+        "gc_field_store",
+    );
     assert_eq!(probe_load(&mut vm, base, 0).unwrap(), Some(Value::Int(7)));
     assert_eq!(probe_load(&mut vm, base, 1).unwrap(), Some(Value::Int(8)));
 }
@@ -763,11 +1126,20 @@ fn gc_field_ops_trap_on_null_and_garbage_heap_refs() {
     let _live = alloc_filled(&mut vm, 16, &[1]);
     let bad = [0usize, 0xdead_bee0, usize::MAX & !0xf];
     for addr in bad {
-        assert!(probe_load(&mut vm, addr, 0).is_err(), "gc_field_load on {addr:#x} must trap");
-        assert!(probe_store(&mut vm, addr, 0, Value::Int(1)).is_err(), "gc_field_store on {addr:#x} must trap");
+        assert!(
+            probe_load(&mut vm, addr, 0).is_err(),
+            "gc_field_load on {addr:#x} must trap"
+        );
+        assert!(
+            probe_store(&mut vm, addr, 0, Value::Int(1)).is_err(),
+            "gc_field_store on {addr:#x} must trap"
+        );
     }
     for addr in bad {
         assert_not_a_base_trap(probe_load(&mut vm, addr, 0), "gc_field_load");
-        assert_not_a_base_trap(probe_store(&mut vm, addr, 0, Value::Int(1)), "gc_field_store");
+        assert_not_a_base_trap(
+            probe_store(&mut vm, addr, 0, Value::Int(1)),
+            "gc_field_store",
+        );
     }
 }

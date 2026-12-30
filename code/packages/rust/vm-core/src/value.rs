@@ -94,8 +94,7 @@
 //! ```
 
 /// The dynamic value stored in a VM register.
-#[derive(Debug, Clone, PartialEq)]
-#[derive(Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub enum Value {
     /// A signed integer covering all of u8 / u16 / u32 / u64 / i8..i64.
     ///
@@ -222,13 +221,13 @@ impl Value {
     /// `iir-builtin-lowering::vm_lisp` (#18493); the VM never learns it.
     pub fn is_truthy(&self) -> bool {
         match self {
-            Value::Bool(b)    => *b,
-            Value::Int(n)     => *n != 0,
-            Value::Float(f)   => *f != 0.0,
-            Value::Str(s)     => !s.is_empty(),
+            Value::Bool(b) => *b,
+            Value::Int(n) => *n != 0,
+            Value::Float(f) => *f != 0.0,
+            Value::Str(s) => !s.is_empty(),
             Value::HeapRef(r) => !r.is_null(),
-            Value::Symbol(_)  => true,
-            Value::Null       => false,
+            Value::Symbol(_) => true,
+            Value::Null => false,
         }
     }
 
@@ -252,7 +251,7 @@ impl Value {
     /// | other       | `"any"` |
     pub fn iir_type_name(&self) -> &'static str {
         match self {
-            Value::Bool(_)  => "bool",
+            Value::Bool(_) => "bool",
             Value::Int(n) => {
                 let n = *n;
                 if (0..=255).contains(&n) {
@@ -265,34 +264,33 @@ impl Value {
                     "u64"
                 }
             }
-            Value::Float(_)   => "f64",
-            Value::Str(_)     => "str",
+            Value::Float(_) => "f64",
+            Value::Str(_) => "str",
             Value::HeapRef(_) => "ref",
             // No IIR type names a symbol's machine shape, so the profiler
             // records it as "any" and the JIT never specialises on it.
-            Value::Symbol(_)  => "any",
-            Value::Null       => "any",
+            Value::Symbol(_) => "any",
+            Value::Null => "any",
         }
     }
 }
 
-
 impl std::fmt::Display for Value {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Value::Int(n)     => write!(f, "{n}"),
-            Value::Float(v)   => write!(f, "{v}"),
-            Value::Bool(b)    => write!(f, "{b}"),
+            Value::Int(n) => write!(f, "{n}"),
+            Value::Float(v) => write!(f, "{v}"),
+            Value::Bool(b) => write!(f, "{b}"),
             // UTF-8 text displays as a Rust string literal, as before PR5b;
             // other bytes display quoted with each byte that is not printable
             // ASCII as `\xNN`, so nothing is lost (LANG83 PR5b).
-            Value::Str(s)     => match std::str::from_utf8(s) {
+            Value::Str(s) => match std::str::from_utf8(s) {
                 Ok(text) => write!(f, "{text:?}"),
                 Err(_) => write!(f, "\"{}\"", s.escape_ascii()),
             },
             Value::HeapRef(r) => write!(f, "{r}"),
             Value::Symbol(id) => write!(f, "symbol#{id}"),
-            Value::Null       => write!(f, "null"),
+            Value::Null => write!(f, "null"),
         }
     }
 }
@@ -377,7 +375,10 @@ mod tests {
         assert_eq!(Value::Float(1.0).iir_type_name(), "f64");
         assert_eq!(Value::Bool(true).iir_type_name(), "bool");
         assert_eq!(Value::str("hi").iir_type_name(), "str");
-        assert_eq!(Value::HeapRef(gc_core::HeapRef::new(0x1000)).iir_type_name(), "ref");
+        assert_eq!(
+            Value::HeapRef(gc_core::HeapRef::new(0x1000)).iir_type_name(),
+            "ref"
+        );
         assert_eq!(Value::Null.iir_type_name(), "any");
     }
 }

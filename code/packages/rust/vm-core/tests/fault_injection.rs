@@ -57,8 +57,15 @@ fn failing_the_first_alloc_returns_a_typed_error() {
     let mut m = two_alloc_program();
     vm.gc_heap_mut().set_alloc_fault_after(0);
     let err = run(&mut vm, &mut m).unwrap_err();
-    assert!(alloc_failed(&err), "expected allocation-failed, got {err:?}");
-    assert_eq!(vm.gc_heap().faults_injected(), 1, "the hook must have fired");
+    assert!(
+        alloc_failed(&err),
+        "expected allocation-failed, got {err:?}"
+    );
+    assert_eq!(
+        vm.gc_heap().faults_injected(),
+        1,
+        "the hook must have fired"
+    );
 }
 
 /// Failing the *second* alloc proves per-site coverage: the walk reaches
@@ -69,8 +76,15 @@ fn failing_the_second_alloc_returns_a_typed_error() {
     let mut m = two_alloc_program();
     vm.gc_heap_mut().set_alloc_fault_after(1);
     let err = run(&mut vm, &mut m).unwrap_err();
-    assert!(alloc_failed(&err), "expected allocation-failed, got {err:?}");
-    assert_eq!(vm.gc_heap().faults_injected(), 1, "the hook must have fired");
+    assert!(
+        alloc_failed(&err),
+        "expected allocation-failed, got {err:?}"
+    );
+    assert_eq!(
+        vm.gc_heap().faults_injected(),
+        1,
+        "the hook must have fired"
+    );
 }
 
 /// With no fault armed the same program runs clean — the hook changes
@@ -104,10 +118,11 @@ fn failing_fake_builtin_propagates_unchanged() {
     let calls = Arc::new(Mutex::new(0u32));
     let probe = Arc::clone(&calls);
     let mut vm = VMCore::new();
-    vm.builtins_mut().register("faulty_double", move |_args: &[Value]| {
-        *probe.lock().unwrap() += 1;
-        Err(VMError::Custom("double says no".into()))
-    });
+    vm.builtins_mut()
+        .register("faulty_double", move |_args: &[Value]| {
+            *probe.lock().unwrap() += 1;
+            Err(VMError::Custom("double says no".into()))
+        });
 
     let f = IIRFunction::new(
         "main",
@@ -130,7 +145,11 @@ fn failing_fake_builtin_propagates_unchanged() {
         matches!(&err, VMError::Custom(msg) if msg == "double says no"),
         "fake builtin error must propagate unchanged, got {err:?}"
     );
-    assert_eq!(*calls.lock().unwrap(), 1, "the double must have been called");
+    assert_eq!(
+        *calls.lock().unwrap(),
+        1,
+        "the double must have been called"
+    );
 }
 
 /// The sandbox budget is a fault of another kind: an infinite loop under a

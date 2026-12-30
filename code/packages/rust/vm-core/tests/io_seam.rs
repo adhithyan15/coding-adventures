@@ -6,10 +6,10 @@
 //! errors a failing sink produces. Nothing here touches the process stdout:
 //! the whole point is that no test — and no target — needs it to exist.
 
-use std::sync::{Arc, Mutex};
 use interpreter_ir::function::IIRFunction;
 use interpreter_ir::instr::{IIRInstr, Operand};
 use interpreter_ir::module::IIRModule;
+use std::sync::{Arc, Mutex};
 use vm_core::core::VMCore;
 use vm_core::errors::VMError;
 use vm_core::io::{NullSink, OutputSink, SharedSink, VecSink};

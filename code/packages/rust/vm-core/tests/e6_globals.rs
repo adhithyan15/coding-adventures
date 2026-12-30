@@ -24,10 +24,25 @@ fn bump_fn() -> IIRFunction {
         vec![],
         "i64",
         vec![
-            ins("global_load", Some("cur"), vec![Operand::Str("g".into())], "i64"),
+            ins(
+                "global_load",
+                Some("cur"),
+                vec![Operand::Str("g".into())],
+                "i64",
+            ),
             ins("const", Some("one"), vec![Operand::Int(1)], "i64"),
-            ins("add", Some("nxt"), vec![Operand::Var("cur".into()), Operand::Var("one".into())], "i64"),
-            ins("global_store", None, vec![Operand::Str("g".into()), Operand::Var("nxt".into())], "void"),
+            ins(
+                "add",
+                Some("nxt"),
+                vec![Operand::Var("cur".into()), Operand::Var("one".into())],
+                "i64",
+            ),
+            ins(
+                "global_store",
+                None,
+                vec![Operand::Str("g".into()), Operand::Var("nxt".into())],
+                "void",
+            ),
             ins("ret", None, vec![Operand::Var("nxt".into())], "i64"),
         ],
     )
@@ -41,8 +56,18 @@ fn main_fn() -> IIRFunction {
         "i64",
         vec![
             ins("const", Some("seed"), vec![Operand::Int(41)], "i64"),
-            ins("global_store", None, vec![Operand::Str("g".into()), Operand::Var("seed".into())], "void"),
-            ins("call", Some("res"), vec![Operand::Var("bump".into())], "i64"),
+            ins(
+                "global_store",
+                None,
+                vec![Operand::Str("g".into()), Operand::Var("seed".into())],
+                "void",
+            ),
+            ins(
+                "call",
+                Some("res"),
+                vec![Operand::Var("bump".into())],
+                "i64",
+            ),
             ins("ret", None, vec![Operand::Var("res".into())], "i64"),
         ],
     )
@@ -67,12 +92,20 @@ fn unwritten_global_reads_as_zero() {
         vec![],
         "i64",
         vec![
-            ins("global_load", Some("v"), vec![Operand::Str("never_set".into())], "i64"),
+            ins(
+                "global_load",
+                Some("v"),
+                vec![Operand::Str("never_set".into())],
+                "i64",
+            ),
             ins("ret", None, vec![Operand::Var("v".into())], "i64"),
         ],
     );
     let mut module = IIRModule::new("e6z", "e6z");
     module.add_or_replace(f);
     let mut vm = VMCore::new();
-    assert_eq!(vm.execute(&mut module, "main", &[]).unwrap(), Some(Value::Int(0)));
+    assert_eq!(
+        vm.execute(&mut module, "main", &[]).unwrap(),
+        Some(Value::Int(0))
+    );
 }

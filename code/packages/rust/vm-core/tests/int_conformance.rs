@@ -11,8 +11,8 @@
 //! to their oracle outcomes, and *any other error is a test failure, not a
 //! third outcome* — a new error mode must never be silently coerced to fit.
 
-use iir_int_oracle::corpus::{Cell, boundary_cells, exhaustive_u8_cells, full_corpus};
-use iir_int_oracle::{EngineAdapter, Mismatch, Op, Outcome, Width, check_engine, eval};
+use iir_int_oracle::corpus::{boundary_cells, exhaustive_u8_cells, full_corpus, Cell};
+use iir_int_oracle::{check_engine, eval, EngineAdapter, Mismatch, Op, Outcome, Width};
 use interpreter_ir::function::IIRFunction;
 use interpreter_ir::instr::{IIRInstr, Operand};
 use interpreter_ir::module::IIRModule;
@@ -119,7 +119,13 @@ fn exhaustive_u8_layer_agrees_with_the_oracle() {
 /// (a layer added, a width forgotten) this fails before any cell runs.
 #[test]
 fn corpus_size_is_pinned() {
-    assert_eq!(full_corpus().len(), boundary_cells().len() + exhaustive_u8_cells().len());
+    assert_eq!(
+        full_corpus().len(),
+        boundary_cells().len() + exhaustive_u8_cells().len()
+    );
     // Sanity: the oracle evaluates its own repro cells to traps.
-    assert_eq!(eval(Op::Add, i64::MAX, 1, Width::I64), Outcome::TrapOverflow);
+    assert_eq!(
+        eval(Op::Add, i64::MAX, 1, Width::I64),
+        Outcome::TrapOverflow
+    );
 }

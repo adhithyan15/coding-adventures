@@ -190,23 +190,41 @@ mod tests {
 
     #[test]
     fn full_width_traps_and_narrow_wraps() {
-        assert_eq!(checked_add(i64::MAX, 1, IntWidth::I64), Err(IntTrap::Overflow));
+        assert_eq!(
+            checked_add(i64::MAX, 1, IntWidth::I64),
+            Err(IntTrap::Overflow)
+        );
         assert_eq!(checked_add(200, 100, IntWidth::U8), Ok(44));
-        assert_eq!(checked_sub(i64::MIN, 1, IntWidth::I64), Err(IntTrap::Overflow));
-        assert_eq!(checked_mul(i64::MAX, 2, IntWidth::I64), Err(IntTrap::Overflow));
+        assert_eq!(
+            checked_sub(i64::MIN, 1, IntWidth::I64),
+            Err(IntTrap::Overflow)
+        );
+        assert_eq!(
+            checked_mul(i64::MAX, 2, IntWidth::I64),
+            Err(IntTrap::Overflow)
+        );
         assert_eq!(checked_neg(i64::MIN, IntWidth::I64), Err(IntTrap::Overflow));
         assert_eq!(checked_neg(5, IntWidth::I64), Ok(-5));
         // Non-overflowing full-width values pass through untouched.
         assert_eq!(checked_add(2, 3, IntWidth::I64), Ok(5));
         assert_eq!(checked_mul(i64::MIN, 1, IntWidth::I64), Ok(i64::MIN));
-        assert_eq!(checked_mul(-1, i64::MIN, IntWidth::I64), Err(IntTrap::Overflow));
+        assert_eq!(
+            checked_mul(-1, i64::MIN, IntWidth::I64),
+            Err(IntTrap::Overflow)
+        );
     }
 
     #[test]
     fn div_mod_edges() {
         assert_eq!(checked_div(1, 0, IntWidth::I64), Err(IntTrap::DivZero));
-        assert_eq!(checked_div(i64::MIN, -1, IntWidth::I64), Err(IntTrap::Overflow));
-        assert_eq!(checked_div(i64::MIN, -1, IntWidth::U8), Err(IntTrap::Overflow));
+        assert_eq!(
+            checked_div(i64::MIN, -1, IntWidth::I64),
+            Err(IntTrap::Overflow)
+        );
+        assert_eq!(
+            checked_div(i64::MIN, -1, IntWidth::U8),
+            Err(IntTrap::Overflow)
+        );
         assert_eq!(checked_div(7, 2, IntWidth::I64), Ok(3));
         assert_eq!(checked_mod(i64::MIN, -1, IntWidth::I64), Ok(0));
         assert_eq!(checked_mod(1, 0, IntWidth::U8), Err(IntTrap::DivZero));

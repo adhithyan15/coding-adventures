@@ -57,9 +57,7 @@ impl VMTrace {
     ///
     /// Format: `<depth>:<fn_name>@<ip>  <opcode> [<dest>] <- [<srcs>]`
     pub fn summary(&self) -> String {
-        let srcs: Vec<String> = self.instr.srcs.iter()
-            .map(|op| format!("{op:?}"))
-            .collect();
+        let srcs: Vec<String> = self.instr.srcs.iter().map(|op| format!("{op:?}")).collect();
         let dest = self.instr.dest.as_deref().unwrap_or("_");
         format!(
             "{}:{}@{}  {} {} <- [{}]",

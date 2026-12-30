@@ -34,9 +34,32 @@ fn alloc_store_load_roundtrips_both_fields() {
             ins("const", Some("v0"), vec![Operand::Int(42)], "i64"),
             ins("const", Some("v1"), vec![Operand::Int(7)], "i64"),
             ins("alloc", Some("c"), vec![], "ref<LispyPair>"),
-            ins("field_store", None, vec![Operand::Var("c".into()), Operand::Int(0), Operand::Var("v0".into())], "void"),
-            ins("field_store", None, vec![Operand::Var("c".into()), Operand::Int(1), Operand::Var("v1".into())], "void"),
-            ins("field_load", Some("r"), vec![Operand::Var("c".into()), Operand::Int(idx)], "ref<any>"),
+            ins(
+                "field_store",
+                None,
+                vec![
+                    Operand::Var("c".into()),
+                    Operand::Int(0),
+                    Operand::Var("v0".into()),
+                ],
+                "void",
+            ),
+            ins(
+                "field_store",
+                None,
+                vec![
+                    Operand::Var("c".into()),
+                    Operand::Int(1),
+                    Operand::Var("v1".into()),
+                ],
+                "void",
+            ),
+            ins(
+                "field_load",
+                Some("r"),
+                vec![Operand::Var("c".into()), Operand::Int(idx)],
+                "ref<any>",
+            ),
             ins("ret", None, vec![Operand::Var("r".into())], "i64"),
         ]
     };
@@ -52,18 +75,69 @@ fn nested_cons_chain_second_field() {
         run(vec![
             ins("const", Some("a"), vec![Operand::Int(42)], "i64"),
             ins("const", Some("b"), vec![Operand::Int(7)], "i64"),
-            ins("const", Some("nil"), vec![Operand::Int(0)], "ref<LispyPair>"),
+            ins(
+                "const",
+                Some("nil"),
+                vec![Operand::Int(0)],
+                "ref<LispyPair>"
+            ),
             // inner = (7 . nil)
             ins("alloc", Some("inner"), vec![], "ref<LispyPair>"),
-            ins("field_store", None, vec![Operand::Var("inner".into()), Operand::Int(0), Operand::Var("b".into())], "void"),
-            ins("field_store", None, vec![Operand::Var("inner".into()), Operand::Int(1), Operand::Var("nil".into())], "void"),
+            ins(
+                "field_store",
+                None,
+                vec![
+                    Operand::Var("inner".into()),
+                    Operand::Int(0),
+                    Operand::Var("b".into())
+                ],
+                "void"
+            ),
+            ins(
+                "field_store",
+                None,
+                vec![
+                    Operand::Var("inner".into()),
+                    Operand::Int(1),
+                    Operand::Var("nil".into())
+                ],
+                "void"
+            ),
             // outer = (42 . inner)
             ins("alloc", Some("outer"), vec![], "ref<LispyPair>"),
-            ins("field_store", None, vec![Operand::Var("outer".into()), Operand::Int(0), Operand::Var("a".into())], "void"),
-            ins("field_store", None, vec![Operand::Var("outer".into()), Operand::Int(1), Operand::Var("inner".into())], "void"),
+            ins(
+                "field_store",
+                None,
+                vec![
+                    Operand::Var("outer".into()),
+                    Operand::Int(0),
+                    Operand::Var("a".into())
+                ],
+                "void"
+            ),
+            ins(
+                "field_store",
+                None,
+                vec![
+                    Operand::Var("outer".into()),
+                    Operand::Int(1),
+                    Operand::Var("inner".into())
+                ],
+                "void"
+            ),
             // (car (cdr outer)) = 7
-            ins("field_load", Some("cd"), vec![Operand::Var("outer".into()), Operand::Int(1)], "ref<any>"),
-            ins("field_load", Some("r"), vec![Operand::Var("cd".into()), Operand::Int(0)], "ref<any>"),
+            ins(
+                "field_load",
+                Some("cd"),
+                vec![Operand::Var("outer".into()), Operand::Int(1)],
+                "ref<any>"
+            ),
+            ins(
+                "field_load",
+                Some("r"),
+                vec![Operand::Var("cd".into()), Operand::Int(0)],
+                "ref<any>"
+            ),
             ins("ret", None, vec![Operand::Var("r".into())], "i64"),
         ]),
         Some(Value::Int(7))
@@ -80,9 +154,32 @@ fn distinct_allocs_do_not_alias() {
             ins("const", Some("two"), vec![Operand::Int(2)], "i64"),
             ins("alloc", Some("c1"), vec![], "ref<LispyPair>"),
             ins("alloc", Some("c2"), vec![], "ref<LispyPair>"),
-            ins("field_store", None, vec![Operand::Var("c1".into()), Operand::Int(0), Operand::Var("one".into())], "void"),
-            ins("field_store", None, vec![Operand::Var("c2".into()), Operand::Int(0), Operand::Var("two".into())], "void"),
-            ins("field_load", Some("r"), vec![Operand::Var("c1".into()), Operand::Int(0)], "ref<any>"),
+            ins(
+                "field_store",
+                None,
+                vec![
+                    Operand::Var("c1".into()),
+                    Operand::Int(0),
+                    Operand::Var("one".into())
+                ],
+                "void"
+            ),
+            ins(
+                "field_store",
+                None,
+                vec![
+                    Operand::Var("c2".into()),
+                    Operand::Int(0),
+                    Operand::Var("two".into())
+                ],
+                "void"
+            ),
+            ins(
+                "field_load",
+                Some("r"),
+                vec![Operand::Var("c1".into()), Operand::Int(0)],
+                "ref<any>"
+            ),
             ins("ret", None, vec![Operand::Var("r".into())], "i64"),
         ]),
         Some(Value::Int(1))
@@ -107,8 +204,18 @@ fn is_null_distinguishes_nil_from_first_object() {
     // The nil sentinel (const Int(0) : ref<LispyPair>) IS nil.
     assert_eq!(
         run(vec![
-            ins("const", Some("nil"), vec![Operand::Int(0)], "ref<LispyPair>"),
-            ins("is_null", Some("r"), vec![Operand::Var("nil".into())], "bool"),
+            ins(
+                "const",
+                Some("nil"),
+                vec![Operand::Int(0)],
+                "ref<LispyPair>"
+            ),
+            ins(
+                "is_null",
+                Some("r"),
+                vec![Operand::Var("nil".into())],
+                "bool"
+            ),
             ins("ret", None, vec![Operand::Var("r".into())], "bool"),
         ]),
         Some(Value::Bool(true))
@@ -126,11 +233,35 @@ fn is_null_distinguishes_nil_from_first_object() {
 fn is_null_recognizes_nil_stored_and_reloaded_through_a_field() {
     assert_eq!(
         run(vec![
-            ins("const", Some("nil"), vec![Operand::Int(0)], "ref<LispyPair>"),
+            ins(
+                "const",
+                Some("nil"),
+                vec![Operand::Int(0)],
+                "ref<LispyPair>"
+            ),
             ins("alloc", Some("c"), vec![], "ref<LispyPair>"),
-            ins("field_store", None, vec![Operand::Var("c".into()), Operand::Int(1), Operand::Var("nil".into())], "void"),
-            ins("field_load", Some("cdr"), vec![Operand::Var("c".into()), Operand::Int(1)], "ref<LispyPair>"),
-            ins("is_null", Some("r"), vec![Operand::Var("cdr".into())], "bool"),
+            ins(
+                "field_store",
+                None,
+                vec![
+                    Operand::Var("c".into()),
+                    Operand::Int(1),
+                    Operand::Var("nil".into())
+                ],
+                "void"
+            ),
+            ins(
+                "field_load",
+                Some("cdr"),
+                vec![Operand::Var("c".into()), Operand::Int(1)],
+                "ref<LispyPair>"
+            ),
+            ins(
+                "is_null",
+                Some("r"),
+                vec![Operand::Var("cdr".into())],
+                "bool"
+            ),
             ins("ret", None, vec![Operand::Var("r".into())], "bool"),
         ]),
         Some(Value::Bool(true)),
@@ -152,8 +283,22 @@ fn field_load_disambiguates_int_and_nested_pair_from_the_same_dynamically_typed_
         run(vec![
             ins("const", Some("v"), vec![Operand::Int(42)], "i64"),
             ins("alloc", Some("c"), vec![], "ref<LispyPair>"),
-            ins("field_store", None, vec![Operand::Var("c".into()), Operand::Int(0), Operand::Var("v".into())], "void"),
-            ins("field_load", Some("r"), vec![Operand::Var("c".into()), Operand::Int(0)], "ref<any>"),
+            ins(
+                "field_store",
+                None,
+                vec![
+                    Operand::Var("c".into()),
+                    Operand::Int(0),
+                    Operand::Var("v".into())
+                ],
+                "void"
+            ),
+            ins(
+                "field_load",
+                Some("r"),
+                vec![Operand::Var("c".into()), Operand::Int(0)],
+                "ref<any>"
+            ),
             ins("ret", None, vec![Operand::Var("r".into())], "i64"),
         ]),
         Some(Value::Int(42)),
@@ -163,8 +308,22 @@ fn field_load_disambiguates_int_and_nested_pair_from_the_same_dynamically_typed_
     let result = run(vec![
         ins("alloc", Some("inner"), vec![], "ref<LispyPair>"),
         ins("alloc", Some("outer"), vec![], "ref<LispyPair>"),
-        ins("field_store", None, vec![Operand::Var("outer".into()), Operand::Int(0), Operand::Var("inner".into())], "void"),
-        ins("field_load", Some("r"), vec![Operand::Var("outer".into()), Operand::Int(0)], "ref<any>"),
+        ins(
+            "field_store",
+            None,
+            vec![
+                Operand::Var("outer".into()),
+                Operand::Int(0),
+                Operand::Var("inner".into()),
+            ],
+            "void",
+        ),
+        ins(
+            "field_load",
+            Some("r"),
+            vec![Operand::Var("outer".into()), Operand::Int(0)],
+            "ref<any>",
+        ),
         ins("is_null", Some("n"), vec![Operand::Var("r".into())], "bool"),
         ins("ret", None, vec![Operand::Var("n".into())], "bool"),
     ]);
@@ -182,16 +341,30 @@ fn field_load_disambiguates_int_and_nested_pair_from_the_same_dynamically_typed_
 #[test]
 fn field_store_rejects_an_integer_too_large_for_the_tag_scheme() {
     let f = IIRFunction::new(
-        "main", vec![], "i64",
+        "main",
+        vec![],
+        "i64",
         vec![
             ins("const", Some("huge"), vec![Operand::Int(i64::MAX)], "i64"),
             ins("alloc", Some("c"), vec![], "ref<LispyPair>"),
-            ins("field_store", None, vec![Operand::Var("c".into()), Operand::Int(0), Operand::Var("huge".into())], "void"),
+            ins(
+                "field_store",
+                None,
+                vec![
+                    Operand::Var("c".into()),
+                    Operand::Int(0),
+                    Operand::Var("huge".into()),
+                ],
+                "void",
+            ),
             ins("ret", None, vec![Operand::Int(0)], "i64"),
         ],
     );
     let mut m = IIRModule::new("heap", "heap");
     m.add_or_replace(f);
     let r = VMCore::new().execute(&mut m, "main", &[]);
-    assert!(r.is_err(), "storing i64::MAX into a dynamically-typed field must trap, got {r:?}");
+    assert!(
+        r.is_err(),
+        "storing i64::MAX into a dynamically-typed field must trap, got {r:?}"
+    );
 }

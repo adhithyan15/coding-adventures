@@ -72,23 +72,22 @@
 //! assert_eq!(result, Some(Value::Int(42)));
 //! ```
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-use interpreter_ir::module::IIRModule;
 use crate::builtins::BuiltinRegistry;
-use crate::io::{SharedSink, StdoutSink};
 use crate::dispatch::{run_dispatch_loop, DispatchCtx, JitHandlerMap, OpcodeHandler};
 use crate::errors::VMError;
 use crate::frame::VMFrame;
+use crate::io::{SharedSink, StdoutSink};
 use crate::profiler::VMProfiler;
 use crate::value::Value;
+use interpreter_ir::module::IIRModule;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 /// The vm-core register interpreter.
 pub struct VMCore {
     // ------------------------------------------------------------------
     // Configuration (set at construction, usually not changed after)
     // ------------------------------------------------------------------
-
     /// When `true`, all arithmetic results are masked with `& 0xFF`.
     ///
     /// Required for Tetrad compatibility (8-bit register semantics).
@@ -158,7 +157,6 @@ pub struct VMCore {
     // ------------------------------------------------------------------
     // Runtime state
     // ------------------------------------------------------------------
-
     /// Active call-stack frames (top = last).
     frames: Vec<VMFrame>,
 
@@ -265,7 +263,6 @@ pub struct VMCore {
     // ------------------------------------------------------------------
     // Metrics (read-only externally via accessor methods)
     // ------------------------------------------------------------------
-
     /// Total instructions dispatched since construction.
     metrics_instrs: u64,
     /// Total JIT handler invocations since construction.
@@ -484,7 +481,10 @@ impl VMCore {
         args: &[Value],
     ) -> Result<Option<Value>, VMError> {
         // Find the entry-point function.
-        let fn_idx = module.functions.iter().position(|f| f.name == fn_name)
+        let fn_idx = module
+            .functions
+            .iter()
+            .position(|f| f.name == fn_name)
             .ok_or_else(|| VMError::UnknownOpcode(format!("function {fn_name:?}")))?;
 
         // Load-time check: refuse a module with a function too big for a
@@ -541,7 +541,9 @@ impl VMCore {
             // Use saturating_add so that a near-u64::MAX metrics_instrs + a
             // large limit does not overflow (which would panic in debug builds
             // or wrap silently in release builds, disabling the limit).
-            max_instructions: self.max_instructions.map(|limit| instrs_before.saturating_add(limit)),
+            max_instructions: self
+                .max_instructions
+                .map(|limit| instrs_before.saturating_add(limit)),
             str_max_bytes: str_max_bytes as usize,
             fn_call_counts: &mut self.fn_call_counts,
             metrics_instrs: &mut self.metrics_instrs,
@@ -577,7 +579,10 @@ impl VMCore {
         fn_name: &str,
         args: &[Value],
     ) -> Result<(Option<Value>, Vec<crate::trace::VMTrace>), VMError> {
-        let fn_idx = module.functions.iter().position(|f| f.name == fn_name)
+        let fn_idx = module
+            .functions
+            .iter()
+            .position(|f| f.name == fn_name)
             .ok_or_else(|| VMError::UnknownOpcode(format!("function {fn_name:?}")))?;
 
         // Same load-time checks as `execute`.
@@ -622,7 +627,9 @@ impl VMCore {
             max_register_slots: self.max_register_slots,
             max_memory_entries: self.max_memory_entries,
             max_gc_heap_bytes: self.max_gc_heap_bytes,
-            max_instructions: self.max_instructions.map(|limit| instrs_before.saturating_add(limit)),
+            max_instructions: self
+                .max_instructions
+                .map(|limit| instrs_before.saturating_add(limit)),
             str_max_bytes: str_max_bytes as usize,
             fn_call_counts: &mut self.fn_call_counts,
             metrics_instrs: &mut self.metrics_instrs,
@@ -722,7 +729,8 @@ impl VMCore {
     // Explicit descending comparator is clearer than sort_by_key+Reverse here (allow 1.97 unnecessary_sort_by).
     #[allow(clippy::unnecessary_sort_by)]
     pub fn hot_functions(&self, threshold: u32) -> Vec<String> {
-        let mut pairs: Vec<(&String, u32)> = self.fn_call_counts
+        let mut pairs: Vec<(&String, u32)> = self
+            .fn_call_counts
             .iter()
             .filter(|(_, &count)| count >= threshold)
             .map(|(name, &count)| (name, count))
@@ -821,7 +829,10 @@ impl std::fmt::Debug for VMCore {
 ///
 /// [`VMError::RegisterLimitExceeded`] for the first function over the limit.
 pub fn check_register_limits(module: &IIRModule) -> Result<(), VMError> {
-    module.functions.iter().try_for_each(VMFrame::check_register_limit)
+    module
+        .functions
+        .iter()
+        .try_for_each(VMFrame::check_register_limit)
 }
 
 /// Check `module` against its LANG83 string ceiling (#18800): no `str_const`
@@ -868,9 +879,21 @@ mod tests {
     /// fresh name.
     fn fn_with_registers(name: &str, n: usize) -> IIRFunction {
         let mut body: Vec<IIRInstr> = (0..n)
-            .map(|i| IIRInstr::new("const", Some(format!("r{i}")), vec![Operand::Int(i as i64)], "i64"))
+            .map(|i| {
+                IIRInstr::new(
+                    "const",
+                    Some(format!("r{i}")),
+                    vec![Operand::Int(i as i64)],
+                    "i64",
+                )
+            })
             .collect();
-        body.push(IIRInstr::new("ret", None, vec![Operand::Var(format!("r{}", n - 1))], "i64"));
+        body.push(IIRInstr::new(
+            "ret",
+            None,
+            vec![Operand::Var(format!("r{}", n - 1))],
+            "i64",
+        ));
         IIRFunction::new(name, vec![], "i64", body)
     }
 
@@ -902,7 +925,11 @@ mod tests {
         let mut vm = VMCore::new();
         let err = vm.execute(&mut module, "main", &[]).unwrap_err();
         match &err {
-            VMError::RegisterLimitExceeded { function, registers, limit } => {
+            VMError::RegisterLimitExceeded {
+                function,
+                registers,
+                limit,
+            } => {
                 assert_eq!(function, "main");
                 assert_eq!(*registers, n);
                 assert_eq!(*limit, VMFrame::MAX_FRAME_REGISTERS);
@@ -919,9 +946,16 @@ mod tests {
     #[test]
     fn execute_refuses_a_module_whose_callee_is_past_the_limit() {
         let main = IIRFunction::new(
-            "main", vec![], "i64",
+            "main",
+            vec![],
+            "i64",
             vec![
-                IIRInstr::new("call", Some("x".into()), vec![Operand::Var("big".into())], "i64"),
+                IIRInstr::new(
+                    "call",
+                    Some("x".into()),
+                    vec![Operand::Var("big".into())],
+                    "i64",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("x".into())], "i64"),
             ],
         );
@@ -945,8 +979,15 @@ mod tests {
         let n = VMFrame::MAX_FRAME_REGISTERS + 1;
         let params = vec![("a".to_string(), "any".to_string()); n];
         let main = IIRFunction::new(
-            "main", params, "any",
-            vec![IIRInstr::new("ret", None, vec![Operand::Var("a".into())], "any")],
+            "main",
+            params,
+            "any",
+            vec![IIRInstr::new(
+                "ret",
+                None,
+                vec![Operand::Var("a".into())],
+                "any",
+            )],
         );
         let mut module = module_of(vec![main]);
         let args = vec![Value::Int(1); n];
@@ -970,15 +1011,24 @@ mod tests {
         let mut srcs = vec![Operand::Var("g".into())];
         srcs.extend((0..n).map(|_| Operand::Int(1)));
         let main = IIRFunction::new(
-            "main", vec![], "any",
+            "main",
+            vec![],
+            "any",
             vec![
                 IIRInstr::new("call", Some("x".into()), srcs, "any"),
                 IIRInstr::new("ret", None, vec![Operand::Var("x".into())], "any"),
             ],
         );
         let g = IIRFunction::new(
-            "g", vec![("a".to_string(), "any".to_string()); n], "any",
-            vec![IIRInstr::new("ret", None, vec![Operand::Var("a".into())], "any")],
+            "g",
+            vec![("a".to_string(), "any".to_string()); n],
+            "any",
+            vec![IIRInstr::new(
+                "ret",
+                None,
+                vec![Operand::Var("a".into())],
+                "any",
+            )],
         );
         let mut module = module_of(vec![main, g]);
         let err = VMCore::new().execute(&mut module, "main", &[]).unwrap_err();
@@ -1012,9 +1062,17 @@ mod tests {
     /// `execute_traced` applies the same load-time check.
     #[test]
     fn execute_traced_refuses_a_function_past_the_limit() {
-        let mut module = module_of(vec![fn_with_registers("main", VMFrame::MAX_FRAME_REGISTERS + 1)]);
-        let err = VMCore::new().execute_traced(&mut module, "main", &[]).unwrap_err();
-        assert!(matches!(err, VMError::RegisterLimitExceeded { .. }), "got {err:?}");
+        let mut module = module_of(vec![fn_with_registers(
+            "main",
+            VMFrame::MAX_FRAME_REGISTERS + 1,
+        )]);
+        let err = VMCore::new()
+            .execute_traced(&mut module, "main", &[])
+            .unwrap_err();
+        assert!(
+            matches!(err, VMError::RegisterLimitExceeded { .. }),
+            "got {err:?}"
+        );
     }
 
     /// An over-reported `register_count` is a hint, not a requirement: a
@@ -1039,10 +1097,22 @@ mod tests {
     /// just one register.
     fn recursive_store_reg(idx: i64) -> IIRModule {
         let f = IIRFunction::new(
-            "f", vec![], "any",
+            "f",
+            vec![],
+            "any",
             vec![
-                IIRInstr::new("store_reg", None, vec![Operand::Int(idx), Operand::Int(1)], "any"),
-                IIRInstr::new("call", Some("r".into()), vec![Operand::Var("f".into())], "any"),
+                IIRInstr::new(
+                    "store_reg",
+                    None,
+                    vec![Operand::Int(idx), Operand::Int(1)],
+                    "any",
+                ),
+                IIRInstr::new(
+                    "call",
+                    Some("r".into()),
+                    vec![Operand::Var("f".into())],
+                    "any",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "any"),
             ],
         );
@@ -1073,7 +1143,11 @@ mod tests {
         let per_frame = VMFrame::MAX_FRAME_REGISTERS;
         let full_frames = budget / per_frame; // 64
         match &err {
-            VMError::RegisterBudgetExceeded { function, slots, budget: b } => {
+            VMError::RegisterBudgetExceeded {
+                function,
+                slots,
+                budget: b,
+            } => {
                 assert_eq!(function, "f");
                 assert_eq!(*b, budget);
                 // The refused growth: 64 full frames beneath, plus 65,536 more.
@@ -1099,7 +1173,14 @@ mod tests {
         vm.max_register_slots = 4_500;
         let err = vm.run_entry(&mut module, "f", &[]).unwrap_err();
         assert!(
-            matches!(&err, VMError::RegisterBudgetExceeded { slots: 5_000, budget: 4_500, .. }),
+            matches!(
+                &err,
+                VMError::RegisterBudgetExceeded {
+                    slots: 5_000,
+                    budget: 4_500,
+                    ..
+                }
+            ),
             "got {err:?}"
         );
         // Four full frames fit (4,000 slots); the fifth may hold at most the
@@ -1116,7 +1197,10 @@ mod tests {
         let mut module = recursive_store_reg(1_023);
         let mut vm = VMCore::new();
         let err = vm.run_entry(&mut module, "f", &[]).unwrap_err();
-        assert!(matches!(err, VMError::FrameOverflow { depth: 512, .. }), "got {err:?}");
+        assert!(
+            matches!(err, VMError::FrameOverflow { depth: 512, .. }),
+            "got {err:?}"
+        );
         assert_eq!(vm.frames.len(), 512);
         assert!(live_register_slots(&vm) <= vm.max_register_slots);
     }
@@ -1133,17 +1217,40 @@ mod tests {
     fn a_large_frame_with_the_default_hint_still_reaches_frame_overflow() {
         let n = 3_003;
         let mut body: Vec<IIRInstr> = (0..n)
-            .map(|i| IIRInstr::new("const", Some(format!("r{i}")), vec![Operand::Int(i as i64)], "i64"))
+            .map(|i| {
+                IIRInstr::new(
+                    "const",
+                    Some(format!("r{i}")),
+                    vec![Operand::Int(i as i64)],
+                    "i64",
+                )
+            })
             .collect();
-        body.push(IIRInstr::new("call", Some("r".into()), vec![Operand::Var("deep".into())], "i64"));
-        body.push(IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"));
+        body.push(IIRInstr::new(
+            "call",
+            Some("r".into()),
+            vec![Operand::Var("deep".into())],
+            "i64",
+        ));
+        body.push(IIRInstr::new(
+            "ret",
+            None,
+            vec![Operand::Var("r".into())],
+            "i64",
+        ));
         let deep = IIRFunction::new("deep", vec![], "i64", body);
-        assert_eq!(deep.register_count, 8, "the default hint every frontend keeps");
+        assert_eq!(
+            deep.register_count, 8,
+            "the default hint every frontend keeps"
+        );
         let mut module = module_of(vec![deep]);
 
         let mut vm = VMCore::new();
         let err = vm.run_entry(&mut module, "deep", &[]).unwrap_err();
-        assert!(matches!(err, VMError::FrameOverflow { depth: 512, .. }), "got {err:?}");
+        assert!(
+            matches!(err, VMError::FrameOverflow { depth: 512, .. }),
+            "got {err:?}"
+        );
         assert_eq!(vm.frames.len(), 512);
         assert!(vm.frames.iter().all(|f| f.registers.capacity() == 4_096));
         assert_eq!(live_register_slots(&vm), 512 * 4_096);
@@ -1159,18 +1266,27 @@ mod tests {
         vm.max_register_slots = 4_500;
         let mut module = recursive_store_reg(999);
         let err = vm.execute(&mut module, "f", &[]).unwrap_err();
-        assert!(matches!(err, VMError::RegisterBudgetExceeded { .. }), "got {err:?}");
+        assert!(
+            matches!(err, VMError::RegisterBudgetExceeded { .. }),
+            "got {err:?}"
+        );
         assert!(vm.frames.is_empty());
 
         let mut module = recursive_store_reg(999);
         let err = vm.execute_traced(&mut module, "f", &[]).unwrap_err();
-        assert!(matches!(err, VMError::RegisterBudgetExceeded { .. }), "got {err:?}");
+        assert!(
+            matches!(err, VMError::RegisterBudgetExceeded { .. }),
+            "got {err:?}"
+        );
         assert!(vm.frames.is_empty());
 
         // The VM is still usable afterwards.
         vm.max_register_slots = VMCore::DEFAULT_MAX_REGISTER_SLOTS;
         let mut module = module_of(vec![fn_with_registers("main", 3)]);
-        assert_eq!(vm.execute(&mut module, "main", &[]).unwrap(), Some(Value::Int(2)));
+        assert_eq!(
+            vm.execute(&mut module, "main", &[]).unwrap(),
+            Some(Value::Int(2))
+        );
     }
 
     /// Ordinary recursion — named registers, a few per frame — runs to a
@@ -1180,27 +1296,63 @@ mod tests {
     fn ordinary_recursion_and_load_reg_are_unaffected_by_the_budget() {
         // count(n) { if n == 0 ret 0; m = n - 1; r = count(m); s = r + 1; ret s }
         let count = IIRFunction::new(
-            "count", vec![("n".into(), "i64".into())], "i64",
+            "count",
+            vec![("n".into(), "i64".into())],
+            "i64",
             vec![
-                IIRInstr::new("cmp_eq", Some("z".into()), vec![Operand::Var("n".into()), Operand::Int(0)], "bool"),
-                IIRInstr::new("jmp_if_false", None, vec![Operand::Var("z".into()), Operand::Var("rec".into())], "void"),
+                IIRInstr::new(
+                    "cmp_eq",
+                    Some("z".into()),
+                    vec![Operand::Var("n".into()), Operand::Int(0)],
+                    "bool",
+                ),
+                IIRInstr::new(
+                    "jmp_if_false",
+                    None,
+                    vec![Operand::Var("z".into()), Operand::Var("rec".into())],
+                    "void",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Int(0)], "i64"),
                 IIRInstr::new("label", None, vec![Operand::Var("rec".into())], "void"),
-                IIRInstr::new("sub", Some("m".into()), vec![Operand::Var("n".into()), Operand::Int(1)], "i64"),
-                IIRInstr::new("call", Some("r".into()), vec![Operand::Var("count".into()), Operand::Var("m".into())], "i64"),
-                IIRInstr::new("add", Some("s".into()), vec![Operand::Var("r".into()), Operand::Int(1)], "i64"),
+                IIRInstr::new(
+                    "sub",
+                    Some("m".into()),
+                    vec![Operand::Var("n".into()), Operand::Int(1)],
+                    "i64",
+                ),
+                IIRInstr::new(
+                    "call",
+                    Some("r".into()),
+                    vec![Operand::Var("count".into()), Operand::Var("m".into())],
+                    "i64",
+                ),
+                IIRInstr::new(
+                    "add",
+                    Some("s".into()),
+                    vec![Operand::Var("r".into()), Operand::Int(1)],
+                    "i64",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("s".into())], "i64"),
             ],
         );
         let mut module = module_of(vec![count]);
-        let result = VMCore::new().execute(&mut module, "count", &[Value::Int(500)]).unwrap();
+        let result = VMCore::new()
+            .execute(&mut module, "count", &[Value::Int(500)])
+            .unwrap();
         assert_eq!(result, Some(Value::Int(500)));
 
         // store_reg 7, 42 then load_reg 7 → 42 (slot 7 is past every name).
         let main = IIRFunction::new(
-            "main", vec![], "any",
+            "main",
+            vec![],
+            "any",
             vec![
-                IIRInstr::new("store_reg", None, vec![Operand::Int(7), Operand::Int(42)], "any"),
+                IIRInstr::new(
+                    "store_reg",
+                    None,
+                    vec![Operand::Int(7), Operand::Int(42)],
+                    "any",
+                ),
                 IIRInstr::new("load_reg", Some("x".into()), vec![Operand::Int(7)], "any"),
                 IIRInstr::new("ret", None, vec![Operand::Var("x".into())], "any"),
             ],
@@ -1218,14 +1370,28 @@ mod tests {
             "main",
             vec![("a".into(), "any".into()), ("b".into(), "any".into())],
             "any",
-            vec![IIRInstr::new("ret", None, vec![Operand::Var("a".into())], "any")],
+            vec![IIRInstr::new(
+                "ret",
+                None,
+                vec![Operand::Var("a".into())],
+                "any",
+            )],
         );
         let mut module = module_of(vec![f]);
         let mut vm = VMCore::new();
         vm.max_register_slots = 1;
-        let err = vm.execute(&mut module, "main", &[Value::Int(1), Value::Int(2)]).unwrap_err();
+        let err = vm
+            .execute(&mut module, "main", &[Value::Int(1), Value::Int(2)])
+            .unwrap_err();
         assert!(
-            matches!(&err, VMError::RegisterBudgetExceeded { slots: 2, budget: 1, .. }),
+            matches!(
+                &err,
+                VMError::RegisterBudgetExceeded {
+                    slots: 2,
+                    budget: 1,
+                    ..
+                }
+            ),
             "got {err:?}"
         );
         assert_eq!(vm.metrics_instrs(), 0);
@@ -1233,7 +1399,9 @@ mod tests {
 
     fn make_const_fn(value: i64) -> IIRModule {
         let fn_ = IIRFunction::new(
-            "main", vec![], "u8",
+            "main",
+            vec![],
+            "u8",
             vec![
                 IIRInstr::new("const", Some("v".into()), vec![Operand::Int(value)], "u8"),
                 IIRInstr::new("ret", None, vec![Operand::Var("v".into())], "u8"),
@@ -1250,8 +1418,12 @@ mod tests {
             vec![("a".into(), "u8".into()), ("b".into(), "u8".into())],
             "u8",
             vec![
-                IIRInstr::new("add", Some("v0".into()),
-                    vec![Operand::Var("a".into()), Operand::Var("b".into())], "u8"),
+                IIRInstr::new(
+                    "add",
+                    Some("v0".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                    "u8",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("v0".into())], "u8"),
             ],
         );
@@ -1272,7 +1444,9 @@ mod tests {
     fn execute_add_with_args() {
         let mut vm = VMCore::new();
         let mut module = make_add_fn();
-        let result = vm.execute(&mut module, "add", &[Value::Int(10), Value::Int(32)]).unwrap();
+        let result = vm
+            .execute(&mut module, "add", &[Value::Int(10), Value::Int(32)])
+            .unwrap();
         assert_eq!(result, Some(Value::Int(42)));
     }
 
@@ -1281,12 +1455,18 @@ mod tests {
         let mut vm = VMCore::with_u8_wrap();
         // 200 + 100 = 300, wraps to 300 & 0xFF = 44
         let fn_ = IIRFunction::new(
-            "main", vec![], "u8",
+            "main",
+            vec![],
+            "u8",
             vec![
                 IIRInstr::new("const", Some("a".into()), vec![Operand::Int(200)], "u8"),
                 IIRInstr::new("const", Some("b".into()), vec![Operand::Int(100)], "u8"),
-                IIRInstr::new("add", Some("c".into()),
-                    vec![Operand::Var("a".into()), Operand::Var("b".into())], "u8"),
+                IIRInstr::new(
+                    "add",
+                    Some("c".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                    "u8",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("c".into())], "u8"),
             ],
         );
@@ -1309,17 +1489,27 @@ mod tests {
             vec![("n".into(), "u8".into())],
             "u8",
             vec![
-                IIRInstr::new("add", Some("v".into()),
-                    vec![Operand::Var("n".into()), Operand::Var("n".into())], "u8"),
+                IIRInstr::new(
+                    "add",
+                    Some("v".into()),
+                    vec![Operand::Var("n".into()), Operand::Var("n".into())],
+                    "u8",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("v".into())], "u8"),
             ],
         );
         let main_fn = IIRFunction::new(
-            "main", vec![], "u8",
+            "main",
+            vec![],
+            "u8",
             vec![
                 IIRInstr::new("const", Some("x".into()), vec![Operand::Int(21)], "u8"),
-                IIRInstr::new("call", Some("r".into()),
-                    vec![Operand::Var("double".into()), Operand::Var("x".into())], "u8"),
+                IIRInstr::new(
+                    "call",
+                    Some("r".into()),
+                    vec![Operand::Var("double".into()), Operand::Var("x".into())],
+                    "u8",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "u8"),
             ],
         );
@@ -1351,16 +1541,28 @@ mod tests {
             Ok(Value::Null)
         });
         vm.register_jit_handler("boom", |_args| {
-            Err(VMError::Trap { kind: "Trap.Overflow".into() })
+            Err(VMError::Trap {
+                kind: "Trap.Overflow".into(),
+            })
         });
 
         let main_fn = IIRFunction::new(
-            "main", vec![], "i64",
+            "main",
+            vec![],
+            "i64",
             vec![
-                IIRInstr::new("call", Some("r".into()),
-                    vec![Operand::Var("boom".into())], "i64"),
-                IIRInstr::new("call_builtin", None,
-                    vec![Operand::Var("mark".into())], "void"),
+                IIRInstr::new(
+                    "call",
+                    Some("r".into()),
+                    vec![Operand::Var("boom".into())],
+                    "i64",
+                ),
+                IIRInstr::new(
+                    "call_builtin",
+                    None,
+                    vec![Operand::Var("mark".into())],
+                    "void",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Int(0)], "i64"),
             ],
         );
@@ -1372,22 +1574,41 @@ mod tests {
             matches!(&err, VMError::Trap { kind } if kind == "Trap.Overflow"),
             "expected Trap.Overflow, got {err:?}"
         );
-        assert_eq!(marks.load(Ordering::SeqCst), 0, "caller ran past a failed JIT call");
+        assert_eq!(
+            marks.load(Ordering::SeqCst),
+            0,
+            "caller ran past a failed JIT call"
+        );
         assert_eq!(vm.metrics_jit_hits(), 1);
+        // The mark builtin itself works — the failure path above only proves
+        // a trapping callee never reaches it. Calling it here covers the
+        // builtin body directly.
+        vm.builtins_mut().call("mark", &[]).unwrap();
+        assert_eq!(marks.load(Ordering::SeqCst), 1);
     }
 
     #[test]
     fn conditional_branch_works() {
         // if 10 > 5: ret 1 else: ret 0
         let fn_ = IIRFunction::new(
-            "main", vec![], "u8",
+            "main",
+            vec![],
+            "u8",
             vec![
                 IIRInstr::new("const", Some("a".into()), vec![Operand::Int(10)], "u8"),
                 IIRInstr::new("const", Some("b".into()), vec![Operand::Int(5)], "u8"),
-                IIRInstr::new("cmp_gt", Some("cond".into()),
-                    vec![Operand::Var("a".into()), Operand::Var("b".into())], "bool"),
-                IIRInstr::new("jmp_if_true", None,
-                    vec![Operand::Var("cond".into()), Operand::Var("taken".into())], "void"),
+                IIRInstr::new(
+                    "cmp_gt",
+                    Some("cond".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                    "bool",
+                ),
+                IIRInstr::new(
+                    "jmp_if_true",
+                    None,
+                    vec![Operand::Var("cond".into()), Operand::Var("taken".into())],
+                    "void",
+                ),
                 IIRInstr::new("const", Some("r".into()), vec![Operand::Int(0)], "u8"),
                 IIRInstr::new("jmp", None, vec![Operand::Var("end".into())], "void"),
                 IIRInstr::new("label", None, vec![Operand::Var("taken".into())], "void"),
@@ -1412,18 +1633,32 @@ mod tests {
             vec![("a".into(), "u8".into()), ("b".into(), "u8".into())],
             "u8",
             vec![
-                IIRInstr::new("add", Some("r".into()),
-                    vec![Operand::Var("a".into()), Operand::Var("b".into())], "u8"),
+                IIRInstr::new(
+                    "add",
+                    Some("r".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                    "u8",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "u8"),
             ],
         );
         let main_fn = IIRFunction::new(
-            "main", vec![], "u8",
+            "main",
+            vec![],
+            "u8",
             vec![
                 IIRInstr::new("const", Some("x".into()), vec![Operand::Int(3)], "u8"),
                 IIRInstr::new("const", Some("y".into()), vec![Operand::Int(4)], "u8"),
-                IIRInstr::new("call", Some("result".into()),
-                    vec![Operand::Var("add".into()), Operand::Var("x".into()), Operand::Var("y".into())], "u8"),
+                IIRInstr::new(
+                    "call",
+                    Some("result".into()),
+                    vec![
+                        Operand::Var("add".into()),
+                        Operand::Var("x".into()),
+                        Operand::Var("y".into()),
+                    ],
+                    "u8",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("result".into())], "u8"),
             ],
         );
@@ -1441,21 +1676,44 @@ mod tests {
         // sum = 0; i = 0; while i < 5: sum += i; i++; ret sum
         // Expected: 0+1+2+3+4 = 10
         let fn_ = IIRFunction::new(
-            "main", vec![], "u8",
+            "main",
+            vec![],
+            "u8",
             vec![
                 IIRInstr::new("const", Some("sum".into()), vec![Operand::Int(0)], "u8"),
                 IIRInstr::new("const", Some("i".into()), vec![Operand::Int(0)], "u8"),
                 IIRInstr::new("const", Some("limit".into()), vec![Operand::Int(5)], "u8"),
                 IIRInstr::new("const", Some("one".into()), vec![Operand::Int(1)], "u8"),
-                IIRInstr::new("label", None, vec![Operand::Var("loop_start".into())], "void"),
-                IIRInstr::new("cmp_lt", Some("cond".into()),
-                    vec![Operand::Var("i".into()), Operand::Var("limit".into())], "bool"),
-                IIRInstr::new("jmp_if_false", None,
-                    vec![Operand::Var("cond".into()), Operand::Var("loop_end".into())], "void"),
-                IIRInstr::new("add", Some("sum".into()),
-                    vec![Operand::Var("sum".into()), Operand::Var("i".into())], "u8"),
-                IIRInstr::new("add", Some("i".into()),
-                    vec![Operand::Var("i".into()), Operand::Var("one".into())], "u8"),
+                IIRInstr::new(
+                    "label",
+                    None,
+                    vec![Operand::Var("loop_start".into())],
+                    "void",
+                ),
+                IIRInstr::new(
+                    "cmp_lt",
+                    Some("cond".into()),
+                    vec![Operand::Var("i".into()), Operand::Var("limit".into())],
+                    "bool",
+                ),
+                IIRInstr::new(
+                    "jmp_if_false",
+                    None,
+                    vec![Operand::Var("cond".into()), Operand::Var("loop_end".into())],
+                    "void",
+                ),
+                IIRInstr::new(
+                    "add",
+                    Some("sum".into()),
+                    vec![Operand::Var("sum".into()), Operand::Var("i".into())],
+                    "u8",
+                ),
+                IIRInstr::new(
+                    "add",
+                    Some("i".into()),
+                    vec![Operand::Var("i".into()), Operand::Var("one".into())],
+                    "u8",
+                ),
                 IIRInstr::new("jmp", None, vec![Operand::Var("loop_start".into())], "void"),
                 IIRInstr::new("label", None, vec![Operand::Var("loop_end".into())], "void"),
                 IIRInstr::new("ret", None, vec![Operand::Var("sum".into())], "u8"),
@@ -1479,7 +1737,9 @@ mod tests {
     #[test]
     fn profiler_records_observations_for_any_type() {
         let fn_ = IIRFunction::new(
-            "main", vec![], "any",
+            "main",
+            vec![],
+            "any",
             vec![
                 IIRInstr::new("const", Some("v".into()), vec![Operand::Int(42)], "any"),
                 IIRInstr::new("ret", None, vec![Operand::Var("v".into())], "any"),
@@ -1500,20 +1760,42 @@ mod tests {
     /// The loop runs `limit` iterations.
     fn make_loop_module(limit: i64) -> IIRModule {
         let fn_ = IIRFunction::new(
-            "main", vec![], "u8",
+            "main",
+            vec![],
+            "u8",
             vec![
-                /* 0 */ IIRInstr::new("const", Some("i".into()), vec![Operand::Int(0)], "u8"),
-                /* 1 */ IIRInstr::new("const", Some("lim".into()), vec![Operand::Int(limit)], "u8"),
-                /* 2 */ IIRInstr::new("const", Some("one".into()), vec![Operand::Int(1)], "u8"),
-                /* 3 */ IIRInstr::new("label", None, vec![Operand::Var("top".into())], "void"),
-                /* 4 */ IIRInstr::new("cmp_lt", Some("cond".into()),
-                    vec![Operand::Var("i".into()), Operand::Var("lim".into())], "bool"),
-                /* 5 */ IIRInstr::new("jmp_if_false", None,
-                    vec![Operand::Var("cond".into()), Operand::Var("end".into())], "void"),
-                /* 6 */ IIRInstr::new("add", Some("i".into()),
-                    vec![Operand::Var("i".into()), Operand::Var("one".into())], "u8"),
+                /* 0 */
+                IIRInstr::new("const", Some("i".into()), vec![Operand::Int(0)], "u8"),
+                /* 1 */
+                IIRInstr::new("const", Some("lim".into()), vec![Operand::Int(limit)], "u8"),
+                /* 2 */
+                IIRInstr::new("const", Some("one".into()), vec![Operand::Int(1)], "u8"),
+                /* 3 */
+                IIRInstr::new("label", None, vec![Operand::Var("top".into())], "void"),
+                /* 4 */
+                IIRInstr::new(
+                    "cmp_lt",
+                    Some("cond".into()),
+                    vec![Operand::Var("i".into()), Operand::Var("lim".into())],
+                    "bool",
+                ),
+                /* 5 */
+                IIRInstr::new(
+                    "jmp_if_false",
+                    None,
+                    vec![Operand::Var("cond".into()), Operand::Var("end".into())],
+                    "void",
+                ),
+                /* 6 */
+                IIRInstr::new(
+                    "add",
+                    Some("i".into()),
+                    vec![Operand::Var("i".into()), Operand::Var("one".into())],
+                    "u8",
+                ),
                 /* 7 */ IIRInstr::new("jmp", None, vec![Operand::Var("top".into())], "void"),
-                /* 8 */ IIRInstr::new("label", None, vec![Operand::Var("end".into())], "void"),
+                /* 8 */
+                IIRInstr::new("label", None, vec![Operand::Var("end".into())], "void"),
                 /* 9 */ IIRInstr::new("ret", None, vec![Operand::Var("i".into())], "u8"),
             ],
         );
@@ -1530,8 +1812,10 @@ mod tests {
 
         // jmp_if_false at ip=5: taken 1 time (loop exits when i==3),
         // not taken 3 times (when i<3 the branch is not taken and loop continues).
-        let stats = vm.branch_profile("main", 5).expect("branch stats for jmp_if_false");
-        assert_eq!(stats.taken_count, 1);   // one exit
+        let stats = vm
+            .branch_profile("main", 5)
+            .expect("branch stats for jmp_if_false");
+        assert_eq!(stats.taken_count, 1); // one exit
         assert_eq!(stats.not_taken_count, 3); // three iterations
     }
 
@@ -1556,7 +1840,11 @@ mod tests {
         vm.execute(&mut module, "main", &[]).unwrap();
         let counts = vm.loop_iterations("main");
         // jmp at ip=7 is a back-edge (target = "top" = ip 3 < 7).
-        assert!(counts.contains_key(&7), "back-edge at ip=7 not found: {:?}", counts);
+        assert!(
+            counts.contains_key(&7),
+            "back-edge at ip=7 not found: {:?}",
+            counts
+        );
         assert_eq!(counts[&7], 5);
     }
 
@@ -1648,47 +1936,87 @@ mod tests {
     fn byte_tape_round_trips_unsigned_and_wraps() {
         // 200 stored, read back unsigned as 200.
         let fn_ = IIRFunction::new(
-            "main", vec![], "i64",
+            "main",
+            vec![],
+            "i64",
             vec![
                 IIRInstr::new("const", Some("size".into()), vec![Operand::Int(8)], "i64"),
-                IIRInstr::new("alloc_bytes", Some("tape".into()), vec![Operand::Var("size".into())], "i64"),
+                IIRInstr::new(
+                    "alloc_bytes",
+                    Some("tape".into()),
+                    vec![Operand::Var("size".into())],
+                    "i64",
+                ),
                 IIRInstr::new("const", Some("idx".into()), vec![Operand::Int(0)], "i64"),
                 IIRInstr::new("const", Some("v".into()), vec![Operand::Int(200)], "i64"),
-                IIRInstr::new("store_byte", None, vec![
-                    Operand::Var("tape".into()), Operand::Var("idx".into()), Operand::Var("v".into()),
-                ], "i64"),
-                IIRInstr::new("load_byte", Some("got".into()), vec![
-                    Operand::Var("tape".into()), Operand::Var("idx".into()),
-                ], "i64"),
+                IIRInstr::new(
+                    "store_byte",
+                    None,
+                    vec![
+                        Operand::Var("tape".into()),
+                        Operand::Var("idx".into()),
+                        Operand::Var("v".into()),
+                    ],
+                    "i64",
+                ),
+                IIRInstr::new(
+                    "load_byte",
+                    Some("got".into()),
+                    vec![Operand::Var("tape".into()), Operand::Var("idx".into())],
+                    "i64",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("got".into())], "i64"),
             ],
         );
         let mut module = IIRModule::new("test", "test");
         module.add_or_replace(fn_);
         let mut vm = VMCore::new();
-        assert_eq!(vm.execute(&mut module, "main", &[]).unwrap(), Some(Value::Int(200)));
+        assert_eq!(
+            vm.execute(&mut module, "main", &[]).unwrap(),
+            Some(Value::Int(200))
+        );
 
         // 257 stored wraps to 1 (257 & 0xFF) — the 8-bit cell.
         let wrap = IIRFunction::new(
-            "main", vec![], "i64",
+            "main",
+            vec![],
+            "i64",
             vec![
                 IIRInstr::new("const", Some("size".into()), vec![Operand::Int(8)], "i64"),
-                IIRInstr::new("alloc_bytes", Some("tape".into()), vec![Operand::Var("size".into())], "i64"),
+                IIRInstr::new(
+                    "alloc_bytes",
+                    Some("tape".into()),
+                    vec![Operand::Var("size".into())],
+                    "i64",
+                ),
                 IIRInstr::new("const", Some("idx".into()), vec![Operand::Int(3)], "i64"),
                 IIRInstr::new("const", Some("v".into()), vec![Operand::Int(257)], "i64"),
-                IIRInstr::new("store_byte", None, vec![
-                    Operand::Var("tape".into()), Operand::Var("idx".into()), Operand::Var("v".into()),
-                ], "i64"),
-                IIRInstr::new("load_byte", Some("got".into()), vec![
-                    Operand::Var("tape".into()), Operand::Var("idx".into()),
-                ], "i64"),
+                IIRInstr::new(
+                    "store_byte",
+                    None,
+                    vec![
+                        Operand::Var("tape".into()),
+                        Operand::Var("idx".into()),
+                        Operand::Var("v".into()),
+                    ],
+                    "i64",
+                ),
+                IIRInstr::new(
+                    "load_byte",
+                    Some("got".into()),
+                    vec![Operand::Var("tape".into()), Operand::Var("idx".into())],
+                    "i64",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("got".into())], "i64"),
             ],
         );
         let mut wm = IIRModule::new("test", "test");
         wm.add_or_replace(wrap);
         let mut vm2 = VMCore::new();
-        assert_eq!(vm2.execute(&mut wm, "main", &[]).unwrap(), Some(Value::Int(1)));
+        assert_eq!(
+            vm2.execute(&mut wm, "main", &[]).unwrap(),
+            Some(Value::Int(1))
+        );
     }
 
     /// An untouched tape cell reads `0` (Brainfuck's zero-cell convention): the
@@ -1696,21 +2024,34 @@ mod tests {
     #[test]
     fn untouched_byte_tape_cell_reads_zero() {
         let fn_ = IIRFunction::new(
-            "main", vec![], "i64",
+            "main",
+            vec![],
+            "i64",
             vec![
                 IIRInstr::new("const", Some("size".into()), vec![Operand::Int(8)], "i64"),
-                IIRInstr::new("alloc_bytes", Some("tape".into()), vec![Operand::Var("size".into())], "i64"),
+                IIRInstr::new(
+                    "alloc_bytes",
+                    Some("tape".into()),
+                    vec![Operand::Var("size".into())],
+                    "i64",
+                ),
                 IIRInstr::new("const", Some("idx".into()), vec![Operand::Int(5)], "i64"),
-                IIRInstr::new("load_byte", Some("got".into()), vec![
-                    Operand::Var("tape".into()), Operand::Var("idx".into()),
-                ], "i64"),
+                IIRInstr::new(
+                    "load_byte",
+                    Some("got".into()),
+                    vec![Operand::Var("tape".into()), Operand::Var("idx".into())],
+                    "i64",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("got".into())], "i64"),
             ],
         );
         let mut module = IIRModule::new("test", "test");
         module.add_or_replace(fn_);
         let mut vm = VMCore::new();
-        assert_eq!(vm.execute(&mut module, "main", &[]).unwrap(), Some(Value::Int(0)));
+        assert_eq!(
+            vm.execute(&mut module, "main", &[]).unwrap(),
+            Some(Value::Int(0))
+        );
     }
 
     // ---- E2: register-arithmetic width & wrap (mod-2ⁿ) ----
@@ -1718,42 +2059,68 @@ mod tests {
     /// Run `op a b` with the given result `type_hint` and return the i64 value.
     fn run_binop(op: &str, a: i64, b: i64, ty: &str) -> i64 {
         let fn_ = IIRFunction::new(
-            "main", vec![], "i64",
+            "main",
+            vec![],
+            "i64",
             vec![
                 IIRInstr::new("const", Some("a".into()), vec![Operand::Int(a)], "i64"),
                 IIRInstr::new("const", Some("b".into()), vec![Operand::Int(b)], "i64"),
-                IIRInstr::new(op, Some("r".into()),
-                    vec![Operand::Var("a".into()), Operand::Var("b".into())], ty),
+                IIRInstr::new(
+                    op,
+                    Some("r".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                    ty,
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
             ],
         );
         let mut m = IIRModule::new("test", "test");
         m.add_or_replace(fn_);
-        VMCore::new().execute(&mut m, "main", &[]).unwrap().unwrap().as_i64().unwrap()
+        VMCore::new()
+            .execute(&mut m, "main", &[])
+            .unwrap()
+            .unwrap()
+            .as_i64()
+            .unwrap()
     }
 
     /// Run `r = op(a, b)` with the given result `type_hint`, returning the
     /// raw outcome so trapping edges can assert the trap kind.
-    fn run_binop_result(op: &str, a: i64, b: i64, ty: &str) -> Result<Value, crate::errors::VMError> {
+    fn run_binop_result(
+        op: &str,
+        a: i64,
+        b: i64,
+        ty: &str,
+    ) -> Result<Value, crate::errors::VMError> {
         let fn_ = IIRFunction::new(
-            "main", vec![], "i64",
+            "main",
+            vec![],
+            "i64",
             vec![
                 IIRInstr::new("const", Some("a".into()), vec![Operand::Int(a)], "i64"),
                 IIRInstr::new("const", Some("b".into()), vec![Operand::Int(b)], "i64"),
-                IIRInstr::new(op, Some("r".into()),
-                    vec![Operand::Var("a".into()), Operand::Var("b".into())], ty),
+                IIRInstr::new(
+                    op,
+                    Some("r".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                    ty,
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
             ],
         );
         let mut m = IIRModule::new("test", "test");
         m.add_or_replace(fn_);
-        VMCore::new().execute(&mut m, "main", &[]).map(|o| o.unwrap())
+        VMCore::new()
+            .execute(&mut m, "main", &[])
+            .map(|o| o.unwrap())
     }
 
     /// Run `op a` (unary) with the given result `type_hint`.
     fn run_unop(op: &str, a: i64, ty: &str) -> i64 {
         let fn_ = IIRFunction::new(
-            "main", vec![], "i64",
+            "main",
+            vec![],
+            "i64",
             vec![
                 IIRInstr::new("const", Some("a".into()), vec![Operand::Int(a)], "i64"),
                 IIRInstr::new(op, Some("r".into()), vec![Operand::Var("a".into())], ty),
@@ -1762,20 +2129,25 @@ mod tests {
         );
         let mut m = IIRModule::new("test", "test");
         m.add_or_replace(fn_);
-        VMCore::new().execute(&mut m, "main", &[]).unwrap().unwrap().as_i64().unwrap()
+        VMCore::new()
+            .execute(&mut m, "main", &[])
+            .unwrap()
+            .unwrap()
+            .as_i64()
+            .unwrap()
     }
 
     #[test]
     fn u8_arithmetic_wraps_mod_256() {
-        assert_eq!(run_binop("add", 200, 100, "u8"), 44);   // 300 & 0xFF
-        assert_eq!(run_binop("mul", 16, 16, "u8"), 0);      // 256 & 0xFF
-        assert_eq!(run_binop("sub", 0, 1, "u8"), 255);      // -1 & 0xFF
-        assert_eq!(run_binop("add", 255, 1, "u8"), 0);      // classic cell wrap
+        assert_eq!(run_binop("add", 200, 100, "u8"), 44); // 300 & 0xFF
+        assert_eq!(run_binop("mul", 16, 16, "u8"), 0); // 256 & 0xFF
+        assert_eq!(run_binop("sub", 0, 1, "u8"), 255); // -1 & 0xFF
+        assert_eq!(run_binop("add", 255, 1, "u8"), 0); // classic cell wrap
     }
 
     #[test]
     fn u8_bitwise_not_flips_eight_bits() {
-        assert_eq!(run_unop("not", 0, "u8"), 255);          // ~0 over a byte
+        assert_eq!(run_unop("not", 0, "u8"), 255); // ~0 over a byte
         assert_eq!(run_unop("not", 0xF0, "u8"), 0x0F);
     }
 
@@ -1788,19 +2160,19 @@ mod tests {
             run_binop_result("shl", 1, 8, "u8"),
             Err(crate::errors::VMError::Trap { kind }) if kind == "Trap.Overflow"
         ));
-        assert_eq!(run_binop("shl", 3, 6, "u8"), 192);      // 0b11000000
+        assert_eq!(run_binop("shl", 3, 6, "u8"), 192); // 0b11000000
     }
 
     #[test]
     fn u4_arithmetic_wraps_mod_16() {
-        assert_eq!(run_binop("add", 10, 10, "u4"), 4);      // 20 & 0xF
+        assert_eq!(run_binop("add", 10, 10, "u4"), 4); // 20 & 0xF
         assert_eq!(run_unop("not", 0, "u4"), 15);
     }
 
     #[test]
     fn u16_and_u32_widths_wrap() {
         assert_eq!(run_binop("add", 60000, 10000, "u16"), 70000 & 0xFFFF); // 4464
-        assert_eq!(run_binop("mul", 0x1_0000, 0x1_0000, "u32"), 0);        // 2^32 & 0xFFFF_FFFF
+        assert_eq!(run_binop("mul", 0x1_0000, 0x1_0000, "u32"), 0); // 2^32 & 0xFFFF_FFFF
     }
 
     #[test]
@@ -1818,35 +2190,57 @@ mod tests {
     /// frontend emits for a `real` expression.
     fn run_fbinop(op: &str, fa: f64, fb: f64) -> f64 {
         let fn_ = IIRFunction::new(
-            "main", vec![], "f64",
+            "main",
+            vec![],
+            "f64",
             vec![
                 IIRInstr::new("const", Some("a".into()), vec![Operand::Float(fa)], "f64"),
                 IIRInstr::new("const", Some("b".into()), vec![Operand::Float(fb)], "f64"),
-                IIRInstr::new(op, Some("r".into()),
-                    vec![Operand::Var("a".into()), Operand::Var("b".into())], "f64"),
+                IIRInstr::new(
+                    op,
+                    Some("r".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                    "f64",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "f64"),
             ],
         );
         let mut m = IIRModule::new("test", "test");
         m.add_or_replace(fn_);
-        VMCore::new().execute(&mut m, "main", &[]).unwrap().unwrap().as_f64().unwrap()
+        VMCore::new()
+            .execute(&mut m, "main", &[])
+            .unwrap()
+            .unwrap()
+            .as_f64()
+            .unwrap()
     }
 
     /// Run a float comparison `cmp_* fa fb` and return the resulting bool.
     fn run_fcmp(op: &str, fa: f64, fb: f64) -> bool {
         let fn_ = IIRFunction::new(
-            "main", vec![], "bool",
+            "main",
+            vec![],
+            "bool",
             vec![
                 IIRInstr::new("const", Some("a".into()), vec![Operand::Float(fa)], "f64"),
                 IIRInstr::new("const", Some("b".into()), vec![Operand::Float(fb)], "f64"),
-                IIRInstr::new(op, Some("r".into()),
-                    vec![Operand::Var("a".into()), Operand::Var("b".into())], "f64"),
+                IIRInstr::new(
+                    op,
+                    Some("r".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                    "f64",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "bool"),
             ],
         );
         let mut m = IIRModule::new("test", "test");
         m.add_or_replace(fn_);
-        VMCore::new().execute(&mut m, "main", &[]).unwrap().unwrap().as_bool().unwrap()
+        VMCore::new()
+            .execute(&mut m, "main", &[])
+            .unwrap()
+            .unwrap()
+            .as_bool()
+            .unwrap()
     }
 
     #[test]
@@ -1854,7 +2248,7 @@ mod tests {
         assert_eq!(run_fbinop("add", 2.5, 0.25), 2.75);
         assert_eq!(run_fbinop("sub", 2.5, 0.25), 2.25);
         assert_eq!(run_fbinop("mul", 2.5, 4.0), 10.0);
-        assert_eq!(run_fbinop("div", 7.0, 2.0), 3.5);   // true division, not 3
+        assert_eq!(run_fbinop("div", 7.0, 2.0), 3.5); // true division, not 3
     }
 
     #[test]
@@ -1884,10 +2278,17 @@ mod tests {
     #[test]
     fn f64_neg_stays_float() {
         let fn_ = IIRFunction::new(
-            "main", vec![], "f64",
+            "main",
+            vec![],
+            "f64",
             vec![
                 IIRInstr::new("const", Some("a".into()), vec![Operand::Float(2.5)], "f64"),
-                IIRInstr::new("neg", Some("r".into()), vec![Operand::Var("a".into())], "f64"),
+                IIRInstr::new(
+                    "neg",
+                    Some("r".into()),
+                    vec![Operand::Var("a".into())],
+                    "f64",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "f64"),
             ],
         );
@@ -1909,7 +2310,9 @@ mod tests {
         ret_ty: &str,
     ) -> Result<Value, crate::errors::VMError> {
         let fn_ = IIRFunction::new(
-            "main", vec![], ret_ty,
+            "main",
+            vec![],
+            ret_ty,
             vec![
                 IIRInstr::new("const", Some("a".into()), vec![lit], in_ty),
                 IIRInstr::new(op, Some("r".into()), vec![Operand::Var("a".into())], ret_ty),
@@ -1918,31 +2321,60 @@ mod tests {
         );
         let mut m = IIRModule::new("test", "test");
         m.add_or_replace(fn_);
-        VMCore::new().execute(&mut m, "main", &[]).map(|o| o.unwrap())
+        VMCore::new()
+            .execute(&mut m, "main", &[])
+            .map(|o| o.unwrap())
     }
 
     #[test]
     fn int_to_real_widens_exactly() {
-        assert_eq!(run_convert("int_to_real", Operand::Int(3), "i64", "f64").unwrap(), Value::Float(3.0));
-        assert_eq!(run_convert("int_to_real", Operand::Int(-7), "i64", "f64").unwrap(), Value::Float(-7.0));
-        assert_eq!(run_convert("int_to_real", Operand::Int(0), "i64", "f64").unwrap(), Value::Float(0.0));
+        assert_eq!(
+            run_convert("int_to_real", Operand::Int(3), "i64", "f64").unwrap(),
+            Value::Float(3.0)
+        );
+        assert_eq!(
+            run_convert("int_to_real", Operand::Int(-7), "i64", "f64").unwrap(),
+            Value::Float(-7.0)
+        );
+        assert_eq!(
+            run_convert("int_to_real", Operand::Int(0), "i64", "f64").unwrap(),
+            Value::Float(0.0)
+        );
     }
 
     #[test]
     fn real_to_int_trunc_rounds_toward_zero() {
         // Truncation: positive and negative both round toward zero.
-        assert_eq!(run_convert("real_to_int_trunc", Operand::Float(2.7), "f64", "i64").unwrap(), Value::Int(2));
-        assert_eq!(run_convert("real_to_int_trunc", Operand::Float(-2.7), "f64", "i64").unwrap(), Value::Int(-2));
-        assert_eq!(run_convert("real_to_int_trunc", Operand::Float(5.0), "f64", "i64").unwrap(), Value::Int(5));
+        assert_eq!(
+            run_convert("real_to_int_trunc", Operand::Float(2.7), "f64", "i64").unwrap(),
+            Value::Int(2)
+        );
+        assert_eq!(
+            run_convert("real_to_int_trunc", Operand::Float(-2.7), "f64", "i64").unwrap(),
+            Value::Int(-2)
+        );
+        assert_eq!(
+            run_convert("real_to_int_trunc", Operand::Float(5.0), "f64", "i64").unwrap(),
+            Value::Int(5)
+        );
     }
 
     #[test]
     fn real_to_int_floor_rounds_toward_neg_inf() {
         // Floor (ALGOL entier): a negative non-integer rounds DOWN, the key
         // difference from truncation — entier(-2.7) = -3, not -2.
-        assert_eq!(run_convert("real_to_int_floor", Operand::Float(2.7), "f64", "i64").unwrap(), Value::Int(2));
-        assert_eq!(run_convert("real_to_int_floor", Operand::Float(-2.7), "f64", "i64").unwrap(), Value::Int(-3));
-        assert_eq!(run_convert("real_to_int_floor", Operand::Float(-3.0), "f64", "i64").unwrap(), Value::Int(-3));
+        assert_eq!(
+            run_convert("real_to_int_floor", Operand::Float(2.7), "f64", "i64").unwrap(),
+            Value::Int(2)
+        );
+        assert_eq!(
+            run_convert("real_to_int_floor", Operand::Float(-2.7), "f64", "i64").unwrap(),
+            Value::Int(-3)
+        );
+        assert_eq!(
+            run_convert("real_to_int_floor", Operand::Float(-3.0), "f64", "i64").unwrap(),
+            Value::Int(-3)
+        );
     }
 
     /// `true` when `r` is LANG83's typed `Trap.ConvRange` (stable id 4) — the
@@ -1954,21 +2386,57 @@ mod tests {
     #[test]
     fn real_to_int_traps_on_nan_and_infinity() {
         // Fail-closed (like array bounds / divide-by-zero), never a garbage int.
-        assert!(is_conv_range(run_convert("real_to_int_trunc", Operand::Float(f64::NAN), "f64", "i64")));
-        assert!(is_conv_range(run_convert("real_to_int_floor", Operand::Float(f64::NAN), "f64", "i64")));
-        assert!(is_conv_range(run_convert("real_to_int_floor", Operand::Float(f64::INFINITY), "f64", "i64")));
-        assert!(is_conv_range(run_convert("real_to_int_trunc", Operand::Float(f64::NEG_INFINITY), "f64", "i64")));
+        assert!(is_conv_range(run_convert(
+            "real_to_int_trunc",
+            Operand::Float(f64::NAN),
+            "f64",
+            "i64"
+        )));
+        assert!(is_conv_range(run_convert(
+            "real_to_int_floor",
+            Operand::Float(f64::NAN),
+            "f64",
+            "i64"
+        )));
+        assert!(is_conv_range(run_convert(
+            "real_to_int_floor",
+            Operand::Float(f64::INFINITY),
+            "f64",
+            "i64"
+        )));
+        assert!(is_conv_range(run_convert(
+            "real_to_int_trunc",
+            Operand::Float(f64::NEG_INFINITY),
+            "f64",
+            "i64"
+        )));
     }
 
     #[test]
     fn real_to_int_traps_on_out_of_range() {
         // 2^63 and beyond does not fit i64 — trap rather than saturate/wrap.
         let two_pow_63 = 9_223_372_036_854_775_808.0_f64; // = 2^63 = -(i64::MIN as f64)
-        assert!(is_conv_range(run_convert("real_to_int_trunc", Operand::Float(two_pow_63), "f64", "i64")));
-        assert!(is_conv_range(run_convert("real_to_int_floor", Operand::Float(-1e30), "f64", "i64")));
+        assert!(is_conv_range(run_convert(
+            "real_to_int_trunc",
+            Operand::Float(two_pow_63),
+            "f64",
+            "i64"
+        )));
+        assert!(is_conv_range(run_convert(
+            "real_to_int_floor",
+            Operand::Float(-1e30),
+            "f64",
+            "i64"
+        )));
         // -2^63 itself fits: the lower bound is inclusive.
         assert_eq!(
-            run_convert("real_to_int_trunc", Operand::Float(-two_pow_63), "f64", "i64").unwrap(),
+            run_convert(
+                "real_to_int_trunc",
+                Operand::Float(-two_pow_63),
+                "f64",
+                "i64"
+            )
+            .unwrap(),
             Value::Int(i64::MIN)
         );
     }
@@ -1976,7 +2444,10 @@ mod tests {
     // ---- E5: bounds-checked arrays ----
 
     /// Helper: build `main` from instrs returning `ret_ty`, run, return result.
-    fn run_arr(instrs: Vec<IIRInstr>, ret_ty: &str) -> Result<Option<Value>, crate::errors::VMError> {
+    fn run_arr(
+        instrs: Vec<IIRInstr>,
+        ret_ty: &str,
+    ) -> Result<Option<Value>, crate::errors::VMError> {
         let fn_ = IIRFunction::new("main", vec![], ret_ty, instrs);
         let mut m = IIRModule::new("test", "test");
         m.add_or_replace(fn_);
@@ -1986,106 +2457,261 @@ mod tests {
     /// `integer array A[3]; A[0]:=10; A[2]:=12; ret A[0]+A[2]` → 22.
     #[test]
     fn array_alloc_set_get_roundtrip() {
-        let r = run_arr(vec![
-            IIRInstr::new("const", Some("n".into()), vec![Operand::Int(3)], "i64"),
-            IIRInstr::new("alloc_array", Some("a".into()), vec![Operand::Var("n".into())], "array<i64>"),
-            IIRInstr::new("const", Some("i0".into()), vec![Operand::Int(0)], "i64"),
-            IIRInstr::new("const", Some("i2".into()), vec![Operand::Int(2)], "i64"),
-            IIRInstr::new("const", Some("v10".into()), vec![Operand::Int(10)], "i64"),
-            IIRInstr::new("const", Some("v12".into()), vec![Operand::Int(12)], "i64"),
-            IIRInstr::new("array_set", None, vec![Operand::Var("a".into()), Operand::Var("i0".into()), Operand::Var("v10".into())], "array<i64>"),
-            IIRInstr::new("array_set", None, vec![Operand::Var("a".into()), Operand::Var("i2".into()), Operand::Var("v12".into())], "array<i64>"),
-            IIRInstr::new("array_get", Some("x".into()), vec![Operand::Var("a".into()), Operand::Var("i0".into())], "i64"),
-            IIRInstr::new("array_get", Some("y".into()), vec![Operand::Var("a".into()), Operand::Var("i2".into())], "i64"),
-            IIRInstr::new("add", Some("r".into()), vec![Operand::Var("x".into()), Operand::Var("y".into())], "i64"),
-            IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
-        ], "i64");
+        let r = run_arr(
+            vec![
+                IIRInstr::new("const", Some("n".into()), vec![Operand::Int(3)], "i64"),
+                IIRInstr::new(
+                    "alloc_array",
+                    Some("a".into()),
+                    vec![Operand::Var("n".into())],
+                    "array<i64>",
+                ),
+                IIRInstr::new("const", Some("i0".into()), vec![Operand::Int(0)], "i64"),
+                IIRInstr::new("const", Some("i2".into()), vec![Operand::Int(2)], "i64"),
+                IIRInstr::new("const", Some("v10".into()), vec![Operand::Int(10)], "i64"),
+                IIRInstr::new("const", Some("v12".into()), vec![Operand::Int(12)], "i64"),
+                IIRInstr::new(
+                    "array_set",
+                    None,
+                    vec![
+                        Operand::Var("a".into()),
+                        Operand::Var("i0".into()),
+                        Operand::Var("v10".into()),
+                    ],
+                    "array<i64>",
+                ),
+                IIRInstr::new(
+                    "array_set",
+                    None,
+                    vec![
+                        Operand::Var("a".into()),
+                        Operand::Var("i2".into()),
+                        Operand::Var("v12".into()),
+                    ],
+                    "array<i64>",
+                ),
+                IIRInstr::new(
+                    "array_get",
+                    Some("x".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("i0".into())],
+                    "i64",
+                ),
+                IIRInstr::new(
+                    "array_get",
+                    Some("y".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("i2".into())],
+                    "i64",
+                ),
+                IIRInstr::new(
+                    "add",
+                    Some("r".into()),
+                    vec![Operand::Var("x".into()), Operand::Var("y".into())],
+                    "i64",
+                ),
+                IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
+            ],
+            "i64",
+        );
         assert_eq!(r.unwrap(), Some(Value::Int(22)));
     }
 
     /// A fresh array is zero-initialised: reading an unset element gives 0.
     #[test]
     fn array_default_initialised_to_zero() {
-        let r = run_arr(vec![
-            IIRInstr::new("const", Some("n".into()), vec![Operand::Int(4)], "i64"),
-            IIRInstr::new("alloc_array", Some("a".into()), vec![Operand::Var("n".into())], "array<i64>"),
-            IIRInstr::new("const", Some("i".into()), vec![Operand::Int(1)], "i64"),
-            IIRInstr::new("array_get", Some("r".into()), vec![Operand::Var("a".into()), Operand::Var("i".into())], "i64"),
-            IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
-        ], "i64");
+        let r = run_arr(
+            vec![
+                IIRInstr::new("const", Some("n".into()), vec![Operand::Int(4)], "i64"),
+                IIRInstr::new(
+                    "alloc_array",
+                    Some("a".into()),
+                    vec![Operand::Var("n".into())],
+                    "array<i64>",
+                ),
+                IIRInstr::new("const", Some("i".into()), vec![Operand::Int(1)], "i64"),
+                IIRInstr::new(
+                    "array_get",
+                    Some("r".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("i".into())],
+                    "i64",
+                ),
+                IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
+            ],
+            "i64",
+        );
         assert_eq!(r.unwrap(), Some(Value::Int(0)));
     }
 
     /// `array_len` returns the element count.
     #[test]
     fn array_len_returns_count() {
-        let r = run_arr(vec![
-            IIRInstr::new("const", Some("n".into()), vec![Operand::Int(7)], "i64"),
-            IIRInstr::new("alloc_array", Some("a".into()), vec![Operand::Var("n".into())], "array<i64>"),
-            IIRInstr::new("array_len", Some("r".into()), vec![Operand::Var("a".into())], "i64"),
-            IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
-        ], "i64");
+        let r = run_arr(
+            vec![
+                IIRInstr::new("const", Some("n".into()), vec![Operand::Int(7)], "i64"),
+                IIRInstr::new(
+                    "alloc_array",
+                    Some("a".into()),
+                    vec![Operand::Var("n".into())],
+                    "array<i64>",
+                ),
+                IIRInstr::new(
+                    "array_len",
+                    Some("r".into()),
+                    vec![Operand::Var("a".into())],
+                    "i64",
+                ),
+                IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
+            ],
+            "i64",
+        );
         assert_eq!(r.unwrap(), Some(Value::Int(7)));
     }
 
     /// An `f64` array zero-inits to `0.0` and round-trips a real value.
     #[test]
     fn f64_array_roundtrips() {
-        let r = run_arr(vec![
-            IIRInstr::new("const", Some("n".into()), vec![Operand::Int(2)], "i64"),
-            IIRInstr::new("alloc_array", Some("a".into()), vec![Operand::Var("n".into())], "array<f64>"),
-            IIRInstr::new("const", Some("i".into()), vec![Operand::Int(0)], "i64"),
-            IIRInstr::new("const", Some("v".into()), vec![Operand::Float(2.5)], "f64"),
-            IIRInstr::new("array_set", None, vec![Operand::Var("a".into()), Operand::Var("i".into()), Operand::Var("v".into())], "array<f64>"),
-            IIRInstr::new("array_get", Some("r".into()), vec![Operand::Var("a".into()), Operand::Var("i".into())], "f64"),
-            IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "f64"),
-        ], "f64");
+        let r = run_arr(
+            vec![
+                IIRInstr::new("const", Some("n".into()), vec![Operand::Int(2)], "i64"),
+                IIRInstr::new(
+                    "alloc_array",
+                    Some("a".into()),
+                    vec![Operand::Var("n".into())],
+                    "array<f64>",
+                ),
+                IIRInstr::new("const", Some("i".into()), vec![Operand::Int(0)], "i64"),
+                IIRInstr::new("const", Some("v".into()), vec![Operand::Float(2.5)], "f64"),
+                IIRInstr::new(
+                    "array_set",
+                    None,
+                    vec![
+                        Operand::Var("a".into()),
+                        Operand::Var("i".into()),
+                        Operand::Var("v".into()),
+                    ],
+                    "array<f64>",
+                ),
+                IIRInstr::new(
+                    "array_get",
+                    Some("r".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("i".into())],
+                    "f64",
+                ),
+                IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "f64"),
+            ],
+            "f64",
+        );
         assert_eq!(r.unwrap(), Some(Value::Float(2.5)));
     }
 
     /// An out-of-bounds `array_get` traps (the index check is by-definition).
     #[test]
     fn array_get_out_of_bounds_traps() {
-        let r = run_arr(vec![
-            IIRInstr::new("const", Some("n".into()), vec![Operand::Int(3)], "i64"),
-            IIRInstr::new("alloc_array", Some("a".into()), vec![Operand::Var("n".into())], "array<i64>"),
-            IIRInstr::new("const", Some("i".into()), vec![Operand::Int(5)], "i64"),
-            IIRInstr::new("array_get", Some("r".into()), vec![Operand::Var("a".into()), Operand::Var("i".into())], "i64"),
-            IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
-        ], "i64");
+        let r = run_arr(
+            vec![
+                IIRInstr::new("const", Some("n".into()), vec![Operand::Int(3)], "i64"),
+                IIRInstr::new(
+                    "alloc_array",
+                    Some("a".into()),
+                    vec![Operand::Var("n".into())],
+                    "array<i64>",
+                ),
+                IIRInstr::new("const", Some("i".into()), vec![Operand::Int(5)], "i64"),
+                IIRInstr::new(
+                    "array_get",
+                    Some("r".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("i".into())],
+                    "i64",
+                ),
+                IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
+            ],
+            "i64",
+        );
         assert!(r.is_err(), "out-of-bounds array_get must trap, got {r:?}");
     }
 
     /// A negative index also traps (the lower-bound half of the check).
     #[test]
     fn array_set_negative_index_traps() {
-        let r = run_arr(vec![
-            IIRInstr::new("const", Some("n".into()), vec![Operand::Int(3)], "i64"),
-            IIRInstr::new("alloc_array", Some("a".into()), vec![Operand::Var("n".into())], "array<i64>"),
-            IIRInstr::new("const", Some("i".into()), vec![Operand::Int(-1)], "i64"),
-            IIRInstr::new("const", Some("v".into()), vec![Operand::Int(9)], "i64"),
-            IIRInstr::new("array_set", None, vec![Operand::Var("a".into()), Operand::Var("i".into()), Operand::Var("v".into())], "array<i64>"),
-            IIRInstr::new("ret", None, vec![Operand::Var("a".into())], "i64"),
-        ], "i64");
+        let r = run_arr(
+            vec![
+                IIRInstr::new("const", Some("n".into()), vec![Operand::Int(3)], "i64"),
+                IIRInstr::new(
+                    "alloc_array",
+                    Some("a".into()),
+                    vec![Operand::Var("n".into())],
+                    "array<i64>",
+                ),
+                IIRInstr::new("const", Some("i".into()), vec![Operand::Int(-1)], "i64"),
+                IIRInstr::new("const", Some("v".into()), vec![Operand::Int(9)], "i64"),
+                IIRInstr::new(
+                    "array_set",
+                    None,
+                    vec![
+                        Operand::Var("a".into()),
+                        Operand::Var("i".into()),
+                        Operand::Var("v".into()),
+                    ],
+                    "array<i64>",
+                ),
+                IIRInstr::new("ret", None, vec![Operand::Var("a".into())], "i64"),
+            ],
+            "i64",
+        );
         assert!(r.is_err(), "negative array_set index must trap, got {r:?}");
     }
 
     /// Distinct arrays do not alias (the per-allocation Vec model).
     #[test]
     fn distinct_arrays_do_not_alias() {
-        let r = run_arr(vec![
-            IIRInstr::new("const", Some("n".into()), vec![Operand::Int(2)], "i64"),
-            IIRInstr::new("alloc_array", Some("a".into()), vec![Operand::Var("n".into())], "array<i64>"),
-            IIRInstr::new("alloc_array", Some("b".into()), vec![Operand::Var("n".into())], "array<i64>"),
-            IIRInstr::new("const", Some("i".into()), vec![Operand::Int(0)], "i64"),
-            IIRInstr::new("const", Some("va".into()), vec![Operand::Int(11)], "i64"),
-            IIRInstr::new("const", Some("vb".into()), vec![Operand::Int(22)], "i64"),
-            IIRInstr::new("array_set", None, vec![Operand::Var("a".into()), Operand::Var("i".into()), Operand::Var("va".into())], "array<i64>"),
-            IIRInstr::new("array_set", None, vec![Operand::Var("b".into()), Operand::Var("i".into()), Operand::Var("vb".into())], "array<i64>"),
-            // a[0] must still be 11 (not clobbered by b[0]=22).
-            IIRInstr::new("array_get", Some("r".into()), vec![Operand::Var("a".into()), Operand::Var("i".into())], "i64"),
-            IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
-        ], "i64");
+        let r = run_arr(
+            vec![
+                IIRInstr::new("const", Some("n".into()), vec![Operand::Int(2)], "i64"),
+                IIRInstr::new(
+                    "alloc_array",
+                    Some("a".into()),
+                    vec![Operand::Var("n".into())],
+                    "array<i64>",
+                ),
+                IIRInstr::new(
+                    "alloc_array",
+                    Some("b".into()),
+                    vec![Operand::Var("n".into())],
+                    "array<i64>",
+                ),
+                IIRInstr::new("const", Some("i".into()), vec![Operand::Int(0)], "i64"),
+                IIRInstr::new("const", Some("va".into()), vec![Operand::Int(11)], "i64"),
+                IIRInstr::new("const", Some("vb".into()), vec![Operand::Int(22)], "i64"),
+                IIRInstr::new(
+                    "array_set",
+                    None,
+                    vec![
+                        Operand::Var("a".into()),
+                        Operand::Var("i".into()),
+                        Operand::Var("va".into()),
+                    ],
+                    "array<i64>",
+                ),
+                IIRInstr::new(
+                    "array_set",
+                    None,
+                    vec![
+                        Operand::Var("b".into()),
+                        Operand::Var("i".into()),
+                        Operand::Var("vb".into()),
+                    ],
+                    "array<i64>",
+                ),
+                // a[0] must still be 11 (not clobbered by b[0]=22).
+                IIRInstr::new(
+                    "array_get",
+                    Some("r".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("i".into())],
+                    "i64",
+                ),
+                IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
+            ],
+            "i64",
+        );
         assert_eq!(r.unwrap(), Some(Value::Int(11)));
     }
 
@@ -2102,9 +2728,19 @@ mod tests {
             vec![
                 IIRInstr::new("const", Some("n".into()), vec![Operand::Int(6)], "i64"),
                 // First 6-element array: fits under a cap of 10.
-                IIRInstr::new("alloc_array", Some("a".into()), vec![Operand::Var("n".into())], "array<i64>"),
+                IIRInstr::new(
+                    "alloc_array",
+                    Some("a".into()),
+                    vec![Operand::Var("n".into())],
+                    "array<i64>",
+                ),
                 // Second 6-element array: 6 + 6 = 12 > 10 → must trap.
-                IIRInstr::new("alloc_array", Some("b".into()), vec![Operand::Var("n".into())], "array<i64>"),
+                IIRInstr::new(
+                    "alloc_array",
+                    Some("b".into()),
+                    vec![Operand::Var("n".into())],
+                    "array<i64>",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("a".into())], "i64"),
             ],
         ));
@@ -2118,18 +2754,26 @@ mod tests {
 
     fn run_i64_op(op: &str, a: i64, b: i64) -> Result<Value, crate::errors::VMError> {
         let fn_ = IIRFunction::new(
-            "main", vec![], "i64",
+            "main",
+            vec![],
+            "i64",
             vec![
                 IIRInstr::new("const", Some("a".into()), vec![Operand::Int(a)], "i64"),
                 IIRInstr::new("const", Some("b".into()), vec![Operand::Int(b)], "i64"),
-                IIRInstr::new(op, Some("r".into()),
-                    vec![Operand::Var("a".into()), Operand::Var("b".into())], "i64"),
+                IIRInstr::new(
+                    op,
+                    Some("r".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                    "i64",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
             ],
         );
         let mut m = IIRModule::new("test", "test");
         m.add_or_replace(fn_);
-        VMCore::new().execute(&mut m, "main", &[]).map(|o| o.unwrap())
+        VMCore::new()
+            .execute(&mut m, "main", &[])
+            .map(|o| o.unwrap())
     }
 
     fn lang83_trap_kind(r: Result<Value, crate::errors::VMError>) -> String {
@@ -2139,24 +2783,65 @@ mod tests {
         }
     }
 
+    /// The helper fails loudly on a non-trap: a passing program handed here
+    /// is a test bug, not a second outcome.
+    #[test]
+    #[should_panic(expected = "expected a LANG83 trap")]
+    fn lang83_trap_kind_rejects_non_traps() {
+        let _ = lang83_trap_kind(Ok(Value::Int(0)));
+    }
+
     #[test]
     fn i64_div_and_mod_floor_follow_the_sign_table() {
         // (a, b, floor quotient, floor remainder) — Python's // and %.
-        for (a, b, q, r) in [(7, 2, 3, 1), (-7, 2, -4, 1), (7, -2, -4, -1), (-7, -2, 3, -1), (6, 3, 2, 0), (-6, 3, -2, 0)] {
-            assert_eq!(run_i64_op("i64_div_floor", a, b).unwrap(), Value::Int(q), "{a} // {b}");
-            assert_eq!(run_i64_op("i64_mod_floor", a, b).unwrap(), Value::Int(r), "{a} % {b}");
+        for (a, b, q, r) in [
+            (7, 2, 3, 1),
+            (-7, 2, -4, 1),
+            (7, -2, -4, -1),
+            (-7, -2, 3, -1),
+            (6, 3, 2, 0),
+            (-6, 3, -2, 0),
+        ] {
+            assert_eq!(
+                run_i64_op("i64_div_floor", a, b).unwrap(),
+                Value::Int(q),
+                "{a} // {b}"
+            );
+            assert_eq!(
+                run_i64_op("i64_mod_floor", a, b).unwrap(),
+                Value::Int(r),
+                "{a} % {b}"
+            );
         }
-        assert_eq!(run_i64_op("i64_div_floor", i64::MIN, 1).unwrap(), Value::Int(i64::MIN));
-        assert_eq!(run_i64_op("i64_mod_floor", i64::MIN, 1).unwrap(), Value::Int(0));
+        assert_eq!(
+            run_i64_op("i64_div_floor", i64::MIN, 1).unwrap(),
+            Value::Int(i64::MIN)
+        );
+        assert_eq!(
+            run_i64_op("i64_mod_floor", i64::MIN, 1).unwrap(),
+            Value::Int(0)
+        );
     }
 
     #[test]
     fn i64_floor_ops_trap_with_defined_kinds() {
-        assert_eq!(lang83_trap_kind(run_i64_op("i64_div_floor", 7, 0)), "Trap.DivZero");
-        assert_eq!(lang83_trap_kind(run_i64_op("i64_mod_floor", 7, 0)), "Trap.DivZero");
-        assert_eq!(lang83_trap_kind(run_i64_op("i64_div_floor", i64::MIN, -1)), "Trap.Overflow");
+        assert_eq!(
+            lang83_trap_kind(run_i64_op("i64_div_floor", 7, 0)),
+            "Trap.DivZero"
+        );
+        assert_eq!(
+            lang83_trap_kind(run_i64_op("i64_mod_floor", 7, 0)),
+            "Trap.DivZero"
+        );
+        assert_eq!(
+            lang83_trap_kind(run_i64_op("i64_div_floor", i64::MIN, -1)),
+            "Trap.Overflow"
+        );
         // MIN mod -1 is mathematically 0 — no trap.
-        assert_eq!(run_i64_op("i64_mod_floor", i64::MIN, -1).unwrap(), Value::Int(0));
+        assert_eq!(
+            run_i64_op("i64_mod_floor", i64::MIN, -1).unwrap(),
+            Value::Int(0)
+        );
     }
 
     #[test]
@@ -2170,7 +2855,10 @@ mod tests {
             Err(crate::errors::VMError::Trap { kind }) if kind == "Trap.Overflow"
         ));
         assert_eq!(run_i64_op("mod", i64::MIN, -1).unwrap(), Value::Int(0));
-        assert!(matches!(run_i64_op("div", 1, 0), Err(crate::errors::VMError::DivisionByZero)));
+        assert!(matches!(
+            run_i64_op("div", 1, 0),
+            Err(crate::errors::VMError::DivisionByZero)
+        ));
     }
 
     // ── LANG83 PR6c: IEEE f64 arithmetic and the sign bit ──────────────────
@@ -2180,17 +2868,37 @@ mod tests {
         let mut body: Vec<IIRInstr> = srcs
             .iter()
             .enumerate()
-            .map(|(i, x)| IIRInstr::new("const", Some(format!("a{i}")), vec![Operand::Float(*x)], "f64"))
+            .map(|(i, x)| {
+                IIRInstr::new(
+                    "const",
+                    Some(format!("a{i}")),
+                    vec![Operand::Float(*x)],
+                    "f64",
+                )
+            })
             .collect();
-        let vars = (0..srcs.len()).map(|i| Operand::Var(format!("a{i}"))).collect();
+        let vars = (0..srcs.len())
+            .map(|i| Operand::Var(format!("a{i}")))
+            .collect();
         // `f64_signbit` and the PR7b queries are Float-family ops with an
         // INTEGER result.
-        let ty = if matches!(op, "f64_signbit" | "f64_class" | "f64_digits" | "f64_exp10") { "i64" } else { "f64" };
+        let ty = if matches!(op, "f64_signbit" | "f64_class" | "f64_digits" | "f64_exp10") {
+            "i64"
+        } else {
+            "f64"
+        };
         body.push(IIRInstr::new(op, Some("r".into()), vars, ty));
-        body.push(IIRInstr::new("ret", None, vec![Operand::Var("r".into())], ty));
+        body.push(IIRInstr::new(
+            "ret",
+            None,
+            vec![Operand::Var("r".into())],
+            ty,
+        ));
         let mut m = IIRModule::new("test", "test");
         m.add_or_replace(IIRFunction::new("main", vec![], ty, body));
-        VMCore::new().execute(&mut m, "main", &[]).map(|o| o.unwrap())
+        VMCore::new()
+            .execute(&mut m, "main", &[])
+            .map(|o| o.unwrap())
     }
 
     fn f64_bits(v: Value) -> u64 {
@@ -2198,6 +2906,14 @@ mod tests {
             Value::Float(f) => f.to_bits(),
             other => panic!("expected a float, got {other:?}"),
         }
+    }
+
+    /// The helper fails loudly on a non-float: reading bits off an integer
+    /// is a test bug, not a second outcome.
+    #[test]
+    #[should_panic(expected = "expected a float")]
+    fn f64_bits_rejects_non_floats() {
+        let _ = f64_bits(Value::Int(0));
     }
 
     #[test]
@@ -2220,11 +2936,31 @@ mod tests {
             let got = f64_bits(run_f64_op(op, srcs).unwrap());
             assert_eq!(got, want.to_bits(), "{op}{srcs:?}");
         }
-        for (op, srcs) in [("f64_div", &[0.0, 0.0][..]), ("f64_sub", &[inf, inf][..]), ("f64_mul", &[0.0, inf][..])] {
-            assert!(f64::from_bits(f64_bits(run_f64_op(op, srcs).unwrap())).is_nan(), "{op}{srcs:?}");
+        for (op, srcs) in [
+            ("f64_div", &[0.0, 0.0][..]),
+            ("f64_sub", &[inf, inf][..]),
+            ("f64_mul", &[0.0, inf][..]),
+        ] {
+            assert!(
+                f64::from_bits(f64_bits(run_f64_op(op, srcs).unwrap())).is_nan(),
+                "{op}{srcs:?}"
+            );
         }
-        for (x, want) in [(nz, 1), (0.0, 0), (-2.5, 1), (2.5, 0), (ninf, 1), (inf, 0), (-5e-324, 1), (5e-324, 0)] {
-            assert_eq!(run_f64_op("f64_signbit", &[x]).unwrap(), Value::Int(want), "signbit({x:e})");
+        for (x, want) in [
+            (nz, 1),
+            (0.0, 0),
+            (-2.5, 1),
+            (2.5, 0),
+            (ninf, 1),
+            (inf, 0),
+            (-5e-324, 1),
+            (5e-324, 0),
+        ] {
+            assert_eq!(
+                run_f64_op("f64_signbit", &[x]).unwrap(),
+                Value::Int(want),
+                "signbit({x:e})"
+            );
         }
     }
 
@@ -2254,15 +2990,25 @@ mod tests {
     fn ieee_f64_ops_refuse_a_non_float_operand() {
         let mut m = IIRModule::new("test", "test");
         m.add_or_replace(IIRFunction::new(
-            "main", vec![], "f64",
+            "main",
+            vec![],
+            "f64",
             vec![
                 IIRInstr::new("const", Some("a".into()), vec![Operand::Int(1)], "i64"),
-                IIRInstr::new("f64_add", Some("r".into()), vec![Operand::Var("a".into()), Operand::Var("a".into())], "f64"),
+                IIRInstr::new(
+                    "f64_add",
+                    Some("r".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("a".into())],
+                    "f64",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "f64"),
             ],
         ));
         let err = VMCore::new().execute(&mut m, "main", &[]).unwrap_err();
-        assert!(err.to_string().contains("f64_add: srcs[0] is not a real"), "{err}");
+        assert!(
+            err.to_string().contains("f64_add: srcs[0] is not a real"),
+            "{err}"
+        );
     }
 
     // ── LANG83 PR4: overflow-checked arithmetic ────────────────────────────
@@ -2270,14 +3016,23 @@ mod tests {
     fn run_neg_ovf(a: i64) -> Result<Value, crate::errors::VMError> {
         let mut m = IIRModule::new("test", "test");
         m.add_or_replace(IIRFunction::new(
-            "main", vec![], "i64",
+            "main",
+            vec![],
+            "i64",
             vec![
                 IIRInstr::new("const", Some("a".into()), vec![Operand::Int(a)], "i64"),
-                IIRInstr::new("i64_neg_ovf", Some("r".into()), vec![Operand::Var("a".into())], "i64"),
+                IIRInstr::new(
+                    "i64_neg_ovf",
+                    Some("r".into()),
+                    vec![Operand::Var("a".into())],
+                    "i64",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
             ],
         ));
-        VMCore::new().execute(&mut m, "main", &[]).map(|o| o.unwrap())
+        VMCore::new()
+            .execute(&mut m, "main", &[])
+            .map(|o| o.unwrap())
     }
 
     #[test]
@@ -2293,9 +3048,18 @@ mod tests {
             ("i64_sub_ovf", -1, MAX, MIN),
             ("i64_mul_ovf", MIN, 1, MIN),
             ("i64_mul_ovf", -(1 << 32), 1 << 31, MIN),
-            ("i64_mul_ovf", 3_037_000_499, 3_037_000_499, 9_223_372_030_926_249_001),
+            (
+                "i64_mul_ovf",
+                3_037_000_499,
+                3_037_000_499,
+                9_223_372_030_926_249_001,
+            ),
         ] {
-            assert_eq!(run_i64_op(op, a, b).unwrap(), Value::Int(want), "{op}({a}, {b})");
+            assert_eq!(
+                run_i64_op(op, a, b).unwrap(),
+                Value::Int(want),
+                "{op}({a}, {b})"
+            );
         }
         assert_eq!(run_neg_ovf(MAX).unwrap(), Value::Int(-MAX));
         assert_eq!(run_neg_ovf(0).unwrap(), Value::Int(0));
@@ -2316,7 +3080,11 @@ mod tests {
             ("i64_mul_ovf", 1 << 32, 1 << 31),
             ("i64_mul_ovf", 3_037_000_500, 3_037_000_500),
         ] {
-            assert_eq!(lang83_trap_kind(run_i64_op(op, a, b)), "Trap.Overflow", "{op}({a}, {b})");
+            assert_eq!(
+                lang83_trap_kind(run_i64_op(op, a, b)),
+                "Trap.Overflow",
+                "{op}({a}, {b})"
+            );
         }
         assert_eq!(lang83_trap_kind(run_neg_ovf(MIN)), "Trap.Overflow");
     }
@@ -2326,13 +3094,23 @@ mod tests {
         let build = |kind: &str| {
             let mut m = IIRModule::new("test", "test");
             m.add_or_replace(IIRFunction::new(
-                "main", vec![], "void",
-                vec![IIRInstr::new("trap", None, vec![Operand::Str(kind.into())], "void")],
+                "main",
+                vec![],
+                "void",
+                vec![IIRInstr::new(
+                    "trap",
+                    None,
+                    vec![Operand::Str(kind.into())],
+                    "void",
+                )],
             ));
             m
         };
         let r = VMCore::new().execute(&mut build("Trap.User"), "main", &[]);
-        assert_eq!(lang83_trap_kind(r.map(|o| o.unwrap_or(Value::Null))), "Trap.User");
+        assert_eq!(
+            lang83_trap_kind(r.map(|o| o.unwrap_or(Value::Null))),
+            "Trap.User"
+        );
         let r = VMCore::new().execute(&mut build("Not.A.Kind"), "main", &[]);
         assert!(matches!(r, Err(crate::errors::VMError::Custom(_))), "{r:?}");
     }

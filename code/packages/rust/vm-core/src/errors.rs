@@ -28,10 +28,7 @@ pub enum VMError {
     /// No handler registered for the given opcode mnemonic.
     UnknownOpcode(String),
     /// A `call` instruction would exceed the maximum call-stack depth.
-    FrameOverflow {
-        depth: usize,
-        callee: String,
-    },
+    FrameOverflow { depth: usize, callee: String },
     /// An instruction references a variable name that has no register slot.
     UndefinedVariable(String),
     /// A value has the wrong runtime type (raised by `type_assert` and casts).
@@ -125,15 +122,16 @@ impl fmt::Display for VMError {
                 write!(f, "no handler for opcode {op:?}")
             }
             VMError::FrameOverflow { depth, callee } => {
-                write!(
-                    f,
-                    "call stack depth {depth} exceeded calling {callee:?}"
-                )
+                write!(f, "call stack depth {depth} exceeded calling {callee:?}")
             }
             VMError::UndefinedVariable(name) => {
                 write!(f, "undefined variable {name:?}")
             }
-            VMError::TypeError { expected, actual, context } => {
+            VMError::TypeError {
+                expected,
+                actual,
+                context,
+            } => {
                 write!(
                     f,
                     "type error in {context}: expected {expected:?}, got {actual:?}"
@@ -144,14 +142,22 @@ impl fmt::Display for VMError {
             VMError::UndefinedLabel { label, function } => {
                 write!(f, "undefined label {label:?} in function {function:?}")
             }
-            VMError::RegisterLimitExceeded { function, registers, limit } => {
+            VMError::RegisterLimitExceeded {
+                function,
+                registers,
+                limit,
+            } => {
                 write!(
                     f,
                     "function {function:?} needs {registers} registers, \
                      more than the {limit} a vm-core frame can hold"
                 )
             }
-            VMError::RegisterBudgetExceeded { function, slots, budget } => {
+            VMError::RegisterBudgetExceeded {
+                function,
+                slots,
+                budget,
+            } => {
                 write!(
                     f,
                     "function {function:?} would bring the call stack to {slots} register slots, \
@@ -180,20 +186,30 @@ mod tests {
 
     #[test]
     fn display_frame_overflow() {
-        let e = VMError::FrameOverflow { depth: 512, callee: "foo".into() };
+        let e = VMError::FrameOverflow {
+            depth: 512,
+            callee: "foo".into(),
+        };
         assert!(e.to_string().contains("512"));
         assert!(e.to_string().contains("foo"));
     }
 
     #[test]
     fn display_invalid_module_lists_every_error() {
-        let e = VMError::InvalidModule { errors: vec!["StrTooLong: a".into(), "StrTooLong: b".into()] };
-        assert_eq!(e.to_string(), "invalid IIR module: StrTooLong: a; StrTooLong: b");
+        let e = VMError::InvalidModule {
+            errors: vec!["StrTooLong: a".into(), "StrTooLong: b".into()],
+        };
+        assert_eq!(
+            e.to_string(),
+            "invalid IIR module: StrTooLong: a; StrTooLong: b"
+        );
     }
 
     #[test]
     fn display_trap_names_its_kind() {
-        let e = VMError::Trap { kind: "Trap.DivZero".into() };
+        let e = VMError::Trap {
+            kind: "Trap.DivZero".into(),
+        };
         assert_eq!(e.to_string(), "trap: Trap.DivZero");
     }
 

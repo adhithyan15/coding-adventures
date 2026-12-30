@@ -15,6 +15,16 @@ use crate::{Op, Outcome, Width, eval};
 /// engine is wired in.
 pub struct FakeVm;
 
+impl crate::check::EngineAdapter for FakeVm {
+    fn name(&self) -> &'static str {
+        "fake-vm"
+    }
+
+    fn run_cell(&mut self, cell: &crate::corpus::Cell) -> Outcome {
+        self.execute(cell.op, cell.a, cell.b, cell.width)
+    }
+}
+
 impl FakeVm {
     pub fn execute(&self, op: Op, a: i64, b: i64, width: Width) -> Outcome {
         eval(op, a, b, width)
@@ -65,10 +75,71 @@ impl FakeBackend {
     }
 }
 
+impl crate::check::EngineAdapter for FakeBackend {
+    fn name(&self) -> &'static str {
+        "fake-backend"
+    }
+
+    fn run_cell(&mut self, cell: &crate::corpus::Cell) -> Outcome {
+        self.execute(cell.op, cell.a, cell.b, cell.width)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::corpus::boundary_cells;
+    use crate::check::check_engine;
+    use crate::corpus::{boundary_cells, full_corpus};
+
+    /// The gate itself, inside the crate: both doubles run the FULL corpus
+    /// through `check_engine`. Empty means the harness, the corpus, and the
+    /// runner agree — before any real engine is ever wired in.
+    #[test]
+    fn adapters_name_themselves_for_mismatch_reports() {
+        use crate::check::EngineAdapter;
+        assert_eq!(FakeVm.name(), "fake-vm");
+        assert_eq!(FakeBackend::new().name(), "fake-backend");
+    }
+
+    #[test]
+    fn check_engine_accepts_both_doubles_on_the_full_corpus() {
+        let cells = full_corpus();
+        let mismatches = check_engine(&mut FakeVm, &cells);
+        assert!(mismatches.is_empty(), "fake VM diverged: {mismatches:?}");
+        let mut backend = FakeBackend::new();
+        let mismatches = check_engine(&mut backend, &cells);
+        assert!(mismatches.is_empty(), "fake backend diverged: {mismatches:?}");
+        assert_eq!(backend.lowered_count(), cells.len());
+    }
+
+    /// The runner reports divergences exactly: a deliberately broken engine
+    /// yields one mismatch per wrong cell, naming the engine and the cell.
+    #[test]
+    fn check_engine_reports_a_broken_engine_cell_by_cell() {
+        struct OffByOne;
+        impl crate::check::EngineAdapter for OffByOne {
+            fn name(&self) -> &'static str {
+                "off-by-one"
+            }
+            fn run_cell(&mut self, cell: &crate::corpus::Cell) -> Outcome {
+                match eval(cell.op, cell.a, cell.b, cell.width) {
+                    Outcome::Value(v) => Outcome::Value(v.wrapping_add(1)),
+                    other => other,
+                }
+            }
+        }
+        let cells = boundary_cells();
+        let mismatches = check_engine(&mut OffByOne, &cells);
+        assert!(!mismatches.is_empty());
+        assert!(mismatches.iter().all(|m| m.engine == "off-by-one"));
+        assert!(mismatches.iter().all(|m| !m.cell.is_empty()));
+        // Traps still agree — only value cells diverge.
+        let value_cells = cells
+            .iter()
+            .filter(|c| matches!(eval(c.op, c.a, c.b, c.width), Outcome::Value(_)))
+            .count();
+        assert_eq!(mismatches.len(), value_cells);
+    }
 
     #[test]
     fn doubles_agree_with_the_oracle_on_boundaries() {

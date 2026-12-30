@@ -116,4 +116,12 @@ mod tests {
         }
         assert_eq!(r.addr(), 0x2000, "the write through as_mut_ptr updated the HeapRef itself");
     }
+
+    #[test]
+    fn display_names_null_and_hex_refs() {
+        assert_eq!(HeapRef::NULL.to_string(), "null");
+        assert!(HeapRef::new(0).is_null());
+        assert!(!HeapRef::new(0x10042).is_null());
+        assert_eq!(HeapRef::new(0x10042).to_string(), "ref(0x10042)");
+    }
 }

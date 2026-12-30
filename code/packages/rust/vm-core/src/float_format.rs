@@ -67,7 +67,10 @@
 /// The internal core; [`shortest_digits`] (the LANG83 PR7b `f64_digits` /
 /// `f64_exp10` answer) reads it as an integer.
 fn shortest_digit_string(x: f64) -> (String, i32) {
-    debug_assert!(x.is_finite() && x != 0.0, "shortest_digit_string needs a finite non-zero value");
+    debug_assert!(
+        x.is_finite() && x != 0.0,
+        "shortest_digit_string needs a finite non-zero value"
+    );
     // `{:e}` of a positive float is `d[.ddd]e[-]n`: the mantissa's digits ARE
     // the shortest digits, and `n` is the exponent of the first one.
     let (digits, e10) = split_sci(&format!("{:e}", x.abs()));
@@ -162,13 +165,19 @@ fn split_sci(sci: &str) -> (String, i32) {
     let (mantissa, exponent) = sci.split_once('e').unwrap_or((sci, "0"));
     let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
     let trimmed = digits.trim_end_matches('0');
-    let digits = if trimmed.is_empty() { "0".to_string() } else { trimmed.to_string() };
+    let digits = if trimmed.is_empty() {
+        "0".to_string()
+    } else {
+        trimmed.to_string()
+    };
     (digits, exponent.parse::<i32>().unwrap_or(0))
 }
 
 /// `true` if the decimal `0.<digits> × 10^(e10+1)` reads back as exactly `x`.
 fn reads_back_as(digits: &str, e10: i32, x: f64) -> bool {
-    format!("0.{digits}e{}", e10 + 1).parse::<f64>().is_ok_and(|y| y.to_bits() == x.to_bits())
+    format!("0.{digits}e{}", e10 + 1)
+        .parse::<f64>()
+        .is_ok_and(|y| y.to_bits() == x.to_bits())
 }
 
 /// Rust's shortest mode rounds an exact tie up. If `digits` (odd last digit)
@@ -199,7 +208,14 @@ fn even_tie_neighbour(x: f64, digits: &str, e10: i32) -> Option<(String, i32)> {
     };
     let (cand_digits, cand_e10) = candidate;
     let trimmed = cand_digits.trim_end_matches('0');
-    let cand = (if trimmed.is_empty() { "0".to_string() } else { trimmed.to_string() }, cand_e10);
+    let cand = (
+        if trimmed.is_empty() {
+            "0".to_string()
+        } else {
+            trimmed.to_string()
+        },
+        cand_e10,
+    );
     reads_back_as(&cand.0, cand.1, x).then_some(cand)
 }
 
@@ -270,7 +286,10 @@ mod tests {
         let tie = 1_072_012_167_405_248.0 + 0.25;
         assert_eq!(shortest_digits(tie), (10720121674052482, 15));
         // Python prints 5.960464477539062e-07.
-        assert_eq!(shortest_digits(5.960464477539063e-7), (5960464477539062, -7));
+        assert_eq!(
+            shortest_digits(5.960464477539063e-7),
+            (5960464477539062, -7)
+        );
         assert_eq!(increment_digits("1299", 3), ("1300".to_string(), 3));
         assert_eq!(increment_digits("999", 3), ("1".to_string(), 4));
     }
@@ -290,8 +309,19 @@ mod tests {
         }
         assert_eq!(shortest_digits(1.5), (15, 0));
         assert_eq!(shortest_digits(1e21), (1, 21));
-        for (x, class) in [(0.0, 0), (-0.0, 0), (f64::INFINITY, 2), (f64::NEG_INFINITY, 2), (f64::NAN, 3), (-f64::NAN, 3)] {
-            assert_eq!((f64_class(x), f64_digits(x), f64_exp10(x)), (class, 0, 0), "{x:e}");
+        for (x, class) in [
+            (0.0, 0),
+            (-0.0, 0),
+            (f64::INFINITY, 2),
+            (f64::NEG_INFINITY, 2),
+            (f64::NAN, 3),
+            (-f64::NAN, 3),
+        ] {
+            assert_eq!(
+                (f64_class(x), f64_digits(x), f64_exp10(x)),
+                (class, 0, 0),
+                "{x:e}"
+            );
         }
         assert_eq!(f64_class(-5e-324), 1, "subnormals are class 1");
     }
@@ -300,23 +330,43 @@ mod tests {
     /// such: one digit fewer (rounded either way) never reads back.
     #[test]
     fn shortest_digits_round_trip() {
+        // Fixed single-digit values first: the random stream below almost
+        // never yields `n == 1`, which would leave the `n > 1` false edge
+        // unexecuted.
         let mut state = 0x9E37_79B9_7F4A_7C15_u64;
-        for _ in 0..20_000 {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            let x = f64::from_bits(state);
+        for i in 0..20_004 {
+            let x = match i {
+                0 => 1.0,
+                1 => 5.0,
+                2 => 1e100,
+                3 => 0.5,
+                _ => {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    f64::from_bits(state)
+                }
+            };
             if !x.is_finite() || x == 0.0 {
                 continue;
             }
             let (d, e10) = shortest_digits(x);
             let n = d.to_string().len() as i32;
             let back: f64 = format!("{d}e{}", e10 - n + 1).parse().unwrap();
-            assert_eq!(back.to_bits(), x.abs().to_bits(), "{d}e{} does not read back as {x:e}", e10 - n + 1);
+            assert_eq!(
+                back.to_bits(),
+                x.abs().to_bits(),
+                "{d}e{} does not read back as {x:e}",
+                e10 - n + 1
+            );
             if n > 1 {
                 for shorter in [d / 10, d / 10 + 1] {
                     let y: f64 = format!("{shorter}e{}", e10 - n + 2).parse().unwrap();
-                    assert_ne!(y.to_bits(), x.abs().to_bits(), "{x:e}: {shorter} is shorter than {d}");
+                    assert_ne!(
+                        y.to_bits(),
+                        x.abs().to_bits(),
+                        "{x:e}: {shorter} is shorter than {d}"
+                    );
                 }
             }
         }

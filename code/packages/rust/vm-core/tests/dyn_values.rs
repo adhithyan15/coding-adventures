@@ -50,23 +50,48 @@ fn run(instrs: Vec<IIRInstr>) -> Result<Option<Value>, VMError> {
 fn round_trip(mut value_instrs: Vec<IIRInstr>) -> Value {
     value_instrs.extend([
         ins("alloc", Some("c"), vec![], "ref<LispyPair>"),
-        ins("field_store", None, vec![var("c"), Operand::Int(0), var("v")], "void"),
-        ins("field_load", Some("r"), vec![var("c"), Operand::Int(0)], "ref<any>"),
+        ins(
+            "field_store",
+            None,
+            vec![var("c"), Operand::Int(0), var("v")],
+            "void",
+        ),
+        ins(
+            "field_load",
+            Some("r"),
+            vec![var("c"), Operand::Int(0)],
+            "ref<any>",
+        ),
         ins("ret", None, vec![var("r")], "any"),
     ]);
-    run(value_instrs).expect("round trip runs").expect("returns a value")
+    run(value_instrs)
+        .expect("round trip runs")
+        .expect("returns a value")
 }
 
 /// nil, `#f`, `#t` and a symbol each come back out of a cell as themselves.
 #[test]
 fn dynamic_scalars_round_trip_through_a_field() {
-    assert_eq!(round_trip(vec![builtin("v", "dyn_nil", vec![])]), Value::Null);
     assert_eq!(
-        round_trip(vec![ins("const", Some("v"), vec![Operand::Bool(true)], "bool")]),
+        round_trip(vec![builtin("v", "dyn_nil", vec![])]),
+        Value::Null
+    );
+    assert_eq!(
+        round_trip(vec![ins(
+            "const",
+            Some("v"),
+            vec![Operand::Bool(true)],
+            "bool"
+        )]),
         Value::Bool(true)
     );
     assert_eq!(
-        round_trip(vec![ins("const", Some("v"), vec![Operand::Bool(false)], "bool")]),
+        round_trip(vec![ins(
+            "const",
+            Some("v"),
+            vec![Operand::Bool(false)],
+            "bool"
+        )]),
         Value::Bool(false)
     );
     let sym = round_trip(vec![
@@ -75,7 +100,10 @@ fn dynamic_scalars_round_trip_through_a_field() {
     ]);
     assert_eq!(sym, Value::Symbol(1), "the second name interned");
     // The integer 0 and nil stay different values after the trip.
-    assert_eq!(round_trip(vec![ins("const", Some("v"), vec![Operand::Int(0)], "i64")]), Value::Int(0));
+    assert_eq!(
+        round_trip(vec![ins("const", Some("v"), vec![Operand::Int(0)], "i64")]),
+        Value::Int(0)
+    );
 }
 
 /// A symbol whose id needs the high bit of the 32-bit id field still decodes
@@ -99,8 +127,18 @@ fn nil_read_from_a_cell_is_nil_not_zero() {
     let got = run(vec![
         builtin("nil", "dyn_nil", vec![]),
         ins("alloc", Some("c"), vec![], "ref<LispyPair>"),
-        ins("field_store", None, vec![var("c"), Operand::Int(1), var("nil")], "void"),
-        ins("field_load", Some("cdr"), vec![var("c"), Operand::Int(1)], "ref<any>"),
+        ins(
+            "field_store",
+            None,
+            vec![var("c"), Operand::Int(1), var("nil")],
+            "void",
+        ),
+        ins(
+            "field_load",
+            Some("cdr"),
+            vec![var("c"), Operand::Int(1)],
+            "ref<any>",
+        ),
         builtin("t", "dyn_tag", vec![var("cdr")]),
         builtin("n", "dyn_is_nil", vec![var("cdr")]),
         ins("const", Some("zero"), vec![Operand::Int(0)], "i64"),
@@ -149,14 +187,26 @@ fn is_null_accepts_dyn_nil() {
 #[test]
 fn floats_and_strings_are_still_refused_by_a_field() {
     for v in [Operand::Float(1.5), Operand::Str("s".into())] {
-        let ty = if matches!(v, Operand::Float(_)) { "f64" } else { "str" };
+        let ty = if matches!(v, Operand::Float(_)) {
+            "f64"
+        } else {
+            "str"
+        };
         let err = run(vec![
             ins("const", Some("v"), vec![v], ty),
             ins("alloc", Some("c"), vec![], "ref<LispyPair>"),
-            ins("field_store", None, vec![var("c"), Operand::Int(0), var("v")], "void"),
+            ins(
+                "field_store",
+                None,
+                vec![var("c"), Operand::Int(0), var("v")],
+                "void",
+            ),
             ins("ret_void", None, vec![], "void"),
         ])
         .unwrap_err();
-        assert!(format!("{err:?}").contains("unsupported value kind"), "{err:?}");
+        assert!(
+            format!("{err:?}").contains("unsupported value kind"),
+            "{err:?}"
+        );
     }
 }

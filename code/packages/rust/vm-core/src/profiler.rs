@@ -40,8 +40,8 @@
 //! assert_eq!(instr.observed_type.as_deref(), Some("u8"));
 //! ```
 
-use interpreter_ir::instr::IIRInstr;
 use crate::value::Value;
+use interpreter_ir::instr::IIRInstr;
 
 /// Map a `Value` to the IIR type string the profiler should record.
 ///
@@ -130,13 +130,21 @@ mod tests {
     use interpreter_ir::instr::Operand;
 
     fn any_instr() -> IIRInstr {
-        IIRInstr::new("add", Some("v0".into()),
-            vec![Operand::Var("a".into())], "any")
+        IIRInstr::new(
+            "add",
+            Some("v0".into()),
+            vec![Operand::Var("a".into())],
+            "any",
+        )
     }
 
     fn typed_instr() -> IIRInstr {
-        IIRInstr::new("add", Some("v0".into()),
-            vec![Operand::Var("a".into())], "u8")
+        IIRInstr::new(
+            "add",
+            Some("v0".into()),
+            vec![Operand::Var("a".into())],
+            "u8",
+        )
     }
 
     #[test]
@@ -163,8 +171,8 @@ mod tests {
     fn polymorphic_after_two_types() {
         let mut profiler = VMProfiler::new();
         let mut instr = any_instr();
-        profiler.observe(&mut instr, &Value::Int(10));   // u8
-        profiler.observe(&mut instr, &Value::Int(300));  // u16
+        profiler.observe(&mut instr, &Value::Int(10)); // u8
+        profiler.observe(&mut instr, &Value::Int(300)); // u16
         assert!(instr.is_polymorphic());
     }
 

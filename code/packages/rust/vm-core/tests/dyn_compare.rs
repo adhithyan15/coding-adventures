@@ -48,7 +48,12 @@ fn branch_on_param(op: &str, arg: i64) -> IIRModule {
         "any",
         vec![
             ins("const", Some("zero"), vec![Operand::Int(0)], "i64"),
-            ins("call_builtin", Some("r"), vec![var(op), var("x"), var("zero")], "any"),
+            ins(
+                "call_builtin",
+                Some("r"),
+                vec![var(op), var("x"), var("zero")],
+                "any",
+            ),
             ins("jmp_if_false", None, vec![var("r"), var("else")], "void"),
             ins("const", Some("a"), vec![Operand::Int(42)], "i64"),
             ins("ret", None, vec![var("a")], "any"),
@@ -120,7 +125,12 @@ fn a_string_operand_is_a_type_error() {
         vec![
             ins("const", Some("s"), vec![Operand::Str("a".into())], "str"),
             ins("const", Some("one"), vec![Operand::Int(1)], "i64"),
-            ins("call_builtin", Some("r"), vec![var("<"), var("s"), var("one")], "any"),
+            ins(
+                "call_builtin",
+                Some("r"),
+                vec![var("<"), var("s"), var("one")],
+                "any",
+            ),
             ins("ret", None, vec![var("r")], "any"),
         ],
     );
@@ -136,7 +146,12 @@ fn a_string_operand_is_a_type_error() {
 fn pair_p_on_a_real_cell_nil_and_an_atom() {
     let probe = |subject: Vec<IIRInstr>| {
         let mut body = subject;
-        body.push(ins("call_builtin", Some("p"), vec![var("pair?"), var("x")], "any"));
+        body.push(ins(
+            "call_builtin",
+            Some("p"),
+            vec![var("pair?"), var("x")],
+            "any",
+        ));
         body.push(ins("ret", None, vec![var("p")], "any"));
         let mut m = IIRModule::new("pair_p", "twig");
         m.add_or_replace(IIRFunction::new("main", vec![], "any", body));
@@ -146,11 +161,26 @@ fn pair_p_on_a_real_cell_nil_and_an_atom() {
         ins("const", Some("one"), vec![Operand::Int(1)], "i64"),
         ins("const", Some("two"), vec![Operand::Int(2)], "i64"),
         ins("alloc", Some("x"), vec![], "ref<LispyPair>"),
-        ins("field_store", None, vec![var("x"), Operand::Int(0), var("one")], "void"),
-        ins("field_store", None, vec![var("x"), Operand::Int(1), var("two")], "void"),
+        ins(
+            "field_store",
+            None,
+            vec![var("x"), Operand::Int(0), var("one")],
+            "void",
+        ),
+        ins(
+            "field_store",
+            None,
+            vec![var("x"), Operand::Int(1), var("two")],
+            "void",
+        ),
     ];
     assert_eq!(probe(cell), Some(Value::Bool(true)), "(pair? (cons 1 2))");
-    let nil = vec![ins("const", Some("x"), vec![Operand::Int(0)], "ref<LispyPair>")];
+    let nil = vec![ins(
+        "const",
+        Some("x"),
+        vec![Operand::Int(0)],
+        "ref<LispyPair>",
+    )];
     assert_eq!(probe(nil), Some(Value::Bool(false)), "(pair? '())");
     let atom = vec![ins("const", Some("x"), vec![Operand::Int(42)], "i64")];
     assert_eq!(probe(atom), Some(Value::Bool(false)), "(pair? 42)");

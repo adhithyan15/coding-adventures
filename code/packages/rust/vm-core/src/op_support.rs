@@ -17,8 +17,7 @@
 //! list to forget.
 
 use interpreter_ir::op_registry::{
-    lookup, OpFamily, OpKind, OpSupport, NOT_YET_LOWERED_PR1B, NO_TAGGED_WORD_RUNTIME,
-    STANDARD_OPS,
+    lookup, OpFamily, OpKind, OpSupport, NOT_YET_LOWERED_PR1B, NO_TAGGED_WORD_RUNTIME, STANDARD_OPS,
 };
 
 use crate::builtins::BuiltinRegistry;
@@ -64,7 +63,10 @@ pub fn op_support(name: &str) -> OpSupport {
 /// The VM's full `OP_SUPPORT` table, derived from [`op_support`] for every
 /// registry entry (the other backends publish theirs as a `const`).
 pub fn op_support_table() -> Vec<(&'static str, OpSupport)> {
-    STANDARD_OPS.iter().map(|s| (s.name, op_support(s.name))).collect()
+    STANDARD_OPS
+        .iter()
+        .map(|s| (s.name, op_support(s.name)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -101,8 +103,13 @@ mod tests {
 
     /// The five `Dynamic` primitives the VM lowers over its own `Value` kinds
     /// (#18470).
-    const VM_DYNAMIC_PRIMITIVES: &[&str] =
-        &["dyn_tag", "dyn_is_nil", "dyn_is_pair", "dyn_nil", "dyn_symbol"];
+    const VM_DYNAMIC_PRIMITIVES: &[&str] = &[
+        "dyn_tag",
+        "dyn_is_nil",
+        "dyn_is_pair",
+        "dyn_nil",
+        "dyn_symbol",
+    ];
 
     /// Before #18470 the VM refused all ten `Dynamic` primitives.
     #[test]

@@ -100,11 +100,11 @@
 //! assert_eq!(result, Value::Int(42));
 //! ```
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
 use crate::errors::VMError;
 use crate::io::{SharedSink, StdoutSink};
 use crate::value::Value;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 /// Signature for a built-in handler: takes a slice of arguments, returns a
 /// result value or a VMError.
@@ -416,9 +416,7 @@ impl BuiltinRegistry {
         // Useful for writing self-checking IIR programs in tests.
         reg.register("assert_eq", |args| {
             if args.len() < 2 {
-                return Err(VMError::Custom(
-                    "assert_eq requires 2 arguments".into(),
-                ));
+                return Err(VMError::Custom("assert_eq requires 2 arguments".into()));
             }
             if args[0] != args[1] {
                 Err(VMError::Custom(format!(
@@ -533,7 +531,9 @@ impl BuiltinRegistry {
             }
         });
         let symbols = std::sync::Mutex::new(SymbolTable::default());
-        reg.register("dyn_symbol", move |args: &[Value]| intern_symbol(&symbols, args));
+        reg.register("dyn_symbol", move |args: &[Value]| {
+            intern_symbol(&symbols, args)
+        });
 
         reg
     }
@@ -563,11 +563,16 @@ impl BuiltinRegistry {
         // `0xA9` reaches the sink exactly as stored.
         let str_sink = sink.clone();
         self.register("print_str", move |args| {
-            let s = args.first()
+            let s = args
+                .first()
                 .and_then(Value::as_bytes)
                 .ok_or_else(|| VMError::TypeError {
                     expected: "str".into(),
-                    actual: args.first().map(Value::iir_type_name).unwrap_or("missing").into(),
+                    actual: args
+                        .first()
+                        .map(Value::iir_type_name)
+                        .unwrap_or("missing")
+                        .into(),
                     context: "print_str".into(),
                 })?;
             write_through(&str_sink, "print_str", s)
@@ -578,11 +583,18 @@ impl BuiltinRegistry {
         // ALGOL program with UnknownOpcode.
         let i64_sink = sink.clone();
         self.register("print_i64", move |args| {
-            let n = args.first().and_then(Value::as_i64).ok_or_else(|| VMError::TypeError {
-                expected: "integer".into(),
-                actual: args.first().map(Value::iir_type_name).unwrap_or("missing").into(),
-                context: "print_i64".into(),
-            })?;
+            let n = args
+                .first()
+                .and_then(Value::as_i64)
+                .ok_or_else(|| VMError::TypeError {
+                    expected: "integer".into(),
+                    actual: args
+                        .first()
+                        .map(Value::iir_type_name)
+                        .unwrap_or("missing")
+                        .into(),
+                    context: "print_i64".into(),
+                })?;
             write_through(&i64_sink, "print_i64", format!("{n}\n").as_bytes())
         });
 
@@ -590,22 +602,36 @@ impl BuiltinRegistry {
         // `print(x, end="")`). Same sink and flush discipline as print_i64.
         let write_sink = sink.clone();
         self.register("write_i64", move |args| {
-            let n = args.first().and_then(Value::as_i64).ok_or_else(|| VMError::TypeError {
-                expected: "integer".into(),
-                actual: args.first().map(Value::iir_type_name).unwrap_or("missing").into(),
-                context: "write_i64".into(),
-            })?;
+            let n = args
+                .first()
+                .and_then(Value::as_i64)
+                .ok_or_else(|| VMError::TypeError {
+                    expected: "integer".into(),
+                    actual: args
+                        .first()
+                        .map(Value::iir_type_name)
+                        .unwrap_or("missing")
+                        .into(),
+                    context: "write_i64".into(),
+                })?;
             write_through(&write_sink, "write_i64", format!("{n}").as_bytes())
         });
 
         // putchar — the low byte of an integer.
         let putchar_sink = sink.clone();
         self.register("putchar", move |args| {
-            let n = args.first().and_then(Value::as_i64).ok_or_else(|| VMError::TypeError {
-                expected: "integer".into(),
-                actual: args.first().map(Value::iir_type_name).unwrap_or("missing").into(),
-                context: "putchar".into(),
-            })?;
+            let n = args
+                .first()
+                .and_then(Value::as_i64)
+                .ok_or_else(|| VMError::TypeError {
+                    expected: "integer".into(),
+                    actual: args
+                        .first()
+                        .map(Value::iir_type_name)
+                        .unwrap_or("missing")
+                        .into(),
+                    context: "putchar".into(),
+                })?;
             write_through(&putchar_sink, "putchar", &[(n & 0xFF) as u8])
         });
     }
@@ -681,7 +707,8 @@ mod tests {
     fn assert_eq_passes() {
         let reg = BuiltinRegistry::new();
         assert_eq!(
-            reg.call("assert_eq", &[Value::Int(42), Value::Int(42)]).unwrap(),
+            reg.call("assert_eq", &[Value::Int(42), Value::Int(42)])
+                .unwrap(),
             Value::Null
         );
     }
@@ -689,7 +716,9 @@ mod tests {
     #[test]
     fn assert_eq_fails() {
         let reg = BuiltinRegistry::new();
-        assert!(reg.call("assert_eq", &[Value::Int(1), Value::Int(2)]).is_err());
+        assert!(reg
+            .call("assert_eq", &[Value::Int(1), Value::Int(2)])
+            .is_err());
     }
 
     // ── E6d dynamic-dispatch builtins ───────────────────────────────────────
@@ -697,16 +726,27 @@ mod tests {
     #[test]
     fn dyn_eq_returns_boolean() {
         let reg = BuiltinRegistry::new();
-        assert_eq!(reg.call("=", &[Value::Int(1), Value::Int(1)]).unwrap(), Value::Bool(true));
-        assert_eq!(reg.call("=", &[Value::Int(1), Value::Int(2)]).unwrap(), Value::Bool(false));
-        // Cross-kind values are simply unequal, never an error (dynamic equality).
-        assert_eq!(reg.call("=", &[Value::Int(0), Value::Null]).unwrap(), Value::Bool(false));
         assert_eq!(
-            reg.call("equal?", &[Value::Int(1 << 29), Value::Int(1 << 29)]).unwrap(),
+            reg.call("=", &[Value::Int(1), Value::Int(1)]).unwrap(),
             Value::Bool(true)
         );
         assert_eq!(
-            reg.call("equal?", &[Value::Int(1 << 29), Value::Int((1 << 29) + 1)]).unwrap(),
+            reg.call("=", &[Value::Int(1), Value::Int(2)]).unwrap(),
+            Value::Bool(false)
+        );
+        // Cross-kind values are simply unequal, never an error (dynamic equality).
+        assert_eq!(
+            reg.call("=", &[Value::Int(0), Value::Null]).unwrap(),
+            Value::Bool(false)
+        );
+        assert_eq!(
+            reg.call("equal?", &[Value::Int(1 << 29), Value::Int(1 << 29)])
+                .unwrap(),
+            Value::Bool(true)
+        );
+        assert_eq!(
+            reg.call("equal?", &[Value::Int(1 << 29), Value::Int((1 << 29) + 1)])
+                .unwrap(),
             Value::Bool(false)
         );
     }
@@ -714,13 +754,30 @@ mod tests {
     #[test]
     fn dyn_arith_computes_and_wraps() {
         let reg = BuiltinRegistry::new();
-        assert_eq!(reg.call("+", &[Value::Int(20), Value::Int(22)]).unwrap(), Value::Int(42));
-        assert_eq!(reg.call("-", &[Value::Int(50), Value::Int(8)]).unwrap(), Value::Int(42));
-        assert_eq!(reg.call("*", &[Value::Int(6), Value::Int(7)]).unwrap(), Value::Int(42));
+        assert_eq!(
+            reg.call("+", &[Value::Int(20), Value::Int(22)]).unwrap(),
+            Value::Int(42)
+        );
+        assert_eq!(
+            reg.call("-", &[Value::Int(50), Value::Int(8)]).unwrap(),
+            Value::Int(42)
+        );
+        assert_eq!(
+            reg.call("*", &[Value::Int(6), Value::Int(7)]).unwrap(),
+            Value::Int(42)
+        );
         // Integer overflow wraps (the i64 tagged-value model), never panics.
-        assert_eq!(reg.call("+", &[Value::Int(i64::MAX), Value::Int(1)]).unwrap(), Value::Int(i64::MIN));
+        assert_eq!(
+            reg.call("+", &[Value::Int(i64::MAX), Value::Int(1)])
+                .unwrap(),
+            Value::Int(i64::MIN)
+        );
         // Floats compute in f64.
-        assert_eq!(reg.call("+", &[Value::Float(1.5), Value::Float(2.0)]).unwrap(), Value::Float(3.5));
+        assert_eq!(
+            reg.call("+", &[Value::Float(1.5), Value::Float(2.0)])
+                .unwrap(),
+            Value::Float(3.5)
+        );
     }
 
     #[test]
@@ -730,7 +787,10 @@ mod tests {
         assert!(reg.call("=", &[Value::Int(1)]).is_err(), "wrong arity");
         assert!(reg.call("equal?", &[Value::Int(1)]).is_err(), "wrong arity");
         assert!(
-            matches!(reg.call("*", &[Value::Int(1), Value::Null]), Err(VMError::TypeError { .. })),
+            matches!(
+                reg.call("*", &[Value::Int(1), Value::Null]),
+                Err(VMError::TypeError { .. })
+            ),
             "non-numeric operand is a clean type error"
         );
     }
@@ -779,7 +839,8 @@ mod tests {
     #[test]
     fn dyn_compare_floats() {
         let reg = BuiltinRegistry::new();
-        let f = |op: &str, a: f64, b: f64| reg.call(op, &[Value::Float(a), Value::Float(b)]).unwrap();
+        let f =
+            |op: &str, a: f64, b: f64| reg.call(op, &[Value::Float(a), Value::Float(b)]).unwrap();
         assert_eq!(f("<", -1.5, 0.0), Value::Bool(true));
         assert_eq!(f(">=", 2.0, 2.0), Value::Bool(true));
         assert_eq!(f(">", 2.0, 2.0), Value::Bool(false));
@@ -806,16 +867,45 @@ mod tests {
             for (a, b) in bad {
                 let err = reg.call(op, &[a.clone(), b.clone()]).unwrap_err();
                 match err {
-                    VMError::TypeError { context, .. } => assert!(context.contains(op), "{context}"),
+                    VMError::TypeError { context, .. } => {
+                        assert!(context.contains(op), "{context}")
+                    }
                     other => panic!("{op} {a:?} {b:?}: expected TypeError, got {other:?}"),
                 }
             }
-            assert!(reg.call(op, &[Value::Int(1)]).is_err(), "{op} with one argument");
             assert!(
-                reg.call(op, &[Value::Int(1), Value::Int(2), Value::Int(3)]).is_err(),
+                reg.call(op, &[Value::Int(1)]).is_err(),
+                "{op} with one argument"
+            );
+            assert!(
+                reg.call(op, &[Value::Int(1), Value::Int(2), Value::Int(3)])
+                    .is_err(),
                 "{op} has no chained form"
             );
         }
+    }
+
+    /// The `unreachable!` arms are registration contracts, not value errors:
+    /// a new symbol reaching the inner match is a registration bug and must
+    /// fail loudly. (Also covers the defensive arms.)
+    #[test]
+    #[should_panic(expected = "dyn_arith is only registered for + - *")]
+    fn dyn_arith_panics_on_an_unregistered_symbol() {
+        let _ = dyn_arith("/", &[Value::Int(1), Value::Int(2)]);
+    }
+
+    #[test]
+    #[should_panic(expected = "dyn_compare is only registered for < <= > >=")]
+    fn dyn_compare_panics_on_an_unregistered_symbol() {
+        let _ = dyn_compare("==", &[Value::Int(1), Value::Int(2)]);
+    }
+
+    /// The float `unreachable!` is a separate site from the integer one: an
+    /// unregistered symbol over float operands must fail loudly too.
+    #[test]
+    #[should_panic(expected = "dyn_arith is only registered for + - *")]
+    fn dyn_arith_float_panics_on_an_unregistered_symbol() {
+        let _ = dyn_arith("/", &[Value::Float(1.0), Value::Float(2.0)]);
     }
 
     /// `pair?`: a live heap cell is a pair; nil (both of its shapes on this
@@ -824,13 +914,34 @@ mod tests {
     fn pair_p_distinguishes_cells_from_nil_and_atoms() {
         let reg = BuiltinRegistry::new();
         let pair = |v: Value| reg.call("pair?", &[v]).unwrap();
-        assert_eq!(pair(Value::HeapRef(gc_core::HeapRef::new(0x1000))), Value::Bool(true));
-        assert_eq!(pair(Value::HeapRef(gc_core::HeapRef::NULL)), Value::Bool(false), "null ref is nil");
-        assert_eq!(pair(Value::Int(0)), Value::Bool(false), "`const 0 : ref<LispyPair>` nil");
-        for atom in [Value::Int(42), Value::Bool(true), Value::str("s"), Value::Float(1.5), Value::Null] {
+        assert_eq!(
+            pair(Value::HeapRef(gc_core::HeapRef::new(0x1000))),
+            Value::Bool(true)
+        );
+        assert_eq!(
+            pair(Value::HeapRef(gc_core::HeapRef::NULL)),
+            Value::Bool(false),
+            "null ref is nil"
+        );
+        assert_eq!(
+            pair(Value::Int(0)),
+            Value::Bool(false),
+            "`const 0 : ref<LispyPair>` nil"
+        );
+        for atom in [
+            Value::Int(42),
+            Value::Bool(true),
+            Value::str("s"),
+            Value::Float(1.5),
+            Value::Null,
+        ] {
             assert_eq!(pair(atom.clone()), Value::Bool(false), "{atom:?}");
         }
-        assert_eq!(pair(Value::Symbol(0)), Value::Bool(false), "a symbol is an atom");
+        assert_eq!(
+            pair(Value::Symbol(0)),
+            Value::Bool(false),
+            "a symbol is an atom"
+        );
         assert!(reg.call("pair?", &[]).is_err(), "pair? needs its argument");
         assert!(reg.call("pair?", &[Value::Int(1), Value::Int(2)]).is_err());
     }
@@ -866,7 +977,9 @@ mod tests {
         assert_eq!((DYN_TAG_INT, DYN_TAG_NIL, DYN_TAG_SYMBOL), (0, 1, 2));
         assert_eq!((DYN_TAG_FALSE, DYN_TAG_TRUE, DYN_TAG_PAIR), (3, 5, 7));
         assert!(reg.call("dyn_tag", &[]).is_err());
-        assert!(reg.call("dyn_tag", &[Value::Int(1), Value::Int(2)]).is_err());
+        assert!(reg
+            .call("dyn_tag", &[Value::Int(1), Value::Int(2)])
+            .is_err());
     }
 
     /// `dyn_is_nil`: nil is `Null` (or a null ref); the integer 0 is not nil,
@@ -876,8 +989,16 @@ mod tests {
         let reg = BuiltinRegistry::new();
         let nil = |v: Value| reg.call("dyn_is_nil", &[v]).unwrap();
         assert_eq!(nil(Value::Null), Value::Bool(true));
-        assert_eq!(nil(Value::HeapRef(gc_core::HeapRef::NULL)), Value::Bool(true));
-        for v in [Value::Int(0), Value::Bool(false), Value::Symbol(0), Value::str("")] {
+        assert_eq!(
+            nil(Value::HeapRef(gc_core::HeapRef::NULL)),
+            Value::Bool(true)
+        );
+        for v in [
+            Value::Int(0),
+            Value::Bool(false),
+            Value::Symbol(0),
+            Value::str(""),
+        ] {
             assert_eq!(nil(v.clone()), Value::Bool(false), "{v:?}");
         }
         assert!(reg.call("dyn_is_nil", &[]).is_err());
@@ -887,7 +1008,12 @@ mod tests {
     #[test]
     fn dyn_is_pair_matches_pair_p() {
         let reg = BuiltinRegistry::new();
-        for v in [Value::HeapRef(gc_core::HeapRef::new(0x1000)), Value::Null, Value::Int(0), Value::Symbol(1)] {
+        for v in [
+            Value::HeapRef(gc_core::HeapRef::new(0x1000)),
+            Value::Null,
+            Value::Int(0),
+            Value::Symbol(1),
+        ] {
             assert_eq!(
                 reg.call("dyn_is_pair", std::slice::from_ref(&v)).unwrap(),
                 reg.call("pair?", std::slice::from_ref(&v)).unwrap(),
@@ -916,7 +1042,11 @@ mod tests {
         assert_eq!(b, Value::Symbol(1));
         assert_eq!(sym("a"), a, "the same name is the same symbol");
         assert_ne!(a, b);
-        assert_ne!(a, Value::Int(0), "a symbol is not the integer its id happens to be");
+        assert_ne!(
+            a,
+            Value::Int(0),
+            "a symbol is not the integer its id happens to be"
+        );
         assert!(matches!(
             reg.call("dyn_symbol", &[Value::Int(0)]),
             Err(VMError::TypeError { .. })
@@ -924,7 +1054,10 @@ mod tests {
         assert!(reg.call("dyn_symbol", &[]).is_err());
         // A second registry has its own table.
         let other = BuiltinRegistry::new();
-        assert_eq!(other.call("dyn_symbol", &[Value::str("b")]).unwrap(), Value::Symbol(0));
+        assert_eq!(
+            other.call("dyn_symbol", &[Value::str("b")]).unwrap(),
+            Value::Symbol(0)
+        );
     }
 
     /// The table is capped by count, so a program cannot grow it without
@@ -933,9 +1066,16 @@ mod tests {
     fn dyn_symbol_table_is_capped() {
         let table = std::sync::Mutex::new(SymbolTable::default());
         for i in 0..MAX_SYMBOLS {
-            table.lock().unwrap().ids.insert(format!("s{i}").into_bytes(), i as u32);
+            table
+                .lock()
+                .unwrap()
+                .ids
+                .insert(format!("s{i}").into_bytes(), i as u32);
         }
-        assert!(intern_symbol(&table, &[Value::str("s0")]).is_ok(), "an old name still resolves");
+        assert!(
+            intern_symbol(&table, &[Value::str("s0")]).is_ok(),
+            "an old name still resolves"
+        );
         assert!(intern_symbol(&table, &[Value::str("new")]).is_err());
     }
 
@@ -946,21 +1086,38 @@ mod tests {
     fn dyn_symbol_names_are_capped_by_length_and_total_bytes() {
         let table = std::sync::Mutex::new(SymbolTable::default());
         let longest = "x".repeat(MAX_SYMBOL_NAME_BYTES);
-        assert_eq!(intern_symbol(&table, &[Value::str(&longest)]).unwrap(), Value::Symbol(0));
+        assert_eq!(
+            intern_symbol(&table, &[Value::str(&longest)]).unwrap(),
+            Value::Symbol(0)
+        );
         let too_long = "y".repeat(MAX_SYMBOL_NAME_BYTES + 1);
         let err = intern_symbol(&table, &[Value::str(too_long)]).unwrap_err();
         assert!(format!("{err:?}").contains("longer than"), "{err:?}");
-        assert_eq!(table.lock().unwrap().bytes, MAX_SYMBOL_NAME_BYTES, "the refused name is not counted");
+        assert_eq!(
+            table.lock().unwrap().bytes,
+            MAX_SYMBOL_NAME_BYTES,
+            "the refused name is not counted"
+        );
 
         // Fill the byte budget to one byte short, then a 2-byte name fails
         // and a 1-byte name fits exactly.
         table.lock().unwrap().bytes = MAX_SYMBOL_TABLE_BYTES - 1;
         let err = intern_symbol(&table, &[Value::str("ab")]).unwrap_err();
         assert!(format!("{err:?}").contains("exceed"), "{err:?}");
-        assert_eq!(intern_symbol(&table, &[Value::str("a")]).unwrap(), Value::Symbol(1));
+        assert_eq!(
+            intern_symbol(&table, &[Value::str("a")]).unwrap(),
+            Value::Symbol(1)
+        );
         assert_eq!(table.lock().unwrap().bytes, MAX_SYMBOL_TABLE_BYTES);
-        assert!(intern_symbol(&table, &[Value::str("b")]).is_err(), "the budget is full");
-        assert_eq!(intern_symbol(&table, &[Value::str(longest)]).unwrap(), Value::Symbol(0), "known names still resolve");
+        assert!(
+            intern_symbol(&table, &[Value::str("b")]).is_err(),
+            "the budget is full"
+        );
+        assert_eq!(
+            intern_symbol(&table, &[Value::str(longest)]).unwrap(),
+            Value::Symbol(0),
+            "known names still resolve"
+        );
     }
 
     /// The Lisp rules themselves are never builtins here (LANG83 PR7).
@@ -968,14 +1125,20 @@ mod tests {
     fn lisp_predicates_are_not_vm_builtins() {
         let reg = BuiltinRegistry::new();
         for name in ["number?", "symbol?", "boolean?", "list?", "not", "null?"] {
-            assert!(!reg.has(name), "{name} is a language's rule, emitted by its compiler");
+            assert!(
+                !reg.has(name),
+                "{name} is a language's rule, emitted by its compiler"
+            );
         }
     }
 
     #[test]
     fn unknown_builtin_errors() {
         let reg = BuiltinRegistry::new();
-        assert!(matches!(reg.call("no_such_fn", &[]), Err(VMError::UnknownOpcode(_))));
+        assert!(matches!(
+            reg.call("no_such_fn", &[]),
+            Err(VMError::UnknownOpcode(_))
+        ));
     }
 
     #[test]
@@ -985,7 +1148,10 @@ mod tests {
             let n = args.first().and_then(|v| v.as_i64()).unwrap_or(0);
             Ok(Value::Int(n * 2))
         });
-        assert_eq!(reg.call("double", &[Value::Int(21)]).unwrap(), Value::Int(42));
+        assert_eq!(
+            reg.call("double", &[Value::Int(21)]).unwrap(),
+            Value::Int(42)
+        );
     }
 
     #[test]
@@ -1002,9 +1168,18 @@ mod tests {
             assert!(matches!(err, VMError::TypeError { .. }), "{name}");
         }
         // The happy path writes to the process stdout and returns Null.
-        assert_eq!(reg.call("print_i64", &[Value::Int(7)]).unwrap(), Value::Null);
-        assert_eq!(reg.call("putchar", &[Value::Int(0x10A)]).unwrap(), Value::Null);
-        assert_eq!(reg.call("write_i64", &[Value::Int(i64::MIN)]).unwrap(), Value::Null);
+        assert_eq!(
+            reg.call("print_i64", &[Value::Int(7)]).unwrap(),
+            Value::Null
+        );
+        assert_eq!(
+            reg.call("putchar", &[Value::Int(0x10A)]).unwrap(),
+            Value::Null
+        );
+        assert_eq!(
+            reg.call("write_i64", &[Value::Int(i64::MIN)]).unwrap(),
+            Value::Null
+        );
     }
 
     /// LANG83 PR7e: the float writers are gone, and no default builtin
@@ -1014,7 +1189,10 @@ mod tests {
         let reg = BuiltinRegistry::new();
         for name in ["write_f64_py", "write_f64_js"] {
             assert!(!reg.has(name), "{name} was removed in LANG83 PR7e");
-            assert!(matches!(reg.call(name, &[Value::Float(1.5)]), Err(VMError::UnknownOpcode(_))));
+            assert!(matches!(
+                reg.call(name, &[Value::Float(1.5)]),
+                Err(VMError::UnknownOpcode(_))
+            ));
         }
         let names = reg.names();
         assert!(names.len() >= 7, "{names:?}");
@@ -1035,8 +1213,14 @@ mod tests {
     #[test]
     fn string_length_builtin_counts_bytes_and_refuses_non_strings() {
         let reg = BuiltinRegistry::new();
-        assert_eq!(reg.call("string-length", &[Value::str("HELLO")]).unwrap(), Value::Int(5));
-        assert_eq!(reg.call("string-length", &[Value::str("")]).unwrap(), Value::Int(0));
+        assert_eq!(
+            reg.call("string-length", &[Value::str("HELLO")]).unwrap(),
+            Value::Int(5)
+        );
+        assert_eq!(
+            reg.call("string-length", &[Value::str("")]).unwrap(),
+            Value::Int(0)
+        );
 
         let err = reg.call("string-length", &[Value::Int(42)]).unwrap_err();
         assert!(matches!(err, VMError::TypeError { .. }));

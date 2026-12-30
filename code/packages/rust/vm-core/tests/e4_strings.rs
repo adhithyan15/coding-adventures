@@ -50,9 +50,19 @@ fn assert_bounds_trap(err: vm_core::errors::VMError) {
 /// `str_index s, i` on "ABC" with `i` from a `const`.
 fn index_abc(i: i64) -> Vec<IIRInstr> {
     vec![
-        ins("str_const", Some("s"), vec![Operand::Str("ABC".into())], "str"),
+        ins(
+            "str_const",
+            Some("s"),
+            vec![Operand::Str("ABC".into())],
+            "str",
+        ),
         ins("const", Some("i"), vec![Operand::Int(i)], "i64"),
-        ins("str_index", Some("b"), vec![Operand::Var("s".into()), Operand::Var("i".into())], "i64"),
+        ins(
+            "str_index",
+            Some("b"),
+            vec![Operand::Var("s".into()), Operand::Var("i".into())],
+            "i64",
+        ),
         ins("ret", None, vec![Operand::Var("b".into())], "i64"),
     ]
 }
@@ -60,13 +70,22 @@ fn index_abc(i: i64) -> Vec<IIRInstr> {
 /// `str_slice s, a, b` on "ABC", returning the slice's length.
 fn slice_abc(a: i64, b: i64) -> Vec<IIRInstr> {
     vec![
-        ins("str_const", Some("s"), vec![Operand::Str("ABC".into())], "str"),
+        ins(
+            "str_const",
+            Some("s"),
+            vec![Operand::Str("ABC".into())],
+            "str",
+        ),
         ins("const", Some("a"), vec![Operand::Int(a)], "i64"),
         ins("const", Some("b"), vec![Operand::Int(b)], "i64"),
         ins(
             "str_slice",
             Some("t"),
-            vec![Operand::Var("s".into()), Operand::Var("a".into()), Operand::Var("b".into())],
+            vec![
+                Operand::Var("s".into()),
+                Operand::Var("a".into()),
+                Operand::Var("b".into()),
+            ],
             "str",
         ),
         ins("str_len", Some("n"), vec![Operand::Var("t".into())], "i64"),
@@ -87,11 +106,22 @@ fn str_index_out_of_range_is_trap_bounds_for_every_edge() {
 
 #[test]
 fn str_slice_out_of_range_is_trap_bounds_for_every_edge() {
-    for (a, b) in [(-1, 2), (2, 1), (0, 4), (1 << 32, (1 << 32) + 3), (i64::MIN, 0), (0, i64::MAX)] {
+    for (a, b) in [
+        (-1, 2),
+        (2, 1),
+        (0, 4),
+        (1 << 32, (1 << 32) + 3),
+        (i64::MIN, 0),
+        (0, i64::MAX),
+    ] {
         assert_bounds_trap(run(slice_abc(a, b), "i64").unwrap_err());
     }
     for (a, b, n) in [(0, 0, 0), (3, 3, 0), (0, 3, 3), (1, 2, 1)] {
-        assert_eq!(run(slice_abc(a, b), "i64").unwrap(), Some(Value::Int(n)), "[{a}, {b})");
+        assert_eq!(
+            run(slice_abc(a, b), "i64").unwrap(),
+            Some(Value::Int(n)),
+            "[{a}, {b})"
+        );
     }
 }
 
@@ -99,11 +129,31 @@ fn str_slice_out_of_range_is_trap_bounds_for_every_edge() {
 /// a module ceiling of 16.
 fn concat_to_17() -> Vec<IIRInstr> {
     vec![
-        ins("str_const", Some("a"), vec![Operand::Str("01234567".into())], "str"),
-        ins("str_concat", Some("b"), vec![Operand::Var("a".into()), Operand::Var("a".into())], "str"),
+        ins(
+            "str_const",
+            Some("a"),
+            vec![Operand::Str("01234567".into())],
+            "str",
+        ),
+        ins(
+            "str_concat",
+            Some("b"),
+            vec![Operand::Var("a".into()), Operand::Var("a".into())],
+            "str",
+        ),
         ins("str_len", Some("n"), vec![Operand::Var("b".into())], "i64"),
-        ins("str_const", Some("x"), vec![Operand::Str("x".into())], "str"),
-        ins("str_concat", Some("c"), vec![Operand::Var("b".into()), Operand::Var("x".into())], "str"),
+        ins(
+            "str_const",
+            Some("x"),
+            vec![Operand::Str("x".into())],
+            "str",
+        ),
+        ins(
+            "str_concat",
+            Some("c"),
+            vec![Operand::Var("b".into()), Operand::Var("x".into())],
+            "str",
+        ),
         ins("ret", None, vec![Operand::Var("n".into())], "i64"),
     ]
 }
@@ -112,11 +162,20 @@ fn concat_to_17() -> Vec<IIRInstr> {
 /// `str_concat` raises `Trap.Overflow`; exactly at the ceiling it succeeds.
 #[test]
 fn str_concat_past_the_module_ceiling_is_trap_overflow() {
-    assert_trap(run_with_ceiling(concat_to_17(), "i64", Some(16)).unwrap_err(), "Trap.Overflow");
+    assert_trap(
+        run_with_ceiling(concat_to_17(), "i64", Some(16)).unwrap_err(),
+        "Trap.Overflow",
+    );
     // A ceiling of 17 admits the same program.
-    assert_eq!(run_with_ceiling(concat_to_17(), "i64", Some(17)).unwrap(), Some(Value::Int(16)));
+    assert_eq!(
+        run_with_ceiling(concat_to_17(), "i64", Some(17)).unwrap(),
+        Some(Value::Int(16))
+    );
     // So does the registry ceiling (no `str_max_bytes`).
-    assert_eq!(run_with_ceiling(concat_to_17(), "i64", None).unwrap(), Some(Value::Int(16)));
+    assert_eq!(
+        run_with_ceiling(concat_to_17(), "i64", None).unwrap(),
+        Some(Value::Int(16))
+    );
 }
 
 /// #18800 item 1: a `str_const` longer than the module's ceiling is refused
@@ -130,8 +189,18 @@ fn a_literal_past_the_module_ceiling_is_refused_at_load() {
     let literal = |len: usize| {
         vec![
             ins("const", Some("c"), vec![Operand::Int(65)], "i64"),
-            ins("call_builtin", Some("u"), vec![Operand::Var("putchar".into()), Operand::Var("c".into())], "void"),
-            ins("str_const", Some("s"), vec![Operand::Str("z".repeat(len))], "str"),
+            ins(
+                "call_builtin",
+                Some("u"),
+                vec![Operand::Var("putchar".into()), Operand::Var("c".into())],
+                "void",
+            ),
+            ins(
+                "str_const",
+                Some("s"),
+                vec![Operand::Str("z".repeat(len))],
+                "str",
+            ),
             ins("str_len", Some("n"), vec![Operand::Var("s".into())], "i64"),
             ins("ret", None, vec![Operand::Var("n".into())], "i64"),
         ]
@@ -150,7 +219,11 @@ fn a_literal_past_the_module_ceiling_is_refused_at_load() {
     };
     for (instrs, ceiling, kind) in [
         (literal(17), Some(16), "StrTooLong"),
-        (literal(0), Some(interpreter_ir::STR_MAX_BYTES + 1), "StrMaxBytes"),
+        (
+            literal(0),
+            Some(interpreter_ir::STR_MAX_BYTES + 1),
+            "StrMaxBytes",
+        ),
     ] {
         match run_printing(instrs, ceiling) {
             Err(vm_core::errors::VMError::InvalidModule { errors }) => {
@@ -158,24 +231,40 @@ fn a_literal_past_the_module_ceiling_is_refused_at_load() {
             }
             other => panic!("expected InvalidModule ({kind}), got {other:?}"),
         }
-        assert!(printed.lock().unwrap().is_empty(), "an instruction ran before the refusal");
+        assert!(
+            printed.lock().unwrap().is_empty(),
+            "an instruction ran before the refusal"
+        );
     }
     // At the ceiling the module runs (and prints).
-    assert_eq!(run_printing(literal(16), Some(16)).unwrap(), Some(Value::Int(16)));
+    assert_eq!(
+        run_printing(literal(16), Some(16)).unwrap(),
+        Some(Value::Int(16))
+    );
     assert_eq!(printed.lock().unwrap().len(), 1);
     // `execute_traced` runs the same load-time check.
     let mut module = IIRModule::new("e4", "e4");
     module.str_max_bytes = Some(16);
     module.add_or_replace(IIRFunction::new("main", vec![], "i64", literal(17)));
-    let err = VMCore::new().execute_traced(&mut module, "main", &[]).unwrap_err();
-    assert!(matches!(err, vm_core::errors::VMError::InvalidModule { .. }), "{err:?}");
+    let err = VMCore::new()
+        .execute_traced(&mut module, "main", &[])
+        .unwrap_err();
+    assert!(
+        matches!(err, vm_core::errors::VMError::InvalidModule { .. }),
+        "{err:?}"
+    );
 }
 
 #[test]
 fn str_len_counts_bytes() {
     let result = run(
         vec![
-            ins("str_const", Some("s"), vec![Operand::Str("A\nB".into())], "str"),
+            ins(
+                "str_const",
+                Some("s"),
+                vec![Operand::Str("A\nB".into())],
+                "str",
+            ),
             ins("str_len", Some("n"), vec![Operand::Var("s".into())], "i64"),
             ins("ret", None, vec![Operand::Var("n".into())], "i64"),
         ],
@@ -189,11 +278,36 @@ fn str_len_counts_bytes() {
 fn str_concat_and_eq_return_i64_bool() {
     let result = run(
         vec![
-            ins("str_const", Some("a"), vec![Operand::Str("AB".into())], "str"),
-            ins("str_const", Some("b"), vec![Operand::Str("CDE".into())], "str"),
-            ins("str_concat", Some("cat"), vec![Operand::Var("a".into()), Operand::Var("b".into())], "str"),
-            ins("str_const", Some("want"), vec![Operand::Str("ABCDE".into())], "str"),
-            ins("str_eq", Some("ok"), vec![Operand::Var("cat".into()), Operand::Var("want".into())], "i64"),
+            ins(
+                "str_const",
+                Some("a"),
+                vec![Operand::Str("AB".into())],
+                "str",
+            ),
+            ins(
+                "str_const",
+                Some("b"),
+                vec![Operand::Str("CDE".into())],
+                "str",
+            ),
+            ins(
+                "str_concat",
+                Some("cat"),
+                vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                "str",
+            ),
+            ins(
+                "str_const",
+                Some("want"),
+                vec![Operand::Str("ABCDE".into())],
+                "str",
+            ),
+            ins(
+                "str_eq",
+                Some("ok"),
+                vec![Operand::Var("cat".into()), Operand::Var("want".into())],
+                "i64",
+            ),
             ins("ret", None, vec![Operand::Var("ok".into())], "i64"),
         ],
         "i64",
@@ -206,13 +320,48 @@ fn str_concat_and_eq_return_i64_bool() {
 fn str_cmp_returns_three_way_order() {
     let result = run(
         vec![
-            ins("str_const", Some("a"), vec![Operand::Str("ALPHA".into())], "str"),
-            ins("str_const", Some("b"), vec![Operand::Str("BETA".into())], "str"),
-            ins("str_cmp", Some("lt"), vec![Operand::Var("a".into()), Operand::Var("b".into())], "i64"),
-            ins("str_cmp", Some("eq"), vec![Operand::Var("a".into()), Operand::Var("a".into())], "i64"),
-            ins("str_cmp", Some("gt"), vec![Operand::Var("b".into()), Operand::Var("a".into())], "i64"),
-            ins("add", Some("sum"), vec![Operand::Var("lt".into()), Operand::Var("eq".into())], "i64"),
-            ins("add", Some("sum2"), vec![Operand::Var("sum".into()), Operand::Var("gt".into())], "i64"),
+            ins(
+                "str_const",
+                Some("a"),
+                vec![Operand::Str("ALPHA".into())],
+                "str",
+            ),
+            ins(
+                "str_const",
+                Some("b"),
+                vec![Operand::Str("BETA".into())],
+                "str",
+            ),
+            ins(
+                "str_cmp",
+                Some("lt"),
+                vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                "i64",
+            ),
+            ins(
+                "str_cmp",
+                Some("eq"),
+                vec![Operand::Var("a".into()), Operand::Var("a".into())],
+                "i64",
+            ),
+            ins(
+                "str_cmp",
+                Some("gt"),
+                vec![Operand::Var("b".into()), Operand::Var("a".into())],
+                "i64",
+            ),
+            ins(
+                "add",
+                Some("sum"),
+                vec![Operand::Var("lt".into()), Operand::Var("eq".into())],
+                "i64",
+            ),
+            ins(
+                "add",
+                Some("sum2"),
+                vec![Operand::Var("sum".into()), Operand::Var("gt".into())],
+                "i64",
+            ),
             ins("ret", None, vec![Operand::Var("sum2".into())], "i64"),
         ],
         "i64",
@@ -225,7 +374,12 @@ fn str_cmp_returns_three_way_order() {
 fn str_slice_produces_substring_value() {
     let result = run(
         vec![
-            ins("str_const", Some("s"), vec![Operand::Str("ABCDE".into())], "str"),
+            ins(
+                "str_const",
+                Some("s"),
+                vec![Operand::Str("ABCDE".into())],
+                "str",
+            ),
             ins("const", Some("start"), vec![Operand::Int(1)], "i64"),
             ins("const", Some("end"), vec![Operand::Int(4)], "i64"),
             ins(
@@ -238,7 +392,12 @@ fn str_slice_produces_substring_value() {
                 ],
                 "str",
             ),
-            ins("str_len", Some("n"), vec![Operand::Var("sub".into())], "i64"),
+            ins(
+                "str_len",
+                Some("n"),
+                vec![Operand::Var("sub".into())],
+                "i64",
+            ),
             ins("ret", None, vec![Operand::Var("n".into())], "i64"),
         ],
         "i64",
@@ -251,7 +410,12 @@ fn str_slice_produces_substring_value() {
 fn str_slice_traps_out_of_bounds() {
     let err = run(
         vec![
-            ins("str_const", Some("s"), vec![Operand::Str("ABC".into())], "str"),
+            ins(
+                "str_const",
+                Some("s"),
+                vec![Operand::Str("ABC".into())],
+                "str",
+            ),
             ins("const", Some("start"), vec![Operand::Int(2)], "i64"),
             ins("const", Some("end"), vec![Operand::Int(4)], "i64"),
             ins(
@@ -276,9 +440,19 @@ fn str_slice_traps_out_of_bounds() {
 fn str_index_returns_unsigned_byte() {
     let result = run(
         vec![
-            ins("str_const", Some("s"), vec![Operand::Str("ABC".into())], "str"),
+            ins(
+                "str_const",
+                Some("s"),
+                vec![Operand::Str("ABC".into())],
+                "str",
+            ),
             ins("const", Some("i"), vec![Operand::Int(1)], "i64"),
-            ins("str_index", Some("b"), vec![Operand::Var("s".into()), Operand::Var("i".into())], "i64"),
+            ins(
+                "str_index",
+                Some("b"),
+                vec![Operand::Var("s".into()), Operand::Var("i".into())],
+                "i64",
+            ),
             ins("ret", None, vec![Operand::Var("b".into())], "i64"),
         ],
         "i64",
@@ -291,9 +465,19 @@ fn str_index_returns_unsigned_byte() {
 fn str_index_traps_out_of_bounds() {
     let err = run(
         vec![
-            ins("str_const", Some("s"), vec![Operand::Str("ABC".into())], "str"),
+            ins(
+                "str_const",
+                Some("s"),
+                vec![Operand::Str("ABC".into())],
+                "str",
+            ),
             ins("const", Some("i"), vec![Operand::Int(3)], "i64"),
-            ins("str_index", Some("b"), vec![Operand::Var("s".into()), Operand::Var("i".into())], "i64"),
+            ins(
+                "str_index",
+                Some("b"),
+                vec![Operand::Var("s".into()), Operand::Var("i".into())],
+                "i64",
+            ),
             ins("ret", None, vec![Operand::Var("b".into())], "i64"),
         ],
         "i64",
@@ -318,7 +502,12 @@ fn print_str_routes_through_builtin_sink_without_newline() {
         vec![],
         "i64",
         vec![
-            ins("str_const", Some("s"), vec![Operand::Str("HELLO".into())], "str"),
+            ins(
+                "str_const",
+                Some("s"),
+                vec![Operand::Str("HELLO".into())],
+                "str",
+            ),
             ins("print_str", None, vec![Operand::Var("s".into())], "void"),
             ins("const", Some("ok"), vec![Operand::Int(7)], "i64"),
             ins("ret", None, vec![Operand::Var("ok".into())], "i64"),
@@ -327,7 +516,10 @@ fn print_str_routes_through_builtin_sink_without_newline() {
     let mut module = IIRModule::new("e4p", "e4p");
     module.add_or_replace(f);
 
-    assert_eq!(vm.execute(&mut module, "main", &[]).unwrap(), Some(Value::Int(7)));
+    assert_eq!(
+        vm.execute(&mut module, "main", &[]).unwrap(),
+        Some(Value::Int(7))
+    );
     assert_eq!(&*output.lock().unwrap(), "HELLO");
 }
 
@@ -342,8 +534,18 @@ fn print_str_routes_through_builtin_sink_without_newline() {
 fn str_slice_may_split_a_utf8_character() {
     let result = run(
         vec![
-            ins("str_const", Some("s"), vec![Operand::Str("é".into())], "str"),
-            ins("str_slice", Some("t"), vec![Operand::Var("s".into()), Operand::Int(1), Operand::Int(2)], "str"),
+            ins(
+                "str_const",
+                Some("s"),
+                vec![Operand::Str("é".into())],
+                "str",
+            ),
+            ins(
+                "str_slice",
+                Some("t"),
+                vec![Operand::Var("s".into()), Operand::Int(1), Operand::Int(2)],
+                "str",
+            ),
             ins("ret", None, vec![Operand::Var("t".into())], "str"),
         ],
         "str",
@@ -358,17 +560,67 @@ fn str_slice_may_split_a_utf8_character() {
 fn a_raw_byte_literal_is_exactly_its_bytes() {
     let result = run(
         vec![
-            ins("str_const", Some("raw"), vec![Operand::Bytes(vec![0x00, 0xFF, 0x80])], "str"),
-            ins("str_len", Some("n"), vec![Operand::Var("raw".into())], "i64"),
-            ins("str_index", Some("b"), vec![Operand::Var("raw".into()), Operand::Int(1)], "i64"),
-            ins("str_const", Some("e1"), vec![Operand::Str("é".into())], "str"),
-            ins("str_const", Some("e2"), vec![Operand::Bytes(vec![0xC3, 0xA9])], "str"),
-            ins("str_eq", Some("same"), vec![Operand::Var("e1".into()), Operand::Var("e2".into())], "i64"),
+            ins(
+                "str_const",
+                Some("raw"),
+                vec![Operand::Bytes(vec![0x00, 0xFF, 0x80])],
+                "str",
+            ),
+            ins(
+                "str_len",
+                Some("n"),
+                vec![Operand::Var("raw".into())],
+                "i64",
+            ),
+            ins(
+                "str_index",
+                Some("b"),
+                vec![Operand::Var("raw".into()), Operand::Int(1)],
+                "i64",
+            ),
+            ins(
+                "str_const",
+                Some("e1"),
+                vec![Operand::Str("é".into())],
+                "str",
+            ),
+            ins(
+                "str_const",
+                Some("e2"),
+                vec![Operand::Bytes(vec![0xC3, 0xA9])],
+                "str",
+            ),
+            ins(
+                "str_eq",
+                Some("same"),
+                vec![Operand::Var("e1".into()), Operand::Var("e2".into())],
+                "i64",
+            ),
             // n * 1000 + b * 10 + same = 3 * 1000 + 255 * 10 + 1
-            ins("mul", Some("k"), vec![Operand::Var("n".into()), Operand::Int(1000)], "i64"),
-            ins("mul", Some("c"), vec![Operand::Var("b".into()), Operand::Int(10)], "i64"),
-            ins("add", Some("v"), vec![Operand::Var("k".into()), Operand::Var("c".into())], "i64"),
-            ins("add", Some("w"), vec![Operand::Var("v".into()), Operand::Var("same".into())], "i64"),
+            ins(
+                "mul",
+                Some("k"),
+                vec![Operand::Var("n".into()), Operand::Int(1000)],
+                "i64",
+            ),
+            ins(
+                "mul",
+                Some("c"),
+                vec![Operand::Var("b".into()), Operand::Int(10)],
+                "i64",
+            ),
+            ins(
+                "add",
+                Some("v"),
+                vec![Operand::Var("k".into()), Operand::Var("c".into())],
+                "i64",
+            ),
+            ins(
+                "add",
+                Some("w"),
+                vec![Operand::Var("v".into()), Operand::Var("same".into())],
+                "i64",
+            ),
             ins("ret", None, vec![Operand::Var("w".into())], "i64"),
         ],
         "i64",
@@ -383,9 +635,24 @@ fn a_raw_byte_literal_is_exactly_its_bytes() {
 fn str_cmp_orders_bytes_unsigned() {
     let result = run(
         vec![
-            ins("str_const", Some("a"), vec![Operand::Bytes(vec![0x7F])], "str"),
-            ins("str_const", Some("b"), vec![Operand::Str("é".into())], "str"),
-            ins("str_cmp", Some("r"), vec![Operand::Var("a".into()), Operand::Var("b".into())], "i64"),
+            ins(
+                "str_const",
+                Some("a"),
+                vec![Operand::Bytes(vec![0x7F])],
+                "str",
+            ),
+            ins(
+                "str_const",
+                Some("b"),
+                vec![Operand::Str("é".into())],
+                "str",
+            ),
+            ins(
+                "str_cmp",
+                Some("r"),
+                vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                "i64",
+            ),
             ins("ret", None, vec![Operand::Var("r".into())], "i64"),
         ],
         "i64",
@@ -400,18 +667,31 @@ fn str_cmp_orders_bytes_unsigned() {
 fn print_str_passes_the_bytes_unchanged() {
     let printed: Arc<Mutex<Vec<u8>>> = Arc::default();
     let sink = Arc::clone(&printed);
-    let f = IIRFunction::new("main", vec![], "void", vec![
-        ins("str_const", Some("s"), vec![Operand::Bytes(vec![b'A', 0xA9, 0x00, 0xFF])], "str"),
-        ins("print_str", None, vec![Operand::Var("s".into())], "void"),
-        ins("ret_void", None, vec![], "void"),
-    ]);
+    let f = IIRFunction::new(
+        "main",
+        vec![],
+        "void",
+        vec![
+            ins(
+                "str_const",
+                Some("s"),
+                vec![Operand::Bytes(vec![b'A', 0xA9, 0x00, 0xFF])],
+                "str",
+            ),
+            ins("print_str", None, vec![Operand::Var("s".into())], "void"),
+            ins("ret_void", None, vec![], "void"),
+        ],
+    );
     let mut module = IIRModule::new("e4", "e4");
     module.add_or_replace(f);
     let mut vm = VMCore::new();
-    vm.builtins_mut().register("print_str", move |args: &[Value]| {
-        sink.lock().unwrap().extend_from_slice(args[0].as_bytes().expect("a string"));
-        Ok(Value::Null)
-    });
+    vm.builtins_mut()
+        .register("print_str", move |args: &[Value]| {
+            sink.lock()
+                .unwrap()
+                .extend_from_slice(args[0].as_bytes().expect("a string"));
+            Ok(Value::Null)
+        });
     vm.execute(&mut module, "main", &[]).unwrap();
     assert_eq!(*printed.lock().unwrap(), vec![b'A', 0xA9, 0x00, 0xFF]);
 }
@@ -424,19 +704,37 @@ fn print_str_passes_the_bytes_unchanged() {
 fn a_raw_byte_operand_outside_str_const_is_refused_at_load() {
     let printed: Arc<Mutex<Vec<u8>>> = Arc::default();
     let sink = Arc::clone(&printed);
-    let f = IIRFunction::new("main", vec![], "void", vec![
-        ins("str_const", Some("s"), vec![Operand::Str("ran".into())], "str"),
-        ins("print_str", None, vec![Operand::Var("s".into())], "void"),
-        ins("global_load", Some("g"), vec![Operand::Bytes(b"x".to_vec())], "i64"),
-        ins("ret_void", None, vec![], "void"),
-    ]);
+    let f = IIRFunction::new(
+        "main",
+        vec![],
+        "void",
+        vec![
+            ins(
+                "str_const",
+                Some("s"),
+                vec![Operand::Str("ran".into())],
+                "str",
+            ),
+            ins("print_str", None, vec![Operand::Var("s".into())], "void"),
+            ins(
+                "global_load",
+                Some("g"),
+                vec![Operand::Bytes(b"x".to_vec())],
+                "i64",
+            ),
+            ins("ret_void", None, vec![], "void"),
+        ],
+    );
     let mut module = IIRModule::new("e4", "e4");
     module.add_or_replace(f);
     let mut vm = VMCore::new();
-    vm.builtins_mut().register("print_str", move |args: &[Value]| {
-        sink.lock().unwrap().extend_from_slice(args[0].as_bytes().expect("a string"));
-        Ok(Value::Null)
-    });
+    vm.builtins_mut()
+        .register("print_str", move |args: &[Value]| {
+            sink.lock()
+                .unwrap()
+                .extend_from_slice(args[0].as_bytes().expect("a string"));
+            Ok(Value::Null)
+        });
     let err = vm.execute(&mut module, "main", &[]).unwrap_err();
     assert!(
         matches!(&err, vm_core::errors::VMError::InvalidModule { errors } if errors[0].starts_with("BytesOperand")),
