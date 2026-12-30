@@ -1438,6 +1438,18 @@ faults above.
 
 Fault plans are compiled out of shipped code (VER00 §6.4), as fakes are.
 
+### Headless Compose Button compilation pilot (#24366)
+
+Compile the actual toolkit Button emitted for Compose with Kotlin/JVM and a
+small recording Compose SDK fake. Use the authored Button stories to check the
+recorded native label, role, identifier, enabled state, padding, text size and
+action. A disabled control must remain inert, and a composition that never
+mounts a Button must give a test failure.
+
+This check covers the generated calls used by Button. The same component still
+needs to be exercised on the Android Compose runtime and its accessibility
+surface for device validation.
+
 ## 11. Measuring the 80%
 
 ### 11.1 Two numbers
