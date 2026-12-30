@@ -471,7 +471,7 @@ def test_public_replay_streams_role_means_without_materialized_error_tuples(
 
     inputs = _inputs(owned_prefix)
     pins = _independent_pins(inputs)
-    fsum_callers = []
+    materialized_float_collections = []
 
     def observe(frame, event, argument):
         if (
@@ -480,8 +480,12 @@ def test_public_replay_streams_role_means_without_materialized_error_tuples(
             and frame.f_globals.get("__name__")
             == "sensor_gap_comparison.development_replay"
         ):
-            fsum_callers.append(
-                (frame.f_code.co_name, type(frame.f_locals.get("absolute_errors")))
+            materialized_float_collections.extend(
+                value
+                for value in frame.f_locals.values()
+                if type(value) is tuple
+                and bool(value)
+                and all(type(item) is float for item in value)
             )
 
     previous = sys.getprofile()
@@ -497,6 +501,4 @@ def test_public_replay_streams_role_means_without_materialized_error_tuples(
         (153, 153),
         (153, 153),
     ]
-    assert fsum_callers == [
-        ("_role_mean_absolute_error", type(iter(())))
-    ] * 6
+    assert materialized_float_collections == []
