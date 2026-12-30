@@ -23,6 +23,7 @@ export {
   runNeuralMatrixForward,
   runNeuralMatrixForwardAsync,
   runNeuralMatrixForwardScalars,
+  runNeuralMatrixPredictionsAsync,
   type AsyncNeuralMatrixBackend,
   type MatrixBackend,
   type NeuralMatrixForwardResult,

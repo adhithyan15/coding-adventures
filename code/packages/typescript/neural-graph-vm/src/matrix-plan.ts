@@ -282,10 +282,29 @@ export function runNeuralMatrixForwardAsync<M>(
   inputs: NeuralMatrixInputs,
   backend: AsyncNeuralMatrixBackend<M>
 ): Promise<NeuralMatrixForwardResult>;
-export async function runNeuralMatrixForwardAsync<M>(
+export function runNeuralMatrixForwardAsync<M>(
   plan: NeuralMatrixPlan,
   inputs: NeuralMatrixInputs,
   backend?: AsyncNeuralMatrixBackend<M>
+): Promise<NeuralMatrixForwardResult> {
+  return executeNeuralMatrixPlanAsync(plan, inputs, backend, "trace");
+}
+
+/** Execute a compiled plan and read back only its final named predictions. */
+export async function runNeuralMatrixPredictionsAsync<M>(
+  plan: NeuralMatrixPlan,
+  inputs: NeuralMatrixInputs,
+  backend?: AsyncNeuralMatrixBackend<M>
+): Promise<Record<string, number[]>> {
+  const result = await executeNeuralMatrixPlanAsync(plan, inputs, backend, "predictions");
+  return result.outputs;
+}
+
+async function executeNeuralMatrixPlanAsync<M>(
+  plan: NeuralMatrixPlan,
+  inputs: NeuralMatrixInputs,
+  backend: AsyncNeuralMatrixBackend<M> | undefined,
+  mode: "trace" | "predictions"
 ): Promise<NeuralMatrixForwardResult> {
   const matrixBackend = backend
     ?? new AsyncTypeScriptMatrixBackend() as unknown as AsyncNeuralMatrixBackend<M>;
@@ -293,6 +312,7 @@ export async function runNeuralMatrixForwardAsync<M>(
   const values = new Map<string, M>();
   const tracked = new Set<M>();
   const outputs: Record<string, number[]> = {};
+  const deferred = mode === "predictions" ? new Map<string, M>() : undefined;
 
   const track = (matrix: M): M => {
     tracked.add(matrix);
@@ -349,12 +369,33 @@ export async function runNeuralMatrixForwardAsync<M>(
         }
         case "STORE_OUTPUT_MATRIX": {
           const outputName = instruction.outputName ?? "output";
-          outputs[outputName] = await matrixBackend.toColumn(
-            readMatrixValue(values, instruction.input)
-          );
+          const matrix = readMatrixValue(values, instruction.input);
+          if (deferred === undefined) {
+            outputs[outputName] = await matrixBackend.toColumn(matrix);
+          } else {
+            // Capture the handle at the store. A later store to this name wins,
+            // while a later write to the same value slot cannot change it.
+            deferred.set(outputName, matrix);
+          }
           break;
         }
       }
+    }
+
+    if (deferred !== undefined) {
+      // Finish dispatching before downloading any results. Read sequentially so
+      // the finally block cannot dispose a handle during an outstanding read.
+      const columns = new Map<M, number[]>();
+      const entries: [string, number[]][] = [];
+      for (const [name, matrix] of deferred) {
+        let column = columns.get(matrix);
+        if (column === undefined) {
+          column = await matrixBackend.toColumn(matrix);
+          columns.set(matrix, column);
+        }
+        entries.push([name, [...column]]);
+      }
+      return { outputs: Object.fromEntries(entries), values: {} };
     }
 
     return {

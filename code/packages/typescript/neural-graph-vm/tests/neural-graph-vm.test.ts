@@ -11,6 +11,7 @@ import {
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 import {
+  AsyncTypeScriptMatrixBackend,
   NeuralGraphCompileError,
   compileBytecodeToMatrixPlan,
   compileNeuralGraphToBytecode,
@@ -21,8 +22,10 @@ import {
   runNeuralMatrixForwardAsync,
   WebGpuMatrixBackend,
   runNeuralMatrixForwardScalars,
+  runNeuralMatrixPredictionsAsync,
   type AsyncNeuralMatrixBackend,
   type MatrixBackend,
+  type NeuralMatrixPlan,
   type WebGpuLike,
 } from "../src/index.js";
 
@@ -564,15 +567,103 @@ describe("neural graph vm", () => {
     const gpu = new FakeGpu();
     const backend = await WebGpuMatrixBackend.create(gpu);
     try {
-      const { outputs } = await runNeuralMatrixForwardAsync(
-        makeBranchedMatrixPlan(), { x: [-3, 2] }, backend
-      );
+      const plan = makeBranchedMatrixPlan();
+      const inputs = { x: [-3, 2] };
+      const outputs = await runNeuralMatrixPredictionsAsync(plan, inputs, backend);
 
       expect(outputs).toEqual({ first: [0, 2], alias: [0, 2], other: [3, -2] });
+      expect(gpu.device.readbackCopies).toBe(2);
+      const traced = await runNeuralMatrixForwardAsync(plan, inputs, backend);
+      expect(traced.outputs).toEqual(outputs);
+      expect(gpu.device.readbackCopies).toBe(8); // Two predictions plus six trace reads.
+      outputs.first[0] = 99;
+      expect(outputs.alias).toEqual([0, 2]);
+    } finally {
+      backend.destroy();
+    }
+  });
+
+  it("uses the existing default CPU adapter for predictions", async () => {
+    const plan = makeBranchedMatrixPlan();
+    expect(await runNeuralMatrixPredictionsAsync(plan, { x: [-3, 2] }))
+      .toEqual({ first: [0, 2], alias: [0, 2], other: [3, -2] });
+  });
+
+  it("reads only the surviving stores and preserves their stored handles", async () => {
+    const plan: NeuralMatrixPlan = {
+      ...makeBranchedMatrixPlan(),
+      instructions: [
+        { op: "LOAD_CONST_MATRIX", dst: "discarded", value: 99, sourceInstructionIndexes: [] },
+        { op: "STORE_OUTPUT_MATRIX", outputName: "latest", input: "discarded", sourceInstructionIndexes: [] },
+        { op: "LOAD_CONST_MATRIX", dst: "slot", value: 1, sourceInstructionIndexes: [] },
+        { op: "STORE_OUTPUT_MATRIX", outputName: "earlier", input: "slot", sourceInstructionIndexes: [] },
+        { op: "LOAD_CONST_MATRIX", dst: "slot", value: 2, sourceInstructionIndexes: [] },
+        { op: "STORE_OUTPUT_MATRIX", outputName: "latest", input: "slot", sourceInstructionIndexes: [] },
+      ],
+    };
+    const gpu = new FakeGpu();
+    const backend = await WebGpuMatrixBackend.create(gpu);
+    try {
+      expect(await runNeuralMatrixPredictionsAsync(plan, {}, backend))
+        .toEqual({ latest: [2], earlier: [1] });
       expect(gpu.device.readbackCopies).toBe(2);
     } finally {
       backend.destroy();
     }
+  });
+
+  it("leaves device-only values unread when a plan has no named stores", async () => {
+    const plan = makeBranchedMatrixPlan();
+    const gpu = new FakeGpu();
+    const backend = await WebGpuMatrixBackend.create(gpu);
+    try {
+      const predictions = await runNeuralMatrixPredictionsAsync({
+        ...plan,
+        instructions: plan.instructions.filter((instruction) => instruction.op !== "STORE_OUTPUT_MATRIX"),
+      }, { x: 2 }, backend);
+      expect(predictions).toEqual({});
+      expect(gpu.device.readbackCopies).toBe(0);
+    } finally {
+      backend.destroy();
+    }
+  });
+
+  it("disposes every allocated plan handle when a prediction read fails", async () => {
+    type Handle = ReturnType<AsyncTypeScriptMatrixBackend["constant"]>;
+    const created: Handle[] = [];
+    const disposed: Handle[] = [];
+
+    class FailedReadbackBackend extends AsyncTypeScriptMatrixBackend {
+      override constant(value: number, rows: number, cols = 1): Handle {
+        const matrix = super.constant(value, rows, cols);
+        created.push(matrix);
+        return matrix;
+      }
+
+      override toColumn(): number[] {
+        expect(created).toHaveLength(2); // Both constants must be dispatched first.
+        throw new Error("injected prediction read failure");
+      }
+
+      dispose(matrix: Handle): void {
+        disposed.push(matrix);
+      }
+    }
+
+    const plan: NeuralMatrixPlan = {
+      ...makeBranchedMatrixPlan(),
+      instructions: [
+        { op: "LOAD_CONST_MATRIX", dst: "first", value: 1, sourceInstructionIndexes: [] },
+        { op: "STORE_OUTPUT_MATRIX", outputName: "first", input: "first", sourceInstructionIndexes: [] },
+        { op: "LOAD_CONST_MATRIX", dst: "second", value: 2, sourceInstructionIndexes: [] },
+        { op: "STORE_OUTPUT_MATRIX", outputName: "second", input: "second", sourceInstructionIndexes: [] },
+      ],
+    };
+    await expectRejectsWith(
+      runNeuralMatrixPredictionsAsync(plan, {}, new FailedReadbackBackend()),
+      "injected prediction read failure"
+    );
+    expect(disposed).toEqual(created);
   });
 
   it("destroys a WebGPU device when backend construction fails", async () => {

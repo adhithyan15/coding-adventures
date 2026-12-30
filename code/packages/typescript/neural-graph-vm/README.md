@@ -15,6 +15,7 @@ import {
   runNeuralBytecodeForward,
   runNeuralBytecodeForwardWithTrace,
   runNeuralMatrixForward,
+  runNeuralMatrixPredictionsAsync,
 } from "@coding-adventures/neural-graph-vm";
 
 const network = createNeuralNetwork("tiny-model")
@@ -39,6 +40,12 @@ const batch = runNeuralMatrixForward(matrixPlan, {
   x1: [8, 16],
 });
 // batch.outputs is { prediction: [7, 14] }
+
+const predictions = await runNeuralMatrixPredictionsAsync(matrixPlan, {
+  x0: [4, 8],
+  x1: [8, 16],
+});
+// predictions is { prediction: [7, 14] }
 ```
 
 Supported v0 graph ops:
@@ -65,6 +72,14 @@ neutral matrix plan. `runNeuralMatrixForward` executes that plan through a
 `matrix` package as the reference CPU implementation. Future GPU or WASM
 backends can implement the same interface without changing graph or bytecode
 compiler code.
+
+The async prediction API returns named output columns from the same compiled
+matrix plan. Its default adapter runs on the CPU. A caller can pass a
+`WebGpuMatrixBackend` created with the caller's device authority to use WebGPU.
+Prediction columns are read after dispatch, once per distinct final backend
+handle. Aliased output names receive independent column arrays. For output and
+intermediate columns, use `runNeuralMatrixForwardAsync`. The VM disposes the
+plan's temporary handles and the caller owns the backend lifecycle.
 
 `MultiDirectedGraph` remains generic and domain-neutral. The
 `@coding-adventures/neural-network` package is the neural primitive layer on top:
