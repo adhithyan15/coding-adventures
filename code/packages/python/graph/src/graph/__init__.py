@@ -22,6 +22,7 @@ from graph.algorithms import (
     minimum_spanning_tree,
     shortest_path,
 )
+from graph.bipartite import is_bipartite
 from graph.graph import Graph, GraphRepr, PropertyBag, PropertyValue
 
 __version__ = "0.1.0"
@@ -37,6 +38,7 @@ __all__ = [
     "dfs",
     "has_cycle",
     "is_connected",
+    "is_bipartite",
     "minimum_spanning_tree",
     "minimum_spanning_forest",
     "shortest_path",

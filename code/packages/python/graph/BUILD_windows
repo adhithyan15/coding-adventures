@@ -1,1 +1,1 @@
-set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_graph.py
+set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_graph.py && python tests\test_bipartite.py

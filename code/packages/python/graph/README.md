@@ -52,6 +52,12 @@ and totals that overflow binary64 raise `ValueError`. The existing
 `minimum_spanning_tree` remains connected-only and raises `ValueError` when no
 spanning tree exists.
 
+`is_bipartite(g)` checks every component with an iterative two-color queue.
+Empty graphs, isolates and even cycles return `True`; a self-loop or odd cycle
+returns `False`. Zero-weight edges count as edges in either representation.
+The Boolean result has no node-order or coloring-witness promise, and the
+query leaves `g` unchanged. Labels follow Graph's hash/equality semantics.
+
 ## Internal representations
 
 Choose at construction time:

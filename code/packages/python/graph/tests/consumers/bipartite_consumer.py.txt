@@ -1,0 +1,47 @@
+"""Strict noneditable wheel consumer for Python Graph bipartite queries."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import graph
+from graph import Graph, GraphRepr, is_bipartite
+
+installed = Path(graph.__file__).resolve()
+expected = Path(os.environ["BIPARTITE_EXPECTED_VENV"]).resolve()
+assert expected in installed.parents, (installed, expected)
+
+
+class SameRepr:
+    def __init__(self, key: str) -> None:
+        self.key = key
+
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, SameRepr) and self.key == other.key
+
+    def __repr__(self) -> str:
+        return "same"
+
+
+for repr_ in GraphRepr:
+    g: Graph[object] = Graph(repr_)
+    assert is_bipartite(g)
+    g.add_node(None)
+    g.add_node("isolated")
+    a, b = SameRepr("a"), SameRepr("b")
+    assert repr(a) == repr(b) and a != b
+    g.add_edge(a, b, 0.0)
+    g.add_edge(b, "c", 0.0)
+    assert is_bipartite(g)
+    g.add_edge("c", a, 0.0)
+    assert not is_bipartite(g)
+    g.remove_edge("c", a)
+    assert is_bipartite(g)
+    g.add_edge(None, None, 0.0)
+    assert not is_bipartite(g)
+
+print("noneditable wheel bipartite consumer passed")
