@@ -58,6 +58,27 @@ A workflow counts as publishing when any of these hold (all case-insensitive):
 * it reads a secret other than ``GITHUB_TOKEN`` (a personal access token or a
   registry key can publish whatever ``permissions:`` says).
 
+Path filters see local inputs
+============================
+
+A ``paths:`` filter lists the files whose change starts a workflow. A workflow
+that runs a local action, or reads a pinned requirements file, depends on those
+files too. If the filter leaves them out, a pull request that breaks them skips
+the workflow, and the breakage first shows at release or deploy time. So every
+workflow (publishing or not) with such a filter on ``push``, ``pull_request``
+or ``pull_request_target`` must list:
+
+    what the workflow uses                       an entry that covers it
+    -------------------------------------------  ------------------------------
+    uses: ./.github/actions/setup-uv             .github/actions/setup-uv/**
+    .../third-party-dependencies/<file>.txt      that file's path
+
+A ``/**`` entry for a parent directory, or ``**``, also covers. Other globs are
+not interpreted: the check asks for one of these plain forms. A later ``!``
+entry can take a file out again, so only entries after the last ``!`` count.
+``paths-ignore`` is refused for such a workflow, because proving what it does
+not skip would mean re-implementing GitHub's glob rules.
+
 Dependency: this needs PyYAML. Nothing in the repository installs it; the
 ``contracts`` CI job runs the portfolio checks with the runner image's system
 ``python3``, which ships it. Running the check with another interpreter needs
@@ -68,6 +89,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import re
 import sys
 from collections.abc import Iterator, Mapping
@@ -113,6 +135,8 @@ MAKES_RELEASE = re.compile(
     r"|\bgh\b[^\n;|&]*?(?:--repo|-R)[\s=]+\S+\s+release\b"
     r"|publish_github_release"
 )
+FILTERED_EVENTS = ("push", "pull_request", "pull_request_target")
+PINNED_FILE = re.compile(r"code/specs/data/third-party-dependencies/[\w.-]+\.txt")
 
 
 class PolicyError(Exception):
@@ -299,6 +323,102 @@ def local_action_problems(path: str, document: dict) -> list[str]:
     return problems
 
 
+def strings_of(node: object) -> Iterator[str]:
+    """Every string value anywhere inside a parsed document."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, (dict, list)):
+        for value in node.values() if isinstance(node, dict) else node:
+            yield from strings_of(value)
+
+
+def local_inputs(
+    name: str,
+    workflows: Mapping[str, dict],
+    local_actions: Mapping[str, dict],
+) -> set[str]:
+    """Repository paths a workflow runs or reads that its filter must list.
+
+    A directory ends in ``/``. Local actions and local reusable workflows are
+    followed, because what they use is used by the caller too.
+    """
+    found: set[str] = set()
+    seen: set[str] = set()
+    pending = [workflows[name]]
+    while pending:
+        document = pending.pop()
+        # `on:` holds the filter itself, which must not count as a use.
+        body = {k: v for k, v in document.items() if k not in ("on", True)}
+        for text in strings_of(body):
+            found.update(PINNED_FILE.findall(text))
+        steps = (document.get("runs") or {}).get("steps") or []
+        for use in [*uses_of(document), *(str(s.get("uses", "")) for s in steps)]:
+            if not use.startswith("./"):
+                continue
+            path = posixpath.normpath(use)
+            called = local_workflow("./" + path)
+            if called is None:
+                found.add(path + "/")
+                target = local_actions.get("./" + path)
+            else:
+                found.add("./" + path)
+                target = workflows.get(called)
+            if target is not None and path not in seen:
+                seen.add(path)
+                pending.append(target)
+    return {item.removeprefix("./") for item in found}
+
+
+def covers(patterns: list[str], needed: str) -> bool:
+    """Is ``needed`` certainly matched by this ``paths:`` list?"""
+    excluded = [i for i, p in enumerate(patterns) if p.startswith("!")]
+    effective = set(patterns[excluded[-1] + 1 :] if excluded else patterns)
+    parts = needed.rstrip("/").split("/")
+    # A directory is covered by its own `/**`; a file only by its parents'.
+    depth = len(parts) if needed.endswith("/") else len(parts) - 1
+    accepted = {"**", *("/".join(parts[: i + 1]) + "/**" for i in range(depth))}
+    if not needed.endswith("/"):
+        accepted.add(needed)
+    return bool(effective & accepted)
+
+
+def path_filter_problems(
+    workflows: Mapping[str, dict], local_actions: Mapping[str, dict]
+) -> list[str]:
+    """Filters that would skip a change to something the workflow uses."""
+    problems = []
+    for name, workflow in sorted(workflows.items()):
+        # PyYAML follows YAML 1.1, where a bare `on` key is the boolean True.
+        events = workflow.get("on", workflow.get(True))
+        if not isinstance(events, dict):
+            continue  # `on: push` or a list of events has no filters
+        for event in FILTERED_EVENTS:
+            config = events.get(event)
+            if not isinstance(config, dict):
+                continue
+            if "paths" not in config and "paths-ignore" not in config:
+                continue
+            needed = local_inputs(name, workflows, local_actions)
+            if not needed:
+                continue
+            if "paths-ignore" in config:
+                problems.append(
+                    f"{name}: {event}.paths-ignore cannot be checked against "
+                    "the local files the workflow uses; list them under paths"
+                )
+                continue
+            patterns = config["paths"]
+            if not isinstance(patterns, list):
+                problems.append(f"{name}: {event}.paths must be a list")
+                continue
+            patterns = [str(p) for p in patterns]
+            for item in sorted(needed):
+                if not covers(patterns, item):
+                    wanted = item + "**" if item.endswith("/") else item
+                    problems.append(f"{name}: {event}.paths must list {wanted}")
+    return problems
+
+
 def read_allowlist(document: object, kind: str = "action") -> dict[str, set[str]]:
     """The ``actions`` or ``images`` section as name -> allowed workflows."""
     if not isinstance(document, dict) or document.get("version") != 1:
@@ -375,6 +495,7 @@ def check(
                 problems.append(f"{name}: image not allowed: {match[1]}")
     problems += stale(allowed, used) + stale(allowed_images, used_images)
     problems += release_write_problems(workflows)
+    problems += path_filter_problems(workflows, local_actions)
     if problems:
         raise PolicyError("\n".join(problems))
     return len(found)

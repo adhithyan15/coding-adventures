@@ -7,6 +7,10 @@ on:
     branches: [main]
     paths:
       - .github/workflows/release-task-app.yml
+      # How the tests below get uv and pytest: a change to the local action or
+      # to the pinned hashes must be tried here, not first at release time.
+      - .github/actions/setup-uv/**
+      - code/specs/data/third-party-dependencies/python-constraints.txt
       - code/scripts/taskapp_release.py
       - code/scripts/tests/test_taskapp_release.py
       # The generic half of the upgrade/corrupt-recovery gate lives here and

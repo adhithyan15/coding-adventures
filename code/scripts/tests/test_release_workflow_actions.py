@@ -508,5 +508,121 @@ class PolicyTests(unittest.TestCase):
                 policy.read_allowlist(document)
 
 
+UV = "./.github/actions/setup-uv"
+UV_GLOB = ".github/actions/setup-uv/**"
+PINS = "code/specs/data/third-party-dependencies/python-constraints.txt"
+
+
+def filtered(
+    paths: object, *steps: dict, event: str = "pull_request", key: str = "paths"
+) -> dict:
+    """A workflow with one path filter; ``on`` is True, as PyYAML reads it."""
+    return {True: {event: {key: paths}}, "jobs": {"a": {"steps": list(steps)}}}
+
+
+class PathFilterTests(unittest.TestCase):
+    def problems(self, document: dict, actions: dict | None = None) -> list[str]:
+        return policy.path_filter_problems({"w.yml": document}, actions or {})
+
+    def test_the_old_release_task_app_shape_is_refused(self) -> None:
+        document = yaml.safe_load(
+            "on:\n"
+            "  pull_request:\n"
+            "    paths: [.github/workflows/release-task-app.yml]\n"
+            "jobs:\n"
+            "  validate:\n"
+            "    steps:\n"
+            f"      - uses: {UV}\n"
+            f"      - env: {{UV_CONSTRAINT: '${{{{ github.workspace }}}}/{PINS}'}}\n"
+            "        run: uv pip install pytest\n"
+        )
+        self.assertEqual(
+            self.problems(document),
+            [
+                f"w.yml: pull_request.paths must list {UV_GLOB}",
+                f"w.yml: pull_request.paths must list {PINS}",
+            ],
+        )
+
+    def test_the_live_release_task_app_filter_is_what_passes(self) -> None:
+        workflows = policy.load_workflows(policy.ROOT / ".github/workflows")
+        actions = policy.load_local_actions(policy.ROOT / ".github/actions")
+        self.assertEqual(policy.path_filter_problems(workflows, actions), [])
+        live = workflows["release-task-app.yml"][True]["pull_request"]["paths"]
+        for entry in (UV_GLOB, PINS):
+            live.remove(entry)
+            with self.subTest(removed=entry):
+                found = policy.path_filter_problems(workflows, actions)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(entry, found[0])
+            live.append(entry)
+
+    def test_covering_entries(self) -> None:
+        step = {"uses": UV}
+        for entry in (UV_GLOB, ".github/actions/**", ".github/**", "**"):
+            with self.subTest(entry=entry):
+                self.assertEqual(self.problems(filtered([entry], step)), [])
+        for entry in (
+            ".github/actions/setup-uv",
+            ".github/actions/setup-uv/*",
+            ".github/actions/setup-uv/action.yml",
+            ".github/actions/setup-u/**",
+            ".github/actions/setup-chrome/**",
+        ):
+            with self.subTest(entry=entry):
+                self.assertTrue(self.problems(filtered([entry], step)))
+
+    def test_every_filtered_event_is_checked(self) -> None:
+        for event in policy.FILTERED_EVENTS:
+            document = filtered(["src/**"], {"uses": UV + "/"}, event=event)
+            with self.subTest(event=event):
+                self.assertEqual(
+                    self.problems(document),
+                    [f"w.yml: {event}.paths must list {UV_GLOB}"],
+                )
+
+    def test_exclusions_and_unreadable_filters_fail(self) -> None:
+        step = {"uses": UV}
+        late = filtered([UV_GLOB, "!**/*.txt"], step)
+        self.assertTrue(self.problems(late))
+        self.assertEqual(self.problems(filtered(["!**/*.md", UV_GLOB], step)), [])
+        self.assertTrue(self.problems(filtered(UV_GLOB, step)))
+        ignored = filtered(["docs/**"], step, key="paths-ignore")
+        self.assertIn("paths-ignore", self.problems(ignored)[0])
+
+    def test_nothing_is_asked_of_unaffected_workflows(self) -> None:
+        unfiltered = {"on": {"pull_request": None}, **workflow(UV)}
+        for document in (
+            unfiltered,
+            {"on": ["push", "pull_request"], **workflow(UV)},
+            filtered(["src/**"], {"uses": "actions/checkout@v7"}),
+        ):
+            with self.subTest(document=document):
+                self.assertEqual(self.problems(document), [])
+
+    def test_nested_actions_and_called_workflows_are_followed(self) -> None:
+        action = {"runs": {"steps": [{"uses": UV}, {"run": f"cat {PINS}"}]}}
+        called = {"on": "workflow_call", **workflow("./.github/actions/a/b")}
+        caller = filtered(["src/**"])
+        caller["jobs"] = {"c": {"uses": "./.github/workflows/called.yml"}}
+        found = policy.path_filter_problems(
+            {"w.yml": caller, "called.yml": called},
+            {"./.github/actions/a/b": action},
+        )
+        self.assertEqual(
+            [line.rpartition(" ")[2] for line in found],
+            [
+                ".github/actions/a/b/**",
+                UV_GLOB,
+                ".github/workflows/called.yml",
+                PINS,
+            ],
+        )
+
+    def test_the_whole_check_reports_filter_problems(self) -> None:
+        with self.assertRaisesRegex(policy.PolicyError, "paths must list"):
+            policy.check({"w.yml": filtered(["src/**"], {"uses": UV})}, EMPTY)
+
+
 if __name__ == "__main__":
     unittest.main()
