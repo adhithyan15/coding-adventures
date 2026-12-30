@@ -303,7 +303,8 @@ fn echoed_text_is_escaped() {
 fn every_construct_the_vm_lacks_says_so() {
     for body in [
         "capture q: \"a\"\nthe same text as q",
-        "nested \"(\" and \")\", at most 3 deep, containing digits",
+        "nested \"/*\" and \"*/\", at most 3 deep, containing digits",
+        "nested \"(\" and \")\", at most 3 deep, containing \"ab\"",
         "capture q: one of \"a\", \"b\"\nthe same q",
         "capture q: count of \"#\"\nthe same count of \"#\" as q",
         "capture q: count of \"#\"\nat least as many \"#\" as q",

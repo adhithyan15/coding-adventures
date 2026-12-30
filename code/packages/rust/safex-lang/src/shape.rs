@@ -28,6 +28,7 @@
 //! | `Repeat{1,1}` | its child |
 //! | a repetition of a repetition of B | one repetition of B |
 //! | `optional (B, any number of B)` | `any number of B` |
+//! | `Nested` | one opaque element, equal to another of the same group |
 //!
 //! Spans are kept for the diagnostic and ignored by `==`.
 //!
@@ -103,6 +104,16 @@ enum Kind {
     Scan {
         stops: Vec<String>,
         include: bool,
+    },
+    /// A balanced group. The list search cannot read one, so this element
+    /// only has to keep its place: a list that does not use it in its item or
+    /// separator is judged as usual, and one that does cannot be built, which
+    /// refuses the pattern.
+    Nested {
+        open: String,
+        close: String,
+        depth: u32,
+        content: Vec<(u32, u32)>,
     },
 }
 
@@ -251,12 +262,33 @@ impl Reader<'_> {
                 };
                 self.push(out, kind, span)?;
             }
-            // This front end lowers to none of these. Failing the list check
-            // is an error (`SFX-LIM-007`), so a list holding one is refused
-            // rather than passed unjudged.
-            NodeKind::SameText { .. } | NodeKind::Nested { .. } | NodeKind::NotInM1(_) => {
-                return Err(Exhausted)
+            NodeKind::Nested {
+                open,
+                close,
+                depth,
+                content,
+            } => {
+                let content = match &pattern.nodes.get(content.0).ok_or(Exhausted)?.kind {
+                    NodeKind::Set { ranges } => ranges.clone(),
+                    NodeKind::Literal { text, .. } => {
+                        text.chars().map(|c| (u32::from(c), u32::from(c))).collect()
+                    }
+                    _ => return Err(Exhausted),
+                };
+                self.budget
+                    .keep(open.len() + close.len() + 8 * content.len())?;
+                let kind = Kind::Nested {
+                    open: open.clone(),
+                    close: close.clone(),
+                    depth: *depth,
+                    content,
+                };
+                self.push(out, kind, span)?;
             }
+            // This front end lowers to neither of these. Failing the list
+            // check is an error (`SFX-LIM-007`), so a list holding one is
+            // refused rather than passed unjudged.
+            NodeKind::SameText { .. } | NodeKind::NotInM1(_) => return Err(Exhausted),
         }
         Ok(())
     }
@@ -823,6 +855,9 @@ impl Reader<'_> {
                         include: *include,
                     }
                 }
+                // Fail closed: an item or separator that holds a balanced
+                // group is not judged, so the pattern is refused.
+                Kind::Nested { .. } => return Err(Exhausted),
             };
             children.push(self.add(nodes, kind, el.span)?);
         }
@@ -845,6 +880,7 @@ fn size(seq: &[El]) -> usize {
                 } => size(item) + size(separator),
                 Kind::Scan { stops, .. } => stops.iter().map(String::len).sum(),
                 Kind::Position(_) => 0,
+                Kind::Nested { content, .. } => content.len(),
             }
         })
         .sum()
@@ -901,7 +937,7 @@ fn separator_like(seq: &[El]) -> u8 {
                 }
             }
             Kind::Position(_) | Kind::Context { .. } => 3,
-            Kind::List { .. } | Kind::Scan { .. } => 0,
+            Kind::List { .. } | Kind::Scan { .. } | Kind::Nested { .. } => 0,
         })
         .collect();
     match (each.iter().min(), each.iter().max()) {
@@ -992,7 +1028,7 @@ fn filling(seq: &[El], of: &[El], budget: &mut Budget) -> Done<bool> {
 /// Can some part of `seq` take a character?
 fn reads(seq: &[El]) -> bool {
     seq.iter().any(|el| match &el.kind {
-        Kind::Set(_) | Kind::Text(_) | Kind::Scan { .. } => true,
+        Kind::Set(_) | Kind::Text(_) | Kind::Scan { .. } | Kind::Nested { .. } => true,
         Kind::Choice(branches) => branches.iter().any(|b| reads(b)),
         Kind::Repeat { body, .. } => reads(body),
         Kind::List {

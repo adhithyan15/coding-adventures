@@ -1313,15 +1313,35 @@ ISA model), so it is an independent oracle for the ISA model and the netlist.
   simulators). Independence comes from (a) the closed form, (d) a differently
   written interpreter, and the Verilator / Yosys votes of the Verilog slice (the
   same external votes ING00 section 4.1 plans for Ingot-4).
-* **The frame renderer** `code/programs/rust/ingotg1-render`: drives the top
+* **The frame renderer** `code/packages/rust/ingotg1-render` (a library with the
+  binary `ingotg1-render`; **divergence, G1-11:** this section first named
+  `code/programs/rust/`, and the crate is a workspace member next to its netlist
+  and ISA crates): drives the top
   netlist for `N` frames, samples `uo_out` each clock, **recovers the image
   from the pins** (find the vsync pulse, then each hsync pulse, then the active
-  window by the porches of 4.1), and writes PPM (and PNG if a PNG writer exists
+  window by the porches of 4.1, checking every clock of every line), and writes PPM (and PNG if a PNG writer exists
   in the repo; PPM needs none). The comparison against the closed-form image is
   pixel-exact for each golden shader at frames `f = 0, 1, 255, 256` (to see the
-  wrap). A capability declaration limits the program to writing under its
-  output directory (ING00 section 9.3(b)). It also writes a VCD of one group
-  (about 20 clocks around slot 0, and around the hsync pulse) via `vcd-writer`.
+  wrap). **Divergence, G1-11:** frame 0 is the natural run from reset; frames
+  `n >= 1` are reached with `TopGpu::seek` to the pre-roll (`h = 770`, `v = 524`,
+  counter `n - 1`), after a release from reset, and a seeked frame is checked to
+  equal the natural frame on the same chip (`full_frame_seek_matches_the_natural_run`).
+  **Divergence, G1-11 (capability):** this section first said a capability
+  declaration limits the program to writing under its output directory (ING00
+  section 9.3(b)). It does not. The declared `fs:write` target is `"*"`,
+  because the `--out` and `--vcd` paths are chosen by the caller and cannot be
+  named statically, and a declaration of `fs:write "*"` does **not** confine
+  writes to any directory: it only states that the binary writes files. What
+  limits the writes is the code, which the tests check: the program writes
+  only the two paths on its command line (refusing the same path twice), each
+  through a temporary file in the same directory and a rename, so a symlink
+  planted at the final path is replaced and not followed. Confining the binary
+  to a directory would need a runtime sandbox, which this slice does not
+  provide. The recovery checks every clock of all 525 lines (hsync low on
+  `656..752` of each line, vsync low on lines `490..492`, colour 0 outside the
+  640 x 480 window), not only the visible lines. It also writes a VCD of one
+  group (about 20 clocks around slot 0, and around the hsync pulse) via
+  `vcd-writer`; for `--frame 0` the VCD is traced from reset, like the picture.
 * **Cost.** One frame is 420,000 clocks of a ~2,000-cell netlist: about 0.8
   billion cell evaluations scalar, tens of seconds in `--release` (the same
   lesson: run the heavy suites in release, keep hostile tests in debug).
