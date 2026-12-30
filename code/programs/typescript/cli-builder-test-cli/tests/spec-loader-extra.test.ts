@@ -28,7 +28,7 @@
 
 import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { SpecLoader } from "@coding-adventures/cli-builder/src/spec-loader.js";
-import { SpecError } from "@coding-adventures/cli-builder/src/errors.js";
+import { SpecContradictionError, SpecError } from "@coding-adventures/cli-builder/src/core.js";
 
 const BASE = {
   cli_builder_spec_version: "1.0",
@@ -219,6 +219,68 @@ describe("SpecLoader — non-array fields", () => {
 // ---------------------------------------------------------------------------
 
 describe("SpecLoader — exclusive group validation", () => {
+  const flags = [
+    { id: "create", short: "c", description: "Create", type: "boolean" },
+    { id: "extract", short: "x", description: "Extract", type: "boolean" },
+  ];
+
+  for (const [label, ids] of [
+    ["empty", []],
+    ["singleton", ["create"]],
+    ["duplicate-only", ["create", "create"]],
+  ] as const) {
+    it(`refuses the ${label} exclusive group`, () => {
+      const loader = new SpecLoader("(test)");
+      let caught: unknown;
+      try {
+        loader.loadFromObject({
+          ...BASE,
+          flags,
+          mutually_exclusive_groups: [{ id: "op", flag_ids: ids }],
+        });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(SpecContradictionError);
+      expect((caught as SpecContradictionError).code).toBe("SPEC_CONTRADICTION");
+    });
+  }
+
+  it("uses each distinct member once in declaration order", () => {
+    const loader = new SpecLoader("(test)");
+    const spec = loader.loadFromObject({
+      ...BASE,
+      flags,
+      mutually_exclusive_groups: [{ id: "op", flag_ids: ["extract", "create", "extract"] }],
+    });
+    expect(spec.mutuallyExclusiveGroups[0].flagIds).toEqual(["extract", "create"]);
+  });
+
+  it("reads only indexed entries from a bounded member array", () => {
+    const loader = new SpecLoader("(test)", { limits: { maxIdReferences: 2 } });
+    const ids = ["create", "extract"];
+    Object.defineProperty(ids, Symbol.iterator, {
+      value() { throw new Error("unexpected iterator call"); },
+    });
+    const spec = loader.loadFromObject({
+      ...BASE,
+      flags,
+      mutually_exclusive_groups: [{ id: "op", flag_ids: ids }],
+    });
+    expect(spec.mutuallyExclusiveGroups[0].flagIds).toEqual(["create", "extract"]);
+  });
+
+  it("refuses a member array with an empty indexed slot", () => {
+    const loader = new SpecLoader("(test)");
+    const ids = ["create", "extract"];
+    ids.length = 3;
+    expect(() => loader.loadFromObject({
+      ...BASE,
+      flags,
+      mutually_exclusive_groups: [{ id: "op", flag_ids: ids }],
+    })).toThrow(SpecError);
+  });
+
   it("throws SpecError when exclusive group is missing flag_ids", () => {
     const loader = new SpecLoader("(test)");
     expect(() =>

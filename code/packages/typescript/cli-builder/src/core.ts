@@ -35,6 +35,7 @@ export { validateSpecText, validateSpecObject } from "./validate.js";
 export {
   CliBuilderError,
   SpecError,
+  SpecContradictionError,
   SpecLimitError,
   SpecUnsafeTextError,
   ParseErrors,

@@ -92,6 +92,16 @@ export class SpecError extends CliBuilderError {
   }
 }
 
+/** A spec declaration with mutually incompatible requirements. */
+export class SpecContradictionError extends SpecError {
+  public readonly code = "SPEC_CONTRADICTION";
+
+  constructor(message: string) {
+    super(message);
+    this.name = "SpecContradictionError";
+  }
+}
+
 /** Which of the contract's three size refusals a `SpecLimitError` is. */
 export type SpecLimitCode = "SPEC_TOO_LARGE" | "SPEC_TOO_DEEP" | "SPEC_LIMIT_EXCEEDED";
 

@@ -45,7 +45,7 @@
  */
 
 import { Graph } from "@coding-adventures/directed-graph";
-import { SpecError, SpecLimitError } from "./errors.js";
+import { SpecContradictionError, SpecError, SpecLimitError } from "./errors.js";
 import { resolveLimits, utf8Length } from "./limits.js";
 import type { Limits } from "./limits.js";
 import { checkSpecShape } from "./spec-guard.js";
@@ -763,13 +763,23 @@ export class SpecLoader {
       const item = raw[i] as Record<string, unknown>;
       const id = this._requireString(item, "id", `${fieldPath}[${i}]`);
 
-      if (!Array.isArray(item["flag_ids"])) {
+      const rawIds = item["flag_ids"];
+      const membersPath = `${fieldPath}[${i}].flag_ids`;
+      if (!Array.isArray(rawIds)) {
         throw new SpecError(
           `${fieldPath}[${i}] missing required field "flag_ids"`,
         );
       }
-      this._checkList(item, "flag_ids", "maxIdReferences", `${fieldPath}[${i}]`);
-      const flagIds = item["flag_ids"] as string[];
+      const memberCount = rawIds.length;
+      this._checkCount(memberCount, "maxIdReferences", `entries in ${membersPath}`);
+      const flagIds = new Set<string>();
+      for (let index = 0; index < memberCount; index++) {
+        const id: unknown = Object.hasOwn(rawIds, index) ? rawIds[index] : undefined;
+        if (typeof id !== "string") {
+          throw new SpecError(`${membersPath} entries must be strings`);
+        }
+        flagIds.add(id);
+      }
 
       // Rule 5: all flag_ids must reference valid flags in scope
       for (const fid of flagIds) {
@@ -780,9 +790,15 @@ export class SpecLoader {
         }
       }
 
+      if (flagIds.size < 2) {
+        throw new SpecContradictionError(
+          `${membersPath} must name at least two distinct flags`,
+        );
+      }
+
       groups.push({
         id,
-        flagIds,
+        flagIds: [...flagIds],
         required: item["required"] === true,
       });
     }
