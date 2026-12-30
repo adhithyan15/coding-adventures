@@ -40,7 +40,11 @@ toward the aggregate wire cap. After that validation, a string of at least
 (excluding quote and backslash) is emitted in chunks of at most 1024 bytes.
 The quotes and every payload chunk pass through the existing aggregate cap.
 Short strings and strings containing escapes or non-ASCII characters keep
-the same canonical emission rules and validation order.
+the same canonical emission rules and validation order. The writer reuses a
+single fixed lookup table for the seven short JSON escapes. It does not
+construct a lookup table for each string written. Other control characters
+still use lowercase four-digit escapes, and other valid Unicode is emitted
+as UTF-8 subject to the existing limits.
 
 An input whose type is exactly `float` is checked for finiteness before
 the writer emits its built-in representation as one token through the
