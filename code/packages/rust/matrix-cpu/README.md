@@ -31,21 +31,23 @@ See:
 
 ## Op coverage
 
-All 27 V1 ops × 3 dtypes:
+The default and calibrated CPU profiles advertise F32, F64, U8, and
+I32 by their MatrixIR wire tags. A caller that checks this profile
+before dispatch can select the existing binary64 kernels.
 
-| Group | Ops | F32 | U8 | I32 |
-|-------|-----|-----|-----|-----|
-| Elementwise unary | Neg, Abs | ✓ | ✓ | ✓ |
-| Elementwise unary (float-only) | Sqrt, Exp, Log, Tanh, Recip | ✓ | — | — |
-| Elementwise binary | Add, Sub, Mul, Max, Min | ✓ | ✓ | ✓ |
-| Elementwise binary (float-only) | Div, Pow | ✓ | — | — |
-| Reductions | ReduceSum, ReduceMax, ReduceMean | ✓ | ✓ | ✓ |
-| Shape | Reshape, Transpose, Broadcast | ✓ | ✓ | ✓ |
-| LinAlg | MatMul | ✓ | ✓ | ✓ |
-| Comparison | Equal, Less, Greater | ✓ | ✓ | ✓ (output U8) |
-| Selection | Where | ✓ | ✓ | ✓ |
-| Conversion | Cast | F32↔U8↔I32 |
-| Constants | Const | ✓ | ✓ | ✓ |
+| Group | Ops | F32 | F64 | U8 | I32 |
+|-------|-----|-----|-----|----|-----|
+| Elementwise unary | Neg, Abs | ✓ | ✓ | ✓ | ✓ |
+| Elementwise unary (float-only) | Sqrt, Exp, Log, Tanh, Recip | ✓ | ✓ | — | — |
+| Elementwise binary | Add, Sub, Mul, Max, Min | ✓ | ✓ | ✓ | ✓ |
+| Elementwise binary (float-only) | Div, Pow | ✓ | ✓ | — | — |
+| Reductions | ReduceSum, ReduceMax, ReduceMean | ✓ | ✓ | ✓ | ✓ |
+| Shape | Reshape, Transpose, Broadcast | ✓ | ✓ | ✓ | ✓ |
+| LinAlg | MatMul | ✓ | ✓ | ✓ | ✓ |
+| Comparison (U8 output) | Equal, Less, Greater | ✓ | ✓ | ✓ | ✓ |
+| Selection | Where | ✓ | ✓ | ✓ | ✓ |
+| Conversion | Cast | ✓ | ✓ | ✓ | ✓ |
+| Constants | Const | ✓ | ✓ | ✓ | ✓ |
 
 Float-only ops produce IEEE-754 results (NaN/Inf for out-of-domain
 input).  Integer ops use wrapping arithmetic for arithmetic variants
@@ -124,7 +126,3 @@ Only the upstream matrix-execution-layer crates as path deps.
 Buffer-store bounds-checks every read and write with `checked_add`.
 Dispatch validates every op's inputs and returns `Err` on missing
 buffers, wrong sizes, or out-of-range indices rather than panicking.
-
-The CPU profile advertises F64, F32, I32 and U8 by their MatrixIR wire
-tags. A caller that checks a profile before dispatch can use the full
-binary64 result without a cast through binary32.

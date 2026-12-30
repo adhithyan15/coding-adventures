@@ -10,7 +10,10 @@ fn binary64_advertisement_reaches_registry_calibration_and_wire() {
     assert_eq!(calibrate().supported_dtypes, advertised.supported_dtypes);
 
     let reply = CpuExecutor::new().handle(ExecutorRequest::Heartbeat);
-    let decoded = MessageFrame::response(19, &reply).as_response().unwrap();
+    let wire = MessageFrame::response(19, &reply).to_bytes();
+    let frame = MessageFrame::from_bytes(&wire).unwrap();
+    assert_eq!(frame.correlation_id, 19);
+    let decoded = frame.as_response().unwrap();
     assert_eq!(
         decoded,
         ExecutorResponse::Alive {
