@@ -632,3 +632,17 @@ describe("SpecLoader — command aliases", () => {
     expect(spec.commands[0].aliases).toEqual([]);
   });
 });
+
+describe("malformed spec declaration entries", () => {
+  for (const field of ["flags", "global_flags", "arguments", "commands", "mutually_exclusive_groups"]) {
+    it(`refuses non-object entries in ${field} with SpecError`, () => {
+      for (const bad of [null, 42, "not an object", []]) {
+        const loader = new SpecLoader(JSON.stringify({
+          cli_builder_spec_version: "1.0", name: "t", description: "Test", [field]: [bad],
+        }));
+        expect(() => loader.load()).toThrow(SpecError);
+        expect(() => loader.load()).toThrow(`${field}[0] must be an object`);
+      }
+    });
+  }
+});

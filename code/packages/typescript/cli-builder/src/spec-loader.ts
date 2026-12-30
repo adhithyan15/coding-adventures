@@ -382,7 +382,7 @@ export class SpecLoader {
     const seenIds = new Set<string>();
 
     for (let i = 0; i < raw.length; i++) {
-      const item = raw[i] as Record<string, unknown>;
+      const item = this._requireObject(raw[i], `${fieldPath}[${i}]`);
       const flag = this._parseFlagDef(item, `${fieldPath}[${i}]`);
 
       // Rule 2: no duplicate IDs
@@ -565,7 +565,7 @@ export class SpecLoader {
     const seenIds = new Set<string>();
 
     for (let i = 0; i < raw.length; i++) {
-      const item = raw[i] as Record<string, unknown>;
+      const item = this._requireObject(raw[i], `${fieldPath}[${i}]`);
       const arg = this._parseArgDef(item, `${fieldPath}[${i}]`);
 
       // Rule 2: no duplicate IDs
@@ -660,7 +660,7 @@ export class SpecLoader {
     const seenNames = new Set<string>();
 
     for (let i = 0; i < raw.length; i++) {
-      const item = raw[i] as Record<string, unknown>;
+      const item = this._requireObject(raw[i], `${fieldPath}[${i}]`);
       const cmd = this._parseCommandDef(item, `${fieldPath}[${i}]`, globalFlags, depth);
 
       // Rule 2: no duplicate command IDs or names among siblings
@@ -760,7 +760,7 @@ export class SpecLoader {
     const validIds = new Set(scopeFlags.map((f) => f.id));
 
     for (let i = 0; i < raw.length; i++) {
-      const item = raw[i] as Record<string, unknown>;
+      const item = this._requireObject(raw[i], `${fieldPath}[${i}]`);
       const id = this._requireString(item, "id", `${fieldPath}[${i}]`);
 
       if (!Array.isArray(item["flag_ids"])) {
@@ -907,6 +907,14 @@ export class SpecLoader {
         `A name at ${path} is longer than ${max} bytes`,
       );
     }
+  }
+
+  /** Require an object for a declaration in a spec list. */
+  private _requireObject(value: unknown, path: string): Record<string, unknown> {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      throw new SpecError(`${path} must be an object`);
+    }
+    return value as Record<string, unknown>;
   }
 
   /** Require a string field on a raw object. Throws SpecError if missing. */
