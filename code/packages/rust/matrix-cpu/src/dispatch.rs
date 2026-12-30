@@ -11,6 +11,10 @@ use executor_protocol::OpTiming;
 use matrix_ir::{DType, Op, Shape, TensorId};
 use std::collections::HashMap;
 
+// Bound the exact accumulator and divisor widths used by U8 mean.
+const MAX_TENSOR_BYTES: u64 = 16 * 1024 * 1024;
+const _: () = assert!(MAX_TENSOR_BYTES * u8::MAX as u64 <= u32::MAX as u64);
+
 /// Run the graph and return per-op timings.  Returns `Err(message)`
 /// on the first op that fails (out-of-bounds, missing buffer, etc.).
 ///
@@ -19,15 +23,11 @@ use std::collections::HashMap;
 /// Before any kernel runs, we validate:
 /// - Every tensor's `numel * dtype.size_bytes()` fits in `u64` (no overflow).
 /// - Every input buffer's actual size matches its declared shape×dtype.
-/// - Reasonable size cap (1 GiB per tensor) to limit OOM blast.
+/// - A 16 MiB cap per tensor to bound individual allocations.
 ///
 /// This closes the panic-on-malicious-shape attack surface that
 /// arises when a graph claims a shape larger than its actual buffer.
 pub fn run(buffers: &mut BufferStore, graph: &ComputeGraph) -> Result<Vec<OpTiming>, String> {
-    // 16 MiB max per tensor for V1 — generous for a CPU executor while
-    // still bounding a malicious graph's DoS impact.  Tunable.
-    const MAX_TENSOR_BYTES: u64 = 16 * 1024 * 1024;
-
     // ──── Up-front validation pass ────
     for t in &graph.tensors {
         let bytes = t
@@ -707,8 +707,10 @@ fn reduce_op(
     let in_buf = lookup_buffer(buffers, graph, in_t.id)?.to_vec();
     let in_dims = &in_t.shape.dims;
 
-    // Number of elements being reduced into each output element (for Mean).
-    let reduced_count: usize = if axes.is_empty() {
+    // U8 mean derives the count from the actual routed groups.
+    let reduced_count: usize = if in_t.dtype == DType::U8 {
+        0
+    } else if axes.is_empty() {
         eval::numel(in_dims)
     } else {
         axes.iter().map(|&a| in_dims[a as usize] as usize).product()
@@ -763,19 +765,18 @@ fn reduce_op(
             }
             (bytes, dims)
         }
-        DType::U8 => {
-            let (init, fold): (u8, fn(u8, u8) -> u8) = match kind {
-                ReduceKind::Sum | ReduceKind::Mean => (0, |a, b| a.wrapping_add(b)),
-                ReduceKind::Max => (0, |a, b| a.max(b)),
-            };
-            let (mut bytes, dims) = eval::reduce_u8(&in_buf, in_dims, axes, keep_dims, init, fold);
-            if matches!(kind, ReduceKind::Mean) && reduced_count > 0 {
-                for v in bytes.iter_mut() {
-                    *v /= reduced_count as u8;
-                }
+        DType::U8 => match kind {
+            ReduceKind::Sum => {
+                eval::reduce_u8(&in_buf, in_dims, axes, keep_dims, 0, u8::wrapping_add)
             }
-            (bytes, dims)
-        }
+            ReduceKind::Max => eval::reduce_u8(&in_buf, in_dims, axes, keep_dims, 0, u8::max),
+            ReduceKind::Mean => {
+                if axes.iter().any(|&axis| axis as usize >= in_dims.len()) {
+                    return Err("U8 ReduceMean axis out of range".to_owned());
+                }
+                eval::reduce_mean_u8(&in_buf, in_dims, axes, keep_dims)
+            }
+        },
     };
 
     let _ = output;

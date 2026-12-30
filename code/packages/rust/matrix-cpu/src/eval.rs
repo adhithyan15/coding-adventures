@@ -482,14 +482,14 @@ pub fn reduce_i32(
 // `flat` is the flat input index consumed by `unravel_with_strides`; the range
 // loop reflects the stride arithmetic, so iterating by value would obscure it.
 #[allow(clippy::needless_range_loop)]
-pub fn reduce_u8(
+pub fn reduce_u8<T: Copy>(
     input: &[u8],
     in_dims: &[u32],
     axes: &[u32],
     keep_dims: bool,
-    init: u8,
-    fold: impl Fn(u8, u8) -> u8,
-) -> (Vec<u8>, Vec<u32>) {
+    init: T,
+    fold: impl Fn(T, u8) -> T,
+) -> (Vec<T>, Vec<u32>) {
     let rank = in_dims.len();
     let n_in = numel(in_dims);
     let reduce_all = axes.is_empty();
@@ -512,6 +512,9 @@ pub fn reduce_u8(
     }
     let n_out = numel(&out_dims).max(1);
     let mut acc = vec![init; n_out];
+    if n_in == 0 {
+        return (acc, out_dims);
+    }
     let in_strides = row_major_strides(in_dims);
     let out_strides = row_major_strides(&out_dims);
     for flat in 0..n_in {
@@ -540,6 +543,31 @@ pub fn reduce_u8(
         acc[out_flat] = fold(acc[out_flat], input[flat]);
     }
     (acc, out_dims)
+}
+
+/// Accumulate exact byte sums and truncate only the quotient. The CPU
+/// dispatch tensor cap bounds the sums and group cardinality to u32.
+pub fn reduce_mean_u8(
+    input: &[u8],
+    in_dims: &[u32],
+    axes: &[u32],
+    keep_dims: bool,
+) -> (Vec<u8>, Vec<u32>) {
+    let (sums, out_dims) = reduce_u8(input, in_dims, axes, keep_dims, 0u32, |sum, value| {
+        sum + u32::from(value)
+    });
+    let groups = numel(&out_dims);
+    if groups == 0 {
+        return (Vec::new(), out_dims);
+    }
+    // Kept coordinates form equal-sized groups. Count actual members so
+    // repetitions in the axis list agree with the shared routing.
+    let count = (numel(in_dims) / groups) as u32;
+    let means = sums
+        .into_iter()
+        .map(|sum| sum.checked_div(count).unwrap_or(0) as u8)
+        .collect();
+    (means, out_dims)
 }
 
 /// Helper: decompose flat index using precomputed strides.

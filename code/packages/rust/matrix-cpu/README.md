@@ -51,6 +51,11 @@ Float-only ops produce IEEE-754 results (NaN/Inf for out-of-domain
 input).  Integer ops use wrapping arithmetic for arithmetic variants
 and saturating clamps for cross-dtype `Cast` operations.
 
+U8 `ReduceMean` uses the exact sum and full count of each group, then
+truncates the quotient toward zero. For example, the mean of bytes
+254 and 255 is 254. An empty reduced group yields zero. A retained
+axis of length zero yields an empty output.
+
 ## Worked example
 
 ```rust
