@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import math
+import re
 import sys
 from dataclasses import dataclass
 from fractions import Fraction
@@ -21,6 +22,10 @@ MAX_ARTIFACT_BYTES = 32 * 1024
 MAX_NESTING_DEPTH = 16
 MAX_COLLECTION_ITEMS = 512
 MAX_NUMBER_TOKEN_BYTES = 128
+
+# Unescaped ASCII, excluding quote and backslash. A match span gives the
+# wire byte count directly without taking a substring.
+_JSON_ASCII_STRING_RUN = re.compile(r"[\x20-\x21\x23-\x5b\x5d-\x7f]+")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1066,7 +1071,14 @@ class _JsonScanner:
             if character == '"':
                 self.position += 1
                 return
-            raw_size += len(character.encode("utf-8"))
+            width = 1
+            if " " <= character <= "\x7f" and character != "\\":
+                run = _JSON_ASCII_STRING_RUN.match(self.text, self.position)
+                assert run is not None  # The quote case has already returned.
+                width = run.end() - self.position
+                raw_size += width
+            else:
+                raw_size += len(character.encode("utf-8"))
             if raw_size > MAX_ARTIFACT_BYTES:
                 raise ValueError("artifact string exceeds the byte limit")
             if ord(character) < 0x20:
@@ -1090,7 +1102,7 @@ class _JsonScanner:
                     continue
                 if escape not in '"\\/bfnrt':
                     raise ValueError("artifact JSON escape is invalid")
-            self.position += 1
+            self.position += width
         raise ValueError("artifact JSON string is unterminated")
 
     def _number(self) -> None:
