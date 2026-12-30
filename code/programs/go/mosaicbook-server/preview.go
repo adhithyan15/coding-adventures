@@ -272,6 +272,7 @@ try {
   const preview = document.createElement(tag);
   const fixtures = JSON.parse(document.getElementById("mosaic-fixtures").textContent);
   for (const name of elementType.observedAttributes || []) {
+    if (/^on/i.test(name) || name.toLowerCase() === "style") continue;
     if (!Object.hasOwn(fixtures, name)) continue;
     const value = fixtures[name];
     preview.setAttribute(name, typeof value === "string" ? value : JSON.stringify(value));
@@ -298,13 +299,14 @@ func wrapReact(compiled string, fixtures []byte, componentName string) string {
 <div id="root"></div>
 <script id="mosaic-fixtures" type="application/json">%s</script>
 <script id="mosaic-source" type="text/plain">%s
+const reservedProps = new Set(["__proto__", "prototype", "constructor", "ref", "key", "__self", "__source"]);
 const fixtureProps = Object.fromEntries(Object.entries(
   JSON.parse(document.getElementById("mosaic-fixtures").textContent)
 ).map(([name, value]) => [
   name.replace(/-+([a-zA-Z0-9_])/g, (_, character) => character.toUpperCase())
       .replace(/^[A-Z]/, character => character.toLowerCase()),
   value
-]));
+]).filter(([name]) => !reservedProps.has(name)));
 const component = exports[%q];
 const previewRoot = ReactDOM.createRoot(document.getElementById("root"));
 previewRoot.render(React.createElement(component, { ...fixtureProps, dispatch: () => {} }));

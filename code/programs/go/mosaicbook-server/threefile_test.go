@@ -624,8 +624,15 @@ func TestBrowserPreviewStoryFixtures(t *testing.T) {
 			if strings.Contains(output, "</ScRiPt>") {
 				t.Fatal("mixed-case script closer reached the preview markup")
 			}
-			if backend == "webcomponent" && !strings.Contains(output, `const tag = "mos-button";`) {
-				t.Fatal("preview did not mount the emitted custom element")
+			if backend == "webcomponent" {
+				if !strings.Contains(output, `const tag = "mos-button";`) {
+					t.Fatal("preview did not mount the emitted custom element")
+				}
+				guard := strings.Index(output, `if (/^on/i.test(name) || name.toLowerCase() === "style") continue;`)
+				write := strings.Index(output, "preview.setAttribute(name,")
+				if guard < 0 || write < guard {
+					t.Fatal("native event and style attributes must be filtered before assigning fixture data")
+				}
 			}
 			if backend == "react" && (!strings.Contains(output, `filename: "preview.tsx"`) ||
 				!strings.Contains(output, `const component = exports["Button"];`)) {
