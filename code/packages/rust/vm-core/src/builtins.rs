@@ -101,13 +101,25 @@
 //! ```
 
 use std::collections::HashMap;
-use std::io::{self, Write};
+use std::sync::{Arc, Mutex};
 use crate::errors::VMError;
+use crate::io::{SharedSink, StdoutSink};
 use crate::value::Value;
 
 /// Signature for a built-in handler: takes a slice of arguments, returns a
 /// result value or a VMError.
 pub type BuiltinFn = Box<dyn Fn(&[Value]) -> Result<Value, VMError> + Send + Sync>;
+
+/// Write `bytes` to `sink` and flush, mapping any sink failure to the
+/// typed error the output builtins share. Flush-after-write preserves the
+/// LANG83 guarantee that output before a trap has already left the VM.
+fn write_through(sink: &SharedSink, builtin: &str, bytes: &[u8]) -> Result<Value, VMError> {
+    crate::io::lock_sink_for_write(sink, |out| {
+        out.write_bytes(bytes).and_then(|()| out.flush())
+    })
+    .map_err(|e| VMError::Custom(format!("{builtin} write failed: {e}")))?;
+    Ok(Value::Null)
+}
 
 /// Registry of named built-in function handlers.
 pub struct BuiltinRegistry {
@@ -385,11 +397,18 @@ fn intern_symbol(table: &std::sync::Mutex<SymbolTable>, args: &[Value]) -> Resul
 }
 
 impl BuiltinRegistry {
-    /// Create a new registry pre-loaded with `noop`, `assert_eq`, and `print`.
+    /// Create a new registry pre-loaded with `noop`, `assert_eq`, and the
+    /// LANG83 output builtins bound to the process stdout (via `StdoutSink`).
+    ///
+    /// The stdout binding is the *composer's* default, not the core's: any
+    /// embedder — a test harness, a browser host, bare metal — calls
+    /// [`BuiltinRegistry::set_output_sink`] with its own sink afterwards,
+    /// and `vm-core` never names stdout again.
     pub fn new() -> Self {
         let mut reg = BuiltinRegistry {
             handlers: HashMap::new(),
         };
+        reg.set_output_sink(Arc::new(Mutex::new(StdoutSink)));
         // noop — used as a placeholder / timing baseline.
         reg.register("noop", |_args| Ok(Value::Null));
 
@@ -409,79 +428,6 @@ impl BuiltinRegistry {
             } else {
                 Ok(Value::Null)
             }
-        });
-
-        // print — writes all args to stdout separated by spaces.
-        reg.register("print", |args| {
-            let parts: Vec<String> = args.iter().map(|v| v.to_string()).collect();
-            println!("{}", parts.join(" "));
-            Ok(Value::Null)
-        });
-
-        // print_str — writes a single string to stdout with no implicit newline.
-        reg.register("print_str", |args| {
-            // The bytes, unchanged (LANG83 PR5b): not `print!` of UTF-8
-            // text, which a lone `0xA9` could not even reach.
-            let s = args.first()
-                .and_then(Value::as_bytes)
-                .ok_or_else(|| VMError::TypeError {
-                    expected: "str".into(),
-                    actual: args.first().map(Value::iir_type_name).unwrap_or("missing").into(),
-                    context: "print_str".into(),
-                })?;
-            let mut out = io::stdout();
-            out.write_all(s)
-                .map_err(|e| VMError::Custom(format!("print_str write failed: {e}")))?;
-            out
-                .flush()
-                .map_err(|e| VMError::Custom(format!("print_str flush failed: {e}")))?;
-            Ok(Value::Null)
-        });
-
-        // print_i64 — LANG83 standard output builtin: decimal value + "\n".
-        // Before LANG83 every embedder had to register this itself, so a bare
-        // `VMCore` failed any BASIC/Oct/ALGOL program with UnknownOpcode.
-        reg.register("print_i64", |args| {
-            let n = args.first().and_then(Value::as_i64).ok_or_else(|| VMError::TypeError {
-                expected: "integer".into(),
-                actual: args.first().map(Value::iir_type_name).unwrap_or("missing").into(),
-                context: "print_i64".into(),
-            })?;
-            let mut out = io::stdout();
-            writeln!(out, "{n}")
-                .and_then(|()| out.flush())
-                .map_err(|e| VMError::Custom(format!("print_i64 write failed: {e}")))?;
-            Ok(Value::Null)
-        });
-
-        // write_i64 — LANG83 PR1b standard output builtin: decimal value, NO
-        // newline (Perl `print`, Python `print(x, end="")`). Same handle and
-        // flush discipline as print_i64, so it shares the one ordered stream.
-        reg.register("write_i64", |args| {
-            let n = args.first().and_then(Value::as_i64).ok_or_else(|| VMError::TypeError {
-                expected: "integer".into(),
-                actual: args.first().map(Value::iir_type_name).unwrap_or("missing").into(),
-                context: "write_i64".into(),
-            })?;
-            let mut out = io::stdout();
-            write!(out, "{n}")
-                .and_then(|()| out.flush())
-                .map_err(|e| VMError::Custom(format!("write_i64 write failed: {e}")))?;
-            Ok(Value::Null)
-        });
-
-        // putchar — LANG83 standard output builtin: the low byte of an integer.
-        reg.register("putchar", |args| {
-            let n = args.first().and_then(Value::as_i64).ok_or_else(|| VMError::TypeError {
-                expected: "integer".into(),
-                actual: args.first().map(Value::iir_type_name).unwrap_or("missing").into(),
-                context: "putchar".into(),
-            })?;
-            let mut out = io::stdout();
-            out.write_all(&[(n & 0xFF) as u8])
-                .and_then(|()| out.flush())
-                .map_err(|e| VMError::Custom(format!("putchar write failed: {e}")))?;
-            Ok(Value::Null)
         });
 
         // `=` — the dynamic-equality primitive (E6d). The tagged/structural
@@ -590,6 +536,78 @@ impl BuiltinRegistry {
         reg.register("dyn_symbol", move |args: &[Value]| intern_symbol(&symbols, args));
 
         reg
+    }
+
+    /// Bind the five LANG83 output builtins (`print`, `print_str`,
+    /// `print_i64`, `write_i64`, `putchar`) to `sink`, replacing any
+    /// previous binding — including the stdout default from [`Self::new`].
+    ///
+    /// This is the seam the composing program uses: a test passes a
+    /// [`VecSink`](crate::io::VecSink), a browser host its console bridge, a
+    /// bare-metal target its UART (or [`NullSink`](crate::io::NullSink)).
+    /// All five close over the *same* shared sink, preserving the one
+    /// ordered output stream LANG83 requires. Sink write/flush failures
+    /// surface as typed `VMError::Custom("<builtin> write failed: ..")`.
+    pub fn set_output_sink(&mut self, sink: SharedSink) {
+        // print — writes all args separated by spaces, plus a newline.
+        let print_sink = sink.clone();
+        self.register("print", move |args| {
+            let parts: Vec<String> = args.iter().map(|v| v.to_string()).collect();
+            let mut line = parts.join(" ");
+            line.push('\n');
+            write_through(&print_sink, "print", line.as_bytes())
+        });
+
+        // print_str — writes a single string with no implicit newline.
+        // The bytes, unchanged (LANG83 PR5b): not UTF-8 text, so a lone
+        // `0xA9` reaches the sink exactly as stored.
+        let str_sink = sink.clone();
+        self.register("print_str", move |args| {
+            let s = args.first()
+                .and_then(Value::as_bytes)
+                .ok_or_else(|| VMError::TypeError {
+                    expected: "str".into(),
+                    actual: args.first().map(Value::iir_type_name).unwrap_or("missing").into(),
+                    context: "print_str".into(),
+                })?;
+            write_through(&str_sink, "print_str", s)
+        });
+
+        // print_i64 — decimal value + "\n". Before LANG83 every embedder had
+        // to register this itself, so a bare `VMCore` failed any BASIC/Oct/
+        // ALGOL program with UnknownOpcode.
+        let i64_sink = sink.clone();
+        self.register("print_i64", move |args| {
+            let n = args.first().and_then(Value::as_i64).ok_or_else(|| VMError::TypeError {
+                expected: "integer".into(),
+                actual: args.first().map(Value::iir_type_name).unwrap_or("missing").into(),
+                context: "print_i64".into(),
+            })?;
+            write_through(&i64_sink, "print_i64", format!("{n}\n").as_bytes())
+        });
+
+        // write_i64 — decimal value, NO newline (Perl `print`, Python
+        // `print(x, end="")`). Same sink and flush discipline as print_i64.
+        let write_sink = sink.clone();
+        self.register("write_i64", move |args| {
+            let n = args.first().and_then(Value::as_i64).ok_or_else(|| VMError::TypeError {
+                expected: "integer".into(),
+                actual: args.first().map(Value::iir_type_name).unwrap_or("missing").into(),
+                context: "write_i64".into(),
+            })?;
+            write_through(&write_sink, "write_i64", format!("{n}").as_bytes())
+        });
+
+        // putchar — the low byte of an integer.
+        let putchar_sink = sink.clone();
+        self.register("putchar", move |args| {
+            let n = args.first().and_then(Value::as_i64).ok_or_else(|| VMError::TypeError {
+                expected: "integer".into(),
+                actual: args.first().map(Value::iir_type_name).unwrap_or("missing").into(),
+                context: "putchar".into(),
+            })?;
+            write_through(&putchar_sink, "putchar", &[(n & 0xFF) as u8])
+        });
     }
 
     /// Register a named built-in handler.

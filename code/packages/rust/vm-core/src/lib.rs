@@ -47,6 +47,7 @@ pub mod errors;
 pub mod float_format;
 pub mod frame;
 pub mod int_ops;
+pub mod io;
 pub mod op_support;
 pub mod profiler;
 pub mod trace;

@@ -73,8 +73,10 @@
 //! ```
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use interpreter_ir::module::IIRModule;
 use crate::builtins::BuiltinRegistry;
+use crate::io::{SharedSink, StdoutSink};
 use crate::dispatch::{run_dispatch_loop, DispatchCtx, JitHandlerMap, OpcodeHandler};
 use crate::errors::VMError;
 use crate::frame::VMFrame;
@@ -245,6 +247,14 @@ pub struct VMCore {
     /// Built-in function registry for `call_builtin` instructions.
     builtins: BuiltinRegistry,
 
+    /// Where the output builtins write. Injected, never assumed: the
+    /// composing program installs its sink with
+    /// [`VMCore::set_output_sink`] (stdout by default, so existing programs
+    /// behave identically). A browser host installs its console bridge, a
+    /// test its capture buffer, bare metal its UART or null — `vm-core`
+    /// never names any of them.
+    output: crate::io::SharedSink,
+
     /// Per-function call count accumulator (distinct from `IIRFunction.call_count`
     /// which lives on the module).  Exposed via `fn_call_counts()`.
     fn_call_counts: HashMap<String, u32>,
@@ -330,6 +340,12 @@ impl VMCore {
         // registration trusts (`FIELD_TAG_HEAP_REF` for a `Value::HeapRef`, a shifted
         // value — never that tag — for a `Value::Int`) before storing.
         let pair_kind = unsafe { heap.register_tagged_kind(&[0, 8]) };
+        // One shared output sink: the registry's output builtins and this
+        // VM close over the same handle, so `set_output_sink` swaps both
+        // atomically and output can never split across two destinations.
+        let output: SharedSink = Arc::new(Mutex::new(StdoutSink));
+        let mut builtins = BuiltinRegistry::new();
+        builtins.set_output_sink(output.clone());
         VMCore {
             u8_wrap: false,
             profiler_enabled: true,
@@ -347,7 +363,8 @@ impl VMCore {
             gc_object_count: 0,
             jit_handlers: HashMap::new(),
             extra_opcodes: HashMap::new(),
-            builtins: BuiltinRegistry::new(),
+            builtins,
+            output,
             fn_call_counts: HashMap::new(),
             profiler: Some(VMProfiler::new()),
             metrics_instrs: 0,
@@ -676,6 +693,24 @@ impl VMCore {
     /// with no other component in the loop.
     pub fn gc_heap_mut(&mut self) -> &mut gc_core::FlatHeap {
         &mut self.heap
+    }
+
+    /// Install the output sink the composing program created, rebinding all
+    /// five output builtins to it and replacing the stdout default.
+    ///
+    /// This is the "no globals bag" rule made concrete: `vm-core` never
+    /// assumes stdout (or any output) exists — the composer passes in
+    /// whatever the target has (console bridge, capture buffer, UART,
+    /// null), and the core writes through the trait. After this call no
+    /// program running on this VM can reach the process stdout.
+    pub fn set_output_sink(&mut self, sink: crate::io::SharedSink) {
+        self.output = sink.clone();
+        self.builtins.set_output_sink(sink);
+    }
+
+    /// The installed output sink (stdout by default).
+    pub fn output_sink(&self) -> &crate::io::SharedSink {
+        &self.output
     }
 
     // ── LANG17: branch / loop / hot-function introspection ────────────────
