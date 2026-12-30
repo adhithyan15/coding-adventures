@@ -256,3 +256,30 @@ readers found zero of 184 exact evidence spans even when all four pages
 ran on every input. Learned routing called just 27 experts across that set.
 The two failures motivate separate work on prose routing and evidence
 boundaries. [Frozen aggregate comparisons](baseline/learned_assertion_results.json).
+
+## External NEISS reader stress probe
+
+`adj_er_research.neiss` runs an aggregate-only out-of-distribution activation,
+paging, and UTF-8 citation-integrity probe over a local CPSC NEISS 2024 TSV. It
+samples a deterministic random cohort and a disjoint literal-cue cohort. Cue
+matches are selection proxies only, not field-level clinical labels; the report
+does not classify any finding as a true or false positive. Narrative text,
+record identifiers, and selected rows are never written to the report.
+
+NEISS is a consumer-product injury surveillance sample, and its public narrative
+comments are brief coded summaries rather than complete ED notes. This limits
+its use for reader stress checks and makes it unsuitable as clinical ground
+truth. See the [CPSC NEISS overview](https://www.cpsc.gov/Research--Statistics/NEISS-Injury-Data)
+and [2024 coding manual](https://www.cpsc.gov/s3fs-public/January-2024-NEISS-CPSC-only-Coding-Manual.pdf).
+
+```sh
+PYTHONPATH=src python -m adj_er_research.neiss --tsv /path/to/neiss2024.tsv \
+  --model baseline=run --model selective=run/curriculum-selective/model \
+  --output study/neiss-aggregate.json
+```
+
+The frozen 512-record random cohort produced 131 findings for baseline
+and zero for P3 selective. The separately sampled 512 cue-proxy records
+produced 60 and one. The symbolic guard and paged MLP produced different
+activation counts on the same cohorts. All emitted evidence spans passed
+the UTF-8 byte and bounds checks. [Aggregate results](baseline/neiss_results.json).

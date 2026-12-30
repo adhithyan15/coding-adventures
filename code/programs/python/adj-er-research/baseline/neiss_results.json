@@ -1,0 +1,255 @@
+{
+  "catalog_limitations": [
+    "NEISS narratives are brief coded injury-surveillance narrative comments, not complete clinical notes.",
+    "NEISS is a probability sample of hospital emergency-department injury cases tied to consumer products; it is not a representative sample of all ED encounters.",
+    "The cohort has no labels for the reader's evidence fields, so this report makes no accuracy or false-positive claims."
+  ],
+  "cohorts": {
+    "literal_cue_proxy": {
+      "models": {
+        "baseline": {
+          "cache_events": {
+            "evict": 9,
+            "hit": 309,
+            "load": 4,
+            "reload": 6
+          },
+          "citation_integrity_rate": 1.0,
+          "citation_spans_utf8_decodable": 60,
+          "citation_spans_with_valid_bounds": 60,
+          "expert_activation_notes": {
+            "measurement": 1,
+            "neuro": 2,
+            "symptom": 314,
+            "timeline": 2
+          },
+          "finding_emissions": 60,
+          "finding_emissions_by_field": {
+            "chest_pressure": 17,
+            "confusion": 4,
+            "dyspnea": 38,
+            "last_known_well": 1
+          },
+          "max_resident_expert_pages": 1,
+          "notes": 512,
+          "notes_with_findings": 60
+        },
+        "p3": {
+          "cache_events": {
+            "evict": 3,
+            "hit": 9,
+            "load": 3,
+            "reload": 1
+          },
+          "citation_integrity_rate": 1.0,
+          "citation_spans_utf8_decodable": 1,
+          "citation_spans_with_valid_bounds": 1,
+          "expert_activation_notes": {
+            "neuro": 1,
+            "symptom": 11,
+            "timeline": 1
+          },
+          "finding_emissions": 1,
+          "finding_emissions_by_field": {
+            "confusion": 1
+          },
+          "max_resident_expert_pages": 1,
+          "notes": 512,
+          "notes_with_findings": 1
+        },
+        "p5_r2": {
+          "cache_events": {
+            "evict": 9,
+            "hit": 309,
+            "load": 4,
+            "reload": 6
+          },
+          "citation_integrity_rate": 1.0,
+          "citation_spans_utf8_decodable": 63,
+          "citation_spans_with_valid_bounds": 63,
+          "expert_activation_notes": {
+            "measurement": 1,
+            "neuro": 2,
+            "symptom": 314,
+            "timeline": 2
+          },
+          "finding_emissions": 63,
+          "finding_emissions_by_field": {
+            "confusion": 22,
+            "dyspnea": 1,
+            "sweating": 40
+          },
+          "max_resident_expert_pages": 1,
+          "notes": 512,
+          "notes_with_findings": 59
+        },
+        "p6_r3": {
+          "cache_events": {
+            "evict": 9,
+            "hit": 309,
+            "load": 4,
+            "reload": 6
+          },
+          "citation_integrity_rate": 1.0,
+          "citation_spans_utf8_decodable": 11,
+          "citation_spans_with_valid_bounds": 11,
+          "expert_activation_notes": {
+            "measurement": 1,
+            "neuro": 2,
+            "symptom": 314,
+            "timeline": 2
+          },
+          "finding_emissions": 11,
+          "finding_emissions_by_field": {
+            "confusion": 8,
+            "dyspnea": 1,
+            "sweating": 2
+          },
+          "max_resident_expert_pages": 1,
+          "notes": 512,
+          "notes_with_findings": 11
+        }
+      },
+      "selection": {
+        "cue_proxy_record_counts": {
+          "chest_pressure": 181,
+          "confusion": 148,
+          "dyspnea": 150,
+          "sweating": 134
+        },
+        "notes": 512
+      }
+    },
+    "random_ood": {
+      "models": {
+        "baseline": {
+          "cache_events": {
+            "evict": 31,
+            "hit": 185,
+            "load": 4,
+            "reload": 28
+          },
+          "citation_integrity_rate": 1.0,
+          "citation_spans_utf8_decodable": 131,
+          "citation_spans_with_valid_bounds": 131,
+          "expert_activation_notes": {
+            "measurement": 8,
+            "neuro": 8,
+            "symptom": 200,
+            "timeline": 1
+          },
+          "finding_emissions": 131,
+          "finding_emissions_by_field": {
+            "chest_pressure": 4,
+            "dyspnea": 127
+          },
+          "max_resident_expert_pages": 1,
+          "notes": 512,
+          "notes_with_findings": 131
+        },
+        "p3": {
+          "cache_events": {
+            "evict": 2,
+            "load": 3
+          },
+          "citation_integrity_rate": null,
+          "citation_spans_utf8_decodable": 0,
+          "citation_spans_with_valid_bounds": 0,
+          "expert_activation_notes": {
+            "neuro": 1,
+            "symptom": 1,
+            "timeline": 1
+          },
+          "finding_emissions": 0,
+          "finding_emissions_by_field": {},
+          "max_resident_expert_pages": 1,
+          "notes": 512,
+          "notes_with_findings": 0
+        },
+        "p5_r2": {
+          "cache_events": {
+            "evict": 31,
+            "hit": 185,
+            "load": 4,
+            "reload": 28
+          },
+          "citation_integrity_rate": 1.0,
+          "citation_spans_utf8_decodable": 6,
+          "citation_spans_with_valid_bounds": 6,
+          "expert_activation_notes": {
+            "measurement": 8,
+            "neuro": 8,
+            "symptom": 200,
+            "timeline": 1
+          },
+          "finding_emissions": 6,
+          "finding_emissions_by_field": {
+            "confusion": 5,
+            "dyspnea": 1
+          },
+          "max_resident_expert_pages": 1,
+          "notes": 512,
+          "notes_with_findings": 4
+        },
+        "p6_r3": {
+          "cache_events": {
+            "evict": 31,
+            "hit": 185,
+            "load": 4,
+            "reload": 28
+          },
+          "citation_integrity_rate": 1.0,
+          "citation_spans_utf8_decodable": 3,
+          "citation_spans_with_valid_bounds": 3,
+          "expert_activation_notes": {
+            "measurement": 8,
+            "neuro": 8,
+            "symptom": 200,
+            "timeline": 1
+          },
+          "finding_emissions": 3,
+          "finding_emissions_by_field": {
+            "confusion": 3
+          },
+          "max_resident_expert_pages": 1,
+          "notes": 512,
+          "notes_with_findings": 2
+        }
+      },
+      "selection": {
+        "cue_proxy_record_counts": null,
+        "notes": 512
+      }
+    }
+  },
+  "format": "cpsc-neiss-reader-stress-aggregate-v1",
+  "interpretation": "OOD activation, page/cache behavior, and byte-span citation integrity only. Literal cue presence is a selection proxy, not a clinical gold label. Finding emissions are not classified as true or false positives.",
+  "literal_cue_proxy_fields": [
+    "chest_pressure",
+    "confusion",
+    "dyspnea",
+    "sweating"
+  ],
+  "sampling": {
+    "algorithm": "reservoir sampling without replacement by TSV row index",
+    "cohorts_disjoint_by_record": true,
+    "cue_eligible_nonrandom_rows_by_field": {
+      "chest_pressure": 5900,
+      "confusion": 5926,
+      "dyspnea": 2508,
+      "sweating": 357
+    },
+    "cue_match_normalization": "ASCII lowercase bytes, then exact byte substring match",
+    "cue_stratum_quota": 128,
+    "random_sample_rows": 512,
+    "seed": 20260417,
+    "size_per_cohort": 512
+  },
+  "source": {
+    "catalog": "CPSC NEISS 2024 public TSV",
+    "column": "Narrative_1",
+    "rows_with_nonempty_narratives": 361672,
+    "source_sha256": "2583a8d6b1f65525109c0dff9bff1c9dba930697b7e5e10094eee390f1b50dde",
+    "total_data_rows": 361672
+  }
+}
