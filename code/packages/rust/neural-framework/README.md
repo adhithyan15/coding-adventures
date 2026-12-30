@@ -71,6 +71,6 @@ then supply its trusted executable path. Comparisons cover complete models,
 including return-trip comparison at step 3002. Its selected reusable CI job must
 pass before claiming required conformance delivery. Native save/reload/resume
 alone is not proof of interchange. C ABI,
-bindings, CNN/RNN/transformer training, GPU execution, and large-model performance
+bindings, CNN and transformer training, GPU execution, and large-model performance
 are not provided here. See [NN38](../../../specs/NN38-native-rust-dense-framework.md)
 and the [framework roadmap](../../../learning/machine-learning/FRAMEWORK-ROADMAP.md).
