@@ -1100,6 +1100,8 @@ proved**. No claim is live.
   forms; `rest of line`, `rest of text`, `text up to` (both forms, except the
   anchored stop); captures; `after` and `before`; `as a whole word`;
   `optionally wrapped in` without captures; parameters.
+- `nested OPEN and CLOSE, at most D deep, containing X` (§4.9) in the VM's
+  subset (§15.3), in every scope and with every operation.
 - The language's own rules: `SFX-SCOPE-001`, `CAP-001`, `CAP-002`, `SET-001`,
   `BOUND-001`, `PRIM-003` to `PRIM-009`, `PARAM-001` to `PARAM-003`, `OP-001`.
 - The split check of separated lists (§7.5), in `safex-lang`.
@@ -1109,7 +1111,7 @@ proved**. No claim is live.
 
 ### 15.2 Parsed and explained, but refused (`SFX-NYI-001`)
 
-`the same text as`, `nested … at most D deep`, `the same NAME`, `count of`,
+`the same text as`, `nested` outside the subset of §15.3, `the same NAME`, `count of`,
 `the same count of`, `at least as many`, `a run of the same character`,
 `all of:`, `, except` when either side is not a set, `, trimmed`,
 `ignoring case (Unicode)`, `each line (Unicode line breaks)`,
@@ -1161,6 +1163,18 @@ Modules (SAFEX23) are not part of this milestone.
 - **`SFX-PRIM-006`** is checked for every `the same text as`, at any depth, on
   the steps up to the compared capture. What cannot be checked is refused:
   a budget running out, or a repetition of something that can itself be split.
+- **The `nested` subset.** OPEN and CLOSE are one character each and differ
+  (`SFX-PRIM-004`). X is one character, one character set (with `or`, `except`,
+  ranges, `one of` or a named set), or a plural such as `digits`; the content
+  is any number of X, so a plural names the same language as its set. A
+  delimiter is never content. A longer delimiter or any other X is
+  `SFX-NYI-001`, which the front end reports itself, before the VM sees the
+  pattern. A depth of 0 is `SFX-BOUND-001`; a depth above
+  `max_nesting_depth_match` (64) is `SFX-LIM-003`. `nested` inside `after` or
+  `before` is `SFX-IR-003`. A capture around it has no length bound, so naming
+  it in `the same text as` is `SFX-PRIM-005`.
+- **Lists and `nested`.** A list whose item or separator holds `nested` is
+  refused (`SFX-LIM-007`), although the list itself might split one way.
 - **`explain`** has one budget per file (patterns compiled, shared
   ambiguity-check steps, diagnostics written). What it skips is marked
   `NOT ANALYSED`, never "none found". The same holds for a pattern that waits
