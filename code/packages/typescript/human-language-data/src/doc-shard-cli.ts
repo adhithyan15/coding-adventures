@@ -1143,14 +1143,21 @@ export function safeDocumentPath(root: string, relative: string): string {
   // checked out under OneDrive on Windows and under `/tmp` worktrees on CI,
   // both of which are exactly that situation.
   const realParent = realpathSync(dirname(output));
-  const inside = normalize(pathRelative(realpathSync(root), realParent)).replaceAll("\\", "/");
-  if (inside === ".." || inside.startsWith("../")) {
-    throw new Error(
-      `doc-shard-cli: '${relative}' resolves outside the repository root — ` +
-        `a parent directory is a symbolic link`,
-    );
-  }
+  assertResolvedDocumentParent(pathRelative(realpathSync(root), realParent), relative);
   return join(realParent, basename(output));
+}
+
+/** Validate the path.relative result between canonical checkout paths. */
+export function assertResolvedDocumentParent(relativeParent: string, document: string): void {
+  const message = `doc-shard-cli: '${document}' resolves outside the repository root — ` +
+    "a parent directory is a symbolic link";
+  // Windows can return an absolute path when the canonical paths have
+  // different roots. The manifest path check covers both drive and UNC roots.
+  assertRelativeManifestPath(relativeParent, message);
+  const inside = relativeParent.replaceAll("\\", "/");
+  if (inside === ".." || inside.startsWith("../")) {
+    throw new Error(message);
+  }
 }
 
 /**

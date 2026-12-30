@@ -21,7 +21,7 @@ import {
 } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, win32 } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   DOC_META_SHARD,
@@ -40,6 +40,7 @@ import {
   splitDocument,
 } from "../src/doc-shard.js";
 import {
+  assertResolvedDocumentParent,
   backlogIdForSubject,
   backlogIdentityErrors,
   DOC_SHARD_PLANS,
@@ -1176,6 +1177,29 @@ describe("joinDocShards", () => {
     ]);
     // 'A' (0x41) < 'a' (0x61); newest-first reverses, so lowercase leads.
     expect(joinDocShards(shards, PLAN)).toBe("ba");
+  });
+});
+
+describe("resolved document parent containment", () => {
+  const document = "docs/CHANGELOG.md";
+
+  it("accepts the canonical root, its children and a literal dot-prefixed name", () => {
+    for (const parent of ["", ".", "docs/changelog", "..notes"]) {
+      expect(() => assertResolvedDocumentParent(parent, document)).not.toThrow();
+    }
+  });
+
+  it("refuses absolute cross-volume, cross-share and parent-relative results", () => {
+    const relativePaths = [
+      win32.relative("C:/checkout", "D:/documents"),
+      win32.relative("//server/project/checkout", "//server/other/docs"),
+      win32.relative("C:/checkout", "C:/documents"),
+      "..",
+      "../docs",
+    ];
+    for (const parent of relativePaths) {
+      expect(() => assertResolvedDocumentParent(parent, document)).toThrow(/resolves outside the repository root/);
+    }
   });
 });
 
