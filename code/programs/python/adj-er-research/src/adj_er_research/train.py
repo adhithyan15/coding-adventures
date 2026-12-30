@@ -9,6 +9,8 @@ from hashlib import sha256
 from math import log
 from pathlib import Path
 
+from .curriculum import SEED as CURRICULUM_SEED
+from .curriculum import generate_training
 from .notes import DEFAULT_SIZES, generate
 from .pool import Pool, feature_score, features, score
 from .schema import EXPERT, GROUPS, VALUES, candidates
@@ -108,14 +110,24 @@ def main(argv=None):
     for split, size in DEFAULT_SIZES.items():
         parser.add_argument(f"--{split}", type=int, default=size)
     parser.add_argument("--output", type=Path, default=Path("run"))
+    parser.add_argument(
+        "--extra-train", type=int, default=0, help="Add DEV-gap curriculum records"
+    )
+    parser.add_argument(
+        "--skip-test", action="store_true", help="Fit and export without TEST scoring"
+    )
     args = parser.parse_args(argv)
     if min(args.train, args.dev, args.test) < 12:
         parser.error("each split needs at least 12 notes")
+    if args.extra_train < 0:
+        parser.error("--extra-train must be non-negative")
     started = time.perf_counter()
     args.output.mkdir(parents=True, exist_ok=True)
     splits, descriptions = {}, {}
     for split in DEFAULT_SIZES:
         records = list(generate(split, getattr(args, split)))
+        if split == "train" and args.extra_train:
+            records.extend(generate_training(args.extra_train))
         content = "".join(
             json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n"
             for row in records
@@ -187,16 +199,23 @@ def main(argv=None):
             "python": platform.python_version(),
             "threshold_backend": "stdlib",
         },
-        "test": {
+    }
+    if args.extra_train:
+        metrics["curriculum"] = {
+            "seed": CURRICULUM_SEED,
+            "base_train": args.train,
+            "added_train": args.extra_train,
+        }
+    if not args.skip_test:
+        metrics["test"] = {
             policy: measure(
                 splits["test"], Pool(args.output, limit=4), always_all=all_experts
             )
             for policy, all_experts in (("learned", False), ("always_all", True))
-        },
-        "test_uncandidate_gold_spans": sum(
+        }
+        metrics["test_uncandidate_gold_spans"] = sum(
             encode(record)[1] for record in splits["test"]
-        ),
-    }
+        )
     write_json(args.output / "metrics.json", metrics)
     print(json.dumps(metrics, indent=2, sort_keys=True))
     print(

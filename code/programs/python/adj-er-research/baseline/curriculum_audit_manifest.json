@@ -1,0 +1,12 @@
+{
+  "count": 32,
+  "facts": 40,
+  "families": {
+    "attribution_mixed": 8,
+    "negation": 8,
+    "novel_wording": 8,
+    "uncertainty": 8
+  },
+  "format": "adj-er-fresh-audit-v1",
+  "sha256": "e7d5d7128fccdca0e5763363e052d7ec158f39bfd5975d9c1f0086f7740607b8"
+}
