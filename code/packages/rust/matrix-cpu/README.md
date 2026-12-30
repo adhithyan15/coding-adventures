@@ -124,3 +124,7 @@ Only the upstream matrix-execution-layer crates as path deps.
 Buffer-store bounds-checks every read and write with `checked_add`.
 Dispatch validates every op's inputs and returns `Err` on missing
 buffers, wrong sizes, or out-of-range indices rather than panicking.
+
+The CPU profile advertises F64, F32, I32 and U8 by their MatrixIR wire
+tags. A caller that checks a profile before dispatch can use the full
+binary64 result without a cast through binary32.

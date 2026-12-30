@@ -47,6 +47,7 @@ use compute_ir::{BufferId, KernelId};
 use executor_protocol::{
     BackendProfile, ErrorCode, ExecutorRequest, ExecutorResponse, LocalTransport,
 };
+use matrix_ir::DType;
 use matrix_runtime::Runtime;
 use std::sync::{Arc, Mutex};
 
@@ -68,8 +69,11 @@ pub fn profile() -> BackendProfile {
         // (bits 0..=27).  Slice added bit 28 → `0x1FFF_FFFF`.
         // Concat adds bit 29 → `0x3FFF_FFFF`.
         supported_ops: 0x3FFF_FFFF,
-        // Supports F32 (bit 0), U8 (bit 1), I32 (bit 2).
-        supported_dtypes: 0b0000_0111,
+        // Name the supported dtypes at their protocol bit positions.
+        supported_dtypes: (1 << DType::F32.wire_tag())
+            | (1 << DType::U8.wire_tag())
+            | (1 << DType::I32.wire_tag())
+            | (1 << DType::F64.wire_tag()),
         gflops_f32: 40,
         gflops_f64: 40, // MXF-1 gave the CPU f64 kernels; it runs them at ≈ its f32 rate
         gflops_u8: 60,
