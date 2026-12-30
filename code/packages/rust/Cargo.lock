@@ -10916,6 +10916,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic-button-host"
+version = "0.1.0"
+dependencies = [
+ "mosaic-semantics",
+ "moslayout-compiler",
+ "mosmodel-compiler",
+ "mosstyle-compiler",
+]
+
+[[package]]
+name = "mosaic-button-memory"
+version = "0.1.0"
+dependencies = [
+ "mosaic-button-host",
+ "mosaic-semantics",
+]
+
+[[package]]
 name = "mosaic-compile"
 version = "0.1.0"
 dependencies = [

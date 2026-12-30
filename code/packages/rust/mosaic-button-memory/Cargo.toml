@@ -1,0 +1,10 @@
+[package]
+name = "mosaic-button-memory"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+[dependencies]
+mosaic-button-host = { path = "../mosaic-button-host" }
+
+[dev-dependencies]
+mosaic-semantics = { path = "../mosaic-semantics" }

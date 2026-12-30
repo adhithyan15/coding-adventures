@@ -257,6 +257,8 @@ members = [
     "engram-wasm",
     "photo-picker-mosaic-app",
     "mosaic-ios-project",
+    "mosaic-button-host",
+    "mosaic-button-memory",
     "mosaic-semantics",
     "html-lexer",
     "html-parser",
