@@ -501,3 +501,67 @@ def test_public_replay_streams_role_means_without_materialized_error_tuples(
     ]
     assert counts == [(153, 153), (153, 153), (153, 153)]
     assert materialized_float_collections == []
+
+
+def test_public_replay_releases_error_tuple_after_transfer(owned_prefix):
+    from sensor_gap_comparison import development_replay
+
+    inputs = _inputs(owned_prefix)
+    pins = _independent_pins(inputs)
+    callback_codes = {
+        development_replay._restore_native_model.__code__: "restore",
+        development_replay.diagnose_development.__code__: "diagnose",
+    }
+    callbacks = []
+    retained_tuples = []
+
+    def observe(frame, event, _argument):
+        if event != "call" or frame.f_code not in callback_codes:
+            return
+        boundary = callback_codes[frame.f_code]
+        callbacks.append(boundary)
+        caller = frame.f_back
+        if caller is None:
+            return
+        errors = caller.f_locals.get("errors")
+        if type(errors) is tuple and errors:
+            candidate = caller.f_locals.get("candidate", [])
+            simple = caller.f_locals.get("simple", [])
+            records_transferred = all(
+                any(record is candidate_record for candidate_record in candidate)
+                or any(record is simple_record for simple_record in simple)
+                for record in errors
+            )
+            retained_tuples.append((boundary, len(errors), records_transferred))
+
+    previous_profile = sys.getprofile()
+    try:
+        sys.setprofile(observe)
+        replay = _replay(owned_prefix, inputs, pins)
+    finally:
+        sys.setprofile(previous_profile)
+
+    _, learned = _scalar_oracle(owned_prefix, "neighbor-change", None)
+    assert replay.diagnostic.failed_seeds == ()
+    assert len(replay.learned_seeds) == len(_SEEDS)
+    for summary in replay.learned_seeds:
+        key = (summary.family, summary.arm, summary.seed)
+        train = learned[*key, "train"]
+        validation = learned[*key, "validation"]
+        assert (summary.train_count, summary.validation_count) == (
+            len(train),
+            len(validation),
+        )
+        assert summary.train_mae_c == pytest.approx(
+            math.fsum(map(abs, train)) / len(train)
+        )
+        assert summary.validation_mae_c == pytest.approx(
+            math.fsum(map(abs, validation)) / len(validation)
+        )
+
+    assert callbacks == ["restore"] * len(inputs.checkpoints) + ["diagnose"]
+    assert all(transferred for _, _, transferred in retained_tuples)
+    assert retained_tuples == [], (
+        "temporary per-checkpoint error tuples remained live at handoffs: "
+        f"{retained_tuples}"
+    )
