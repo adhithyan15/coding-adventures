@@ -725,11 +725,13 @@ _TS_COVERAGE_NAME = f"TypeScript coverage >= {_TS_COVERAGE_MINIMUM}% per source 
 _TS_COVERAGE_FIELDS = ("LF", "LH", "BRF", "BRH")
 _TS_SOURCE_SUFFIXES = (".ts", ".mts", ".cts", ".tsx", ".js", ".mjs", ".cjs", ".jsx")
 _TS_DECLARATION_SUFFIXES = (".d.ts", ".d.mts", ".d.cts")
-# The existing CLI Builder coverage guard excludes this erased type module.
-# Bind the exclusion to the reviewed content so adding code requires coverage.
+# These reviewed modules contain only TypeScript declarations.
+# Bind each exclusion to its content so adding code requires coverage.
 _TS_DECLARATION_CONTENT = {
     "code/packages/typescript/cli-builder/src/types.ts":
         "159c50dea075bdc9e8900741da53c6ed0943e9758c77d2b9515d40ffd4f4ce64",
+    "code/packages/typescript/test-bootstrap/src/host-ports.ts":
+        "74ce5386648c0c221d9ad0a9fab99abb4c5f64a609334a73651b57acda7bd513",
 }
 
 
