@@ -74,7 +74,8 @@ For example, the native LSTM adapter bounds samples to finite F32
 values in [−2, 2]. The consumer passes positional little-endian payloads
 to its existing runtime and selects an executor at the call site.
 The manifest library does no I/O, backend selection, execution, or
-parameter updates.
+parameter updates. JSON lexer and syntax failures return ordinary
+errors without invoking the process panic hook.
 
 ## Conformance
 
