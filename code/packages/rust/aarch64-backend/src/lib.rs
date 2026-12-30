@@ -1274,15 +1274,30 @@ fn emit_instr(
     }
 
     // ---- neg_<ty> dest = -src  (two's-complement negate) -----------------
+    //
+    // Exact-or-trap like the binary ops: a narrow unsigned negation wraps
+    // then masks; a full-width one traps `-MIN` (`negs` sets V exactly
+    // then, `b.vc` skipping the trap).
     if let Some(ty) = op.strip_prefix("neg_") {
+        use interpreter_ir::exception_kind::{trap_kind_id, TRAP_OVERFLOW};
         let dest = require_dest(instr)?;
         let src = instr.srcs.first()
             .ok_or_else(|| BackendError::MalformedInstr(format!("{op} needs srcs[0]")))?;
         load_operand(asm, alloc, Reg::X0, src)?;
-        asm.neg_(Reg::X0, Reg::X0);
-        mask_narrow_x0(asm, ty); // E2: -x mod 2ⁿ for narrow widths
+        if narrow_unsigned_bits(ty).is_some() {
+            asm.neg_(Reg::X0, Reg::X0);
+            mask_narrow_x0(asm, ty); // E2: -x mod 2ⁿ for narrow widths
+            let slot = alloc.slot_of(dest);
+            asm.str_(Reg::X0, Reg::Sp, slot)?;
+            return Ok(());
+        }
+        let ok = asm.create_label();
+        asm.negs(Reg::X2, Reg::X0);
+        asm.b_cond(Cond::Vc, ok);
+        emit_trap_call(asm, trap_kind_id(TRAP_OVERFLOW).expect("Trap.Overflow is a built-in kind"))?;
+        asm.bind(ok).map_err(BackendError::from)?;
         let slot = alloc.slot_of(dest);
-        asm.str_(Reg::X0, Reg::Sp, slot)?;
+        asm.str_(Reg::X2, Reg::Sp, slot)?;
         return Ok(());
     }
 
@@ -1816,6 +1831,38 @@ fn mask_narrow_x0(asm: &mut Assembler, ty: &str) {
     }
 }
 
+/// Emit the overflow-checked core of an integer `add`/`sub`/`mul`: operands
+/// already in X0/X1, exact result in X2, control in `ok` when it fits.
+///
+/// `adds`/`subs` set V exactly on signed overflow (`b.vc` skips the trap);
+/// a multiply sets no flags, so the 128-bit product's high half (`smulh`)
+/// must equal the sign-extension of the low half. Shared by the legacy
+/// full-width ops below and `emit_checked_arith` (`i64_*_ovf`) — one rule,
+/// one sequence, so the tiers cannot drift.
+fn emit_checked_binop(
+    asm: &mut Assembler,
+    kind: BinKind,
+    ok: LabelId,
+) -> Result<(), BackendError> {
+    match kind {
+        BinKind::Add => {
+            asm.adds(Reg::X2, Reg::X0, Reg::X1);
+            asm.b_cond(Cond::Vc, ok);
+        }
+        BinKind::Sub => {
+            asm.subs(Reg::X2, Reg::X0, Reg::X1);
+            asm.b_cond(Cond::Vc, ok);
+        }
+        BinKind::Mul => {
+            asm.mul(Reg::X2, Reg::X0, Reg::X1);
+            asm.smulh(Reg::X9, Reg::X0, Reg::X1);
+            asm.cmp_asr(Reg::X9, Reg::X2, 63).map_err(BackendError::from)?;
+            asm.b_cond(Cond::Eq, ok);
+        }
+    }
+    Ok(())
+}
+
 fn emit_binop(
     asm: &mut Assembler,
     alloc: &mut RegAlloc,
@@ -1823,6 +1870,7 @@ fn emit_binop(
     kind: BinKind,
     ty: &str,
 ) -> Result<(), BackendError> {
+    use interpreter_ir::exception_kind::{trap_kind_id, TRAP_OVERFLOW};
     if ty == "f64" {
         // ALGOL `real` arithmetic (LANG-FULL E3): operands ride D0/D1, the op
         // is `fadd`/`fsub`/`fmul`, and the double result is `str`'d back. No
@@ -1840,14 +1888,25 @@ fn emit_binop(
     }
     load_operand(asm, alloc, Reg::X0, &instr.srcs[0])?;
     load_operand(asm, alloc, Reg::X1, &instr.srcs[1])?;
-    match kind {
-        BinKind::Add => asm.add(Reg::X0, Reg::X0, Reg::X1),
-        BinKind::Sub => asm.sub(Reg::X0, Reg::X0, Reg::X1),
-        BinKind::Mul => asm.mul(Reg::X0, Reg::X0, Reg::X1),
+    // Exact-or-trap (vm-core `int_ops`): a narrow unsigned op wraps then
+    // masks; every other width traps `Trap.Overflow` instead of wrapping.
+    if narrow_unsigned_bits(ty).is_some() {
+        match kind {
+            BinKind::Add => asm.add(Reg::X0, Reg::X0, Reg::X1),
+            BinKind::Sub => asm.sub(Reg::X0, Reg::X0, Reg::X1),
+            BinKind::Mul => asm.mul(Reg::X0, Reg::X0, Reg::X1),
+        }
+        mask_narrow_x0(asm, ty); // E2: wrap u8/u16/u32 results mod 2ⁿ
+        let slot = alloc.slot_of(dest);
+        asm.str_(Reg::X0, Reg::Sp, slot)?;
+        return Ok(());
     }
-    mask_narrow_x0(asm, ty); // E2: wrap u8/u16/u32 results mod 2ⁿ
+    let ok = asm.create_label();
+    emit_checked_binop(asm, kind, ok)?;
+    emit_trap_call(asm, trap_kind_id(TRAP_OVERFLOW).expect("Trap.Overflow is a built-in kind"))?;
+    asm.bind(ok).map_err(BackendError::from)?;
     let slot = alloc.slot_of(dest);
-    asm.str_(Reg::X0, Reg::Sp, slot)?;
+    asm.str_(Reg::X2, Reg::Sp, slot)?;
     Ok(())
 }
 
@@ -2071,6 +2130,31 @@ fn emit_div(
 
     let signed = is_signed_ty(ty);
 
+    // Exact-or-trap (vm-core `int_ops::checked_div`): a zero divisor is
+    // `Trap.DivZero` at every width, and `MIN / -1` is `Trap.Overflow` at
+    // every width — the hardware divide is only reached for defined inputs.
+    // (AArch64 `sdiv`/`udiv` never fault: zero gives 0, `MIN / -1` gives
+    // `MIN`.) The guard shape mirrors `i64_div_floor`'s.
+    {
+        use interpreter_ir::exception_kind::{trap_kind_id, TRAP_DIV_ZERO, TRAP_OVERFLOW};
+        let nonzero = asm.create_label();
+        asm.cbnz(Reg::X1, nonzero);
+        emit_trap_call(asm, trap_kind_id(TRAP_DIV_ZERO).expect("Trap.DivZero is a built-in kind"))?;
+        asm.bind(nonzero).map_err(BackendError::from)?;
+        // Unsigned division cannot overflow; `MIN % -1` is 0, not a trap.
+        if signed && !want_mod {
+            let divide = asm.create_label();
+            asm.add_imm(Reg::X9, Reg::X1, 1)
+                .map_err(BackendError::from)?;
+            asm.cbnz(Reg::X9, divide);
+            asm.mov_imm64(Reg::X9, i64::MIN as u64);
+            asm.cmp(Reg::X0, Reg::X9);
+            asm.b_cond(Cond::Ne, divide);
+            emit_trap_call(asm, trap_kind_id(TRAP_OVERFLOW).expect("Trap.Overflow is a built-in kind"))?;
+            asm.bind(divide).map_err(BackendError::from)?;
+        }
+    }
+
     if want_mod {
         // quotient into X2 (scratch), then msub to get remainder
         if signed { asm.sdiv(Reg::X2, Reg::X0, Reg::X1); }
@@ -2250,22 +2334,12 @@ fn emit_checked_arith(
         asm.b_cond(Cond::Vc, ok);
     } else {
         load_operand(asm, alloc, Reg::X1, &instr.srcs[1])?;
-        match instr.op.as_str() {
-            "i64_add_ovf" => {
-                asm.adds(Reg::X2, Reg::X0, Reg::X1);
-                asm.b_cond(Cond::Vc, ok);
-            }
-            "i64_sub_ovf" => {
-                asm.subs(Reg::X2, Reg::X0, Reg::X1);
-                asm.b_cond(Cond::Vc, ok);
-            }
-            _ => {
-                asm.mul(Reg::X2, Reg::X0, Reg::X1);
-                asm.smulh(Reg::X9, Reg::X0, Reg::X1);
-                asm.cmp_asr(Reg::X9, Reg::X2, 63)?;
-                asm.b_cond(Cond::Eq, ok);
-            }
-        }
+        let kind = match instr.op.as_str() {
+            "i64_add_ovf" => BinKind::Add,
+            "i64_sub_ovf" => BinKind::Sub,
+            _ => BinKind::Mul,
+        };
+        emit_checked_binop(asm, kind, ok)?;
     }
     emit_trap_call(asm, trap_kind_id(TRAP_OVERFLOW).expect("Trap.Overflow is a built-in kind"))?;
     asm.bind(ok).map_err(BackendError::from)?;
@@ -2325,6 +2399,26 @@ fn emit_shift(
     // value → X0,  shift amount → X1
     load_operand(asm, alloc, Reg::X0, &instr.srcs[0])?;
     load_operand(asm, alloc, Reg::X1, &instr.srcs[1])?;
+    // vm-core `dispatch` clamps every shift amount to `0..63` (`n.clamp(0, 63)`)
+    // and masks the result; the jit-core fold agrees (`shl_u8(1, 8)` folds to
+    // 0, and `u8_left_shift_masks_off_high_bits` pins it in the interpreter).
+    // Trapping amounts `>= bits` would diverge from both, so clamp here: a
+    // negative amount (possible for signed `shr`, whose operand is a full
+    // i64) becomes 0, an amount above 63 becomes 63. Branchy to match the
+    // surrounding guards.
+    {
+        let non_negative = asm.create_label();
+        let in_range = asm.create_label();
+        asm.cmp_imm(Reg::X1, 0).map_err(BackendError::from)?;
+        asm.b_cond(Cond::Ge, non_negative);
+        asm.mov_imm64(Reg::X1, 0);
+        asm.bind(non_negative).map_err(BackendError::from)?;
+        asm.mov_imm64(Reg::X9, 63);
+        asm.cmp(Reg::X1, Reg::X9);
+        asm.b_cond(Cond::Ls, in_range);
+        asm.mov_imm64(Reg::X1, 63);
+        asm.bind(in_range).map_err(BackendError::from)?;
+    }
     match kind {
         ShiftKind::Lsl => asm.lsl_reg(Reg::X0, Reg::X0, Reg::X1),
         ShiftKind::Lsr => asm.lsr_reg(Reg::X0, Reg::X0, Reg::X1),
@@ -3649,6 +3743,120 @@ mod tests {
         assert_eq!(relocs.iter().filter(|r| r.symbol == "__twig_trap").count(), 1);
     }
 
+    // ---- Legacy integer ops: exact-or-trap (#23306) ----
+
+    /// Compile `[op q, ret q]` with type `ty` (params `a, b: i64`).
+    fn legacy_fn(op: &str, ty: &str) -> (Vec<u32>, Vec<ExternalReloc>) {
+        let params = vec![("a".into(), "i64".into()), ("b".into(), "i64".into())];
+        let srcs = if op.starts_with("neg_") {
+            vec![CIROperand::Var("a".into())]
+        } else {
+            vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())]
+        };
+        let cir = vec![
+            CIRInstr { op: op.into(), dest: Some("q".into()), srcs, ty: ty.into(), deopt_to: None },
+            CIRInstr { op: "ret_i64".into(), dest: None, srcs: vec![CIROperand::Var("q".into())],
+                       ty: "i64".into(), deopt_to: None },
+        ];
+        let (bytes, relocs) = compile_with_relocs(&ctx("f", &params, "i64"), &cir)
+            .unwrap_or_else(|e| panic!("{op}: {e}"));
+        (words(&bytes), relocs)
+    }
+
+    #[test]
+    fn legacy_add_sub_neg_trap_on_v_set() {
+        for (op, arith) in [
+            ("add_i64", word_of(|a| a.adds(Reg::X2, Reg::X0, Reg::X1))),
+            ("sub_i64", word_of(|a| a.subs(Reg::X2, Reg::X0, Reg::X1))),
+            ("neg_i64", word_of(|a| a.negs(Reg::X2, Reg::X0))),
+        ] {
+            let (ws, relocs) = legacy_fn(op, "i64");
+            let at = pos(&ws, arith);
+            assert_eq!(ws[at + 1], b_cond_word(Cond::Vc, 4), "{op}: b.vc over the trap");
+            assert_eq!(ws[at + 2], word_of(|a| a.movz(Reg::X0, 5, 0)), "{op}: Trap.Overflow id");
+            assert_eq!(ws[at + 3] & 0xFC00_0000, 0x9400_0000, "{op}: bl");
+            assert_eq!(ws[at + 4], u32::from(TRAP_UDF_IMM), "{op}: udf after the noreturn call");
+            assert_eq!(ws[at + 5] & 0xFFC0_001F, 0xF900_0002, "{op}: str x2 after the trap");
+            assert_eq!(relocs.len(), 1, "{op}");
+        }
+    }
+
+    #[test]
+    fn legacy_mul_traps_via_smulh() {
+        let (ws, relocs) = legacy_fn("mul_i64", "i64");
+        let mul = pos(&ws, word_of(|a| a.mul(Reg::X2, Reg::X0, Reg::X1)));
+        assert_eq!(ws[mul + 1], word_of(|a| a.smulh(Reg::X9, Reg::X0, Reg::X1)));
+        assert_eq!(ws[mul + 2], word_of(|a| a.cmp_asr(Reg::X9, Reg::X2, 63).unwrap()));
+        assert_eq!(ws[mul + 3], b_cond_word(Cond::Eq, 4), "b.eq over the trap");
+        assert_eq!(ws[mul + 4], word_of(|a| a.movz(Reg::X0, 5, 0)));
+        assert_eq!(relocs.len(), 1);
+    }
+
+    #[test]
+    fn legacy_narrow_ops_wrap_without_traps() {
+        for (op, plain) in [
+            ("add_u8", word_of(|a| a.add(Reg::X0, Reg::X0, Reg::X1))),
+            ("sub_u16", word_of(|a| a.sub(Reg::X0, Reg::X0, Reg::X1))),
+            ("mul_u32", word_of(|a| a.mul(Reg::X0, Reg::X0, Reg::X1))),
+            ("neg_u8", word_of(|a| a.neg_(Reg::X0, Reg::X0))),
+        ] {
+            let ty = &op[op.rfind('_').unwrap() + 1..];
+            let (ws, relocs) = legacy_fn(op, ty);
+            assert!(ws.contains(&plain), "{op}: wrapping op still emitted");
+            assert!(!ws.contains(&word_of(|a| a.movz(Reg::X0, 5, 0))), "{op}: no Overflow trap");
+            assert!(relocs.is_empty(), "{op}: no trap reloc");
+        }
+    }
+
+    #[test]
+    fn legacy_div_guards_zero_and_min_minus_one() {
+        // Signed division: DivZero guard, then the MIN/-1 guard, both before
+        // the hardware divide; two trap call sites.
+        let (ws, relocs) = legacy_fn("div_i64", "i64");
+        let trap_div_zero = pos(&ws, word_of(|a| a.movz(Reg::X0, 3, 0)));
+        let minus_one = pos(&ws, word_of(|a| a.add_imm(Reg::X9, Reg::X1, 1).unwrap()));
+        let min_cmp = pos(&ws, word_of(|a| a.cmp(Reg::X0, Reg::X9)));
+        let trap_overflow = pos(&ws, word_of(|a| a.movz(Reg::X0, 5, 0)));
+        let sdiv = pos(&ws, word_of(|a| a.sdiv(Reg::X0, Reg::X0, Reg::X1)));
+        assert!(trap_div_zero < minus_one && minus_one < min_cmp && min_cmp < trap_overflow && trap_overflow < sdiv,
+            "both edges are tested before the hardware divide");
+        assert_eq!(relocs.iter().filter(|r| r.symbol == "__twig_trap").count(), 2);
+        // Unsigned division: MIN/-1 cannot overflow, so only DivZero.
+        let (ws, relocs) = legacy_fn("div_u64", "u64");
+        assert!(ws.contains(&word_of(|a| a.movz(Reg::X0, 3, 0))), "div_u64 still traps DivZero");
+        assert!(!ws.contains(&word_of(|a| a.movz(Reg::X0, 5, 0))), "div_u64 has no Overflow trap");
+        assert_eq!(relocs.iter().filter(|r| r.symbol == "__twig_trap").count(), 1);
+        // Signed remainder: only DivZero (`MIN % -1` is 0, not a trap).
+        let (ws, relocs) = legacy_fn("mod_i64", "i64");
+        assert!(ws.contains(&word_of(|a| a.movz(Reg::X0, 3, 0))), "mod_i64 still traps DivZero");
+        assert!(!ws.contains(&word_of(|a| a.movz(Reg::X0, 5, 0))), "mod_i64 has no Overflow trap");
+        assert_eq!(relocs.iter().filter(|r| r.symbol == "__twig_trap").count(), 1);
+    }
+
+    #[test]
+    fn legacy_shifts_clamp_the_amount() {
+        // vm-core `dispatch` clamps every shift amount to 0..63 and the
+        // jit-core fold agrees, so shifts carry no trap at any width: a
+        // negative amount becomes 0, an amount above 63 becomes 63, then the
+        // hardware shift runs and narrow results mask. Full width clamps
+        // exactly like narrow widths.
+        for (op, ty) in [("shl_i64", "i64"), ("shl_u8", "u8")] {
+            let (ws, relocs) = legacy_fn(op, ty);
+            assert!(relocs.iter().all(|r| r.symbol != "__twig_trap"),
+                "{op}: shift clamps, never traps");
+            let neg_check = pos(&ws, word_of(|a| a.cmp_imm(Reg::X1, 0).unwrap()));
+            assert_eq!(ws[neg_check + 1], b_cond_word(Cond::Ge, 2),
+                "{op}: b.ge skips the zeroing when non-negative");
+            let zero = pos(&ws, word_of(|a| a.mov_imm64(Reg::X1, 0)));
+            let cap = pos(&ws, word_of(|a| a.mov_imm64(Reg::X1, 63)));
+            let shift = pos(&ws, word_of(|a| a.lsl_reg(Reg::X0, Reg::X0, Reg::X1)));
+            assert!(neg_check < zero && zero < cap && cap < shift,
+                "{op}: clamp bounds the amount before the shift");
+            assert_eq!(ws[cap - 1], b_cond_word(Cond::Ls, 2),
+                "{op}: b.ls skips the cap when in range");
+        }
+    }
+
     // ── LANG83 PR6c: IEEE f64 arithmetic and the sign bit ──────────────────
 
     fn pr6c_fn(op: &str, srcs: Vec<CIROperand>) -> Vec<u32> {
@@ -4090,6 +4298,20 @@ mod tests {
     // the executed tests prove the *value* wraps (Apple-Silicon macOS only,
     // where we can install and call the generated code via `jit-loader-macos`).
 
+    /// Build `<op>_<ty> v0 = a,b; ret_u64 v0` over incoming params `a`, `b`.
+    /// Params are not constant-foldable, so the emitted bytes reflect the real
+    /// op emission (including any width mask) instead of the folder.
+    fn narrow_binop_params_module(op: &str, ty: &str) -> Vec<u8> {
+        let cir = vec![
+            make_binop_cir(&format!("{op}_{ty}"), "v0", "a", "b", ty),
+            ret_u64("v0"),
+        ];
+        let params = vec![("a".to_string(), ty.to_string()),
+                          ("b".to_string(), ty.to_string())];
+        compile(&ctx("f", &params, "u64"), &cir)
+            .unwrap_or_else(|e| panic!("{op}_{ty} compile failed: {e}"))
+    }
+
     /// Build `const_<ty> a; const_<ty> b; <op>_<ty> v0 = a,b; ret_u64 v0`.
     fn narrow_binop_module(op: &str, ty: &str, a: i64, b: i64) -> Vec<u8> {
         let mk_const = |dest: &str, n: i64| CIRInstr {
@@ -4106,6 +4328,19 @@ mod tests {
             .unwrap_or_else(|e| panic!("{op}_{ty} compile failed: {e}"))
     }
 
+    /// Build `<op>_<ty> v0 = a; ret_u64 v0` over incoming param `a`.
+    /// Params are not constant-foldable, so the emitted bytes reflect the real
+    /// op emission (including any width mask) instead of the folder.
+    fn narrow_unop_params_module(op: &str, ty: &str) -> Vec<u8> {
+        let cir = vec![
+            make_unop_cir(&format!("{op}_{ty}"), "v0", "a", ty),
+            ret_u64("v0"),
+        ];
+        let params = vec![("a".to_string(), ty.to_string())];
+        compile(&ctx("f", &params, "u64"), &cir)
+            .unwrap_or_else(|e| panic!("{op}_{ty} compile failed: {e}"))
+    }
+
     /// Build `const_<ty> a; <op>_<ty> v0 = a; ret_u64 v0`.
     fn narrow_unop_module(op: &str, ty: &str, a: i64) -> Vec<u8> {
         let cir = vec![
@@ -4118,29 +4353,49 @@ mod tests {
             .unwrap_or_else(|e| panic!("{op}_{ty} compile failed: {e}"))
     }
 
+    /// True when `bytes` contain the E2 width-mask pair `movz X2, #mask; and`.
+    /// `mask_narrow_x0` materialises small masks with one `movz`, so the pair is
+    /// 8 bytes: the `movz X2, #imm` word followed by `and X0, X0, X2` (0x8A020000).
+    fn has_width_mask_pair(bytes: &[u8], mask: u16) -> bool {
+        // movz X2, #mask, LSL #0 = 0xD2800000 | (mask << 5) | 0x1FE2 & ...
+        let movz = 0xD2800002u32 | ((mask as u32) << 5);
+        let and = 0x8A020000u32;
+        bytes.windows(8).any(|w| {
+            u32::from_le_bytes([w[0], w[1], w[2], w[3]]) == movz
+                && u32::from_le_bytes([w[4], w[5], w[6], w[7]]) == and
+        })
+    }
+
     #[test]
     fn narrow_add_emits_two_extra_mask_instructions() {
-        // add_u64 (no mask) vs add_u8 (mask) differ ONLY by `mov X2,#mask`
-        // + `and X0,X0,X2` = two 4-byte ARM64 instructions = 8 bytes.
-        let wide = narrow_binop_module("add", "u64", 200, 100);
-        let narrow = narrow_binop_module("add", "u8", 200, 100);
-        assert_eq!(narrow.len(), wide.len() + 8,
-            "u8 add must emit a 2-instruction width mask the u64 add does not");
+        // The u8 add must carry the `movz X2, #0xFF; and X0, X0, X2` pair the
+        // u64 add must not. Lengths are NOT compared: the wide path pays for
+        // its trap-call sequence while the narrow path pays for the mask.
+        // Params (not constants) so neither side constant-folds.
+        let wide = narrow_binop_params_module("add", "u64");
+        let narrow = narrow_binop_params_module("add", "u8");
+        assert!(has_width_mask_pair(&narrow, 0xFF),
+            "u8 add must emit the movz/and width-mask pair");
+        assert!(!has_width_mask_pair(&wide, 0xFF),
+            "u64 add must not emit a width mask");
     }
 
     #[test]
     fn narrow_not_emits_mask() {
-        let wide = narrow_unop_module("not", "u64", 0);
-        let narrow = narrow_unop_module("not", "u8", 0);
-        assert_eq!(narrow.len(), wide.len() + 8);
+        let wide = narrow_unop_params_module("not", "u64");
+        let narrow = narrow_unop_params_module("not", "u8");
+        assert!(has_width_mask_pair(&narrow, 0xFF),
+            "u8 not must emit the movz/and width-mask pair");
+        assert!(!has_width_mask_pair(&wide, 0xFF),
+            "u64 not must not emit a width mask");
     }
 
     #[test]
     fn i64_ops_are_never_masked() {
         // i64 is full-width — no mask, identical length to u64.
         assert_eq!(
-            narrow_binop_module("add", "i64", 1, 2).len(),
-            narrow_binop_module("add", "u64", 1, 2).len(),
+            narrow_binop_params_module("add", "i64").len(),
+            narrow_binop_params_module("add", "u64").len(),
         );
     }
 
@@ -4174,6 +4429,32 @@ mod tests {
         assert_eq!(run_narrow_binop("add", "u8", 255, 1), 0);     // cell wrap
         // i64 at full width does NOT wrap.
         assert_eq!(run_narrow_binop("add", "i64", 200, 100), 300);
+    }
+
+    // ---- Executed proofs: full-width successes compute exact values ----
+    // Also Apple-Silicon-gated. These run the checked emission on inputs
+    // that must NOT trap, proving the trap branches don't fire spuriously
+    // and the exact result lands in the destination. (Trapping inputs abort
+    // the process by design, so they are pinned structurally above, not
+    // executed here.)
+    #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+    #[test]
+    fn full_width_successes_compute_exact_values_when_executed() {
+        // add/sub/mul/neg/div/mod/shifts at full width.
+        assert_eq!(run_narrow_binop("add", "i64", 1, 2), 3);
+        assert_eq!(run_narrow_binop("sub", "i64", 0, 1), (-1i64) as u64);
+        assert_eq!(run_narrow_binop("mul", "i64", 6, 7), 42);
+        assert_eq!(run_narrow_unop("neg", "i64", 5), (-5i64) as u64);
+        assert_eq!(run_narrow_binop("div", "i64", 7, 3), 2);
+        assert_eq!(run_narrow_binop("div", "i64", -7, 3), (-2i64) as u64);
+        assert_eq!(run_narrow_binop("mod", "i64", 7, 3), 1);
+        assert_eq!(run_narrow_binop("mod", "i64", i64::MIN, -1), 0);
+        assert_eq!(run_narrow_binop("shl", "i64", 1, 3), 8);
+        assert_eq!(run_narrow_binop("shr", "i64", -8, 2), (-2i64) as u64);
+        // Narrow successes, including narrow division and shifts.
+        assert_eq!(run_narrow_binop("div", "u8", 7, 3), 2);
+        assert_eq!(run_narrow_binop("shl", "u8", 1, 7), 128);
+        assert_eq!(run_narrow_binop("shr", "u8", 128, 1), 64);
     }
 
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
