@@ -4,6 +4,10 @@ NN41 independently implements NN37 dense training using the existing native
 Go matrix package. It is not a binding or a teaching-only warm start.
 For spatial models, [valid Conv2D](../../../specs/NN-go-spatial-conv2d.md)
 operates on NHWC images and returns input, kernel, and bias gradients.
+Use `ForwardWithExecutor` to inject a forward-only provider for inference
+and `BackwardWithExecutor` to inject an adjoint provider for training.
+Each call validates the result before returning owned values.
+
 Dense layers
 support different widths and linear, sigmoid, tanh and ReLU activations.
 
