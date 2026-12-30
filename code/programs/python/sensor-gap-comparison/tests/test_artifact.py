@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dis
 import hashlib
 import json
 import math
@@ -255,6 +256,74 @@ def test_encoding_is_canonical_and_readback_uses_independent_digest():
     expected = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
     assert encoded == expected
     assert read_artifact(encoded, expected_sha256=digest) == document
+
+
+@pytest.mark.skipif(sys.implementation.name != "cpython", reason="uses opcode tracing")
+def test_public_encoder_reuses_fixed_escape_table():
+    from sensor_gap_comparison.artifact import _CappedWriter
+
+    values = [
+        '"',
+        "\\",
+        "\b",
+        "\f",
+        "\n",
+        "\r",
+        "\t",
+        "\x00",
+        "\x01",
+        "\x1b",
+        "\x1f",
+        "café漢🙂",
+        "v",
+    ]
+    document = {"k": values}
+    expected = json.dumps(
+        document,
+        ensure_ascii=False,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    string_code = _CappedWriter._string.__code__
+    key_map_offsets = {
+        instruction.offset
+        for instruction in dis.get_instructions(string_code)
+        if instruction.opname == "BUILD_CONST_KEY_MAP"
+    }
+    key_map_builds = []
+    string_calls = 0
+
+    def trace(frame, event, _arg):
+        nonlocal string_calls
+        if frame.f_code is not string_code:
+            return trace
+        if event == "call":
+            string_calls += 1
+            frame.f_trace_lines = False
+            frame.f_trace_opcodes = True
+        elif event == "opcode" and frame.f_lasti in key_map_offsets:
+            key_map_builds.append(frame.f_lasti)
+        return trace
+
+    current_frame = sys._getframe()
+    previous_opcodes = current_frame.f_trace_opcodes
+    previous_trace = sys.gettrace()
+    current_frame.f_trace_opcodes = True
+    try:
+        sys.settrace(trace)
+        encoded = encode_artifact(document)
+    finally:
+        sys.settrace(previous_trace)
+        current_frame.f_trace_opcodes = previous_opcodes
+
+    assert encoded == expected
+    assert string_calls == len(values) + 1
+    assert key_map_builds == []
+    assert read_artifact(
+        encoded, expected_sha256=hashlib.sha256(expected).hexdigest()
+    ) == document
+
 
 
 def test_canonical_emission_matches_json_for_escapes_unicode_and_numbers():
