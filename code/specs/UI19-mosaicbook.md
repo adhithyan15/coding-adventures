@@ -521,6 +521,20 @@ when clicked. The shipped pilot supports inspection using standard macOS
 accessibility tools. A reusable test driver and control on additional platform
 runtimes remain follow-up work.
 
+The pilot also ships paired enabled and disabled cases. `Native Default` and
+`Native Disabled` use one authored Mosaic component whose layout uses
+`HostButton` directly with
+the label, disabled state and `onClick` event forwarded from its interface; it
+passes no `.msl` stylesheet and uses the SwiftUI host's default appearance.
+`Branded` and `Branded Disabled` use the toolkit `Button` with its standard
+branded styling. The native and branded cases share the `Save` label and
+expose the same accessible Button role, enabled or disabled state, and action
+behavior. The catalogue keeps `Primary` and `Disabled` intact. The app build
+generates both components with the same
+SwiftUI backend and package search path, and the packaged `--verify-bundle`
+check validates the native-default and branded story data in addition to the
+original Primary and Disabled cases.
+
 #### macOS developer preview releases (#24368)
 
 The first release artifact is an Apple Silicon app bundle for macOS 14 or
