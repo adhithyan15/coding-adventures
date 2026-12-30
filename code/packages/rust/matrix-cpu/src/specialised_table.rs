@@ -85,11 +85,10 @@ use std::collections::HashMap;
 ///
 /// ## Why `Fn`, not `FnMut`
 ///
-/// A specialised kernel is logically pure with respect to its
-/// closure environment: the same `(handle, inputs, outputs)` call
-/// must produce the same effect every invocation, otherwise the
-/// observer model behind specialisation breaks.  `Fn` enforces that
-/// statically — the kernel cannot mutate captured state across calls.
+/// The observer model expects deterministic kernel behavior for the same
+/// inputs and initial buffers. `Fn` lets the executor invoke a shared
+/// closure without taking a mutable borrow of its environment. Captured
+/// state can still change through interior mutability.
 /// The executor rolls back mutations made through the `&mut BufferStore`
 /// argument when the call fails. The closure owns any effects it
 /// performs through captured state.
