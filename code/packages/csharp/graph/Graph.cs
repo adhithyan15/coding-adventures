@@ -852,6 +852,54 @@ public static class GraphAlgorithms
     }
 
     /// <summary>
+    /// Test whether every undirected edge can join nodes of opposite colors.
+    /// </summary>
+    public static bool IsBipartite<T>(Graph<T> graph) where T : notnull
+    {
+        // A component's first color is arbitrary: swapping both colors does
+        // not change whether any edge joins equal colors. Start again for each
+        // disconnected component, including components with no edges.
+        var colors = new Dictionary<T, bool>();
+        foreach (var start in graph.Nodes())
+        {
+            if (colors.ContainsKey(start))
+            {
+                continue;
+            }
+
+            colors[start] = false;
+            var queue = new Queue<T>();
+            queue.Enqueue(start);
+
+            // The queue keeps this traversal iterative even for a long path.
+            // Dictionary<T, ...> uses the same default equality as Graph<T>'s
+            // node and neighbor maps; display-order keys are not identities.
+            while (queue.Count > 0)
+            {
+                var node = queue.Dequeue();
+                var opposite = !colors[node];
+                foreach (var neighbor in graph.Neighbors(node))
+                {
+                    if (colors.TryGetValue(neighbor, out var color))
+                    {
+                        if (color != opposite)
+                        {
+                            return false;
+                        }
+                    }
+                    else
+                    {
+                        colors[neighbor] = opposite;
+                        queue.Enqueue(neighbor);
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// Compute the lowest-cost path between two nodes.
     /// For unit-weight graphs this uses BFS; otherwise it uses Dijkstra.
     /// </summary>

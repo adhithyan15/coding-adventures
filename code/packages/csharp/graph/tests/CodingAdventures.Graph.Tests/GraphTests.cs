@@ -9,6 +9,7 @@ public static class GraphTests
     {
         Suite suite = new();
         Register(suite);
+        BipartiteTests.Register(suite);
         return RunMain.Run(suite, args);
     }
 
