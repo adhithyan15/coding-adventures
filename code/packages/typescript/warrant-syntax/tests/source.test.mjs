@@ -185,3 +185,17 @@ test("admits exactly the source ceiling and refuses one byte beyond it", () => {
   assert.equal(SourceDocument.admit(source.subarray(0, maxSourceBytes)).normalizedLength, maxSourceBytes);
   expectRefusal(source, "SourceBytes", undefined);
 });
+
+test("decodes only complete scalars from the normalized source snapshot", () => {
+  const original = encoder.encode("Aé\r\n雪𐐀");
+  const document = SourceDocument.admit(original);
+  original.fill(0xff);
+  assert.equal(document.normalizedText([0, document.normalizedLength]), "Aé\n雪𐐀");
+  assert.equal(document.normalizedText([1, 3]), "é");
+  assert.equal(document.normalizedText([4, 7]), "雪");
+  assert.equal(document.normalizedText([7, 11]), "𐐀");
+  assert.equal(document.normalizedText([11, 11]), "");
+  for (const range of [[-1, 0], [2, 3], [4, 6], [8, 11], [3, 1], [0, 12], [0.5, 1]]) {
+    assert.equal(document.normalizedText(range), undefined, String(range));
+  }
+});
