@@ -57,30 +57,36 @@ impl From<matrix_ir::IrError> for PlanError {
 /// bug if it ever returns Err).
 pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanError> {
     graph.validate()?;
-    if registry.healthy().is_empty() {
+    let healthy = registry.healthy();
+    if healthy.is_empty() {
         return Err(PlanError::EmptyRegistry);
     }
 
     // ──────── Pass 1: capability filter ────────
     //
     // For each op, collect the set of executors that can run it
-    // (correct op kind + correct dtype).  Falls back to CPU if no
-    // specialised executor takes it.
+    // (advertised op/dtype plus any local restriction on this form).
     let mut candidates: Vec<Vec<ExecutorId>> = Vec::with_capacity(graph.ops.len());
     for (i, op) in graph.ops.iter().enumerate() {
         let dtype = output_dtype_of(graph, op).ok_or(PlanError::UndefinedTensor {
             op_index: i as u32,
             tensor: op.output(),
         })?;
-        let cs: Vec<ExecutorId> = registry
-            .healthy()
+        let cs: Vec<ExecutorId> = healthy
             .iter()
-            .filter(|e| e.supports_op(op.wire_tag()) && e.supports_dtype(dtype.wire_tag()))
+            .filter(|e| {
+                e.supports_op(op.wire_tag())
+                    && e.supports_dtype(dtype.wire_tag())
+                    && registry.supports_operation_form(e.id, graph, op)
+            })
             .map(|e| e.id)
             .collect();
         let cs = if cs.is_empty() {
-            // CPU fallback if it's healthy and registered.
-            if registry.get(CPU_EXECUTOR).map(|e| e.healthy).unwrap_or(false) {
+            // Preserve the CPU fallback for omissions in coarse masks,
+            // while enforcing any operation restriction the CPU registered.
+            if registry.get(CPU_EXECUTOR).is_some_and(|e| e.healthy)
+                && registry.supports_operation_form(CPU_EXECUTOR, graph, op)
+            {
                 vec![CPU_EXECUTOR]
             } else {
                 return Err(PlanError::NoCapableExecutor { op_index: i as u32 });
@@ -183,17 +189,12 @@ pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanErro
     // replace the greedy placement if a uniform alternative is
     // strictly cheaper end-to-end.
     //
-    // Capability check: a uniform placement on E is feasible only when
-    // E is a candidate for every op.  CPU is universally capable (it's
-    // the fallback), so single-CPU is always feasible — but it almost
-    // never beats greedy because greedy already picks CPU for cheap
-    // ops, so the uniform tally just sums those plus more.  The interesting
-    // wins are uniform-Metal / uniform-CUDA on graphs that are tight
-    // chains of supported ops.
+    // Uniform placement is feasible only when the capability pass
+    // accepted that executor for every op, including their local forms.
     let greedy_total = total_cost_for_placement(graph, registry, &placement, &residency);
     let mut best_uniform_total = greedy_total;
     let mut best_uniform_exec: Option<ExecutorId> = None;
-    for exec in registry.healthy() {
+    for exec in healthy {
         // Is this executor a candidate for every op?
         let universal = candidates
             .iter()

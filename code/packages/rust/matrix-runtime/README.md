@@ -89,6 +89,14 @@ The planner naturally:
 These behaviours are all consequences of one cost function — no
 special-case logic.
 
+## Local operation restrictions
+
+Register a backend with `register_with_operation_support(kind, profile, support)`
+to check requirements that depend on the operation's form and graph metadata.
+The pure callback narrows the planner's candidates and survives profile
+updates. Existing registrations and serialized profiles retain their shape.
+See the [runtime specification](../../../specs/MX04-compute-runtime.md).
+
 ## Inspectable
 
 `ComputeGraph::dump()` shows every transfer with its estimated cost.

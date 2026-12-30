@@ -10,12 +10,12 @@ Metal GPU.
 |----|-----|-----|-----|
 | Neg, Abs, Sqrt, Exp, Log, Tanh, Recip | ✓ | — | — |
 | Add, Sub, Mul, Div, Max, Min, Pow | ✓ | — | — |
+| ReduceSum, ReduceMax, ReduceMean (one explicit axis) | ✓ | — | — |
 | MatMul (rank-2) | ✓ | — | — |
 | Const | ✓ | ✓ | ✓ |
 
-Everything else (integer dtypes, casts, reductions, shape ops,
-comparisons, `Where`) falls back to `matrix-cpu` automatically — that's
-the cost-model planner working as designed.
+Other operations require the relevant backend capability. The planner routes
+unsupported operations and dtypes to an eligible executor.
 
 ## What this proves
 
@@ -55,6 +55,14 @@ ExecutorResponse (DispatchDone)
 The MSL kernels live in [`src/kernels.rs`] as a single source string
 compiled once at executor startup.  Pipelines are cached by entry-point
 name (`add_f32`, `matmul_f32`, etc.).
+
+## Reduction forms
+
+Register Metal using `matrix_metal::register` to give the runtime the reduction
+kernel's constraints alongside the advertised operation tags. Metal requires
+one explicitly specified axis and input rank one through four. The planner
+routes empty axis lists and multiple-axis reductions to an eligible executor,
+commonly the CPU. Direct Metal dispatch applies the same checks.
 
 ## Buffer lifecycle
 

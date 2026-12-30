@@ -7,6 +7,14 @@
 
 use compute_ir::{ExecutorId, CPU_EXECUTOR};
 use executor_protocol::BackendProfile;
+use matrix_ir::{Graph, Op};
+use std::collections::HashMap;
+
+/// A pure local restriction for an operation in a validated logical graph.
+///
+/// Returning false excludes this executor. Returning true leaves the
+/// advertised profile's ordinary capability checks in effect.
+pub type OperationSupport = fn(&Graph, &Op) -> bool;
 
 /// Public summary of a registered executor.  The transport handle
 /// itself is held internally by the [`Registry`] but not exposed here
@@ -52,15 +60,14 @@ impl RegisteredExecutor {
 #[derive(Default)]
 pub struct Registry {
     executors: Vec<RegisteredExecutor>,
+    operation_support: HashMap<ExecutorId, OperationSupport>,
 }
 
 impl Registry {
     /// Construct an empty registry.  Callers typically register the
     /// CPU executor first via [`Self::register`].
     pub fn new() -> Self {
-        Registry {
-            executors: Vec::new(),
-        }
+        Self::default()
     }
 
     /// Convenience constructor that pre-registers a CPU executor with
@@ -86,6 +93,26 @@ impl Registry {
             healthy: true,
         });
         id
+    }
+
+    /// Register an executor with an additional local operation restriction.
+    ///
+    /// The restriction remains in effect if the advertised profile is updated.
+    pub fn register_with_operation_support(
+        &mut self,
+        kind: String,
+        profile: BackendProfile,
+        support: OperationSupport,
+    ) -> ExecutorId {
+        let id = self.register(kind, profile);
+        self.operation_support.insert(id, support);
+        id
+    }
+
+    pub(crate) fn supports_operation_form(&self, id: ExecutorId, graph: &Graph, op: &Op) -> bool {
+        self.operation_support
+            .get(&id)
+            .is_none_or(|supports| supports(graph, op))
     }
 
     /// Mark an executor as healthy or unhealthy.  Unhealthy executors

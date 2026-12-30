@@ -7,7 +7,7 @@
 //! method lands when the first executor crate (`matrix-cpu`) is in.
 
 use crate::planner::{plan, PlanError};
-use crate::registry::{RegisteredExecutor, Registry};
+use crate::registry::{OperationSupport, RegisteredExecutor, Registry};
 use compute_ir::{ComputeGraph, ExecutorId};
 use executor_protocol::BackendProfile;
 use matrix_ir::Graph;
@@ -62,6 +62,17 @@ impl Runtime {
     /// Register an additional executor.  Returns its assigned id.
     pub fn register(&mut self, kind: impl Into<String>, profile: BackendProfile) -> ExecutorId {
         self.registry.register(kind.into(), profile)
+    }
+
+    /// Register an executor with an additional local operation restriction.
+    pub fn register_with_operation_support(
+        &mut self,
+        kind: impl Into<String>,
+        profile: BackendProfile,
+        support: OperationSupport,
+    ) -> ExecutorId {
+        self.registry
+            .register_with_operation_support(kind.into(), profile, support)
     }
 
     /// Mark an executor as healthy/unhealthy.  Unhealthy executors

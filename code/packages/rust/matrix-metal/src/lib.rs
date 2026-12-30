@@ -48,6 +48,8 @@ mod kernels;
 /// because emitting a string requires no Metal device.
 pub mod msl_emitter;
 #[cfg(target_vendor = "apple")]
+mod reduction_form;
+#[cfg(target_vendor = "apple")]
 mod specialised_table;
 
 pub use buffers::BufferStore;
@@ -110,9 +112,7 @@ fn supported_ops_bitset() -> u32 {
         mask |= 1u32 << tag;
     }
     // Reductions (0x0E..=0x10): ReduceSum, ReduceMax, ReduceMean.
-    // Single-axis only in V1; multi-axis is dispatched but errors at
-    // run time so the runtime can fall back.  Decompose-into-chain
-    // is V2 work.
+    // Registration further restricts these tags to one explicit axis.
     mask |= 1u32 << 0x0E;
     mask |= 1u32 << 0x0F;
     mask |= 1u32 << 0x10;
@@ -660,10 +660,10 @@ pub fn local_transport() -> Result<LocalTransport, String> {
     Ok(LocalTransport::new(move |req| executor2.handle(req)))
 }
 
+/// Register the Metal profile and the forms supported by its native kernels.
 #[cfg(target_vendor = "apple")]
 pub fn register(runtime: &mut Runtime) -> ExecutorId {
-    
-    runtime.register("metal", profile())
+    runtime.register_with_operation_support("metal", profile(), reduction_form::supports_operation)
 }
 
 // ─────────────────────────── Non-Apple stub ───────────────────────────

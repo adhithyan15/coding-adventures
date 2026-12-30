@@ -746,27 +746,9 @@ fn reduce_dispatch(
     let out_residency = out_t.residency;
     let in_residency = in_t.residency;
 
-    if axes.len() != 1 {
-        return Err(format!(
-            "matrix-metal {}: V1 supports single-axis reduce only, got {} axes",
-            kernel_name,
-            axes.len()
-        ));
-    }
-    let reduce_axis = axes[0] as usize;
     let rank_in = in_t.shape.rank();
-    if rank_in == 0 || rank_in > 4 {
-        return Err(format!(
-            "matrix-metal {}: input rank {} out of range (1..=4)",
-            kernel_name, rank_in
-        ));
-    }
-    if reduce_axis >= rank_in {
-        return Err(format!(
-            "matrix-metal {}: axis {} out of range for rank-{} input",
-            kernel_name, reduce_axis, rank_in
-        ));
-    }
+    let reduce_axis = crate::reduction_form::reduction_axis(axes, rank_in)
+        .map_err(|error| format!("matrix-metal {kernel_name}: {error}"))?;
     let reduce_size = in_t.shape.dims[reduce_axis];
 
     let numel_out = out_t

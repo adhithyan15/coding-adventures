@@ -46,7 +46,7 @@ mod runtime;
 
 pub use cost::{compute_cost, estimate_flops, transfer_cost_ns};
 pub use planner::{plan, PlanError};
-pub use registry::{RegisteredExecutor, Registry};
+pub use registry::{OperationSupport, RegisteredExecutor, Registry};
 pub use runtime::{Runtime, RuntimeError};
 
 // Re-export the MX05 specialisation pipeline from `matrix-profile`.
