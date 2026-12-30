@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"image/png"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestButtonThemeCheckAndPreviewUseTheCompiler(t *testing.T) {
@@ -62,4 +64,43 @@ func TestButtonThemeCheckAndPreviewUseTheCompiler(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAddingDarkStylesheetReloadsMosaicBook(t *testing.T) {
+	dir := t.TempDir()
+	writeThreeFileComponent(t, dir, "Button", ".light.msl")
+	server := newServer(dir, "")
+	mtimes := make(map[string]time.Time)
+	server.pollFiles(mtimes)
+
+	httpServer := httptest.NewServer(server.mux)
+	defer httpServer.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, httpServer.URL+"/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := httpServer.Client().Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("unexpected event stream status and type: %d %s", response.StatusCode, response.Header.Get("Content-Type"))
+	}
+
+	mustWrite(t, filepath.Join(dir, "Button.dark.msl"), "style Button {}")
+	if !server.pollFiles(mtimes) {
+		t.Fatal("adding a dark theme did not trigger a reload")
+	}
+	server.refreshAfterChange()
+
+	events := bufio.NewScanner(response.Body)
+	for events.Scan() {
+		if events.Text() == `data: {"type":"reload","component_id":"all"}` {
+			return
+		}
+	}
+	t.Fatalf("missing MosaicBook reload event: %v", events.Err())
 }
