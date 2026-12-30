@@ -11,7 +11,7 @@ Metal GPU.
 | Neg, Abs, Sqrt, Exp, Log, Tanh, Recip | ✓ | — | — |
 | Add, Sub, Mul, Div, Max, Min, Pow | ✓ | — | — |
 | MatMul (rank-2) | ✓ | — | — |
-| Slice (one axis, rank 1–4) | ✓ | — | — |
+| Slice (one axis) | ✓ | — | — |
 | Const | ✓ | ✓ | ✓ |
 
 Other operations require the relevant backend capability. The planner routes

@@ -5,7 +5,7 @@
 //!
 //! - F32 elementwise unary: `Neg`, `Abs`, `Sqrt`, `Exp`, `Log`, `Tanh`, `Recip`
 //! - F32 elementwise binary: `Add`, `Sub`, `Mul`, `Div`, `Max`, `Min`, `Pow`
-//! - F32 `MatMul` (rank-2) and `Slice` (rank 1–4)
+//! - F32 `MatMul` (rank-2) and `Slice` (one axis)
 //! - `Const` (byte upload to a fresh buffer)
 //!
 //! Everything else (integer dtypes, casts, reductions, shape ops,
@@ -80,7 +80,7 @@ use metal_compute::{MetalCommandQueue, MetalComputePipeline, MetalDevice};
 /// - 0x07 Add, 0x08 Sub, 0x09 Mul, 0x0A Div, 0x0B Max, 0x0C Min, 0x0D Pow
 /// - 0x0E ReduceSum, 0x0F ReduceMax, 0x10 ReduceMean (single-axis only in V1)
 /// - 0x11 Reshape (metadata-only; implemented as a buffer memcpy in SSA)
-/// - 0x1C Slice (single-axis, rank 1–4)
+/// - 0x1C Slice (single-axis, collapsed indexing)
 /// - 0x12 Transpose (general N-D permutation, max rank 4)
 /// - 0x13 Broadcast (general N-D size-1-axis replication, max rank 4)
 /// - 0x15 MatMul

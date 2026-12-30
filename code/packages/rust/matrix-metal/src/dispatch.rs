@@ -864,8 +864,8 @@ fn slice_dispatch(
     if in_t.dtype != DType::F32 || out_t.dtype != DType::F32 {
         return Err("matrix-metal slice requires F32 tensors".into());
     }
-    if in_dims.len() > 4 || in_dims.len() != out_dims.len() || axis >= in_dims.len() {
-        return Err("matrix-metal slice requires equal ranks 1–4 and a valid axis".into());
+    if in_dims.len() != out_dims.len() || axis >= in_dims.len() {
+        return Err("matrix-metal slice requires equal ranks and a valid axis".into());
     }
     let input_extent = in_dims[axis];
     if step == 0 || start > end || end > input_extent {
