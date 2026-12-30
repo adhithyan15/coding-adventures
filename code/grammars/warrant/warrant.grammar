@@ -61,13 +61,42 @@ interface_typed_field = NAME COLON interface_type ;
 
 # VER37 3.4: ranges can appear directly in interface type positions.
 # A named membership refinement identifies a variant and its allowed cases.
-interface_refinement_declaration = "refine" NAME EQUALS ( interface_integer_range | interface_membership ) NEWLINE ;
+interface_refinement_declaration = "refine" NAME EQUALS ( ( interface_integer_range | interface_membership ) NEWLINE | interface_text_refinement ) ;
 interface_integer_range = "Int" interface_range_bound interface_range_bound ;
 interface_range_bound = [ MINUS ] INT | "_" ;
 interface_membership = "Member" NAME NAME { NAME } ;
 interface_type = interface_integer_range | "Bytes" [ LT width GT ]
     | ( "List" | "Option" ) LT interface_type GT
     | "Result" LT interface_type COMMA NAME GT | NAME ;
+
+# VER37 3.2 and 3.4: a continued predicate starts with a logical connective
+# in an indented row. The syntax tree retains the connective and expression.
+interface_text_refinement = "Text" "where" refinement_expression NEWLINE
+    [ INDENT refinement_continuation { refinement_continuation | NEWLINE } DEDENT ] ;
+refinement_continuation = ( "and" | "or" ) refinement_expression NEWLINE ;
+
+# Keep quoted atoms and chained order comparisons inside the v2 refinement
+# scope, including in nested model calls, binders and parenthesized expressions.
+# The legacy expressions below continue to use their original precedence rules.
+refinement_expression = refinement_quantified | refinement_conditional | refinement_match | refinement_implication ;
+refinement_quantified = ( "forall" | "exists" ) refinement_binder { COMMA refinement_binder } @space_after_next DOT refinement_expression ;
+refinement_binder = interface_typed_field [ PIPE refinement_expression ] ;
+refinement_conditional = "if" refinement_expression "then" refinement_expression "else" refinement_expression ;
+refinement_match = "match" refinement_expression "with" refinement_match_arm { PIPE refinement_match_arm } ;
+refinement_match_arm = pattern ARROW refinement_expression ;
+refinement_implication = refinement_disjunction [ IMPLIES refinement_expression ] ;
+refinement_disjunction = refinement_conjunction { "or" refinement_conjunction } ;
+refinement_conjunction = refinement_comparison { "and" refinement_comparison } ;
+refinement_comparison = refinement_sum [ ( EQEQ | NOTEQ ) refinement_sum
+    | refinement_order_operator refinement_sum { refinement_order_operator refinement_sum } ] ;
+refinement_order_operator = LT | GT | LE | GE ;
+refinement_sum = refinement_product { ( PLUS | MINUS ) refinement_product } ;
+refinement_product = refinement_unary { STAR refinement_unary } ;
+refinement_unary = ( "not" | MINUS ) refinement_unary | refinement_primary ;
+refinement_primary = literal | TEXT_LITERAL | refinement_list | refinement_reference | LPAREN refinement_expression RPAREN ;
+refinement_list = LBRACKET [ refinement_arguments ] RBRACKET ;
+refinement_reference = qualified_name [ [ LT widths GT ] LPAREN [ refinement_arguments ] RPAREN ] ;
+refinement_arguments = refinement_expression { COMMA refinement_expression } ;
 
 profile_clause = "profile" NAME ;
 declaration = model_declaration | error_declaration | operation | example | claim | assumptions | labels | input | bound ;

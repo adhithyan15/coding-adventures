@@ -23,6 +23,11 @@ There MUST be no handwritten alternative tokenizer/parser and no regex-string
 transpilation as the primary compilation path. Typed AST conversion and semantic
 lowering are separate from syntactic recognition.
 
+Lexing MUST be linear in the source. Every profile's token grammar therefore
+has an `UNTERMINATED` token taking all source after an unclosed quote. When no
+earlier construct is refused first, the profile reports `Syntax` at that quote;
+otherwise the earlier diagnostic stands. No grammar rule accepts the token.
+
 The grammar pair is cross-validated, registered with the repository frontend
 fixture ledger, and projected through the existing generator. Regeneration,
 projection hashes, end-of-input checks, string escape decoding, lexical overlap
@@ -230,6 +235,91 @@ providers, process state or allocators. Source/IR/work/range/storage refusals an
 checked-core failures retain typed errors and never become negative matches.
 Native reference processes remain bounded development application code, absent
 from the reusable library. Existing dependency/capability grants are unchanged.
+
+### 2.4 P0d: explicitly selected fixed-width choices
+
+Add separate `parse_choices`, `translate_choices` and `compile_choices` entry
+points, `ChoiceOptions`/`ChoiceLimits`, and profile
+`pomsky-v0.12.0-p0d-fixed-width-choice-cpu`. Existing P0a `parse` and P0c
+`translate`/`compile`, grammars, defaults and refusals remain unchanged. A new
+inert syntax description preserves literal, set, sequence, choice and explicit
+group spans. Its construction does not authorize execution. Choice compilation
+always calls the checked VM constructor with the caller's unchanged VM limits
+and the same local foreign-language policies as P0c.
+
+Recognition uses a third canonical pair, `pomsky-choice.tokens` and
+`pomsky-choice.grammar`, with generated native projections and the shared
+bounded lexer/parser. The grammar is:
+
+```ebnf
+source = sequence ;
+sequence = term { term } ;
+term = literal | ascii_set | group ;
+group = LPAREN sequence [ PIPE sequence { PIPE sequence } ] RPAREN ;
+```
+
+Literal and set productions retain P0c spelling/decoding. Plain grouped
+sequences, recursive groups and explicitly grouped alternatives are supported;
+bare alternatives, empty arms/literals, captures, names, repetition and other
+operators are refused. A choice requires at least two arms, each recursively
+eligible and of the same positive **UTF-8 byte width**. Scalar counts may differ:
+`("é" | "ab")` has width two. Sequence widths use checked addition. Equal-width
+eligibility is checked at every nested join, never merely at the outer root.
+No Cartesian language expansion is performed. Group and root spans survive in
+the inert AST and candidate IR, including their original parentheses.
+
+The new profile conservatively refuses CR in decoded literal or class data,
+including a range whose interior contains code point 13. CR in comments/trivia
+does not trigger this semantic refusal. Legacy P0b literal emission and P0c
+class CR behavior remain unchanged. The new restriction avoids assuming that
+upstream optimization preserves per-literal CR behavior in choices; changing it
+requires separate pinned observations and a profile amendment.
+
+One options object and monotonically increasing work/data ledgers cover every
+arm, nested group, sequence and class in a call. Existing source-byte, lexical
+piece/descriptor/coordinate, decoded-byte, written-class-item, class-range,
+translation-work and IR-node limits apply globally. No nested parser, arm or
+group receives a fresh budget. Choice defaults and hard ceilings are:
+
+| Limit | Default | Hard ceiling |
+| --- | ---: | ---: |
+| Parenthesized group depth | 8 | 16 |
+| Arms in one choice | 16 | 16 |
+| Aggregate choice arm edges | 256 | 4,096 |
+| Semantic nodes | 4,096 | 65,536 |
+| Semantic logical storage bytes | 1 MiB | 16 MiB |
+| Candidate IR logical storage bytes | 1 MiB | 16 MiB |
+
+Choice options default the shared parser's independent rule-depth limit to
+128, attenuated to that hard ceiling. Before recursive recognition, inspect
+bounded original tokens to guard parenthesis depth and per-choice/aggregate
+arm counts, including malformed input. The shared parser still enforces its
+own recursion bound. Source/piece/descriptor/depth admission bounds earlier
+lexer/CST ownership; semantic node/storage and work checks precede typed buffer
+allocation; IR node/edge/storage admission precedes candidate arena allocation.
+IR storage prices node slots, sequence/choice child slots, literal bytes and
+class-range slots. These are explicit logical allocation ledgers, not exact
+allocator/RSS or OOM guarantees. An IR-only bound does not certify earlier
+source, CST or semantic buffer storage.
+
+Preserve all dynamic core compilation/runtime budgets and typed refusals. Scope
+is compiled into IR before matching. Report-only ambiguity and leftmost-first
+policies remain local to this foreign frontend; they do not weaken SafeX source
+or snippet-composition checks. Only Boolean and selected full-span behavior is
+qualified, not branch identity, captures, resource parity across engines or
+general PEG/regular equivalence.
+
+Tests first retain the immutable 21 common official projections from SAFEX31,
+all 19,092 combined scope/text cells and their independent provenance. Their
+ASCII pattern data do not cover new Unicode choice semantics: a separate small
+Pomsky-only frozen official supplement must exercise equal byte/different
+scalar widths, nesting and continuation. Compare direct IR against the frozen
+references, an independently authored recursive model and separately built
+checked IR. Keep malformed, variable-width, empty, CR-data, exact/under-limit,
+aggregate sibling/join, Unicode source-span and core-refusal controls. Owned
+fault parameters must detect missing budgets, malformed stage/IR children,
+wrong scope/union or dropped arms without patching collaborators or allocators.
+Finite synthetic evidence is not a usage rate, performance result or proof.
 
 ## 3. Proposed boundary and limits
 

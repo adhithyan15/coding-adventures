@@ -22,6 +22,15 @@ message was stored, and finished (the call succeeds) if one was. If that also
 fails, the error is `ReservationNotReleased`; once storage recovers, call
 `abandon_pending_at` with its sequence.
 
+`append` also recovers from two earlier failures. If its reservation write
+lands but reports an error, it reads the state once and carries on when the
+pending header is the one it wrote. If it finds a pending header whose slot
+already holds that message, with a valid signature and a body that decrypts to
+the reserved digest, it clears the mark and carries on. An empty or different
+slot, or one from another key epoch, still returns `PendingAppend`. The separate
+`reserve_append` does neither. A process that dies between the two phases is
+left to initialization-time recovery.
+
 The package never stores plaintexts, CMKs, receiver private keys, or unwrapped
 grants. Backend choice remains injected by the caller.
 

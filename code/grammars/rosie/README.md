@@ -1,11 +1,24 @@
-# Rosie R0a canonical syntax pair
+# Rosie canonical profile grammars
 
-This pair recognizes a single quoted literal or explicit nonempty raw brace
-groups containing literal/raw children. `OTHER` preserves unsupported source for
-the full-input refusal. Printable-ASCII data, escape decoding and limits belong
-to the bounded wrapper after shared recognition.
+`rosie.tokens`/`rosie.grammar` retain the R0c literal/class/raw-sequence profile.
+`rosie-choice.tokens`/`rosie-choice.grammar` separately recognize the opt-in R0d
+raw-choice syntax. Both use the shared language tools and generated native
+tables. `OTHER` preserves unsupported input for a full-input refusal; bounded
+typed conversion validates literal/class data and original byte ranges.
 
-Parentheses and ambient unbraced sequences have cooked semantics in Rosie and
-are outside R0a. These grammar files must not be treated as full RPL syntax or
-as a regex grammar. See [SAFEX28 section 2.1](../../specs/SAFEX28-rosie-frontend.md)
-and the [wrapper/companion ledger](../../packages/rust/safex-rosie/README.md).
+`UNTERMINATED` takes the rest of the source after an unclosed quote, and
+`UNTERMINATED_CLASS` the rest of its line after an unclosed bracket. No rule
+accepts either. Without them every later quote or bracket restarted the same
+failing scan, which made lexing quadratic.
+
+R0d factors `raw_group = LBRACE item raw_tail RBRACE`, where the tail is either
+an ordinary item sequence or `/ item` alternatives. Every multi-item arm needs
+its own raw group. Adjacency and `/` have equal precedence and associate right
+in pinned Rosie; these files never assign conventional regex precedence.
+Syntax acceptance is not an equal-width eligibility certificate. CPU lowering
+separately proves positive common ASCII byte widths and all budgets.
+
+Parentheses and ambient unbraced sequences are cooked and remain refused. No
+file represents full RPL syntax, capture semantics or general PEG-to-regex
+lowering. See [SAFEX28](../../specs/SAFEX28-rosie-frontend.md) and the
+[bounded wrapper](../../packages/rust/safex-rosie/README.md).

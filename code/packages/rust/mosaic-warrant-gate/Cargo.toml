@@ -1,0 +1,21 @@
+[package]
+name = "mosaic-warrant-gate"
+version = "0.1.0"
+edition = "2021"
+description = "UI95 brick W1: checks a Mosaic component's Warrant contract against its .mil/.mll/.msl sources, both ways"
+license = "MIT"
+
+# Every dependency is an in-repo crate: the three Mosaic compilers (names come
+# from their parsers, never from text matching), warrant-grammar (the .warrant
+# parser, checker and evaluator), the manifest parser and the in-repo JSON
+# reader for .stories.json.
+[dependencies]
+mosmodel-compiler = { path = "../mosmodel-compiler" }
+moslayout-compiler = { path = "../moslayout-compiler" }
+mosstyle-compiler = { path = "../mosstyle-compiler" }
+coding_adventures_warrant_grammar = { path = "../warrant-grammar" }
+mosaic-package-manifest = { path = "../mosaic-package-manifest" }
+coding_adventures_bounded_json = { path = "../bounded-json" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

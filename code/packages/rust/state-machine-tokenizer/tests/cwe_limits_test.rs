@@ -68,6 +68,17 @@ fn cwe_400_input_is_accepted_to_the_limit_and_not_past_it() {
     tokenizer.reset();
     assert_eq!(tokenizer.push("abcdef"), Ok(()));
 
+    // A refusal sticks: a later chunk that would fit is refused too, so the
+    // stream cannot continue with a hole in it.
+    let mut tokenizer = limited(6, 0);
+    assert_eq!(tokenizer.push("abc"), Ok(()));
+    assert_eq!(tokenizer.push("defg"), refused);
+    for chunk in ["d", ""] {
+        assert_eq!(tokenizer.push(chunk), refused, "{chunk}");
+    }
+    tokenizer.reset();
+    assert_eq!(tokenizer.push("d"), Ok(()));
+
     // Zero refuses every non-empty chunk.
     assert_eq!(limited(0, 0).push(""), Ok(()));
     assert_eq!(

@@ -2,15 +2,6 @@
   "version": 1,
   "actions": [
     {
-      "action": "browser-actions/setup-chrome",
-      "justification": "Installs Chrome for page verification in three Pages deploy workflows. Follow-up: use the runner's preinstalled Chrome.",
-      "workflows": [
-        "deploy-blog.yml",
-        "deploy-products.yml",
-        "deploy-root.yml"
-      ]
-    },
-    {
       "action": "dtolnay/rust-toolchain",
       "justification": "Selects the pinned Rust toolchain before building shipped binaries. Follow-up: a first-party rustup script.",
       "workflows": [
@@ -43,34 +34,6 @@
       "workflows": [
         "release-journal.yml",
         "release-task-app.yml"
-      ]
-    },
-    {
-      "action": "peaceiris/actions-gh-pages",
-      "justification": "Pushes built sites to gh-pages with a contents write token. Highest-priority follow-up: a first-party git push script.",
-      "workflows": [
-        "deploy-arithmetic.yml",
-        "deploy-arm1-web.yml",
-        "deploy-busicom.yml",
-        "deploy-code39.yml",
-        "deploy-commonmark.yml",
-        "deploy-crypto.yml",
-        "deploy-electronics-visualizers.yml",
-        "deploy-engram-docs.yml",
-        "deploy-engram.yml",
-        "deploy-eniac.yml",
-        "deploy-journal.yml",
-        "deploy-lattice-docs.yml",
-        "deploy-logic-gates.yml",
-        "deploy-macsyma.yml",
-        "deploy-ml-learning.yml",
-        "deploy-mosaic-docs.yml",
-        "deploy-nib-web.yml",
-        "deploy-task-app.yml",
-        "deploy-transistors.yml",
-        "deploy-unix-history.yml",
-        "deploy-visicalc.yml",
-        "human-languages-books.yml"
       ]
     },
     {

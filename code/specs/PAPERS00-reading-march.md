@@ -113,6 +113,26 @@ reads and a read-only mapping of the same spans. Validate identical
 outputs before timing. Report the object size, access pattern, setup
 costs, cache conditions and a workload where the choice loses.
 
+## Row 5: Mach (1986) message-page copy experiment
+
+The Mach reading is citation-only because the proceedings copyright notice
+does not grant permission to redistribute the article. The experiment is
+synthetic: it models one 16,384-byte send-time message view and compares an
+eager snapshot with two-owner copy-on-write while A writes in flight and B
+writes after receive. It does not call a kernel or measure throughput. The
+expected 18 rows, independent byte oracle, split formula, density counterexample,
+and Adj proof-versus-semantics controls are specified in
+[`PAPERS00-mach-1986-experiment.md`](PAPERS00-mach-1986-experiment.md).
+The citation-only reading note is
+[`1986-mach.md`](../learning/papers/1986-mach.md). Its reproducible report,
+byte-addressed snapshot, and generated Adj inputs live together under
+[`experiments/mach-1986/`](data/papers/experiments/mach-1986/).
+
+Keep the paper's VM design and reported measurements separate from this IPC
+cost model. Compare only the bounded send-time snapshot question with the
+paper's temporary-mapping discussion and later pinned VM/message-copy practice.
+Store no source scan, OCR, quotation, figure, or paper-derived byte pin.
+
 ## Execution order
 
 1. This spec PR (spec plus learning-track scaffolding).

@@ -14,8 +14,8 @@
     "UNICODE-LICENSE.txt"
   ],
   "scripts": {
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage",
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=30000 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=30000 --experimental-test-coverage --test-coverage-include=src/**/*.ts --test-coverage-exclude=src/index.ts --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 tests/*.test.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "keywords": [
@@ -27,10 +27,9 @@
   "author": "Adhithya Rajasekaran",
   "license": "MIT AND Unicode-3.0",
   "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../../../packages/typescript/test-bootstrap",
     "@types/node": "22.20.1",
-    "@vitest/coverage-v8": "^4.1.11",
     "tsx": "^4.23.5",
-    "typescript": "7.0.2",
-    "vitest": "^4.1.11"
+    "typescript": "7.0.2"
   }
 }

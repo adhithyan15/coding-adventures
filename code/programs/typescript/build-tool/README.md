@@ -213,7 +213,7 @@ either artifact.
 ## Process-free extra-CI toolchain declarations
 
 `evaluateToolchainSnapshot()` consumes only caller-owned package names,
-languages, and the five closed platform BUILD fronts. The package-local Vitest
+languages, and the five closed platform BUILD fronts. The package-local test
 suite dynamically discovers every language-neutral
 `toolchain-detection-*.json` fixture and evaluates it through this native
 boundary. The API applies explicit darwin/Linux/Windows front precedence and
@@ -268,17 +268,28 @@ npm ci
 # Typecheck production and adapter source without emitting generated files
 npm run typecheck
 
-# Run tests
-npx vitest run
+# Run tests (test-bootstrap on Node's test runner)
+npm test
 
-# Run tests with coverage
-npx vitest run --coverage
+# Run tests with the coverage gate
+npm run test:coverage
 ```
 
-The generic `BUILD` front runs dependency installation, this strict no-emit
-compiler gate, and then the coverage suite in that order. Tests stay outside
-the production `tsconfig.json`; every adapter added under `src/` is covered
-automatically without introducing a second test-only compiler contract.
+The generic `BUILD` front builds `test-bootstrap`, installs dependencies, runs
+this strict no-emit compiler gate, and then the coverage suite, in that order.
+Tests stay outside the production `tsconfig.json`; every adapter added under
+`src/` is covered automatically without introducing a second test-only compiler
+contract.
+
+Tests need `test-bootstrap` built first (the `BUILD` file does it) and Node
+22.15 or newer: `tests/resolve-ts.mjs` uses `registerHooks` to map the sources'
+`./x.js` imports onto the `.ts` files. Coverage is gated at 80% of lines,
+branches and functions over `src/`, except the `index.ts` entry point. Node
+reports only loaded files, so `tests/build-front.test.ts` loads every module.
+
+A test that starts a child process running `src/*.ts` through `tsx` must pass
+`NODE_V8_COVERAGE: ""` in the child's environment. `tsx` compiles to different
+offsets, and merging its report with the parent's corrupts the figures.
 
 ## Design decisions
 
