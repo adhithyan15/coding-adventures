@@ -43,6 +43,9 @@ pub struct GraphEdge {
     pub to: String,
     pub weight: f64,
 }
+/// Bounded native F32 lowering for batched causal attention.
+pub mod causal_attention;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Module {
     pub magic: String,
