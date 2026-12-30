@@ -52,6 +52,33 @@ intermediate. A failed call returns no block, no output, or empty
 gradients with `ErrConv2D`. A failed call preserves the immutable
 block for a retry. An uninitialized block rejects execution.
 
+## Explicit executor interfaces
+
+Go callers can invoke the same layer through a selected executor.
+`ForwardWithExecutor(ctx, executor, input)` accepts a
+`Conv2DForwardExecutor` for inference.
+`BackwardWithExecutor(ctx, executor, input, upstream)` accepts a
+`Conv2DBackwardExecutor` for training. A caller may implement both
+interfaces or choose independent providers. The backward request carries
+the kernel, input and upstream values. These affine adjoints are
+independent of the forward bias.
+
+The methods check the layer's geometry, lengths and finite-value
+admission before calling the provider. Requests own detached slices.
+The provider hands off stable result slices. The wrapper checks exact
+output and adjoint lengths and verifies that every result is finite
+before copying the results to the caller. The direct Go methods use
+binary64 arithmetic. A selected provider can impose narrower numeric or
+geometry limits and return an error for inputs it cannot run.
+
+A missing context or executor is a configuration error. Cancellation
+before dispatch prevents invocation. Cancellation before an otherwise
+valid result is accepted discards that result. The provider receives
+the same context and owns resource cleanup. A provider error propagates
+with its identity intact. A malformed result returns
+`ErrConv2DExecutorResult`. A failure publishes no output, preserves
+the immutable layer and permits another call.
+
 ## Bounds
 
 - Batch is 1–256, image sides are 1–16, kernel sides are 1–5 and
