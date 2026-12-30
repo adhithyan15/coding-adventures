@@ -1,0 +1,73 @@
+import Foundation
+import SwiftUI
+
+@main
+struct MosaicBookNative: App {
+    private let catalogue = Result {
+        guard let file = Bundle.main.url(forResource: "Button.stories", withExtension: "json") else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        return try JSONDecoder().decode(ButtonStories.self, from: Data(contentsOf: file))
+    }
+
+    private var requestedStory: String? {
+        let arguments = CommandLine.arguments
+        return arguments.count == 3 && arguments[1] == "--story" ? arguments[2] : nil
+    }
+
+    var body: some Scene {
+        WindowGroup("MosaicBook Native") {
+            switch catalogue {
+            case .success(let catalogue):
+                ButtonStoryBrowser(stories: catalogue.stories, requestedStory: requestedStory)
+            case .failure(let error):
+                Text("Could not load Button stories. \(error.localizedDescription)")
+                    .padding()
+            }
+        }
+        .defaultSize(width: 720, height: 420)
+    }
+}
+
+private struct ButtonStoryBrowser: View {
+    let stories: [ButtonStories.Story]
+    @State private var playback: StoryPlayback
+
+    init(stories: [ButtonStories.Story], requestedStory: String?) {
+        self.stories = stories
+        _playback = State(initialValue: StoryPlayback(stories: stories, requestedStory: requestedStory))
+    }
+
+    var body: some View {
+        NavigationSplitView {
+            List(stories, selection: Binding(get: { playback.storyID }, set: { playback.select($0) })) { story in
+                Text(story.name).tag(story.id)
+            }
+            .navigationTitle("Button Stories")
+        } detail: {
+            if let story = stories.first(where: { $0.id == playback.storyID }) {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text(story.name).font(.title2)
+                    ButtonView(
+                        label: story.fixtures.label ?? "",
+                        variant: story.fixtures.variant?.rawValue ?? "primary",
+                        size: story.fixtures.size?.rawValue ?? "md",
+                        disabled: story.fixtures.disabled ?? false
+                    ) { event in
+                        playback.record(event.mosaicName)
+                    }
+                    Text("Actions: \(playback.count)")
+                        .accessibilityIdentifier("action-count")
+                    if let event = playback.lastEvent {
+                        Text("Last action: \(event)")
+                            .accessibilityIdentifier("last-action")
+                    }
+                    Spacer()
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .navigationTitle("Toolkit Button")
+            }
+        }
+    }
+}
