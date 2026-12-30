@@ -76,7 +76,8 @@ fn input_extents(json: &str) -> Result<Vec<(String, u64)>, matrix_ir_json::Infer
 
 Use each binding's tensor declaration for shape and dtype, then pass
 little-endian payloads to the selected runtime in binding order.
-Several output names can reference the same tensor.
+Several output names can reference the same tensor. Use ASCII letters,
+digits, hyphens, underscores or periods for names.
 
 ## Schema
 

@@ -230,12 +230,24 @@ fn decode_names(
         .iter()
         .map(|item| {
             let name = expect_string(item, direction)?;
-            if !(1..=MAX_NAME_BYTES).contains(&name.len()) {
-                return Err(invalid_binding(direction, "name length out of range"));
+            if !portable_name(name) {
+                return Err(invalid_binding(
+                    direction,
+                    "expected a portable ASCII label",
+                ));
             }
             Ok(name.to_owned())
         })
         .collect()
+}
+
+// Keep identity independent of the string equality rules in the host
+// language. Unicode-canonical equivalents need a separate binding policy.
+fn portable_name(name: &str) -> bool {
+    (1..=MAX_NAME_BYTES).contains(&name.len())
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }
 
 fn invalid_binding(direction: &'static str, reason: &'static str) -> InferenceManifestError {
@@ -258,8 +270,11 @@ fn validate_names(
     }
     let mut unique = BTreeSet::new();
     for name in names {
-        if !(1..=MAX_NAME_BYTES).contains(&name.len()) {
-            return Err(invalid_binding(direction, "name length out of range"));
+        if !portable_name(name) {
+            return Err(invalid_binding(
+                direction,
+                "expected a portable ASCII label",
+            ));
         }
         if !unique.insert(name.as_str()) {
             return Err(invalid_binding(direction, "duplicate name"));
