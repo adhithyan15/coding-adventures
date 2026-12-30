@@ -38,6 +38,7 @@ func main() {
 	//             Defaults to "mosaic-compile" so it can be found on PATH after
 	//             a normal `go install` of the compiler.
 	compiler := flag.String("compiler", "mosaic-compile", "Path to mosaic-compile binary")
+	swiftUIButton := flag.String("swiftui-button-preview", "", "Path to the local macOS SwiftUI Button preview worker")
 	check := flag.Bool("check", false, "Compile every explicit story for all preview backends, then exit")
 	checkWorkers := flag.Int("check-workers", runtime.NumCPU(), "Maximum concurrent compiler processes in --check mode")
 	checkTimeout := flag.Duration("check-timeout", 10*time.Minute, "Overall deadline for --check mode")
@@ -84,6 +85,13 @@ func main() {
 	// Build the central server value.  newServer registers all HTTP routes on
 	// its internal mux and initialises the SSE client map.
 	srv := newServer(absRoot, *compiler, extraSearchPaths...)
+
+	if *swiftUIButton != "" {
+		srv.swiftUIButtonPreview, err = newSwiftUIButtonPreview(*swiftUIButton)
+		if err != nil {
+			log.Fatalf("invalid SwiftUI Button preview worker: %v", err)
+		}
+	}
 
 	addr := listenAddress(*port)
 	log.Printf("MosaicBook server running at http://localhost:%d", *port)

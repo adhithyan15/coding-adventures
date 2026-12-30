@@ -353,12 +353,24 @@ body {
 let currentComponent = null;
 let currentStory = null;
 let currentBackend = 'html';
+let renderedSwiftUIComponents = [];
 
-// Backends with no render daemon (UI19-mosaicbook.md §13) — selecting one
-// shows the degradation "what got dropped" panel instead of the iframe.
-// Kept in sync with server.go's nativeBackends map and the
-// data-native="true" tabs above.
+// Native backends use degradation analysis when a snapshot is unavailable
+// (UI19-mosaicbook.md §13). The server advertises snapshot availability.
 const NATIVE_BACKENDS = ['xaml', 'swiftui', 'qt', 'flutter', 'compose'];
+
+async function loadBackendCapabilities() {
+  try {
+    const res = await fetch('/api/backends');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const {backends} = await res.json();
+    const swiftui = backends.find(backend => backend.id === 'swiftui');
+    renderedSwiftUIComponents = swiftui?.renderedComponents ?? [];
+    if (currentBackend === 'swiftui') loadPreview();
+  } catch (err) {
+    console.error('Failed to load backend capabilities:', err);
+  }
+}
 
 // ── Story loading ─────────────────────────────────────────────────────────
 
@@ -478,8 +490,9 @@ function loadPreview() {
   const dropPanel = document.getElementById('drop-panel');
   document.getElementById('no-selection').style.display = 'none';
 
-  if (NATIVE_BACKENDS.includes(currentBackend)) {
-    // No render daemon exists yet for any native backend — nothing to embed.
+  const hasSwiftUISnapshot = currentBackend === 'swiftui' &&
+    renderedSwiftUIComponents.includes(currentComponent.id);
+  if (NATIVE_BACKENDS.includes(currentBackend) && !hasSwiftUISnapshot) {
     frame.style.display = 'none';
     frame.removeAttribute('src');
     dropPanel.style.display = '';
@@ -492,6 +505,7 @@ function loadPreview() {
     // are preserved as path separators (not double-encoded).
     const idParts = currentComponent.id.split('/').map(encodeURIComponent).join('/');
     const storyPart = encodeURIComponent(currentStory.name);
+    frame.title = `${currentComponent.title} — ${currentStory.name} preview`;
     frame.src = `/preview/${currentBackend}/${idParts}/${storyPart}`;
   }
 
@@ -666,6 +680,7 @@ document.addEventListener('keydown', e => {
 // ── Boot ──────────────────────────────────────────────────────────────────
 
 loadStories();
+loadBackendCapabilities();
 connectSSE();
 </script>
 </body>

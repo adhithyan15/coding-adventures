@@ -31,6 +31,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -40,8 +41,9 @@ import (
 
 // Server is the central application state.
 type Server struct {
-	root         string
-	compilerPath string
+	root                 string
+	compilerPath         string
+	swiftUIButtonPreview func(context.Context, *Story) ([]byte, error)
 	// packageSearchPaths are the extra directories `--package-search-path`
 	// names, searched after each package's own siblings (searchpath.go).
 	packageSearchPaths []string
@@ -165,11 +167,12 @@ func (s *Server) handleAPIStories(w http.ResponseWriter, r *http.Request) {
 //	{ "backends": [ { "id": "html", "tier": 1, "rendered": true, "analysis": false }, … ] }
 func (s *Server) handleAPIBackends(w http.ResponseWriter, r *http.Request) {
 	type backend struct {
-		ID       string `json:"id"`
-		Tier     int    `json:"tier"`
-		Rendered bool   `json:"rendered"`
-		Analysis bool   `json:"analysis"`
-		Reason   string `json:"reason,omitempty"`
+		ID                 string   `json:"id"`
+		Tier               int      `json:"tier"`
+		Rendered           bool     `json:"rendered"`
+		Analysis           bool     `json:"analysis"`
+		Reason             string   `json:"reason,omitempty"`
+		RenderedComponents []string `json:"renderedComponents,omitempty"`
 	}
 	type response struct {
 		Backends []backend `json:"backends"`
@@ -189,6 +192,16 @@ func (s *Server) handleAPIBackends(w http.ResponseWriter, r *http.Request) {
 			{ID: "flutter", Tier: 3, Rendered: false, Analysis: true, Reason: noDaemon},
 			{ID: "compose", Tier: 3, Rendered: false, Analysis: true, Reason: noDaemon},
 		},
+	}
+	if s.swiftUIButtonPreview != nil && s.findComponent(swiftUIButtonID) != nil {
+		for i := range resp.Backends {
+			if resp.Backends[i].ID == "swiftui" {
+				resp.Backends[i].Rendered = true
+				resp.Backends[i].RenderedComponents = []string{swiftUIButtonID}
+				resp.Backends[i].Reason = "SwiftUI snapshots are available for the toolkit Button"
+				break
+			}
+		}
 	}
 	writeJSON(w, resp)
 }

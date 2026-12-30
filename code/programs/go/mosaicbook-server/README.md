@@ -323,3 +323,26 @@ mosaicbook-server     ← this binary
       ▼
 browser shell         ← static/index.html (embedded)
 ```
+
+### Local SwiftUI Button snapshots
+
+On macOS 14 or newer with the Swift toolchain, build the optional worker from
+the generated toolkit Button and start MosaicBook with it. Run these commands
+from this directory and replace the compiler path with your local executable.
+
+```sh
+worker_dir="$(mktemp -d)"
+./swiftui/build-button-preview.sh /path/to/mosaic-compile "$worker_dir/button-preview"
+go run . --root ../../../packages/mosaic --compiler /path/to/mosaic-compile \
+  --swiftui-button-preview "$worker_dir/button-preview"
+```
+
+Choose a story under the toolkit Button and select **SwiftUI**. The preview
+shows a static macOS snapshot built with the toolkit's light style. For other
+components, the SwiftUI tab shows degradation analysis.
+
+Run the native smoke test on the same machine with the generated worker.
+
+```sh
+MOSAICBOOK_TEST_SWIFTUI_BUTTON_PREVIEW="$worker_dir/button-preview" go test -run TestNativeSwiftUIButtonPreview
+```

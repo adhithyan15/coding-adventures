@@ -85,9 +85,13 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 	storyName := componentAndStory[len(componentAndStory)-1]
 	componentID := strings.Join(componentAndStory[:len(componentAndStory)-1], "/")
 
-	// Validate the backend before doing any work.
-	if !validBackends[backend] {
-		http.Error(w, fmt.Sprintf("unknown backend %q; supported: html, webcomponent, react, paint", backend), http.StatusBadRequest)
+	if backend == "swiftui" {
+		if s.swiftUIButtonPreview == nil || componentID != swiftUIButtonID {
+			http.Error(w, "SwiftUI preview is unavailable for this component", http.StatusNotFound)
+			return
+		}
+	} else if !validBackends[backend] {
+		http.Error(w, fmt.Sprintf("unknown backend %q; supported: html, webcomponent, react, paint, swiftui", backend), http.StatusBadRequest)
 		return
 	}
 
@@ -115,6 +119,20 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 	}
 	if story == nil && len(found.Stories) > 0 {
 		story = &found.Stories[0]
+	}
+
+	if backend == "swiftui" {
+		w.Header().Set("Cache-Control", "no-store")
+		compiled, err := s.swiftUIButtonPreview(r.Context(), story)
+		if err != nil {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(w, errorPage(err.Error(), backend, found.ID, storyName))
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = w.Write(compiled)
+		return
 	}
 
 	if backend == "paint" {
