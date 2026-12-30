@@ -288,6 +288,19 @@ impl GraphBuilder {
 }
 ```
 
+### Direct literal operands
+
+`GraphBuilder::literal(dtype, shape, bytes)` declares little-endian literal
+data and returns its tensor for direct use as an operation input or graph
+output. The builder requires the exact byte length for the shape and dtype.
+A directly used literal is available when execution begins. It needs no
+`Op::Const` and adds only one tensor declaration.
+
+`GraphBuilder::constant(dtype, shape, bytes)` continues to build a literal
+plus an explicit `Op::Const` into a fresh tensor. Existing graphs built with
+that method retain their structure and wire representation. Direct literal
+references use the same wire format and preloaded constant table.
+
 Example — a simple `y = relu(x @ w + b)` layer:
 
 ```rust
@@ -307,19 +320,6 @@ let graph = g.build().unwrap();
 
 Note how the graph is shape-explicit (no implicit broadcasting; `b` is
 already `[1, 128]` to match `xw`).
-
-## Direct literal operands
-
-`GraphBuilder::literal(dtype, shape, bytes)` declares little-endian literal
-data and returns its tensor for direct use as an operation input or graph
-output. The builder requires the exact byte length for the shape and dtype.
-A directly used literal is available when execution begins. It needs no
-`Op::Const` and adds only one tensor declaration.
-
-`GraphBuilder::constant(dtype, shape, bytes)` continues to build a literal
-plus an explicit `Op::Const` into a fresh tensor. Existing graphs built with
-that method retain their structure and wire representation. Direct literal
-references use the same wire format and preloaded constant table.
 
 ## Validation
 
