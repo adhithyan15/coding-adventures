@@ -80,6 +80,7 @@ Subcommands
 ``check``      compute everything and write ``gate.json``
 ``notes``      render release notes from ``gate.json``
 ``assurance``  write or ``--check`` the package's ``ASSURANCE.md``
+``report-source`` print the checkout-relative path of the selected report
 ``verify-tag`` verify a hardware-key-signed release tag (section 9.1)
 
 Only the Python standard library is used: the gate must not trust a
@@ -405,7 +406,7 @@ def _status(block: Any) -> str | None:
     return "malformed"
 
 
-def claim_rung(claim: dict, buckets: Buckets, signed_b: set[str]) -> dict:
+def claim_rung(claim: dict, buckets: Buckets, signed_b: set[str], *, allow_native_proof: bool = True) -> dict:
     """Compute one claim's rung.  Returns a record for ``gate.json``.
 
     ``signed_b`` is the set of (b) ids covered by a *verified* statement
@@ -461,7 +462,7 @@ def claim_rung(claim: dict, buckets: Buckets, signed_b: set[str]) -> dict:
         if has_cert and rung_key(label) > rung_key(rung):
             rung = label
     elif label in PROVED_FAMILY or label == "proved-per-run":
-        if has_cert:
+        if has_cert and allow_native_proof:
             rung = "checked"
             # proved-per-run is evidence for one pinned build: at most `checked`
             # until VER31 section 4 is amended for it.
@@ -814,6 +815,11 @@ def floor_static(pkg: Path, lang: str, version: str, report: dict, claims_from_l
         else:
             checks.append(_check("F5", "fuzz and property tests", "pass",
                                  "test:property and test:fuzz suites declared; run under F1"))
+    elif lang == "typescript":
+        # VER31d requires independently ingested F5a–F5e for a primary report.
+        # The legacy property and fuzz status fields cannot discharge that floor.
+        checks.append(_check("F5", "TypeScript primary verification evidence", "not-run",
+                             "TypeScript F5a–F5e evidence intake is not wired"))
     else:
         missing = [c.get("id") for c in report.get("claims") or []
                    if _status(c.get("fuzz")) != "pass" or _status(c.get("property")) != "pass"]
@@ -1771,19 +1777,25 @@ class Context:
     notes: list[str] = field(default_factory=list)
 
 
-def package_report(ctx: Context) -> tuple[Path, str | None]:
+def package_report(repo: Path, pkg_rel: str) -> tuple[Path, str | None]:
     """The report this package is judged by, and its lane name if a lane."""
-    own = ctx.repo / ctx.pkg_rel / "assurance_report.json"
-    if ctx.lang == "rust":
+    lang = pkg_rel.split("/")[2]
+    own = repo / pkg_rel / "assurance_report.json"
+    if lang == "rust":
         return own, None
-    lane = f"{ctx.lang}/{PurePosixPath(ctx.pkg_rel).name}"
-    return find_lane_report(ctx.repo, lane), lane
+    if lang == "typescript" and (own.exists() or own.is_symlink()):
+        if not is_repo_file(repo, f"{pkg_rel}/assurance_report.json"):
+            raise GateError("REPORT", "TypeScript primary report must be a regular file in its package")
+        return own, None
+    lane = f"{lang}/{PurePosixPath(pkg_rel).name}"
+    return find_lane_report(repo, lane), lane
 
 
 def compute_claims(ctx: Context, report: dict, buckets: Buckets, lane: str | None, signed_b: set[str]) -> list[dict]:
     if lane:
         return lane_claims(report, lane)
-    return [claim_rung(c, buckets, signed_b) for c in report.get("claims") or []]
+    return [claim_rung(c, buckets, signed_b, allow_native_proof=ctx.lang != "typescript")
+            for c in report.get("claims") or []]
 
 
 # A Warrant file lives either directly in code/specs/, or, for a contract (VER37
@@ -1841,7 +1853,7 @@ def run_check(ctx: Context) -> dict:
     if not VERSION_RE.match(ctx.version):
         raise GateError("INPUT", f"bad version {ctx.version!r}")
     buckets = load_buckets(repo / BUCKETS_REL, repo / CATALOGUE_REL)
-    report_path, lane = package_report(ctx)
+    report_path, lane = package_report(ctx.repo, ctx.pkg_rel)
     report_bytes = read_capped(report_path, MAX_JSON_BYTES)
     report = json.loads(report_bytes)
     manifest = read_manifest(pkg, ctx.lang)
@@ -1920,6 +1932,9 @@ def run_check(ctx: Context) -> dict:
     if not fresh:
         floor.append(_check("F10a", "report checked and fresh", "fail",
                             "ASSURANCE.md is missing or stale: run release_gate.py assurance"))
+    elif ctx.lang == "typescript" and lane is None:
+        floor.append(_check("F10a", "report checked and fresh", "not-run",
+                            "TypeScript primary report checker is not wired"))
     elif not (ctx.report_check_ran and ctx.evidence_reproduced):
         floor.append(_check("F10a", "report checked and fresh", "not-run",
                             "report --check / evidence reproduction not run"))
@@ -2097,7 +2112,7 @@ def cmd_assurance(args: argparse.Namespace) -> int:
     lang = pkg_rel.split("/")[2]
     ctx = Context(repo=repo, pkg_rel=pkg_rel, lang=lang, version="0.0.0", dry_run=True, signers_ref="HEAD")
     buckets = load_buckets(repo / BUCKETS_REL, repo / CATALOGUE_REL)
-    report_path, lane = package_report(ctx)
+    report_path, lane = package_report(repo, pkg_rel)
     report_bytes = read_capped(report_path, MAX_JSON_BYTES)
     report = json.loads(report_bytes)
     claims = compute_claims(ctx, report, buckets, lane, set())
@@ -2171,6 +2186,15 @@ def cmd_lane_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_report_source(args: argparse.Namespace) -> int:
+    """Print the checkout-relative path of the report the gate will judge."""
+    repo = Path(args.repo_root).resolve()
+    pkg_rel = _pkg_rel(repo, args.package)
+    path, _ = package_report(repo, pkg_rel)
+    print(path.relative_to(repo).as_posix())
+    return 0
+
+
 def cmd_verify_tag(args: argparse.Namespace) -> int:
     repo = Path(args.repo_root).resolve()
     validate_inputs(args.tag, args.commit, args.signers_ref)
@@ -2218,6 +2242,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("lane-report", help="print the parent report path of a lane package")
     p.add_argument("--package", required=True)
     p.set_defaults(func=cmd_lane_report)
+
+    p = sub.add_parser("report-source", help="print the checkout-relative report path")
+    p.add_argument("--package", required=True)
+    p.set_defaults(func=cmd_report_source)
 
     p = sub.add_parser("verify-tag", help="verify a hardware-key-signed release tag")
     p.add_argument("--tag", required=True)

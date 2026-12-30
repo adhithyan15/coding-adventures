@@ -1269,3 +1269,76 @@ class TypeScriptCoverageTests(unittest.TestCase):
         check = rg.typescript_coverage_floor(self.repo, "code/packages/typescript/empty", self.record("src/a.ts"))
         self.assertEqual(check["status"], "fail")
         self.assertEqual(check["detail"], "no tracked executable source files")
+
+
+class PrimaryTypeScriptReportTests(unittest.TestCase):
+    PKG = "code/packages/typescript/demo"
+
+    def test_report_source_selects_the_same_file_for_builder_and_judge(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            own = repo / self.PKG / "assurance_report.json"
+            own.parent.mkdir(parents=True)
+            parent = repo / "code/packages/rust/demo/assurance_report.json"
+            parent.parent.mkdir(parents=True)
+            parent.write_text('{"lanes":[{"package":"typescript/demo"}]}\n', "utf-8")
+            args = ["--repo-root", temp, "report-source", "--package", self.PKG]
+            for expected in (parent, own):
+                with self.subTest(expected=expected):
+                    if expected == own:
+                        own.write_text('{"package":"typescript/demo"}\n', "utf-8")
+                    stdout = io.StringIO()
+                    with unittest.mock.patch("sys.stdout", stdout):
+                        self.assertEqual(rg.main(args), 0)
+                    self.assertEqual(stdout.getvalue(), expected.relative_to(repo).as_posix() + "\n")
+
+    def test_own_report_routes_to_the_primary_lane(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            own = repo / self.PKG / "assurance_report.json"
+            own.parent.mkdir(parents=True)
+            own.write_text('{"package":"typescript/demo"}\n', "utf-8")
+            self.assertEqual(rg.package_report(repo, self.PKG), (own, None))
+            own.unlink()
+            other = repo / "outside.json"
+            other.write_text("{}\n", "utf-8")
+            own.symlink_to(other)
+            with self.assertRaisesRegex(rg.GateError, "primary report must be a regular file"):
+                rg.package_report(repo, self.PKG)
+            other.unlink()
+            with self.assertRaisesRegex(rg.GateError, "primary report must be a regular file"):
+                rg.package_report(repo, self.PKG)
+
+    def test_primary_claims_cannot_rise_to_native_proof_rungs(self) -> None:
+        ctx = rg.Context(repo=REPO, pkg_rel=self.PKG, lang="typescript", version="0.1.0",
+                         dry_run=True, signers_ref="HEAD")
+        proof_label = proved_claim([])
+
+        cases = [
+            (proof_label, "tested"),
+            (dict(proof_label, exhaustive={"status": "pass", "domain": "full"}), "exhaustive"),
+            (dict(proof_label, proof=dict(proof_label["proof"], label="bounded(8)")), "bounded(8)"),
+        ]
+        for report_claim, expected in cases:
+            with self.subTest(expected=expected):
+                computed = rg.compute_claims(ctx, {"claims": [report_claim]}, BUCKETS, None, set())
+                self.assertEqual(computed[0]["rung"], expected)
+
+    def test_status_fields_do_not_suffice_for_primary_verification_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            repo, _ = _mini_repo(Path(temp))
+            report = {"package": "typescript/demo", "claims": [claim()]}
+            _commit(repo, {
+                f"{self.PKG}/assurance_report.json": json.dumps(report),
+                f"{self.PKG}/package.json": '{"name":"@fixture/demo","version":"0.1.0","license":"MIT"}\n',
+            })
+            self.assertEqual(rg.main(["--repo-root", str(repo), "assurance", "--package", self.PKG]), 0)
+            ctx = rg.Context(repo=repo, pkg_rel=self.PKG, lang="typescript", version="0.1.0",
+                             dry_run=True, signers_ref="HEAD", report_check_ran=True, evidence_reproduced=True)
+            gate = rg.run_check(ctx)
+            checks = {check["id"]: check for check in gate["floor"]}
+            self.assertEqual(checks["F5"]["status"], "not-run")
+            self.assertIn("F5a–F5e", checks["F5"]["detail"])
+            self.assertEqual(checks["F10a"]["status"], "not-run")
+            self.assertIn("TypeScript primary report checker", checks["F10a"]["detail"])
+            self.assertNotIn(gate["decision"], {"dry-run-pass", "publishable"})

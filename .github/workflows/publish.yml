@@ -456,11 +456,13 @@ jobs:
             (cd "$PKG_DIR" && cargo package -p "$CRATE")
             cp "code/packages/rust/target/package/${CRATE}-${VERSION}.crate" "$RUNNER_TEMP/raw/"
           else
-            # A lane package ships its parent report verbatim (VER31 6.2).
-            REPORT=$("${GATE[@]}" lane-report --package "$PKG_DIR")
-            cp "$REPORT" "$PKG_DIR/assurance_report.json"
+            REPORT=$("${GATE[@]}" report-source --package "$PKG_DIR")
+            # Only a legacy lane needs its parent report staged (VER31 6.2).
+            if [ "$REPORT" != "$PKG_DIR/assurance_report.json" ]; then
+              cp "$REPORT" "$PKG_DIR/assurance_report.json"
+              trap 'rm -f -- "$PKG_DIR/assurance_report.json"' EXIT
+            fi
             (cd "$PKG_DIR" && npm run build && npm pack --pack-destination "$RUNNER_TEMP/raw")
-            rm "$PKG_DIR/assurance_report.json"
           fi
           # What this job observed. Every value here was produced alongside
           # the package's own code, so the judge treats it as a claim of this
@@ -557,6 +559,7 @@ jobs:
             --artifact "$ARTIFACT"
 
       - name: Check the report with main's ca-assurance-report (F10a)
+        id: report-check
         env:
           LANGUAGE: ${{ needs.parse-tag.outputs.language }}
           PKG_DIR: ${{ needs.parse-tag.outputs.pkg_dir }}
@@ -564,6 +567,14 @@ jobs:
           RUSTUP_TOOLCHAIN: "1.100.0"
         run: |
           set -euo pipefail
+          if [ "$LANGUAGE" = "typescript" ]; then
+            REPORT=$(python3 -I "$RUNNER_TEMP/release_gate.py" --repo-root "$GITHUB_WORKSPACE" \
+              report-source --package "$PKG_DIR")
+            if [ "$REPORT" = "$PKG_DIR/assurance_report.json" ]; then
+              echo '::notice::TypeScript primary report checker is pending'
+              exit 0
+            fi
+          fi
           cd "$RUNNER_TEMP/main/code/packages/rust"
           if [ "$LANGUAGE" = "rust" ]; then
             # --allow-unverified: the report still cites `unverified::` static
@@ -574,6 +585,7 @@ jobs:
             cargo run -q -p coding_adventures_ca_assurance_report -- \
               --check-lane "typescript/$PACKAGE" --repo-root "$GITHUB_WORKSPACE" --require-active
           fi
+          echo 'ran=true' >> "$GITHUB_OUTPUT"
 
       - name: Ask the registry whether this version exists (F11)
         env:
@@ -608,6 +620,7 @@ jobs:
           VERSION: ${{ needs.parse-tag.outputs.version }}
           DRY_RUN: ${{ needs.parse-tag.outputs.dry_run }}
           TAG: ${{ github.event.release.tag_name }}
+          REPORT_CHECK_RAN: ${{ steps.report-check.outputs.ran }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/judged"
@@ -618,8 +631,11 @@ jobs:
               if d.get(k) is True: print("--" + k)' "$RUNNER_TEMP/raw/gate-facts.json")
           ARGS=(check --package "$PKG_DIR" --version "$VERSION" --out "$RUNNER_TEMP/judged/gate.json"
                 --artifact "$ARTIFACT" --lcov "$RUNNER_TEMP/raw/lcov.info" "${FACTS[@]}"
-                --report-check-ran --trusted-publishing
+                --trusted-publishing
                 --registry-has-version "$REGISTRY_HAS_VERSION" --signers-ref refs/remotes/origin/main)
+          if [ "$REPORT_CHECK_RAN" = "true" ]; then
+            ARGS+=(--report-check-ran)
+          fi
           if [ "$DRY_RUN" = "true" ]; then
             ARGS+=(--dry-run)
           else
