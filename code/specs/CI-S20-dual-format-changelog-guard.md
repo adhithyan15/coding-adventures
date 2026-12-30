@@ -43,13 +43,16 @@ does not alter their package histories. Record their migration debt on #24281.
 
 ## Package migration, separately reviewed
 
-Before enabling the guard, migrate Go graph's tracked monolith into ranked
-shards as a separate commit using `doc-shard-cli`. The rendered view must be
-byte-for-byte identical to the original blob. Preserve the pre-existing
-`bridges.md` entry's body and history; if strict ranking requires normalization,
-make that a separately reviewed changelog-only commit and document the exact
-body bytes. Audit ranks against current main, queued heads, and warehouse refs
-before choosing them. Do not edit `graph.go`, `BUILD`, or package behavior.
+Before enabling the guard, first normalize the pre-existing `bridges.md` into
+a ranked level-2 shard in a separately reviewed changelog-only commit. Keep its
+bullet body byte-for-byte identical and preserve the original full blob in the
+parent. Then migrate Go graph's tracked monolith into ranked shards in a second
+commit using `doc-shard-cli`. Prove two projections: the monolith-derived
+shards alone render byte-for-byte to the original monolith blob, and the final
+aggregate contains those original bytes plus the normalized bridge entry.
+Do not claim that the final aggregate equals the old monolith, which did not
+contain Bridges. Audit ranks against current main, queued heads, and warehouse
+refs before choosing them. Do not edit `graph.go`, `BUILD`, or package behavior.
 
 ## Verification and release boundary
 
