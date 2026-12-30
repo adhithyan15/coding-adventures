@@ -13,11 +13,22 @@ from neural_vm_stress import FIT_COUNT, FORWARD_COUNT, run_fit, run_forward
 def fit_matrix(_ctx: Ctx) -> HarnessVerdict:
     configs = set()
     weights = set()
+    datasets = set()
     for index in range(FIT_COUNT):
         run = run_fit(index)
         config = run["config"]
         configs.add(dumps(config, sort_keys=True))
         weights.add(tuple(run["parameters"].values()))
+        datasets.add(run["input_sha256"])
+        expected_rows = {
+            "train_cycle": tuple((x, config["target_weight"] * x + config["target_bias"])
+                                 for x in config["train_inputs"]),
+            "validation": tuple((x, config["target_weight"] * x + config["target_bias"])
+                                for x in config["validation_inputs"]),
+        }
+        assert run["dataset"] == expected_rows
+        assert set(config["train_inputs"]).isdisjoint(config["validation_inputs"])
+        assert config["repeats"] * len(expected_rows["train_cycle"]) == 200
         assert run["status"] == "completed"
         assert run["run_id"] == f"nn58-affine-{index:03d}"
         assert run["updates"] == 200
@@ -34,13 +45,13 @@ def fit_matrix(_ctx: Ctx) -> HarnessVerdict:
             assert sha256(raw.encode()).hexdigest() == run["checkpoint_sha256"][name]
             expected_step = config["split_step"] if name == "before" else 200
             assert loads(raw)["next_sample_index"] == expected_step
-        for x, prediction in zip(config["validation_inputs"], run["validation_predictions"]):
+        for x, prediction in zip(config["validation_inputs"], run["validation_predictions"], strict=True):
             assert isclose(
                 prediction, config["target_weight"] * x + config["target_bias"],
                 rel_tol=0, abs_tol=0.0003,
             )
         assert run["validation_mae"] < run["baseline_mae"]
-    assert len(configs) == len(weights) == FIT_COUNT == 200
+    assert len(configs) == len(weights) == len(datasets) == FIT_COUNT == 200
     assert run_fit(0) == run_fit(0)
     return PASS
 
@@ -60,7 +71,7 @@ def forward_matrix(_ctx: Ctx) -> HarnessVerdict:
             assert all(abs(a - probe["oracle"][name]) <= 1e-12
                        for name, a in probe["predictions"].items())
     assert len(topology) == FORWARD_COUNT == 24
-    assert {"ACTIVATION", "ADD", "MUL", "STORE_OUTPUT"}.issubset(coverage)
+    assert {"ACTIVATE", "ADD", "MUL", "STORE_OUTPUT"}.issubset(coverage)
     return PASS
 
 
@@ -77,7 +88,7 @@ def malformed_cases(_ctx: Ctx) -> HarnessVerdict:
 
 if __name__ == "__main__":
     suite = Suite()
-    suite.add("200 real independent NN58 fits", fit_matrix)
-    suite.add("24 independent frozen forward topologies", forward_matrix)
-    suite.add("reject malformed workload indexes", malformed_cases)
+    suite.add("fit-matrix", fit_matrix)
+    suite.add("forward-matrix", forward_matrix)
+    suite.add("malformed-indexes", malformed_cases)
     raise SystemExit(run_main(suite))

@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "python/neural-vm-stress",
+  "capabilities": [],
+  "justification": "The workload constructs deterministic in-memory graphs and owned synthetic rows, hashes canonical JSON and calls the public VM. The library performs no host I/O, process, clock, RNG, or environment access."
+}

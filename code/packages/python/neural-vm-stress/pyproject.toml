@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "coding-adventures-neural-vm-stress"
+version = "0.1.0"
+description = "Owned synthetic fit and forward stress workloads for the Neural Graph VM"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "Adhithya Rajasekaran" }]
+readme = "README.md"
+dependencies = [
+    "coding-adventures-neural-graph-vm==0.1.0",
+    "coding-adventures-neural-network==0.1.0",
+]
+
+[tool.uv.sources]
+coding-adventures-neural-graph-vm = { path = "../neural-graph-vm" }
+coding-adventures-neural-network = { path = "../neural-network" }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/neural_vm_stress"]
