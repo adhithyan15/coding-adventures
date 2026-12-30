@@ -11,11 +11,16 @@ Metal GPU.
 | Neg, Abs, Sqrt, Exp, Log, Tanh, Recip | ✓ | — | — |
 | Add, Sub, Mul, Div, Max, Min, Pow | ✓ | — | — |
 | MatMul (rank-2) | ✓ | — | — |
+| Slice (one axis, rank 1–4) | ✓ | — | — |
 | Const | ✓ | ✓ | ✓ |
 
-Everything else (integer dtypes, casts, reductions, shape ops,
-comparisons, `Where`) falls back to `matrix-cpu` automatically — that's
-the cost-model planner working as designed.
+Other operations require the relevant backend capability. The planner routes
+unsupported operations and dtypes to an eligible executor.
+
+Slice uses an inclusive start, exclusive end and positive step. A nonempty
+slice requires distinct, sufficiently large device buffers. The executor
+copies each selected F32 word bit for bit. Empty slices issue no GPU command.
+See [the Slice contract](../../../specs/MX-metal-slice.md).
 
 ## What this proves
 
