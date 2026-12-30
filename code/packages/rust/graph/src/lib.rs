@@ -1,10 +1,12 @@
 pub mod algorithms;
+mod articulation;
 pub mod graph;
 
 pub use algorithms::{
     bfs, connected_components, dfs, has_cycle, is_connected, minimum_spanning_tree, shortest_path,
     try_shortest_path, TraversalGraph,
 };
+pub use articulation::articulation_points;
 pub use graph::{
     Graph, GraphError, GraphPropertyBag, GraphPropertyValue, GraphRepr, InvalidPathWeight,
     WeightedEdge,
