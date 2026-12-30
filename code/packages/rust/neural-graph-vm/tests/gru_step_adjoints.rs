@@ -91,9 +91,12 @@ fn invalid_extent_and_nonfinite_value_are_refused_before_encoding() {
         2.0f32.next_up(),
         (-2.0f32).next_down(),
     ] {
-        inputs.upstream_hidden = std::slice::from_ref(&bad);
+        let rejected = GruStepInputs {
+            upstream_hidden: std::slice::from_ref(&bad),
+            ..inputs
+        };
         assert_eq!(
-            lowered.encode_inputs(&inputs).unwrap_err(),
+            lowered.encode_inputs(&rejected).unwrap_err(),
             GruStepAdjointsError::InputValue {
                 binding: "upstream_hidden",
                 index: 0
@@ -142,6 +145,70 @@ fn named_bindings_match_order_shape_and_resource_limits() {
                 assert_eq!(results[6].name, "update_input_weight_adjoint");
                 assert_eq!(results[9].name, "candidate_input_weight_adjoint");
             }
+        }
+    }
+}
+
+#[test]
+fn independent_batch_rows_sum_only_the_shared_parameter_adjoints() {
+    let mut state = 0x892e_4e91u32;
+    let mut payload = |length| -> Vec<f32> {
+        (0..length)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (((state >> 24) & 63) as i32 - 32) as f32 / 32.0
+            })
+            .collect()
+    };
+
+    for (batch, input, hidden) in [(2, 1, 4), (3, 2, 4), (4, 4, 2), (4, 4, 4)] {
+        let x = payload(batch * input);
+        let previous = payload(batch * hidden);
+        let upstream = payload(batch * hidden);
+        let w: [_; 3] = std::array::from_fn(|_| payload(input * hidden));
+        let u: [_; 3] = std::array::from_fn(|_| payload(hidden * hidden));
+        let b: [_; 3] = std::array::from_fn(|_| payload(hidden));
+        let [reset, update, candidate] = std::array::from_fn(|gate| GruStepGateInputs {
+            input_weights: &w[gate],
+            recurrent_weights: &u[gate],
+            biases: &b[gate],
+        });
+        let values = GruStepInputs {
+            samples: &x,
+            previous_state: &previous,
+            upstream_hidden: &upstream,
+            reset,
+            update,
+            candidate,
+        };
+
+        let observed = apply(batch as u32, input as u32, hidden as u32, &values);
+        let mut summed = observed[3..]
+            .iter()
+            .map(|array| vec![0.0; array.len()])
+            .collect::<Vec<_>>();
+        for row in 0..batch {
+            let values = GruStepInputs {
+                samples: &x[row * input..(row + 1) * input],
+                previous_state: &previous[row * hidden..(row + 1) * hidden],
+                upstream_hidden: &upstream[row * hidden..(row + 1) * hidden],
+                ..values
+            };
+            let separate = apply(1, input as u32, hidden as u32, &values);
+            for (position, width) in [hidden, input, hidden].into_iter().enumerate() {
+                assert_eq!(
+                    observed[position][row * width..(row + 1) * width],
+                    separate[position],
+                );
+            }
+            for (sum, local) in summed.iter_mut().zip(&separate[3..]) {
+                for (accumulator, value) in sum.iter_mut().zip(local) {
+                    *accumulator += value;
+                }
+            }
+        }
+        for (batch_gradient, sum) in observed[3..].iter().flatten().zip(summed.iter().flatten()) {
+            assert!((batch_gradient - sum).abs() <= 1e-6);
         }
     }
 }

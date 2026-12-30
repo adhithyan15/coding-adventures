@@ -198,7 +198,7 @@ fn in_range(value: &f32) -> bool {
     (-MAX_MAGNITUDE..=MAX_MAGNITUDE).contains(value)
 }
 
-fn f32_bytes(values: &[f32]) -> Vec<u8> {
+pub(super) fn f32_bytes(values: &[f32]) -> Vec<u8> {
     values
         .iter()
         .flat_map(|value| value.to_le_bytes())
@@ -209,7 +209,7 @@ fn constant(builder: &mut GraphBuilder, dimensions: &[u32], values: &[f32]) -> T
     builder.constant(DType::F32, Shape::from(dimensions), f32_bytes(values))
 }
 
-fn scalar(builder: &mut GraphBuilder, value: f32, target: &Shape) -> Tensor {
+pub(super) fn scalar(builder: &mut GraphBuilder, value: f32, target: &Shape) -> Tensor {
     let literal = constant(builder, &[1, 1], &[value]);
     builder.broadcast(&literal, target.clone())
 }
@@ -246,7 +246,7 @@ impl GraphGate {
     }
 }
 
-fn sigmoid(builder: &mut GraphBuilder, logits: &Tensor, zero: &Tensor, one: &Tensor) -> Tensor {
+pub(super) fn sigmoid(builder: &mut GraphBuilder, logits: &Tensor, zero: &Tensor, one: &Tensor) -> Tensor {
     // Both exponential arguments are nonpositive, and adding one ensures
     // a finite nonzero divisor for either sign of the preactivation.
     let nonpositive = builder.min(logits, zero);

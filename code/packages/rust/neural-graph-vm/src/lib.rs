@@ -358,6 +358,7 @@ pub fn run_neural_bytecode_forward(
 
 /// Fixed-step native F32 GRU with reset-before semantics.
 pub mod gru_forward;
+pub mod gru_step_adjoints;
 
 pub fn apply_neural_activation(value: f64, activation: &str) -> f64 {
     match activation {
