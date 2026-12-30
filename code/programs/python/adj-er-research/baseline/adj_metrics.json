@@ -1,0 +1,98 @@
+{
+  "demo_proof_totals": {
+    "citations_checked": 72,
+    "citations_outside_gold": 12,
+    "findings_outside_gold": 4
+  },
+  "demo_uncached_interpreter_calls": 9,
+  "interpreter_sha256": "a7bbd4a67b1b03006921a2c0921bafb849af76b727dd6c9870e48f16635fa233",
+  "notes": 8000,
+  "policies": {
+    "always_all": {
+      "all_queries_exact": 77,
+      "findings_and_queries_exact": 0,
+      "findings_exact": 0,
+      "findings_outside_gold": 20151,
+      "hypotheses": {
+        "possible_acs": {
+          "fn": 936,
+          "fp": 162,
+          "precision": 0.4452054794520548,
+          "recall": 0.12195121951219512,
+          "tp": 130
+        },
+        "possible_hypoglycemia": {
+          "fn": 1169,
+          "fp": 64,
+          "precision": 0.8709677419354839,
+          "recall": 0.26983135540287323,
+          "tp": 432
+        },
+        "possible_stroke": {
+          "fn": 277,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.7406367041198502,
+          "tp": 791
+        }
+      },
+      "missed_findings": 15440,
+      "notes_with_extra_hypotheses": 226,
+      "notes_with_findings_outside_gold": 7488,
+      "notes_with_missed_hypotheses": 1974,
+      "query_sets_exact": {
+        "follow_up": 77,
+        "hypothesis": 5800,
+        "uncertainty": 77
+      }
+    },
+    "learned": {
+      "all_queries_exact": 499,
+      "findings_and_queries_exact": 314,
+      "findings_exact": 314,
+      "findings_outside_gold": 17937,
+      "hypotheses": {
+        "possible_acs": {
+          "fn": 936,
+          "fp": 162,
+          "precision": 0.4452054794520548,
+          "recall": 0.12195121951219512,
+          "tp": 130
+        },
+        "possible_hypoglycemia": {
+          "fn": 1169,
+          "fp": 64,
+          "precision": 0.8709677419354839,
+          "recall": 0.26983135540287323,
+          "tp": 432
+        },
+        "possible_stroke": {
+          "fn": 277,
+          "fp": 0,
+          "precision": 1.0,
+          "recall": 0.7406367041198502,
+          "tp": 791
+        }
+      },
+      "missed_findings": 15440,
+      "notes_with_extra_hypotheses": 226,
+      "notes_with_findings_outside_gold": 7039,
+      "notes_with_missed_hypotheses": 1974,
+      "query_sets_exact": {
+        "follow_up": 499,
+        "hypothesis": 5800,
+        "uncertainty": 499
+      }
+    }
+  },
+  "rules_sha256": {
+    "er.adj": "874280b4d3fcb817d2bbb9263dfebdf5babd95914d4d844f3c90d006c9f5dd77",
+    "queries.adj": "ac210a778a499b8bab87b9bc13356036e31e32d0608cff9a804b3f571f1dcdf4"
+  },
+  "scope": "Synthetic agreement with the same ADJ rules fed gold findings. No clinical validation.",
+  "test_cache": {
+    "key": "Sorted unique (field,value) pairs shared across gold and both policies. Only TEST label sets omit order, repetition and spans. Finding comparisons include UTF-8 byte spans. Proofs are never reused.",
+    "unique_interpreter_calls": 326
+  },
+  "test_sha256": "fd0670512e7ce9de9f1d45a03e2f944656f151afe993572c01e090fae5e050db"
+}

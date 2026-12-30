@@ -1,0 +1,7 @@
+# build-tool: deps=python/multi-directed-graph,python/neural-network,python/neural-graph-vm
+# needs-toolchain: python
+uv venv --quiet --clear --python 3.12
+uv pip install --python .venv\Scripts\python.exe pytest pytest-cov ruff --quiet
+set "PYTHONPATH=src;..\..\..\packages\python\multi-directed-graph\src;..\..\..\packages\python\neural-network\src;..\..\..\packages\python\neural-graph-vm\src"&& .venv\Scripts\python.exe -m adj_er_research.vm_head
+set "PYTHONPATH=src;..\..\..\packages\python\multi-directed-graph\src;..\..\..\packages\python\neural-network\src;..\..\..\packages\python\neural-graph-vm\src"&& .venv\Scripts\python.exe -m pytest tests/ -v --cov=adj_er_research --cov-report=term-missing
+.venv\Scripts\python.exe -m ruff check src/ tests/

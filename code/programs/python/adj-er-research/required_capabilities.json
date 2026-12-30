@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "python/programs/adj-er-research",
+  "capabilities": [
+    {"category": "fs", "action": "read", "target": "rulebook, pinned VM sources, selected model, dataset and evidence files", "justification": "Read the selected experiment inputs and verify cached Neural VM source digests."},
+    {"category": "fs", "action": "write", "target": "selected experiment output and VM source cache", "justification": "Write model pages, synthetic splits, reports, source bytes and executable evidence cases."},
+    {"category": "proc", "action": "exec", "target": "adj-lang-cli", "justification": "Launch the explicitly selected interpreter with a single case path and no shell."},
+    {"category": "net", "action": "connect", "target": "raw.githubusercontent.com:443", "justification": "The optional installer fetches four pinned Neural VM source files. The verified cache supports offline use."},
+    {"category": "time", "action": "read", "target": "*", "justification": "Report monotonic training time."},
+    {"category": "stdout", "action": "write", "target": "*", "justification": "Print research progress, metrics, and native replay JSON."}
+  ],
+  "justification": "Synthetic research with explicit filesystem and interpreter boundaries and optional pinned source acquisition."
+}

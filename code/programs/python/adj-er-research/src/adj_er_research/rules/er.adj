@@ -1,0 +1,94 @@
+rule { head: hypothesis(possible_hypoglycemia) when: supported(glucose), supported(confusion) source "H1 CDC low blood sugar - synthetic conjunction" }
+rule { head: hypothesis(possible_hypoglycemia) when: supported(glucose), supported(sweating) source "H2 CDC low blood sugar - synthetic conjunction" }
+rule { head: hypothesis(possible_stroke) when: supported(sudden_onset), supported(unilateral_weakness) source "S1 CDC stroke - synthetic conjunction" }
+rule { head: hypothesis(possible_stroke) when: supported(sudden_onset), supported(speech_change) source "S2 CDC stroke - synthetic conjunction" }
+rule { head: hypothesis(possible_acs) when: supported(chest_pressure), supported(dyspnea) source "A1 AHA ACS - synthetic conjunction" }
+rule { head: hypothesis(possible_acs) when: supported(chest_pressure), supported(sweating) source "A2 AHA ACS - synthetic conjunction" }
+rule { head: hypothesis(possible_acs) when: supported(chest_pressure), supported(ecg) source "A3 AHA ACS - synthetic conjunction" }
+
+rule { head: supported(chest_pressure) when: finding(chest_pressure, present), not finding(chest_pressure, absent), not finding(chest_pressure, uncertain) source "ER study uncontested positive" }
+rule { head: uncertainty(missing_chest_pressure) when: supported(ecg), not finding(chest_pressure, $Value) source "ER study no extracted value" }
+rule { head: uncertainty(missing_chest_pressure) when: supported(dyspnea), not finding(chest_pressure, $Value) source "ER study no extracted value" }
+rule { head: uncertainty(missing_chest_pressure) when: supported(sweating), not finding(chest_pressure, $Value) source "ER study no extracted value" }
+rule { head: uncertainty(uncertain_chest_pressure) when: finding(chest_pressure, uncertain) source "ER study explicit uncertainty" }
+rule { head: uncertainty(conflicting_chest_pressure) when: finding(chest_pressure, present), finding(chest_pressure, absent) source "ER study opposed findings" }
+rule { head: follow_up(document_chest_pressure) when: uncertainty(missing_chest_pressure) source "ER study documentation audit" }
+rule { head: follow_up(clarify_chest_pressure) when: uncertainty(uncertain_chest_pressure) source "ER study documentation audit" }
+rule { head: follow_up(clarify_chest_pressure) when: uncertainty(conflicting_chest_pressure) source "ER study documentation audit" }
+
+rule { head: supported(dyspnea) when: finding(dyspnea, present), not finding(dyspnea, absent), not finding(dyspnea, uncertain) source "ER study uncontested positive" }
+rule { head: uncertainty(missing_dyspnea) when: supported(chest_pressure), not finding(dyspnea, $Value) source "ER study no extracted value" }
+rule { head: uncertainty(uncertain_dyspnea) when: finding(dyspnea, uncertain) source "ER study explicit uncertainty" }
+rule { head: uncertainty(conflicting_dyspnea) when: finding(dyspnea, present), finding(dyspnea, absent) source "ER study opposed findings" }
+rule { head: follow_up(document_dyspnea) when: uncertainty(missing_dyspnea) source "ER study documentation audit" }
+rule { head: follow_up(clarify_dyspnea) when: uncertainty(uncertain_dyspnea) source "ER study documentation audit" }
+rule { head: follow_up(clarify_dyspnea) when: uncertainty(conflicting_dyspnea) source "ER study documentation audit" }
+
+rule { head: supported(confusion) when: finding(confusion, present), not finding(confusion, absent), not finding(confusion, uncertain) source "ER study uncontested positive" }
+rule { head: uncertainty(missing_confusion) when: supported(glucose), not finding(confusion, $Value) source "ER study no extracted value" }
+rule { head: uncertainty(uncertain_confusion) when: finding(confusion, uncertain) source "ER study explicit uncertainty" }
+rule { head: uncertainty(conflicting_confusion) when: finding(confusion, present), finding(confusion, absent) source "ER study opposed findings" }
+rule { head: follow_up(document_confusion) when: uncertainty(missing_confusion) source "ER study documentation audit" }
+rule { head: follow_up(clarify_confusion) when: uncertainty(uncertain_confusion) source "ER study documentation audit" }
+rule { head: follow_up(clarify_confusion) when: uncertainty(conflicting_confusion) source "ER study documentation audit" }
+
+rule { head: supported(sweating) when: finding(sweating, present), not finding(sweating, absent), not finding(sweating, uncertain) source "ER study uncontested positive" }
+rule { head: uncertainty(missing_sweating) when: supported(glucose), not finding(sweating, $Value) source "ER study no extracted value" }
+rule { head: uncertainty(missing_sweating) when: supported(chest_pressure), not finding(sweating, $Value) source "ER study no extracted value" }
+rule { head: uncertainty(uncertain_sweating) when: finding(sweating, uncertain) source "ER study explicit uncertainty" }
+rule { head: uncertainty(conflicting_sweating) when: finding(sweating, present), finding(sweating, absent) source "ER study opposed findings" }
+rule { head: follow_up(document_sweating) when: uncertainty(missing_sweating) source "ER study documentation audit" }
+rule { head: follow_up(clarify_sweating) when: uncertainty(uncertain_sweating) source "ER study documentation audit" }
+rule { head: follow_up(clarify_sweating) when: uncertainty(conflicting_sweating) source "ER study documentation audit" }
+
+rule { head: supported(unilateral_weakness) when: finding(unilateral_weakness, present), not finding(unilateral_weakness, absent), not finding(unilateral_weakness, uncertain) source "ER study uncontested positive" }
+rule { head: uncertainty(missing_unilateral_weakness) when: supported(speech_change), not finding(unilateral_weakness, $Value) source "ER study no extracted value" }
+rule { head: uncertainty(missing_unilateral_weakness) when: supported(sudden_onset), not finding(unilateral_weakness, $Value) source "ER study no extracted value" }
+rule { head: uncertainty(uncertain_unilateral_weakness) when: finding(unilateral_weakness, uncertain) source "ER study explicit uncertainty" }
+rule { head: uncertainty(conflicting_unilateral_weakness) when: finding(unilateral_weakness, present), finding(unilateral_weakness, absent) source "ER study opposed findings" }
+rule { head: follow_up(document_unilateral_weakness) when: uncertainty(missing_unilateral_weakness) source "ER study documentation audit" }
+rule { head: follow_up(clarify_unilateral_weakness) when: uncertainty(uncertain_unilateral_weakness) source "ER study documentation audit" }
+rule { head: follow_up(clarify_unilateral_weakness) when: uncertainty(conflicting_unilateral_weakness) source "ER study documentation audit" }
+
+rule { head: supported(speech_change) when: finding(speech_change, present), not finding(speech_change, absent), not finding(speech_change, uncertain) source "ER study uncontested positive" }
+rule { head: uncertainty(missing_speech_change) when: supported(unilateral_weakness), not finding(speech_change, $Value) source "ER study no extracted value" }
+rule { head: uncertainty(missing_speech_change) when: supported(sudden_onset), not finding(speech_change, $Value) source "ER study no extracted value" }
+rule { head: uncertainty(uncertain_speech_change) when: finding(speech_change, uncertain) source "ER study explicit uncertainty" }
+rule { head: uncertainty(conflicting_speech_change) when: finding(speech_change, present), finding(speech_change, absent) source "ER study opposed findings" }
+rule { head: follow_up(document_speech_change) when: uncertainty(missing_speech_change) source "ER study documentation audit" }
+rule { head: follow_up(clarify_speech_change) when: uncertainty(uncertain_speech_change) source "ER study documentation audit" }
+rule { head: follow_up(clarify_speech_change) when: uncertainty(conflicting_speech_change) source "ER study documentation audit" }
+
+rule { head: supported(glucose) when: finding(glucose, low), not finding(glucose, not_low), not finding(glucose, uncertain) source "ER study uncontested positive" }
+rule { head: uncertainty(missing_glucose) when: supported(confusion), not finding(glucose, $Value) source "ER study no extracted value" }
+rule { head: uncertainty(missing_glucose) when: supported(sweating), not finding(glucose, $Value) source "ER study no extracted value" }
+rule { head: uncertainty(uncertain_glucose) when: finding(glucose, uncertain) source "ER study explicit uncertainty" }
+rule { head: uncertainty(conflicting_glucose) when: finding(glucose, low), finding(glucose, not_low) source "ER study opposed findings" }
+rule { head: follow_up(document_glucose) when: uncertainty(missing_glucose) source "ER study documentation audit" }
+rule { head: follow_up(clarify_glucose) when: uncertainty(uncertain_glucose) source "ER study documentation audit" }
+rule { head: follow_up(clarify_glucose) when: uncertainty(conflicting_glucose) source "ER study documentation audit" }
+
+rule { head: supported(ecg) when: finding(ecg, concerning), not finding(ecg, nonconcerning), not finding(ecg, uncertain) source "ER study uncontested positive" }
+rule { head: uncertainty(missing_ecg) when: supported(chest_pressure), not finding(ecg, $Value) source "ER study no extracted value" }
+rule { head: uncertainty(uncertain_ecg) when: finding(ecg, uncertain) source "ER study explicit uncertainty" }
+rule { head: uncertainty(conflicting_ecg) when: finding(ecg, concerning), finding(ecg, nonconcerning) source "ER study opposed findings" }
+rule { head: follow_up(document_ecg) when: uncertainty(missing_ecg) source "ER study documentation audit" }
+rule { head: follow_up(clarify_ecg) when: uncertainty(uncertain_ecg) source "ER study documentation audit" }
+rule { head: follow_up(clarify_ecg) when: uncertainty(conflicting_ecg) source "ER study documentation audit" }
+
+rule { head: supported(sudden_onset) when: finding(sudden_onset, present), not finding(sudden_onset, absent), not finding(sudden_onset, uncertain) source "ER study uncontested positive" }
+rule { head: uncertainty(missing_sudden_onset) when: supported(unilateral_weakness), not finding(sudden_onset, $Value) source "ER study no extracted value" }
+rule { head: uncertainty(missing_sudden_onset) when: supported(speech_change), not finding(sudden_onset, $Value) source "ER study no extracted value" }
+rule { head: uncertainty(uncertain_sudden_onset) when: finding(sudden_onset, uncertain) source "ER study explicit uncertainty" }
+rule { head: uncertainty(conflicting_sudden_onset) when: finding(sudden_onset, present), finding(sudden_onset, absent) source "ER study opposed findings" }
+rule { head: follow_up(document_sudden_onset) when: uncertainty(missing_sudden_onset) source "ER study documentation audit" }
+rule { head: follow_up(clarify_sudden_onset) when: uncertainty(uncertain_sudden_onset) source "ER study documentation audit" }
+rule { head: follow_up(clarify_sudden_onset) when: uncertainty(conflicting_sudden_onset) source "ER study documentation audit" }
+
+rule { head: uncertainty(missing_last_known_well) when: supported(unilateral_weakness), not finding(last_known_well, $Value) source "ER study no extracted value" }
+rule { head: uncertainty(missing_last_known_well) when: supported(speech_change), not finding(last_known_well, $Value) source "ER study no extracted value" }
+rule { head: uncertainty(uncertain_last_known_well) when: finding(last_known_well, uncertain) source "ER study explicit uncertainty" }
+rule { head: uncertainty(conflicting_last_known_well) when: finding(last_known_well, present), finding(last_known_well, absent) source "ER study opposed findings" }
+rule { head: follow_up(document_last_known_well) when: uncertainty(missing_last_known_well) source "ER study documentation audit" }
+rule { head: follow_up(clarify_last_known_well) when: uncertainty(uncertain_last_known_well) source "ER study documentation audit" }
+rule { head: follow_up(clarify_last_known_well) when: uncertainty(conflicting_last_known_well) source "ER study documentation audit" }
