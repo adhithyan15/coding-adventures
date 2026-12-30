@@ -188,19 +188,24 @@ def _validate_slots(
 ) -> int | None:
     """Check canonical slots in chronological order and return the last step."""
     start = (head - count) % capacity
+    bitmap_width = width - 8
+    final_byte_bits = probes % 8
     previous: int | None = None
     for offset in range(capacity):
         index = (start + offset) % capacity
         position = _HEADER.size + index * width
         step = struct.unpack_from("<Q", image, position)[0]
-        bitmap = image[position + 8 : position + width]
         if offset < count:
             if previous is not None and step <= previous:
                 raise ValueError("occupied step IDs are not strictly increasing")
-            if probes % 8 and bitmap[-1] >> (probes % 8):
+            if final_byte_bits and image[position + width - 1] >> final_byte_bits:
                 raise ValueError("occupied bitmap has nonzero unused bits")
             previous = step
-        elif step != 0 or any(bitmap):
+        elif (
+            step != 0
+            or image.count(b"\x00", position + 8, position + width) != bitmap_width
+        ):
+            # Count zeros within this slot without slicing its bitmap.
             raise ValueError("unoccupied slot is not zero padded")
     return previous
 
