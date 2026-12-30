@@ -1,4 +1,6 @@
 import { describe, it } from "node:test";
+import * as fs from "node:fs";
+import { tmpdir } from "node:os";
 import * as path from "node:path";
 import process from "node:process";
 import { spawnSync } from "node:child_process";
@@ -54,7 +56,8 @@ describe("CLI Builder integration for test-bootstrap (TF01b)", () => {
   it("--version prints package version and exits with code 0", () => {
     const res = runCli("--version");
     expect(res.status).toBe(0);
-    expect(res.stdout.trim()).toBe("0.2.0");
+    const manifest = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf-8"));
+    expect(res.stdout.trim()).toBe(manifest.version);
   });
 
   it("unknown flag exits with USAGE_EXIT (code 2)", () => {
@@ -96,6 +99,25 @@ describe("CLI Builder integration for test-bootstrap (TF01b)", () => {
     const res = runCli("--sabotage", "always-pass");
     expect(res.status).toBe(1);
     expect(res.stdout).toContain("not ok");
+  });
+
+  it("runs the staged self-corpus from an installed package layout", () => {
+    const installed = fs.mkdtempSync(path.join(tmpdir(), "test-bootstrap-installed-"));
+    try {
+      for (const entry of ["bin", "dist", "package.json"]) {
+        fs.cpSync(path.join(__dirname, "..", entry), path.join(installed, entry), { recursive: true });
+      }
+      const env = { ...process.env };
+      delete env.TF_CORPUS;
+      delete env.NODE_TEST_CONTEXT;
+      const result = spawnSync(process.execPath, [path.join(installed, "bin", "cli.mjs"), "--self-corpus"], {
+        cwd: installed, env, encoding: "utf-8",
+      });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("1..85");
+    } finally {
+      fs.rmSync(installed, { recursive: true, force: true });
+    }
   });
 
   it("default invocation runs self-corpus and exits with code 0", () => {

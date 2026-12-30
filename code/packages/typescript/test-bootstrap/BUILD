@@ -5,7 +5,7 @@ npm ci --quiet
 # The compile list in tsconfig.json is written by hand: an unlisted or missing
 # src/ file fails here, before anything is compiled.
 python3 ../../../scripts/check_source_list.py .
-npx tsc
+npm run build
 npx tsc --noEmit --strict --target ES2022 --module Node16 --moduleResolution Node16 --skipLibCheck tests/matcher-constructors.types.ts
 # Every src/ file must reach 95% of lines and of branches on its own; the gate
 # reads the lcov report that this same run writes.

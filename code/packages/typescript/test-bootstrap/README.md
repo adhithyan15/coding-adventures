@@ -156,6 +156,8 @@ bridges, to be generated from Warrant capability contracts.
 declares none of that authority; rebuilding it as a composition package is
 separate work.
 
+An installed CLI uses the canonical self-corpus staged into the package
+at build time. `TF_CORPUS` selects an explicit alternate corpus.
 The self-corpus run accepts only `--sabotage always-pass`; other modes exit 2.
 
 ## Frozen public objects (CI-S16 R5)

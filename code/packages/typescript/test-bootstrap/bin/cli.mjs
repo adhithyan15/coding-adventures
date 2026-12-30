@@ -39,7 +39,9 @@ async function main() {
 
   // Handle version
   if ("version" in parseResult && !("flags" in parseResult)) {
-    process.stdout.write(parseResult.version + "\n");
+    const { version } = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf-8"));
+    if (typeof version !== "string" || version.length === 0) throw new Error("package version is missing");
+    process.stdout.write(version + "\n");
     process.exit(0);
   }
 
@@ -117,6 +119,7 @@ async function main() {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const candidatePaths = [
     process.env.TF_CORPUS,
+    path.resolve(__dirname, "../dist/fixtures/test-bootstrap-v1/cases.tfv"),
     path.resolve(__dirname, "../../../../specs/fixtures/test-bootstrap-v1/cases.tfv"),
     path.resolve(process.cwd(), "specs/fixtures/test-bootstrap-v1/cases.tfv"),
     path.resolve(process.cwd(), "code/specs/fixtures/test-bootstrap-v1/cases.tfv"),
