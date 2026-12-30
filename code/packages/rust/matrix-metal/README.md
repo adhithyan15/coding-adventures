@@ -134,3 +134,8 @@ The crate is `matrix-metal` to fit the executor naming family
 The matrix execution layer's narrow waist means each new executor is
 just one more crate at this level — no spec changes, no IR changes,
 no protocol changes.
+
+Slice and Concat move F32 storage words across any axis of a rank 1–4 tensor.
+Their checked layout plans preserve signed zeros and NaN payloads. Empty
+operands add no compute dispatch, and shape movements use the same command
+completion path as the rest of the graph.
