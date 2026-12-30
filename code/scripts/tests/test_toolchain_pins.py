@@ -832,6 +832,33 @@ class GapTests(RepoCase):
                            f"jobs:\n x:\n  steps:\n  - &s\n    run: {script}\n{aliases}")
                 self.assertEqual(any("expand past" in m for m in self.messages()), refused)
 
+    def test_gap_4_powershell_compound_and_multiple_assignment(self) -> None:
+        head = 'env:\n RUST_VERSION: "1.99.1"\n'
+        for script in (
+            '$env:RUSTUP_TOOLCHAIN += "stable"',
+            '$env:RUST_VERSION += "-x"',
+            '$env:RUST_VERSION, $y = "stable", 1',
+            '$y, $env:RUSTUP_TOOLCHAIN = 1, "stable"',
+        ):
+            with self.subTest(script=script):
+                self.assert_reports(self.run_step(script, head, "pwsh"), "may only read")
+
+    def test_gap_4_a_look_alike_action_and_an_aliased_env_file(self) -> None:
+        head = 'env:\n RUST_VERSION: "1.99.1"\n'
+        steps = ("- uses: ./x/.github/actions/rust-toolchain\n  with:\n"
+                 '    toolchain: "1.99.1"\n'
+                 f"- uses: {pins.RUST_ACTION}\n  with:\n"
+                 "    toolchain: ${{ env.RUST_VERSION }}")
+        self.assert_reports(self.workflow(steps, head), "cannot be checked")
+        alias = 'env:\n F: ${{ github.env }}\n'
+        self.assert_reports(self.run_step('echo "$L" >> "$F"', alias), "under another name")
+
+    def test_gap_7_start_process_argument_lists(self) -> None:
+        for script in ("Start-Process rustup -ArgumentList default,stable -Wait",
+                       "Start-Process rustup -ArgumentList 'default','1.98.0'"):
+            with self.subTest(script=script):
+                self.assert_reports(self.run_step(script, shell="pwsh"), "rustup: toolchain")
+
     def test_composite_actions_anywhere_and_unparseable_ones(self) -> None:
         for rel in ("action.yml", "tools/x/action.yaml"):
             with self.subTest(rel=rel):

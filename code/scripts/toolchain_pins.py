@@ -235,7 +235,11 @@ COMPILER_VARIABLE = re.compile(r"RUST_VERSION|RUSTUP_TOOLCHAIN", re.IGNORECASE)
 VARIABLE_WRITE = re.compile(
     r"(?<![$%.\w])(?<!\$env:)RUST_VERSION(?!\w)"
     r"|(?<![$%.\w])(?<!\$env:)RUSTUP_TOOLCHAIN(?![\w=]|[\"'}]?[ \t]*=)"
-    r"|(?:\$|\$env:)RUST_VERSION[ \t]*:?=(?!=)", re.IGNORECASE)
+    r"|(?:\$|\$env:)RUST_VERSION[ \t]*:?=(?!=)"
+    # PowerShell also assigns with `+=` and friends, and several at once.
+    r"|\$env:(?:RUST_VERSION|RUSTUP_TOOLCHAIN)[ \t]*(?:[-+*/%]|\?\?)="
+    r"|\$env:(?:RUST_VERSION|RUSTUP_TOOLCHAIN)[ \t]*,[ \t]*\$[^;=]*=(?!=)"
+    r"|,[ \t]*\$env:(?:RUST_VERSION|RUSTUP_TOOLCHAIN)[^;=\"']*=(?!=)", re.IGNORECASE)
 # Ways of fetching or starting the rustup installer, which defaults to stable.
 INSTALLER = re.compile(r"rustup-init|(?:sh|win)\.rustup\.rs|static\.rust-lang\.org/rustup",
                        re.IGNORECASE)
@@ -588,6 +592,13 @@ def check_workflow(path: str, text: str, pins: Pins,
                     yield from check_run(path, script, words, pins, seen_deviations)
         inherited = [text_of(value) for scope in (job.get("env"), document.get("env"))
                      for value in mapping(scope).values()]
+        # Under another name the env file cannot be followed into scripts.
+        for scope in (job.get("env"), document.get("env"),
+                      *(mapping(step).get("env") for step in steps)):
+            for value in mapping(scope).values():
+                if re.search(r"github\s*(?:\.\s*env\b|\[\s*.env)", text_of(value)):
+                    yield Finding(path, value.start_mark.line + 1,
+                                  "do not pass `github.env` around under another name")
         default_shells = [
             text_of(mapping(mapping(scope.get("defaults")).get("run")).get("shell"))
             for scope in (document, job)]
@@ -663,6 +674,9 @@ def readings(line: str) -> list[str]:
     """
 
     line = PROGRAM_LOOKUP.sub(r"\1", line)
+    # `Start-Process rustup -ArgumentList default,stable` passes two words.
+    if re.search(r"-Arg(?:ument)?(?:List|s)\b", line, re.IGNORECASE):
+        line = re.sub(r"-Arg(?:ument)?(?:List|s)\b|,", " ", line, flags=re.IGNORECASE)
     split = re.sub(r"(?<!\d)\d*>+&?\d*", " ; ", line)
     # ``ru`stup`` (PowerShell) and ``ru^stup`` (cmd) are escapes inside a word.
     unescaped = re.sub(r"(?<=\w)[`^](?=\w)", "", line)
@@ -866,7 +880,11 @@ def check_environment_writes(path: str, steps: list[yaml.Node],
                               "GITHUB_ENV overrides the checked pin")
             writers.append(line)
         action = action_name(text_of(step.get("uses")))
-        if action.startswith("./") and action not in (RUST_ACTION, UV_ACTION):
+        # Only our actions at their real path are exempt: a look-alike in
+        # another directory is somebody else's code.
+        uses = text_of(step.get("uses")).replace("\\", "/")
+        ours = uses.startswith("./") and "./" + local_path(uses[2:]) in (RUST_ACTION, UV_ACTION)
+        if action.startswith("./") and not ours:
             writers.append(line)
 
 
