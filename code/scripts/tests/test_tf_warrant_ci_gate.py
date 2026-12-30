@@ -139,7 +139,13 @@ class TensorFlowWarrantCIGateTests(unittest.TestCase):
         self.assertEqual(contracts.count(marker), 1)
         metadata = contracts.split(marker, 1)[1].split("\n      - name:", 1)[0]
         header, commands = metadata.split("        run: |\n", 1)
-        self.assertEqual(header, "")
+        self.assertEqual(
+            header,
+            "        id: metadata-contracts\n"
+            "        if: needs.detect.outputs.contracts_required == 'true'\n"
+            "        env:\n"
+            "          BENCHMARK_CONTENT_DIFF_BASE: ${{ needs.detect.outputs.metadata_diff_base }}\n",
+        )
         for filename in ("test_tf_warrant_ci_gate.py", "test_ci_metadata_consumer_split.py"):
             line = f"          python3 -m unittest discover -s code/scripts/tests -p '{filename}'"
             self.assertEqual(commands.splitlines().count(line), 1)

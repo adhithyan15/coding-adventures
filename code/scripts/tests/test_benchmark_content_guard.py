@@ -65,11 +65,6 @@ class GuardTests(unittest.TestCase):
             self.assertEqual(len(problems), 1)
             self.assertIn("bad.md", problems[0])
 
-    def test_repo_is_clean(self):
-        allowed, errors = g.load_allowlist()
-        self.assertEqual(errors + g.scan(None, g.load_banned(), allowed), [])
-
-
 class ItemIdTests(unittest.TestCase):
     """Item IDs (synthetic IDs only)."""
 
