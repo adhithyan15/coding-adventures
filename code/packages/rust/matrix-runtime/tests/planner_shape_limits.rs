@@ -171,13 +171,13 @@ fn uniform_fast_target_cannot_revive_a_shape_rejected_operation() {
         .ops
         .iter()
         .filter_map(|p| match p {
-            PlacedOp::Compute { op, executor, .. } => Some((op.wire_tag(), *executor)),
+            PlacedOp::Compute { op, executor, .. } => Some((op, *executor)),
             _ => None,
         })
         .collect();
     assert_eq!(actual.len(), 2);
-    assert_eq!(actual[0], (0x15, CPU_EXECUTOR));
-    assert!(matches!(actual[1], (0, id) if id == CPU_EXECUTOR || id == gpu));
+    assert!(matches!(actual[0], (Op::MatMul { .. }, CPU_EXECUTOR)));
+    assert!(matches!(actual[1], (Op::Neg { .. }, id) if id == CPU_EXECUTOR || id == gpu));
 }
 
 #[test]

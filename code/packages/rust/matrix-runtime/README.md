@@ -73,6 +73,8 @@ print!("{}", placed.dump());
 Each backend exposes a `BackendProfile` (re-exported from
 `executor-protocol`):
 
+- Inclusive tensor rank and dimension limits, checked on all operands and
+  the result before assigning an executor
 - Compute throughput (GFLOPS per dtype)
 - Transfer bandwidth (host↔device)
 - Launch overhead, transport latency

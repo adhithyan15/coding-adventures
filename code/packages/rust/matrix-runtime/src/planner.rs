@@ -52,6 +52,8 @@ impl From<matrix_ir::IrError> for PlanError {
 /// Lower a `matrix_ir::Graph` to a `compute_ir::ComputeGraph`,
 /// routing each op to the cheapest available executor.
 ///
+/// Operand and result shapes must fit the executor's advertised limits.
+///
 /// The output graph is **not** automatically validated; callers may
 /// call `result.validate()` to catch any inconsistencies (a planner
 /// bug if it ever returns Err).
@@ -68,6 +70,13 @@ pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanErro
     // specialised executor takes it.
     let mut candidates: Vec<Vec<ExecutorId>> = Vec::with_capacity(graph.ops.len());
     for (i, op) in graph.ops.iter().enumerate() {
+        let (rank, dimension) = operation_shape_bounds(graph, op, i as u32)?;
+        let shape_capable = |id| {
+            registry.get(id).is_some_and(|executor| {
+                rank <= usize::from(executor.profile.max_tensor_rank)
+                    && dimension <= executor.profile.max_dim
+            })
+        };
         let dtype = output_dtype_of(graph, op).ok_or(PlanError::UndefinedTensor {
             op_index: i as u32,
             tensor: op.output(),
@@ -77,7 +86,13 @@ pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanErro
             .iter()
             .filter(|e| e.supports_op(op.wire_tag()) && e.supports_dtype(dtype.wire_tag()))
             .map(|e| e.id)
+            .filter(|&id| shape_capable(id))
             .collect();
+        // The CPU can cover operation and dtype mask omissions, but a
+        // fallback cannot exceed even its registered shape limits.
+        if cs.is_empty() && !shape_capable(CPU_EXECUTOR) {
+            return Err(PlanError::NoCapableExecutor { op_index: i as u32 });
+        }
         let cs = if cs.is_empty() {
             // CPU fallback if it's healthy and registered.
             if registry.get(CPU_EXECUTOR).map(|e| e.healthy).unwrap_or(false) {
@@ -429,6 +444,26 @@ pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanErro
 }
 
 // ──────────────── helpers ────────────────
+
+// These two maxima suffice because the profile limits every tensor and
+// its axes independently. Collect them once before comparing executors.
+fn operation_shape_bounds(
+    graph: &Graph,
+    op: &Op,
+    op_index: u32,
+) -> Result<(usize, u32), PlanError> {
+    let mut rank = 0;
+    let mut dimension = 0;
+    for id in op.inputs().into_iter().chain([op.output()]) {
+        let tensor = graph.tensor(id).ok_or(PlanError::UndefinedTensor {
+            op_index,
+            tensor: id,
+        })?;
+        rank = rank.max(tensor.shape.rank());
+        dimension = dimension.max(tensor.shape.dims.iter().copied().max().unwrap_or(0));
+    }
+    Ok((rank, dimension))
+}
 
 fn output_dtype_of(graph: &Graph, op: &Op) -> Option<matrix_ir::DType> {
     graph.tensor(op.output()).map(|t| t.dtype)
