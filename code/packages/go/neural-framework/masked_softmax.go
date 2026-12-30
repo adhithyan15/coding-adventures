@@ -81,21 +81,27 @@ func MaskedSoftmaxRowBackward(result MaskedSoftmaxRowResult, upstream []float64)
 	}
 	scale := 1.0
 	if math.Max(math.Abs(low), math.Abs(high)) > math.MaxFloat64/4 {
-		scale = 0.5
+		scale = 0.25
 	}
-	mean := 0.0
+	// Factor the pairwise Jacobian into probability mass and a weighted
+	// moment. Retain their corrections through subtraction, otherwise a
+	// representable tail or small term between extreme signs can disappear.
+	var mass, moment softmaxSum
 	for i, probability := range p {
 		if probability > 0 {
-			term := float64(probability * float64(upstream[i]*scale))
-			mean = float64(mean + term)
+			value := float64(upstream[i] * scale)
+			weighted := float64(value * probability)
+			mass.add(probability)
+			moment.add(weighted)
+			moment.add(math.FMA(value, probability, -weighted))
 		}
 	}
-	// Separate rounding can move a convex sum slightly beyond its interval.
-	// Constrain it before subtracting values of potentially opposite sign.
-	mean = math.Max(low*scale, math.Min(high*scale, mean))
 	for i, probability := range p {
 		if probability > 0 {
-			difference := float64(float64(upstream[i]*scale) - mean)
+			value := float64(upstream[i] * scale)
+			product := float64(value * mass.high)
+			correction := float64(math.FMA(value, mass.high, -product) + float64(value*mass.low))
+			difference := float64(float64(product-moment.high) + float64(correction-moment.low))
 			gradient[i] = float64(float64(probability/scale) * difference)
 			if !finite(gradient[i]) {
 				return nil, ErrMaskedSoftmaxRow
@@ -103,4 +109,21 @@ func MaskedSoftmaxRowBackward(result MaskedSoftmaxRowResult, upstream []float64)
 		}
 	}
 	return gradient, nil
+}
+
+// A Neumaier sum retains the part rounded out when the next term changes the
+// main accumulator. Keeping that correction separate is essential when the
+// main terms later cancel or are subtracted from another reduction.
+type softmaxSum struct {
+	high, low float64
+}
+
+func (sum *softmaxSum) add(value float64) {
+	updated := float64(sum.high + value)
+	if math.Abs(sum.high) >= math.Abs(value) {
+		sum.low += float64(float64(sum.high-updated) + value)
+	} else {
+		sum.low += float64(float64(value-updated) + sum.high)
+	}
+	sum.high = updated
 }

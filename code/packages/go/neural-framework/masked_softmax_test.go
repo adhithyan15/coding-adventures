@@ -240,3 +240,49 @@ func TestMaskedSoftmaxRowReferenceProperties(t *testing.T) {
 	}
 	t.Logf("256 seeded rows, %d finite differences, maximum absolute error %.9g", checked, maxDrift)
 }
+
+func TestMaskedSoftmaxRowPreservesSaturatedTail(t *testing.T) {
+	for _, tc := range []struct {
+		gap, magnitude float64
+	}{
+		{-50, math.MaxFloat64},
+		{-700, 1},
+	} {
+		result, err := nn.MaskedSoftmaxRow([]float64{0, tc.gap}, []bool{true, true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		gradient, err := nn.MaskedSoftmaxRowBackward(result, []float64{tc.magnitude, -tc.magnitude})
+		if err != nil || len(gradient) != 2 {
+			t.Fatalf("representable saturated-tail gradient was refused: %v", err)
+		}
+		// The two-column analytic Jacobian has diagonal p0*p1 and off-diagonal
+		// -p0*p1. Scale the probability before multiplying by the wide magnitude.
+		exp := math.Exp(tc.gap)
+		want := ((2 * exp) / ((1 + exp) * (1 + exp))) * tc.magnitude
+		checkSoftmaxRow(t, []float64{gradient[0] / want, gradient[1] / want}, []float64{1, -1}, 2e-15)
+	}
+}
+
+func TestMaskedSoftmaxRowPreservesCancellationTerms(t *testing.T) {
+	large := math.MaxFloat64
+	result, err := nn.MaskedSoftmaxRow([]float64{0, 0, 0, 0}, []bool{true, true, true, true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		upstream                         []float64
+		indexWithZero, indexWithSmallOne int
+	}{
+		{[]float64{0, large, 1, -large}, 0, 2},
+		{[]float64{large, 1, -large, 0}, 3, 1},
+	} {
+		gradient, err := nn.MaskedSoftmaxRowBackward(result, tc.upstream)
+		if err != nil || len(gradient) != 4 {
+			t.Fatalf("canceling extreme derivatives were refused: %v", err)
+		}
+		// Equal probabilities are 1/4 and the huge values cancel exactly.
+		// The exact mean is 1/4, including the otherwise easy-to-lose 1.
+		checkSoftmaxRow(t, []float64{gradient[tc.indexWithZero], gradient[tc.indexWithSmallOne]}, []float64{-0.0625, 0.1875}, 0)
+	}
+}
