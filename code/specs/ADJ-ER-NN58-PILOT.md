@@ -116,3 +116,36 @@ windows before scoring. Each routed page evaluates its own surviving
 windows while it is resident. Only scores and offsets survive eviction.
 Keep the default release unchanged for this experiment. Report attribution
 controls, missed findings, exact native agreement, and expert-call counts.
+
+## Optional prose span repair
+
+Compare paired synthetic training arms with identical note bytes, typed
+findings, candidate samples, seeds, and model widths. One arm cites the exact
+inline fragment. The other cites its full containing sentence. Leave the
+complete-sentence and compact training references paired. Include shifted
+spans and identical wording attributed to other people, earlier visits,
+retracted observations, or hypothetical entries as negative examples.
+
+The optional version-one profile lives in inline.json. It selects a score
+threshold of 2.0, a label margin of 1.0, and an exact SHA-256 digest for each of
+the four files under inline-experts. Each expert's existing JSON and new NPZ
+form one resident cache entry. Verify and decode the same NPZ bytes on a miss
+before adding that entry. The profile accepts bounded, uncompressed arrays
+with the declared float32 shapes and rejects missing, malformed, or swapped
+weight pages. The original reader works without NumPy when the profile is
+absent.
+
+On the existing prose route, generate candidate intervals of at most 28 tokens
+within a paragraph. Bound the dense scoring work in batches and retain five
+scalar candidates per expert. The selected policy refines a nested locator
+only when the field and state agree and the revised citation avoids another
+finding. It can add a finding for a missing field when its source interval is
+disjoint. The same UTF-8 source bytes and native ADJ rulebook define the
+evaluation target.
+
+Freeze the profile and thresholds before a fresh authored evaluation.
+Report exact typed spans, false findings, native result equality, source
+citations, and observed cache transitions. Compare learned with forced
+routing and verify exact output parity with resident limits one and two.
+Keep generated notes, trained pages and release bundles in the private
+research artifacts. Publish only code and aggregate results in this package.
