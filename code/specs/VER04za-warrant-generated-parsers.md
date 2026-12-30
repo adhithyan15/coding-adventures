@@ -238,6 +238,32 @@ budgets, and the authored token-stream comparisons. The byte-pattern
 compiler is tested against the sticky reference matcher for the canonical
 definitions, including overlapping alternatives and malformed suffixes.
 
+### 5.3 TypeScript token decisions
+
+The byte-pattern compiler's ordered graphs feed an ahead-of-time
+determinization step. A catalogue supplies definitions in the lexer's match
+order. Starting at a byte offset, the machine keeps the ordered set of
+paths that can still consume a byte. At the first accepting path, it records
+that definition as a candidate and drops lower-priority paths. A later
+acceptance on a surviving path replaces the candidate. When no path can
+consume the next byte, the latest candidate is the match, if there was one.
+This keeps the first successful definition and its own alternative and
+quantifier order. A shorter match in an earlier definition can win.
+
+Determinization admits 1–128 definitions and at most 8,192 input graph
+operations, 1,024 deterministic states, and 4,194,304 visits to graph
+operations or byte ranges during construction. Successor states and byte
+ranges are emitted in deterministic order. The generated TypeScript exports
+the initial state, the acceptance decision for a state, and a transition
+function that consumes one byte. Acceptance identifies a definition by its
+catalogue index. A failed transition or absent acceptance returns `-1`.
+
+The state machine recognises a match at one position. The document scanner
+uses it under the whole-input scan-work, UTF-8, and layout rules in §3 and
+§5.2. In particular, a checkpoint can precede the last examined byte. The
+document scanner must account for any replay after that checkpoint before
+the generated front end replaces either reference.
+
 ## 6. Acceptance
 
 - **Same verdicts.** Compare every `.warrant` file in the repository and every
