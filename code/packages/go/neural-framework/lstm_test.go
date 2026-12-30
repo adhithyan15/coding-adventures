@@ -352,3 +352,73 @@ func FuzzLSTMShapeValuesAndF64Oracle(f *testing.F) {
 		}
 	})
 }
+
+func TestLSTMTrainingLearnsSignalFromSequencePrefix(t *testing.T) {
+	teacher := LSTMParameters{
+		Input:     LSTMGate{[]float64{.2}, []float64{.1}, []float64{.5}},
+		Forget:    LSTMGate{[]float64{-.1}, []float64{.3}, []float64{1.25}},
+		Candidate: LSTMGate{[]float64{.65}, []float64{.45}, []float64{.05}},
+		Read:      LSTMGate{[]float64{-.11}, []float64{.18}, []float64{.8}},
+	}
+	seeded := LSTMParameters{
+		Input:     LSTMGate{[]float64{.06}, []float64{-.1}, []float64{-.05}},
+		Forget:    LSTMGate{[]float64{.04}, []float64{.03}, []float64{.2}},
+		Candidate: LSTMGate{[]float64{.08}, []float64{-.04}, []float64{-.07}},
+		Read:      LSTMGate{[]float64{.02}, []float64{.02}, []float64{.02}},
+	}
+	const steps = 4
+	type example struct {
+		x []float64
+		y []float64
+	}
+	dataset := func(seed int64, n int) []example {
+		rng := rand.New(rand.NewSource(seed))
+		rows := make([]example, n)
+		for i := range rows {
+			x := make([]float64, steps)
+			for j := range x {
+				x[j] = 2.6*rng.Float64() - 1.3
+			}
+			rows[i] = example{x, lstmReference(teacher, x, false).Hidden[steps-1]}
+		}
+		return rows
+	}
+	learn, holdout := dataset(27, 192), dataset(918, 72)
+	metric := func(m *LSTM, ablate bool) float64 {
+		var loss float64
+		for _, sample := range holdout {
+			x := sample.x
+			if ablate {
+				x = []float64{0, 0, 0, x[steps-1]}
+			}
+			states, err := m.Predict(x)
+			if err != nil {
+				t.Fatal(err)
+			}
+			errValue := states.Hidden[steps-1][0] - sample.y[0]
+			loss += .5 * errValue * errValue
+		}
+		return loss / float64(len(holdout))
+	}
+	m, err := NewLSTM(steps, seeded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := metric(m, false)
+	for i := 0; i < 4096; i++ {
+		rate := .10
+		if i >= 3072 {
+			rate = .04
+		}
+		row := learn[i%len(learn)]
+		m, _, err = m.SGD(row.x, row.y, rate)
+		if err != nil {
+			t.Fatalf("step %d: %v", i, err)
+		}
+	}
+	trained, ablated := metric(m, false), metric(m, true)
+	t.Logf("held-out half squared loss initial=%g trained=%g prefix ablated=%g", initial, trained, ablated)
+	if trained >= initial/4 || trained >= ablated/4 {
+		t.Fatalf("learned model did not exploit sequence history: %g -> %g, ablated %g", initial, trained, ablated)
+	}
+}
