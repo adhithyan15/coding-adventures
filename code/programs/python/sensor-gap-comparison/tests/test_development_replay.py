@@ -474,7 +474,12 @@ def test_public_replay_streams_role_means_without_materialized_error_tuples(
     fsum_callers = []
 
     def observe(frame, event, argument):
-        if event == "c_call" and argument is math.fsum:
+        if (
+            event == "c_call"
+            and argument is math.fsum
+            and frame.f_globals.get("__name__")
+            == "sensor_gap_comparison.development_replay"
+        ):
             fsum_callers.append(
                 (frame.f_code.co_name, type(frame.f_locals.get("absolute_errors")))
             )
