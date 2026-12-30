@@ -157,3 +157,6 @@ code/specs/data/medical-shorthand/evidence/layout-repair-v2/figures/results.png 
 code/packages/rust/ingot4-isa-conformance/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/ingot8-isa/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/typescript/disjoint-set/CHANGELOG.d/*.md whitespace=-blank-at-eof
+
+# Preserve historical blank lines in byte-exact changelog shards.
+code/packages/rust/neural-framework/CHANGELOG.d/*.md whitespace=-blank-at-eof
