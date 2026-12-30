@@ -91,6 +91,21 @@ the same test glob. The finite model, seeded histories, byte corpus and deep
 chain are bounded checks, not a SAT/SMT proof or all-schedule guarantee.
 Independent correctness/security review passed the exact staged feature tree
 `022fe339a4eed761c56d54a113b764d9624aca6a` for warehouse-only delivery.
-CI-S19 history/security review, warehouse upload, PR, hosted CI and merge are
-pending. The separate P0 corpus-fix request is queued; this branch makes no
-second request while that prerequisite remains unmerged.
+CI-S19 history/security review passed for exact implementation commit
+`86640979ee70ac0c7bd83fbb0cc6834783a593ac`. An independent fresh remote
+fetch verified that SHA, tree `ba5e3c042317278232db8e1b648f62b70ad7dd0f`
+and all reviewed source/test blobs at
+`warehouse/ts-graph-articulation-main`. A separate normal validated docs-only
+metadata plan on disposable commit `46fe08b944602d405a73b220521350869ba2fd43`
+(parent implementation `86640979ee70ac0c7bd83fbb0cc6834783a593ac`, tree
+`8d9a04fdc07af9ab40d92a8aeba7eb2fb0c6536e`) discovered 6,538 packages,
+found no changed or affected package files, selected none of 33 special jobs,
+and passed orphan checks (log/JSON SHA-256
+`9780ddc22f18c8811edc733dc77978da745b128cfbeb11d8dac99485ee4be815` /
+`f3c344d03f6d86775646deceb26bb6126359add73a92c038a1b8c9e76758a9ee`).
+Independent review passed the exact staged docs-only metadata tree
+`47beea584a9a7fa835bed7d01231214e17693701`; metadata CI-S19 and final
+remote verification remain pending.
+PR, hosted CI and merge remain pending. The separate P0 corpus-fix
+request is queued; this branch makes no second request while that prerequisite
+remains unmerged.
