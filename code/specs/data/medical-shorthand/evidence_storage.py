@@ -11,11 +11,11 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path, PurePosixPath
 import re
 import stat
-from typing import Protocol
 import zipfile
+from pathlib import Path, PurePosixPath
+from typing import Protocol
 
 EPOCHS = {
     'source-million-v1': ('frozen-runtime', 'ARTIFACTS.json'),
@@ -69,7 +69,10 @@ def _json(data: bytes):
         raise ValueError('JSON exceeds bound')
     value = json.loads(data, object_pairs_hook=_pairs)
     if not isinstance(value, dict):
-        raise ValueError('expected JSON object')
+        # The wrong type here is in the file's content, not in an argument a
+        # programmer passed, so it is reported like every other bad record:
+        # ValueError, which callers already handle. Hence no TypeError.
+        raise ValueError('expected JSON object')  # noqa: TRY004
     return value
 
 
