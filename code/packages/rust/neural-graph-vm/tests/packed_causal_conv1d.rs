@@ -111,7 +111,7 @@ fn packed_active_history_matches_scalar_reference_and_step_builder() {
                     let mut expected = f64::from(biases[dest as usize]);
                     for source_time in 0..=time {
                         let distance = time - source_time;
-                        if distance % dilation != 0 || distance / dilation >= kernel {
+                        if !distance.is_multiple_of(dilation) || distance / dilation >= kernel {
                             continue;
                         }
                         let tap = kernel - 1 - distance / dilation;
@@ -313,13 +313,13 @@ fn append_composes_in_a_single_native_graph_and_resource_ledger_is_exact() {
     }
     assert_eq!(macs, 3_735_552);
     assert_eq!(copy_words, 1_384_448);
-    let mut bytes: Vec<_> = maximum
+    let bytes: Vec<_> = maximum
         .tensors
         .iter()
         .map(|tensor| byte_size(tensor.id))
         .collect();
     assert_eq!(bytes.iter().sum::<u64>(), 9_539_648);
-    assert_eq!(bytes.pop(), Some(262_144));
+    assert_eq!(bytes.into_iter().max(), Some(262_144));
     let minimal =
         build_packed_causal_conv1d_graph(1, 1, &CausalConv1dParameters { dilation: 8, ..p })
             .unwrap()
