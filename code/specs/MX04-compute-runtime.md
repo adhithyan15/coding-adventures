@@ -72,6 +72,42 @@ The split between `plan` and `run` exists so users can inspect
 placement decisions without paying for execution.  This is a teaching
 affordance and a debugging affordance.
 
+## Bounded execution on a selected local device
+
+`run_local_graph(graph, inputs, executor, profile, job_id, exchange)` is the
+synchronous execution entry point for a caller that already chose one
+executor. The exchange receives existing MX03 requests and returns
+responses synchronously. The caller gives a job ID suitable for its
+endpoint. The function returns byte vectors in the graph's output order
+and the executor's optional timing records. Its ComputeIR plan stays
+on the selected device, with no transfers or fallback.
+
+Before the first request, the function validates the logical graph and
+its declarations, checks the exact byte length of each input, and
+checks the selected endpoint's advertised dtype, rank, dimension and
+operation support, and bounds graph sizes. Reduction axes must be
+distinct. Tensor rank is at most 16, each tensor holds 1 byte
+through 16 MiB, and total tensor storage is at most 64 MiB. There are
+at most 4,096 entries in each graph table. Duplicate outputs count again
+towards a separate 64 MiB download limit. This interface bounds storage,
+while the caller is responsible for the arithmetic cost of operations.
+
+Every tensor buffer ID is reserved through the endpoint's allocator.
+Inputs and constants receive their declared capacity. An operation
+output reserves one byte and is allocated at its final capacity by the
+dispatch's corresponding `Alloc` operation. All reservations are freed
+in reverse order on success or failure. The transaction checks the
+reported upload and download buffer IDs, download lengths and dispatch
+job ID. Optional timings must refer to distinct compute operations. It
+returns results after all releases succeed. It reports the
+first failure and every buffer whose release was not acknowledged so
+a caller can recover known outstanding IDs at the same endpoint.
+The exchange must return synchronously without panicking. Successful
+allocation acknowledgments transfer ownership of distinct, fresh IDs.
+The exchange must leave no reservation behind when allocation returns
+an error. This entry point is for in-process executor requests, whose
+results synchronize access to the buffers.
+
 ## `BackendProfile`
 
 A profile is what a backend tells the registry about itself.  It is
