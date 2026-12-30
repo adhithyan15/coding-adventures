@@ -17,8 +17,7 @@ use matrix_ir::TensorId;
 /// - [`ops`](Self::ops): topologically ordered placed ops.  Order is
 ///   honoured during execution.
 /// - [`tensors`](Self::tensors): per-tensor metadata indexed by
-///   [`TensorId`].  The residency in this table is the *most recent*
-///   residency (after any transfers).
+///   [`TensorId`]. The table records the placement at production.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ComputeGraph {
     /// Wire format version.  Currently 1.  Any other value is rejected
@@ -42,8 +41,8 @@ pub struct ComputeGraph {
     pub ops: Vec<PlacedOp>,
 
     /// Per-tensor metadata, indexed by `TensorId`.  The residency
-    /// reflects the tensor's *current* location after all transfers in
-    /// the graph (i.e. its end-of-graph residency).
+    /// records the tensor's original placement. Consult [`Self::outputs`]
+    /// for its final residency when it is declared as an output.
     pub tensors: Vec<PlacedTensor>,
 }
 

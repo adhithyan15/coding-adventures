@@ -142,8 +142,15 @@ looking at the dump can see exactly where the compute time goes.
   free-without-alloc).
 - No double `Alloc` of the same residency without an intervening `Free`.
 
-Invalid graphs are a planner bug.  The runtime calls `validate()`
-before executing.
+- Every declared output matches the tensor table's dtype and shape and
+  names its live residency after all operations.
+
+Call `ComputeGraph::validate` on a complete placed graph before using its
+output descriptors.
+Use the receiver after a transfer. Freeing a buffer ends the binding even
+when a later allocation reuses the same buffer ID. The same live output can
+be declared more than once. A wire round trip preserves the descriptors;
+validation checks them on the decoded graph.
 
 ## Wire format
 

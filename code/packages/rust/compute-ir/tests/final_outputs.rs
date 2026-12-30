@@ -1,6 +1,6 @@
 use compute_ir::{
-    BufferId, ComputeGraph, ExecutorId, OpTiming, PlacedConstant, PlacedOp, PlacedTensor,
-    Residency, WIRE_FORMAT_VERSION,
+    BufferId, ComputeGraph, ComputeIrError, ExecutorId, OpTiming, PlacedConstant, PlacedOp,
+    PlacedTensor, Residency, WIRE_FORMAT_VERSION,
 };
 use matrix_ir::{DType, Op, Shape, TensorId};
 
@@ -60,7 +60,14 @@ fn transferred_output_must_use_receiver() {
     let mut stale_alias = graph.outputs[0].clone();
     stale_alias.residency = SOURCE;
     graph.outputs.push(stale_alias);
-    assert!(graph.validate().is_err());
+    assert_eq!(
+        graph.validate(),
+        Err(ComputeIrError::OutputNotResident {
+            tensor: TensorId(0),
+            declared_residency: SOURCE,
+            actual_residency: Some(RECEIVER),
+        })
+    );
     graph.outputs.pop();
     assert!(graph.validate().is_ok());
 }
@@ -69,9 +76,14 @@ fn transferred_output_must_use_receiver() {
 fn freed_output_does_not_reappear_after_allocation() {
     let mut graph = direct_output();
     graph.ops = vec![PlacedOp::Free { residency: SOURCE }];
-    assert!(graph.validate().is_err());
+    let expected = Err(ComputeIrError::OutputNotResident {
+        tensor: TensorId(0),
+        declared_residency: SOURCE,
+        actual_residency: None,
+    });
+    assert_eq!(graph.validate(), expected);
     graph.ops.push(alloc(SOURCE));
-    assert!(graph.validate().is_err());
+    assert_eq!(graph.validate(), expected);
 }
 
 #[test]
@@ -86,14 +98,24 @@ fn allocated_but_never_produced_output_is_invalid() {
 fn output_must_match_table_shape() {
     let mut graph = direct_output();
     graph.outputs[0].shape = Shape::from(&[1, 2]);
-    assert!(graph.validate().is_err());
+    assert_eq!(
+        graph.validate(),
+        Err(ComputeIrError::OutputMetadataMismatch {
+            tensor: TensorId(0)
+        })
+    );
 }
 
 #[test]
 fn output_must_match_table_dtype() {
     let mut graph = direct_output();
     graph.outputs[0].dtype = DType::I32;
-    assert!(graph.validate().is_err());
+    assert_eq!(
+        graph.validate(),
+        Err(ComputeIrError::OutputMetadataMismatch {
+            tensor: TensorId(0)
+        })
+    );
 }
 
 #[test]
@@ -155,9 +177,23 @@ const ACTIONS: [Action; 6] = [
     Action::TransferFrom(1),
 ];
 
-fn trace(actions: &[Action]) -> Option<(ComputeGraph, Option<usize>)> {
-    let mut graph = direct_output();
+fn placed_trace(actions: &[Action]) -> ComputeGraph {
     let slots = [SOURCE, RECEIVER];
+    let mut graph = direct_output();
+    graph.ops = actions
+        .iter()
+        .map(|&action| match action {
+            Action::Allocate(slot) => alloc(slots[slot]),
+            Action::Release(slot) => PlacedOp::Free {
+                residency: slots[slot],
+            },
+            Action::TransferFrom(slot) => transfer(slots[slot], slots[1 - slot]),
+        })
+        .collect();
+    graph
+}
+
+fn terminal_slot(actions: &[Action]) -> Result<Option<usize>, ()> {
     // The oracle gives each allocated buffer a distinct generation. It
     // remembers the value's generation after Free, so a later Alloc of
     // the same slot cannot make that value readable.
@@ -167,29 +203,26 @@ fn trace(actions: &[Action]) -> Option<(ComputeGraph, Option<usize>)> {
         match action {
             Action::Allocate(slot) if generations[slot].is_none() => {
                 generations[slot] = Some(index + 1);
-                graph.ops.push(alloc(slots[slot]));
             }
             Action::Release(slot) if generations[slot].is_some() => {
                 generations[slot] = None;
-                graph.ops.push(PlacedOp::Free {
-                    residency: slots[slot],
-                });
             }
             Action::TransferFrom(slot) if value.0 == slot && generations[slot] == Some(value.1) => {
                 let target = 1 - slot;
-                value = (target, generations[target]?);
-                graph.ops.push(transfer(slots[slot], slots[target]));
+                value = (target, generations[target].ok_or(())?);
             }
-            _ => return None,
+            _ => return Err(()),
         }
     }
     let live = (generations[value.0] == Some(value.1)).then_some(value.0);
-    Some((graph, live))
+    Ok(live)
 }
 
 #[test]
 fn bounded_residency_trace_faults_match_generation_oracle() {
     let radix = ACTIONS.len();
+    let mut accepted = 0;
+    let mut rejected = 0;
     for length in 0..=4 {
         for mut encoded in 0..radix.pow(length) {
             let actions: Vec<_> = (0..length)
@@ -199,21 +232,27 @@ fn bounded_residency_trace_faults_match_generation_oracle() {
                     action
                 })
                 .collect();
-            let Some((mut graph, live)) = trace(&actions) else {
-                continue;
-            };
+            let mut graph = placed_trace(&actions);
+            let expected = terminal_slot(&actions);
             for (slot, residency) in [SOURCE, RECEIVER].into_iter().enumerate() {
                 graph.outputs[0].residency = residency;
                 // The v1 decoder preserves synthetic mutations; validation
                 // is a separate operation on the returned graph.
                 let decoded = ComputeGraph::from_bytes(&graph.to_bytes()).unwrap();
                 assert_eq!(decoded, graph);
+                let valid = decoded.validate().is_ok();
                 assert_eq!(
-                    decoded.validate().is_ok(),
-                    live == Some(slot),
-                    "trace {actions:?}, declared slot {slot}, live slot {live:?}",
+                    valid,
+                    expected == Ok(Some(slot)),
+                    "trace {actions:?}, declared slot {slot}, oracle {expected:?}",
                 );
+                if valid {
+                    accepted += 1;
+                } else {
+                    rejected += 1;
+                }
             }
         }
     }
+    assert_eq!((accepted, rejected), (12, 3098));
 }

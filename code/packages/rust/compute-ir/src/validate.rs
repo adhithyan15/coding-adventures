@@ -72,6 +72,15 @@ pub enum ComputeIrError {
         op_index: u32,
     },
 
+    /// A declared output's dtype or shape disagrees with the tensor table.
+    OutputMetadataMismatch { tensor: TensorId },
+    /// A declared output is absent at completion or names a stale residency.
+    OutputNotResident {
+        tensor: TensorId,
+        declared_residency: Residency,
+        actual_residency: Option<Residency>,
+    },
+
     // Wire-format errors.
     /// Wire-format error: unexpected end of input.
     WireUnexpectedEof,
@@ -106,6 +115,7 @@ impl ComputeGraph {
     /// - Every `Free` follows an `Alloc` of the same residency.
     /// - No double-`Alloc` of the same residency (without an
     ///   intervening `Free`).
+    /// - Every declared output matches its tensor metadata and final live residency.
     pub fn validate(&self) -> Result<(), ComputeIrError> {
         // ──── format version ────
         if self.format_version != WIRE_FORMAT_VERSION {
@@ -159,7 +169,8 @@ impl ComputeGraph {
         }
 
         // ──── walk ops, tracking residency and live buffers ────
-        // current_residency: where each tensor lives right now.
+        // current_residency contains only live tensor bindings. Alloc creates
+        // storage but does not bind a tensor. Free removes all bindings to it.
         let mut current_residency: HashMap<TensorId, Residency> = HashMap::new();
         for inp in &self.inputs {
             current_residency.insert(inp.id, inp.residency);
@@ -291,7 +302,24 @@ impl ComputeGraph {
             }
         }
 
+        for output in &self.outputs {
+            // Output ids were range-checked before the operation walk.
+            let tensor = &self.tensors[output.id.0 as usize];
+            if output.dtype != tensor.dtype || output.shape != tensor.shape {
+                return Err(ComputeIrError::OutputMetadataMismatch { tensor: output.id });
+            }
+            // Consult the end-of-walk binding. The table still describes
+            // the tensor at its original placement after a Transfer.
+            let actual_residency = current_residency.get(&output.id).copied();
+            if actual_residency != Some(output.residency) {
+                return Err(ComputeIrError::OutputNotResident {
+                    tensor: output.id,
+                    declared_residency: output.residency,
+                    actual_residency,
+                });
+            }
+        }
+
         Ok(())
     }
 }
-
