@@ -22,6 +22,7 @@ MAX_ARTIFACT_BYTES = 32 * 1024
 MAX_NESTING_DEPTH = 16
 MAX_COLLECTION_ITEMS = 512
 MAX_NUMBER_TOKEN_BYTES = 128
+_JSON_NUMBER_RUN = re.compile(r"[-+0-9.eE]+")
 _ASCII_WRITER_MIN_CHARS = 32
 _ASCII_WRITER_CHUNK_BYTES = 1024
 
@@ -1108,13 +1109,16 @@ class _JsonScanner:
         raise ValueError("artifact JSON string is unterminated")
 
     def _number(self) -> None:
+        # One extra character distinguishes the limit from an overlong token.
         start = self.position
-        while self.position < len(self.text) and self.text[self.position] in (
-            "0123456789-+.eE"
-        ):
-            self.position += 1
-            if self.position - start > MAX_NUMBER_TOKEN_BYTES:
-                raise ValueError("artifact number token exceeds the number limit")
+        match = _JSON_NUMBER_RUN.match(
+            self.text, start, start + MAX_NUMBER_TOKEN_BYTES + 1
+        )
+        if match is None:
+            return
+        self.position = match.end()
+        if self.position - start > MAX_NUMBER_TOKEN_BYTES:
+            raise ValueError("artifact number token exceeds the number limit")
 
     def _array(self, depth: int) -> None:
         self._take("[")
