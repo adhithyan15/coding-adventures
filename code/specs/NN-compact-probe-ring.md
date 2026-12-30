@@ -75,9 +75,10 @@ and capacity, clears every slot and the last-step monotonic cursor by reusing
 the existing buffer, and returns `None`. Identities are opaque labels; the
 ring does not authenticate them or prove their meaning.
 The canonical header owns the run and probe-set identity bytes. The ring
-does not retain the caller's identity objects separately. Construction and
-reset write the full header, append updates only head and count, and decode
-takes ownership by copying the validated input into the reserved buffer.
+does not retain the caller's identity objects separately. Construction writes the full header. Reset preserves the immutable header
+prefix through capacity and writes only the zeroed head and count and the two
+validated identities. Append updates only head and count, and decode takes
+ownership by copying the validated input into the reserved buffer.
 These rules preserve v1 byte identity after every operation.
 Decode checks the exact wire length, budget/capacity formula, version, reserved
 fields, identities, head/count bounds, chronological step order, occupied and
@@ -125,8 +126,8 @@ have no unused suffix. The input wire image (`W`) plus
 the new owned ring buffer (`W`) fits the reserved `2W`. The new
 `bytearray` is initialized directly from the contiguous input view. The
 decoded ring adopts that buffer and initializes its cursors from the
-validated image. Fresh construction and reset write a header; decode
-keeps the copied header. There is no intermediate wire-sized object.
+validated image. Fresh construction writes the full header; reset updates its mutable fields
+in place, and decode keeps the copied header. There is no intermediate wire-sized object.
 Decode releases its temporary input views after the copy and before checking
 the owned slots, or before propagating an earlier error. A
 caught validation error and its retained traceback do not keep the caller's
@@ -135,7 +136,7 @@ caller-owned. Reset clears only the occupied physical slot prefix using
 fixed-size zeroing scratch independent of capacity. Each clearing chunk is
 at most 1,024 bytes. A partial ring already has an all-zero unused suffix,
 a full ring uses the entire slot region, and an empty ring has no slot bytes
-to clear. Every successful reset still writes the canonical empty header
+to clear. Every successful reset still produces the canonical empty header
 and changes the iterator's reset marker.
 These storage rules leave the v1 image, validation, capacity and reservation
 unchanged. A CPython `tracemalloc` regression compares preallocated-input
