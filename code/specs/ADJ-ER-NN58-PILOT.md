@@ -62,3 +62,13 @@ the frozen candidates on independent prose and report the span-coverage ceiling.
 Place the numeric matrix in the existing symptom page. Keep only scalar
 scores and proposed byte ranges between expert loads. Verify exported CPU
 predictions and replay after eviction and reload.
+
+## Public injury-surveillance stress test
+
+Use the official 2024 CPSC NEISS TSV as a separate out-of-distribution
+input. Verify the archive digest. Freeze a random cohort and a distinct
+literal-cue cohort by reproducible sampling before model inference. Use
+the exact same pooled reader for both synthetic and real inputs. Report
+only cohort sizes, activations, paging counts, and UTF-8 byte-span integrity.
+Exclude narratives, case identifiers, and per-record outputs from release
+artifacts. Interpret the results as a stress probe without gold annotations.
