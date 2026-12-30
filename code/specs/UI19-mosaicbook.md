@@ -33,6 +33,9 @@ user guide. In brief:
   slot names, types, list element types and one-of members.
 - **`--check`** compiles every story of every component on `html`,
   `webcomponent`, `react` and `paint`, with `--strict-fixtures`, and exits.
+  It compiles each authored light and dark stylesheet. A component with one
+  stylesheet or none gets one compilation per story and backend. Compilation
+  errors identify the theme when the story uses a themed stylesheet.
   It fails on:
   - a component with no `.stories.json`, or one with no stories;
   - an invalid fixture;
