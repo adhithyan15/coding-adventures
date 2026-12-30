@@ -26,6 +26,16 @@
 //! stack) means the chain is broken, corrupt, or we reached the top — we stop and
 //! conservatively scan whatever stack remains.
 //!
+//! Conservative regions are scanned in eight-byte increments from each region's
+//! own start. Every accepted frame boundary therefore stays on the grid relative
+//! to `sp`; an off-grid boundary falls back before splitting any candidate word.
+//! Absolute addresses need not be aligned because the reads are unaligned loads.
+//! An incomplete record also falls back: readable bytes alone do not establish
+//! that its tail contains only saved-frame or return-address data.
+//!
+//! Frame links and registered maps still describe ABI-valid frames. An aligned,
+//! fabricated link that resolves to a map is outside these geometry checks.
+//!
 //! ## Which frame owns which return address
 //!
 //! The return address at `[fp + 8]` is a program counter in the **caller's**
@@ -105,7 +115,8 @@ const MAX_FRAMES: usize = 1 << 20;
 /// `[sp, base)` must be a readable span of the current thread's stack for the
 /// duration of the call (the frame-pointer reads `[fp]` and `[fp + 8]` all lie
 /// within it, gated by `fp + 16 <= base`). A `start_fp` **outside** `[sp, base]`, or
-/// degenerate bounds (`sp == 0` or `sp >= base`), is handled defensively: the walk
+/// a start off the `sp`-relative eight-byte grid, or degenerate bounds
+/// (`sp == 0` or `sp >= base`), is handled defensively: the walk
 /// conservatively scans the whole readable `[sp, base)` (or nothing, if the bounds
 /// are unusable) rather than dropping roots — it never trusts a chain it cannot
 /// place. The emitted slot addresses and regions are only *recorded* here, not
@@ -144,17 +155,19 @@ unsafe fn build_precise_roots_bounded(
     if sp == 0 || sp >= base {
         return;
     }
-    // A `start_fp` outside the live stack means the chain cannot be trusted at all.
+    // A start outside the live stack or off its candidate-word grid cannot
+    // safely partition conservative regions. Check bounds before subtracting.
     // Rather than the catastrophic failure of dropping *every* root (walking nothing),
     // fall back to conservatively scanning the whole stack — never worse than the
     // fully-conservative `__gc_collect`. This is defense-in-depth for the `asm!`
     // entry point that will feed real captured registers.
-    if start_fp < sp || start_fp > base {
+    if start_fp < sp || start_fp > base || !(start_fp - sp).is_multiple_of(8) {
         regions.push((sp as *const u8, base - sp));
         return;
     }
-    // `start_fp ∈ [sp, base]`. The collector's own frames, below the first frame
-    // pointer, are never stack-mapped — scan `[sp, start_fp)` conservatively (empty
+    // `start_fp ∈ [sp, base]` and `start_fp - sp` is a multiple of eight.
+    // Splitting here preserves the grid. The collector's own frames below it
+    // are never stack-mapped — scan `[sp, start_fp)` conservatively (empty
     // and skipped when `start_fp == sp`).
     if start_fp > sp {
         regions.push((sp as *const u8, start_fp - sp));
@@ -167,13 +180,12 @@ unsafe fn build_precise_roots_bounded(
 
         // Need to read the two 8-byte words at [fp] and [fp+8]; both must lie inside
         // the stack span. `fp + 16 <= base` keeps the reads in-bounds (and rejects a
-        // wrapping `fp`). A frame pointer at/near the base with no room for its own
-        // link record means we have reached the top of the walkable stack: the only
-        // stack left above `fp` is a sub-16-byte tail whose aligned words are this
-        // frame's saved-fp / return-address (never a heap pointer). Returning here —
-        // the *sole* early exit that skips the remainder scan — is therefore sound.
+        // wrapping `fp`). An incomplete record does not establish the contents of
+        // the readable tail: eight to fifteen bytes may still contain a complete
+        // root word. Keep `fp` on the existing grid and use the remainder fallback
+        // without reading either incomplete frame-record word.
         if fp < sp || fp.checked_add(16).is_none_or(|end| end > base) {
-            return;
+            break;
         }
 
         // SAFETY: `[fp, fp+16) ⊆ [sp, base)` is readable per the contract and the
@@ -184,9 +196,11 @@ unsafe fn build_precise_roots_bounded(
         // Chain sanity: the caller's frame pointer must be strictly above this one
         // (stack grows down) and stay within the stack. Anything else — a null
         // terminator, a corrupt link, or the outermost frame — means we can trust the
-        // chain no further, so we `break` and (below) conservatively scan whatever
+        // chain no further. An off-grid forward link would also split candidate
+        // words between scans; reject it before map lookup or frame emission.
+        // We `break` and (below) conservatively scan whatever
         // stack remains, never following the bad pointer.
-        if caller_fp <= fp || caller_fp > base {
+        if caller_fp <= fp || caller_fp > base || !(caller_fp - fp).is_multiple_of(8) {
             break;
         }
 
@@ -202,11 +216,11 @@ unsafe fn build_precise_roots_bounded(
         fp = caller_fp;
     }
 
-    // We exited the loop by `break` (a broken/untrustworthy chain link) OR by
-    // exhausting `MAX_FRAMES` (a pathologically long chain). In BOTH cases `fp` is a
-    // valid in-stack address with potentially-unscanned stack above it — scan the
-    // whole remainder `[fp, base)` conservatively so no live reference is dropped.
-    // (The top-of-stack case returned early above, so it never reaches here.)
+    // A broken/off-grid link, incomplete record, or exhausted frame budget leaves
+    // `fp` at a boundary on the original candidate-word grid. Scan the readable
+    // remainder conservatively; byte coverage alone would not preserve whole
+    // candidate words if a boundary had shifted that grid. At `fp == base` there
+    // is no remainder, so do not emit an empty region.
     if fp >= sp && fp < base {
         regions.push((fp as *const u8, base - fp));
     }

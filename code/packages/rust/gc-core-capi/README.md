@@ -188,6 +188,22 @@ Still to come (own PRs):
 - **Moving / compacting**, then **incremental** — the rest of the ladder, all as
   `gc-core` algorithms.
 
+## Conservative word boundaries in the precise walk
+
+The walker preserves the eight-byte candidate-word grid relative to the supplied
+`sp`, even when that absolute address is unaligned. An initial frame pointer off
+that grid falls back to the whole readable span. An off-grid forward link stops
+before map resolution and scans the current remainder. Incomplete frame records
+also use that fallback: a tail shorter than sixteen bytes can still contain a
+complete root word.
+
+[LANG46k](../../../specs/LANG46k-precise-walk-word-boundaries.md) tests all short
+tail lengths and absolute SP alignments, plus misaligned starts and forward
+links. Local-heap tests pair live-object retention with cold-object reclamation;
+valid mapped frames retain their precise slots and unnamed-local reclamation.
+These checks assume ABI-valid frame links and maps; they do not authenticate an
+aligned fabricated link that resolves to a map.
+
 ## Build & test
 
 ```
