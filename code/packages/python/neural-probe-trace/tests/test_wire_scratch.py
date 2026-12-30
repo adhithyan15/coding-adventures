@@ -1,5 +1,6 @@
 """Measure operation scratch separately from the two reserved wire buffers."""
 
+import cProfile
 import dis
 import gc
 import sys
@@ -125,6 +126,31 @@ class WireScratchTests(unittest.TestCase):
                 self.assertEqual(exported, wire)
                 self.assertEqual(list(ring.iter_entries()), [])
                 self.assertEqual(bitmap_iterations, 0)
+
+    def test_decode_does_not_unpack_unused_slots(self) -> None:
+        # Profile only decode, so the independent encoder's work is excluded.
+        for entries in ([], [(0, 1), (9, 2), (12, 4)]):
+            wire = reference_encode(budget(4096, 256), 256, RUN, PROBES, entries)
+            for source in (wire, bytearray(wire)):
+                with self.subTest(count=len(entries), source=type(source).__name__):
+                    profile = cProfile.Profile()
+                    ring = profile.runcall(decode, source)
+                    step_reads = sum(
+                        entry.callcount
+                        for entry in profile.getstats()
+                        if entry.code == "<built-in method _struct.unpack_from>"
+                    )
+                    exported = bytearray(len(wire))
+                    self.assertEqual(ring.encode_into(exported), len(wire))
+                    self.assertEqual(exported, wire)
+                    self.assertEqual(
+                        list(ring.iter_entries()),
+                        [
+                            (step, bitmap.to_bytes(32, "little"))
+                            for step, bitmap in entries
+                        ],
+                    )
+                    self.assertLessEqual(step_reads, len(entries))
 
     def test_decode_copies_wire_without_writing_an_empty_header(self) -> None:
         wire = reference_encode(budget(2, 9), 9, RUN, PROBES, [(3, 1), (7, 2), (9, 4)])
@@ -267,6 +293,28 @@ class WireIdentityTests(unittest.TestCase):
                         malformed[offset] |= mask
                         with self.assertRaisesRegex(ValueError, error):
                             decode(source_type(malformed))
+
+    def test_decode_checks_every_padding_byte_after_occupied_slots(self) -> None:
+        probes = 255
+        entries = [(3, 1), (9, 2)]
+        wire = reference_encode(budget(4, probes), probes, RUN, PROBES, entries)
+        first_unused_step = 52 + len(entries) * 40
+        for source_type in (bytes, bytearray):
+            for offset in (first_unused_step, first_unused_step + 7, len(wire) - 1):
+                with self.subTest(source=source_type.__name__, offset=offset):
+                    malformed = bytearray(wire)
+                    malformed[offset] = 0x80
+                    with self.assertRaisesRegex(
+                        ValueError, "^unoccupied slot is not zero padded$"
+                    ):
+                        decode(source_type(malformed))
+
+                    # When both regions fail, occupied validation comes first.
+                    malformed[first_unused_step - 1] = 0x80
+                    with self.assertRaisesRegex(
+                        ValueError, "^occupied bitmap has nonzero unused bits$"
+                    ):
+                        decode(source_type(malformed))
 
     def test_near_and_max_capacity_keep_canonical_v1_bytes(self) -> None:
         for capacity, probes in ((65_534, 255), (65_535, 256)):
