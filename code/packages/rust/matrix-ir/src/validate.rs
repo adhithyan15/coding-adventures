@@ -92,6 +92,18 @@ pub enum IrError {
     TensorIdMismatch { position: u32, declared: TensorId },
     /// A graph input's id is out of range.
     InputOutOfRange { tensor: TensorId },
+    /// A graph input's declared dtype or shape disagrees with the tensor table.
+    InputMetadataMismatch { tensor: TensorId },
+    /// A literal constant's tensor id is out of range.
+    ConstantOutOfRange {
+        constant_index: u32,
+        tensor: TensorId,
+    },
+    /// A literal constant's declared dtype or shape disagrees with the tensor table.
+    ConstantMetadataMismatch {
+        constant_index: u32,
+        tensor: TensorId,
+    },
     /// An op produces an output that is not the next-allocated id.
     NonContiguousOutput {
         op_index: u32,
@@ -126,45 +138,59 @@ impl Graph {
             }
         }
 
-        // ──── Inputs reference real tensors ────
+        // Inputs and literals repeat tensor descriptors in the wire format.
+        // Resolve each declaration against the canonical table before using
+        // its id to mark a value as defined or checking its payload length.
+        let mut defined = vec![false; self.tensors.len()];
         for inp in &self.inputs {
-            if inp.id.0 as usize >= self.tensors.len() {
+            let Some(canonical) = self.tensor(inp.id) else {
                 return Err(IrError::InputOutOfRange { tensor: inp.id });
+            };
+            if inp != canonical {
+                return Err(IrError::InputMetadataMismatch { tensor: inp.id });
             }
+            defined[inp.id.0 as usize] = true;
         }
 
         // ──── Constants ────
         for (ci, c) in self.constants.iter().enumerate() {
+            let constant_index = ci as u32;
+            let tensor = c.tensor.id;
+            let Some(canonical) = self.tensor(tensor) else {
+                return Err(IrError::ConstantOutOfRange {
+                    constant_index,
+                    tensor,
+                });
+            };
+            if &c.tensor != canonical {
+                return Err(IrError::ConstantMetadataMismatch {
+                    constant_index,
+                    tensor,
+                });
+            }
             let expected =
-                c.tensor
+                canonical
                     .shape
-                    .byte_size(c.tensor.dtype)
+                    .byte_size(canonical.dtype)
                     .ok_or(IrError::ConstantByteLength {
-                        constant_index: ci as u32,
+                        constant_index,
                         expected: usize::MAX,
                         actual: c.bytes.len(),
                     })? as usize;
             if c.bytes.len() != expected {
                 return Err(IrError::ConstantByteLength {
-                    constant_index: ci as u32,
+                    constant_index,
                     expected,
                     actual: c.bytes.len(),
                 });
             }
+            defined[tensor.0 as usize] = true;
         }
 
         // ──── Single-assignment + per-op semantic checks ────
         // Walk ops in declared order.  Track which tensor ids have been
         // produced (or are inputs/constants) so we can confirm SSA and
         // topological ordering simultaneously.
-        let mut defined: Vec<bool> = vec![false; self.tensors.len()];
-        for inp in &self.inputs {
-            defined[inp.id.0 as usize] = true;
-        }
-        for c in &self.constants {
-            defined[c.tensor.id.0 as usize] = true;
-        }
-
         for (i, op) in self.ops.iter().enumerate() {
             let i = i as u32;
             for input in op.inputs() {
