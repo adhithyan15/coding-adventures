@@ -438,3 +438,22 @@ result in each mode, with one additional false finding and the same exact
 finding and native result counts. Cache events matched at a fixed limit.
 The archive remains the reference for the earlier span-repair measurements.
 [Decoder regression](baseline/span_decoder_regression.json)
+
+## Experimental reader selection
+
+Two fixed-routing studies tested explicit start and end supervision and
+learned citation admission. The boundary study used 302 calls on 192
+synthetic DEV notes. At its best F1 point, the fused boundary policy
+returned 48 exact findings and 169 false findings. The released profile
+returned 26 exact and 110 false. That point exceeded the false-finding
+budget in both layouts.
+
+The admission study used 313 calls on a separate balanced 192-note
+synthetic DEV cohort. The strongest budgeted natural-only model returned
+31 exact findings, 72 false findings, and 105 exact native outcomes. The
+released profile returned 26 exact, 70 false, and 102 exact native. The
+best budgeted fit with synthetic augmentation returned 29 exact, 70 false,
+and 103 exact native. Both caches reproduced the outcomes at limits one
+and two. No tested point passed the full DEV gate. The aggregate report
+records the operating points, oracle ceilings, and exact F1 counts.
+[Reader selection results](baseline/reader_selection_results.json)

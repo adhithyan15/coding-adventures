@@ -1,0 +1,120 @@
+{
+  "boundary_supervision": {
+    "added_training_notes": 940,
+    "best_f1_fused": {
+      "cut": 0.03,
+      "empty_control_new_hypotheses": 1,
+      "exact_fact_f1": 0.18860510805500982,
+      "exact_facts": 48,
+      "exact_inline_facts": 23,
+      "exact_native_outcomes": 97,
+      "false_findings": 169
+    },
+    "byte_identical_page_and_report_rebuild": true,
+    "dev_notes": 192,
+    "exact_candidate_comparison": {
+      "endpoint_pair_fused": {
+        "exact_inline_geometry": 13,
+        "exact_typed": 38
+      },
+      "field_mass": {
+        "exact_inline_geometry": 9,
+        "exact_typed": 31
+      }
+    },
+    "expert_calls": 302,
+    "fixed_repair_anchor": {
+      "exact_fact_f1": 0.14780600461893764,
+      "exact_facts": 32,
+      "exact_inline_facts": 17,
+      "exact_native_outcomes": 93,
+      "false_findings": 109
+    },
+    "frozen_v3_1": {
+      "exact_fact_f1": 0.12149532710280374,
+      "exact_facts": 26,
+      "exact_inline_facts": 12,
+      "exact_native_outcomes": 92,
+      "false_findings": 110
+    },
+    "gold_assisted_diagnostic": {
+      "after_veto_exact_additions": {
+        "exact_fact_f1": 0.3050847457627119,
+        "exact_facts": 72,
+        "exact_inline_facts": 30,
+        "exact_native_outcomes": 104,
+        "false_findings": 108
+      },
+      "after_veto_exact_additions_and_nested_replacement": {
+        "exact_fact_f1": 0.3983050847457627,
+        "exact_facts": 94,
+        "exact_inline_facts": 40,
+        "exact_native_outcomes": 104,
+        "false_findings": 86
+      },
+      "anchor_compact_false": 18,
+      "compact_false_budget": 17
+    },
+    "gold_facts": 292
+  },
+  "format": "adj-er-aggregate-reader-research-v1",
+  "precision_admission": {
+    "added_training_notes": 1200,
+    "admission_page_visits": 305,
+    "augmented_best_budgeted": {
+      "exact_fact_f1": 0.18770226537216828,
+      "exact_facts": 29,
+      "exact_inline_facts": 10,
+      "exact_native_outcomes": 103,
+      "false_findings": 70,
+      "operating_point": {
+        "arm": "logistic5",
+        "cut": 0.3,
+        "mode": "veto",
+        "veto": 0.025
+      }
+    },
+    "dev_notes": 192,
+    "expert_calls": 313,
+    "fixed_repair_anchor": {
+      "exact_fact_f1": 0.18064516129032257,
+      "exact_facts": 28,
+      "exact_inline_facts": 10,
+      "exact_native_outcomes": 102,
+      "false_findings": 72
+    },
+    "frozen_v3_1": {
+      "exact_fact_f1": 0.16993464052287582,
+      "exact_facts": 26,
+      "exact_inline_facts": 8,
+      "exact_native_outcomes": 102,
+      "false_findings": 70
+    },
+    "gold_facts": 210,
+    "mlp_candidate_average_precision": {
+      "augmented": 0.20673982235693675,
+      "natural_only": 0.24924990491996732
+    },
+    "natural_only_best_budgeted": {
+      "exact_fact_f1": 0.19808306709265175,
+      "exact_facts": 31,
+      "exact_inline_facts": 9,
+      "exact_native_outcomes": 105,
+      "false_findings": 72,
+      "operating_point": {
+        "arm": "mlp64",
+        "cut": 0.8,
+        "mode": "veto",
+        "veto": 0.025
+      }
+    },
+    "resident_limits_agree": true
+  },
+  "scope": "Synthetic ER extraction and fixed-rulebook CPU agreement",
+  "selection": {
+    "maximum_false_increase_per_note_and_layout": 0.02,
+    "minimum_exact_f1_gain": 0.05,
+    "qualified_independent_test_points": 0,
+    "requires_inline_improvement": true
+  }
+}
