@@ -472,6 +472,89 @@ class WireScratchTests(unittest.TestCase):
 
         self.assertEqual(header_calls, [])
 
+    def test_short_decode_advances_slots_without_repeated_modulo(self) -> None:
+        from test_public_api import reference_decode
+
+        from neural_probe_trace.ring import _validate_slots
+
+        probes = 9
+        limit = budget(5, probes)
+        entry_shapes = (
+            [],
+            [(4, 1)],
+            [(3, 1), (9, 2), (14, 4)],
+            [(1, 1), (5, 2), (8, 3), (11, 4), (16, 5)],
+            [
+                (1, 1),
+                (5, 2),
+                (8, 3),
+                (11, 4),
+                (16, 5),
+                (19, 6),
+                (25, 7),
+            ],
+        )
+        inputs = []
+        for entries in entry_shapes:
+            wire = reference_encode(limit, probes, RUN, PROBES, entries)
+            expected_entries = reference_decode(wire)[4]
+            for source in (wire, bytearray(wire)):
+                inputs.append((source, wire, expected_entries))
+
+        scan_code = _validate_slots.__code__
+        modulo_offsets = {
+            instruction.offset
+            for instruction in dis.get_instructions(scan_code)
+            if instruction.opname == "BINARY_OP" and instruction.argrepr == "%"
+        }
+        scan_calls = 0
+        modulo_events = 0
+        decoded = []
+
+        def trace(frame: FrameType, event: str, _argument: object):
+            nonlocal scan_calls, modulo_events
+            if frame.f_code is not scan_code:
+                return trace
+            if event == "call":
+                scan_calls += 1
+                frame.f_trace_lines = False
+                frame.f_trace_opcodes = True
+            elif event == "opcode" and frame.f_lasti in modulo_offsets:
+                modulo_events += 1
+            return trace
+
+        current_frame = sys._getframe()
+        previous_opcodes = current_frame.f_trace_opcodes
+        previous_trace = sys.gettrace()
+        current_frame.f_trace_opcodes = True
+        try:
+            sys.settrace(trace)
+            for source, _wire, _expected_entries in inputs:
+                decoded.append(decode(source))
+        finally:
+            sys.settrace(previous_trace)
+            current_frame.f_trace_opcodes = previous_opcodes
+
+        self.assertEqual(scan_calls, len(inputs))
+        self.assertLessEqual(
+            modulo_events,
+            2 * scan_calls,
+            "short occupied-slot scanning executed a repeated modulo",
+        )
+        for ring, (_source, wire, expected_entries) in zip(
+            decoded, inputs, strict=True
+        ):
+            exported = bytearray(len(wire))
+            self.assertEqual(ring.encode_into(exported), len(wire))
+            self.assertEqual(exported, wire)
+            self.assertEqual(
+                list(ring.iter_entries()),
+                [
+                    (step, bits.to_bytes((probes + 7) // 8, "little"))
+                    for step, bits in expected_entries
+                ],
+            )
+
 
 class WireIdentityTests(unittest.TestCase):
     def test_yielded_bitmap_survives_overwrite_and_reset(self) -> None:
