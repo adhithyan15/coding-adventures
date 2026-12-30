@@ -30,15 +30,10 @@ fresh slice in column order. It returns nil on a zero-value result.
 applies the adjoint of the represented probabilities to an upstream row. A
 masked column, a column whose probability rounded to zero, and every column
 of a fully masked row receive positive zero. Only nonzero probabilities
-participate in the weighted mean.
-
-```text
-mean = sum(p[i] * upstream[i] for p[i] > 0)
-gradient[i] = p[i] * (upstream[i] - mean)  if p[i] > 0, else +0
-```
-
-The CPU uses the pairwise Jacobian identity factored into two exact dyadic
-reductions, then rounds each output once to binary64.
+participate in the weighted mean. In real arithmetic, probabilities sum to
+one and the derivative is `p[i] * (upstream[i] - mean)`. For represented
+binary64 probabilities, the implementation uses the factored pairwise
+Jacobian below. It rounds each output once to binary64.
 
 ```text
 mass = sum(p[i] for p[i] > 0)
@@ -48,7 +43,7 @@ gradient[i] = p[i] * (upstream[i] * mass - moment)
 
 Use fixed 4,608-bit Go `math/big.Float` temporaries. Each represented
 probability and finite derivative is a multiple of `2^-1074`. With at most
-`2^16` columns and each probability at most one, the magnitude of a scaled
+`2^16` columns and each probability at most one, the magnitude of a
 mass product or moment is below `2^1040`. The subtraction is below `2^1041`,
 and the final product is a multiple of `2^-3222`. That range fits well within
 the fixed precision. This retains small gradients through saturation and
@@ -66,8 +61,8 @@ scratch arithmetic. Forward uses the platform's Go `math.Exp`.
   `ErrMaskedSoftmaxRow`. A refused backward call leaves the result usable.
 - The result retains only its owned probability row. Both caller inputs and
   exposed result slices are independent. Forward and backward run in `O(N)`
-  time and allocate at most one row of 65,536 binary64 values per call.
-  Backward reuses a fixed set of bounded-precision arithmetic temporaries.
+  time. Each result holds at most one row of 65,536 binary64 values, and
+  backward uses a fixed set of bounded-precision arithmetic temporaries.
   No capability or dependency outside the Go standard library is added.
 
 Test mixed, singleton and fully masked rows, shape and finite refusal paths,
