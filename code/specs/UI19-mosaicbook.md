@@ -209,6 +209,12 @@ type declared in the Mosaic source:
 | `list<number>` | `[1, 2, 3]` |
 | `node` | `string` (rendered as raw HTML in HTML/WC backends, text in native) |
 
+For a static HTML Button story, the compiler renders supplied `HostButton`
+label and accessible-name fixtures as escaped text. A supplied disabled
+boolean controls the native `disabled` attribute. Unbound slots retain the
+template behavior. Standalone HTML projects keep the template bindings so
+the host can update the component after startup.
+
 ---
 
 ## 5. MosaicBook Server
