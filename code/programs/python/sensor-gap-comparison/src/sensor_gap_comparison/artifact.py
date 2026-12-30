@@ -880,8 +880,12 @@ def _validate_envelope_document(document: object) -> None:
         {"specimen_mae_c", "family_mean_mae_c", "strongest_simple_baseline"},
         "comparison",
     )
-    _require_number(comparison["specimen_mae_c"], "specimen MAE", minimum=0.0)
-    _require_number(comparison["family_mean_mae_c"], "family mean MAE", minimum=0.0)
+    specimen_mae = _require_number(
+        comparison["specimen_mae_c"], "specimen MAE", minimum=0.0
+    )
+    family_mean_mae = _require_number(
+        comparison["family_mean_mae_c"], "family mean MAE", minimum=0.0
+    )
     baseline = _require_exact_fields(
         comparison["strongest_simple_baseline"], {"family", "mae_c"}, "simple baseline"
     )
@@ -892,6 +896,11 @@ def _validate_envelope_document(document: object) -> None:
     ):
         raise ValueError("strongest simple baseline family is invalid")
     _require_number(baseline["mae_c"], "simple baseline MAE", minimum=0.0)
+
+    # The other two seed MAEs are nonnegative. Divide the specimen MAE
+    # to apply the rounded bound without risking an overflowing product.
+    if family_mean_mae < specimen_mae / 3.0:
+        raise ValueError("family mean MAE is below the specimen contribution")
 
     evaluation = _require_exact_fields(
         document["evaluation"], {"identity", "split"}, "evaluation"
