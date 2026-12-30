@@ -196,6 +196,34 @@ class ProbeRing:
         return self._wire_size
 
 
+def _validate_occupied_spans(
+    image: bytes | bytearray,
+    start: int,
+    count: int,
+    capacity: int,
+    width: int,
+    final_byte_bits: int,
+) -> int | None:
+    # A fixed-width record can skip every bitmap byte except the last one.
+    # Keep the previous step across the physical wrap.
+    reader = struct.Struct(f"<Q{width - 9}xB")
+    first_count = min(count, capacity - start)
+    previous: int | None = None
+    with memoryview(image) as source:
+        for index, length in ((start, first_count), (0, count - first_count)):
+            if not length:
+                continue
+            position = _HEADER.size + index * width
+            end = position + length * width
+            for step, last_bitmap_byte in reader.iter_unpack(source[position:end]):
+                if previous is not None and step <= previous:
+                    raise ValueError("occupied step IDs are not strictly increasing")
+                if final_byte_bits and last_bitmap_byte >> final_byte_bits:
+                    raise ValueError("occupied bitmap has nonzero unused bits")
+                previous = step
+    return previous
+
+
 def _validate_slots(
     image: bytes | bytearray,
     head: int,
@@ -208,15 +236,20 @@ def _validate_slots(
     start = (head - count) % capacity
     final_byte_bits = probes % 8
     previous: int | None = None
-    for offset in range(count):
-        index = (start + offset) % capacity
-        position = _HEADER.size + index * width
-        step = struct.unpack_from("<Q", image, position)[0]
-        if previous is not None and step <= previous:
-            raise ValueError("occupied step IDs are not strictly increasing")
-        if final_byte_bits and image[position + width - 1] >> final_byte_bits:
-            raise ValueError("occupied bitmap has nonzero unused bits")
-        previous = step
+    if count >= 32:
+        previous = _validate_occupied_spans(
+            image, start, count, capacity, width, final_byte_bits
+        )
+    else:
+        for offset in range(count):
+            index = (start + offset) % capacity
+            position = _HEADER.size + index * width
+            step = struct.unpack_from("<Q", image, position)[0]
+            if previous is not None and step <= previous:
+                raise ValueError("occupied step IDs are not strictly increasing")
+            if final_byte_bits and image[position + width - 1] >> final_byte_bits:
+                raise ValueError("occupied bitmap has nonzero unused bits")
+            previous = step
     if count < capacity:
         # The header check enforces head == count for a partial ring. Every
         # unused step and bitmap therefore belongs to the same zero suffix.
