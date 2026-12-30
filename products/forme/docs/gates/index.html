@@ -180,6 +180,22 @@ npm test              # model, claims lint, renderer, reproducibility
 npx tsc --noEmit
 npm run deploy:dry-run   # needs GITHUB_TOKEN; lists writes, touches nothing
 </code></pre></figure>
+<p>CI publishes with <code>code/scripts/deploy_forme_pages.py</code>, not <code>forme deploy</code>, so
+no npm code runs beside the token that can write to the repository. It may only
+touch <code>products/</code>, <code>factory/</code> and <code>about/</code>; a new top-level output directory
+needs a matching <code>--allow</code> in <code>.github/workflows/deploy-products.yml</code>.</p>
+<p>Each publish also records the workflow file and run number in
+<code>.forme/publish-order/products.json</code> on <code>gh-pages</code>, so that a re-run of an older
+run is skipped with a warning instead of rolling the site back:</p>
+<ul>
+<li>Every run therefore commits to <code>gh-pages</code> and triggers a Pages build.
+This includes the daily scheduled run.</li>
+<li>To roll the site back, revert on <code>main</code>.</li>
+<li>Re-runs of runs created before the publisher was introduced use the old
+workflow, which has no such guard.</li>
+<li>After renaming the workflow file, or renaming or transferring the repository,
+delete that record on <code>gh-pages</code>; until then the deploy fails.</li>
+</ul>
 <p><code>npm run build</code> runs Forme with <code>--max-old-space-size=4096</code>. The site has about
 2,200 pages, all built in one process, and the peak is above V8's default heap
 on some runners (macOS). Raise the limit there rather than with an inline

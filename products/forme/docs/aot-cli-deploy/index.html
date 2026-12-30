@@ -343,6 +343,11 @@ fails closed before installation or launch.</p>
 <td>Implemented in FM-B047</td>
 <td>The FM07 CLI composes strict directory, bundle, and inline stores with filesystem and GitHub Pages targets; both live sites prove clean build, write-free inspection, explicit legacy bootstrap, publication, rollback tests, and availability checks.</td>
 </tr>
+<tr>
+<td>CI publication of the repository sites</td>
+<td>First-party Python</td>
+<td>So that no npm code runs beside a write token, the blog, products and landing workflows publish the deploy input with <code>code/scripts/deploy_forme_pages.py</code>. It keeps this spec's ownership records and overwrite/delete rules, adds a per-site path allowlist, and omits legacy bootstrap. It also writes <code>.forme/publish-order/&lt;owner&gt;.json</code> (workflow file and run number) in the same commit: a lower-numbered run is skipped with a warning, a run of another workflow file is refused, and deleting the record on <code>gh-pages</code> resets the guard. Every run therefore commits and triggers a Pages build. Roll back by reverting on <code>main</code>; re-runs of runs created before the publisher existed have no guard.</td>
+</tr>
 </tbody>
 </table>
 </div>
