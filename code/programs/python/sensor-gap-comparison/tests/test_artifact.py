@@ -1378,3 +1378,53 @@ def test_replay_artifact_checks_every_checkpoint_semantics(slot_index):
 
     with pytest.raises(ValueError, match="checkpoint layer shape or activation"):
         replay_artifact(data, expected_sha256=digest)
+
+
+@pytest.mark.parametrize(
+    "value", [0, -9, 1.25, 10**127 + 9, -(10**126 + 7)],
+    ids=["zero", "signed", "decimal", "positive-limit", "negative-limit"],
+)
+def test_public_read_bounds_python_work_per_numeric_lexeme(value):
+    data = json.dumps({"owned": value}, separators=(",", ":")).encode()
+    digest = hashlib.sha256(data).hexdigest()
+    steps: list[int] = []
+
+    def observe_number(_frame, event, _arg):
+        if event == "line":
+            steps[-1] += 1
+        return observe_number
+
+    def observe(frame, event, _arg):
+        if event == "call" and frame.f_code.co_qualname == "_JsonScanner._number":
+            steps.append(0)
+            return observe_number
+        return None
+
+    previous = sys.gettrace()
+    sys.settrace(observe)
+    try:
+        document = read_artifact(data, expected_sha256=digest)
+    finally:
+        sys.settrace(previous)
+
+    assert document == {"owned": value}
+    assert len(steps) == 1
+    assert steps[0] <= 12
+
+
+@pytest.mark.parametrize(
+    ("token", "error"),
+    [
+        (b"0" * 129, "number token exceeds"),
+        (b"1" * 129 + b"z", "number token exceeds"),
+        (b"1e+", "not valid bounded JSON"),
+        (b"--1", "not valid bounded JSON"),
+        (b"1.00", "not canonical"),
+        ("\u0661".encode(), "JSON structure is invalid"),
+        ("1\u0661".encode(), "JSON structure is invalid"),
+    ],
+)
+def test_public_numeric_lexeme_refusal_order(token, error):
+    data = b'{"owned":' + token + b"}"
+    with pytest.raises(ValueError, match=error):
+        read_artifact(data, expected_sha256=hashlib.sha256(data).hexdigest())
