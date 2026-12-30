@@ -220,7 +220,7 @@ fn prepare<'a>(
         words,
     ];
     let mut arguments = [0; 32];
-    for (bytes, value) in arguments.chunks_exact_mut(4).zip(fields) {
+    for (bytes, value) in arguments.as_chunks_mut::<4>().0.iter_mut().zip(fields) {
         bytes.copy_from_slice(&value.to_le_bytes());
     }
     Ok(Some(Copy {
