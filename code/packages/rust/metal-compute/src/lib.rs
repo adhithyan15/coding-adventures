@@ -181,7 +181,7 @@ mod apple {
         }
 
         let pool = unsafe {
-            let class = objc_getClass(c"NSAutoreleasePool".as_ptr());
+            let class = objc_getClass(c"NSAutoreleasePool".as_ptr()) as Id;
             msg!(msg!(class, "alloc"), "init")
         };
         if pool.is_null() {
@@ -910,7 +910,7 @@ impl MetalDevice {
 #[cfg(all(test, target_vendor = "apple"))]
 mod tests {
     use super::apple::*;
-    use super::MetalError;
+    use super::{MetalCommandError, MetalError};
 
     /// A minimal MSL kernel for testing: copies each byte unchanged.
     const MSL_IDENTITY: &str = r#"
