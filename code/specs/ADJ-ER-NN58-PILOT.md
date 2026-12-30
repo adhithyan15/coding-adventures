@@ -25,3 +25,9 @@ Freeze the calibration selection before scoring TEST. Compare both decoders unde
 Freeze the digest of the separate authored challenge before evaluating either reader. Compare the locked readers on unseen co-occurrences, negation, attribution, contradictions and distractor-only encounters. Keep the authored challenge data with the local release candidate.
 
 For temporal controls, store the original findings from each source. A typed correction annotation names an earlier finding of the same field and its replacement. ADJ derives which reports are superseded before applying the ED rules to active findings. Validation rejects backwards links, unknown references, cross-field links and duplicate source names. Separate proof queries cite the correction annotation and both original observations. The temporal probe replays supplied observations without predicting chronology from the note.
+
+## DEV-error-driven training
+
+The first selective pass suppresses spurious findings and misses many findings with novel symptom wording, negation, and uncertainty. Preserve the 48,000-row original TRAIN layout and add a separate 36,000-note training curriculum for those DEV failures. Include matched positive, negative, and uncertain statements, contextual lookalikes without current-patient annotations, and mixed cues. Verify all added gold byte spans and check for exact phrase overlap against frozen evaluation splits.
+
+Keep the same architecture and per-head VM update budget. Refit the byte-feature statistics and all NN58 heads, then recalibrate on the original DEV. Record the overlay digest before scoring. The original TEST and first challenge are reused diagnostics. Freeze a new, independently authored audit set before candidate scoring and report both missed and extra findings.
