@@ -1,8 +1,15 @@
-//! Selected-device Vulkan compute for a bounded MatrixIR graph.
+//! Selected-device Vulkan compute for bounded MatrixIR graphs.
 
 use std::fmt;
 
 use matrix_ir::{DType, Graph, Op, TensorId};
+
+mod command;
+mod multiply;
+
+pub use command::CommandError;
+use command::CommandExecutor;
+pub use multiply::{F32MulExecutor, F32MulPlan, MulDriver, MulError};
 
 #[cfg(feature = "native-vulkan")]
 pub mod native;
@@ -20,50 +27,11 @@ pub struct I32AddPlan {
 
 impl I32AddPlan {
     pub fn from_graph(graph: &Graph) -> Result<Self, AddError> {
-        let (
-            [first, second],
-            [output],
-            [Op::Add {
-                lhs,
-                rhs,
-                output: target,
-            }],
-            [],
-        ) = (
-            graph.inputs.as_slice(),
-            graph.outputs.as_slice(),
-            graph.ops.as_slice(),
-            graph.constants.as_slice(),
-        )
-        else {
-            return Err(AddError::InvalidGraph);
-        };
-        let [first_in_table, second_in_table, output_in_table] = graph.tensors.as_slice() else {
-            return Err(AddError::InvalidGraph);
-        };
-        if first != first_in_table
-            || second != second_in_table
-            || first.id != TensorId(0)
-            || second.id != TensorId(1)
-            || output_in_table.id != TensorId(2)
-            || *target != *output
-            || *output != output_in_table.id
-            || !((*lhs == first.id && *rhs == second.id) || (*lhs == second.id && *rhs == first.id))
-        {
-            return Err(AddError::InvalidGraph);
-        }
-        let [words] = first.shape.dims.as_slice() else {
-            return Err(AddError::InvalidGraph);
-        };
-        if !(1..=MAX_WORDS).contains(words)
-            || graph
-                .tensors
-                .iter()
-                .any(|tensor| tensor.dtype != DType::I32 || tensor.shape != first.shape)
-        {
-            return Err(AddError::InvalidGraph);
-        }
-        Ok(Self { words: *words })
+        let layout =
+            BinaryLayout::from_graph(graph, Kernel::I32Add).ok_or(AddError::InvalidGraph)?;
+        Ok(Self {
+            words: layout.words,
+        })
     }
 
     pub fn word_count(self) -> u32 {
@@ -71,13 +39,76 @@ impl I32AddPlan {
     }
 
     pub fn byte_len(self) -> usize {
+        self.layout().byte_len()
+    }
+
+    fn layout(self) -> BinaryLayout {
+        BinaryLayout { words: self.words }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Kernel {
+    I32Add,
+    F32Mul,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct BinaryLayout {
+    words: u32,
+}
+
+impl BinaryLayout {
+    fn from_graph(graph: &Graph, kernel: Kernel) -> Option<Self> {
+        let ([first, second], [output], [op], []) = (
+            graph.inputs.as_slice(),
+            graph.outputs.as_slice(),
+            graph.ops.as_slice(),
+            graph.constants.as_slice(),
+        ) else {
+            return None;
+        };
+        let (lhs, rhs, target, dtype) = match (kernel, op) {
+            (Kernel::I32Add, Op::Add { lhs, rhs, output }) => (*lhs, *rhs, *output, DType::I32),
+            (Kernel::F32Mul, Op::Mul { lhs, rhs, output }) => (*lhs, *rhs, *output, DType::F32),
+            _ => return None,
+        };
+        let [first_in_table, second_in_table, output_in_table] = graph.tensors.as_slice() else {
+            return None;
+        };
+        if first != first_in_table
+            || second != second_in_table
+            || first.id != TensorId(0)
+            || second.id != TensorId(1)
+            || output_in_table.id != TensorId(2)
+            || target != *output
+            || *output != output_in_table.id
+            || !((lhs == first.id && rhs == second.id) || (lhs == second.id && rhs == first.id))
+        {
+            return None;
+        }
+        let [words] = first.shape.dims.as_slice() else {
+            return None;
+        };
+        if !(1..=MAX_WORDS).contains(words)
+            || graph
+                .tensors
+                .iter()
+                .any(|tensor| tensor.dtype != dtype || tensor.shape != first.shape)
+        {
+            return None;
+        }
+        Some(Self { words: *words })
+    }
+
+    fn byte_len(self) -> usize {
         self.words as usize * WORD_BYTES
     }
 
-    fn validate_inputs(self, inputs: [&[u8]; 2]) -> Result<(), AddError> {
+    fn validate_inputs(self, inputs: [&[u8]; 2]) -> Result<(), CommandError> {
         for (input, bytes) in inputs.into_iter().enumerate() {
             if bytes.len() != self.byte_len() {
-                return Err(AddError::InputLength {
+                return Err(CommandError::InputLength {
                     input,
                     expected: self.byte_len(),
                     actual: bytes.len(),
@@ -151,6 +182,32 @@ impl fmt::Display for AddError {
 
 impl std::error::Error for AddError {}
 
+impl From<CommandError> for AddError {
+    fn from(error: CommandError) -> Self {
+        match error {
+            CommandError::InputLength {
+                input,
+                expected,
+                actual,
+            } => Self::InputLength {
+                input,
+                expected,
+                actual,
+            },
+            CommandError::Busy => Self::Busy,
+            CommandError::Idle => Self::Idle,
+            CommandError::Retired => Self::Retired,
+            CommandError::Prepare(error) => Self::Prepare(error),
+            CommandError::Submit(error) => Self::Submit(error),
+            CommandError::Wait(error) => Self::Wait(error),
+            CommandError::Readback(error) => Self::Readback(error),
+            CommandError::ReadbackLength { expected, actual } => {
+                Self::ReadbackLength { expected, actual }
+            }
+        }
+    }
+}
+
 /// Driver for the exact Add operation. The command owns its allocations.
 /// An ordinary submit rejection leaves the command unsubmitted. A lost
 /// device may have consumed it, so its destructor must honor the device's
@@ -176,86 +233,25 @@ pub trait AddDriver {
     ) -> Result<usize, DriverError>;
 }
 
-struct Pending<C> {
-    command: C,
-    bytes: usize,
-}
-
 /// A selected Add device with a single outstanding command.
-pub struct I32AddExecutor<D: AddDriver> {
-    pending: Option<Pending<D::Command>>,
-    driver: D,
-    retired: bool,
-}
+pub struct I32AddExecutor<D: AddDriver>(CommandExecutor<D>);
 
 impl<D: AddDriver> I32AddExecutor<D> {
     pub fn new(driver: D) -> Self {
-        Self {
-            driver,
-            pending: None,
-            retired: false,
-        }
+        Self(CommandExecutor::new(driver))
     }
 
     /// Upload both operands and submit one command.
     pub fn submit(&mut self, plan: I32AddPlan, inputs: [&[u8]; 2]) -> Result<(), AddError> {
-        if self.retired {
-            return Err(AddError::Retired);
-        }
-        if self.pending.is_some() {
-            return Err(AddError::Busy);
-        }
-        plan.validate_inputs(inputs)?;
-        let mut command = self
-            .driver
-            .prepare(plan, inputs)
-            .map_err(|error| self.mark_loss(error, AddError::Prepare))?;
-        self.driver
-            .submit(&mut command)
-            .map_err(|error| self.mark_loss(error, AddError::Submit))?;
-        self.pending = Some(Pending {
-            command,
-            bytes: plan.byte_len(),
-        });
-        Ok(())
+        self.0
+            .submit(plan.layout(), inputs, |driver, inputs| {
+                driver.prepare(plan, inputs)
+            })
+            .map_err(AddError::from)
     }
 
     /// Poll or wait for the current command, yielding bytes once.
     pub fn wait(&mut self, timeout_ns: u64) -> Result<Readback, AddError> {
-        if self.retired {
-            return Err(AddError::Retired);
-        }
-        let pending = self.pending.as_mut().ok_or(AddError::Idle)?;
-        match self.driver.wait(&mut pending.command, timeout_ns) {
-            Ok(FenceState::Pending) => return Ok(Readback::Pending),
-            Ok(FenceState::Complete) => {}
-            Err(error) => {
-                if error == DriverError::DeviceLost {
-                    self.pending = None;
-                }
-                return Err(self.mark_loss(error, AddError::Wait));
-            }
-        }
-        let mut done = self
-            .pending
-            .take()
-            .expect("the completed command is still owned");
-        let mut output = vec![0; done.bytes];
-        let written = self
-            .driver
-            .readback(&mut done.command, &mut output)
-            .map_err(|error| self.mark_loss(error, AddError::Readback))?;
-        if written != output.len() {
-            return Err(AddError::ReadbackLength {
-                expected: output.len(),
-                actual: written,
-            });
-        }
-        Ok(Readback::Complete(output))
-    }
-
-    fn mark_loss(&mut self, error: DriverError, stage: fn(DriverError) -> AddError) -> AddError {
-        self.retired |= error == DriverError::DeviceLost;
-        stage(error)
+        self.0.wait(timeout_ns).map_err(AddError::from)
     }
 }

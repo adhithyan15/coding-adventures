@@ -7,7 +7,8 @@ use ash::vk;
 pub use ash::Entry as VulkanEntry;
 
 use crate::{
-    AddDriver, DriverError, FenceState, I32AddPlan, MAX_WORDS, WORD_BYTES, WORKGROUP_WORDS,
+    AddDriver, BinaryLayout, DriverError, F32MulPlan, FenceState, I32AddPlan, Kernel, MulDriver,
+    MAX_WORDS, WORD_BYTES, WORKGROUP_WORDS,
 };
 
 mod job;
@@ -58,7 +59,8 @@ struct Device {
     memory: vk::PhysicalDeviceMemoryProperties,
     descriptor_layout: vk::DescriptorSetLayout,
     layout: vk::PipelineLayout,
-    pipeline: vk::Pipeline,
+    add_pipeline: vk::Pipeline,
+    mul_pipeline: vk::Pipeline,
     usable: Cell<bool>,
     active: Cell<bool>,
 }
@@ -67,7 +69,8 @@ impl Drop for Device {
     fn drop(&mut self) {
         // Commands hold this device alive until their resources are released.
         unsafe {
-            self.raw.destroy_pipeline(self.pipeline, None);
+            self.raw.destroy_pipeline(self.mul_pipeline, None);
+            self.raw.destroy_pipeline(self.add_pipeline, None);
             self.raw.destroy_pipeline_layout(self.layout, None);
             self.raw
                 .destroy_descriptor_set_layout(self.descriptor_layout, None);
@@ -81,6 +84,9 @@ pub struct NativeDevice {
     device: Rc<Device>,
 }
 
+/// A selected device with fixed I32 Add and F32 Mul pipelines on one queue.
+pub struct NativeMulDevice(NativeDevice);
+
 impl NativeDevice {
     /// Create the compute pipeline on the caller's selected Vulkan device.
     ///
@@ -91,6 +97,14 @@ impl NativeDevice {
     pub unsafe fn from_entry(
         entry: VulkanEntry,
         selection: DeviceSelection,
+    ) -> Result<Self, DriverError> {
+        unsafe { Self::initialize(entry, selection, false) }
+    }
+
+    unsafe fn initialize(
+        entry: VulkanEntry,
+        selection: DeviceSelection,
+        enable_mul: bool,
     ) -> Result<Self, DriverError> {
         if !cfg!(target_endian = "little") {
             return Err(DriverError::Unavailable(
@@ -178,11 +192,12 @@ impl NativeDevice {
             memory,
             descriptor_layout: vk::DescriptorSetLayout::null(),
             layout: vk::PipelineLayout::null(),
-            pipeline: vk::Pipeline::null(),
+            add_pipeline: vk::Pipeline::null(),
+            mul_pipeline: vk::Pipeline::null(),
             usable: Cell::new(true),
             active: Cell::new(false),
         };
-        device.create_pipeline()?;
+        device.create_pipelines(enable_mul)?;
         Ok(Self {
             device: Rc::new(device),
         })
@@ -190,6 +205,31 @@ impl NativeDevice {
 
     pub fn device_info(&self) -> &DeviceInfo {
         &self.device.info
+    }
+
+    fn prepare_kernel(
+        &mut self,
+        kernel: Kernel,
+        layout: BinaryLayout,
+        inputs: [&[u8]; 2],
+    ) -> Result<NativeCommand, DriverError> {
+        self.ensure_usable()?;
+        layout.validate_inputs(inputs).map_err(|_| {
+            DriverError::Unavailable(kernel.label(
+                "Add input lengths differ from the plan",
+                "Mul input lengths differ from the plan",
+            ))
+        })?;
+        let slot = CommandSlot::reserve(&self.device)?;
+        let result = create_command(Rc::clone(&self.device), kernel, layout, inputs);
+        if matches!(&result, Err(DriverError::DeviceLost)) {
+            self.device.usable.set(false);
+        }
+        Ok(NativeCommand {
+            resources: Some(result?),
+            state: CommandState::Prepared,
+            _slot: slot,
+        })
     }
 
     fn check_command(&self, command: &NativeCommand) -> Result<(), DriverError> {
@@ -263,27 +303,14 @@ fn validate_selection(
 }
 
 impl Device {
-    fn create_pipeline(&mut self) -> Result<(), DriverError> {
-        let source = include_str!("add_i32.wgsl");
-        let module = naga::front::wgsl::parse_str(source)
-            .map_err(|_| DriverError::Unavailable("fixed Add WGSL parsing failed"))?;
-        let validation = naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::empty(),
-        )
-        .validate(&module)
-        .map_err(|_| DriverError::Unavailable("fixed Add WGSL validation failed"))?;
-        let words = naga::back::spv::write_vec(
-            &module,
-            &validation,
-            &naga::back::spv::Options::default(),
-            Some(&naga::back::spv::PipelineOptions {
-                shader_stage: naga::ShaderStage::Compute,
-                entry_point: "add_i32".into(),
-            }),
-        )
-        .map_err(|_| DriverError::Unavailable("fixed Add SPIR-V emission failed"))?;
+    fn pipeline(&self, kernel: Kernel) -> vk::Pipeline {
+        match kernel {
+            Kernel::I32Add => self.add_pipeline,
+            Kernel::F32Mul => self.mul_pipeline,
+        }
+    }
 
+    fn create_pipelines(&mut self, enable_mul: bool) -> Result<(), DriverError> {
         let bindings = [0, 1, 2].map(|binding| {
             vk::DescriptorSetLayoutBinding::builder()
                 .binding(binding)
@@ -304,14 +331,26 @@ impl Device {
                 None,
             )
         })?;
-        let shader = vk_call("create Add shader module", unsafe {
-            self.raw
-                .create_shader_module(&vk::ShaderModuleCreateInfo::builder().code(&words), None)
-        })?;
+        self.add_pipeline = self.create_pipeline(Kernel::I32Add)?;
+        if enable_mul {
+            self.mul_pipeline = self.create_pipeline(Kernel::F32Mul)?;
+        }
+        Ok(())
+    }
+
+    fn create_pipeline(&self, kernel: Kernel) -> Result<vk::Pipeline, DriverError> {
+        let words = compile_shader(kernel)?;
+        let shader = vk_call(
+            kernel.label("create Add shader module", "create Mul shader module"),
+            unsafe {
+                self.raw
+                    .create_shader_module(&vk::ShaderModuleCreateInfo::builder().code(&words), None)
+            },
+        )?;
         let stage = vk::PipelineShaderStageCreateInfo::builder()
             .stage(vk::ShaderStageFlags::COMPUTE)
             .module(shader)
-            .name(c"add_i32")
+            .name(kernel.entry_point())
             .build();
         let pipeline = vk::ComputePipelineCreateInfo::builder()
             .stage(stage)
@@ -323,18 +362,81 @@ impl Device {
         };
         unsafe { self.raw.destroy_shader_module(shader, None) };
         match created {
-            Ok(pipelines) => {
-                self.pipeline = pipelines[0];
-                Ok(())
-            }
+            Ok(pipelines) => Ok(pipelines[0]),
             Err((partial, error)) => {
                 for pipeline in partial {
                     unsafe { self.raw.destroy_pipeline(pipeline, None) };
                 }
-                Err(driver_error("create Add pipeline", error))
+                Err(driver_error(
+                    kernel.label("create Add pipeline", "create Mul pipeline"),
+                    error,
+                ))
             }
         }
     }
+}
+
+impl Kernel {
+    fn label(self, add: &'static str, mul: &'static str) -> &'static str {
+        match self {
+            Self::I32Add => add,
+            Self::F32Mul => mul,
+        }
+    }
+
+    fn source(self) -> &'static str {
+        match self {
+            Self::I32Add => include_str!("add_i32.wgsl"),
+            Self::F32Mul => include_str!("multiply_f32.wgsl"),
+        }
+    }
+
+    fn entry_point(self) -> &'static CStr {
+        match self {
+            Self::I32Add => c"add_i32",
+            Self::F32Mul => c"multiply_f32",
+        }
+    }
+}
+
+fn compile_shader(kernel: Kernel) -> Result<Vec<u32>, DriverError> {
+    let source = kernel.source();
+    let module = naga::front::wgsl::parse_str(source).map_err(|_| {
+        DriverError::Unavailable(kernel.label(
+            "fixed Add WGSL parsing failed",
+            "fixed Mul WGSL parsing failed",
+        ))
+    })?;
+    let validation = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::empty(),
+    )
+    .validate(&module)
+    .map_err(|_| {
+        DriverError::Unavailable(kernel.label(
+            "fixed Add WGSL validation failed",
+            "fixed Mul WGSL validation failed",
+        ))
+    })?;
+    naga::back::spv::write_vec(
+        &module,
+        &validation,
+        &naga::back::spv::Options::default(),
+        Some(&naga::back::spv::PipelineOptions {
+            shader_stage: naga::ShaderStage::Compute,
+            entry_point: kernel
+                .entry_point()
+                .to_str()
+                .expect("fixed entry point is ASCII")
+                .into(),
+        }),
+    )
+    .map_err(|_| {
+        DriverError::Unavailable(kernel.label(
+            "fixed Add SPIR-V emission failed",
+            "fixed Mul SPIR-V emission failed",
+        ))
+    })
 }
 
 /// Owns the allocations referenced by one command buffer.
@@ -415,19 +517,7 @@ impl AddDriver for NativeDevice {
         plan: I32AddPlan,
         inputs: [&[u8]; 2],
     ) -> Result<NativeCommand, DriverError> {
-        self.ensure_usable()?;
-        plan.validate_inputs(inputs)
-            .map_err(|_| DriverError::Unavailable("Add input lengths differ from the plan"))?;
-        let slot = CommandSlot::reserve(&self.device)?;
-        let result = create_command(Rc::clone(&self.device), plan, inputs);
-        if matches!(&result, Err(DriverError::DeviceLost)) {
-            self.device.usable.set(false);
-        }
-        Ok(NativeCommand {
-            resources: Some(result?),
-            state: CommandState::Prepared,
-            _slot: slot,
-        })
+        self.prepare_kernel(Kernel::I32Add, plan.layout(), inputs)
     }
 
     fn submit(&mut self, command: &mut NativeCommand) -> Result<(), DriverError> {
@@ -455,7 +545,10 @@ impl AddDriver for NativeDevice {
                 self.device.usable.set(false);
                 Err(DriverError::DeviceLost)
             }
-            Err(error) => Err(driver_error("submit Add", error)),
+            Err(error) => Err(driver_error(
+                command.resources().kernel.label("submit Add", "submit Mul"),
+                error,
+            )),
         }
     }
 
@@ -484,7 +577,13 @@ impl AddDriver for NativeDevice {
                 self.device.usable.set(false);
                 Err(DriverError::DeviceLost)
             }
-            Err(error) => Err(driver_error("wait for Add", error)),
+            Err(error) => Err(driver_error(
+                command
+                    .resources()
+                    .kernel
+                    .label("wait for Add", "wait for Mul"),
+                error,
+            )),
         }
     }
 
@@ -502,6 +601,69 @@ impl AddDriver for NativeDevice {
             self.device.usable.set(false);
         }
         readback
+    }
+}
+
+impl NativeMulDevice {
+    /// Compile both fixed kernels on the explicitly selected device.
+    ///
+    /// # Safety
+    ///
+    /// The caller must provide an entry loaded from a trusted conforming
+    /// Vulkan implementation. Its ownership transfers to this object.
+    pub unsafe fn from_entry(
+        entry: VulkanEntry,
+        selection: DeviceSelection,
+    ) -> Result<Self, DriverError> {
+        Ok(Self(unsafe {
+            NativeDevice::initialize(entry, selection, true)?
+        }))
+    }
+
+    pub fn device_info(&self) -> &DeviceInfo {
+        self.0.device_info()
+    }
+}
+
+impl AddDriver for NativeMulDevice {
+    type Command = NativeCommand;
+
+    fn prepare(
+        &mut self,
+        plan: I32AddPlan,
+        inputs: [&[u8]; 2],
+    ) -> Result<NativeCommand, DriverError> {
+        self.0.prepare(plan, inputs)
+    }
+
+    fn submit(&mut self, command: &mut NativeCommand) -> Result<(), DriverError> {
+        self.0.submit(command)
+    }
+
+    fn wait(
+        &mut self,
+        command: &mut NativeCommand,
+        timeout_ns: u64,
+    ) -> Result<FenceState, DriverError> {
+        self.0.wait(command, timeout_ns)
+    }
+
+    fn readback(
+        &mut self,
+        command: &mut NativeCommand,
+        output: &mut [u8],
+    ) -> Result<usize, DriverError> {
+        self.0.readback(command, output)
+    }
+}
+
+impl MulDriver for NativeMulDevice {
+    fn prepare_mul(
+        &mut self,
+        plan: F32MulPlan,
+        inputs: [&[u8]; 2],
+    ) -> Result<NativeCommand, DriverError> {
+        self.0.prepare_kernel(Kernel::F32Mul, plan.layout, inputs)
     }
 }
 
@@ -523,6 +685,35 @@ fn driver_error(operation: &'static str, error: vk::Result) -> DriverError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multiply_shader_uses_only_core_u32_and_i32_arithmetic() {
+        const CAPABILITY: u32 = 17;
+        const TYPE_INT: u32 = 21;
+        const TYPE_FLOAT: u32 = 22;
+        const SHADER: u32 = 1;
+
+        let words = compile_shader(Kernel::F32Mul).unwrap();
+        assert_eq!(words[0], 0x07230203);
+        let mut capabilities = Vec::new();
+        let mut integer_types = Vec::new();
+        let mut remaining = &words[5..];
+        while let Some(&instruction) = remaining.first() {
+            let len = (instruction >> 16) as usize;
+            assert!((1..=remaining.len()).contains(&len));
+            let operands = &remaining[1..len];
+            match instruction & 0xffff {
+                CAPABILITY => capabilities.push(operands[0]),
+                TYPE_INT => integer_types.push((operands[1], operands[2])),
+                TYPE_FLOAT => panic!("binary32 word kernel requires no float types"),
+                _ => {}
+            }
+            remaining = &remaining[len..];
+        }
+        integer_types.sort_unstable();
+        assert_eq!(capabilities, [SHADER]);
+        assert_eq!(integer_types, [(32, 0), (32, 1)]);
+    }
 
     #[test]
     fn indeterminate_drain_requires_terminal_fence_status_to_release() {
