@@ -83,6 +83,89 @@ pub struct InferenceBinding<'a> {
     pub byte_len: u64,
 }
 
+/// Refusal to bind one invocation's payloads to a validated manifest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InferenceBindingError {
+    /// The supplied name is absent from the input namespace.
+    UnknownInput { supplied_index: usize },
+    /// The input was already supplied at an earlier position.
+    DuplicateInput {
+        supplied_index: usize,
+        input_index: usize,
+    },
+    /// No payload was supplied for the input at this graph position.
+    MissingInput { input_index: usize },
+    /// An input's payload length differs from its tensor byte extent.
+    InputLength {
+        input_index: usize,
+        expected: u64,
+        actual: usize,
+    },
+    /// The runtime returned a different number of outputs than declared.
+    OutputCount { expected: usize, actual: usize },
+    /// An output's payload length differs from its tensor byte extent.
+    OutputLength {
+        output_index: usize,
+        expected: u64,
+        actual: usize,
+    },
+}
+
+impl fmt::Display for InferenceBindingError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            Self::UnknownInput { supplied_index } => {
+                write!(
+                    f,
+                    "unknown input name at supplied position {supplied_index}"
+                )
+            }
+            Self::DuplicateInput {
+                supplied_index,
+                input_index,
+            } => {
+                write!(
+                    f,
+                    "input {input_index} repeated at supplied position {supplied_index}"
+                )
+            }
+            Self::MissingInput { input_index } => write!(f, "input {input_index} is missing"),
+            Self::InputLength {
+                input_index,
+                expected,
+                actual,
+            } => {
+                write!(
+                    f,
+                    "input {input_index} requires {expected} bytes and received {actual}"
+                )
+            }
+            Self::OutputCount { expected, actual } => {
+                write!(f, "expected {expected} outputs and received {actual}")
+            }
+            Self::OutputLength {
+                output_index,
+                expected,
+                actual,
+            } => {
+                write!(
+                    f,
+                    "output {output_index} requires {expected} bytes and received {actual}"
+                )
+            }
+        }
+    }
+}
+
+impl StdError for InferenceBindingError {}
+
+/// One named output with its borrowed, extent-checked little-endian payload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NamedInferenceOutput<'manifest, 'data> {
+    pub binding: InferenceBinding<'manifest>,
+    pub bytes: &'data [u8],
+}
+
 /// Owned graph and ordered names for frozen inference in another runtime.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InferenceManifest {
@@ -128,6 +211,79 @@ impl InferenceManifest {
             .iter()
             .zip(&self.graph.outputs)
             .map(|(name, id)| binding(name, &self.graph.tensors[id.0 as usize]))
+    }
+
+    /// Borrow exactly one payload per input and return them in graph input order.
+    /// The supplied pairs may be in any order. Name matching is case-sensitive.
+    pub fn bind_inputs<'data>(
+        &self,
+        inputs: &[(&str, &'data [u8])],
+    ) -> Result<Vec<&'data [u8]>, InferenceBindingError> {
+        use InferenceBindingError::{DuplicateInput, InputLength, MissingInput, UnknownInput};
+
+        let mut ordered = vec![None; self.input_names.len()];
+        for (supplied_index, &(name, bytes)) in inputs.iter().enumerate() {
+            let input_index = self
+                .input_names
+                .iter()
+                .position(|expected| expected == name)
+                .ok_or(UnknownInput { supplied_index })?;
+            let slot = &mut ordered[input_index];
+            if slot.is_some() {
+                return Err(DuplicateInput {
+                    supplied_index,
+                    input_index,
+                });
+            }
+            let expected = binding(name, &self.graph.inputs[input_index]).byte_len;
+            let actual = bytes.len();
+            if usize::try_from(expected) != Ok(actual) {
+                return Err(InputLength {
+                    input_index,
+                    expected,
+                    actual,
+                });
+            }
+            *slot = Some(bytes);
+        }
+        ordered
+            .into_iter()
+            .enumerate()
+            .map(|(input_index, bytes)| bytes.ok_or(MissingInput { input_index }))
+            .collect()
+    }
+
+    /// Attach the existing output names to positional runtime payloads.
+    /// The result is returned only after every count and byte-extent check.
+    pub fn bind_outputs<'manifest, 'data>(
+        &'manifest self,
+        outputs: &'data [impl AsRef<[u8]>],
+    ) -> Result<Vec<NamedInferenceOutput<'manifest, 'data>>, InferenceBindingError> {
+        use InferenceBindingError::{OutputCount, OutputLength};
+
+        let bindings = self.output_bindings();
+        let expected = bindings.len();
+        let actual = outputs.len();
+        if actual != expected {
+            return Err(OutputCount { expected, actual });
+        }
+        bindings
+            .zip(outputs)
+            .enumerate()
+            .map(|(output_index, (binding, output))| {
+                let bytes = output.as_ref();
+                let expected = binding.byte_len;
+                let actual = bytes.len();
+                if usize::try_from(expected) != Ok(actual) {
+                    return Err(OutputLength {
+                        output_index,
+                        expected,
+                        actual,
+                    });
+                }
+                Ok(NamedInferenceOutput { binding, bytes })
+            })
+            .collect()
     }
 }
 

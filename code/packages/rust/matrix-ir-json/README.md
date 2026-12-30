@@ -79,6 +79,12 @@ little-endian payloads to the selected runtime in binding order.
 Several output names can reference the same tensor. Use ASCII letters,
 digits, hyphens, underscores or periods for names.
 
+`bind_inputs` validates named byte slices and borrows them in graph input
+order. After inference, `bind_outputs` validates positional payloads and
+borrows them alongside their names and tensor descriptors. Neither method
+copies tensor bytes. A missing, duplicate, unknown, or malformed binding
+returns a typed error before the complete list is returned.
+
 ## Schema
 
 The JSON schema is intentionally close to the in-memory `Graph`

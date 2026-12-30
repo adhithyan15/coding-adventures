@@ -90,8 +90,8 @@ use matrix_ir::{Constant, DType, Graph, Op, Shape, Tensor, TensorId, WIRE_FORMAT
 
 mod inference_manifest;
 pub use inference_manifest::{
-    decode_inference_manifest, encode_inference_manifest, InferenceBinding, InferenceManifest,
-    InferenceManifestError, INFERENCE_MANIFEST_VERSION,
+    decode_inference_manifest, encode_inference_manifest, InferenceBinding, InferenceBindingError,
+    InferenceManifest, InferenceManifestError, NamedInferenceOutput, INFERENCE_MANIFEST_VERSION,
 };
 
 // ════════════════════════════════════════════════════════════════════
