@@ -462,3 +462,36 @@ def test_owned_replay_releases_preparation_at_handoffs(
         "shared": [0] if family != "linear" else [],
         "diagnose": [0],
     }
+
+
+def test_public_replay_streams_role_means_without_materialized_error_tuples(
+    owned_prefix,
+):
+    import math
+
+    inputs = _inputs(owned_prefix)
+    pins = _independent_pins(inputs)
+    fsum_callers = []
+
+    def observe(frame, event, argument):
+        if event == "c_call" and argument is math.fsum:
+            fsum_callers.append(
+                (frame.f_code.co_name, type(frame.f_locals.get("absolute_errors")))
+            )
+
+    previous = sys.getprofile()
+    try:
+        sys.setprofile(observe)
+        replay = _replay(owned_prefix, inputs, pins)
+    finally:
+        sys.setprofile(previous)
+
+    assert replay.diagnostic.failed_seeds == ()
+    assert [(row.train_count, row.validation_count) for row in replay.learned_seeds] == [
+        (153, 153),
+        (153, 153),
+        (153, 153),
+    ]
+    assert fsum_callers == [
+        ("_role_mean_absolute_error", type(iter(())))
+    ] * 6
