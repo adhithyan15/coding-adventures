@@ -391,6 +391,30 @@ kernel void cast_f32_to_f32(
     if (gid >= n) return;
     out[gid] = in[gid];
 }
+struct SliceArgs {
+    uint count;
+    uint input_extent;
+    uint output_extent;
+    uint inner;
+    uint start;
+    uint step;
+};
+
+// F32 words travel through uint loads/stores so even NaN payloads survive.
+kernel void slice_f32(
+    device const uint* in [[buffer(0)]],
+    device uint* out [[buffer(1)]],
+    constant SliceArgs& args [[buffer(2)]],
+    uint gid [[thread_position_in_grid]]
+) {
+    if (gid >= args.count) return;
+    uint position = gid / args.inner;
+    uint outer = position / args.output_extent;
+    uint selected = args.start + (position % args.output_extent) * args.step;
+    uint source = (outer * args.input_extent + selected) * args.inner + gid % args.inner;
+    out[gid] = in[source];
+}
+
 "#;
 
 /// Names of every kernel entry point in [`KERNELS_MSL`].  Used at
@@ -420,6 +444,7 @@ pub const KERNEL_ENTRY_POINTS: &[&str] = &[
     "transpose_f32",
     // broadcast
     "broadcast_f32",
+    "slice_f32",
     // cast (F32 output paths only — see KERNELS_MSL comment)
     "cast_u8_to_f32",
     "cast_i32_to_f32",

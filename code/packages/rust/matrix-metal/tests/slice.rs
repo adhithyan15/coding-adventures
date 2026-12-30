@@ -204,3 +204,85 @@ fn empty_slice_needs_no_buffers() {
     );
     assert_done(execute(&exec, graph));
 }
+
+#[test]
+fn slice_replays_bad_stride_control() {
+    let Some(exec) = device() else { return };
+    let input = buffer(&exec, &(0..16).collect::<Vec<_>>());
+    let output = buffer(&exec, &[ORIGINAL; 4]);
+    let graph = slice_graph((&[2, 4, 2], input), (&[2, 1, 2], output), [1, 0, 2, 2]);
+    assert_done(execute(&exec, graph));
+    // The solver's bad-stride control reads 2 in the third position.
+    assert_eq!(download(&exec, output, 4), [0, 1, 8, 9]);
+}
+
+#[test]
+fn generated_regions_agree_with_input_axis_filter() {
+    let Some(exec) = device() else { return };
+    let mut state = 0xbeef_f00du32;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state
+    };
+    for case in 0..256 {
+        let rank = (next() % 4 + 1) as usize;
+        let shape: Vec<_> = (0..rank).map(|_| next() % 7 + 1).collect();
+        let axis = (next() % rank as u32) as usize;
+        let start = next() % (shape[axis] + 1);
+        let end = start + next() % (shape[axis] + 1 - start);
+        let step = if case % 8 == 0 {
+            u32::MAX
+        } else {
+            next() % 7 + 1
+        };
+        let admitted: Vec<_> = (start..end).step_by(step as usize).collect();
+        let mut output_shape = shape.clone();
+        output_shape[axis] = admitted.len() as u32;
+        let input_words: Vec<_> = (0..shape.iter().product()).map(|_: u32| next()).collect();
+        let expected: Vec<_> = input_words
+            .iter()
+            .copied()
+            .enumerate()
+            .filter_map(|(flat, word)| {
+                let mut index = flat as u32;
+                for extent in shape[axis + 1..].iter().rev() {
+                    index /= extent;
+                }
+                admitted.contains(&(index % shape[axis])).then_some(word)
+            })
+            .collect();
+        let input = buffer(&exec, &input_words);
+        let output = buffer(&exec, &vec![ORIGINAL; expected.len().max(1)]);
+        let valid = slice_graph(
+            (&shape, input),
+            (&output_shape, output),
+            [axis as u32, start, end, step],
+        );
+        if case % 3 == 0 {
+            let invalid = slice_graph(
+                (&shape, input),
+                (&output_shape, output),
+                [axis as u32, start, end, 0],
+            );
+            assert!(matches!(
+                execute(&exec, invalid),
+                ExecutorResponse::Error { .. }
+            ));
+            assert_eq!(download(&exec, output, 1), [ORIGINAL]);
+        }
+        assert_done(execute(&exec, valid));
+        if expected.is_empty() {
+            assert_eq!(download(&exec, output, 1), [ORIGINAL]);
+        } else {
+            assert_eq!(
+                download(&exec, output, expected.len()),
+                expected,
+                "case {case}"
+            );
+        }
+        free(&exec, input);
+        free(&exec, output);
+    }
+}

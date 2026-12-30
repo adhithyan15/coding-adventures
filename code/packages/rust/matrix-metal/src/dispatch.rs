@@ -17,7 +17,7 @@
 use crate::buffers::BufferStore;
 use compute_ir::{ComputeGraph, PlacedOp, Residency, CPU_EXECUTOR};
 use executor_protocol::OpTiming;
-use matrix_ir::{Op, TensorId};
+use matrix_ir::{DType, Op, TensorId};
 use metal_compute::{MetalCommandQueue, MetalComputePipeline, MetalDevice};
 use std::collections::HashMap;
 
@@ -183,6 +183,15 @@ fn exec_compute(
             output,
             ..
         } => broadcast_dispatch(ctx, graph, *input, *output),
+
+        Op::Slice {
+            input,
+            axis,
+            start,
+            end,
+            step,
+            output,
+        } => slice_dispatch(ctx, graph, *input, *output, [*axis, *start, *end, *step]),
 
         // Cast: dtype conversion.  matrix-metal advertises only F32
         // as a supported output dtype, so the planner only routes
@@ -832,6 +841,89 @@ fn reduce_dispatch(
         enc.set_buffer(out_buf, 1);
         enc.set_bytes(&args, 2);
         enc.dispatch_threads_1d(numel_out, tg);
+    });
+    Ok(())
+}
+
+/// Validate the placed descriptors and buffers before giving them to Metal.
+fn slice_dispatch(
+    ctx: &mut DispatchCtx<'_>,
+    graph: &ComputeGraph,
+    input: TensorId,
+    output: TensorId,
+    region: [u32; 4],
+) -> Result<(), String> {
+    let in_t = graph.tensor(input).ok_or("slice input tensor not found")?;
+    let out_t = graph
+        .tensor(output)
+        .ok_or("slice output tensor not found")?;
+    let in_dims = &in_t.shape.dims;
+    let out_dims = &out_t.shape.dims;
+    let [axis, start, end, step] = region;
+    let axis = axis as usize;
+    if in_t.dtype != DType::F32 || out_t.dtype != DType::F32 {
+        return Err("matrix-metal slice requires F32 tensors".into());
+    }
+    if in_dims.len() > 4 || in_dims.len() != out_dims.len() || axis >= in_dims.len() {
+        return Err("matrix-metal slice requires equal ranks 1–4 and a valid axis".into());
+    }
+    let input_extent = in_dims[axis];
+    if step == 0 || start > end || end > input_extent {
+        return Err("matrix-metal slice received an invalid interval or step".into());
+    }
+    let output_extent = (end - start).div_ceil(step);
+    if in_dims
+        .iter()
+        .zip(out_dims)
+        .enumerate()
+        .any(|(i, (&src, &dst))| dst != if i == axis { output_extent } else { src })
+    {
+        return Err("matrix-metal slice output shape does not match the interval".into());
+    }
+    if out_dims.contains(&0) {
+        return Ok(());
+    }
+
+    let input_id = in_t.residency.buffer;
+    let output_id = out_t.residency.buffer;
+    if input_id == output_id {
+        return Err("matrix-metal slice requires separate input and output buffers".into());
+    }
+    let in_buf = ctx.buffers.get(input_id)?;
+    let out_buf = ctx.buffers.get(output_id)?;
+    // run() checks the logical size of every tensor against its 16 MiB limit.
+    let input_bytes = in_t
+        .shape
+        .byte_size(DType::F32)
+        .ok_or("slice input size overflow")?;
+    let output_bytes = out_t
+        .shape
+        .byte_size(DType::F32)
+        .ok_or("slice output size overflow")?;
+    if (in_buf.len() as u64) < input_bytes || (out_buf.len() as u64) < output_bytes {
+        return Err("matrix-metal slice buffer is shorter than its tensor".into());
+    }
+    let count = (output_bytes / DType::F32.size_bytes() as u64) as u32;
+    let inner = in_dims[axis + 1..].iter().product();
+    let mut args = [0u8; 24];
+    for (slot, value) in
+        args.chunks_exact_mut(4)
+            .zip([count, input_extent, output_extent, inner, start, step])
+    {
+        slot.copy_from_slice(&value.to_le_bytes());
+    }
+
+    let pipeline = ctx
+        .pipelines
+        .get("slice_f32")
+        .ok_or("slice_f32 pipeline not in cache")?;
+    let threads_per_group = pipeline.preferred_threads_1d();
+    ctx.queue.dispatch(|encoder| {
+        encoder.set_pipeline(pipeline);
+        encoder.set_buffer(in_buf, 0);
+        encoder.set_buffer(out_buf, 1);
+        encoder.set_bytes(&args, 2);
+        encoder.dispatch_threads_1d(count, threads_per_group);
     });
     Ok(())
 }
