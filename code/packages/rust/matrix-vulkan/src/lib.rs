@@ -181,8 +181,8 @@ struct Pending<C> {
 
 /// A selected Add device with a single outstanding command.
 pub struct I32AddExecutor<D: AddDriver> {
-    driver: D,
     pending: Option<Pending<D::Command>>,
+    driver: D,
     retired: bool,
 }
 
