@@ -586,6 +586,59 @@ def test_read_validated_artifact_accepts_owned_envelope_after_outer_digest():
     assert tuple(record.step for record in validated.checkpoints) == (0, 128, 256)
 
 
+@pytest.mark.parametrize(
+    ("specimen_mae", "family_mean_mae"),
+    [
+        pytest.param(3.0, 0.5, id="ordinary"),
+        pytest.param(
+            sys.float_info.max,
+            math.nextafter(float.fromhex("0x1.5555555555555p+1022"), 0.0),
+            id="one-ulp-below-largest-specimen-bound",
+        ),
+    ],
+)
+def test_read_validated_artifact_rejects_impossible_family_mean(
+    specimen_mae, family_mean_mae
+):
+    document = _owned_envelope()
+    comparison = document["comparison"]
+    comparison["specimen_mae_c"] = specimen_mae
+    comparison["family_mean_mae_c"] = family_mean_mae
+    encoded, digest = _owned_envelope_wire(document)
+
+    assert read_artifact(encoded, expected_sha256=digest) == document
+    with pytest.raises(ValueError, match="family mean MAE is below the specimen"):
+        read_validated_artifact(encoded, expected_sha256=digest)
+
+
+@pytest.mark.parametrize(
+    ("specimen_mae", "family_mean_mae"),
+    [
+        pytest.param(0.0, 0.0, id="zero"),
+        pytest.param(math.ulp(0.0), 0.0, id="rounds-to-zero"),
+        pytest.param(1.0, float.fromhex("0x1.5555555555555p-2"), id="rounded-third"),
+        pytest.param(
+            sys.float_info.max,
+            float.fromhex("0x1.5555555555555p+1022"),
+            id="rounded-third-of-largest-specimen",
+        ),
+    ],
+)
+def test_read_validated_artifact_accepts_rounded_minimum_family_mean(
+    specimen_mae, family_mean_mae
+):
+    document = _owned_envelope()
+    comparison = document["comparison"]
+    comparison["specimen_mae_c"] = specimen_mae
+    comparison["family_mean_mae_c"] = family_mean_mae
+    encoded, digest = _owned_envelope_wire(document)
+
+    validated = read_validated_artifact(encoded, expected_sha256=digest)
+
+    assert validated.document_json == encoded
+    assert validated.sha256 == digest
+
+
 def test_read_validated_artifact_rejects_outer_digest_and_schema_drift():
     encoded, _ = _owned_envelope_wire(_owned_envelope())
     with pytest.raises(ValueError, match="digest"):
