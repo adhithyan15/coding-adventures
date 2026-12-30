@@ -1,0 +1,28 @@
+import { articulationPoints, Graph, GraphRepr } from "@coding-adventures/graph";
+import assert from "node:assert/strict";
+
+assert.ok(import.meta.resolve("@coding-adventures/graph").includes("/node_modules/"));
+for (const repr of [GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX]) {
+  const left = { label: "same" };
+  const right = { label: "same" };
+  const middle = { label: "middle" };
+  const graph = new Graph<object>(repr);
+  graph.addEdge(left, middle, 0);
+  graph.addEdge(middle, right, 0);
+  graph.addEdge(middle, middle, 0);
+  let cuts = articulationPoints(graph);
+  assert.equal(cuts.size, 1);
+  assert.equal(cuts.has(middle), true);
+  assert.equal(cuts.has(left), false);
+  assert.equal(cuts.has(right), false);
+  graph.addEdge(left, right, 1);
+  assert.equal(articulationPoints(graph).size, 0);
+  graph.removeEdge(left, right);
+  cuts = articulationPoints(graph);
+  assert.equal(cuts.has(middle), true);
+  graph.removeNode(right);
+  assert.equal(articulationPoints(graph).size, 0);
+  graph.addNode(right);
+  assert.equal(articulationPoints(graph).size, 0);
+}
+console.log("installed TypeScript articulation consumer passed");
