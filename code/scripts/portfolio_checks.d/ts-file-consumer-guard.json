@@ -1,0 +1,7 @@
+{
+  "description": "Ratchet directed-graph source-consumer file dependency install and entry metadata",
+  "commands": [
+    ["code/scripts/ts_file_consumer_guard.py"],
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ts_file_consumer_guard.py"]
+  ]
+}
