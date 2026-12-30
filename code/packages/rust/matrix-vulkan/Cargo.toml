@@ -1,0 +1,18 @@
+[package]
+name = "matrix-vulkan"
+version = "0.1.0"
+edition = "2021"
+description = "Selected-device offscreen Vulkan I32 Add for a bounded MatrixIR graph"
+license = "MIT"
+
+[features]
+default = []
+native-vulkan = ["dep:ash", "dep:naga"]
+
+[dependencies]
+matrix-ir = { path = "../matrix-ir" }
+ash = { version = "=0.37.3", optional = true }
+naga = { version = "=0.19.2", features = ["wgsl-in", "spv-out"], optional = true }
+
+[dev-dependencies]
+matrix-cpu = { path = "../matrix-cpu" }

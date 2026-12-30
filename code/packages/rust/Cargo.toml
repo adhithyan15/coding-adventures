@@ -780,6 +780,7 @@ members = [
     "matrix-metal",
     "matrix-profile",
     "matrix-runtime",
+    "matrix-vulkan",
     "matrix-rust-napi",
     "matrix-rust-python",
     "matrix-rust-ruby-native",

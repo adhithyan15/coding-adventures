@@ -10548,6 +10548,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "matrix-vulkan"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "matrix-cpu",
+ "matrix-ir",
+ "naga",
+]
+
+[[package]]
 name = "matrix-rust-napi"
 version = "0.1.0"
 dependencies = [
