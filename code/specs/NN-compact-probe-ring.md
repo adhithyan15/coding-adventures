@@ -113,7 +113,9 @@ error order. Slot validation visits occupied slots in chronological order.
 For a scan with at least 32 occupied slots, one native batch reader per
 nonempty physical span reads the step ID and last bitmap byte from a bounded
 view. A wrapped full ring therefore uses two batch readers and carries the
-previous step across their boundary. Smaller scans use the direct slot loop.
+previous step across their boundary. For a smaller nonempty scan, derive the starting byte position once, advance
+by one fixed slot width, and wrap to the first slot only at the physical
+wire end. The empty scan performs no slot reads.
 The first invalid slot and the step-before-bitmap error order within each
 slot remain observable. The span views do not copy any occupied payload.
 An occupied slot with unused bits needs only its last bitmap byte. The
