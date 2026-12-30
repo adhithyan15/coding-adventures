@@ -415,7 +415,7 @@ public func connectedComponents(_ graph: Graph) -> [[String]] {
 public func hasCycle(_ graph: Graph) -> Bool {
     var visited = Set<String>()
     for start in graph.nodes() where !visited.contains(start) {
-        if visitCycle(graph, start, parent: nil, visited: &visited) {
+        if visitCycleIterative(graph, start, visited: &visited) {
             return true
         }
     }
@@ -460,14 +460,30 @@ private func edgeKey(_ left: String, _ right: String) -> String {
     return "\(ordered.0)\u{0}\(ordered.1)"
 }
 
-private func visitCycle(_ graph: Graph, _ node: String, parent: String?, visited: inout Set<String>) -> Bool {
-    visited.insert(node)
-    for neighbor in (try? graph.neighbors(of: node)) ?? [] {
-        if !visited.contains(neighbor) {
-            if visitCycle(graph, neighbor, parent: node, visited: &visited) {
-                return true
-            }
-        } else if neighbor != parent {
+private struct CycleFrame {
+    let node: String
+    let parent: String?
+    let neighbors: [String]
+    var nextNeighborIndex = 0
+}
+
+private func visitCycleIterative(_ graph: Graph, _ start: String, visited: inout Set<String>) -> Bool {
+    visited.insert(start)
+    var stack = [CycleFrame(node: start, parent: nil, neighbors: (try? graph.neighbors(of: start)) ?? [])]
+
+    while !stack.isEmpty {
+        let lastIndex = stack.count - 1
+        if stack[lastIndex].nextNeighborIndex == stack[lastIndex].neighbors.count {
+            stack.removeLast()
+            continue
+        }
+
+        let neighbor = stack[lastIndex].neighbors[stack[lastIndex].nextNeighborIndex]
+        stack[lastIndex].nextNeighborIndex += 1
+        if visited.insert(neighbor).inserted {
+            stack.append(CycleFrame(node: neighbor, parent: stack[lastIndex].node,
+                                    neighbors: (try? graph.neighbors(of: neighbor)) ?? []))
+        } else if neighbor != stack[lastIndex].parent {
             return true
         }
     }
