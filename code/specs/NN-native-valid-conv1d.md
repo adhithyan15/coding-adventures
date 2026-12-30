@@ -24,9 +24,10 @@ wider than the input, more than 256 taps, and nonfinite taps or bias.
 Before constructing the graph, use checked arithmetic to reject overflow
 or a combined logical tensor storage size over 64 MiB. For batch size
 `B`, input width `N`, and kernel width `K`, the graph materializes one
-input, `K + 2` one-element constants and `4K + 3` tensors of shape
-`[B, N-K+1]`. The limit counts each of those tensors even when the
-executor can reuse buffer memory.
+input and `4K + 3` tensors of shape `[B, N-K+1]`. Each of the `K + 2`
+one-element constants contributes two tensors to the budget: its literal and
+the output of its Const operation. The limit counts each tensor even when
+the executor can reuse buffer memory.
 
 The CPU proof runs the result through the public MatrixIR CPU executor and
 compares it to a scalar F32 oracle. For input rows `[1,3,-2,4,-1]` and

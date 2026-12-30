@@ -71,11 +71,12 @@ pub fn build_valid_conv1d_graph(
     let output_elements = u64::from(batch) * u64::from(output_width);
     // Each tap needs a slice, expanded tap, product and sum. Three more
     // output-shaped tensors hold expanded zero, expanded bias and the result.
-    // The small constants hold one value each: zero, bias and each tap.
+    // MatrixIR records both the literal and the Const output for each
+    // one-element constant (zero, bias and each tap).
     let total_elements = output_elements
         .checked_mul(u64::from(4 * taps + 3))
         .and_then(|elements| elements.checked_add(input_elements))
-        .and_then(|elements| elements.checked_add(u64::from(taps + 2)));
+        .and_then(|elements| elements.checked_add(u64::from(2 * (taps + 2))));
     if !total_elements
         .is_some_and(|count| count <= MAX_TENSOR_STORAGE_BYTES / DType::F32.size_bytes() as u64)
     {
