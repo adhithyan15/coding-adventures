@@ -18,9 +18,28 @@ pub struct NamedFixture {
 }
 
 pub fn named_fixture() -> NamedFixture {
-    // This exact fixture is also accepted by the MatrixIR V1 inference
-    // manifest reader. Legacy main already provides the graph decoder.
-    let manifest = parse(include_str!("../fixtures/named-bias.json")).unwrap();
+    let fixture = named_from_json(
+        include_str!("../fixtures/named-bias.json"),
+        &[
+            0xc080_0000,
+            0x8000_0000,
+            1,
+            1,
+            1,
+            0x3f80_0000,
+            0x7f80_0000,
+            0x3f80_0000,
+        ],
+    );
+    assert_eq!(fixture.graph.inputs[0].shape, Shape::from(&[8, 1]));
+    assert_eq!(fixture.input_name, "reading");
+    assert_eq!(fixture.output_names, ["prediction", "summary"]);
+    fixture
+}
+
+pub fn named_from_json(manifest: &str, input_words: &[u32]) -> NamedFixture {
+    // The portable inference manifest separates graph bytes and ordered names.
+    let manifest = parse(manifest).unwrap();
     let JsonValue::Object(fields) = &manifest else {
         panic!("fixture is not an object")
     };
@@ -47,25 +66,22 @@ pub fn named_fixture() -> NamedFixture {
     };
     let graph = matrix_ir_json::decode(&serialize(field("graph")).unwrap()).unwrap();
     graph.validate().unwrap();
-    assert_eq!(graph.inputs[0].shape, Shape::from(&[8, 1]));
+    assert_eq!(graph.inputs.len(), 1);
     assert_eq!(graph.inputs[0].dtype, DType::F32);
-    let input_name = names("input_names").remove(0);
+    let mut input_names = names("input_names");
+    assert_eq!(input_names.len(), 1);
+    let input_name = input_names.pop().unwrap();
     let output_names = names("output_names");
-    assert_eq!(input_name, "reading");
-    assert_eq!(output_names, ["prediction", "summary"]);
-    let input = [
-        0xc080_0000_u32,
-        0x8000_0000,
-        1,
-        1,
-        0x0000_0001,
-        0x3f80_0000,
-        0x7f80_0000,
-        0x3f80_0000,
-    ]
-    .into_iter()
-    .flat_map(u32::to_le_bytes)
-    .collect();
+    assert_eq!(output_names.len(), graph.outputs.len());
+    let input: Vec<_> = input_words
+        .iter()
+        .copied()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    assert_eq!(
+        graph.inputs[0].shape.byte_size(DType::F32),
+        Some(input.len() as u64)
+    );
     NamedFixture {
         graph,
         input_name,
@@ -166,7 +182,7 @@ pub fn replay<D: AddDevice + 'static>(
         graph: placed,
     });
     assert!(
-        matches!(&response, ExecutorResponse::DispatchDone { job_id: 12, timings } if timings.len() == 1),
+        matches!(&response, ExecutorResponse::DispatchDone { job_id: 12, timings } if timings.iter().map(|timing| timing.op_index as usize).eq((1..graph.ops.len()*2).step_by(2))),
         "{response:?}"
     );
     outputs

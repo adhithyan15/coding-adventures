@@ -5,7 +5,7 @@
 
 typedef struct {
     unsigned mode;
-    unsigned adds;
+    unsigned kernels;
 } Context;
 typedef struct {
     size_t length;
@@ -14,6 +14,7 @@ typedef struct {
 typedef struct {
     Context *context;
     Memory *args[3];
+    unsigned multiply;
 } Kernel;
 typedef struct {
     int status;
@@ -137,9 +138,15 @@ int clBuildProgram(void *program, unsigned count, void *const *devices,
     return 0;
 }
 void *clCreateKernel(void *ctx, const char *name, int *status) {
-    (void)name;
+    unsigned multiply = strcmp(name, "multiply_f32") == 0;
+    if ((!multiply && strcmp(name, "add_f32") != 0) ||
+        (multiply && ((Context *)ctx)->mode == 4)) {
+        *status = -46;
+        return NULL;
+    }
     Kernel *kernel = calloc(1, sizeof(*kernel));
     kernel->context = ctx;
+    kernel->multiply = multiply;
     *status = 0;
     return kernel;
 }
@@ -224,15 +231,15 @@ int clEnqueueNDRangeKernel(void *queue, void *kernel, unsigned dims,
     if (dims != 1 || ctx != value->context) {
         return -30;
     }
-    ctx->adds++;
-    if (ctx->mode == 0 && ctx->adds == 2) {
+    ctx->kernels++;
+    if (ctx->mode == 0 && ctx->kernels == 2) {
         return completion(event, -5);
     }
     for (size_t i = 0; i < global[0]; i++) {
         float a, b, c;
         memcpy(&a, value->args[0]->bytes + 4 * i, 4);
         memcpy(&b, value->args[1]->bytes + 4 * i, 4);
-        c = a + b;
+        c = value->multiply ? a * b : a + b;
         memcpy(value->args[2]->bytes + 4 * i, &c, 4);
     }
     return completion(event, 0);

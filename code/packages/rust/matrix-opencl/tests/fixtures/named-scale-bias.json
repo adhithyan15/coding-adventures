@@ -1,0 +1,98 @@
+{
+  "manifest_version": 1,
+  "graph": {
+    "matrix_ir_version": 1,
+    "tensors": [
+      {
+        "id": 0,
+        "dtype": "f32",
+        "shape": [
+          8,
+          1
+        ]
+      },
+      {
+        "id": 1,
+        "dtype": "f32",
+        "shape": [
+          8,
+          1
+        ]
+      },
+      {
+        "id": 2,
+        "dtype": "f32",
+        "shape": [
+          8,
+          1
+        ]
+      },
+      {
+        "id": 3,
+        "dtype": "f32",
+        "shape": [
+          8,
+          1
+        ]
+      },
+      {
+        "id": 4,
+        "dtype": "f32",
+        "shape": [
+          8,
+          1
+        ]
+      }
+    ],
+    "inputs": [
+      0
+    ],
+    "outputs": [
+      3,
+      4,
+      4
+    ],
+    "ops": [
+      {
+        "kind": "Mul",
+        "lhs": 0,
+        "rhs": 1,
+        "output": 3
+      },
+      {
+        "kind": "Add",
+        "lhs": 3,
+        "rhs": 2,
+        "output": 4
+      }
+    ],
+    "constants": [
+      {
+        "tensor_id": 1,
+        "dtype": "f32",
+        "shape": [
+          8,
+          1
+        ],
+        "bytes_hex": "00000040000000400000c03f0000003f0000004000006040000040c0000080bf"
+      },
+      {
+        "tensor_id": 2,
+        "dtype": "f32",
+        "shape": [
+          8,
+          1
+        ],
+        "bytes_hex": "0000803f0000008001000000000040800000803f000080bf0000003f0000803f"
+      }
+    ]
+  },
+  "input_names": [
+    "reading"
+  ],
+  "output_names": [
+    "scaled",
+    "prediction",
+    "summary"
+  ]
+}
