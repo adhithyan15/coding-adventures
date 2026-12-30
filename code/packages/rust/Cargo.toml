@@ -636,6 +636,7 @@ members = [
     "sql-codegen",
     "sql-vm",
     "ean-13",
+    "barcode-decode-1d",
     "epoll",
     "macos-job-backend-launchd-files",
     "linux-job-backend-systemd-files",
