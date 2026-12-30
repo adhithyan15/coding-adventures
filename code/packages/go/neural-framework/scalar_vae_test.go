@@ -79,6 +79,7 @@ func TestScalarVAESavedNoiseNN17(t *testing.T) {
 			GradientCheck struct {
 				Epsilon    float64
 				Analytical []float64
+				Numerical  []float64
 			} `json:"gradient_check"`
 			UpdatedParameters vaeFixtureParameters `json:"updated_parameters"`
 		}
@@ -87,7 +88,8 @@ func TestScalarVAESavedNoiseNN17(t *testing.T) {
 		t.Fatal(err)
 	}
 	if fixture.SchemaVersion != 1 || fixture.Tolerance != 1e-9 ||
-		len(fixture.Expected.GradientCheck.Analytical) != 6 {
+		len(fixture.Expected.GradientCheck.Analytical) != 6 ||
+		len(fixture.Expected.GradientCheck.Numerical) != 6 || fixture.Expected.GradientCheck.Epsilon != 1e-6 {
 		t.Fatal("unexpected NN17 fixture format")
 	}
 	checkTrace := func(trace nf.ScalarVAETrace, expected map[string]float64) {
@@ -124,6 +126,12 @@ func TestScalarVAESavedNoiseNN17(t *testing.T) {
 	}
 	for i, value := range vaeCoefficients(trained.Gradient) {
 		mustVAEApprox(t, "analytic gradient", value, fixture.Expected.GradientCheck.Analytical[i], fixture.Tolerance)
+		up, down := vaeCoefficients(parameters), vaeCoefficients(parameters)
+		up[i] += fixture.Expected.GradientCheck.Epsilon
+		down[i] -= fixture.Expected.GradientCheck.Epsilon
+		one := []nf.ScalarVAEExample{example}
+		numeric := (vaeLossOracle(up, one, beta) - vaeLossOracle(down, one, beta)) / (up[i] - down[i])
+		mustVAEApprox(t, "fixture central difference", numeric, fixture.Expected.GradientCheck.Numerical[i], fixture.Tolerance)
 	}
 	after, err := next.Evaluate(example, beta)
 	if err != nil {

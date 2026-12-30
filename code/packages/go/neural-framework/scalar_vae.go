@@ -34,6 +34,7 @@ type ScalarVAEBatchResult struct {
 	Gradient                     ScalarVAEParameters
 }
 
+// ScalarVAEErrorKind classifies a rejected evaluation or update.
 type ScalarVAEErrorKind string
 
 const (
