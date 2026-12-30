@@ -5,8 +5,9 @@ can ask `matrix_runtime::materialize_literal_broadcasts` to prepare
 an owned MatrixIR graph before placement. This opt-in operation is
 separate from the normal cost-based planner.
 
-If the profile supports Broadcast, or does not support Const, the
-graph is returned unchanged. For a target supporting Const but not
+If the profile supports Broadcast, does not support Const, or the graph
+has no Broadcast operation, the pass returns without validating or
+changing the graph. For a target supporting Const but not
 Broadcast, a broadcast is eligible only when its input directly
 names a declared literal or the result of a preceding Const and the
 expanded tensor is nonempty and fits the target's dtype, rank and
@@ -41,9 +42,9 @@ bytes, 2,097,152 index steps and 1,024 new literals per graph.
 One element costs `max(1, rank)` index steps. This accounts for
 expanded bytes only. The original output tensor and its allocation
 already existed in the graph. All counts and fresh IDs are checked
-before any bytes are expanded. A malformed graph, exhausted budget,
-or unavailable allocation returns an error and leaves the original
-graph and its existing literals unchanged.
+before any bytes are expanded. During preparation, a malformed graph,
+exhausted budget, or unsuccessful buffer reservation returns an error
+and leaves the original graph and its existing literals unchanged.
 
 The report contains the number of replacements, newly added bytes,
 and index work consumed. A prepared graph may still require a

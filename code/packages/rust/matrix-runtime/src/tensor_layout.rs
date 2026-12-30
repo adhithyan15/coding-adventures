@@ -1,4 +1,7 @@
 //! Row-major byte layout shared by CPU execution and target preparation.
+//!
+//! Low-level layout routines assume compatible shapes, representable
+//! element and byte counts, and enough bytes in the logical input prefix.
 
 /// Compute strides for a row-major shape.  `dims = [d0, d1, ..., dr-1]` →
 /// `strides = [d1*d2*...*dr-1, d2*...*dr-1, ..., 1]`.

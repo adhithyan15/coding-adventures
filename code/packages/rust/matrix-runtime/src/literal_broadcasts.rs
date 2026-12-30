@@ -85,6 +85,7 @@ struct Replacement {
 /// Broadcast. Dynamic broadcasts and already-supported operations remain intact.
 ///
 /// This opt-in pass preserves all existing tensor IDs and graph bindings.
+/// If preparation is unnecessary, it returns without validating the graph.
 /// The graph's logical contents remain unchanged when preparation fails.
 pub fn materialize_literal_broadcasts(
     graph: &mut Graph,
@@ -166,16 +167,17 @@ pub fn materialize_literal_broadcasts(
             expanded.dtype.size_bytes(),
             &mut bytes,
         );
-        staged.push(Constant {
-            tensor: expanded,
+        let literal = Constant {
+            tensor: expanded.clone(),
             bytes,
-        });
+        };
+        staged.push((expanded, literal));
     }
     reserve(&mut graph.tensors, plan.len())?;
     reserve(&mut graph.constants, plan.len())?;
-    for (replacement, literal) in plan.into_iter().zip(staged) {
+    for (replacement, (tensor, literal)) in plan.into_iter().zip(staged) {
         let constant = graph.constants.len() as u32;
-        graph.tensors.push(literal.tensor.clone());
+        graph.tensors.push(tensor);
         graph.constants.push(literal);
         graph.ops[replacement.operation] = Op::Const {
             constant,
