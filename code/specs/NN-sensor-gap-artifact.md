@@ -35,8 +35,14 @@ Count an exact ASCII string's UTF-8 bytes from its length without allocating
 an encoded copy or walking its characters in Python. Check each string once
 before writing its canonical JSON token. Non-ASCII strings retain bounded
 UTF-8 byte counting and surrogate rejection. Escape expansion still counts
-toward the aggregate wire cap. The reader retains its lexical, canonical, and
-digest checks. During lexical scanning, advance across each contiguous run
+toward the aggregate wire cap. After that validation, a string of at least
+32 characters consisting entirely of unescaped ASCII from 0x20 through 0x7F
+(excluding quote and backslash) is emitted in chunks of at most 1024 bytes.
+The quotes and every payload chunk pass through the existing aggregate cap.
+Short strings and strings containing escapes or non-ASCII characters keep
+the same canonical emission rules and validation order.
+
+The reader retains its lexical, canonical, and digest checks. During lexical scanning, advance across each contiguous run
 of unescaped ASCII from 0x20 through 0x7F, excluding the quote and
 backslash, using its matched span as its UTF-8 byte count. The scanner
 does not copy the run or UTF-8 encode its individual characters. At
