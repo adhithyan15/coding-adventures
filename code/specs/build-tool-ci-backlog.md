@@ -1,5 +1,13 @@
 # Build-tool CI backlog
 
+- [ ] Restack optional Java, Kotlin and Dart conformance selectors on current
+  main so direct port source paths, not package-closure membership, select
+  their steps. Preserve neutral Go conformance and prerequisite-closed BUILD
+  scheduling. Require normal complete-tree Java graph negative, direct port
+  positives, registry self-change, full Go and global gates before release.
+  See [direct-input spec](VER-CI-OPTIONAL-BUILD-TOOL-DIRECT-INPUTS.md) and
+  `VER-CI-OPTIONAL-BUILD-TOOL-DIRECT-INPUTS` in the verification backlog.
+
 - [ ] Add selective native CI checks for the remaining supported build-tool
   ports (C#, F#, Elixir, Haskell, Lua, Perl, Python, Ruby, Rust, Swift, and
   TypeScript) when each lane has a stable CI toolchain and test command. Each

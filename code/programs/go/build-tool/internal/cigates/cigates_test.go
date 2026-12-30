@@ -1011,8 +1011,38 @@ func TestBuildToolPortConformanceSelectorsStayIndependent(t *testing.T) {
 	assertSelection("Java package", map[string]bool{"java/programs/build-tool": true}, []string{"code/programs/java/build-tool/src/Main.java"}, false, ports[0])
 	assertSelection("Kotlin package", map[string]bool{"kotlin/programs/build-tool": true}, []string{"code/programs/kotlin/build-tool/src/Main.kt"}, false, ports[1])
 	assertSelection("Dart package", map[string]bool{"dart/programs/build-tool": true}, []string{"code/programs/dart/build-tool/lib/build_tool.dart"}, false, ports[2])
+	assertSelection("Java direct path alone", map[string]bool{}, []string{"code/programs/java/build-tool/src/Main.java"}, false, ports[0])
+	assertSelection("Kotlin direct path alone", map[string]bool{}, []string{"code/programs/kotlin/build-tool/src/Main.kt"}, false, ports[1])
+	assertSelection("Dart direct path alone", map[string]bool{}, []string{"code/programs/dart/build-tool/lib/build_tool.dart"}, false, ports[2])
 	assertSelection("Go remains the primary builder", map[string]bool{"go/programs/build-tool": true}, []string{"code/programs/go/build-tool/internal/plan/plan.go"}, true)
 	assertSelection("shared fixture", map[string]bool{}, []string{"code/specs/fixtures/build-tool-v1/cases/graph-empty.json"}, true)
+	// Shared inputs can affect all three optional packages without direct port edits.
+	portClosure := map[string]bool{
+		"java/programs/build-tool":   true,
+		"kotlin/programs/build-tool": true,
+		"dart/programs/build-tool":   true,
+	}
+	boundary := []string{"code/specs/fixtures/build-tool-v1/repository-source-input-boundary.json"}
+	assertSelection("shared boundary with affected ports", portClosure, boundary, true)
+	assertSelection("Java graph with affected ports", portClosure, []string{"code/packages/java/graph/src/main/java/Graph.java"}, false)
+	// Restore the historical clauses in an isolated registry copy and run the
+	// same production predicate to reproduce the false positive.
+	legacy := &Registry{SchemaVersion: reg.SchemaVersion, Gates: make(map[string]Gate, len(reg.Gates))}
+	for id, gate := range reg.Gates {
+		legacy.Gates[id] = gate
+	}
+	packages := []string{"java/programs/build-tool", "kotlin/programs/build-tool", "dart/programs/build-tool"}
+	for i, id := range ports {
+		gate := legacy.Gates[id]
+		gate.Packages = []string{packages[i]}
+		legacy.Gates[id] = gate
+	}
+	old := mustEvaluate(t, legacy, portClosure, boundary, false)
+	for _, id := range ports {
+		if !old[id] {
+			t.Errorf("historical package clause did not reproduce %s false positive", id)
+		}
+	}
 	assertSelection("shared runner", map[string]bool{}, []string{"code/scripts/build_tool_conformance.py"}, true)
 	assertSelection("near path", map[string]bool{}, []string{"code/programs/java/build-tooling/src/Main.java"}, false)
 }
