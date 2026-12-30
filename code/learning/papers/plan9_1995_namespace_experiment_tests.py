@@ -162,6 +162,9 @@ def serialized_report_binds_every_schedule_and_named_witness(_ctx):
     actual_keys = [row["schedule"] for row in document["schedules"]]
     assert len(actual_keys) == len(set(actual_keys)) == 16
     assert set(actual_keys) == expected_keys
+    for row in document["schedules"]:
+        assert_run_matches_literals(row["serial"], row["schedule"], "serial")
+        assert_run_matches_literals(row["retained"], row["schedule"], "retained")
     assert document["results_per_policy"] == 256
     assert document["probes_per_policy"] == 384
     assert document["total_serial_installations"] == 40
