@@ -45,6 +45,8 @@ Each graph table is limited to 2,048 records. Each binding
 direction has at most 256 entries. Tensor ranks are at most 16.
 One tensor may describe up to 16 MiB, the tensor table up to 64 MiB
 of logical storage, and the stored literal byte arrays up to 512 KiB.
+Output bindings may request up to 64 MiB in total, counting aliases at
+each requested position.
 Variable-length operand lists carry at most 16,384 items in aggregate.
 Explicit reduction axes must be distinct. The limits apply to this
 container only. They estimate neither executor resident memory nor
