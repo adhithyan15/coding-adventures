@@ -572,6 +572,30 @@ into the cache.
 > mirror this plumbing in matrix-metal with an MSL emitter cached
 > by handle.
 
+### CPU specialised buffer transactions
+
+An installed CPU `DispatchSpecialised` callback works on a private
+logical snapshot of the executor's complete `BufferStore`. The callback
+sees the same IDs, bytes, lengths, and aliases as at entry. It can write,
+allocate, resize, free, or replace the store, including entries outside
+the evaluation's input and output lists. Success publishes the callback's
+complete resulting buffer store before returning `DispatchDone`.
+
+If the callback returns an error or unwinds with a catchable Rust panic,
+the executor returns `RUNTIME_ERROR` for the request and keeps the buffer
+store from before the call. This restores the bytes, allocation lengths,
+and presence of every buffer, including when the callback moves its
+snapshot out. Disposing of an opaque panic payload whose destructor
+panics must also leave the executor able to serve later requests.
+Unknown handles continue to use `NOT_IMPLEMENTED`.
+
+A snapshot shares the map and all payloads at entry. The first mutation
+of a shared map copies buffer metadata and references. Mutable access to
+a shared payload makes a private copy of that payload. Untouched payload
+bytes remain shared. The transaction is local to CPU executor buffer
+state. Effects outside the store, process termination, and panics that
+abort instead of unwinding are outside this contract.
+
 > **Implementation status (Phase 4 minimum-viable landed — first real backend Specialiser)**:
 > `matrix_cpu::CpuSpecialiser` ships as the workspace's first real
 > `Specialiser` impl (previously every test and demo used
