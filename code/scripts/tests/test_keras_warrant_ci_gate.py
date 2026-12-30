@@ -182,7 +182,9 @@ def require_payloads(ci: str) -> None:
 def require_metadata_binding(ci: str, catalogue: object) -> None:
     contracts = job(ci, "contracts")
     header = contracts.split("    steps:\n", 1)[0]
-    admitted = {"name", "needs", "runs-on", "timeout-minutes", "permissions"}
+    admitted = {"name", "needs", "runs-on", "timeout-minutes", "permissions", "outputs"}
+    assert not any(line.startswith("    if:") for line in header), "metadata job suppression/header differs"
+    assert not any(line.startswith("    env:") for line in header), "metadata job suppression/header differs"
     for line in header.splitlines():
         if line.startswith("    ") and not line.startswith("     ") and not line.lstrip().startswith("#"):
             assert line.strip().split(":", 1)[0] in admitted, "metadata job suppression/header differs"
@@ -191,7 +193,12 @@ def require_metadata_binding(ci: str, catalogue: object) -> None:
     metadata = contracts.split(marker, 1)[1].split("\n      - name:", 1)[0]
     assert "        run: |\n" in metadata, "required metadata run missing"
     before_run, shell = metadata.split("        run: |\n", 1)
-    assert not before_run.strip(), "metadata step suppression/header differs"
+    assert before_run == (
+        "        id: metadata-contracts\n"
+        + "        if: needs.detect.outputs.contracts_required == 'true'\n"
+        + "        env:\n"
+        + "          BENCHMARK_CONTENT_DIFF_BASE: ${{ needs.detect.outputs.metadata_diff_base }}\n"
+    ), "metadata step suppression, selector, or benchmark scope differs"
     active = [line.strip() for line in shell.splitlines()
               if line.strip() and not line.lstrip().startswith("#")]
     assert active.count(DISPATCH) == 1, "required catalogue dispatcher missing/redirected/masked"

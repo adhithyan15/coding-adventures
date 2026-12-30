@@ -443,6 +443,13 @@ var (
 		"code/scripts/tfv.py",
 		"code/scripts/bootstrap_harness_conformance.py",
 	}
+	// The Python BUILD runs the focused TF01 and fuzz-v1 oracle suites. The
+	// shared corpus selectors still select the native consumers independently.
+	pythonBootstrapOraclePaths = []string{
+		"code/scripts/tests/test_bootstrap_harness_conformance.py",
+		"code/scripts/fuzz_conformance.py",
+		"code/scripts/tests/test_fuzz_conformance.py",
+	}
 	// pbtV1CorpusPaths is the shared property-engine conformance corpus
 	// (VER05 section 6). python/test-bootstrap's tests/test_pbt_corpus.py reads
 	// cases.json from the repository root, so an edit selects that package;
@@ -2850,6 +2857,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    testBootstrapPaths,
 	},
 	{
+		name:     "python/test-bootstrap",
+		language: "python",
+		inputs:   "the TF01 and fuzz-v1 oracle suites run by Python BUILD",
+		matches:  isPythonBootstrapOracleInput,
+		paths:    pythonBootstrapOraclePaths,
+	},
+	{
 		name:     "go/test-bootstrap",
 		language: "go",
 		inputs:   "the shared pbt-v1 property-engine conformance corpus",
@@ -4971,13 +4985,17 @@ func isDartFuzzV1Cases(changed string) bool {
 //	code/scripts/bootstrap_harness_conformance.py        → true
 //	code/specs/fixtures/test-bootstrap-v10/cases.json    → false
 //	code/specs/fixtures/ct-compare-v1/cases.json         → false
-//	code/scripts/tests/test_bootstrap_harness_conformance.py → false
+//	code/scripts/tests/test_bootstrap_harness_conformance.py → false (Python only)
 func isTestBootstrapInput(changed string) bool {
 	switch changed {
 	case "code/scripts/tfv.py", "code/scripts/bootstrap_harness_conformance.py":
 		return true
 	}
 	return strings.HasPrefix(changed, "code/specs/fixtures/test-bootstrap-v1/")
+}
+
+func isPythonBootstrapOracleInput(changed string) bool {
+	return slices.Contains(pythonBootstrapOraclePaths, changed)
 }
 
 // isGoFuzzReferenceVectors reports whether a changed path is the Go fuzz engine's
