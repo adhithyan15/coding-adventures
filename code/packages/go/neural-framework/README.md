@@ -37,6 +37,15 @@ go run ./cmd/xor
 python ../../../scripts/validate_neural_framework_go.py
 ```
 
+[NN11's Go GRU](../../../specs/NN11-go-vector-gru-training.md) trains
+fixed-length scalar-input sequences with vector hidden states. Construct an
+immutable model with `NewGRU(steps, parameters)`, read each chronological state
+with `Predict(sequence)`, and obtain all gate adjoints with
+`Gradients(sequence, target)`. For final-state supervision,
+`next, trace, err := model.SGD(sequence, target, rate)` returns a new model.
+The reset gates act on recurrent sources and update gates write the candidate.
+Each gate takes H input weights, H biases and H×H source-major recurrent weights.
+
 `go run ./cmd/xor --resume` accepts only a checkpoint JSON document on stdin
 and advances exactly one step. The receipt contains `checkpoint`,
 `predictions`, `initial_loss`, and `final_loss`. This proves native training

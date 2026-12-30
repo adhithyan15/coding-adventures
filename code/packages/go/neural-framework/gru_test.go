@@ -207,6 +207,43 @@ func TestGRUTransactionalSGDAndResultOwnership(t *testing.T) {
 	}
 }
 
+func TestGRURejectsLateUpdateAndPreservesSignedZero(t *testing.T) {
+	zero := math.Copysign(0, -1)
+	p := GRUParameters{
+		Reset:     GRUGate{[]float64{zero}, []float64{zero}, []float64{zero}},
+		Update:    GRUGate{[]float64{0}, []float64{0}, []float64{0}},
+		Candidate: GRUGate{[]float64{0}, []float64{0}, []float64{1.9}},
+	}
+	m, err := NewGRU(1, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, target := []float64{.1}, []float64{2}
+	g, err := m.Gradients(input, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only the final candidate bias leaves the domain. Earlier updates
+	// include a real change to the update bias and candidate input weight.
+	const rate = 4
+	if v := -rate * g.Parameters.Update.Bias[0]; v <= 0 || v > 2 {
+		t.Fatalf("control must change an earlier parameter within the domain: %g", v)
+	}
+	if v := 1.9 - rate*g.Parameters.Candidate.Bias[0]; v <= 2 {
+		t.Fatalf("control must reject final candidate bias: %g", v)
+	}
+	if next, _, err := m.SGD(input, target, rate); next != nil || !errors.Is(err, ErrInvalid) {
+		t.Fatal("accepted partially staged update")
+	}
+	parameters := m.Parameters()
+	if !reflect.DeepEqual(parameters, p) || !math.Signbit(parameters.Reset.Input[0]) {
+		t.Fatal("late update failure changed the receiver")
+	}
+	if next, _, err := m.SGD(input, target, .05); next == nil || err != nil {
+		t.Fatalf("valid update retry failed: %v", err)
+	}
+}
+
 func TestGRUBoundedValuesAndMalformedShapes(t *testing.T) {
 	for _, steps := range []int{-1, 0, 17, math.MaxInt} {
 		if m, err := NewGRU(steps, gruFixture()); m != nil || !errors.Is(err, ErrInvalid) {
