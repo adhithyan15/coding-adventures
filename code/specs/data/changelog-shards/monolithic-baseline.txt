@@ -5072,7 +5072,6 @@ code/packages/swift/md5-native
 code/packages/swift/micro-qr
 code/packages/swift/microbenchmark
 code/packages/swift/mosaic-flux-swiftui
-code/packages/swift/neural-graph-vm
 code/packages/swift/neural-network
 code/packages/swift/note-frequency
 code/packages/swift/pbkdf2

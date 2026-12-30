@@ -1,5 +1,3 @@
-# Changelog - neural-graph-vm
-
 ## [Unreleased]
 
 ### Changed
