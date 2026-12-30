@@ -13,6 +13,7 @@ from adj_er_research.inline_overlay import (
     BATCH_SIZE,
     KEEP,
     LIMIT,
+    Hit,
     InlineRequest,
     load_profile,
 )
@@ -254,3 +255,33 @@ def test_profile_rejects_a_non_regular_file(tmp_path):
     os.mkfifo(profile)
     with pytest.raises(ValueError, match="inline file must be regular"):
         load_profile(profile)
+
+
+def test_duplicate_field_cannot_displace_a_compatible_locator():
+    request = InlineRequest("aa  bb", {"threshold": 0.30})
+    request.hits.extend(
+        [
+            Hit(0, 2, "dyspnea", "present", 0.81),
+            Hit(4, 6, "dyspnea", "present", 0.90),
+            Hit(0, 2, "confusion", "present", 0.79),
+        ]
+    )
+    assert request.combine([]) == [
+        {"field": "confusion", "value": "present", "span": [0, 2]},
+        {"field": "dyspnea", "value": "present", "span": [4, 6]},
+    ]
+
+
+def test_unusable_repair_cannot_block_an_eligible_locator():
+    request = InlineRequest("aa  bb", {"threshold": 0.30})
+    request.hits.extend(
+        [
+            Hit(0, 2, "dyspnea", "present", 0.90),
+            Hit(0, 2, "confusion", "present", 0.79),
+        ]
+    )
+    existing = [{"field": "dyspnea", "value": "absent", "span": [4, 6]}]
+    assert request.combine(existing) == [
+        {"field": "confusion", "value": "present", "span": [0, 2]},
+        *existing,
+    ]

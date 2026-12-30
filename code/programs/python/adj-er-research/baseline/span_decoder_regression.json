@@ -1,0 +1,41 @@
+{
+  "baseline": "archived version-one prose span repair",
+  "candidate": "field-constrained selection with singleton repair eligibility",
+  "changed_case_new_hypotheses": 0,
+  "dataset": "frozen synthetic span-repair TEST",
+  "platform": "Apple M2 Max macOS arm64 CPU",
+  "program_outputs": {
+    "forced": {
+      "archived_exact": 18,
+      "archived_false": 128,
+      "calls": 672,
+      "candidate_exact": 18,
+      "candidate_false": 129,
+      "changed_facts": 1,
+      "changed_native_proofs": 1,
+      "changed_native_results": 1,
+      "checked_citations": 1484,
+      "native_exact_delta": 0,
+      "notes": 168
+    },
+    "learned": {
+      "archived_exact": 17,
+      "archived_false": 113,
+      "calls": 311,
+      "candidate_exact": 17,
+      "candidate_false": 114,
+      "changed_facts": 1,
+      "changed_native_proofs": 1,
+      "changed_native_results": 1,
+      "checked_citations": 1388,
+      "native_exact_delta": 0,
+      "notes": 168
+    }
+  },
+  "resident_limits": [
+    1,
+    2
+  ],
+  "routes_and_cache_events_match_at_same_limit": true,
+  "routes_facts_proofs_and_results_match_between_limits": true
+}

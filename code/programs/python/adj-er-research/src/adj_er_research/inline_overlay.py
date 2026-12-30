@@ -5,6 +5,7 @@ import os
 import re
 from bisect import bisect_right
 from collections import namedtuple
+from functools import cache
 from hashlib import sha256
 from io import BytesIO
 from itertools import batched, islice
@@ -93,6 +94,37 @@ def interval_path(hits, threshold):
             path.append(index)
             index = previous[index]
     return best[-1], path
+
+
+def _field_interval_path(hits, threshold):
+    """Choose compatible intervals while reserving at most one hit per field."""
+    masks = {field: 1 << i for i, field in enumerate(sorted({h.field for h in hits}))}
+    if len(masks) == len(hits):
+        return interval_path(hits, threshold)[1]
+
+    ends = [hit.end for hit in hits]
+    previous = [bisect_right(ends, hit.start, 0, i) for i, hit in enumerate(hits)]
+
+    # Each request retains at most five hits for each of four experts. The
+    # mask covers only the fixed evidence fields. It records fields already
+    # taken to the right of the prefix under consideration.
+    @cache
+    def best(length, used):
+        if not length:
+            return 0.0, ()
+        i = length - 1
+        hit = hits[i]
+        skip = best(i, used)
+        bit = masks[hit.field]
+        if used & bit:
+            return skip
+        subtotal, prefix = best(previous[i], used | bit)
+        take = subtotal + hit.score - threshold
+        return (take, (*prefix, i)) if take > skip[0] else skip
+
+    _, path = best(len(hits), 0)
+    best.cache_clear()
+    return path
 
 
 def overlap(left, right):
@@ -288,10 +320,21 @@ class InlineRequest:
     def combine(self, facts):
         threshold = self.config["threshold"]
         ordered = sorted(self.hits, key=lambda h: (h.end, h.start, h.field, h.value))
-        _, indices = interval_path(ordered, threshold)
-        suggestions = [
-            {"field": h.field, "value": h.value, "span": [h.start, h.end]}
-            for h in (ordered[i] for i in indices)
-        ]
-        suggestions.sort(key=lambda f: (f["field"], f["span"]))
-        return repair(facts, suggestions)
+        eligible, suggestions = [], []
+        for hit in ordered:
+            if hit.score <= threshold:
+                continue
+            item = {
+                "field": hit.field,
+                "value": hit.value,
+                "span": [hit.start, hit.end],
+            }
+            if item in facts or item not in repair(facts, [item]):
+                continue
+            eligible.append(hit)
+            suggestions.append(item)
+
+        # Singleton repair checks protect incumbent facts. Nonoverlap and
+        # one proposal per field let those same changes coexist in the result.
+        indices = _field_interval_path(eligible, threshold)
+        return repair(facts, [suggestions[i] for i in indices])

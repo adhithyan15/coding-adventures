@@ -395,8 +395,11 @@ The version-one profile adds a 64-unit NumPy head to each expert's existing
 page. The router and compact reader use the existing dispatch path. With
 prose dispatch, each expert scores the original UTF-8 source while its
 complete page is resident. The added head can refine a nested locator when
-the field and state agree and can add a finding for a missing field. Native
-ADJ still derives conclusions and uncertainty from the resulting evidence.
+the field and state agree and can add a finding for a missing field. The
+decoder considers only usable proposals and jointly selects non-overlapping
+citations with at most one change per field. It maximizes the combined score
+above the configured threshold. Native ADJ still derives conclusions and
+uncertainty from the resulting evidence.
 
 Use the existing architecture extra for NumPy 2.2.6. A prepared model
 directory has its usual JSON pages plus inline.json and the four NPZ files
@@ -427,3 +430,11 @@ from 87 to 90. The gain concentrated in complete sentences. Inline fragments
 went from four to three exact matches out of 120. Forced routing and the
 cache and proof comparisons are in
 [the aggregate results](baseline/span_repair_results.json).
+
+The field-constrained decoder was replayed against the archived model weights
+on the same 168 notes with each resident limit. Learned and forced routing
+retained their 311 and 672 calls, respectively. The decoder changed one
+result in each mode, with one additional false finding and the same exact
+finding and native result counts. Cache events matched at a fixed limit.
+The archive remains the reference for the earlier span-repair measurements.
+[Decoder regression](baseline/span_decoder_regression.json)
