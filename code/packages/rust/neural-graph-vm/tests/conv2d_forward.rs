@@ -88,7 +88,7 @@ fn asymmetric_taps_packed_bytes_and_batch_layout_are_exact() {
     let output = lowered.graph.tensor(lowered.output).unwrap();
     assert_eq!(output.shape, Shape::from(&[2, 1, 2, 1]));
     assert_eq!(output.dtype, DType::F32);
-    assert_eq!(lowered.graph.ops.len(), 8);
+    assert_eq!(lowered.graph.ops.len(), 7);
     let packed = &lowered.graph.constants[0];
     assert_eq!(packed.tensor.shape, Shape::from(&[6, 2]));
     let words: Vec<_> = packed
@@ -130,10 +130,10 @@ fn strides_floor_partial_windows_and_keep_channels_distinct() {
     );
     let actual = execute(&lowered.graph, shape, &input);
     assert_close(&actual, &reference(shape, &input, &kernel, &bias));
-    for (pixel, pair) in input.chunks_exact_mut(2).enumerate() {
+    for (pixel, pair) in input.as_chunks_mut::<2>().0.iter_mut().enumerate() {
         let (y, x) = (pixel / 6 % 5, pixel % 6);
         if y == 4 || x == 5 {
-            pair.copy_from_slice(&[32.0, -32.0]);
+            *pair = [32.0, -32.0];
         }
     }
     assert_eq!(execute(&lowered.graph, shape, &input), actual);
@@ -207,7 +207,7 @@ fn resource_caps_admit_last_batch_and_reject_the_next() {
     assert_eq!(error, Conv2dError::WorkLimit);
     assert!(error.to_string().contains("multiply"));
 
-    let storage_shape = dimensions([19, 16, 16, 4], [2, 1, 4], [1, 1]);
+    let storage_shape = dimensions([22, 16, 16, 4], [2, 1, 4], [1, 1]);
     let graph = build_valid_conv2d_graph(storage_shape, &[0.0; 32], &[0.0; 4])
         .unwrap()
         .graph;
@@ -217,9 +217,9 @@ fn resource_caps_admit_last_batch_and_reject_the_next() {
         .map(|t| t.shape.byte_size(t.dtype).unwrap())
         .sum();
     assert_eq!(graph.constants[0].bytes.len(), 1024 * 960 * 4);
-    assert_eq!(bytes, 8_384_800);
+    assert_eq!(bytes, 8_382_496);
     let next = Conv2dShape {
-        batch: 20,
+        batch: 23,
         ..storage_shape
     };
     let error = build_valid_conv2d_graph(next, &[0.0; 32], &[0.0; 4]).unwrap_err();
@@ -291,7 +291,7 @@ fn malformed_shapes_coefficients_and_payloads_fail_before_execution() {
     assert_eq!(error, Conv2dError::InputLength);
     assert!(error.to_string().contains("length"));
     let mut seed = 649_u32;
-    for index in 0..480 {
+    for index in 0_usize..480 {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         let value = match index % 7 {
             0 => f32::NAN,
@@ -302,7 +302,7 @@ fn malformed_shapes_coefficients_and_payloads_fail_before_execution() {
         let mut kernel = [1.0; 4];
         let mut bias = [0.0];
         let mut features = input;
-        if index % 2 == 0 {
+        if index.is_multiple_of(2) {
             kernel[index % 4] = value;
         } else {
             bias[0] = value;
@@ -321,4 +321,17 @@ fn malformed_shapes_coefficients_and_payloads_fail_before_execution() {
             assert!(sample.to_string().contains("finite"));
         }
     }
+}
+
+#[test]
+fn largest_batch_of_full_resolution_keeps_metal_extent_limits() {
+    let shape = dimensions([256, 16, 16, 1], [1, 1, 1], [1, 1]);
+    let g = build_valid_conv2d_graph(shape, &[32.0], &[-32.0])
+        .unwrap()
+        .graph;
+    let output = g.tensor(g.outputs[0]).unwrap();
+    assert_eq!(output.shape, Shape::from(&[256, 16, 16, 1]));
+    assert!(g.tensors.iter().all(|tensor| {
+        tensor.shape.rank() <= 4 && tensor.shape.dims.iter().all(|&dim| dim <= 2048)
+    }));
 }

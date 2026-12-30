@@ -52,6 +52,9 @@ pub struct Module {
     pub functions: Vec<Function>,
 }
 
+/// Bounded native F32 lowering for valid spatial convolution.
+pub mod conv2d_forward;
+
 pub fn compile_neural_network_to_bytecode(network: &NeuralNetwork) -> Result<Module, String> {
     compile_neural_graph_to_bytecode(&network.graph)
 }
