@@ -220,11 +220,14 @@ class MetadataContractScopeTests(unittest.TestCase):
         for binding in (
             "contracts_required: ${{ steps.metadata-scope.outputs.required }}",
             "BENCHMARK_CONTENT_DIFF_BASE: ${{ needs.detect.outputs.metadata_diff_base }}",
+            "metadata_contracts_result: ${{ steps.metadata-contracts.outcome }}",
+            "METADATA_CONTRACTS_RESULT: ${{ needs.contracts.outputs.metadata_contracts_result || 'skipped' }}",
+            "if: needs.detect.outputs.contracts_required == 'true'",
             "DAILY: ${{ steps.detect-main.outputs.cross_os_full }}",
             'PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}',
             "CONTRACTS_REQUIRED: ${{ needs.detect.outputs.contracts_required }}",
             (
-                'case "$CONTRACTS_REQUIRED:$CONTRACTS_RESULT" in\n'
+                'case "$CONTRACTS_REQUIRED:$METADATA_CONTRACTS_RESULT" in\n'
                 "            true:success|false:skipped) ;;"
             ),
         ):

@@ -370,16 +370,15 @@ class CIGateRegistryTests(unittest.TestCase):
         body = self._job_body("contracts")
         self.assertIn("\n    steps:\n", body)
         job_header = body.split("\n    steps:\n", 1)[0]
-        self.assertEqual(
-            re.findall(r"(?m)^    if:.*$", job_header),
-            ["    if: needs.detect.outputs.contracts_required == 'true'"],
-        )
-
+        self.assertNotRegex(job_header, r"(?m)^    (?:if|env):")
         marker = "      - name: Verify repo-wide metadata contracts\n"
         self.assertEqual(body.count(marker), 1, "metadata step must be unique")
         step = body.split(marker, 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn(
+            "        if: needs.detect.outputs.contracts_required == 'true'\n",
+            step,
+        )
         self.assertIn("        run: |\n", step)
-        self.assertNotRegex(step.split("        run: |\n", 1)[0], r"(?m)^        if:")
         commands = (
             "python3 code/scripts/commonmark_conformance.py",
             "python3 -m unittest discover -s code/scripts/tests -p 'test_commonmark_conformance.py'",

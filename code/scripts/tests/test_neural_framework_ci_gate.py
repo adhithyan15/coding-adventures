@@ -408,16 +408,21 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
             WINDOWS_PR_SHARDED="false",
         )
         scope_cases = (
-            ("true", "success", True),
-            ("false", "skipped", True),
-            ("true", "skipped", False),
-            ("true", "cancelled", False),
-            ("false", "failure", False),
-            ("false", "success", False),
-            ("", "skipped", False),
+            ("true", "success", "success", True),
+            ("false", "success", "skipped", True),
+            ("true", "success", "skipped", False),
+            ("true", "success", "cancelled", False),
+            ("true", "failure", "success", False),
+            ("false", "failure", "skipped", False),
+            ("false", "success", "success", False),
+            ("", "success", "skipped", False),
         )
-        for required, result, accepted in scope_cases:
-            with self.subTest(contracts_required=required, contracts_result=result):
+        for required, job_result, metadata_result, accepted in scope_cases:
+            with self.subTest(
+                contracts_required=required,
+                contracts_result=job_result,
+                metadata_result=metadata_result,
+            ):
                 completed = subprocess.run(
                     ["bash", "-euo", "pipefail", "-c", script],
                     env={
@@ -430,7 +435,8 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
                         "BUILD_TOOL_SOURCE_REGISTRY_REQUIRED": "false",
                         "CONSUMER_VALIDATION_RESULT": "skipped",
                         "CONTRACTS_REQUIRED": required,
-                        "CONTRACTS_RESULT": result,
+                        "CONTRACTS_RESULT": job_result,
+                        "METADATA_CONTRACTS_RESULT": metadata_result,
                     },
                     capture_output=True,
                     text=True,

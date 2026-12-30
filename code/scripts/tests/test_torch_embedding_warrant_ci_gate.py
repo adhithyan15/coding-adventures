@@ -66,6 +66,8 @@ raise SystemExit(not result.wasSuccessful())
         self.assertEqual(
             logical_lines,
             [marker.rstrip("\n"),
+             ("        if: needs.detect.outputs.contracts_required == 'true' || "
+              "needs.detect.outputs.run_contracts_capability_cage == 'true'"),
              ("        run: python3 -m pip install --disable-pip-version-check --quiet "
               "jsonschema==4.26.0")],
             "bootstrap accepts only its canonical name and plain pinned run command",
@@ -117,7 +119,12 @@ raise SystemExit(not result.wasSuccessful())
         contracts = job(self.ci, "contracts")
         metadata = contracts.split("      - name: Verify repo-wide metadata contracts\n", 1)[1]
         metadata = metadata.split("\n      - name:", 1)[0]
-        self.assertNotIn("        if:", metadata)
+        self.assertTrue(metadata.startswith(
+            "        id: metadata-contracts\n"
+            "        if: needs.detect.outputs.contracts_required == 'true'\n"
+            "        env:\n"
+            "          BENCHMARK_CONTENT_DIFF_BASE: ${{ needs.detect.outputs.metadata_diff_base }}\n"
+        ))
         self.assertNotIn("continue-on-error", metadata)
         self.assertIn("          python3 code/scripts/portfolio_checks.py\n", metadata)
         registration = json.loads(
