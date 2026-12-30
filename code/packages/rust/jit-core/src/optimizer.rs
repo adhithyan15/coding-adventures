@@ -53,8 +53,8 @@
 //! Both passes are O(n) — linear in the number of instructions.  They are
 //! idempotent: running twice produces the same result as running once.
 
-use std::collections::{HashMap, HashSet};
 use crate::cir::{CIRInstr, CIROperand};
+use std::collections::{HashMap, HashSet};
 
 // ---------------------------------------------------------------------------
 // Foldable operations
@@ -65,9 +65,8 @@ use crate::cir::{CIRInstr, CIROperand};
 /// The map value is the base op name stripped of the `_{type}` suffix
 /// (e.g. `"add"` covers `"add_u8"`, `"add_u16"`, `"add_f64"`, …).
 const FOLDABLE_OPS: &[&str] = &[
-    "add", "sub", "mul", "div", "mod",
-    "and", "or", "xor", "shl", "shr",
-    "cmp_eq", "cmp_ne", "cmp_lt", "cmp_le", "cmp_gt", "cmp_ge",
+    "add", "sub", "mul", "div", "mod", "and", "or", "xor", "shl", "shr", "cmp_eq", "cmp_ne",
+    "cmp_lt", "cmp_le", "cmp_gt", "cmp_ge",
 ];
 
 fn base_op(op: &str) -> &str {
@@ -77,7 +76,8 @@ fn base_op(op: &str) -> &str {
     if let Some(pos) = op.rfind('_') {
         let suffix = &op[pos + 1..];
         let known_types = [
-            "u4","u8","u16","u32","u64","i8","i16","i32","i64","bool","f32","f64","str","any","void",
+            "u4", "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "bool", "f32", "f64",
+            "str", "any", "void",
         ];
         if known_types.contains(&suffix) {
             return &op[..pos];
@@ -119,8 +119,18 @@ impl CIROptimizer {
     /// Run constant folding then dead-code elimination.
     ///
     /// Returns the optimised CIR.  The input `ir` is consumed.
+    ///
+    /// The default integer mode applies (see [`Self::run_with_mode`]).
     pub fn run(&self, ir: Vec<CIRInstr>) -> Vec<CIRInstr> {
-        let folded = self.constant_fold(ir);
+        self.run_with_mode(ir, false)
+    }
+
+    /// Run constant folding then dead-code elimination under an integer
+    /// mode: `u8_wrap` forces every integer op to 8-bit wrap-and-mask
+    /// (Tetrad mode), matching the interpreter's `IntWidth::from_hint(_,
+    /// true)`. `JITCore` passes the VM's flag here.
+    pub fn run_with_mode(&self, ir: Vec<CIRInstr>, u8_wrap: bool) -> Vec<CIRInstr> {
+        let folded = self.constant_fold(ir, u8_wrap);
         self.dead_code_eliminate(folded)
     }
 
@@ -135,7 +145,7 @@ impl CIROptimizer {
     /// 1. `is_foldable(instr.op)` is `true`, AND
     /// 2. `instr.srcs.len() >= 2`, AND
     /// 3. Both `srcs[0]` and `srcs[1]` are literals (not variables).
-    fn constant_fold(&self, ir: Vec<CIRInstr>) -> Vec<CIRInstr> {
+    fn constant_fold(&self, ir: Vec<CIRInstr>, u8_wrap: bool) -> Vec<CIRInstr> {
         // We keep a "known constant" map: register name → CIROperand literal.
         // Every `const_<t>` with a single literal source is added here so
         // subsequent instructions can propagate the constant.
@@ -180,7 +190,7 @@ impl CIROptimizer {
 
             // Try to fold if the instruction is foldable and has two literal srcs.
             let folded_literal = if is_foldable(&instr.op) && instr.srcs.len() >= 2 {
-                try_fold_binary(&instr)
+                try_fold_binary(&instr, u8_wrap)
             } else {
                 None
             };
@@ -188,7 +198,12 @@ impl CIROptimizer {
             if let (Some(literal), Some(dest)) = (folded_literal, &instr.dest) {
                 // Replace with const_<type>; `dest` now holds a known constant.
                 let const_op = const_op_for_ty(&instr.ty);
-                let new_instr = CIRInstr::new(const_op, Some(dest.clone()), vec![literal.clone()], instr.ty.clone());
+                let new_instr = CIRInstr::new(
+                    const_op,
+                    Some(dest.clone()),
+                    vec![literal.clone()],
+                    instr.ty.clone(),
+                );
                 known.insert(dest.clone(), literal);
                 out.push(new_instr);
             } else if instr.op.starts_with("const_")
@@ -267,11 +282,19 @@ impl CIROptimizer {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/// Attempt to constant-fold a binary instruction.
+/// Attempt to constant-fold a binary instruction under an integer mode.
 ///
 /// Returns `Some(CIROperand)` — the computed literal result — if both
 /// sources are literals and the operation is supported.
-fn try_fold_binary(instr: &CIRInstr) -> Option<CIROperand> {
+///
+/// Exact-or-trap (vm-core `int_ops`): a full-width op whose exact result
+/// does not fit — `MAX + 1`, `MIN * -1`, `MIN / -1`, a shift amount outside
+/// `0..64` — does NOT fold, so the emitted checked op traps at run time
+/// exactly like the interpreter tier. A silent wrapped constant here would
+/// bypass the trap the emitter guarantees (#24322). Narrow ops (and every
+/// op under `u8_wrap`, which forces U8) wrap then mask, matching the
+/// wrapping opcode plus `MASK_WIDTH` the emitter produces.
+fn try_fold_binary(instr: &CIRInstr, u8_wrap: bool) -> Option<CIROperand> {
     let a = &instr.srcs[0];
     let b = &instr.srcs[1];
     let base = base_op(&instr.op);
@@ -279,28 +302,88 @@ fn try_fold_binary(instr: &CIRInstr) -> Option<CIROperand> {
 
     // Integer × integer folds.
     if let (CIROperand::Int(ai), CIROperand::Int(bi)) = (a, b) {
+        // Effective width: `u8_wrap` forces U8 (Tetrad mode), else the
+        // instruction's type (narrow unsigned types mask, the rest is
+        // full-width exact-or-trap — vm-core `int_ops`).
+        let bits: Option<u32> = if u8_wrap {
+            Some(8)
+        } else {
+            narrow_bits_of_ty(ty)
+        };
+        let masked = |v: i64| match bits {
+            Some(w) => v & ((1i64 << w) - 1),
+            None => v,
+        };
+        // `checked_*` is `None` exactly when the interpreter traps, so a
+        // `None` here refuses the fold and the trap fires at run time.
         let result: Option<i64> = match base {
-            "add" => Some(ai.wrapping_add(*bi)),
-            "sub" => Some(ai.wrapping_sub(*bi)),
-            "mul" => Some(ai.wrapping_mul(*bi)),
-            "div" => if *bi != 0 { Some(ai.wrapping_div(*bi)) } else { None },
-            "mod" => if *bi != 0 { Some(ai.wrapping_rem(*bi)) } else { None },
-            "and" => Some(ai & bi),
-            "or"  => Some(ai | bi),
-            "xor" => Some(ai ^ bi),
-            "shl" => Some(ai.wrapping_shl((*bi as u32).min(63))),
-            "shr" => Some((((*ai) as u64).wrapping_shr((*bi as u32).min(63))) as i64),
+            "add" => match bits {
+                Some(_) => Some(masked(ai.wrapping_add(*bi))),
+                None => ai.checked_add(*bi),
+            },
+            "sub" => match bits {
+                Some(_) => Some(masked(ai.wrapping_sub(*bi))),
+                None => ai.checked_sub(*bi),
+            },
+            "mul" => match bits {
+                Some(_) => Some(masked(ai.wrapping_mul(*bi))),
+                None => ai.checked_mul(*bi),
+            },
+            "div" => {
+                // `MIN / -1` traps at every width (vm-core `checked_div`),
+                // so it refuses the fold even narrow — the emitter answers
+                // with the checked opcode plus mask.
+                if *bi == 0 || (*ai == i64::MIN && *bi == -1) {
+                    None
+                } else {
+                    match bits {
+                        Some(_) => Some(masked(ai.wrapping_div(*bi))),
+                        None => ai.checked_div(*bi),
+                    }
+                }
+            }
+            "mod" => {
+                // `MIN % -1` is 0 in every tier, not a trap — only a zero
+                // divisor refuses the fold.
+                if *bi == 0 {
+                    None
+                } else {
+                    Some(masked(ai.wrapping_rem(*bi)))
+                }
+            }
+            "and" => Some(masked(ai & bi)),
+            "or" => Some(masked(ai | bi)),
+            "xor" => Some(masked(ai ^ bi)),
+            "shl" => {
+                // Guarded amount at every width (vm-core
+                // `check_shift_amount`); `wrapping_shl` with a valid amount
+                // is the exact shift, then mask.
+                let w = bits.unwrap_or(64);
+                if *bi < 0 || (*bi as u64) >= w as u64 {
+                    None
+                } else {
+                    Some(masked(ai.wrapping_shl(*bi as u32)))
+                }
+            }
+            "shr" => {
+                // Arithmetic shift like the interpreter (`wrapping_shr` on
+                // i64), guarded and masked — the old logical-shift fold
+                // diverged on negative operands.
+                let w = bits.unwrap_or(64);
+                if *bi < 0 || (*bi as u64) >= w as u64 {
+                    None
+                } else {
+                    Some(masked(ai.wrapping_shr(*bi as u32)))
+                }
+            }
             _ => None,
         };
         if let Some(v) = result {
-            // The fold must produce exactly what the *compiled* instruction
-            // would have produced.  `generic_jit` follows every narrow
-            // `add_u8` / `sub_u8` / `shl_u4` ... with a `MASK_WIDTH`, so the
-            // result is reduced modulo 2^width.  Folding with plain i64
-            // wrapping arithmetic skipped that reduction: `200u8 + 100u8`
-            // became the constant 300 and `0u8 - 1` became -1, silently
-            // diverging from the interpreter (#21512).
-            return Some(CIROperand::Int(wrap_to_width(v, ty)));
+            // The fold must produce exactly what the instruction computes at
+            // run time in this mode: `masked` above reduces narrow results
+            // modulo 2^width (the old silent divergence #21512), and
+            // full-width overflow refuses the fold so the trap survives.
+            return Some(CIROperand::Int(v));
         }
         // Boolean comparisons over integers.
         let bool_result: Option<bool> = match base {
@@ -350,7 +433,7 @@ fn try_fold_binary(instr: &CIRInstr) -> Option<CIROperand> {
         let bi = *bb as i64;
         let result: Option<i64> = match base {
             "and" => Some(ai & bi),
-            "or"  => Some(ai | bi),
+            "or" => Some(ai | bi),
             "xor" => Some(ai ^ bi),
             _ => None,
         };
@@ -374,20 +457,20 @@ fn try_fold_binary(instr: &CIRInstr) -> Option<CIROperand> {
     None
 }
 
-/// Reduce `v` modulo 2^width for the narrow unsigned types the compiled tier
-/// masks (`u4`/`u8`/`u16`/`u32`); every other type keeps full machine width.
+/// Bit-width of the narrow unsigned types the compiled tier masks
+/// (`u4`/`u8`/`u16`/`u32`); every other type is full width (`None`).
 ///
 /// This is the constant-folding twin of `narrow_width_bits` + `MASK_WIDTH` in
-/// `generic_jit` and of vm-core's `mask_result`: all three MUST agree, or a
-/// folded constant differs from the value the same instruction computes at run
-/// time.
-fn wrap_to_width(v: i64, ty: &str) -> i64 {
+/// `generic_jit` and of vm-core's `IntWidth::from_hint`: all three MUST
+/// agree, or a folded constant differs from the value the same instruction
+/// computes at run time.
+fn narrow_bits_of_ty(ty: &str) -> Option<u32> {
     match ty {
-        "u4" => v & 0xF,
-        "u8" => v & 0xFF,
-        "u16" => v & 0xFFFF,
-        "u32" => v & 0xFFFF_FFFF,
-        _ => v,
+        "u4" => Some(4),
+        "u8" => Some(8),
+        "u16" => Some(16),
+        "u32" => Some(32),
+        _ => None,
     }
 }
 
@@ -429,7 +512,11 @@ mod tests {
         assert!(opt.len() < 4, "unused constants should be eliminated");
         let ret = opt.iter().find(|i| i.op == "ret_u8").unwrap();
         // The ret's src should be the folded literal 8.
-        assert_eq!(ret.srcs[0], CIROperand::Int(8), "ret should have folded literal");
+        assert_eq!(
+            ret.srcs[0],
+            CIROperand::Int(8),
+            "ret should have folded literal"
+        );
     }
 
     #[test]
@@ -441,7 +528,6 @@ mod tests {
             ("add_u8", "u8", 200, 100, 44),
             ("sub_u8", "u8", 0, 1, 255),
             ("mul_u8", "u8", 16, 17, 16),
-            ("shl_u8", "u8", 1, 8, 0),
             ("add_u4", "u4", 15, 3, 2),
             ("sub_u4", "u4", 3, 5, 14),
             ("add_u16", "u16", 65535, 2, 1),
@@ -450,6 +536,60 @@ mod tests {
             ("sub_i64", "i64", 0, 1, -1),
         ];
         for (op, ty, a, b, want) in cases {
+            let cir = vec![
+                CIRInstr::new(format!("const_{ty}"), Some("a"), ints(&[*a]), *ty),
+                CIRInstr::new(format!("const_{ty}"), Some("b"), ints(&[*b]), *ty),
+                CIRInstr::new(*op, Some("z"), vars(&["a", "b"]), *ty),
+                CIRInstr::new(format!("ret_{ty}"), None::<&str>, vars(&["z"]), *ty),
+            ];
+            let opt = CIROptimizer::new().run(cir);
+            let ret = opt.iter().find(|i| i.op.starts_with("ret_")).unwrap();
+            assert_eq!(ret.srcs[0], CIROperand::Int(*want), "{op}({a}, {b})");
+        }
+    }
+
+    #[test]
+    fn trappable_folds_are_refused_so_the_trap_survives() {
+        // Exact-or-trap: a fold must never produce a value the run time
+        // would trap on. These cases stay unfolded (`ret` keeps the variable)
+        // so the emitted checked op traps exactly like the interpreter.
+        // (`shl_u8(1, 8)` used to fold to 0; the interpreter traps it —
+        // shift amounts outside `0..bits` are `Trap.Overflow` at every width.)
+        let cases: &[(&str, &str, i64, i64)] = &[
+            ("add_i64", "i64", i64::MAX, 1),
+            ("sub_i64", "i64", i64::MIN, 1),
+            ("mul_i64", "i64", i64::MIN, -1),
+            ("div_i64", "i64", i64::MIN, -1),
+            ("div_i64", "i64", 1, 0),
+            ("div_u8", "u8", i64::MIN, -1),
+            ("shl_u8", "u8", 1, 8),
+            ("shl_i64", "i64", 1, 64),
+            ("shl_i64", "i64", 1, -1),
+            ("shr_i64", "i64", i64::MIN, 64),
+        ];
+        for (op, ty, a, b) in cases {
+            let cir = vec![
+                CIRInstr::new(format!("const_{ty}"), Some("a"), ints(&[*a]), *ty),
+                CIRInstr::new(format!("const_{ty}"), Some("b"), ints(&[*b]), *ty),
+                CIRInstr::new(*op, Some("z"), vars(&["a", "b"]), *ty),
+                CIRInstr::new(format!("ret_{ty}"), None::<&str>, vars(&["z"]), *ty),
+            ];
+            let opt = CIROptimizer::new().run(cir);
+            let ret = opt.iter().find(|i| i.op.starts_with("ret_")).unwrap();
+            assert_eq!(
+                ret.srcs[0],
+                CIROperand::Var("z".into()),
+                "{op}({a}, {b}) folded but must trap at run time"
+            );
+        }
+        // In-range shifts still fold — arithmetically, like the interpreter.
+        let folded: &[(&str, &str, i64, i64, i64)] = &[
+            ("shl_u8", "u8", 1, 7, 128),
+            ("shl_i64", "i64", 1, 62, 1i64 << 62),
+            ("shr_i64", "i64", -8, 2, -2),
+            ("shr_u8", "u8", 128, 1, 64),
+        ];
+        for (op, ty, a, b, want) in folded {
             let cir = vec![
                 CIRInstr::new(format!("const_{ty}"), Some("a"), ints(&[*a]), *ty),
                 CIRInstr::new(format!("const_{ty}"), Some("b"), ints(&[*b]), *ty),
@@ -475,7 +615,11 @@ mod tests {
         let opt = CIROptimizer::new().run(cir);
         // Only ret_bool should survive; it should have the folded literal.
         let ret = opt.iter().find(|i| i.op == "ret_bool").unwrap();
-        assert_eq!(ret.srcs[0], CIROperand::Bool(true), "ret should have folded bool");
+        assert_eq!(
+            ret.srcs[0],
+            CIROperand::Bool(true),
+            "ret should have folded bool"
+        );
     }
 
     #[test]
@@ -517,23 +661,36 @@ mod tests {
             CIRInstr::new("const_u8", Some("a"), ints(&[5]), "u8"),
             // Use a call_runtime with "a" as a variable src — call_runtime is
             // side-effectful so it won't be propagated away.
-            CIRInstr::new("call_runtime", Some("_r"), vec![
-                CIROperand::Var("generic_foo".into()),
-                CIROperand::Var("a".into()),
-            ], "any"),
+            CIRInstr::new(
+                "call_runtime",
+                Some("_r"),
+                vec![
+                    CIROperand::Var("generic_foo".into()),
+                    CIROperand::Var("a".into()),
+                ],
+                "any",
+            ),
             CIRInstr::new("ret_void", None::<&str>, vec![], "void"),
         ];
         let opt = CIROptimizer::new().run(cir);
         // call_runtime is side-effectful; "a" appears as its src with a
         // known const value, which gets propagated into call_runtime's args.
         // After propagation, "a" is no longer in used → const_u8 a is DCE'd.
-        assert!(opt.iter().any(|i| i.op == "call_runtime"), "call_runtime must survive");
+        assert!(
+            opt.iter().any(|i| i.op == "call_runtime"),
+            "call_runtime must survive"
+        );
     }
 
     #[test]
     fn dce_keeps_side_effectful_ops() {
         let cir = vec![
-            CIRInstr::new("call_runtime", Some("_"), vars(&["generic_add", "a", "b"]), "any"),
+            CIRInstr::new(
+                "call_runtime",
+                Some("_"),
+                vars(&["generic_add", "a", "b"]),
+                "any",
+            ),
             CIRInstr::new("ret_void", None::<&str>, vec![], "void"),
         ];
         let opt = CIROptimizer::new().run(cir);
@@ -553,35 +710,133 @@ mod tests {
             CIRInstr::new("str_len", Some("n"), vars(&["s"]), "i64"),
             CIRInstr::new("ret_void", None::<&str>, vec![], "void"),
         ];
-        let ops: Vec<String> = CIROptimizer::new().run(cir).into_iter().map(|i| i.op).collect();
+        let ops: Vec<String> = CIROptimizer::new()
+            .run(cir)
+            .into_iter()
+            .map(|i| i.op)
+            .collect();
         // `str_len` cannot trap, so it is still removable.
         assert_eq!(ops, ["str_index", "str_slice", "str_concat", "ret_void"]);
+    }
+
+    /// Fold one float binary op over constants; `None` when it refuses.
+    fn fold_float(op: &str, a: f64, b: f64) -> Option<f64> {
+        let cir = vec![
+            CIRInstr::new("const_f64", Some("a"), vec![CIROperand::Float(a)], "f64"),
+            CIRInstr::new("const_f64", Some("b"), vec![CIROperand::Float(b)], "f64"),
+            CIRInstr::new(op, Some("z"), vars(&["a", "b"]), "f64"),
+            CIRInstr::new("ret_f64", None::<&str>, vars(&["z"]), "f64"),
+        ];
+        let opt = CIROptimizer::new().run(cir);
+        let ret = opt.iter().find(|i| i.op == "ret_f64").unwrap();
+        match ret.srcs[0] {
+            CIROperand::Float(v) => Some(v),
+            _ => None,
+        }
     }
 
     #[test]
     fn fold_float_add() {
         // Same chain: a=1.5 + b=2.5 → z=4.0 → z propagated into ret → z dead.
+        assert_eq!(fold_float("add_f64", 1.5, 2.5), Some(4.0));
+    }
+
+    #[test]
+    fn fold_float_arithmetic_and_comparisons() {
+        // Arithmetic folds (IEEE 754: division by zero is `inf`, never a refusal).
+        assert_eq!(fold_float("sub_f64", 5.0, 2.5), Some(2.5));
+        assert_eq!(fold_float("mul_f64", 2.0, 1.5), Some(3.0));
+        assert_eq!(fold_float("div_f64", 1.0, 0.0), Some(f64::INFINITY));
+        assert_eq!(fold_float("div_f64", -1.0, 0.0), Some(f64::NEG_INFINITY));
+        // Comparisons fold to booleans.
+        for (op, a, b, want) in [
+            ("cmp_eq_f64", 1.0, 1.0, true),
+            ("cmp_ne_f64", 1.0, 2.0, true),
+            ("cmp_lt_f64", 1.0, 2.0, true),
+            ("cmp_le_f64", 2.0, 2.0, true),
+            ("cmp_gt_f64", 2.0, 1.0, true),
+            ("cmp_ge_f64", 2.0, 2.0, true),
+            ("cmp_lt_f64", 2.0, 1.0, false),
+        ] {
+            let cir = vec![
+                CIRInstr::new("const_f64", Some("a"), vec![CIROperand::Float(a)], "f64"),
+                CIRInstr::new("const_f64", Some("b"), vec![CIROperand::Float(b)], "f64"),
+                CIRInstr::new(op, Some("z"), vars(&["a", "b"]), "bool"),
+                CIRInstr::new("ret_bool", None::<&str>, vars(&["z"]), "bool"),
+            ];
+            let opt = CIROptimizer::new().run(cir);
+            let ret = opt.iter().find(|i| i.op == "ret_bool").unwrap();
+            assert_eq!(ret.srcs[0], CIROperand::Bool(want), "{op}({a}, {b})");
+        }
+        // An unknown float op refuses the fold (`None` arm above).
+        assert_eq!(fold_float("rem_f64", 5.0, 2.0), None);
+    }
+
+    #[test]
+    fn fold_bool_bitwise_results() {
+        // `and`/`or`/`xor` over booleans fold; `ty == "bool"` keeps a
+        // boolean, any other type keeps the integer.
+        for (op, a, b, want_bool, want_int) in [
+            ("and_bool", true, false, false, 0),
+            ("or_bool", true, false, true, 1),
+            ("xor_bool", true, true, false, 0),
+        ] {
+            for (ty, want) in [
+                ("bool", CIROperand::Bool(want_bool)),
+                ("i64", CIROperand::Int(want_int)),
+            ] {
+                let cir = vec![
+                    CIRInstr::new("const_bool", Some("a"), vec![CIROperand::Bool(a)], ty),
+                    CIRInstr::new("const_bool", Some("b"), vec![CIROperand::Bool(b)], ty),
+                    CIRInstr::new(op, Some("z"), vars(&["a", "b"]), ty),
+                    CIRInstr::new(format!("ret_{ty}"), None::<&str>, vars(&["z"]), ty),
+                ];
+                let opt = CIROptimizer::new().run(cir);
+                let ret = opt.iter().find(|i| i.op.starts_with("ret_")).unwrap();
+                assert_eq!(ret.srcs[0], want, "{op}({a}, {b}) as {ty}");
+            }
+        }
+        // Boolean comparisons fold too.
         let cir = vec![
-            CIRInstr::new("const_f64", Some("a"), vec![CIROperand::Float(1.5)], "f64"),
-            CIRInstr::new("const_f64", Some("b"), vec![CIROperand::Float(2.5)], "f64"),
-            CIRInstr::new("add_f64", Some("z"), vars(&["a", "b"]), "f64"),
-            CIRInstr::new("ret_f64", None::<&str>, vars(&["z"]), "f64"),
+            CIRInstr::new(
+                "const_bool",
+                Some("a"),
+                vec![CIROperand::Bool(true)],
+                "bool",
+            ),
+            CIRInstr::new(
+                "const_bool",
+                Some("b"),
+                vec![CIROperand::Bool(false)],
+                "bool",
+            ),
+            CIRInstr::new("cmp_ne_bool", Some("z"), vars(&["a", "b"]), "bool"),
+            CIRInstr::new("ret_bool", None::<&str>, vars(&["z"]), "bool"),
         ];
         let opt = CIROptimizer::new().run(cir);
-        // Only ret_f64 should survive; src should be the folded float literal.
-        let ret = opt.iter().find(|i| i.op == "ret_f64").unwrap();
-        if let CIROperand::Float(v) = ret.srcs[0] {
-            assert!((v - 4.0).abs() < 1e-9, "folded float should be 4.0, got {v}");
-        } else {
-            panic!("expected Float operand in ret, got {:?}", ret.srcs[0]);
-        }
+        let ret = opt.iter().find(|i| i.op == "ret_bool").unwrap();
+        assert_eq!(ret.srcs[0], CIROperand::Bool(true));
+    }
+
+    #[test]
+    fn destless_pure_instructions_survive_dce() {
+        // A pure op with no destination is unusual but legal: DCE keeps it
+        // rather than risk dropping a side effect it cannot see.
+        let cir = vec![
+            CIRInstr::new("const_i64", Some("a"), ints(&[1]), "i64"),
+            CIRInstr::new("const_i64", Some("b"), ints(&[2]), "i64"),
+            CIRInstr::new("add_i64", None::<&str>, vars(&["a", "b"]), "i64"),
+            CIRInstr::new("ret_void", None::<&str>, vec![], "void"),
+        ];
+        let opt = CIROptimizer::new().run(cir);
+        assert!(opt.iter().any(|i| i.op == "add_i64"), "dest-less op kept");
     }
 
     #[test]
     fn fold_div_by_zero_not_folded() {
         let cir = vec![
             CIRInstr::new("const_u8", Some("a"), ints(&[10]), "u8"),
-            CIRInstr::new("const_u8", Some("b"), ints(&[0]),  "u8"),
+            CIRInstr::new("const_u8", Some("b"), ints(&[0]), "u8"),
             CIRInstr::new("div_u8", Some("z"), vars(&["a", "b"]), "u8"),
             CIRInstr::new("ret_u8", None::<&str>, vars(&["z"]), "u8"),
         ];
@@ -595,14 +850,28 @@ mod tests {
     fn fold_bool_eq() {
         // cmp_eq_bool(true, false) → false; r=false propagated into ret → r dead.
         let cir = vec![
-            CIRInstr::new("const_bool", Some("a"), vec![CIROperand::Bool(true)], "bool"),
-            CIRInstr::new("const_bool", Some("b"), vec![CIROperand::Bool(false)], "bool"),
+            CIRInstr::new(
+                "const_bool",
+                Some("a"),
+                vec![CIROperand::Bool(true)],
+                "bool",
+            ),
+            CIRInstr::new(
+                "const_bool",
+                Some("b"),
+                vec![CIROperand::Bool(false)],
+                "bool",
+            ),
             CIRInstr::new("cmp_eq_bool", Some("r"), vars(&["a", "b"]), "bool"),
             CIRInstr::new("ret_bool", None::<&str>, vars(&["r"]), "bool"),
         ];
         let opt = CIROptimizer::new().run(cir);
         let ret = opt.iter().find(|i| i.op == "ret_bool").unwrap();
-        assert_eq!(ret.srcs[0], CIROperand::Bool(false), "cmp_eq(true, false) = false");
+        assert_eq!(
+            ret.srcs[0],
+            CIROperand::Bool(false),
+            "cmp_eq(true, false) = false"
+        );
     }
 
     #[test]
@@ -653,7 +922,9 @@ mod tests {
             "ret must not propagate the overwritten constant"
         );
         // The `mov` writing the live value must survive.
-        assert!(opt.iter().any(|i| i.op == "mov" && i.dest.as_deref() == Some("sq")));
+        assert!(opt
+            .iter()
+            .any(|i| i.op == "mov" && i.dest.as_deref() == Some("sq")));
     }
 
     #[test]
@@ -665,10 +936,12 @@ mod tests {
             CIRInstr::new("const_i64", Some("i"), ints(&[0]), "i64"),
             CIRInstr::new("label", None::<&str>, vars(&["loop_top"]), "any"),
             // First use of `i` inside the block must stay a Var, not 0.
-            CIRInstr::new("add_i64", Some("i"), vec![
-                CIROperand::Var("i".into()),
-                CIROperand::Int(1),
-            ], "i64"),
+            CIRInstr::new(
+                "add_i64",
+                Some("i"),
+                vec![CIROperand::Var("i".into()), CIROperand::Int(1)],
+                "i64",
+            ),
             CIRInstr::new("ret_i64", None::<&str>, vars(&["i"]), "i64"),
         ];
         let opt = CIROptimizer::new().run(cir);

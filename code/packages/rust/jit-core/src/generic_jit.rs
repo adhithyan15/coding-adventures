@@ -118,29 +118,29 @@ use crate::cir::{CIRInstr, CIROperand};
 
 #[allow(dead_code)]
 pub(crate) mod opcode {
-    pub const CONST_I64:    u8 = 0x01;
-    pub const MOV:          u8 = 0x02;
-    pub const ADD_I64:      u8 = 0x10;
-    pub const SUB_I64:      u8 = 0x11;
-    pub const MUL_I64:      u8 = 0x12;
-    pub const DIV_I64:      u8 = 0x13;
-    pub const NEG_I64:      u8 = 0x14;
+    pub const CONST_I64: u8 = 0x01;
+    pub const MOV: u8 = 0x02;
+    pub const ADD_I64: u8 = 0x10;
+    pub const SUB_I64: u8 = 0x11;
+    pub const MUL_I64: u8 = 0x12;
+    pub const DIV_I64: u8 = 0x13;
+    pub const NEG_I64: u8 = 0x14;
     /// `MASK_WIDTH <reg> <bits>` — mask `regs[reg]` to its low `bits` bits
     /// (`& ((1<<bits)-1)`).  Emitted right after a narrow-width arithmetic op
     /// (`add_u8`, `mul_u4`, …) so the compiled tier wraps mod-2ⁿ the same way
     /// vm-core's `mask_result` does for the interpreter tier (LANG-FULL E2).
-    pub const MASK_WIDTH:   u8 = 0x15;
-    pub const CMP_EQ_I64:   u8 = 0x20;
-    pub const CMP_NE_I64:   u8 = 0x21;
-    pub const CMP_LT_I64:   u8 = 0x22;
-    pub const CMP_LE_I64:   u8 = 0x23;
-    pub const CMP_GT_I64:   u8 = 0x24;
-    pub const CMP_GE_I64:   u8 = 0x25;
-    pub const JMP:          u8 = 0x30;
+    pub const MASK_WIDTH: u8 = 0x15;
+    pub const CMP_EQ_I64: u8 = 0x20;
+    pub const CMP_NE_I64: u8 = 0x21;
+    pub const CMP_LT_I64: u8 = 0x22;
+    pub const CMP_LE_I64: u8 = 0x23;
+    pub const CMP_GT_I64: u8 = 0x24;
+    pub const CMP_GE_I64: u8 = 0x25;
+    pub const JMP: u8 = 0x30;
     pub const JMP_IF_FALSE: u8 = 0x31;
-    pub const JMP_IF_TRUE:  u8 = 0x32;
-    pub const LOAD_MEM:     u8 = 0x40;
-    pub const STORE_MEM:    u8 = 0x41;
+    pub const JMP_IF_TRUE: u8 = 0x32;
+    pub const LOAD_MEM: u8 = 0x40;
+    pub const STORE_MEM: u8 = 0x41;
     pub const CALL_BUILTIN: u8 = 0x50;
     // 0x51 was `CALL_BUILTIN_F64` (LANG83 PR6a), which handed a float
     // register to the embedder's `write_f64_py` / `write_f64_js` handler.
@@ -218,13 +218,13 @@ pub(crate) mod opcode {
     /// `EXP10_F64 <dst> <a>` — LANG83 PR7b `f64_exp10`: the exponent of that
     /// significand's leading digit (0 unless class 1).
     pub const EXP10_F64: u8 = 0x5F;
-    pub const RET_I64:      u8 = 0x60;
-    pub const RET_VOID:     u8 = 0x61;
-    pub const RET_BOOL:     u8 = 0x62;
+    pub const RET_I64: u8 = 0x60;
+    pub const RET_VOID: u8 = 0x61;
+    pub const RET_BOOL: u8 = 0x62;
     /// `RET_F64 <reg>` — LANG83 PR6c: return `regs[reg]`, a float register,
     /// as `Value::Float(f64::from_bits(..))`. Emitted only for a `ret_f64`
     /// whose operand is provably a float (see `f64_vars`).
-    pub const RET_F64:      u8 = 0x63;
+    pub const RET_F64: u8 = 0x63;
     /// `DIV_FLOOR_I64 <dst> <a> <b>` — LANG83 `i64_div_floor`: floor quotient;
     /// `b == 0` traps `Trap.DivZero`, `MIN / -1` traps `Trap.Overflow`.
     pub const DIV_FLOOR_I64: u8 = 0x16;
@@ -240,9 +240,14 @@ pub(crate) mod opcode {
     pub const MUL_OVF_I64: u8 = 0x1A;
     /// `NEG_OVF_I64 <dst> <a>` — LANG83 PR4 `i64_neg_ovf`: only `-MIN` traps.
     pub const NEG_OVF_I64: u8 = 0x1B;
+    /// `DIV_OVF_I64 <dst> <a> <b>` — full-width legacy `div`: the exact
+    /// quotient via `vm_core::int_ops::checked_div`, so `b == 0` is the
+    /// division-by-zero error and only `MIN / -1` traps `Trap.Overflow`
+    /// (narrow division keeps the wrapping `DIV_I64` plus mask).
+    pub const DIV_OVF_I64: u8 = 0x1C;
     /// `TRAP <kind_id:u32 le>` — LANG83 `trap`: record `trap: <kind>` in the
     /// error slot and stop. `kind_id` is `exception_kind::trap_kind_id`.
-    pub const TRAP:         u8 = 0x70;
+    pub const TRAP: u8 = 0x70;
 }
 
 /// The error-slot text for a LANG83 trap — `trap: <kind>`, the same text
@@ -274,7 +279,9 @@ pub const DIV_BY_ZERO_MESSAGE: &str = "GenericCirJit: division by zero";
 pub fn error_from_message(msg: String) -> VMError {
     if let Some(kind) = msg.strip_prefix(TRAP_PREFIX) {
         if interpreter_ir::exception_kind::trap_kind_id(kind).is_some() {
-            return VMError::Trap { kind: kind.to_string() };
+            return VMError::Trap {
+                kind: kind.to_string(),
+            };
         }
     }
     if msg == DIV_BY_ZERO_MESSAGE {
@@ -498,10 +505,19 @@ impl Backend for GenericCirJit {
         // Callers that have an `IIRFunction` in hand should use
         // `compile_function` below so a function's parameters are bound.
         let snapshot = self.snapshot_builtins();
-        compile_to_bytecode(ir, &snapshot, self.tape_size > 0, &[])
+        compile_to_bytecode(ir, &snapshot, self.tape_size > 0, &[], false)
     }
 
     fn compile_function(&self, ctx: &FunctionContext<'_>, ir: &[CIRInstr]) -> Option<Vec<u8>> {
+        self.compile_function_with_mode(ctx, ir, false)
+    }
+
+    fn compile_function_with_mode(
+        &self,
+        ctx: &FunctionContext<'_>,
+        ir: &[CIRInstr],
+        u8_wrap: bool,
+    ) -> Option<Vec<u8>> {
         // #18470: a register holds an `i64` (or a float's bits); it cannot
         // say whether that word was an integer, `#f`, nil or a symbol. A
         // function whose signature admits such values — a parameter or
@@ -520,8 +536,11 @@ impl Backend for GenericCirJit {
         // e.g. Nib's `double(x) -> x + x` — reads its arguments correctly.
         // This is what makes the JIT *generic*: any frontend whose functions
         // take arguments compiles and runs here with no per-language code.
+        // `u8_wrap` selects the integer mode (Tetrad 8-bit vs exact-or-trap);
+        // callers without a VM in hand get the default through
+        // `compile_function`.
         let snapshot = self.snapshot_builtins();
-        compile_to_bytecode(ir, &snapshot, self.tape_size > 0, ctx.params)
+        compile_to_bytecode(ir, &snapshot, self.tape_size > 0, ctx.params, u8_wrap)
     }
 
     fn take_error(&self) -> Option<VMError> {
@@ -568,9 +587,7 @@ impl Backend for GenericCirJit {
                 match map.get(&name) {
                     Some(cb) => builtin_table.push(Arc::clone(cb)),
                     None => {
-                        self.set_error(format!(
-                            "GenericCirJit: builtin {name:?} not registered"
-                        ));
+                        self.set_error(format!("GenericCirJit: builtin {name:?} not registered"));
                         return Value::Null;
                     }
                 }
@@ -622,8 +639,14 @@ impl Backend for GenericCirJit {
                     }
                     let reg = code[pc] as usize;
                     let val = i64::from_le_bytes([
-                        code[pc + 1], code[pc + 2], code[pc + 3], code[pc + 4],
-                        code[pc + 5], code[pc + 6], code[pc + 7], code[pc + 8],
+                        code[pc + 1],
+                        code[pc + 2],
+                        code[pc + 3],
+                        code[pc + 4],
+                        code[pc + 5],
+                        code[pc + 6],
+                        code[pc + 7],
+                        code[pc + 8],
                     ]);
                     pc += 9;
                     regs[reg] = val;
@@ -636,8 +659,7 @@ impl Backend for GenericCirJit {
                     regs[code[pc] as usize] = regs[code[pc + 1] as usize];
                     pc += 2;
                 }
-                opcode::ADD_I64 | opcode::SUB_I64
-                | opcode::MUL_I64 | opcode::DIV_I64 => {
+                opcode::ADD_I64 | opcode::SUB_I64 | opcode::MUL_I64 | opcode::DIV_I64 => {
                     if pc + 3 > code.len() {
                         self.set_error("malformed bytecode: truncated arith");
                         return Value::Null;
@@ -683,13 +705,16 @@ impl Backend for GenericCirJit {
                         self.set_error("malformed bytecode: truncated TRAP");
                         return Value::Null;
                     }
-                    let id = u32::from_le_bytes([code[pc], code[pc + 1], code[pc + 2], code[pc + 3]]);
+                    let id =
+                        u32::from_le_bytes([code[pc], code[pc + 1], code[pc + 2], code[pc + 3]]);
                     // Output builtins write through the embedder's sink as they
                     // run, so everything printed before the trap is already
                     // there — nothing to flush here.
                     match interpreter_ir::exception_kind::trap_kind_name(id) {
                         Some(kind) => self.set_error(trap_message(kind)),
-                        None => self.set_error(format!("malformed bytecode: unknown trap kind id {id}")),
+                        None => {
+                            self.set_error(format!("malformed bytecode: unknown trap kind id {id}"))
+                        }
                     }
                     return Value::Null;
                 }
@@ -715,7 +740,9 @@ impl Backend for GenericCirJit {
                     match r {
                         Some(v) => regs[dst] = v,
                         None => {
-                            self.set_error(trap_message(interpreter_ir::exception_kind::TRAP_OVERFLOW));
+                            self.set_error(trap_message(
+                                interpreter_ir::exception_kind::TRAP_OVERFLOW,
+                            ));
                             return Value::Null;
                         }
                     }
@@ -731,7 +758,34 @@ impl Backend for GenericCirJit {
                     match a.checked_neg() {
                         Some(v) => regs[dst] = v,
                         None => {
-                            self.set_error(trap_message(interpreter_ir::exception_kind::TRAP_OVERFLOW));
+                            self.set_error(trap_message(
+                                interpreter_ir::exception_kind::TRAP_OVERFLOW,
+                            ));
+                            return Value::Null;
+                        }
+                    }
+                }
+                opcode::DIV_OVF_I64 => {
+                    if pc + 3 > code.len() {
+                        self.set_error("malformed bytecode: truncated DIV_OVF_I64");
+                        return Value::Null;
+                    }
+                    let dst = code[pc] as usize;
+                    let a = regs[code[pc + 1] as usize];
+                    let b = regs[code[pc + 2] as usize];
+                    pc += 3;
+                    // The interpreter's exact-or-trap rule, shared rather
+                    // than re-derived: full-width quotient or trap.
+                    match vm_core::int_ops::checked_div(a, b, vm_core::int_ops::IntWidth::I64) {
+                        Ok(v) => regs[dst] = v,
+                        Err(vm_core::int_ops::IntTrap::DivZero) => {
+                            self.set_error(DIV_BY_ZERO_MESSAGE);
+                            return Value::Null;
+                        }
+                        Err(vm_core::int_ops::IntTrap::Overflow) => {
+                            self.set_error(trap_message(
+                                interpreter_ir::exception_kind::TRAP_OVERFLOW,
+                            ));
                             return Value::Null;
                         }
                     }
@@ -780,7 +834,11 @@ impl Backend for GenericCirJit {
                         return Value::Null;
                     }
                     let x = f64::from_bits(regs[code[pc + 1] as usize] as u64);
-                    let t = if op == opcode::F64_TO_I64_TRUNC { x.trunc() } else { x.floor() };
+                    let t = if op == opcode::F64_TO_I64_TRUNC {
+                        x.trunc()
+                    } else {
+                        x.floor()
+                    };
                     // vm-core's own check, so the accepted range is the
                     // interpreter tier's. Its failure is the typed
                     // `Trap.ConvRange`, written to the slot as a trap message
@@ -851,9 +909,12 @@ impl Backend for GenericCirJit {
                     let mask = (1i64 << bits) - 1;
                     regs[reg] &= mask;
                 }
-                opcode::CMP_EQ_I64 | opcode::CMP_NE_I64
-                | opcode::CMP_LT_I64 | opcode::CMP_LE_I64
-                | opcode::CMP_GT_I64 | opcode::CMP_GE_I64 => {
+                opcode::CMP_EQ_I64
+                | opcode::CMP_NE_I64
+                | opcode::CMP_LT_I64
+                | opcode::CMP_LE_I64
+                | opcode::CMP_GT_I64
+                | opcode::CMP_GE_I64 => {
                     if pc + 3 > code.len() {
                         self.set_error("malformed bytecode: truncated cmp");
                         return Value::Null;
@@ -897,7 +958,11 @@ impl Backend for GenericCirJit {
                     let off = i16::from_le_bytes([code[pc + 1], code[pc + 2]]) as isize;
                     pc += 3;
                     let truthy = regs[cond] != 0;
-                    let take = if op == opcode::JMP_IF_FALSE { !truthy } else { truthy };
+                    let take = if op == opcode::JMP_IF_FALSE {
+                        !truthy
+                    } else {
+                        truthy
+                    };
                     if take {
                         if off < 0 {
                             if let Err(m) = self.tick_step() {
@@ -954,7 +1019,11 @@ impl Backend for GenericCirJit {
                     let dst = code[pc + 2];
                     let n_args = code[pc + 3] as usize;
                     pc += 4;
-                    let stride = if op == opcode::CALL_BUILTIN_KINDS { 2 } else { 1 };
+                    let stride = if op == opcode::CALL_BUILTIN_KINDS {
+                        2
+                    } else {
+                        1
+                    };
                     if pc + n_args * stride > code.len() {
                         self.set_error("malformed bytecode: truncated CALL_BUILTIN args");
                         return Value::Null;
@@ -962,7 +1031,11 @@ impl Backend for GenericCirJit {
                     let mut args: Vec<Value> = Vec::with_capacity(n_args);
                     for i in 0..n_args {
                         let reg = regs[code[pc + i * stride] as usize];
-                        let kind = if stride == 2 { code[pc + i * stride + 1] } else { ARG_INT };
+                        let kind = if stride == 2 {
+                            code[pc + i * stride + 1]
+                        } else {
+                            ARG_INT
+                        };
                         args.push(match kind {
                             ARG_INT => Value::Int(reg),
                             ARG_BOOL => Value::Bool(reg != 0),
@@ -976,9 +1049,7 @@ impl Backend for GenericCirJit {
                     }
                     pc += n_args * stride;
                     let Some(cb) = builtin_table.get(idx) else {
-                        self.set_error(format!(
-                            "GenericCirJit: builtin index {idx} out of range"
-                        ));
+                        self.set_error(format!("GenericCirJit: builtin index {idx} out of range"));
                         return Value::Null;
                     };
                     let result = cb(&args);
@@ -989,7 +1060,12 @@ impl Backend for GenericCirJit {
                     // rather than run the rest of the program on whatever
                     // placeholder the callback returned: the interpreter tier
                     // stops at its `Err` the same way.
-                    if self.error.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+                    if self
+                        .error
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .is_some()
+                    {
                         return Value::Null;
                     }
                     if dst != 0xFF {
@@ -1198,14 +1274,6 @@ fn narrow_width_bits(op: &str) -> Option<u8> {
 
 /// Emit a `MASK_WIDTH <reg> <bits>` after a narrow-width arithmetic op so the
 /// compiled tier wraps mod-2ⁿ, mirroring vm-core's `mask_result`.
-fn emit_width_mask(code: &mut Vec<u8>, reg: u8, op: &str) {
-    if let Some(bits) = narrow_width_bits(op) {
-        code.push(opcode::MASK_WIDTH);
-        code.push(reg);
-        code.push(bits);
-    }
-}
-
 /// The JIT opcode for a LANG83 PR6c binary IEEE op, or `None`.
 fn ieee_f64_binop(op: &str) -> Option<u8> {
     match op {
@@ -1269,8 +1337,16 @@ const ARG_BOOL: u8 = 1;
 /// a `const_bool`, or an instruction typed `bool`). One non-boolean write —
 /// a join with an integer — takes the register out.
 fn boolean_registers<'a>(ir: &'a [CIRInstr], params: &'a [(String, String)]) -> HashSet<&'a str> {
-    let mut yes: HashSet<&str> = params.iter().filter(|(_, t)| t == "bool").map(|(n, _)| n.as_str()).collect();
-    let mut no: HashSet<&str> = params.iter().filter(|(_, t)| t != "bool").map(|(n, _)| n.as_str()).collect();
+    let mut yes: HashSet<&str> = params
+        .iter()
+        .filter(|(_, t)| t == "bool")
+        .map(|(n, _)| n.as_str())
+        .collect();
+    let mut no: HashSet<&str> = params
+        .iter()
+        .filter(|(_, t)| t != "bool")
+        .map(|(n, _)| n.as_str())
+        .collect();
     for i in ir {
         if let Some(d) = i.dest.as_deref() {
             if i.ty == "bool" || i.op.starts_with("cmp_") || i.op == "const_bool" {
@@ -1284,11 +1360,15 @@ fn boolean_registers<'a>(ir: &'a [CIRInstr], params: &'a [(String, String)]) -> 
     yes
 }
 
+/// `u8_wrap` forces every integer op to 8-bit wrap-and-mask (Tetrad mode),
+/// matching the interpreter's `IntWidth::from_hint(_, true)`; without it,
+/// only `_u4`/`_u8`/`_u16`/`_u32`-suffixed ops mask and the rest trap.
 fn compile_to_bytecode(
     ir: &[CIRInstr],
     builtin_snapshot: &[(String, BuiltinFn)],
     has_linear_memory: bool,
     params: &[(String, String)],
+    u8_wrap: bool,
 ) -> Option<Vec<u8>> {
     let mut code: Vec<u8> = Vec::with_capacity(ir.len() * 4);
     let mut reg_map: HashMap<String, u8> = HashMap::new();
@@ -1441,7 +1521,9 @@ fn compile_to_bytecode(
         // LANG83 PR6c: the IEEE ops and `ret_f64`, on float registers only.
         if let Some(opc) = ieee_f64_binop(op) {
             let dest = instr.dest.as_deref()?;
-            let [a, b] = instr.srcs.as_slice() else { return None };
+            let [a, b] = instr.srcs.as_slice() else {
+                return None;
+            };
             let a = f64_operand(a, &mut reg_map, &mut next_reg, &mut code)?;
             let b = f64_operand(b, &mut reg_map, &mut next_reg, &mut code)?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
@@ -1455,7 +1537,9 @@ fn compile_to_bytecode(
             if opc != opcode::NEG_F64 && f64_vars.contains(dest) {
                 return None;
             }
-            let [a] = instr.srcs.as_slice() else { return None };
+            let [a] = instr.srcs.as_slice() else {
+                return None;
+            };
             let a = f64_operand(a, &mut reg_map, &mut next_reg, &mut code)?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
             code.extend_from_slice(&[opc, didx, a]);
@@ -1476,7 +1560,9 @@ fn compile_to_bytecode(
         // exactly the silent miscompile the `f64_vars` rule exists to stop.
         if op == "int_to_real" {
             let dest = instr.dest.as_deref()?;
-            let [a] = instr.srcs.as_slice() else { return None };
+            let [a] = instr.srcs.as_slice() else {
+                return None;
+            };
             let a = match a {
                 CIROperand::Var(v) if !f64_vars.contains(v.as_str()) => {
                     lookup_or_alloc_var(v, &mut reg_map, &mut next_reg)?
@@ -1495,7 +1581,9 @@ fn compile_to_bytecode(
             if f64_vars.contains(dest) {
                 return None;
             }
-            let [a] = instr.srcs.as_slice() else { return None };
+            let [a] = instr.srcs.as_slice() else {
+                return None;
+            };
             let a = f64_operand(a, &mut reg_map, &mut next_reg, &mut code)?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
             let opc = if op == "real_to_int_trunc" {
@@ -1507,7 +1595,9 @@ fn compile_to_bytecode(
             continue;
         }
         if op == "ret_f64" {
-            let [v] = instr.srcs.as_slice() else { return None };
+            let [v] = instr.srcs.as_slice() else {
+                return None;
+            };
             let v = f64_operand(v, &mut reg_map, &mut next_reg, &mut code)?;
             code.extend_from_slice(&[opcode::RET_F64, v]);
             continue;
@@ -1515,7 +1605,10 @@ fn compile_to_bytecode(
 
         // Any other use of an f64 register refuses the function (see above).
         let touches_f64 = instr.dest.as_deref().is_some_and(|d| f64_vars.contains(d))
-            || instr.srcs.iter().any(|s| s.as_var().is_some_and(|v| f64_vars.contains(v)));
+            || instr
+                .srcs
+                .iter()
+                .any(|s| s.as_var().is_some_and(|v| f64_vars.contains(v)));
         if touches_f64 {
             return None;
         }
@@ -1546,31 +1639,71 @@ fn compile_to_bytecode(
         }
 
         // Arithmetic — accept any integer-width suffix.
-        if op.starts_with("add_") || op.starts_with("sub_")
-            || op.starts_with("mul_") || op.starts_with("div_")
+        //
+        // Width routing (exact-or-trap, the vm-core `int_ops` rule): a
+        // narrow op — or any op under `u8_wrap`, which forces U8 — emits the
+        // wrapping opcode plus a mask (wrap-then-mask). A full-width op
+        // emits the trapping opcode, so overflow is `Trap.Overflow` (and
+        // `MIN / -1` too) exactly like the interpreter tier. The compiler
+        // knows the width here; the bytecode keeps no width tag.
+        if op.starts_with("add_")
+            || op.starts_with("sub_")
+            || op.starts_with("mul_")
+            || op.starts_with("div_")
         {
-            let bin_opc = if op.starts_with("add_") {
-                opcode::ADD_I64
-            } else if op.starts_with("sub_") {
-                opcode::SUB_I64
-            } else if op.starts_with("mul_") {
-                opcode::MUL_I64
-            } else {
-                opcode::DIV_I64
-            };
             // Refuse float arithmetic — we carry everything as i64.
             if op.ends_with("_f32") || op.ends_with("_f64") {
                 return None;
             }
+            let bits = if u8_wrap {
+                Some(8)
+            } else {
+                narrow_width_bits(op)
+            };
             let dest = instr.dest.as_deref()?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
             let a = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
             let b = resolve_operand(instr.srcs.get(1)?, &mut reg_map, &mut next_reg, &mut code)?;
-            code.push(bin_opc);
-            code.push(didx);
-            code.push(a);
-            code.push(b);
-            emit_width_mask(&mut code, didx, op);
+            match bits {
+                Some(bits) => {
+                    // Division is the exception: `MIN / -1` traps at every
+                    // width (vm-core `checked_div`), so even narrow division
+                    // goes through the checked opcode — the mask afterwards
+                    // reduces the exact quotient, which equals wrap-then-mask
+                    // for every non-trapping input.
+                    let bin_opc = if op.starts_with("add_") {
+                        opcode::ADD_I64
+                    } else if op.starts_with("sub_") {
+                        opcode::SUB_I64
+                    } else if op.starts_with("mul_") {
+                        opcode::MUL_I64
+                    } else {
+                        opcode::DIV_OVF_I64
+                    };
+                    code.push(bin_opc);
+                    code.push(didx);
+                    code.push(a);
+                    code.push(b);
+                    code.push(opcode::MASK_WIDTH);
+                    code.push(didx);
+                    code.push(bits);
+                }
+                None => {
+                    let ck_opc = if op.starts_with("add_") {
+                        opcode::ADD_OVF_I64
+                    } else if op.starts_with("sub_") {
+                        opcode::SUB_OVF_I64
+                    } else if op.starts_with("mul_") {
+                        opcode::MUL_OVF_I64
+                    } else {
+                        opcode::DIV_OVF_I64
+                    };
+                    code.push(ck_opc);
+                    code.push(didx);
+                    code.push(a);
+                    code.push(b);
+                }
+            }
             continue;
         }
 
@@ -1583,7 +1716,11 @@ fn compile_to_bytecode(
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
             let a = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
             let b = resolve_operand(instr.srcs.get(1)?, &mut reg_map, &mut next_reg, &mut code)?;
-            code.push(if op == "i64_div_floor" { opcode::DIV_FLOOR_I64 } else { opcode::MOD_FLOOR_I64 });
+            code.push(if op == "i64_div_floor" {
+                opcode::DIV_FLOOR_I64
+            } else {
+                opcode::MOD_FLOOR_I64
+            });
             code.push(didx);
             code.push(a);
             code.push(b);
@@ -1626,17 +1763,35 @@ fn compile_to_bytecode(
             continue;
         }
 
+        // Negation routes like the binary ops: narrow (or `u8_wrap`) wraps
+        // then masks, full width traps `-MIN` via `NEG_OVF_I64`.
         if op.starts_with("neg_") {
             if op.ends_with("_f32") || op.ends_with("_f64") {
                 return None;
             }
+            let bits = if u8_wrap {
+                Some(8)
+            } else {
+                narrow_width_bits(op)
+            };
             let dest = instr.dest.as_deref()?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
             let s = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
-            code.push(opcode::NEG_I64);
-            code.push(didx);
-            code.push(s);
-            emit_width_mask(&mut code, didx, op);
+            match bits {
+                Some(bits) => {
+                    code.push(opcode::NEG_I64);
+                    code.push(didx);
+                    code.push(s);
+                    code.push(opcode::MASK_WIDTH);
+                    code.push(didx);
+                    code.push(bits);
+                }
+                None => {
+                    code.push(opcode::NEG_OVF_I64);
+                    code.push(didx);
+                    code.push(s);
+                }
+            }
             continue;
         }
 
@@ -1669,9 +1824,8 @@ fn compile_to_bytecode(
         }
 
         if op == "jmp_if_true" || op == "jmp_if_false" {
-            let cond = resolve_operand(
-                instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code,
-            )?;
+            let cond =
+                resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
             let target = instr.srcs.get(1)?.as_var()?.to_string();
             code.push(if op == "jmp_if_true" {
                 opcode::JMP_IF_TRUE
@@ -1692,9 +1846,8 @@ fn compile_to_bytecode(
             }
             let dest = instr.dest.as_deref()?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
-            let addr = resolve_operand(
-                instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code,
-            )?;
+            let addr =
+                resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
             code.push(opcode::LOAD_MEM);
             code.push(didx);
             code.push(addr);
@@ -1704,12 +1857,9 @@ fn compile_to_bytecode(
             if !has_linear_memory {
                 return None;
             }
-            let addr = resolve_operand(
-                instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code,
-            )?;
-            let v = resolve_operand(
-                instr.srcs.get(1)?, &mut reg_map, &mut next_reg, &mut code,
-            )?;
+            let addr =
+                resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
+            let v = resolve_operand(instr.srcs.get(1)?, &mut reg_map, &mut next_reg, &mut code)?;
             code.push(opcode::STORE_MEM);
             code.push(addr);
             code.push(v);
@@ -1786,9 +1936,7 @@ fn compile_to_bytecode(
             if op.ends_with("_f32") || op.ends_with("_f64") {
                 return None;
             }
-            let v = resolve_operand(
-                instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code,
-            )?;
+            let v = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
             code.push(if op == "ret_bool" {
                 opcode::RET_BOOL
             } else {
@@ -1835,18 +1983,30 @@ fn parse_cmp_op(op: &str) -> Option<u8> {
         return None;
     }
     // Must end with one of the supported type suffixes.
-    let supported_suffix = ["_i8", "_i16", "_i32", "_i64",
-                            "_u8", "_u16", "_u32", "_u64",
-                            "_bool"];
+    let supported_suffix = [
+        "_i8", "_i16", "_i32", "_i64", "_u8", "_u16", "_u32", "_u64", "_bool",
+    ];
     if !supported_suffix.iter().any(|s| op.ends_with(s)) {
         return None;
     }
-    if op.starts_with("cmp_eq_") { return Some(opcode::CMP_EQ_I64); }
-    if op.starts_with("cmp_ne_") { return Some(opcode::CMP_NE_I64); }
-    if op.starts_with("cmp_lt_") { return Some(opcode::CMP_LT_I64); }
-    if op.starts_with("cmp_le_") { return Some(opcode::CMP_LE_I64); }
-    if op.starts_with("cmp_gt_") { return Some(opcode::CMP_GT_I64); }
-    if op.starts_with("cmp_ge_") { return Some(opcode::CMP_GE_I64); }
+    if op.starts_with("cmp_eq_") {
+        return Some(opcode::CMP_EQ_I64);
+    }
+    if op.starts_with("cmp_ne_") {
+        return Some(opcode::CMP_NE_I64);
+    }
+    if op.starts_with("cmp_lt_") {
+        return Some(opcode::CMP_LT_I64);
+    }
+    if op.starts_with("cmp_le_") {
+        return Some(opcode::CMP_LE_I64);
+    }
+    if op.starts_with("cmp_gt_") {
+        return Some(opcode::CMP_GT_I64);
+    }
+    if op.starts_with("cmp_ge_") {
+        return Some(opcode::CMP_GE_I64);
+    }
     None
 }
 
@@ -1872,7 +2032,12 @@ mod tests {
     fn compile_const_i64_then_ret_i64() {
         let cir = vec![
             CIRInstr::new("const_i64", Some("v0"), vec![CIROperand::Int(42)], "i64"),
-            CIRInstr::new("ret_i64",   None::<&str>, vec![CIROperand::Var("v0".into())], "i64"),
+            CIRInstr::new(
+                "ret_i64",
+                None::<&str>,
+                vec![CIROperand::Var("v0".into())],
+                "i64",
+            ),
         ];
         let j = jit_no_builtins();
         let bin = j.compile(&cir).unwrap();
@@ -1884,9 +2049,18 @@ mod tests {
         let cir = vec![
             CIRInstr::new("const_i64", Some("a"), vec![CIROperand::Int(30)], "i64"),
             CIRInstr::new("const_i64", Some("b"), vec![CIROperand::Int(12)], "i64"),
-            CIRInstr::new("add_i64",   Some("c"),
-                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())], "i64"),
-            CIRInstr::new("ret_i64",   None::<&str>, vec![CIROperand::Var("c".into())], "i64"),
+            CIRInstr::new(
+                "add_i64",
+                Some("c"),
+                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+                "i64",
+            ),
+            CIRInstr::new(
+                "ret_i64",
+                None::<&str>,
+                vec![CIROperand::Var("c".into())],
+                "i64",
+            ),
         ];
         let j = jit_no_builtins();
         let bin = j.compile(&cir).unwrap();
@@ -1900,9 +2074,18 @@ mod tests {
         let cir = vec![
             CIRInstr::new("const_i64", Some("a"), vec![CIROperand::Int(a)], "i64"),
             CIRInstr::new("const_i64", Some("b"), vec![CIROperand::Int(b)], "i64"),
-            CIRInstr::new(op, Some("c"),
-                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())], "i64"),
-            CIRInstr::new("ret_i64", None::<&str>, vec![CIROperand::Var("c".into())], "i64"),
+            CIRInstr::new(
+                op,
+                Some("c"),
+                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+                "i64",
+            ),
+            CIRInstr::new(
+                "ret_i64",
+                None::<&str>,
+                vec![CIROperand::Var("c".into())],
+                "i64",
+            ),
         ];
         let j = jit_no_builtins();
         let bin = j.compile(&cir).expect("compiles");
@@ -1914,12 +2097,23 @@ mod tests {
         let cir = vec![
             CIRInstr::new("const_i64", Some("a"), vec![CIROperand::Int(a)], "i64"),
             CIRInstr::new("const_i64", Some("b"), vec![CIROperand::Int(b)], "i64"),
-            CIRInstr::new(op, Some("c"),
-                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())], "i64"),
-            CIRInstr::new("ret_i64", None::<&str>, vec![CIROperand::Var("c".into())], "i64"),
+            CIRInstr::new(
+                op,
+                Some("c"),
+                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+                "i64",
+            ),
+            CIRInstr::new(
+                "ret_i64",
+                None::<&str>,
+                vec![CIROperand::Var("c".into())],
+                "i64",
+            ),
         ];
         let j = jit_no_builtins();
-        let bin = j.compile(&cir).expect("LANG83 floor ops compile to JIT bytecode");
+        let bin = j
+            .compile(&cir)
+            .expect("LANG83 floor ops compile to JIT bytecode");
         let v = j.run(&bin, &[]);
         let err = j.error.lock().unwrap().take();
         match err {
@@ -1930,19 +2124,45 @@ mod tests {
 
     #[test]
     fn floor_div_and_mod_follow_the_sign_table_in_compiled_jit() {
-        for (a, b, q, r) in [(7, 2, 3, 1), (-7, 2, -4, 1), (7, -2, -4, -1), (-7, -2, 3, -1), (6, -3, -2, 0)] {
-            assert_eq!(run_trapping_binop("i64_div_floor", a, b), Ok(q), "{a} // {b}");
-            assert_eq!(run_trapping_binop("i64_mod_floor", a, b), Ok(r), "{a} % {b}");
+        for (a, b, q, r) in [
+            (7, 2, 3, 1),
+            (-7, 2, -4, 1),
+            (7, -2, -4, -1),
+            (-7, -2, 3, -1),
+            (6, -3, -2, 0),
+        ] {
+            assert_eq!(
+                run_trapping_binop("i64_div_floor", a, b),
+                Ok(q),
+                "{a} // {b}"
+            );
+            assert_eq!(
+                run_trapping_binop("i64_mod_floor", a, b),
+                Ok(r),
+                "{a} % {b}"
+            );
         }
-        assert_eq!(run_trapping_binop("i64_div_floor", i64::MIN, 1), Ok(i64::MIN));
+        assert_eq!(
+            run_trapping_binop("i64_div_floor", i64::MIN, 1),
+            Ok(i64::MIN)
+        );
         assert_eq!(run_trapping_binop("i64_mod_floor", i64::MIN, -1), Ok(0));
     }
 
     #[test]
     fn floor_div_and_mod_trap_with_defined_kinds_in_compiled_jit() {
-        assert_eq!(run_trapping_binop("i64_div_floor", 1, 0), Err("trap: Trap.DivZero".into()));
-        assert_eq!(run_trapping_binop("i64_mod_floor", 1, 0), Err("trap: Trap.DivZero".into()));
-        assert_eq!(run_trapping_binop("i64_div_floor", i64::MIN, -1), Err("trap: Trap.Overflow".into()));
+        assert_eq!(
+            run_trapping_binop("i64_div_floor", 1, 0),
+            Err("trap: Trap.DivZero".into())
+        );
+        assert_eq!(
+            run_trapping_binop("i64_mod_floor", 1, 0),
+            Err("trap: Trap.DivZero".into())
+        );
+        assert_eq!(
+            run_trapping_binop("i64_div_floor", i64::MIN, -1),
+            Err("trap: Trap.Overflow".into())
+        );
     }
 
     #[test]
@@ -1956,8 +2176,14 @@ mod tests {
         assert_eq!(run_trapping_binop("i64_sub_ovf", MIN + 1, 1), Ok(MIN));
         assert_eq!(run_trapping_binop("i64_sub_ovf", MIN, 1), overflow);
         assert_eq!(run_trapping_binop("i64_sub_ovf", MAX, -1), overflow);
-        assert_eq!(run_trapping_binop("i64_mul_ovf", -(1 << 32), 1 << 31), Ok(MIN));
-        assert_eq!(run_trapping_binop("i64_mul_ovf", 1 << 32, 1 << 31), overflow);
+        assert_eq!(
+            run_trapping_binop("i64_mul_ovf", -(1 << 32), 1 << 31),
+            Ok(MIN)
+        );
+        assert_eq!(
+            run_trapping_binop("i64_mul_ovf", 1 << 32, 1 << 31),
+            overflow
+        );
         assert_eq!(run_trapping_binop("i64_mul_ovf", MIN, -1), overflow);
         assert_eq!(run_trapping_binop("i64_mul_ovf", -1, MIN), overflow);
     }
@@ -1967,11 +2193,23 @@ mod tests {
         let run = |a: i64| {
             let cir = vec![
                 CIRInstr::new("const_i64", Some("a"), vec![CIROperand::Int(a)], "i64"),
-                CIRInstr::new("i64_neg_ovf", Some("c"), vec![CIROperand::Var("a".into())], "i64"),
-                CIRInstr::new("ret_i64", None::<&str>, vec![CIROperand::Var("c".into())], "i64"),
+                CIRInstr::new(
+                    "i64_neg_ovf",
+                    Some("c"),
+                    vec![CIROperand::Var("a".into())],
+                    "i64",
+                ),
+                CIRInstr::new(
+                    "ret_i64",
+                    None::<&str>,
+                    vec![CIROperand::Var("c".into())],
+                    "i64",
+                ),
             ];
             let j = jit_no_builtins();
-            let bin = j.compile(&cir).expect("i64_neg_ovf compiles to JIT bytecode");
+            let bin = j
+                .compile(&cir)
+                .expect("i64_neg_ovf compiles to JIT bytecode");
             let v = j.run(&bin, &[]);
             let err = j.error.lock().unwrap().take();
             match err {
@@ -1994,8 +2232,18 @@ mod tests {
             ("i64_mul_ovf", opcode::MUL_OVF_I64),
         ] {
             let cir = vec![
-                CIRInstr::new(op, Some("c"), vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())], "i64"),
-                CIRInstr::new("ret_i64", None::<&str>, vec![CIROperand::Var("c".into())], "i64"),
+                CIRInstr::new(
+                    op,
+                    Some("c"),
+                    vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+                    "i64",
+                ),
+                CIRInstr::new(
+                    "ret_i64",
+                    None::<&str>,
+                    vec![CIROperand::Var("c".into())],
+                    "i64",
+                ),
             ];
             let bin = jit_no_builtins().compile(&cir).expect("compiles");
             // [u16 n_builtins = 0] then the op: dst c=r0, a=r1, b=r2.
@@ -2005,13 +2253,21 @@ mod tests {
         let j = jit_no_builtins();
         j.run(&[0, 0, opcode::MUL_OVF_I64, 0], &[]);
         let err = j.error.lock().unwrap().take();
-        assert!(err.is_some_and(|e| e.contains("truncated")), "truncated op must fail closed");
+        assert!(
+            err.is_some_and(|e| e.contains("truncated")),
+            "truncated op must fail closed"
+        );
     }
 
     #[test]
     fn trap_compiles_to_a_trap_opcode_and_reports_its_kind() {
         let cir = vec![
-            CIRInstr::new("trap", None::<&str>, vec![CIROperand::Var("Trap.User".into())], "void"),
+            CIRInstr::new(
+                "trap",
+                None::<&str>,
+                vec![CIROperand::Var("Trap.User".into())],
+                "void",
+            ),
             CIRInstr::new("ret_void", None::<&str>, vec![], "void"),
         ];
         let j = jit_no_builtins();
@@ -2022,22 +2278,27 @@ mod tests {
         let err = j.error.lock().unwrap().take();
         assert_eq!(err, Some("trap: Trap.User".into()));
         // An unregistered kind is malformed IR: the JIT refuses to compile it.
-        let bad = vec![CIRInstr::new("trap", None::<&str>, vec![CIROperand::Var("Nope".into())], "void")];
+        let bad = vec![CIRInstr::new(
+            "trap",
+            None::<&str>,
+            vec![CIROperand::Var("Nope".into())],
+            "void",
+        )];
         assert!(j.compile(&bad).is_none());
     }
 
     #[test]
     fn u8_arithmetic_wraps_in_compiled_jit() {
-        assert_eq!(run_binop("add_u8", 200, 100), 44);   // 300 & 0xFF
-        assert_eq!(run_binop("mul_u8", 16, 16), 0);      // 256 & 0xFF
-        assert_eq!(run_binop("sub_u8", 0, 1), 255);      // -1 & 0xFF
-        assert_eq!(run_binop("add_u8", 255, 1), 0);      // cell wrap
+        assert_eq!(run_binop("add_u8", 200, 100), 44); // 300 & 0xFF
+        assert_eq!(run_binop("mul_u8", 16, 16), 0); // 256 & 0xFF
+        assert_eq!(run_binop("sub_u8", 0, 1), 255); // -1 & 0xFF
+        assert_eq!(run_binop("add_u8", 255, 1), 0); // cell wrap
     }
 
     #[test]
     fn u16_and_u32_wrap_in_compiled_jit() {
         assert_eq!(run_binop("add_u16", 60000, 10000), 70000 & 0xFFFF); // 4464
-        assert_eq!(run_binop("mul_u32", 0x1_0000, 0x1_0000), 0);        // 2^32 & 0xFFFF_FFFF
+        assert_eq!(run_binop("mul_u32", 0x1_0000, 0x1_0000), 0); // 2^32 & 0xFFFF_FFFF
     }
 
     #[test]
@@ -2059,8 +2320,18 @@ mod tests {
         // neg is unary: -a masked to a byte.  -5 & 0xFF == 251.
         let cir = vec![
             CIRInstr::new("const_i64", Some("a"), vec![CIROperand::Int(5)], "i64"),
-            CIRInstr::new("neg_u8", Some("c"), vec![CIROperand::Var("a".into())], "i64"),
-            CIRInstr::new("ret_i64", None::<&str>, vec![CIROperand::Var("c".into())], "i64"),
+            CIRInstr::new(
+                "neg_u8",
+                Some("c"),
+                vec![CIROperand::Var("a".into())],
+                "i64",
+            ),
+            CIRInstr::new(
+                "ret_i64",
+                None::<&str>,
+                vec![CIROperand::Var("c".into())],
+                "i64",
+            ),
         ];
         let j = jit_no_builtins();
         let bin = j.compile(&cir).expect("compiles");
@@ -2083,12 +2354,25 @@ mod tests {
     #[test]
     fn compiled_function_reads_its_argument() {
         let cir = vec![
-            CIRInstr::new("add_i64", Some("r"),
-                vec![CIROperand::Var("x".into()), CIROperand::Var("x".into())], "i64"),
-            CIRInstr::new("ret_i64", None::<&str>, vec![CIROperand::Var("r".into())], "i64"),
+            CIRInstr::new(
+                "add_i64",
+                Some("r"),
+                vec![CIROperand::Var("x".into()), CIROperand::Var("x".into())],
+                "i64",
+            ),
+            CIRInstr::new(
+                "ret_i64",
+                None::<&str>,
+                vec![CIROperand::Var("r".into())],
+                "i64",
+            ),
         ];
         let params = vec![("x".to_string(), "i64".to_string())];
-        let ctx = FunctionContext { name: "double", params: &params, return_type: "i64" };
+        let ctx = FunctionContext {
+            name: "double",
+            params: &params,
+            return_type: "i64",
+        };
         let j = jit_no_builtins();
         let bin = j.compile_function(&ctx, &cir).unwrap();
         assert_eq!(j.run(&bin, &[Value::Int(21)]).as_i64(), Some(42));
@@ -2103,7 +2387,12 @@ mod tests {
         // A caller can compare a procedure result with a boolean literal only
         // when the compiled tier returns `Value::Bool`, not its integer carrier.
         let cir = vec![
-            CIRInstr::new("const_bool", Some("result"), vec![CIROperand::Bool(false)], "bool"),
+            CIRInstr::new(
+                "const_bool",
+                Some("result"),
+                vec![CIROperand::Bool(false)],
+                "bool",
+            ),
             CIRInstr::new(
                 "cmp_eq_bool",
                 Some("inverted"),
@@ -2124,7 +2413,11 @@ mod tests {
             ),
         ];
         let params = vec![("p".to_string(), "bool".to_string())];
-        let ctx = FunctionContext { name: "neg", params: &params, return_type: "bool" };
+        let ctx = FunctionContext {
+            name: "neg",
+            params: &params,
+            return_type: "bool",
+        };
         let j = jit_no_builtins();
         let bin = j.compile_function(&ctx, &cir).expect("compiles");
 
@@ -2141,29 +2434,56 @@ mod tests {
         let cir = vec![
             // Reference `b` before `a` to prove ordering comes from the param
             // pre-binding, not from first-use in the body.
-            CIRInstr::new("sub_i64", Some("r"),
-                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())], "i64"),
-            CIRInstr::new("ret_i64", None::<&str>, vec![CIROperand::Var("r".into())], "i64"),
+            CIRInstr::new(
+                "sub_i64",
+                Some("r"),
+                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+                "i64",
+            ),
+            CIRInstr::new(
+                "ret_i64",
+                None::<&str>,
+                vec![CIROperand::Var("r".into())],
+                "i64",
+            ),
         ];
-        let params = vec![("a".to_string(), "i64".to_string()),
-                          ("b".to_string(), "i64".to_string())];
-        let ctx = FunctionContext { name: "sub", params: &params, return_type: "i64" };
+        let params = vec![
+            ("a".to_string(), "i64".to_string()),
+            ("b".to_string(), "i64".to_string()),
+        ];
+        let ctx = FunctionContext {
+            name: "sub",
+            params: &params,
+            return_type: "i64",
+        };
         let j = jit_no_builtins();
         let bin = j.compile_function(&ctx, &cir).unwrap();
         // sub(50, 8) = 42, not 8 - 50.
-        assert_eq!(j.run(&bin, &[Value::Int(50), Value::Int(8)]).as_i64(), Some(42));
+        assert_eq!(
+            j.run(&bin, &[Value::Int(50), Value::Int(8)]).as_i64(),
+            Some(42)
+        );
     }
 
     /// A duplicate parameter name is malformed IR — `compile_function` must
     /// refuse it rather than silently alias two params to one register.
     #[test]
     fn duplicate_parameter_name_is_uncompilable() {
-        let cir = vec![
-            CIRInstr::new("ret_i64", None::<&str>, vec![CIROperand::Var("x".into())], "i64"),
+        let cir = vec![CIRInstr::new(
+            "ret_i64",
+            None::<&str>,
+            vec![CIROperand::Var("x".into())],
+            "i64",
+        )];
+        let params = vec![
+            ("x".to_string(), "i64".to_string()),
+            ("x".to_string(), "i64".to_string()),
         ];
-        let params = vec![("x".to_string(), "i64".to_string()),
-                          ("x".to_string(), "i64".to_string())];
-        let ctx = FunctionContext { name: "bad", params: &params, return_type: "i64" };
+        let ctx = FunctionContext {
+            name: "bad",
+            params: &params,
+            return_type: "i64",
+        };
         assert!(jit_no_builtins().compile_function(&ctx, &cir).is_none());
     }
 
@@ -2172,18 +2492,19 @@ mod tests {
         let captured: Arc<Mutex<Vec<i64>>> = Arc::new(Mutex::new(Vec::new()));
         let j = GenericCirJit::new();
         {
-            let captured = Arc::clone(&captured);
-            j.register_builtin("record", move |args| {
-                let n = args.first().and_then(|v| v.as_i64()).unwrap_or(0);
-                captured.lock().unwrap().push(n);
-                Value::Null
-            });
+            j.register_builtin("record", record_to(Arc::clone(&captured)));
         }
         let cir = vec![
             CIRInstr::new("const_i64", Some("x"), vec![CIROperand::Int(7)], "i64"),
-            CIRInstr::new("call_builtin", None::<&str>,
-                vec![CIROperand::Var("record".into()), CIROperand::Var("x".into())],
-                "void"),
+            CIRInstr::new(
+                "call_builtin",
+                None::<&str>,
+                vec![
+                    CIROperand::Var("record".into()),
+                    CIROperand::Var("x".into()),
+                ],
+                "void",
+            ),
             CIRInstr::new("ret_void", None::<&str>, vec![], "void"),
         ];
         let bin = j.compile(&cir).unwrap();
@@ -2201,26 +2522,38 @@ mod tests {
         {
             let slot = j.error_handle();
             j.register_builtin("fail", move |_| {
-                slot.lock().unwrap().get_or_insert_with(|| "type error: not a pair".into());
+                slot.lock()
+                    .unwrap()
+                    .get_or_insert_with(|| "type error: not a pair".into());
                 Value::Int(0)
             });
-            let captured = Arc::clone(&captured);
-            j.register_builtin("record", move |args| {
-                captured.lock().unwrap().push(args.first().and_then(|v| v.as_i64()).unwrap_or(0));
-                Value::Null
-            });
+            j.register_builtin("record", record_to(Arc::clone(&captured)));
         }
         let cir = vec![
             CIRInstr::new("const_i64", Some("x"), vec![CIROperand::Int(7)], "i64"),
-            CIRInstr::new("call_builtin", Some("y"),
-                vec![CIROperand::Var("fail".into()), CIROperand::Var("x".into())], "i64"),
-            CIRInstr::new("call_builtin", None::<&str>,
-                vec![CIROperand::Var("record".into()), CIROperand::Var("y".into())], "void"),
+            CIRInstr::new(
+                "call_builtin",
+                Some("y"),
+                vec![CIROperand::Var("fail".into()), CIROperand::Var("x".into())],
+                "i64",
+            ),
+            CIRInstr::new(
+                "call_builtin",
+                None::<&str>,
+                vec![
+                    CIROperand::Var("record".into()),
+                    CIROperand::Var("y".into()),
+                ],
+                "void",
+            ),
             CIRInstr::new("ret_void", None::<&str>, vec![], "void"),
         ];
         let bin = j.compile(&cir).unwrap();
         j.run(&bin, &[]);
-        assert!(captured.lock().unwrap().is_empty(), "the run went on after the error");
+        assert!(
+            captured.lock().unwrap().is_empty(),
+            "the run went on after the error"
+        );
         assert!(matches!(j.take_error(), Some(VMError::Custom(m)) if m.contains("not a pair")));
     }
 
@@ -2265,13 +2598,28 @@ mod tests {
         // Build: addr=0; store_mem(addr, 65); load_mem(addr) -> v; ret v
         let cir = vec![
             CIRInstr::new("const_i64", Some("addr"), vec![CIROperand::Int(0)], "u32"),
-            CIRInstr::new("const_i64", Some("val"),  vec![CIROperand::Int(65)], "u8"),
-            CIRInstr::new("store_mem", None::<&str>,
-                vec![CIROperand::Var("addr".into()), CIROperand::Var("val".into())], "void"),
-            CIRInstr::new("load_mem",  Some("v"),
-                vec![CIROperand::Var("addr".into())], "u8"),
-            CIRInstr::new("ret_i64",   None::<&str>,
-                vec![CIROperand::Var("v".into())], "i64"),
+            CIRInstr::new("const_i64", Some("val"), vec![CIROperand::Int(65)], "u8"),
+            CIRInstr::new(
+                "store_mem",
+                None::<&str>,
+                vec![
+                    CIROperand::Var("addr".into()),
+                    CIROperand::Var("val".into()),
+                ],
+                "void",
+            ),
+            CIRInstr::new(
+                "load_mem",
+                Some("v"),
+                vec![CIROperand::Var("addr".into())],
+                "u8",
+            ),
+            CIRInstr::new(
+                "ret_i64",
+                None::<&str>,
+                vec![CIROperand::Var("v".into())],
+                "i64",
+            ),
         ];
         let j = GenericCirJit::new().with_linear_memory(16);
         let bin = j.compile(&cir).unwrap();
@@ -2284,15 +2632,38 @@ mod tests {
         let cir = vec![
             CIRInstr::new("const_i64", Some("a"), vec![CIROperand::Int(1)], "i64"),
             CIRInstr::new("const_i64", Some("b"), vec![CIROperand::Int(2)], "i64"),
-            CIRInstr::new("cmp_lt_i64", Some("c"),
-                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())], "bool"),
-            CIRInstr::new("jmp_if_false", None::<&str>,
-                vec![CIROperand::Var("c".into()), CIROperand::Var("END".into())], "void"),
+            CIRInstr::new(
+                "cmp_lt_i64",
+                Some("c"),
+                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+                "bool",
+            ),
+            CIRInstr::new(
+                "jmp_if_false",
+                None::<&str>,
+                vec![CIROperand::Var("c".into()), CIROperand::Var("END".into())],
+                "void",
+            ),
             CIRInstr::new("const_i64", Some("r1"), vec![CIROperand::Int(42)], "i64"),
-            CIRInstr::new("ret_i64", None::<&str>, vec![CIROperand::Var("r1".into())], "i64"),
-            CIRInstr::new("label", None::<&str>, vec![CIROperand::Var("END".into())], "void"),
+            CIRInstr::new(
+                "ret_i64",
+                None::<&str>,
+                vec![CIROperand::Var("r1".into())],
+                "i64",
+            ),
+            CIRInstr::new(
+                "label",
+                None::<&str>,
+                vec![CIROperand::Var("END".into())],
+                "void",
+            ),
             CIRInstr::new("const_i64", Some("r0"), vec![CIROperand::Int(0)], "i64"),
-            CIRInstr::new("ret_i64", None::<&str>, vec![CIROperand::Var("r0".into())], "i64"),
+            CIRInstr::new(
+                "ret_i64",
+                None::<&str>,
+                vec![CIROperand::Var("r0".into())],
+                "i64",
+            ),
         ];
         let j = jit_no_builtins();
         let bin = j.compile(&cir).unwrap();
@@ -2304,16 +2675,24 @@ mod tests {
         let cir = vec![
             CIRInstr::new("const_i64", Some("a"), vec![CIROperand::Int(1)], "i64"),
             CIRInstr::new("const_i64", Some("b"), vec![CIROperand::Int(0)], "i64"),
-            CIRInstr::new("div_i64",   Some("c"),
-                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())], "i64"),
+            CIRInstr::new(
+                "div_i64",
+                Some("c"),
+                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+                "i64",
+            ),
             CIRInstr::new("ret_void", None::<&str>, vec![], "void"),
         ];
         let j = jit_no_builtins();
         let bin = j.compile(&cir).unwrap();
         j.run(&bin, &[]);
         let e = j.error_handle().lock().unwrap().clone();
-        assert!(e.as_deref().map(|s| s.contains("division by zero")).unwrap_or(false),
-            "expected division-by-zero error, got: {e:?}");
+        assert!(
+            e.as_deref()
+                .map(|s| s.contains("division by zero"))
+                .unwrap_or(false),
+            "expected division-by-zero error, got: {e:?}"
+        );
     }
 
     /// `take_error` maps the slot back to the interpreter's `VMError`s and
@@ -2333,7 +2712,9 @@ mod tests {
         j.set_error(trap_message("Trap.ConvRange"));
         assert!(matches!(j.take_error(), Some(VMError::Trap { kind }) if kind == "Trap.ConvRange"));
         j.set_error("malformed bytecode: truncated TRAP");
-        assert!(matches!(j.take_error(), Some(VMError::Custom(m)) if m.starts_with("generic-cir-jit: ")));
+        assert!(
+            matches!(j.take_error(), Some(VMError::Custom(m)) if m.starts_with("generic-cir-jit: "))
+        );
     }
 
     // ── LANG83 PR6a: f64 registers ──────────────────────────────────────────
@@ -2343,6 +2724,21 @@ mod tests {
     // `ret_f64`, which hands back the bits as `Value::Float`.
 
     /// A JIT with `print_i64` registered, recording every argument it sees.
+    /// A `record` builtin appending its first integer argument to `captured`.
+    /// Shared by the dispatch test (which calls it) and the fail-closed test
+    /// (which registers it but stops before reaching it).
+    fn record_to(
+        captured: Arc<Mutex<Vec<i64>>>,
+    ) -> impl Fn(&[Value]) -> Value + Send + Sync + 'static {
+        move |args| {
+            captured
+                .lock()
+                .unwrap()
+                .push(args.first().and_then(|v| v.as_i64()).unwrap_or(0));
+            Value::Null
+        }
+    }
+
     fn f64_jit() -> (GenericCirJit, Arc<Mutex<Vec<Value>>>) {
         let j = GenericCirJit::new();
         let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
@@ -2368,10 +2764,16 @@ mod tests {
     fn const_f64_survives_bit_exactly() {
         let nan = f64::from_bits(0x7FF8_0000_0000_1234);
         for x in [0.1, -0.0, 5e-324, f64::NEG_INFINITY, nan] {
-            let cir = vec![CIRInstr::new("const_f64", Some("x"), vec![CIROperand::Float(x)], "f64"), ret_f64(var("x"))];
+            let cir = vec![
+                CIRInstr::new("const_f64", Some("x"), vec![CIROperand::Float(x)], "f64"),
+                ret_f64(var("x")),
+            ];
             let (j, _) = f64_jit();
             let bin = j.compile(&cir).expect("const_f64 + ret_f64 compiles");
-            assert!(matches!(j.run(&bin, &[]), Value::Float(f) if f.to_bits() == x.to_bits()), "{x:e}");
+            assert!(
+                matches!(j.run(&bin, &[]), Value::Float(f) if f.to_bits() == x.to_bits()),
+                "{x:e}"
+            );
         }
     }
 
@@ -2381,9 +2783,14 @@ mod tests {
     #[test]
     fn a_propagated_float_literal_is_materialised_bit_exactly() {
         let (j, _) = f64_jit();
-        let bin = j.compile(&[ret_f64(CIROperand::Float(-0.0))]).expect("a float literal compiles");
+        let bin = j
+            .compile(&[ret_f64(CIROperand::Float(-0.0))])
+            .expect("a float literal compiles");
         assert!(matches!(j.run(&bin, &[]), Value::Float(f) if f.to_bits() == (-0.0f64).to_bits()));
-        assert!(j.compile(&[ret_f64(CIROperand::Int(1))]).is_none(), "an integer literal is not a float");
+        assert!(
+            j.compile(&[ret_f64(CIROperand::Int(1))]).is_none(),
+            "an integer literal is not a float"
+        );
     }
 
     /// An `f64` parameter arrives as `Value::Float` and its `PARAM_F64`
@@ -2395,31 +2802,65 @@ mod tests {
         let cir = vec![ret_f64(var("p"))];
         let (j, _) = f64_jit();
         let params = [("p".to_string(), "f64".to_string())];
-        let ctx = FunctionContext { name: "f", params: &params, return_type: "f64" };
+        let ctx = FunctionContext {
+            name: "f",
+            params: &params,
+            return_type: "f64",
+        };
         let bin = j.compile_function(&ctx, &cir).unwrap();
         assert_eq!(j.run(&bin, &[Value::Float(-2.5)]), Value::Float(-2.5));
         assert!(j.take_error().is_none());
         for bad in [vec![Value::Int(1)], vec![]] {
             assert_eq!(j.run(&bin, &bad), Value::Null, "{bad:?}");
-            assert!(j.take_error().is_some(), "{bad:?} for an f64 parameter must fail closed");
+            assert!(
+                j.take_error().is_some(),
+                "{bad:?} for an f64 parameter must fail closed"
+            );
         }
         // An integer parameter given a non-integer fails closed (it used to
         // read as 0); only an `Int` seeds it. A `Bool` used to read as 0 / 1,
         // which turned a dynamically-typed `#f` into a *true* 0 (#18470).
-        let ret = vec![CIRInstr::new("ret_i64", None::<&str>, vec![var("n")], "i64")];
+        let ret = vec![CIRInstr::new(
+            "ret_i64",
+            None::<&str>,
+            vec![var("n")],
+            "i64",
+        )];
         let params = [("n".to_string(), "i64".to_string())];
-        let ctx = FunctionContext { name: "g", params: &params, return_type: "i64" };
+        let ctx = FunctionContext {
+            name: "g",
+            params: &params,
+            return_type: "i64",
+        };
         let bin = j.compile_function(&ctx, &ret).unwrap();
-        for bad in [Value::Float(1.5), Value::Null, Value::str("x"), Value::Bool(false), Value::Symbol(0)] {
-            assert_eq!(j.run(&bin, std::slice::from_ref(&bad)), Value::Null, "{bad:?}");
-            let err = j.take_error().unwrap_or_else(|| panic!("{bad:?} must fail closed"));
-            assert!(format!("{err:?}").contains("integer parameter 0"), "{err:?}");
+        for bad in [
+            Value::Float(1.5),
+            Value::Null,
+            Value::str("x"),
+            Value::Bool(false),
+            Value::Symbol(0),
+        ] {
+            assert_eq!(
+                j.run(&bin, std::slice::from_ref(&bad)),
+                Value::Null,
+                "{bad:?}"
+            );
+            let err = j
+                .take_error()
+                .unwrap_or_else(|| panic!("{bad:?} must fail closed"));
+            assert!(
+                format!("{err:?}").contains("integer parameter 0"),
+                "{err:?}"
+            );
         }
         assert_eq!(j.run(&bin, &[Value::Int(7)]), Value::Int(7));
         assert!(j.take_error().is_none());
         // Arguments beyond the declared parameters are ignored, as the
         // interpreter ignores them; a missing one leaves the register 0.
-        assert_eq!(j.run(&bin, &[Value::Int(7), Value::Float(2.5), Value::str("x")]), Value::Int(7));
+        assert_eq!(
+            j.run(&bin, &[Value::Int(7), Value::Float(2.5), Value::str("x")]),
+            Value::Int(7)
+        );
         assert_eq!(j.run(&bin, &[]), Value::Int(0));
         assert!(j.take_error().is_none());
         // A truncated PARAM_I64 in a hostile binary fails closed.
@@ -2435,7 +2876,9 @@ mod tests {
     #[test]
     fn a_boolean_register_reaches_a_builtin_as_a_bool() {
         let j = GenericCirJit::new();
-        j.register_builtin("equal?", |args: &[Value]| Value::Bool(args.len() == 2 && args[0] == args[1]));
+        j.register_builtin("equal?", |args: &[Value]| {
+            Value::Bool(args.len() == 2 && args[0] == args[1])
+        });
         let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
         let sink = Arc::clone(&seen);
         j.register_builtin("record", move |args: &[Value]| {
@@ -2443,9 +2886,19 @@ mod tests {
             Value::Null
         });
         let cir = vec![
-            CIRInstr::new("call_builtin", Some("r"), vec![var("equal?"), var("b"), CIROperand::Int(0)], "bool"),
+            CIRInstr::new(
+                "call_builtin",
+                Some("r"),
+                vec![var("equal?"), var("b"), CIROperand::Int(0)],
+                "bool",
+            ),
             CIRInstr::new("const_i64", Some("one"), vec![CIROperand::Int(1)], "i64"),
-            CIRInstr::new("cmp_lt_i64", Some("c"), vec![var("one"), CIROperand::Int(2)], "bool"),
+            CIRInstr::new(
+                "cmp_lt_i64",
+                Some("c"),
+                vec![var("one"), CIROperand::Int(2)],
+                "bool",
+            ),
             CIRInstr::new(
                 "call_builtin",
                 None::<&str>,
@@ -2455,11 +2908,23 @@ mod tests {
             CIRInstr::new("ret_bool", None::<&str>, vec![var("r")], "bool"),
         ];
         let params = [("b".to_string(), "bool".to_string())];
-        let ctx = FunctionContext { name: "f", params: &params, return_type: "bool" };
+        let ctx = FunctionContext {
+            name: "f",
+            params: &params,
+            return_type: "bool",
+        };
         let bin = j.compile_function(&ctx, &cir).unwrap();
         assert!(bin.contains(&opcode::CALL_BUILTIN_KINDS));
-        assert_eq!(j.run(&bin, &[Value::Bool(false)]), Value::Bool(false), "(equal? #f 0) is #f");
-        assert_eq!(j.run(&bin, &[Value::Int(0)]), Value::Bool(false), "a bool parameter is passed as a Bool");
+        assert_eq!(
+            j.run(&bin, &[Value::Bool(false)]),
+            Value::Bool(false),
+            "(equal? #f 0) is #f"
+        );
+        assert_eq!(
+            j.run(&bin, &[Value::Int(0)]),
+            Value::Bool(false),
+            "a bool parameter is passed as a Bool"
+        );
         assert!(j.take_error().is_none());
         assert_eq!(
             seen.lock().unwrap()[..3],
@@ -2468,7 +2933,10 @@ mod tests {
         );
         // A hostile kind byte, or a truncated argument list, fails closed:
         // [no builtin table] CALL_BUILTIN_KINDS idx=0 dst=none n=1 (reg 0, kind 9)
-        j.run(&[0, 0, opcode::CALL_BUILTIN_KINDS, 0, 0, 0xFF, 1, 0, 9], &[]);
+        j.run(
+            &[0, 0, opcode::CALL_BUILTIN_KINDS, 0, 0, 0xFF, 1, 0, 9],
+            &[],
+        );
         assert!(format!("{:?}", j.take_error()).contains("argument kind"));
         j.run(&[0, 0, opcode::CALL_BUILTIN_KINDS, 0, 0, 0xFF, 1, 0], &[]);
         assert!(format!("{:?}", j.take_error()).contains("truncated CALL_BUILTIN args"));
@@ -2479,9 +2947,18 @@ mod tests {
     #[test]
     fn bool_parameter_has_its_own_checked_prologue() {
         let j = GenericCirJit::new();
-        let ret = vec![CIRInstr::new("ret_bool", None::<&str>, vec![var("b")], "bool")];
+        let ret = vec![CIRInstr::new(
+            "ret_bool",
+            None::<&str>,
+            vec![var("b")],
+            "bool",
+        )];
         let params = [("b".to_string(), "bool".to_string())];
-        let ctx = FunctionContext { name: "g", params: &params, return_type: "bool" };
+        let ctx = FunctionContext {
+            name: "g",
+            params: &params,
+            return_type: "bool",
+        };
         let bin = j.compile_function(&ctx, &ret).unwrap();
         assert_eq!(bin.iter().filter(|&&b| b == opcode::PARAM_BOOL).count(), 1);
         assert_eq!(j.run(&bin, &[Value::Bool(false)]), Value::Bool(false));
@@ -2489,8 +2966,14 @@ mod tests {
         assert_eq!(j.run(&bin, &[Value::Int(1)]), Value::Bool(true));
         assert!(j.take_error().is_none());
         for bad in [Value::Null, Value::Symbol(0), Value::str("x")] {
-            assert_eq!(j.run(&bin, std::slice::from_ref(&bad)), Value::Null, "{bad:?}");
-            let err = j.take_error().unwrap_or_else(|| panic!("{bad:?} must fail closed"));
+            assert_eq!(
+                j.run(&bin, std::slice::from_ref(&bad)),
+                Value::Null,
+                "{bad:?}"
+            );
+            let err = j
+                .take_error()
+                .unwrap_or_else(|| panic!("{bad:?} must fail closed"));
             assert!(format!("{err:?}").contains("bool parameter 0"), "{err:?}");
         }
         j.run(&[0, 0, opcode::PARAM_BOOL], &[]);
@@ -2505,7 +2988,12 @@ mod tests {
     #[test]
     fn a_signature_a_register_cannot_carry_is_refused() {
         let j = GenericCirJit::new();
-        let ret = vec![CIRInstr::new("ret_i64", None::<&str>, vec![var("x")], "i64")];
+        let ret = vec![CIRInstr::new(
+            "ret_i64",
+            None::<&str>,
+            vec![var("x")],
+            "i64",
+        )];
         for (param_ty, ret_ty, compiles) in [
             ("i64", "i64", true),
             ("u8", "void", true),
@@ -2518,17 +3006,33 @@ mod tests {
             ("i64", "str", false),
         ] {
             let params = [("x".to_string(), param_ty.to_string())];
-            let ctx = FunctionContext { name: "f", params: &params, return_type: ret_ty };
-            assert_eq!(j.compile_function(&ctx, &ret).is_some(), compiles, "({param_ty}) -> {ret_ty}");
+            let ctx = FunctionContext {
+                name: "f",
+                params: &params,
+                return_type: ret_ty,
+            };
+            assert_eq!(
+                j.compile_function(&ctx, &ret).is_some(),
+                compiles,
+                "({param_ty}) -> {ret_ty}"
+            );
         }
         // A `ref<…>` parameter takes a tagged word (an `Int`); a structural
         // nil, symbol or boolean is not one, and fails the call closed.
         let params = [("x".to_string(), "ref<any>".to_string())];
-        let ctx = FunctionContext { name: "f", params: &params, return_type: "ref<any>" };
+        let ctx = FunctionContext {
+            name: "f",
+            params: &params,
+            return_type: "ref<any>",
+        };
         let bin = j.compile_function(&ctx, &ret).unwrap();
         assert_eq!(j.run(&bin, &[Value::Int(0b101)]), Value::Int(0b101));
         for bad in [Value::Null, Value::Symbol(1), Value::Bool(false)] {
-            assert_eq!(j.run(&bin, std::slice::from_ref(&bad)), Value::Null, "{bad:?}");
+            assert_eq!(
+                j.run(&bin, std::slice::from_ref(&bad)),
+                Value::Null,
+                "{bad:?}"
+            );
             assert!(j.take_error().is_some(), "{bad:?} must fail closed");
         }
     }
@@ -2555,7 +3059,9 @@ mod tests {
         assert!(j.take_error().is_none());
         let bin = j.compile(&call("half")).unwrap();
         assert_eq!(j.run(&bin, &[]), Value::Null);
-        let err = j.take_error().expect("a Float builtin result must fail closed");
+        let err = j
+            .take_error()
+            .expect("a Float builtin result must fail closed");
         assert!(format!("{err:?}").contains("builtin result"), "{err:?}");
     }
 
@@ -2565,7 +3071,11 @@ mod tests {
     #[test]
     fn int_to_real_of_a_float_argument_fails_closed() {
         let params = [("n".to_string(), "i64".to_string())];
-        let ctx = FunctionContext { name: "f", params: &params, return_type: "f64" };
+        let ctx = FunctionContext {
+            name: "f",
+            params: &params,
+            return_type: "f64",
+        };
         let cir = vec![
             CIRInstr::new("int_to_real", Some("x"), vec![var("n")], "f64"),
             CIRInstr::new("ret_f64", None::<&str>, vec![var("x")], "f64"),
@@ -2583,24 +3093,79 @@ mod tests {
         let c = || CIRInstr::new("const_f64", Some("x"), vec![CIROperand::Float(1.5)], "f64");
         let one = || CIRInstr::new("const_i64", Some("n"), vec![CIROperand::Int(1)], "i64");
         let ret = || CIRInstr::new("ret_void", None::<&str>, vec![], "void");
-        let call = |name: &str| CIRInstr::new("call_builtin", None::<&str>, vec![var(name), var("x")], "void");
+        let call = |name: &str| {
+            CIRInstr::new(
+                "call_builtin",
+                None::<&str>,
+                vec![var(name), var("x")],
+                "void",
+            )
+        };
         let refused: Vec<(&str, Vec<CIRInstr>)> = vec![
             ("print_i64 of a float", vec![c(), call("print_i64"), ret()]),
-            ("integer add", vec![c(), one(), CIRInstr::new("add_i64", Some("y"), vec![var("x"), var("n")], "i64"), ret()]),
-            ("comparison", vec![c(), one(), CIRInstr::new("cmp_lt_i64", Some("b"), vec![var("x"), var("n")], "bool"), ret()]),
-            ("mov", vec![c(), CIRInstr::new("mov", Some("y"), vec![var("x")], "i64"), ret()]),
-            ("ret", vec![c(), CIRInstr::new("ret_i64", None::<&str>, vec![var("x")], "i64")]),
-            ("overwritten by an integer", vec![c(), CIRInstr::new("const_i64", Some("x"), vec![CIROperand::Int(3)], "i64"), ret()]),
-            ("f64 const without a float literal", vec![CIRInstr::new("const_f64", Some("x"), vec![CIROperand::Int(1)], "f64"), ret_f64(var("x"))]),
+            (
+                "integer add",
+                vec![
+                    c(),
+                    one(),
+                    CIRInstr::new("add_i64", Some("y"), vec![var("x"), var("n")], "i64"),
+                    ret(),
+                ],
+            ),
+            (
+                "comparison",
+                vec![
+                    c(),
+                    one(),
+                    CIRInstr::new("cmp_lt_i64", Some("b"), vec![var("x"), var("n")], "bool"),
+                    ret(),
+                ],
+            ),
+            (
+                "mov",
+                vec![
+                    c(),
+                    CIRInstr::new("mov", Some("y"), vec![var("x")], "i64"),
+                    ret(),
+                ],
+            ),
+            (
+                "ret",
+                vec![
+                    c(),
+                    CIRInstr::new("ret_i64", None::<&str>, vec![var("x")], "i64"),
+                ],
+            ),
+            (
+                "overwritten by an integer",
+                vec![
+                    c(),
+                    CIRInstr::new("const_i64", Some("x"), vec![CIROperand::Int(3)], "i64"),
+                    ret(),
+                ],
+            ),
+            (
+                "f64 const without a float literal",
+                vec![
+                    CIRInstr::new("const_f64", Some("x"), vec![CIROperand::Int(1)], "f64"),
+                    ret_f64(var("x")),
+                ],
+            ),
             // LANG83 PR7e: the old float writers are an ordinary builtin call
             // now, so handing them a float register refuses the function, even
             // when an embedder registers the name.
-            ("a retired float writer", vec![c(), call("write_f64_py"), ret()]),
+            (
+                "a retired float writer",
+                vec![c(), call("write_f64_py"), ret()],
+            ),
         ];
         for (what, cir) in refused {
             let (j, _) = f64_jit();
             j.register_builtin("write_f64_py", |_: &[Value]| Value::Null);
-            assert!(j.compile(&cir).is_none(), "{what} must refuse JIT compilation");
+            assert!(
+                j.compile(&cir).is_none(),
+                "{what} must refuse JIT compilation"
+            );
         }
     }
 
@@ -2615,8 +3180,13 @@ mod tests {
         bin.extend_from_slice(b"print_i64");
         bin.extend_from_slice(&[0x51, 0, 0, 0]);
         j.run(&bin, &[]);
-        let err = j.take_error().expect("an unknown opcode sets the error slot");
-        assert!(format!("{err:?}").contains("unknown opcode 0x51"), "{err:?}");
+        let err = j
+            .take_error()
+            .expect("an unknown opcode sets the error slot");
+        assert!(
+            format!("{err:?}").contains("unknown opcode 0x51"),
+            "{err:?}"
+        );
         assert!(seen.lock().unwrap().is_empty(), "no handler ran");
     }
 
@@ -2634,11 +3204,23 @@ mod tests {
         let mut cir: Vec<CIRInstr> = srcs.iter().zip(names).map(|(x, n)| fconst(n, *x)).collect();
         let args = names[..srcs.len()].iter().map(|n| var(n)).collect();
         cir.push(CIRInstr::new(op, Some("r"), args, "f64"));
-        cir.push(CIRInstr::new("f64_signbit", Some("s"), vec![var("r")], "i64"));
-        cir.push(CIRInstr::new("call_builtin", None::<&str>, vec![var("print_i64"), var("s")], "void"));
+        cir.push(CIRInstr::new(
+            "f64_signbit",
+            Some("s"),
+            vec![var("r")],
+            "i64",
+        ));
+        cir.push(CIRInstr::new(
+            "call_builtin",
+            None::<&str>,
+            vec![var("print_i64"), var("s")],
+            "void",
+        ));
         cir.push(ret_f64(var("r")));
         let (j, seen) = f64_jit();
-        let bin = j.compile(&cir).unwrap_or_else(|| panic!("{op} on float constants compiles"));
+        let bin = j
+            .compile(&cir)
+            .unwrap_or_else(|| panic!("{op} on float constants compiles"));
         let result = j.run(&bin, &[]);
         assert!(j.take_error().is_none(), "{op} never traps");
         let seen = seen.lock().unwrap();
@@ -2676,7 +3258,11 @@ mod tests {
             assert_eq!(got_sign, *sign, "{op}{srcs:?}: sign bit");
         }
         // NaN: any payload, any sign (the spec leaves NaN's sign unspecified).
-        for (op, srcs) in [("f64_div", &[0.0, 0.0][..]), ("f64_sub", &[inf, inf]), ("f64_mul", &[0.0, inf])] {
+        for (op, srcs) in [
+            ("f64_div", &[0.0, 0.0][..]),
+            ("f64_sub", &[inf, inf]),
+            ("f64_mul", &[0.0, inf]),
+        ] {
             assert!(run_ieee(op, srcs).0.is_nan(), "{op}{srcs:?} is NaN");
         }
     }
@@ -2686,21 +3272,47 @@ mod tests {
     #[test]
     fn f64_signbit_reads_bit_63() {
         let params = [("p".to_string(), "f64".to_string())];
-        let ctx = FunctionContext { name: "f", params: &params, return_type: "i64" };
+        let ctx = FunctionContext {
+            name: "f",
+            params: &params,
+            return_type: "i64",
+        };
         let cir = vec![
             CIRInstr::new("f64_signbit", Some("s"), vec![var("p")], "i64"),
             CIRInstr::new("ret_i64", None::<&str>, vec![var("s")], "i64"),
         ];
         let (j, _) = f64_jit();
-        let bin = j.compile_function(&ctx, &cir).expect("signbit of an f64 parameter compiles");
-        for (x, want) in [(0.0, 0), (-0.0, 1), (2.5, 0), (-2.5, 1), (f64::INFINITY, 0), (f64::NEG_INFINITY, 1), (5e-324, 0), (-5e-324, 1)] {
-            assert_eq!(j.run(&bin, &[Value::Float(x)]), Value::Int(want), "signbit({x:e})");
+        let bin = j
+            .compile_function(&ctx, &cir)
+            .expect("signbit of an f64 parameter compiles");
+        for (x, want) in [
+            (0.0, 0),
+            (-0.0, 1),
+            (2.5, 0),
+            (-2.5, 1),
+            (f64::INFINITY, 0),
+            (f64::NEG_INFINITY, 1),
+            (5e-324, 0),
+            (-5e-324, 1),
+        ] {
+            assert_eq!(
+                j.run(&bin, &[Value::Float(x)]),
+                Value::Int(want),
+                "signbit({x:e})"
+            );
         }
         let lit = vec![
-            CIRInstr::new("f64_signbit", Some("s"), vec![CIROperand::Float(-0.0)], "i64"),
+            CIRInstr::new(
+                "f64_signbit",
+                Some("s"),
+                vec![CIROperand::Float(-0.0)],
+                "i64",
+            ),
             CIRInstr::new("ret_i64", None::<&str>, vec![var("s")], "i64"),
         ];
-        let bin = j.compile(&lit).expect("signbit of a propagated float literal compiles");
+        let bin = j
+            .compile(&lit)
+            .expect("signbit of a propagated float literal compiles");
         assert_eq!(j.run(&bin, &[]), Value::Int(1));
     }
 
@@ -2710,7 +3322,11 @@ mod tests {
     #[test]
     fn f64_digit_queries_read_a_float_register() {
         let params = [("p".to_string(), "f64".to_string())];
-        let ctx = FunctionContext { name: "f", params: &params, return_type: "i64" };
+        let ctx = FunctionContext {
+            name: "f",
+            params: &params,
+            return_type: "i64",
+        };
         let (j, _) = f64_jit();
         let query = |op: &str| {
             vec![
@@ -2718,9 +3334,15 @@ mod tests {
                 CIRInstr::new("ret_i64", None::<&str>, vec![var("q")], "i64"),
             ]
         };
-        let class = j.compile_function(&ctx, &query("f64_class")).expect("f64_class compiles");
-        let digits = j.compile_function(&ctx, &query("f64_digits")).expect("f64_digits compiles");
-        let exp10 = j.compile_function(&ctx, &query("f64_exp10")).expect("f64_exp10 compiles");
+        let class = j
+            .compile_function(&ctx, &query("f64_class"))
+            .expect("f64_class compiles");
+        let digits = j
+            .compile_function(&ctx, &query("f64_digits"))
+            .expect("f64_digits compiles");
+        let exp10 = j
+            .compile_function(&ctx, &query("f64_exp10"))
+            .expect("f64_exp10 compiles");
         for (x, c, d, e) in [
             (1.5, 1, 15, 0),
             (-1.5, 1, 15, 0),
@@ -2731,16 +3353,35 @@ mod tests {
             (f64::INFINITY, 2, 0, 0),
             (f64::NAN, 3, 0, 0),
         ] {
-            assert_eq!(j.run(&class, &[Value::Float(x)]), Value::Int(c), "class({x:e})");
-            assert_eq!(j.run(&digits, &[Value::Float(x)]), Value::Int(d), "digits({x:e})");
-            assert_eq!(j.run(&exp10, &[Value::Float(x)]), Value::Int(e), "exp10({x:e})");
+            assert_eq!(
+                j.run(&class, &[Value::Float(x)]),
+                Value::Int(c),
+                "class({x:e})"
+            );
+            assert_eq!(
+                j.run(&digits, &[Value::Float(x)]),
+                Value::Int(d),
+                "digits({x:e})"
+            );
+            assert_eq!(
+                j.run(&exp10, &[Value::Float(x)]),
+                Value::Int(e),
+                "exp10({x:e})"
+            );
         }
         // A literal constant propagation folded into the operand.
         let lit = vec![
-            CIRInstr::new("f64_digits", Some("q"), vec![CIROperand::Float(123.456)], "i64"),
+            CIRInstr::new(
+                "f64_digits",
+                Some("q"),
+                vec![CIROperand::Float(123.456)],
+                "i64",
+            ),
             CIRInstr::new("ret_i64", None::<&str>, vec![var("q")], "i64"),
         ];
-        let bin = j.compile(&lit).expect("f64_digits of a propagated float literal compiles");
+        let bin = j
+            .compile(&lit)
+            .expect("f64_digits of a propagated float literal compiles");
         assert_eq!(j.run(&bin, &[]), Value::Int(123456));
     }
 
@@ -2752,7 +3393,12 @@ mod tests {
             fconst("x", 1.5),
             CIRInstr::new("f64_add", Some("x"), vec![var("x"), var("x")], "f64"),
             CIRInstr::new("f64_neg", Some("x"), vec![var("x")], "f64"),
-            CIRInstr::new("f64_div", Some("x"), vec![var("x"), CIROperand::Float(0.0)], "f64"),
+            CIRInstr::new(
+                "f64_div",
+                Some("x"),
+                vec![var("x"), CIROperand::Float(0.0)],
+                "f64",
+            ),
             CIRInstr::new("ret_f64", None::<&str>, vec![var("x")], "f64"),
         ];
         let (j, _) = f64_jit();
@@ -2767,21 +3413,107 @@ mod tests {
         let one = || CIRInstr::new("const_i64", Some("n"), vec![CIROperand::Int(1)], "i64");
         let ret = || CIRInstr::new("ret_void", None::<&str>, vec![], "void");
         let refused: Vec<(&str, Vec<CIRInstr>)> = vec![
-            ("f64_add of an integer register", vec![fconst("x", 1.0), one(), CIRInstr::new("f64_add", Some("r"), vec![var("x"), var("n")], "f64"), ret()]),
-            ("f64_mul of an integer literal", vec![fconst("x", 1.0), CIRInstr::new("f64_mul", Some("r"), vec![var("x"), CIROperand::Int(2)], "f64"), ret()]),
-            ("f64_neg of an integer", vec![one(), CIRInstr::new("f64_neg", Some("r"), vec![var("n")], "f64"), ret()]),
-            ("f64_signbit of an integer", vec![one(), CIRInstr::new("f64_signbit", Some("s"), vec![var("n")], "i64"), ret()]),
-            ("wrong arity", vec![fconst("x", 1.0), CIRInstr::new("f64_sub", Some("r"), vec![var("x")], "f64"), ret()]),
-            ("a float result read as an integer", vec![fconst("x", 1.0), one(), CIRInstr::new("f64_add", Some("r"), vec![var("x"), var("x")], "f64"), CIRInstr::new("add_i64", Some("y"), vec![var("r"), var("n")], "i64"), ret()]),
-            ("a signbit dest that is also a float", vec![fconst("x", 1.0), CIRInstr::new("f64_signbit", Some("x"), vec![var("x")], "i64"), ret()]),
-            ("f64_class of an integer", vec![one(), CIRInstr::new("f64_class", Some("c"), vec![var("n")], "i64"), ret()]),
-            ("f64_digits of an integer literal", vec![CIRInstr::new("f64_digits", Some("d"), vec![CIROperand::Int(15)], "i64"), ret()]),
-            ("an f64_exp10 dest that is also a float", vec![fconst("x", 1.0), CIRInstr::new("f64_exp10", Some("x"), vec![var("x")], "i64"), ret()]),
-            ("ret_f64 of an integer", vec![one(), CIRInstr::new("ret_f64", None::<&str>, vec![var("n")], "f64")]),
+            (
+                "f64_add of an integer register",
+                vec![
+                    fconst("x", 1.0),
+                    one(),
+                    CIRInstr::new("f64_add", Some("r"), vec![var("x"), var("n")], "f64"),
+                    ret(),
+                ],
+            ),
+            (
+                "f64_mul of an integer literal",
+                vec![
+                    fconst("x", 1.0),
+                    CIRInstr::new(
+                        "f64_mul",
+                        Some("r"),
+                        vec![var("x"), CIROperand::Int(2)],
+                        "f64",
+                    ),
+                    ret(),
+                ],
+            ),
+            (
+                "f64_neg of an integer",
+                vec![
+                    one(),
+                    CIRInstr::new("f64_neg", Some("r"), vec![var("n")], "f64"),
+                    ret(),
+                ],
+            ),
+            (
+                "f64_signbit of an integer",
+                vec![
+                    one(),
+                    CIRInstr::new("f64_signbit", Some("s"), vec![var("n")], "i64"),
+                    ret(),
+                ],
+            ),
+            (
+                "wrong arity",
+                vec![
+                    fconst("x", 1.0),
+                    CIRInstr::new("f64_sub", Some("r"), vec![var("x")], "f64"),
+                    ret(),
+                ],
+            ),
+            (
+                "a float result read as an integer",
+                vec![
+                    fconst("x", 1.0),
+                    one(),
+                    CIRInstr::new("f64_add", Some("r"), vec![var("x"), var("x")], "f64"),
+                    CIRInstr::new("add_i64", Some("y"), vec![var("r"), var("n")], "i64"),
+                    ret(),
+                ],
+            ),
+            (
+                "a signbit dest that is also a float",
+                vec![
+                    fconst("x", 1.0),
+                    CIRInstr::new("f64_signbit", Some("x"), vec![var("x")], "i64"),
+                    ret(),
+                ],
+            ),
+            (
+                "f64_class of an integer",
+                vec![
+                    one(),
+                    CIRInstr::new("f64_class", Some("c"), vec![var("n")], "i64"),
+                    ret(),
+                ],
+            ),
+            (
+                "f64_digits of an integer literal",
+                vec![
+                    CIRInstr::new("f64_digits", Some("d"), vec![CIROperand::Int(15)], "i64"),
+                    ret(),
+                ],
+            ),
+            (
+                "an f64_exp10 dest that is also a float",
+                vec![
+                    fconst("x", 1.0),
+                    CIRInstr::new("f64_exp10", Some("x"), vec![var("x")], "i64"),
+                    ret(),
+                ],
+            ),
+            (
+                "ret_f64 of an integer",
+                vec![
+                    one(),
+                    CIRInstr::new("ret_f64", None::<&str>, vec![var("n")], "f64"),
+                ],
+            ),
         ];
         for (what, cir) in refused {
             let (j, _) = f64_jit();
-            assert!(j.compile(&cir).is_none(), "{what} must refuse JIT compilation");
+            assert!(
+                j.compile(&cir).is_none(),
+                "{what} must refuse JIT compilation"
+            );
         }
     }
 
@@ -2791,13 +3523,19 @@ mod tests {
     #[test]
     fn int_to_real_converts_an_integer_register_to_a_float() {
         let params = [("n".to_string(), "i64".to_string())];
-        let ctx = FunctionContext { name: "f", params: &params, return_type: "f64" };
+        let ctx = FunctionContext {
+            name: "f",
+            params: &params,
+            return_type: "f64",
+        };
         let cir = vec![
             CIRInstr::new("int_to_real", Some("x"), vec![var("n")], "f64"),
             CIRInstr::new("ret_f64", None::<&str>, vec![var("x")], "f64"),
         ];
         let (j, _) = f64_jit();
-        let bin = j.compile_function(&ctx, &cir).expect("int_to_real of an i64 parameter compiles");
+        let bin = j
+            .compile_function(&ctx, &cir)
+            .expect("int_to_real of an i64 parameter compiles");
         let two53 = 1_i64 << 53;
         for (n, want) in [
             (0, 0.0),
@@ -2809,7 +3547,11 @@ mod tests {
         ] {
             let got = j.run(&bin, &[Value::Int(n)]);
             assert_eq!(got, Value::Float(want), "int_to_real({n})");
-            assert_eq!(got, Value::Float(n as f64), "int_to_real({n}) must be Rust `as f64`");
+            assert_eq!(
+                got,
+                Value::Float(n as f64),
+                "int_to_real({n}) must be Rust `as f64`"
+            );
         }
         assert!(j.take_error().is_none());
         // An integer literal folded into the operand converts too.
@@ -2817,7 +3559,9 @@ mod tests {
             CIRInstr::new("int_to_real", Some("x"), vec![CIROperand::Int(-7)], "f64"),
             CIRInstr::new("ret_f64", None::<&str>, vec![var("x")], "f64"),
         ];
-        let bin = j.compile(&lit).expect("int_to_real of a propagated integer literal compiles");
+        let bin = j
+            .compile(&lit)
+            .expect("int_to_real of a propagated integer literal compiles");
         assert_eq!(j.run(&bin, &[]), Value::Float(-7.0));
     }
 
@@ -2828,36 +3572,86 @@ mod tests {
     #[test]
     fn real_to_int_narrows_like_the_vm_and_traps_conv_range() {
         let params = [("x".to_string(), "f64".to_string())];
-        let ctx = FunctionContext { name: "f", params: &params, return_type: "i64" };
+        let ctx = FunctionContext {
+            name: "f",
+            params: &params,
+            return_type: "i64",
+        };
         let two63 = 9_223_372_036_854_775_808.0_f64;
         for (op, cases) in [
-            ("real_to_int_trunc", [(2.7, 2), (-2.7, -2), (-0.5, 0), (5.0, 5), (-two63, i64::MIN)]),
-            ("real_to_int_floor", [(2.7, 2), (-2.7, -3), (-0.5, -1), (-3.0, -3), (-two63, i64::MIN)]),
+            (
+                "real_to_int_trunc",
+                [
+                    (2.7, 2),
+                    (-2.7, -2),
+                    (-0.5, 0),
+                    (5.0, 5),
+                    (-two63, i64::MIN),
+                ],
+            ),
+            (
+                "real_to_int_floor",
+                [
+                    (2.7, 2),
+                    (-2.7, -3),
+                    (-0.5, -1),
+                    (-3.0, -3),
+                    (-two63, i64::MIN),
+                ],
+            ),
         ] {
             let cir = vec![
                 CIRInstr::new(op, Some("n"), vec![var("x")], "i64"),
                 CIRInstr::new("ret_i64", None::<&str>, vec![var("n")], "i64"),
             ];
             let (j, _) = f64_jit();
-            let bin = j.compile_function(&ctx, &cir).unwrap_or_else(|| panic!("{op} of an f64 parameter compiles"));
+            let bin = j
+                .compile_function(&ctx, &cir)
+                .unwrap_or_else(|| panic!("{op} of an f64 parameter compiles"));
             for (x, want) in cases {
-                assert_eq!(j.run(&bin, &[Value::Float(x)]), Value::Int(want), "{op}({x})");
+                assert_eq!(
+                    j.run(&bin, &[Value::Float(x)]),
+                    Value::Int(want),
+                    "{op}({x})"
+                );
                 assert!(j.take_error().is_none(), "{op}({x}) left an error");
             }
-            for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, two63, -1e30, 1e300] {
+            for x in [
+                f64::NAN,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                two63,
+                -1e30,
+                1e300,
+            ] {
                 j.run(&bin, &[Value::Float(x)]);
-                let rounded = if op == "real_to_int_trunc" { x.trunc() } else { x.floor() };
+                let rounded = if op == "real_to_int_trunc" {
+                    x.trunc()
+                } else {
+                    x.floor()
+                };
                 let vm = vm_core::dispatch::real_to_i64_checked(rounded).unwrap_err();
-                let jit = j.take_error().unwrap_or_else(|| panic!("{op}({x}) must fail"));
-                assert_eq!(format!("{jit:?}"), format!("{vm:?}"), "{op}({x}) must fail exactly as the VM does");
-                assert!(matches!(&jit, VMError::Trap { kind } if kind == "Trap.ConvRange"), "{op}({x}): {jit:?}");
+                let jit = j
+                    .take_error()
+                    .unwrap_or_else(|| panic!("{op}({x}) must fail"));
+                assert_eq!(
+                    format!("{jit:?}"),
+                    format!("{vm:?}"),
+                    "{op}({x}) must fail exactly as the VM does"
+                );
+                assert!(
+                    matches!(&jit, VMError::Trap { kind } if kind == "Trap.ConvRange"),
+                    "{op}({x}): {jit:?}"
+                );
             }
             // A float literal folded into the operand narrows too.
             let lit = vec![
                 CIRInstr::new(op, Some("n"), vec![CIROperand::Float(-2.5)], "i64"),
                 CIRInstr::new("ret_i64", None::<&str>, vec![var("n")], "i64"),
             ];
-            let bin = j.compile(&lit).expect("narrowing a propagated float literal compiles");
+            let bin = j
+                .compile(&lit)
+                .expect("narrowing a propagated float literal compiles");
             let want = if op == "real_to_int_trunc" { -2 } else { -3 };
             assert_eq!(j.run(&bin, &[]), Value::Int(want), "{op}(-2.5 literal)");
         }
@@ -2868,16 +3662,27 @@ mod tests {
     #[test]
     fn conversions_compose_with_ieee_arithmetic() {
         let params = [("n".to_string(), "i64".to_string())];
-        let ctx = FunctionContext { name: "f", params: &params, return_type: "i64" };
+        let ctx = FunctionContext {
+            name: "f",
+            params: &params,
+            return_type: "i64",
+        };
         let cir = vec![
             CIRInstr::new("int_to_real", Some("x"), vec![var("n")], "f64"),
-            CIRInstr::new("f64_div", Some("y"), vec![var("x"), CIROperand::Float(2.0)], "f64"),
+            CIRInstr::new(
+                "f64_div",
+                Some("y"),
+                vec![var("x"), CIROperand::Float(2.0)],
+                "f64",
+            ),
             CIRInstr::new("real_to_int_floor", Some("m"), vec![var("y")], "i64"),
             CIRInstr::new("add_i64", Some("r"), vec![var("m"), var("n")], "i64"),
             CIRInstr::new("ret_i64", None::<&str>, vec![var("r")], "i64"),
         ];
         let (j, _) = f64_jit();
-        let bin = j.compile_function(&ctx, &cir).expect("a mixed int/float function compiles");
+        let bin = j
+            .compile_function(&ctx, &cir)
+            .expect("a mixed int/float function compiles");
         // floor(-7 / 2) + -7 = -4 + -7
         assert_eq!(j.run(&bin, &[Value::Int(-7)]), Value::Int(-11));
         assert_eq!(j.run(&bin, &[Value::Int(9)]), Value::Int(13));
@@ -2891,26 +3696,105 @@ mod tests {
         let one = || CIRInstr::new("const_i64", Some("n"), vec![CIROperand::Int(1)], "i64");
         let ret = || CIRInstr::new("ret_void", None::<&str>, vec![], "void");
         let refused: Vec<(&str, Vec<CIRInstr>)> = vec![
-            ("int_to_real of a float register", vec![fconst("x", 1.0), CIRInstr::new("int_to_real", Some("r"), vec![var("x")], "f64"), ret()]),
-            ("int_to_real of a float literal", vec![CIRInstr::new("int_to_real", Some("r"), vec![CIROperand::Float(1.0)], "f64"), ret()]),
-            ("int_to_real onto its own integer source", vec![one(), CIRInstr::new("int_to_real", Some("n"), vec![var("n")], "f64"), ret()]),
-            ("real_to_int_trunc of an integer register", vec![one(), CIRInstr::new("real_to_int_trunc", Some("r"), vec![var("n")], "i64"), ret()]),
-            ("real_to_int_floor of an integer literal", vec![CIRInstr::new("real_to_int_floor", Some("r"), vec![CIROperand::Int(3)], "i64"), ret()]),
-            ("a narrowing dest that is also a float", vec![fconst("x", 1.5), CIRInstr::new("real_to_int_trunc", Some("x"), vec![var("x")], "i64"), ret()]),
-            ("an int_to_real result read as an integer", vec![one(), CIRInstr::new("int_to_real", Some("r"), vec![var("n")], "f64"), CIRInstr::new("add_i64", Some("y"), vec![var("r"), var("n")], "i64"), ret()]),
-            ("wrong arity", vec![one(), CIRInstr::new("int_to_real", Some("r"), vec![var("n"), var("n")], "f64"), ret()]),
+            (
+                "int_to_real of a float register",
+                vec![
+                    fconst("x", 1.0),
+                    CIRInstr::new("int_to_real", Some("r"), vec![var("x")], "f64"),
+                    ret(),
+                ],
+            ),
+            (
+                "int_to_real of a float literal",
+                vec![
+                    CIRInstr::new(
+                        "int_to_real",
+                        Some("r"),
+                        vec![CIROperand::Float(1.0)],
+                        "f64",
+                    ),
+                    ret(),
+                ],
+            ),
+            (
+                "int_to_real onto its own integer source",
+                vec![
+                    one(),
+                    CIRInstr::new("int_to_real", Some("n"), vec![var("n")], "f64"),
+                    ret(),
+                ],
+            ),
+            (
+                "real_to_int_trunc of an integer register",
+                vec![
+                    one(),
+                    CIRInstr::new("real_to_int_trunc", Some("r"), vec![var("n")], "i64"),
+                    ret(),
+                ],
+            ),
+            (
+                "real_to_int_floor of an integer literal",
+                vec![
+                    CIRInstr::new(
+                        "real_to_int_floor",
+                        Some("r"),
+                        vec![CIROperand::Int(3)],
+                        "i64",
+                    ),
+                    ret(),
+                ],
+            ),
+            (
+                "a narrowing dest that is also a float",
+                vec![
+                    fconst("x", 1.5),
+                    CIRInstr::new("real_to_int_trunc", Some("x"), vec![var("x")], "i64"),
+                    ret(),
+                ],
+            ),
+            (
+                "an int_to_real result read as an integer",
+                vec![
+                    one(),
+                    CIRInstr::new("int_to_real", Some("r"), vec![var("n")], "f64"),
+                    CIRInstr::new("add_i64", Some("y"), vec![var("r"), var("n")], "i64"),
+                    ret(),
+                ],
+            ),
+            (
+                "wrong arity",
+                vec![
+                    one(),
+                    CIRInstr::new("int_to_real", Some("r"), vec![var("n"), var("n")], "f64"),
+                    ret(),
+                ],
+            ),
         ];
         for (what, cir) in refused {
             let (j, _) = f64_jit();
-            assert!(j.compile(&cir).is_none(), "{what} must refuse JIT compilation");
+            assert!(
+                j.compile(&cir).is_none(),
+                "{what} must refuse JIT compilation"
+            );
         }
         // An `int_to_real` destination that is a non-f64 parameter is seeded
         // as an integer, so it is refused like any float op's (PR6c M1).
         let params = [("p".to_string(), "i64".to_string())];
-        let ctx = FunctionContext { name: "f", params: &params, return_type: "void" };
+        let ctx = FunctionContext {
+            name: "f",
+            params: &params,
+            return_type: "void",
+        };
         let (j, _) = f64_jit();
-        let cir = vec![one(), CIRInstr::new("int_to_real", Some("p"), vec![var("n")], "f64"), ret()];
-        assert!(j.compile_function(&ctx, &cir).is_none(), "an int_to_real into an i64 parameter must refuse");
+        let cir = vec![
+            one(),
+            CIRInstr::new("int_to_real", Some("p"), vec![var("n")], "f64"),
+            ret(),
+        ];
+        assert!(
+            j.compile_function(&ctx, &cir).is_none(),
+            "an int_to_real into an i64 parameter must refuse"
+        );
     }
 
     /// A parameter's float-ness comes from its declared type. A non-`f64`
@@ -2922,7 +3806,12 @@ mod tests {
     fn a_non_f64_param_written_by_a_float_op_is_refused() {
         let add_one = || {
             vec![
-                CIRInstr::new("f64_add", Some("x"), vec![var("x"), CIROperand::Float(1.0)], "f64"),
+                CIRInstr::new(
+                    "f64_add",
+                    Some("x"),
+                    vec![var("x"), CIROperand::Float(1.0)],
+                    "f64",
+                ),
                 CIRInstr::new("ret_f64", None::<&str>, vec![var("x")], "f64"),
             ]
         };
@@ -2934,8 +3823,15 @@ mod tests {
         };
         for ty in ["i64", "any"] {
             let params = [("x".to_string(), ty.to_string())];
-            let ctx = FunctionContext { name: "f", params: &params, return_type: "f64" };
-            for (what, cir) in [("f64_add into", add_one()), ("const_f64 into", const_into())] {
+            let ctx = FunctionContext {
+                name: "f",
+                params: &params,
+                return_type: "f64",
+            };
+            for (what, cir) in [
+                ("f64_add into", add_one()),
+                ("const_f64 into", const_into()),
+            ] {
                 let (j, _) = f64_jit();
                 assert!(
                     j.compile_function(&ctx, &cir).is_none(),
@@ -2946,9 +3842,15 @@ mod tests {
         // The same shape with an `f64` parameter is still compiled, and reads
         // the argument as a float.
         let params = [("x".to_string(), "f64".to_string())];
-        let ctx = FunctionContext { name: "f", params: &params, return_type: "f64" };
+        let ctx = FunctionContext {
+            name: "f",
+            params: &params,
+            return_type: "f64",
+        };
         let (j, _) = f64_jit();
-        let bin = j.compile_function(&ctx, &add_one()).expect("an f64 parameter still compiles");
+        let bin = j
+            .compile_function(&ctx, &add_one())
+            .expect("an f64 parameter still compiles");
         assert_eq!(j.run(&bin, &[Value::Float(2.5)]), Value::Float(3.5));
     }
 
@@ -2973,5 +3875,711 @@ mod tests {
             j.run(&bin, &[]);
             assert!(j.take_error().is_some(), "{tail:?} is truncated");
         }
+    }
+
+    // ── Coverage sweep: malformed bytecode fails closed ──────────────────
+    //
+    // Every `set_error` arm in `run` exists so a hostile or truncated byte
+    // stream can never panic, wrap, or run on. This sweep executes each arm
+    // and asserts the fail-closed contract: `Value::Null` plus a recorded
+    // error.
+
+    /// `run` input with an empty builtin table followed by `code`.
+    fn raw(code: &[u8]) -> Vec<u8> {
+        let mut bin = 0u16.to_le_bytes().to_vec();
+        bin.extend_from_slice(code);
+        bin
+    }
+
+    fn const_i64(reg: u8, v: i64) -> Vec<u8> {
+        let mut out = vec![opcode::CONST_I64, reg];
+        out.extend_from_slice(&v.to_le_bytes());
+        out
+    }
+
+    /// Run `code` on a fresh JIT and return the drained error, if any.
+    fn run_raw(code: &[u8]) -> (Value, Option<VMError>) {
+        let j = jit_no_builtins();
+        let v = j.run(&raw(code), &[]);
+        (v, j.take_error())
+    }
+
+    #[test]
+    fn malformed_header_and_name_table_fail_closed() {
+        // Empty and single-byte inputs miss the table header.
+        for bin in [vec![], vec![0u8]] {
+            let j = jit_no_builtins();
+            assert_eq!(j.run(&bin, &[]), Value::Null);
+            assert!(j.take_error().is_some(), "{bin:?} sets the error slot");
+        }
+        // Truncated name header / name bytes.
+        for tail in [&[1u8, 0][..], &[1, 0, 5, 0][..], &[1, 0, 5, 0, b'a'][..]] {
+            let j = jit_no_builtins();
+            assert_eq!(j.run(tail, &[]), Value::Null);
+            assert!(j.take_error().is_some(), "{tail:?} sets the error slot");
+        }
+        // Non-UTF-8 builtin name.
+        let mut bad_name = vec![1u8, 0, 1, 0, 0xFF];
+        let j = jit_no_builtins();
+        assert_eq!(j.run(&bad_name, &[]), Value::Null);
+        assert!(j.take_error().is_some(), "non-UTF-8 name sets the slot");
+        // A well-formed table naming an unregistered builtin.
+        bad_name = vec![1u8, 0, 3, 0, b'n', b'o', b'p'];
+        let j = jit_no_builtins();
+        assert_eq!(j.run(&bad_name, &[]), Value::Null);
+        let err = j.take_error().expect("unknown builtin sets the slot");
+        assert!(format!("{err:?}").contains("not registered"), "{err:?}");
+        // `builtin_names` reports the table sorted.
+        let k = jit_no_builtins();
+        k.register_builtin("print_i64", |_: &[Value]| Value::Null);
+        k.register_builtin("putchar", |_: &[Value]| Value::Null);
+        assert_eq!(k.builtin_names(), ["print_i64", "putchar"]);
+    }
+
+    #[test]
+    fn truncated_opcodes_fail_closed() {
+        // One representative truncation per fixed-size opcode: the opcode
+        // byte alone, so every length guard fires.
+        let tails: &[&[u8]] = &[
+            &[opcode::CONST_I64],
+            &[opcode::MOV],
+            &[opcode::ADD_I64],
+            &[opcode::SUB_I64],
+            &[opcode::MUL_I64],
+            &[opcode::DIV_I64],
+            &[opcode::DIV_FLOOR_I64],
+            &[opcode::MOD_FLOOR_I64],
+            &[opcode::ADD_OVF_I64],
+            &[opcode::SUB_OVF_I64],
+            &[opcode::MUL_OVF_I64],
+            &[opcode::NEG_OVF_I64],
+            &[opcode::DIV_OVF_I64],
+            &[opcode::NEG_I64],
+            &[opcode::MASK_WIDTH],
+            &[opcode::CMP_EQ_I64],
+            &[opcode::JMP],
+            &[opcode::JMP_IF_FALSE],
+            &[opcode::JMP_IF_TRUE],
+            &[opcode::LOAD_MEM],
+            &[opcode::STORE_MEM],
+            &[opcode::CALL_BUILTIN],
+            &[opcode::PARAM_I64],
+            &[opcode::PARAM_F64],
+            &[opcode::PARAM_BOOL],
+            &[opcode::RET_I64],
+            &[opcode::RET_BOOL],
+            &[opcode::TRAP],
+            &[opcode::ADD_F64],
+            &[opcode::NEG_F64],
+            &[opcode::I64_TO_F64],
+            &[opcode::F64_TO_I64_TRUNC],
+            &[opcode::CLASS_F64],
+        ];
+        for tail in tails {
+            let (v, err) = run_raw(tail);
+            assert_eq!(v, Value::Null, "{tail:?} returns Null");
+            assert!(err.is_some(), "{tail:?} sets the error slot");
+        }
+    }
+
+    #[test]
+    fn runtime_integer_traps_fail_closed() {
+        // `DIV_I64` by zero (wrapping tier): message, no panic.
+        let mut code = const_i64(0, 7);
+        code.extend_from_slice(&const_i64(1, 0));
+        code.extend_from_slice(&[opcode::DIV_I64, 2, 0, 1, opcode::RET_I64, 2]);
+        let (v, err) = run_raw(&code);
+        assert_eq!(v, Value::Null);
+        let err = err.expect("div-by-zero sets the slot");
+        assert_eq!(
+            format!("{err:?}"),
+            format!("{:?}", error_from_message(DIV_BY_ZERO_MESSAGE.to_string()))
+        );
+        // `DIV_OVF_I64` success through real registers (the oracle gate only
+        // reaches this opcode on its trap arms — constants fold first).
+        let code = [
+            opcode::PARAM_I64,
+            0,
+            opcode::PARAM_I64,
+            1,
+            opcode::DIV_OVF_I64,
+            2,
+            0,
+            1,
+            opcode::RET_I64,
+            2,
+        ];
+        let j = jit_no_builtins();
+        let v = j.run(&raw(&code), &[Value::Int(7), Value::Int(3)]);
+        assert_eq!(v, Value::Int(2));
+        assert!(j.take_error().is_none());
+        // …its divide-by-zero arm…
+        let j = jit_no_builtins();
+        let v = j.run(&raw(&code), &[Value::Int(7), Value::Int(0)]);
+        assert_eq!(v, Value::Null);
+        assert!(j.take_error().is_some());
+        // …and its `MIN / -1` trap arm.
+        let j = jit_no_builtins();
+        let v = j.run(&raw(&code), &[Value::Int(i64::MIN), Value::Int(-1)]);
+        assert_eq!(v, Value::Null);
+        let err = j.take_error().expect("MIN/-1 sets the slot");
+        assert!(format!("{err:?}").contains("Trap.Overflow"), "{err:?}");
+        // `MASK_WIDTH` rejects out-of-range bit counts instead of shifting
+        // by 64 (which would panic in debug).
+        for bits in [0u8, 64] {
+            let mut code = const_i64(0, 1);
+            code.extend_from_slice(&[opcode::MASK_WIDTH, 0, bits, opcode::RET_I64, 0]);
+            let (v, err) = run_raw(&code);
+            assert_eq!(v, Value::Null);
+            assert!(err.is_some(), "bits={bits} sets the slot");
+        }
+        // Unknown trap-kind ids fail closed, not silent.
+        let code = [opcode::TRAP, 0xFF, 0xFF, 0xFF, 0xFF];
+        let (v, err) = run_raw(&code);
+        assert_eq!(v, Value::Null);
+        assert!(err.is_some());
+    }
+
+    #[test]
+    fn counting_loop_terminates_and_counts_steps() {
+        // r0 = 0, r1 = 1, r2 = 3; loop { r0 += 1; if r0 < 3 goto loop }.
+        // Covers the backward-jump step tick on its `Ok` path, both sides
+        // of `JMP_IF_TRUE`, and `CMP_LT_I64`.
+        let mut code = const_i64(0, 0);
+        code.extend_from_slice(&const_i64(1, 1));
+        code.extend_from_slice(&const_i64(2, 3));
+        let loop_start = code.len() as isize; // 30
+        code.extend_from_slice(&[opcode::ADD_I64, 0, 0, 1]);
+        code.extend_from_slice(&[opcode::CMP_LT_I64, 3, 0, 2]);
+        let jmp_at = code.len();
+        code.extend_from_slice(&[opcode::JMP_IF_TRUE, 3, 0, 0]); // patched
+        code.extend_from_slice(&[opcode::RET_I64, 0]);
+        let off = loop_start - (jmp_at as isize + 4);
+        let bytes = (off as i16).to_le_bytes();
+        code[jmp_at + 2] = bytes[0];
+        code[jmp_at + 3] = bytes[1];
+        let j = jit_no_builtins();
+        let steps = j.steps_handle();
+        let v = j.run(&raw(&code), &[]);
+        assert_eq!(v, Value::Int(3));
+        assert!(j.take_error().is_none());
+        assert_eq!(*steps.lock().unwrap(), 2, "two backward jumps ticked");
+        // With a zero cap the first backward jump fails the run closed.
+        let capped = GenericCirJit::new().with_step_cap(Some(0));
+        let v = capped.run(&raw(&code), &[]);
+        assert_eq!(v, Value::Null);
+        let err = capped.take_error().expect("step cap sets the slot");
+        assert!(format!("{err:?}").contains("step cap"), "{err:?}");
+        // A forward jump skips its target (the `off >= 0` path).
+        let mut fwd = const_i64(0, 5);
+        let j_at = fwd.len();
+        fwd.extend_from_slice(&[opcode::JMP, 0, 0]); // patched
+        fwd.extend_from_slice(&const_i64(0, 99));
+        let ret_at = fwd.len() as isize;
+        fwd.extend_from_slice(&[opcode::RET_I64, 0]);
+        let off = ret_at - (j_at as isize + 3);
+        let bytes = (off as i16).to_le_bytes();
+        fwd[j_at + 1] = bytes[0];
+        fwd[j_at + 2] = bytes[1];
+        let (v, err) = run_raw(&fwd);
+        assert_eq!(v, Value::Int(5));
+        assert!(err.is_none());
+    }
+
+    #[test]
+    fn memory_ops_obey_bounds() {
+        // In-bounds round trip.
+        let j = GenericCirJit::new().with_linear_memory(10);
+        let mut code = const_i64(0, 3);
+        code.extend_from_slice(&const_i64(1, 0xAB));
+        code.extend_from_slice(&[opcode::STORE_MEM, 0, 1, opcode::LOAD_MEM, 2, 0]);
+        code.extend_from_slice(&[opcode::RET_I64, 2]);
+        let v = j.run(&raw(&code), &[]);
+        assert_eq!(v, Value::Int(0xAB));
+        assert!(j.take_error().is_none());
+        // Out-of-bounds reads are zero (lazy-infinite-tape convention).
+        for addr in [-1i64, 99] {
+            let j = GenericCirJit::new().with_linear_memory(10);
+            let mut code = const_i64(0, addr);
+            code.extend_from_slice(&[opcode::LOAD_MEM, 1, 0, opcode::RET_I64, 1]);
+            let v = j.run(&raw(&code), &[]);
+            assert_eq!(v, Value::Int(0), "addr {addr} reads 0");
+            assert!(j.take_error().is_none());
+        }
+        // Out-of-bounds writes fail closed.
+        for addr in [-1i64, 99] {
+            let j = GenericCirJit::new().with_linear_memory(10);
+            let mut code = const_i64(0, addr);
+            code.extend_from_slice(&const_i64(1, 7));
+            code.extend_from_slice(&[opcode::STORE_MEM, 0, 1]);
+            let v = j.run(&raw(&code), &[]);
+            assert_eq!(v, Value::Null, "addr {addr} write fails");
+            let err = j.take_error().expect("OOB store sets the slot");
+            assert!(format!("{err:?}").contains("out of bounds"), "{err:?}");
+        }
+    }
+
+    #[test]
+    fn all_six_comparisons_execute() {
+        // (opcode, a, b, want): 5 ? 7 for each relation.
+        let cases: &[(u8, i64)] = &[
+            (opcode::CMP_EQ_I64, 0),
+            (opcode::CMP_NE_I64, 1),
+            (opcode::CMP_LT_I64, 1),
+            (opcode::CMP_LE_I64, 1),
+            (opcode::CMP_GT_I64, 0),
+            (opcode::CMP_GE_I64, 0),
+        ];
+        for (cmp, want) in cases {
+            let code = [
+                opcode::PARAM_I64,
+                0,
+                opcode::PARAM_I64,
+                1,
+                *cmp,
+                2,
+                0,
+                1,
+                opcode::RET_I64,
+                2,
+            ];
+            let j = jit_no_builtins();
+            let v = j.run(&raw(&code), &[Value::Int(5), Value::Int(7)]);
+            assert_eq!(v, Value::Int(*want), "cmp {cmp:#x}");
+            assert!(j.take_error().is_none());
+        }
+        // Conditional jumps take and skip.
+        for (jmp, cond, want) in [
+            (opcode::JMP_IF_TRUE, 1i64, 10i64),
+            (opcode::JMP_IF_TRUE, 0, 20),
+            (opcode::JMP_IF_FALSE, 0, 10),
+            (opcode::JMP_IF_FALSE, 1, 20),
+        ] {
+            // if <cond> goto taken(10) else 20.
+            let mut code = const_i64(0, cond);
+            code.extend_from_slice(&const_i64(1, 20));
+            let j_at = code.len();
+            code.extend_from_slice(&[jmp, 0, 0, 0]); // patched
+            code.extend_from_slice(&[opcode::RET_I64, 1]);
+            let taken_at = code.len() as isize;
+            code.extend_from_slice(&const_i64(1, 10));
+            code.extend_from_slice(&[opcode::RET_I64, 1]);
+            let off = taken_at - (j_at as isize + 4);
+            let bytes = (off as i16).to_le_bytes();
+            code[j_at + 2] = bytes[0];
+            code[j_at + 3] = bytes[1];
+            let (v, err) = run_raw(&code);
+            assert_eq!(v, Value::Int(want), "jmp {jmp:#x} cond {cond}");
+            assert!(err.is_none());
+        }
+    }
+
+    #[test]
+    fn call_builtin_paths_and_missing_params() {
+        // A registered builtin runs; an out-of-range index fails closed.
+        let j = jit_no_builtins();
+        j.register_builtin("id", |args: &[Value]| {
+            args.first().cloned().unwrap_or(Value::Null)
+        });
+        let mut bin = 1u16.to_le_bytes().to_vec();
+        bin.extend_from_slice(&(2u16).to_le_bytes());
+        bin.extend_from_slice(b"id");
+        let mut ok = bin.clone();
+        ok.extend_from_slice(&const_i64(0, 41));
+        ok.extend_from_slice(&[opcode::CALL_BUILTIN, 0, 0, 0, 1, 0, opcode::RET_I64, 0]);
+        let v = j.run(&ok, &[]);
+        assert_eq!(v, Value::Int(41));
+        assert!(j.take_error().is_none());
+        let mut bad = bin.clone();
+        bad.extend_from_slice(&[opcode::CALL_BUILTIN, 9, 0, 0xFF, 0]);
+        let v = j.run(&bad, &[]);
+        assert_eq!(v, Value::Null);
+        let err = j.take_error().expect("bad index sets the slot");
+        assert!(format!("{err:?}").contains("out of range"), "{err:?}");
+        // A missing argument leaves the register zero (no coercion, no trap).
+        let code = [opcode::PARAM_I64, 5, opcode::RET_I64, 5];
+        let (v, err) = run_raw(&code);
+        assert_eq!(v, Value::Int(0));
+        assert!(err.is_none());
+        // The error slot keeps the first failure until drained.
+        let j = jit_no_builtins();
+        j.run(&raw(&[opcode::MOV]), &[]);
+        j.run(&raw(&[opcode::JMP]), &[]);
+        let err = j.take_error().expect("slot holds the first error");
+        assert!(format!("{err:?}").contains("truncated MOV"), "{err:?}");
+        // `Default` builds a working JIT.
+        let d = GenericCirJit::default();
+        let mut code = const_i64(0, 40);
+        code.extend_from_slice(&const_i64(1, 2));
+        code.extend_from_slice(&[opcode::ADD_I64, 2, 0, 1, opcode::RET_I64, 2]);
+        assert_eq!(d.run(&raw(&code), &[]), Value::Int(42));
+    }
+
+    #[test]
+    fn backward_jmp_ticks_until_the_cap() {
+        // Unconditional backward jump: with cap 1 the first tick succeeds
+        // and the second fails the run closed (never hangs).
+        let mut code = const_i64(0, 0);
+        let jmp_at = code.len();
+        code.extend_from_slice(&[opcode::JMP, 0, 0]); // patched to self
+        let off = jmp_at as isize - (jmp_at as isize + 3);
+        let bytes = (off as i16).to_le_bytes();
+        code[jmp_at + 1] = bytes[0];
+        code[jmp_at + 2] = bytes[1];
+        let j = GenericCirJit::new().with_step_cap(Some(1));
+        let steps = j.steps_handle();
+        let v = j.run(&raw(&code), &[]);
+        assert_eq!(v, Value::Null);
+        let err = j.take_error().expect("cap sets the slot");
+        assert!(format!("{err:?}").contains("step cap"), "{err:?}");
+        assert_eq!(*steps.lock().unwrap(), 2);
+    }
+
+    #[test]
+    fn div_wraps_and_bool_params_behave() {
+        // `DIV_I64` success wraps (narrow tier): 7 / 3 = 2, no error.
+        let mut code = const_i64(0, 7);
+        code.extend_from_slice(&const_i64(1, 3));
+        code.extend_from_slice(&[opcode::DIV_I64, 2, 0, 1, opcode::RET_I64, 2]);
+        let (v, err) = run_raw(&code);
+        assert_eq!(v, Value::Int(2));
+        assert!(err.is_none());
+        // A missing bool parameter reads as zero.
+        let code = [opcode::PARAM_BOOL, 4, opcode::RET_I64, 4];
+        let (v, err) = run_raw(&code);
+        assert_eq!(v, Value::Int(0));
+        assert!(err.is_none());
+    }
+
+    #[test]
+    fn run_falls_off_the_end_returns_null() {
+        // No `RET`: the run ends with `Null` and no error.
+        let (v, err) = run_raw(&const_i64(0, 5));
+        assert_eq!(v, Value::Null);
+        assert!(err.is_none());
+    }
+
+    #[test]
+    fn f64_conv_out_of_range_traps() {
+        // `F64_TO_I64_TRUNC` of 1e300 is `Trap.ConvRange`, like the tier.
+        let code = [
+            opcode::PARAM_F64,
+            0,
+            opcode::F64_TO_I64_TRUNC,
+            1,
+            0,
+            opcode::RET_I64,
+            1,
+        ];
+        let j = jit_no_builtins();
+        let v = j.run(&raw(&code), &[Value::Float(1e300)]);
+        assert_eq!(v, Value::Null);
+        let err = j.take_error().expect("ConvRange sets the slot");
+        assert!(format!("{err:?}").contains("ConvRange"), "{err:?}");
+    }
+
+    #[test]
+    fn emitter_refusals_fail_closed() {
+        // Each program must not compile: the emitter returns `None` instead
+        // of emitting a lie.
+        let mut refused: Vec<(&str, Vec<CIRInstr>)> = Vec::new();
+        // Register pressure: 257 integer / 257 boolean temporaries.
+        let many_ints: Vec<CIRInstr> = (0..257)
+            .map(|i| {
+                CIRInstr::new(
+                    "const_i64",
+                    Some(format!("v{i}")),
+                    vec![CIROperand::Int(i as i64)],
+                    "i64",
+                )
+            })
+            .collect();
+        refused.push(("256 registers", many_ints));
+        let many_bools: Vec<CIRInstr> = (0..257)
+            .map(|i| {
+                CIRInstr::new(
+                    "const_bool",
+                    Some(format!("b{i}")),
+                    vec![CIROperand::Bool(i % 2 == 0)],
+                    "bool",
+                )
+            })
+            .collect();
+        refused.push(("256 bool registers", many_bools));
+        // Non-integer literal in an integer slot, and vice versa.
+        refused.push((
+            "float literal as int const",
+            vec![CIRInstr::new(
+                "const_i64",
+                Some("x"),
+                vec![CIROperand::Float(1.5)],
+                "i64",
+            )],
+        ));
+        refused.push((
+            "float operand to int add",
+            vec![
+                CIRInstr::new("const_i64", Some("b"), vec![CIROperand::Int(2)], "i64"),
+                CIRInstr::new(
+                    "add_i64",
+                    Some("z"),
+                    vec![CIROperand::Float(1.0), CIROperand::Var("b".into())],
+                    "i64",
+                ),
+            ],
+        ));
+        // Float const past 256 registers.
+        let mut past = (0..256)
+            .map(|i| {
+                CIRInstr::new(
+                    "const_i64",
+                    Some(format!("v{i}")),
+                    vec![CIROperand::Int(i as i64)],
+                    "i64",
+                )
+            })
+            .collect::<Vec<_>>();
+        past.push(CIRInstr::new(
+            "const_f64",
+            Some("f"),
+            vec![CIROperand::Float(0.5)],
+            "f64",
+        ));
+        refused.push(("float past 256 registers", past));
+        // Wrong shapes and widths.
+        for (what, op) in [
+            ("neg_f32", "neg_f32"),
+            ("ret_f32", "ret_f32"),
+            ("bad cmp suffix", "cmp_eq_zzz"),
+        ] {
+            refused.push((
+                what,
+                vec![CIRInstr::new(
+                    op,
+                    Some("z"),
+                    vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+                    "i64",
+                )],
+            ));
+        }
+        for (what, op) in [
+            ("f64_neg two srcs", "f64_neg"),
+            ("f64_signbit two srcs", "f64_signbit"),
+        ] {
+            refused.push((
+                what,
+                vec![CIRInstr::new(
+                    op,
+                    Some("z"),
+                    vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+                    "i64",
+                )],
+            ));
+        }
+        refused.push((
+            "ret_f64 two srcs",
+            vec![CIRInstr::new(
+                "ret_f64",
+                None::<&str>,
+                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+                "f64",
+            )],
+        ));
+        // A store with no linear memory has nowhere to go.
+        refused.push((
+            "store without memory",
+            vec![CIRInstr::new(
+                "store_mem",
+                None::<&str>,
+                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+                "void",
+            )],
+        ));
+        // A literal boolean source past 256 registers has no room.
+        let mut past_bool: Vec<CIRInstr> = (0..256)
+            .map(|i| {
+                CIRInstr::new(
+                    "const_i64",
+                    Some(format!("v{i}")),
+                    vec![CIROperand::Int(i as i64)],
+                    "i64",
+                )
+            })
+            .collect::<Vec<_>>();
+        past_bool.push(CIRInstr::new(
+            "add_i64",
+            Some("v0"),
+            vec![CIROperand::Bool(true), CIROperand::Var("v1".into())],
+            "i64",
+        ));
+        refused.push(("bool src past 256 registers", past_bool));
+        // A literal float source past 256 registers has no room either.
+        let mut past_float: Vec<CIRInstr> = (0..256)
+            .map(|i| {
+                CIRInstr::new(
+                    "const_i64",
+                    Some(format!("v{i}")),
+                    vec![CIROperand::Int(i as i64)],
+                    "i64",
+                )
+            })
+            .collect::<Vec<_>>();
+        past_float.push(CIRInstr::new(
+            "f64_neg",
+            Some("v0"),
+            vec![CIROperand::Float(1.0)],
+            "f64",
+        ));
+        refused.push(("float src past 256 registers", past_float));
+        // `real_to_int_*` takes exactly one source.
+        refused.push((
+            "real_to_int two srcs",
+            vec![CIRInstr::new(
+                "real_to_int_trunc",
+                Some("z"),
+                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+                "i64",
+            )],
+        ));
+        for (what, cir) in &refused {
+            let j = jit_no_builtins();
+            assert!(j.compile(cir).is_none(), "{what} must not compile");
+        }
+        // A registered builtin used once takes the fresh-index path.
+        {
+            let j = jit_no_builtins();
+            j.register_builtin("id", |args: &[Value]| {
+                args.first().cloned().unwrap_or(Value::Null)
+            });
+            let cir = vec![
+                CIRInstr::new("const_i64", Some("a"), vec![CIROperand::Int(7)], "i64"),
+                CIRInstr::new(
+                    "call_builtin",
+                    Some("z"),
+                    vec![CIROperand::Var("id".into()), CIROperand::Var("a".into())],
+                    "i64",
+                ),
+                CIRInstr::new(
+                    "ret_i64",
+                    None::<&str>,
+                    vec![CIROperand::Var("z".into())],
+                    "i64",
+                ),
+            ];
+            assert!(j.compile(&cir).is_some(), "fresh builtin compiles");
+            // More than 255 call arguments do not encode.
+            let mut many_args = vec![CIROperand::Var("id".into())];
+            many_args.extend((0..256).map(|i| CIROperand::Var(format!("a{i}"))));
+            let cir = vec![CIRInstr::new(
+                "call_builtin",
+                None::<&str>,
+                many_args,
+                "void",
+            )];
+            assert!(j.compile(&cir).is_none(), "256 args must not compile");
+        }
+        // A function past 1 MiB of bytecode is unrepresentable.
+        {
+            let mut big: Vec<CIRInstr> = Vec::with_capacity(110_000);
+            for i in 0..110_000 {
+                big.push(CIRInstr::new(
+                    "const_i64",
+                    Some("v"),
+                    vec![CIROperand::Int(i)],
+                    "i64",
+                ));
+            }
+            assert!(
+                jit_no_builtins().compile(&big).is_none(),
+                "over-cap function refuses"
+            );
+        }
+        // A jump past `i16::MAX` is unpatchable.
+        let mut far: Vec<CIRInstr> = vec![CIRInstr::new(
+            "jmp",
+            None::<&str>,
+            vec![CIROperand::Var("FAR".into())],
+            "void",
+        )];
+        // Same destination every time: no register pressure, so the only
+        // possible refusal is the unpatchable jump.
+        far.extend((0..3300).map(|i| {
+            CIRInstr::new(
+                "const_i64",
+                Some("v"),
+                vec![CIROperand::Int(i as i64)],
+                "i64",
+            )
+        }));
+        far.push(CIRInstr::new(
+            "label",
+            None::<&str>,
+            vec![CIROperand::Var("FAR".into())],
+            "void",
+        ));
+        assert!(
+            jit_no_builtins().compile(&far).is_none(),
+            "far jump refuses"
+        );
+    }
+
+    #[test]
+    fn all_six_comparisons_compile() {
+        // Emission for every comparison opcode (execution is pinned above).
+        for op in [
+            "cmp_eq_i64",
+            "cmp_ne_i64",
+            "cmp_lt_i64",
+            "cmp_le_i64",
+            "cmp_gt_i64",
+            "cmp_ge_i64",
+        ] {
+            let cir = vec![
+                CIRInstr::new("const_i64", Some("a"), vec![CIROperand::Int(5)], "i64"),
+                CIRInstr::new("const_i64", Some("b"), vec![CIROperand::Int(7)], "i64"),
+                CIRInstr::new(
+                    op,
+                    Some("z"),
+                    vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+                    "i64",
+                ),
+                CIRInstr::new(
+                    "ret_i64",
+                    None::<&str>,
+                    vec![CIROperand::Var("z".into())],
+                    "i64",
+                ),
+            ];
+            assert!(jit_no_builtins().compile(&cir).is_some(), "{op} compiles");
+        }
+        // Jumps and calls with fresh builtins emit.
+        let cir = vec![
+            CIRInstr::new(
+                "label",
+                None::<&str>,
+                vec![CIROperand::Var("L".into())],
+                "void",
+            ),
+            CIRInstr::new("const_i64", Some("a"), vec![CIROperand::Int(1)], "i64"),
+            CIRInstr::new(
+                "jmp_if_true",
+                None::<&str>,
+                vec![CIROperand::Var("a".into()), CIROperand::Var("L".into())],
+                "void",
+            ),
+            CIRInstr::new(
+                "jmp",
+                None::<&str>,
+                vec![CIROperand::Var("L".into())],
+                "void",
+            ),
+            CIRInstr::new(
+                "ret_i64",
+                None::<&str>,
+                vec![CIROperand::Var("a".into())],
+                "i64",
+            ),
+        ];
+        assert!(jit_no_builtins().compile(&cir).is_some(), "jumps emit");
     }
 }

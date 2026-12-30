@@ -106,6 +106,31 @@ pub trait Backend: Send + Sync {
         self.compile(ir)
     }
 
+    /// Compile with the VM's integer mode: `u8_wrap` forces every integer op
+    /// to 8-bit wrap-and-mask (Tetrad mode), exactly like the interpreter's
+    /// `IntWidth::from_hint(_, true)`.
+    ///
+    /// The default impl ignores the flag and forwards to
+    /// [`Self::compile_function`] — the same evolution pattern as that
+    /// method's own default. A backend that lowers integer arithmetic itself
+    /// (rather than delegating to the interpreter tier) MUST override this
+    /// to stay exact with the interpreter under both modes; silently
+    /// ignoring the flag is an engine divergence (the class #24322/#24327
+    /// pins). `GenericCirJit` overrides it.
+    ///
+    /// The mode is baked into the emitted code at compile time: flipping
+    /// the VM's flag afterwards requires recompiling (or invalidating) the
+    /// affected functions, otherwise stale binaries keep the old rule.
+    fn compile_function_with_mode(
+        &self,
+        ctx: &FunctionContext<'_>,
+        ir: &[CIRInstr],
+        u8_wrap: bool,
+    ) -> Option<Vec<u8>> {
+        let _ = u8_wrap;
+        self.compile_function(ctx, ir)
+    }
+
     /// Take (and clear) the error the most recent [`Self::run`] recorded.
     ///
     /// `run` returns a plain [`Value`], so a backend whose compiled code can
@@ -249,6 +274,12 @@ mod tests {
     fn echo_backend_run_no_args_returns_null() {
         let result = EchoBackend.run(&[0u8], &[]);
         assert_eq!(result, Value::Null);
+    }
+
+    #[test]
+    fn echo_backend_compile_succeeds() {
+        let binary = EchoBackend.compile(&[]);
+        assert_eq!(binary, Some(vec![0u8]));
     }
 
     #[test]

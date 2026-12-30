@@ -233,4 +233,13 @@ mod tests {
         let e = JITError::CompilationFailed("x".into());
         assert!(e.source().is_none());
     }
+
+    #[test]
+    fn jit_error_unspecializable_reports_cause() {
+        let e: JITError = UnspecializableError::new("f").into();
+        assert!(
+            e.source().is_some(),
+            "the invalidated function is the cause"
+        );
+    }
 }

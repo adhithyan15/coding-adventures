@@ -70,15 +70,15 @@
 //! ```
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Instant;
 
-use interpreter_ir::module::IIRModule;
 use interpreter_ir::function::{FunctionTypeStatus, IIRFunction};
+use interpreter_ir::module::IIRModule;
 use vm_core::core::VMCore;
-use vm_core::value::Value;
 use vm_core::errors::VMError;
+use vm_core::value::Value;
 
 use crate::backend::{Backend, FunctionContext};
 use crate::cache::{JITCache, JITCacheEntry};
@@ -350,7 +350,12 @@ impl JITCore {
     pub fn dump_ir(&self, fn_name: &str) -> String {
         match self.cache.get(fn_name) {
             None => String::new(),
-            Some(entry) => entry.ir.iter().map(|i| i.to_string()).collect::<Vec<_>>().join("\n"),
+            Some(entry) => entry
+                .ir
+                .iter()
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join("\n"),
         }
     }
 
@@ -378,8 +383,8 @@ impl JITCore {
             if entry.exec_count() > 0 && entry.deopt_rate() > DEOPT_RATE_LIMIT {
                 let name = entry.fn_name.clone();
                 let _ = entry; // release borrow
-                // SECURITY (LOW — silent deopt): queue the event before invalidating
-                // so callers can observe it via take_deopt_events().
+                               // SECURITY (LOW — silent deopt): queue the event before invalidating
+                               // so callers can observe it via take_deopt_events().
                 self.deopt_events.push(name.clone());
                 self.invalidate(vm, &name);
             }
@@ -399,12 +404,12 @@ impl JITCore {
             .filter(|f| {
                 !self.cache.contains(&f.name)
                     && !self.unspecializable.contains(&f.name)
-                    && self.thresholds.get(&f.type_status)
-                        .is_some_and(|&thresh| {
-                            thresh > 0 // FULLY_TYPED compiled eagerly
+                    && self.thresholds.get(&f.type_status).is_some_and(|&thresh| {
+                        thresh > 0 // FULLY_TYPED compiled eagerly
                                 && counts.get(&f.name).copied().unwrap_or(0) >= thresh
-                        })
-            }).cloned()
+                    })
+            })
+            .cloned()
             .collect();
 
         for fn_ in to_compile {
@@ -440,8 +445,9 @@ impl JITCore {
         // Specialise: IIRFunction → Vec<CIRInstr>.
         let raw_cir = specialise(fn_, self.min_observations);
 
-        // Optimise: constant folding + DCE.
-        let opt_cir = self.optimizer.run(raw_cir);
+        // Optimise: constant folding + DCE, under the VM's integer mode so
+        // a folded constant can never bypass the mode's rule.
+        let opt_cir = self.optimizer.run_with_mode(raw_cir, vm.u8_wrap);
 
         // Compile: Vec<CIRInstr> → backend binary.
         //
@@ -458,7 +464,12 @@ impl JITCore {
             params: &fn_.params,
             return_type: &fn_.return_type,
         };
-        let binary = match self.backend.compile_function(&ctx, &opt_cir) {
+        // The VM's integer mode travels with the compile: a `u8_wrap` VM must
+        // get 8-bit wrap-and-mask code, not the default full-width traps.
+        let binary = match self
+            .backend
+            .compile_function_with_mode(&ctx, &opt_cir, vm.u8_wrap)
+        {
             Some(b) => b,
             None => return false,
         };
@@ -467,9 +478,7 @@ impl JITCore {
         // than silently wrapping on absurdly long compilations (clock skew,
         // suspended processes, fuzz inputs).  Wrapping would produce a
         // near-zero value that poisons any heuristics built on compilation time.
-        let elapsed_ns: u64 = t0.elapsed().as_nanos()
-            .try_into()
-            .unwrap_or(u64::MAX);
+        let elapsed_ns: u64 = t0.elapsed().as_nanos().try_into().unwrap_or(u64::MAX);
         let backend_name = self.backend.name().to_string();
         let param_count = fn_.params.len();
 
@@ -514,8 +523,8 @@ impl JITCore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use interpreter_ir::{IIRInstr, IIRFunction, IIRModule, Operand};
     use crate::backend::NullBackend;
+    use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
 
     fn simple_module() -> IIRModule {
         let fn_ = IIRFunction::new(
@@ -553,7 +562,8 @@ mod tests {
     fn fully_typed_function_compiled_eagerly() {
         let (mut jit, mut vm) = jit_and_vm();
         let mut module = simple_module();
-        jit.execute_with_jit(&mut vm, &mut module, "main", &[]).unwrap();
+        jit.execute_with_jit(&mut vm, &mut module, "main", &[])
+            .unwrap();
         assert!(jit.is_compiled("main"));
     }
 
@@ -643,6 +653,27 @@ mod tests {
     }
 
     #[test]
+    fn deopt_rate_trip_invalidates_and_reports() {
+        // A deopt against zero executions cannot trip (no rate yet); the
+        // next cached execution then sees rate 1.0 and trips there instead,
+        // queueing an event and invalidating the function.
+        let mut vm = VMCore::new();
+        let mut jit = JITCore::new(&mut vm, Box::new(NullBackend));
+        let module = simple_module();
+        jit.compile(&mut vm, &module, "main").unwrap();
+        jit.record_deopt(&mut vm, "main");
+        assert!(jit.take_deopt_events().is_empty());
+        let mut module2 = simple_module();
+        let _ = jit.execute(&mut vm, &mut module2, "main", &[]).unwrap();
+        assert_eq!(jit.take_deopt_events(), vec!["main".to_string()]);
+        assert!(jit.cache.is_invalidated("main"));
+        // Invalidated: the next `execute` takes the interpreter tail.
+        let mut module3 = simple_module();
+        let result = jit.execute(&mut vm, &mut module3, "main", &[]).unwrap();
+        assert_eq!(result, Some(Value::Int(42)));
+    }
+
+    #[test]
     fn with_config_custom_thresholds() {
         let jit = JITCore::with_config(Box::new(NullBackend), 0, 20, 200, 10);
         assert_eq!(jit.thresholds[&FunctionTypeStatus::PartiallyTyped], 20);
@@ -658,7 +689,9 @@ mod tests {
         let mut jit = JITCore::new(&mut vm, Box::new(NullBackend));
         let mut module = simple_module();
         // Phase 1 compiles eagerly for FullyTyped (NullBackend always succeeds).
-        let result = jit.execute_with_jit(&mut vm, &mut module, "main", &[]).unwrap();
+        let result = jit
+            .execute_with_jit(&mut vm, &mut module, "main", &[])
+            .unwrap();
         // The JIT handler fires for "main" since it's compiled; NullBackend returns Null.
         // That's expected — just verifying no panic occurs.
         let _ = result;
@@ -712,8 +745,14 @@ mod tests {
 
         // Function should now be invalidated and event queued.
         let events = jit.take_deopt_events();
-        assert!(events.contains(&"main".to_string()), "expected 'main' in deopt events, got {events:?}");
-        assert!(!jit.is_compiled("main"), "function should be invalidated after deopt");
+        assert!(
+            events.contains(&"main".to_string()),
+            "expected 'main' in deopt events, got {events:?}"
+        );
+        assert!(
+            !jit.is_compiled("main"),
+            "function should be invalidated after deopt"
+        );
 
         // Events are drained — second call returns empty.
         let events2 = jit.take_deopt_events();

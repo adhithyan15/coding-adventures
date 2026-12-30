@@ -104,10 +104,10 @@ impl CIROperand {
 impl fmt::Display for CIROperand {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CIROperand::Var(s)   => write!(f, "{s}"),
-            CIROperand::Int(n)   => write!(f, "{n}"),
+            CIROperand::Var(s) => write!(f, "{s}"),
+            CIROperand::Int(n) => write!(f, "{n}"),
             CIROperand::Float(v) => write!(f, "{v}"),
-            CIROperand::Bool(b)  => write!(f, "{b}"),
+            CIROperand::Bool(b) => write!(f, "{b}"),
         }
     }
 }
@@ -146,11 +146,11 @@ fn raw_bytes_to_cir(_bytes: &[u8]) -> CIROperand {
 impl From<interpreter_ir::instr::Operand> for CIROperand {
     fn from(op: interpreter_ir::instr::Operand) -> Self {
         match op {
-            interpreter_ir::instr::Operand::Var(s)   => CIROperand::Var(s),
-            interpreter_ir::instr::Operand::Int(n)   => CIROperand::Int(n),
+            interpreter_ir::instr::Operand::Var(s) => CIROperand::Var(s),
+            interpreter_ir::instr::Operand::Int(n) => CIROperand::Int(n),
             interpreter_ir::instr::Operand::Float(v) => CIROperand::Float(v),
-            interpreter_ir::instr::Operand::Bool(b)  => CIROperand::Bool(b),
-            interpreter_ir::instr::Operand::Str(s)   => CIROperand::Var(s),
+            interpreter_ir::instr::Operand::Bool(b) => CIROperand::Bool(b),
+            interpreter_ir::instr::Operand::Str(s) => CIROperand::Var(s),
             interpreter_ir::instr::Operand::Bytes(b) => raw_bytes_to_cir(&b),
         }
     }
@@ -159,11 +159,11 @@ impl From<interpreter_ir::instr::Operand> for CIROperand {
 impl From<&interpreter_ir::instr::Operand> for CIROperand {
     fn from(op: &interpreter_ir::instr::Operand) -> Self {
         match op {
-            interpreter_ir::instr::Operand::Var(s)   => CIROperand::Var(s.clone()),
-            interpreter_ir::instr::Operand::Int(n)   => CIROperand::Int(*n),
+            interpreter_ir::instr::Operand::Var(s) => CIROperand::Var(s.clone()),
+            interpreter_ir::instr::Operand::Int(n) => CIROperand::Int(*n),
             interpreter_ir::instr::Operand::Float(v) => CIROperand::Float(*v),
-            interpreter_ir::instr::Operand::Bool(b)  => CIROperand::Bool(*b),
-            interpreter_ir::instr::Operand::Str(s)   => CIROperand::Var(s.clone()),
+            interpreter_ir::instr::Operand::Bool(b) => CIROperand::Bool(*b),
+            interpreter_ir::instr::Operand::Str(s) => CIROperand::Var(s.clone()),
             interpreter_ir::instr::Operand::Bytes(b) => raw_bytes_to_cir(b),
         }
     }
@@ -369,6 +369,7 @@ impl fmt::Display for CIRInstr {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use interpreter_ir::instr::Operand;
 
     #[test]
     fn add_u8_display() {
@@ -383,12 +384,7 @@ mod tests {
 
     #[test]
     fn void_instr_display() {
-        let instr = CIRInstr::new(
-            "ret_void",
-            None::<&str>,
-            vec![],
-            "void",
-        );
+        let instr = CIRInstr::new("ret_void", None::<&str>, vec![], "void");
         assert_eq!(instr.to_string(), "ret_void  [void]");
     }
 
@@ -413,11 +409,26 @@ mod tests {
 
     #[test]
     fn is_pure_side_effect_ops() {
-        for op in &["call_runtime", "call", "ret_void", "jmp", "label", "type_assert", "io_out",
-                    "trap", "i64_div_floor", "i64_mod_floor",
-                    "i64_add_ovf", "i64_sub_ovf", "i64_mul_ovf", "i64_neg_ovf",
-                    // LANG83 PR5a: the string ops that may trap.
-                    "str_index", "str_slice", "str_concat"] {
+        for op in &[
+            "call_runtime",
+            "call",
+            "ret_void",
+            "jmp",
+            "label",
+            "type_assert",
+            "io_out",
+            "trap",
+            "i64_div_floor",
+            "i64_mod_floor",
+            "i64_add_ovf",
+            "i64_sub_ovf",
+            "i64_mul_ovf",
+            "i64_neg_ovf",
+            // LANG83 PR5a: the string ops that may trap.
+            "str_index",
+            "str_slice",
+            "str_concat",
+        ] {
             let i = CIRInstr::new(*op, None::<&str>, vec![], "void");
             assert!(!i.is_pure(), "expected impure: {op}");
         }
@@ -441,10 +452,12 @@ mod tests {
     #[allow(clippy::approx_constant)]
     fn operand_from_iir_operand() {
         use interpreter_ir::instr::Operand;
-        let ir_ops = [Operand::Var("x".into()),
+        let ir_ops = [
+            Operand::Var("x".into()),
             Operand::Int(42),
             Operand::Float(3.14),
-            Operand::Bool(true)];
+            Operand::Bool(true),
+        ];
         let cir_ops: Vec<CIROperand> = ir_ops.iter().map(CIROperand::from).collect();
         assert_eq!(cir_ops[0], CIROperand::Var("x".into()));
         assert_eq!(cir_ops[1], CIROperand::Int(42));
@@ -468,12 +481,7 @@ mod tests {
 
     #[test]
     fn instr_with_literal_src_display() {
-        let i = CIRInstr::new(
-            "const_u8",
-            Some("c"),
-            vec![CIROperand::Int(42)],
-            "u8",
-        );
+        let i = CIRInstr::new("const_u8", Some("c"), vec![CIROperand::Int(42)], "u8");
         assert_eq!(i.to_string(), "c = const_u8 42  [u8]");
     }
 
@@ -488,5 +496,40 @@ mod tests {
             deopt_to: None,
         };
         assert!(!i.is_type_guard());
+    }
+
+    #[test]
+    fn operands_display_and_convert() {
+        assert_eq!(CIROperand::Float(0.5).to_string(), "0.5");
+        assert_eq!(CIROperand::Bool(true).to_string(), "true");
+        // Every interpreter operand lifts to its CIR twin.
+        assert_eq!(
+            CIROperand::from(Operand::Var("x".into())),
+            CIROperand::Var("x".into())
+        );
+        assert_eq!(CIROperand::from(Operand::Int(7)), CIROperand::Int(7));
+        assert_eq!(
+            CIROperand::from(Operand::Float(0.5)),
+            CIROperand::Float(0.5)
+        );
+        assert_eq!(
+            CIROperand::from(Operand::Bool(true)),
+            CIROperand::Bool(true)
+        );
+        assert_eq!(
+            CIROperand::from(Operand::Str("s".into())),
+            CIROperand::Var("s".into())
+        );
+    }
+
+    #[test]
+    fn branches_are_not_pure() {
+        let br = CIRInstr::new(
+            "br_true_bool",
+            None::<String>,
+            vec![CIROperand::Var("c".into())],
+            "void",
+        );
+        assert!(!br.is_pure(), "branches have control-flow effects");
     }
 }

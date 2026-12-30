@@ -51,8 +51,8 @@
 //! | `neg` | any concrete | `neg_{type}` (unary) |
 //! | `not` | any concrete | `not_{type}` (unary) |
 
-use interpreter_ir::instr::{IIRInstr, Operand};
 use interpreter_ir::function::IIRFunction;
+use interpreter_ir::instr::{IIRInstr, Operand};
 use interpreter_ir::opcodes::POLYMORPHIC_TYPE;
 
 use crate::cir::{CIRInstr, CIROperand};
@@ -65,9 +65,22 @@ use crate::cir::{CIRInstr, CIROperand};
 fn is_binary_op(op: &str) -> bool {
     matches!(
         op,
-        "add" | "sub" | "mul" | "div" | "mod"
-        | "and" | "or" | "xor" | "shl" | "shr"
-        | "cmp_eq" | "cmp_ne" | "cmp_lt" | "cmp_le" | "cmp_gt" | "cmp_ge"
+        "add"
+            | "sub"
+            | "mul"
+            | "div"
+            | "mod"
+            | "and"
+            | "or"
+            | "xor"
+            | "shl"
+            | "shr"
+            | "cmp_eq"
+            | "cmp_ne"
+            | "cmp_lt"
+            | "cmp_le"
+            | "cmp_gt"
+            | "cmp_ge"
     )
 }
 
@@ -80,11 +93,20 @@ fn is_unary_op(op: &str) -> bool {
 fn is_passthrough_op(op: &str) -> bool {
     matches!(
         op,
-        "label" | "jmp" | "jmp_if_true" | "jmp_if_false"
-        | "call" | "call_builtin"
-        | "cast" | "type_assert"
-        | "load_reg" | "store_reg" | "load_mem" | "store_mem"
-        | "io_in" | "io_out"
+        "label"
+            | "jmp"
+            | "jmp_if_true"
+            | "jmp_if_false"
+            | "call"
+            | "call_builtin"
+            | "cast"
+            | "type_assert"
+            | "load_reg"
+            | "store_reg"
+            | "load_mem"
+            | "store_mem"
+            | "io_in"
+            | "io_out"
     )
 }
 
@@ -236,27 +258,30 @@ fn translate_binary(instr: &IIRInstr, min_obs: u32) -> Vec<CIRInstr> {
         let runtime_name = format!("generic_{}", instr.op);
         let mut srcs = vec![CIROperand::Var(runtime_name)];
         srcs.extend(lift_srcs(&instr.srcs));
-        result.push(CIRInstr::new("call_runtime", instr.dest.clone(), srcs, "any"));
+        result.push(CIRInstr::new(
+            "call_runtime",
+            instr.dest.clone(),
+            srcs,
+            "any",
+        ));
         return result;
     }
 
     // Check for special (op, type) overrides.
-    match (instr.op.as_str(), sp_type.as_str()) {
-        ("add", "str") => {
-            let mut srcs = vec![CIROperand::Var("str_concat".into())];
-            srcs.extend(lift_srcs(&instr.srcs));
-            result.push(CIRInstr::new("call_runtime", instr.dest.clone(), srcs, sp_type));
-            return result;
-        }
-        ("jmp_if_false", "bool") => {
-            result.push(CIRInstr::new("br_false_bool", instr.dest.clone(), lift_srcs(&instr.srcs), sp_type));
-            return result;
-        }
-        ("jmp_if_true", "bool") => {
-            result.push(CIRInstr::new("br_true_bool", instr.dest.clone(), lift_srcs(&instr.srcs), sp_type));
-            return result;
-        }
-        _ => {}
+    // NOTE: no `br_*` arms here. `br_false_bool`/`br_true_bool` exist in
+    // `aot-core`'s lowering, but in this tier `jmp_if_*` are passthrough
+    // ops (handled above) and never reach `translate_binary`, so such
+    // arms would be unreachable. The emitter lowers `jmp_if_*` directly.
+    if (instr.op.as_str(), sp_type.as_str()) == ("add", "str") {
+        let mut srcs = vec![CIROperand::Var("str_concat".into())];
+        srcs.extend(lift_srcs(&instr.srcs));
+        result.push(CIRInstr::new(
+            "call_runtime",
+            instr.dest.clone(),
+            srcs,
+            sp_type,
+        ));
+        return result;
     }
 
     // Concrete type path — emit guards then specialised op.
@@ -268,7 +293,10 @@ fn translate_binary(instr: &IIRInstr, min_obs: u32) -> Vec<CIRInstr> {
                 result.push(CIRInstr::new_with_deopt(
                     "type_assert",
                     None::<&str>,
-                    vec![CIROperand::Var(name.clone()), CIROperand::Var(sp_type.clone())],
+                    vec![
+                        CIROperand::Var(name.clone()),
+                        CIROperand::Var(sp_type.clone()),
+                    ],
                     "void",
                     deopt,
                 ));
@@ -277,7 +305,12 @@ fn translate_binary(instr: &IIRInstr, min_obs: u32) -> Vec<CIRInstr> {
     }
 
     let cir_op = format!("{}_{}", instr.op, sp_type);
-    result.push(CIRInstr::new(cir_op, instr.dest.clone(), lift_srcs(&instr.srcs), sp_type));
+    result.push(CIRInstr::new(
+        cir_op,
+        instr.dest.clone(),
+        lift_srcs(&instr.srcs),
+        sp_type,
+    ));
     result
 }
 
@@ -288,7 +321,12 @@ fn translate_unary(instr: &IIRInstr, min_obs: u32) -> Vec<CIRInstr> {
     if sp_type == "any" {
         let mut srcs = vec![CIROperand::Var(format!("generic_{}", instr.op))];
         srcs.extend(lift_srcs(&instr.srcs));
-        result.push(CIRInstr::new("call_runtime", instr.dest.clone(), srcs, "any"));
+        result.push(CIRInstr::new(
+            "call_runtime",
+            instr.dest.clone(),
+            srcs,
+            "any",
+        ));
         return result;
     }
 
@@ -299,7 +337,10 @@ fn translate_unary(instr: &IIRInstr, min_obs: u32) -> Vec<CIRInstr> {
                 result.push(CIRInstr::new_with_deopt(
                     "type_assert",
                     None::<&str>,
-                    vec![CIROperand::Var(name.clone()), CIROperand::Var(sp_type.clone())],
+                    vec![
+                        CIROperand::Var(name.clone()),
+                        CIROperand::Var(sp_type.clone()),
+                    ],
                     "void",
                     deopt,
                 ));
@@ -308,7 +349,12 @@ fn translate_unary(instr: &IIRInstr, min_obs: u32) -> Vec<CIRInstr> {
     }
 
     let cir_op = format!("{}_{}", instr.op, sp_type);
-    result.push(CIRInstr::new(cir_op, instr.dest.clone(), lift_srcs(&instr.srcs), sp_type));
+    result.push(CIRInstr::new(
+        cir_op,
+        instr.dest.clone(),
+        lift_srcs(&instr.srcs),
+        sp_type,
+    ));
     result
 }
 
@@ -335,10 +381,8 @@ fn translate_unary(instr: &IIRInstr, min_obs: u32) -> Vec<CIRInstr> {
 const ALLOWED_TYPES: &[&str] = &[
     // Nib carries its four-bit result width separately from its i64 ABI.
     // The generic compiled tier masks these operations modulo sixteen.
-    "u4", "u8",  "u16", "u32",  "u64",
-    "i8",  "i16", "i32",  "i64",
-    "f32", "f64",
-    "bool", "str", "any",  "void",
+    "u4", "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f32", "f64", "bool", "str", "any",
+    "void",
 ];
 
 /// Return the specialisation type for `instr`, or `"any"` for the generic path.
@@ -394,11 +438,17 @@ pub fn literal_type(op: Option<&Operand>) -> String {
         Some(Operand::Bool(_)) => "bool".into(),
         Some(Operand::Int(n)) => {
             let u = *n as u64;
-            if u <= 255 { "u8" }
-            else if u <= 65_535 { "u16" }
-            else if u <= 4_294_967_295 { "u32" }
-            else { "u64" }
-        }.into(),
+            if u <= 255 {
+                "u8"
+            } else if u <= 65_535 {
+                "u16"
+            } else if u <= 4_294_967_295 {
+                "u32"
+            } else {
+                "u64"
+            }
+        }
+        .into(),
         Some(Operand::Float(_)) => "f64".into(),
         Some(Operand::Var(_)) => "str".into(),
         Some(Operand::Str(_)) => "str".into(),
@@ -439,10 +489,15 @@ fn try_specialize_builtin(instr: &IIRInstr, min_obs: u32) -> Option<CIRInstr> {
     match op_name {
         // Binary arithmetic
         "+" | "-" | "*" | "/" => {
-            if arg_srcs.len() != 2 { return None; }
+            if arg_srcs.len() != 2 {
+                return None;
+            }
             let ty = inferred_ty.clone()?;
             let cir_op = match op_name {
-                "+" => "add", "-" => "sub", "*" => "mul", "/" => "div",
+                "+" => "add",
+                "-" => "sub",
+                "*" => "mul",
+                "/" => "div",
                 _ => unreachable!(),
             };
             Some(CIRInstr::new(
@@ -459,15 +514,17 @@ fn try_specialize_builtin(instr: &IIRInstr, min_obs: u32) -> Option<CIRInstr> {
         // V1 we use the same observed-type strategy and accept that
         // it may be conservative.
         "=" | "==" | "!=" | "<" | "<=" | ">" | ">=" => {
-            if arg_srcs.len() != 2 { return None; }
+            if arg_srcs.len() != 2 {
+                return None;
+            }
             let ty = inferred_ty.clone()?;
             let cir_op = match op_name {
                 "=" | "==" => "cmp_eq",
-                "!="       => "cmp_ne",
-                "<"        => "cmp_lt",
-                "<="       => "cmp_le",
-                ">"        => "cmp_gt",
-                ">="       => "cmp_ge",
+                "!=" => "cmp_ne",
+                "<" => "cmp_lt",
+                "<=" => "cmp_le",
+                ">" => "cmp_gt",
+                ">=" => "cmp_ge",
                 _ => unreachable!(),
             };
             Some(CIRInstr::new(
@@ -480,7 +537,9 @@ fn try_specialize_builtin(instr: &IIRInstr, min_obs: u32) -> Option<CIRInstr> {
 
         // Unary move (`if`'s phi-merge in IR-compiler emit).
         "_move" => {
-            if arg_srcs.len() != 1 { return None; }
+            if arg_srcs.len() != 1 {
+                return None;
+            }
             let ty = inferred_ty.clone()?;
             Some(CIRInstr::new(
                 format!("mov_{ty}"),
@@ -527,9 +586,9 @@ fn lift_srcs(srcs: &[Operand]) -> Vec<CIROperand> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use interpreter_ir::instr::{IIRInstr, Operand};
-    use interpreter_ir::function::IIRFunction;
     use crate::cir::CIROperand;
+    use interpreter_ir::function::IIRFunction;
+    use interpreter_ir::instr::{IIRInstr, Operand};
 
     fn make_fn(instructions: Vec<IIRInstr>) -> IIRFunction {
         IIRFunction::new("test", vec![], "any", instructions)
@@ -563,7 +622,9 @@ mod tests {
     #[test]
     fn spec_type_uses_observed_when_enough_obs() {
         let mut instr = add_instr("any");
-        for _ in 0..5 { instr.record_observation("u16"); }
+        for _ in 0..5 {
+            instr.record_observation("u16");
+        }
         assert_eq!(spec_type(&instr, 5), "u16");
     }
 
@@ -628,9 +689,12 @@ mod tests {
 
     #[test]
     fn specialise_const_instr() {
-        let fn_ = make_fn(vec![
-            IIRInstr::new("const", Some("v".into()), vec![Operand::Int(10)], "u8"),
-        ]);
+        let fn_ = make_fn(vec![IIRInstr::new(
+            "const",
+            Some("v".into()),
+            vec![Operand::Int(10)],
+            "u8",
+        )]);
         let cir = specialise(&fn_, 0);
         assert_eq!(cir.len(), 1);
         assert_eq!(cir[0].op, "const_u8");
@@ -646,9 +710,12 @@ mod tests {
 
     #[test]
     fn specialise_ret_typed() {
-        let fn_ = make_fn(vec![
-            IIRInstr::new("ret", None, vec![Operand::Var("v".into())], "u8"),
-        ]);
+        let fn_ = make_fn(vec![IIRInstr::new(
+            "ret",
+            None,
+            vec![Operand::Var("v".into())],
+            "u8",
+        )]);
         let cir = specialise(&fn_, 0);
         assert_eq!(cir[0].op, "ret_u8");
     }
@@ -665,7 +732,9 @@ mod tests {
     #[test]
     fn specialise_binary_with_observed_type() {
         let mut instr = add_instr("any");
-        for _ in 0..5 { instr.record_observation("u32"); }
+        for _ in 0..5 {
+            instr.record_observation("u32");
+        }
         let fn_ = make_fn(vec![instr]);
         let cir = specialise(&fn_, 5);
         // No call_runtime — specialised to add_u32.
@@ -677,7 +746,9 @@ mod tests {
     fn specialise_guard_emitted_for_any_typed_instr() {
         // Observed type exists → specialise; since type_hint is "any" → emit guards.
         let mut instr = add_instr("any");
-        for _ in 0..5 { instr.record_observation("u8"); }
+        for _ in 0..5 {
+            instr.record_observation("u8");
+        }
         let fn_ = make_fn(vec![instr]);
         let cir = specialise(&fn_, 5);
         // Two guards (one per variable source) + one add_u8.
@@ -716,7 +787,10 @@ mod tests {
         let instr = IIRInstr::new(
             "jmp_if_false",
             None,
-            vec![Operand::Var("cond".into()), Operand::Var("label_end".into())],
+            vec![
+                Operand::Var("cond".into()),
+                Operand::Var("label_end".into()),
+            ],
             "bool",
         );
         let fn_ = make_fn(vec![instr]);
@@ -730,7 +804,10 @@ mod tests {
         let instr = IIRInstr::new(
             "jmp_if_true",
             None,
-            vec![Operand::Var("cond".into()), Operand::Var("label_loop".into())],
+            vec![
+                Operand::Var("cond".into()),
+                Operand::Var("label_loop".into()),
+            ],
             "bool",
         );
         let fn_ = make_fn(vec![instr]);
@@ -766,7 +843,12 @@ mod tests {
 
     #[test]
     fn specialise_passthrough_label() {
-        let instr = IIRInstr::new("label", None, vec![Operand::Var("loop_start".into())], "any");
+        let instr = IIRInstr::new(
+            "label",
+            None,
+            vec![Operand::Var("loop_start".into())],
+            "any",
+        );
         let fn_ = make_fn(vec![instr]);
         let cir = specialise(&fn_, 0);
         assert_eq!(cir[0].op, "label");
@@ -788,13 +870,163 @@ mod tests {
             vec![("a".into(), "u8".into()), ("b".into(), "u8".into())],
             "u8",
             vec![
-                IIRInstr::new("add", Some("v0".into()),
-                    vec![Operand::Var("a".into()), Operand::Var("b".into())], "u8"),
+                IIRInstr::new(
+                    "add",
+                    Some("v0".into()),
+                    vec![Operand::Var("a".into()), Operand::Var("b".into())],
+                    "u8",
+                ),
                 IIRInstr::new("ret", None, vec![Operand::Var("v0".into())], "u8"),
             ],
         );
         let cir = specialise(&fn_, 0);
         assert!(cir.iter().any(|i| i.op == "add_u8"));
         assert!(cir.iter().any(|i| i.op == "ret_u8"));
+    }
+
+    // ── Coverage sweep: builtin lowering, `any` tier, literal types ──
+
+    fn builtin_call(op: &str, ty: &str) -> IIRInstr {
+        IIRInstr::new(
+            "call_builtin",
+            Some("r".into()),
+            vec![
+                Operand::Var(op.into()),
+                Operand::Var("a".into()),
+                Operand::Var("b".into()),
+            ],
+            ty,
+        )
+    }
+
+    #[test]
+    fn builtin_arithmetic_lowers_to_typed_ops() {
+        for (op, want) in [
+            ("+", "add_u8"),
+            ("-", "sub_u8"),
+            ("*", "mul_u8"),
+            ("/", "div_u8"),
+        ] {
+            let lowered = try_specialize_builtin(&builtin_call(op, "u8"), 0)
+                .unwrap_or_else(|| panic!("{op} lowers"));
+            assert_eq!(lowered.op, want);
+            assert_eq!(lowered.ty, "u8");
+        }
+    }
+
+    #[test]
+    fn builtin_comparisons_and_move_lower() {
+        for (op, want) in [
+            ("=", "cmp_eq_i64"),
+            ("==", "cmp_eq_i64"),
+            ("!=", "cmp_ne_i64"),
+            ("<", "cmp_lt_i64"),
+            ("<=", "cmp_le_i64"),
+            (">", "cmp_gt_i64"),
+            (">=", "cmp_ge_i64"),
+        ] {
+            let lowered = try_specialize_builtin(&builtin_call(op, "i64"), 0)
+                .unwrap_or_else(|| panic!("{op} lowers"));
+            assert_eq!(lowered.op, want);
+            assert_eq!(lowered.ty, "bool");
+        }
+        let mv = IIRInstr::new(
+            "call_builtin",
+            Some("r".into()),
+            vec![Operand::Var("_move".into()), Operand::Var("a".into())],
+            "u8",
+        );
+        let lowered = try_specialize_builtin(&mv, 0).expect("_move lowers");
+        assert_eq!(lowered.op, "mov_u8");
+    }
+
+    #[test]
+    fn builtin_lowering_refuses_gracefully() {
+        // Non-name first source.
+        let bad = IIRInstr::new(
+            "call_builtin",
+            Some("r".into()),
+            vec![Operand::Int(1), Operand::Var("a".into())],
+            "u8",
+        );
+        assert!(try_specialize_builtin(&bad, 0).is_none());
+        // Wrong arity.
+        let bad = IIRInstr::new(
+            "call_builtin",
+            Some("r".into()),
+            vec![Operand::Var("+".into()), Operand::Var("a".into())],
+            "u8",
+        );
+        assert!(try_specialize_builtin(&bad, 0).is_none());
+        // Unknown builtin falls back to passthrough.
+        let unknown = builtin_call("frobnicate", "u8");
+        assert!(try_specialize_builtin(&unknown, 0).is_none());
+        let cir = specialise(&make_fn(vec![unknown]), 0);
+        assert!(cir.iter().any(|i| i.op == "call_builtin"));
+        // Unknown type hint falls through to the `any` tier.
+        let weird = add_instr("weird");
+        let cir = specialise(&make_fn(vec![weird]), 0);
+        assert!(cir.iter().any(|i| i.op == "call_runtime"));
+    }
+
+    #[test]
+    fn literal_type_covers_every_operand() {
+        assert_eq!(literal_type(None), "any");
+        assert_eq!(literal_type(Some(&Operand::Bool(true))), "bool");
+        assert_eq!(literal_type(Some(&Operand::Int(7))), "u8");
+        assert_eq!(literal_type(Some(&Operand::Int(1000))), "u16");
+        assert_eq!(literal_type(Some(&Operand::Int(100_000))), "u32");
+        assert_eq!(literal_type(Some(&Operand::Int(i64::MAX))), "u64");
+        assert_eq!(literal_type(Some(&Operand::Float(0.5))), "f64");
+        assert_eq!(literal_type(Some(&Operand::Var("x".into()))), "str");
+        assert_eq!(literal_type(Some(&Operand::Str("s".into()))), "str");
+        assert_eq!(literal_type(Some(&Operand::Bytes(vec![1]))), "str");
+    }
+
+    #[test]
+    fn bool_jumps_pass_through_unchanged() {
+        // `jmp_if_*` are passthrough ops: the emitter lowers them directly,
+        // so specialise keeps the mnemonic (there are no `br_*` arms here).
+        for op in ["jmp_if_false", "jmp_if_true"] {
+            let instr = IIRInstr::new(
+                op,
+                None,
+                vec![Operand::Var("c".into()), Operand::Var("L".into())],
+                "bool",
+            );
+            let cir = specialise(&make_fn(vec![instr]), 0);
+            assert!(cir.iter().any(|i| i.op == op), "{op} passes through");
+        }
+    }
+
+    #[test]
+    fn any_tier_emits_guards_and_runtime_calls() {
+        // An `any`-typed binary op becomes a runtime call with a generic name.
+        let cir = specialise(&make_fn(vec![add_instr("any")]), 5);
+        assert!(cir.iter().any(|i| i.op == "call_runtime"));
+        // Profile feedback resolving `any` to a concrete type emits
+        // `type_assert` guards carrying the deopt anchor.
+        let mut instr = IIRInstr::new(
+            "neg",
+            Some("v0".into()),
+            vec![Operand::Var("a".into())],
+            "any",
+        );
+        instr.deopt_anchor = Some(7);
+        instr.observation_count = 10;
+        instr.observed_type = Some("u8".into());
+        let cir = specialise(&make_fn(vec![instr]), 5);
+        let guards: Vec<_> = cir.iter().filter(|i| i.op == "type_assert").collect();
+        assert!(!guards.is_empty(), "profiled vars get type guards");
+    }
+
+    #[test]
+    fn result_type_reads_profile_feedback() {
+        let mut instr = add_instr("any");
+        instr.observation_count = 10;
+        instr.observed_type = Some("u16".into());
+        assert_eq!(result_type(&instr, 5), Some("u16".into()));
+        // Below the observation floor the profile is not trusted.
+        assert_eq!(result_type(&instr, 50), None);
     }
 }

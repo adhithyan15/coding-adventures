@@ -9554,6 +9554,7 @@ version = "0.1.0"
 name = "jit-core"
 version = "0.10.1"
 dependencies = [
+ "iir-int-oracle",
  "interpreter-ir",
  "vm-core",
 ]

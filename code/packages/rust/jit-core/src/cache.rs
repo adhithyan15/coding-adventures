@@ -40,8 +40,8 @@
 //! ```
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use crate::cir::CIRInstr;
 
@@ -188,7 +188,10 @@ impl JITCacheEntry {
         m.insert("param_count".into(), self.param_count.to_string());
         m.insert("ir_size".into(), self.ir_size().to_string());
         m.insert("binary_size".into(), self.binary_size().to_string());
-        m.insert("compilation_time_ns".into(), self.compilation_time_ns.to_string());
+        m.insert(
+            "compilation_time_ns".into(),
+            self.compilation_time_ns.to_string(),
+        );
         m.insert("exec_count".into(), self.exec_count().to_string());
         m.insert("deopt_count".into(), self.deopt_count().to_string());
         m.insert("deopt_rate".into(), format!("{:.4}", self.deopt_rate()));
@@ -380,8 +383,17 @@ mod tests {
     fn stats_snapshot_has_expected_keys() {
         let entry = make_entry("add");
         let stats = entry.as_stats();
-        for key in &["fn_name", "backend", "param_count", "ir_size", "binary_size",
-                     "compilation_time_ns", "exec_count", "deopt_count", "deopt_rate"] {
+        for key in &[
+            "fn_name",
+            "backend",
+            "param_count",
+            "ir_size",
+            "binary_size",
+            "compilation_time_ns",
+            "exec_count",
+            "deopt_count",
+            "deopt_rate",
+        ] {
             assert!(stats.contains_key(*key), "missing key: {key}");
         }
     }
@@ -414,5 +426,17 @@ mod tests {
         assert_eq!(entry.exec_count(), 2);
         assert_eq!(entry.deopt_count(), 1);
         assert!((entry.deopt_rate() - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn debug_formats_describe_entries_and_cache() {
+        let mut cache = JITCache::new();
+        cache.put(make_entry("add"));
+        let entry = cache.get("add").unwrap();
+        let text = format!("{entry:?}");
+        assert!(text.contains("add"), "{text}");
+        assert!(text.contains("exec_count"), "{text}");
+        let text = format!("{cache:?}");
+        assert!(text.contains("len"), "{text}");
     }
 }
