@@ -136,8 +136,10 @@ generated Warrant capability interface exists for Python scripts yet.
   repeated ranks. Listing individual ranks would close this.
 - **Unranked names.** A shard such as `0.1.0.md` cannot collide, so R2 does not
   see it, and nothing requires new shards to carry a rank.
-- **Appends to a monolith.** R3 does not stop new entries in a baselined
-  `CHANGELOG.md`, and does not report a `CHANGELOG.md` committed beside a
-  `CHANGELOG.d`.
+- **Appends to a monolith-only package.** R3 does not stop new entries in a
+  baselined `CHANGELOG.md` with no shard directory. The companion dual-format
+  guard (#24281) rejects a changed tracked monolith beside `CHANGELOG.d` when
+  `--base-ref` supplies its merge-base identity. Without that ref, the checker
+  reports the dual packages but cannot distinguish inherited from new ones.
 - A stale entry, until pruned, still allows its violation to come back.
 - A shard deleted together with its history is not detected.

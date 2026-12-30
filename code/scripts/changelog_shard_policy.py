@@ -11,6 +11,10 @@ Usage::
     python3 code/scripts/changelog_shard_policy.py prune
     python3 code/scripts/changelog_shard_policy.py write
 
+Dual-format monolith changes require ``--base-ref`` to check exact merge-base
+path, mode, and blob identity. Without a base ref, the check reports that
+limitation for each current dual package.
+
 Files are listed and read from git (``ls-files``, ``ls-tree``, ``cat-file``),
 so a sparse checkout is checked in full. ``check`` reads the index: ``git add``
 new shards and baseline edits before running it. Exit status: 0 no new

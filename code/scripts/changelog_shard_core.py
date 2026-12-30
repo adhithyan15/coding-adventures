@@ -164,6 +164,58 @@ def survey(entries: Iterable[Entry]) -> Tree:
     return Tree(shard_dirs, changelogs - sharded, by_path)
 
 
+def dual_monoliths(tree: Tree) -> dict[str, list[Entry]]:
+    """Find tracked monoliths beside shards, including case-only variants.
+
+    R3 deliberately removes these directories from ``monoliths``. Inspect the
+    exact Git paths instead: lowercasing the path here would allow a case-only
+    rename to masquerade as unchanged history on a case-blind checkout.
+    """
+
+    sharded = {directory.rsplit("/", 1)[0] for directory in tree.shard_dirs}
+    found: dict[str, list[Entry]] = {}
+    for path, entry in tree.by_path.items():
+        directory, _, name = path.rpartition("/")
+        if (
+            directory in sharded
+            and directory.startswith(PACKAGE_ROOTS)
+            and name.lower() == MONOLITH.lower()
+        ):
+            found.setdefault(directory, []).append(entry)
+    return {directory: sorted(entries, key=lambda e: e.path)
+            for directory, entries in sorted(found.items())}
+
+
+def dual_format_findings(current: Tree, base: Tree) -> list[str]:
+    """R6: an inherited dual monolith is frozen by exact Git path/mode/blob.
+
+    The merge base supplies provenance. There is no mutable baseline file that
+    the checked branch can edit to authorize its own monolith append.
+    """
+
+    inherited = dual_monoliths(base)
+    findings = []
+    for directory, entries in dual_monoliths(current).items():
+        before = inherited.get(directory)
+        if len(entries) != 1 or entries[0].stage or entries[0].mode not in REGULAR_MODES:
+            findings.append(
+                f"R6 {directory}: dual-format monolith must be one merged regular file"
+            )
+        elif before is None:
+            findings.append(
+                f"R6 {directory}: new dual-format changelog; migrate {MONOLITH} "
+                f"into {SHARD_DIR} before adding shards"
+            )
+        elif [(e.path, e.mode, e.oid) for e in entries] != [
+            (e.path, e.mode, e.oid) for e in before
+        ]:
+            findings.append(
+                f"R6 {directory}: inherited dual-format {MONOLITH} changed "
+                "path, mode, or blob since the merge base; migrate it into shards"
+            )
+    return findings
+
+
 def repeated_ranks(names: Iterable[str]) -> dict[str, list[str]]:
     """rank -> the names that share it, for ranks used more than once."""
 
@@ -341,7 +393,7 @@ def listed_in(repo: Repo, tree: Tree) -> dict[str, set[str]]:
 
 
 def check(repo: Repo, rev: str | None = None, base_ref: str | None = None) -> Result:
-    """Apply R1 to R5 to the tree at ``rev`` (None: the index)."""
+    """Apply R1–R6 to the tree at ``rev`` (None: the index)."""
 
     tree = survey(repo.entries(rev))
     seen = scan(repo, tree)
@@ -377,12 +429,19 @@ def check(repo: Repo, rev: str | None = None, base_ref: str | None = None) -> Re
     notes: list[str] = []
     if base_ref is not None:
         base_tree = survey(repo.entries(repo.merge_base(base_ref, rev)))
+        findings += dual_format_findings(tree, base_tree)
         for path, current in listed.items():
             base = baseline_from(repo, base_tree, path)
             if base is None:
                 notes.append(f"{path} does not exist at the base; growth not checked")
             else:
                 findings += growth_findings(path, current, base)
+    else:
+        for directory in dual_monoliths(tree):
+            notes.append(
+                f"R6 {directory}: dual-format changelog cannot be checked "
+                "without --base-ref; release and CI must supply one"
+            )
 
     return Result(
         findings,

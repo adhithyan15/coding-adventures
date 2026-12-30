@@ -10,6 +10,7 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
+import hashlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -59,7 +60,9 @@ class FakeRepo:
                 mode, value, *rest = value
                 stage = rest[0] if rest else 0
             data = value.encode() if isinstance(value, str) else value
-            oid = f"{len(self.store):040x}"
+            oid = hashlib.sha1(
+                b"blob " + str(len(data)).encode("ascii") + b"\0" + data
+            ).hexdigest()
             self.store[oid] = data
             found.append(core.Entry(mode, oid, path, stage))
         return found
@@ -147,8 +150,11 @@ class RuleTests(unittest.TestCase):
         sharded[f"{OLD}/CHANGELOG.d/_meta.md"] = "# Changelog\n"
         removed = clean_tree()
         del removed[f"{OLD}/CHANGELOG.md"]
-        for tree in (sharded, removed):
-            self.assert_stale(tree, "R3", f"`{OLD}`", core.MONOLITHS_BASELINE)
+        result = core.check(FakeRepo(sharded, clean_tree()), base_ref="main")
+        self.assertEqual(len(result.findings), 1, result.findings)
+        self.assertIn("R6", result.findings[0])
+        self.assert_one(result.warnings, "R3", f"`{OLD}`", core.MONOLITHS_BASELINE)
+        self.assert_stale(removed, "R3", f"`{OLD}`", core.MONOLITHS_BASELINE)
 
     def test_growth_against_the_base_fails_even_when_the_tree_agrees(self) -> None:
         tree = clean_tree()
@@ -200,6 +206,79 @@ class RuleTests(unittest.TestCase):
         tree = clean_tree()
         tree["code/packages/go/l/CHANGELOG.d"] = (LINK, "../foo/CHANGELOG.d")
         self.assert_one(findings(tree), "R1", "must be a directory")
+
+
+class DualFormatTests(unittest.TestCase):
+    """R6 compares exact Git identity, with no mutable exception list."""
+
+    @staticmethod
+    def inherited() -> dict:
+        tree = clean_tree()
+        for package in (
+            "code/packages/go/bitset", "code/packages/go/graph",
+            "code/packages/ocaml/historical-web", "code/packages/rust/hw-proof",
+        ):
+            tree[f"{package}/CHANGELOG.md"] = "# Original\n"
+            tree[f"{package}/CHANGELOG.d/_meta.md"] = "# Shards\n"
+        return tree
+
+    def test_all_four_inherited_appends_fail(self) -> None:
+        base = self.inherited()
+        for package in (
+            "code/packages/go/bitset", "code/packages/go/graph",
+            "code/packages/ocaml/historical-web", "code/packages/rust/hw-proof",
+        ):
+            changed = dict(base)
+            changed[f"{package}/CHANGELOG.md"] += "- appended\n"
+            result = core.check(FakeRepo(changed, base), base_ref="main")
+            self.assertEqual(len(result.findings), 1, (package, result.findings))
+            self.assertIn(f"R6 {package}", result.findings[0])
+
+    def test_new_dual_or_case_only_rename_fails(self) -> None:
+        base = self.inherited()
+        new = dict(base)
+        new["code/packages/go/fresh/CHANGELOG.md"] = "# New\n"
+        new["code/packages/go/fresh/CHANGELOG.d/_meta.md"] = "# Shards\n"
+        result = core.check(FakeRepo(new, base), base_ref="main")
+        self.assertEqual(len(result.findings), 1, result.findings)
+        self.assertIn("new dual-format", result.findings[0])
+
+        renamed = dict(base)
+        value = renamed.pop("code/packages/go/graph/CHANGELOG.md")
+        renamed["code/packages/go/graph/changelog.md"] = value
+        result = core.check(FakeRepo(renamed, base), base_ref="main")
+        self.assertEqual(len(result.findings), 1, result.findings)
+        self.assertIn("changed path, mode, or blob", result.findings[0])
+
+    def test_mode_change_and_duplicate_case_fail(self) -> None:
+        base = self.inherited()
+        changed = dict(base)
+        changed["code/packages/go/graph/CHANGELOG.md"] = (LINK, "target")
+        result = core.check(FakeRepo(changed, base), base_ref="main")
+        self.assertEqual(len(result.findings), 1, result.findings)
+        self.assertIn("merged regular file", result.findings[0])
+
+        duplicate = dict(base)
+        duplicate["code/packages/go/graph/changelog.md"] = "# Duplicate\n"
+        result = core.check(FakeRepo(duplicate, base), base_ref="main")
+        self.assertEqual(len(result.findings), 1, result.findings)
+        self.assertIn("one merged regular file", result.findings[0])
+
+    def test_shard_removal_returns_to_r3_and_shard_only_passes(self) -> None:
+        base = self.inherited()
+        no_shards = {p: v for p, v in base.items()
+                     if not p.startswith("code/packages/go/graph/CHANGELOG.d/")}
+        result = findings(no_shards, base)
+        self.assertEqual(len(result), 1, result)
+        self.assertIn("R3 code/packages/go/graph", result[0])
+        no_monolith = dict(base)
+        del no_monolith["code/packages/go/graph/CHANGELOG.md"]
+        self.assertEqual(findings(no_monolith, base), [])
+
+    def test_no_base_reports_each_dual_without_claiming_protection(self) -> None:
+        result = core.check(FakeRepo(self.inherited()))
+        self.assertEqual(result.findings, [])
+        self.assertEqual(len([n for n in result.notes if n.startswith("R6 ")]), 4)
 
 
 class FailClosedTests(unittest.TestCase):

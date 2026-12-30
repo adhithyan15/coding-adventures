@@ -123,13 +123,6 @@ export function defaultRepoRoot(): string {
  */
 export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
-    // Go graph's two historical release sections retain their exact bytes;
-    // independently authored bridge notes live in a newer ranked shard.
-    path: "code/packages/go/graph/CHANGELOG.md",
-    headingLevel: 2,
-    newestFirst: true,
-  },
-  {
     // Python storage-sqlite: one section per release, newest first. Sharded
     // so concurrent fixes add files instead of sharing one append point.
     path: "code/packages/python/storage-sqlite/CHANGELOG.md",
@@ -179,6 +172,13 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   },
   {
     path: "code/packages/rust/x86_64-backend/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    // Go graph's two historical release sections retain their exact bytes;
+    // independently authored bridge notes live in a newer ranked shard.
+    path: "code/packages/go/graph/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
   },
