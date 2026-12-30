@@ -2,7 +2,12 @@
 
 Status: independent final correctness/security review passed exact staged
 tree `4cb1f8825cc1073f1c4b320b9f30da403290d956` for warehouse-only
-delivery. CI-S19, warehouse upload, hosted CI and merge remain pending.
+delivery. Implementation `df4b3f2076a9f5653bbfd18965b46f3cbb6a2e15`
+passed CI-S19 exact-history/security review and independent fresh remote
+verification. Its exact scan SHA-256 is
+`1a0a211caa5e869910ae6757460ef608a1a0775397b4eccaa2c6770e9ce49530`;
+eight generated Codex author/committer mail hits were the only output.
+Metadata pin review passed exact staged tree `6eca979ed58e38c10b7a906438c424ca59a78fb0`; metadata CI-S19/upload and final remote verification remain pending. Hosted CI and merge are unrun.
 
 ## Exact source and ancestry
 
@@ -90,10 +95,19 @@ receipt-inclusive disposable sim `b7a2863def287bbb5295f375cdcb9fc376b06157`
 produced the same 6,538/1/992 and 11-job feature account (log/JSON SHA-256
 `ba8470aa` / `6470529f`) and 6,538/2/999 and 12-job combined account
 (log/JSON SHA-256 `4f8eafcb` / `a11073c8`), with orphan checks OK and no
-fallback. Independent review checked the exact staged tree above; CI-S19
-and final remote verification remain pending.
+fallback. Independent review checked the exact staged tree above. A read-only
+merge-tree with queued Rust bridges `b50e3f25` confirms a `lib.rs` conflict;
+this branch needs a separately reviewed restack after bridges merges.
+
+The docs-only durable-pin sim `7e18ae336c87baf8ca84626d2426652ef877242f`
+has exact implementation parent `df4b3f2076a9f5653bbfd18965b46f3cbb6a2e15`
+and staged metadata tree `ff66225f3927ec7a1f424771cb42af3543c8f855`.
+Its normal validated plan found 6,538 packages, no changed or affected
+package files, all 33 special jobs false, and orphan checks OK (log/JSON
+SHA-256 `2aec2578` / `883f2829`). This is planner selection only; metadata
+CI-S19, upload and final remote verification remain pending.
 
 Finite vertex deletion is not a SAT/SMT run or unbounded proof; no solver
-certificate or all-schedule claim is made. PR, hosted CI and merge remain
-pending. No second queue request is made while the release prerequisite
-remains open.
+certificate or all-schedule claim is made. This Rust articulation queue
+request, PR, hosted CI and merge remain pending until the reviewed bridges
+restack and corpus prerequisite.
