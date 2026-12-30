@@ -157,10 +157,11 @@ impl Exchange {
                             assert_eq!(src.executor, executor);
                             assert_eq!(dst.executor, executor);
                             let output = self.buffers[&src]
-                                .chunks_exact(4)
+                                .as_chunks::<4>()
+                                .0
+                                .iter()
                                 .flat_map(|bytes| {
-                                    transform(f32::from_le_bytes(bytes.try_into().unwrap()))
-                                        .to_le_bytes()
+                                    transform(f32::from_le_bytes(*bytes)).to_le_bytes()
                                 })
                                 .collect();
                             self.buffers.insert(dst, output);
@@ -197,8 +198,10 @@ fn mixed_dispatch_moves_values_using_the_current_endpoint_buffer() {
         })
         .unwrap();
     fn values(data: &[u8]) -> Vec<f32> {
-        data.chunks_exact(4)
-            .map(|x| f32::from_le_bytes(x.try_into().unwrap()))
+        data.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|x| f32::from_le_bytes(*x))
             .collect()
     }
     assert_eq!(
@@ -290,7 +293,7 @@ fn allocation_budget_admits_exact_limit_and_rejects_the_next_word() {
             seen.reply(id, req)
         })
         .unwrap();
-    assert_eq!(accepted.outputs, [input.clone()]);
+    assert_eq!(accepted.outputs, std::slice::from_ref(&input));
     assert!(seen.buffers.is_empty());
 
     let mut over = graph.clone();
