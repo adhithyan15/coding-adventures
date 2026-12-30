@@ -1,0 +1,1 @@
+- Implement undirected graph storage plus shared traversal helpers
