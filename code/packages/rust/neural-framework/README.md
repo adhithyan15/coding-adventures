@@ -1,5 +1,11 @@
 # Native Rust Neural Framework
 
+The [scalar Elman checkpoint](../../../specs/NN-elman-checkpoint.md)
+stores the fixed recurrence length, activation, three binary64 parameters
+and committed update count in a 48-byte versioned record. Use
+`elman_checkpoint::ElmanCheckpoint` to encode or decode the record, or pass
+a caller-owned reader to `read_from`. A decoded record owns its values.
+
 NN40's shared checkpoint corpus is executed directly by the native package
 tests: 3 accepted round-trip controls and 52 rejected malformed documents.
 NN43 adds six numeric-null cases, including mixed arrays and later layers.
