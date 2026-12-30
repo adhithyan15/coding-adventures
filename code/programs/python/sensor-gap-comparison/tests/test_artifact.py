@@ -324,6 +324,61 @@ def test_ascii_codec_does_not_walk_string_codepoints(operation):
     assert ordinal_visits == 0
 
 
+@pytest.mark.parametrize("mixed", [False, True], ids=["ascii", "escapes-and-unicode"])
+def test_scanner_does_not_encode_each_ascii_character(mixed):
+    # Exercise the scanner through public readback with an independent wire.
+    plain = "ab cd !#[]:;/{}~\x7f" * 128
+    payload = plain
+    if mixed:
+        payload = f'{plain}"{plain}\\{plain}\x00{plain}🌱{plain}\n{plain}'
+    document = {"fixture " + plain: payload, "empty": ""}
+    data = json.dumps(
+        document, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+
+    encodes = 0
+
+    def observe(frame, event, argument):
+        nonlocal encodes
+        if (
+            event == "c_call"
+            and frame.f_code.co_qualname == "_JsonScanner._string"
+            and frame.f_globals["__name__"] == "sensor_gap_comparison.artifact"
+            and argument.__name__ == "encode"
+        ):
+            encodes += 1
+
+    previous = sys.getprofile()
+    sys.setprofile(observe)
+    try:
+        result = read_artifact(data, expected_sha256=hashlib.sha256(data).hexdigest())
+    finally:
+        sys.setprofile(previous)
+
+    assert result == document
+    # Four escapes need at most two encodes each and one code point is non-ASCII.
+    assert encodes <= (9 if mixed else 0)
+
+
+@pytest.mark.parametrize(
+    ("tail", "message"),
+    [
+        (rb'\q"}', "artifact JSON escape is invalid"),
+        (rb'\u12xz"}', "artifact JSON Unicode escape is invalid"),
+        (b"\\", "artifact JSON string escape is truncated"),
+        (b'\x1f\\q"}', "artifact JSON string contains a control character"),
+        (b"", "artifact JSON string is unterminated"),
+        (rb'\u007f"}', "artifact bytes are not canonical"),
+        (rb'\ud800"}', "artifact strings must be valid Unicode"),
+    ],
+)
+def test_scanner_keeps_string_refusals_after_ascii_run(tail, message):
+    data = b'{"fixture":"' + b"owned ascii {} [] " * 128 + tail
+    with pytest.raises(ValueError) as caught:
+        read_artifact(data, expected_sha256=hashlib.sha256(data).hexdigest())
+    assert str(caught.value) == message
+
+
 def test_encoding_checks_each_string_token_once():
     # A multibyte token still needs the bounded UTF-8 walk before it is written.
     document = {"α": "🌱"}
