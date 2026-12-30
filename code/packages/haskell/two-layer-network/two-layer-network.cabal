@@ -23,3 +23,12 @@ test-suite two-layer-network-test
     build-depends:    base >= 4.7 && < 5
                     , hspec == 2.*
                     , two-layer-network
+
+test-suite two-layer-network-cold-start
+    default-language: Haskell2010
+    type:             exitcode-stdio-1.0
+    hs-source-dirs:   test
+    main-is:          ColdStartProductSpec.hs
+    other-modules:    MultiplicationTraining
+    build-depends:    base >= 4.7 && < 5
+                    , two-layer-network
