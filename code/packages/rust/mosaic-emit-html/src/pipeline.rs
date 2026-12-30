@@ -5936,6 +5936,12 @@ mod tests {
         assert!(!enabled.contains(" disabled"), "{enabled}");
         assert!(!enabled.contains("data-disabled"), "{enabled}");
 
+        options.slot_values.remove("disabled");
+        let partial = render(&options);
+        assert!(partial.contains(">Save &lt; draft &amp; review</button>"), "{partial}");
+        assert!(partial.contains("data-disabled=\"{{disabled}}\""), "{partial}");
+
+        options.slot_values.insert("disabled".into(), "false".into());
         options.emit_project = true;
         let hosted = render(&options);
         assert!(hosted.contains(">{{label}}</button>"), "{hosted}");
