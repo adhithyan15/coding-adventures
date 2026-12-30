@@ -308,6 +308,29 @@ let graph = g.build().unwrap();
 Note how the graph is shape-explicit (no implicit broadcasting; `b` is
 already `[1, 128]` to match `xw`).
 
+## Graph composition
+
+`compose_graphs(upstream, downstream, bindings)` inserts an existing
+MatrixIR graph after another. The bindings name upstream tensor IDs in
+downstream input declaration order. A caller may bind an upstream input,
+intermediate, or output, including the same tensor for multiple
+downstream inputs. Each binding must have exactly the expected shape
+and dtype.
+
+The composite exposes the upstream external inputs in their original
+order and the mapped downstream outputs in their original order,
+including repeated outputs and pass-through inputs. Upstream tensor
+and constant IDs are retained. Downstream bound inputs reuse those
+IDs. Remaining downstream tensors receive fresh IDs and downstream
+constant references are shifted to their new indices. The composite
+can be placed and dispatched as one graph.
+
+Composition accepts validated single-assignment graphs. It rejects
+out-of-range or duplicate declarations, undefined tensor references,
+incompatible bindings, and indices that exceed the wire representation.
+A failed composition leaves both input graphs available for retry.
+The operation does not add casts, reshape operators, or tensor copies.
+
 ## Validation
 
 `Graph::validate()` runs a structural and semantic check:
