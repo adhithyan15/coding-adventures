@@ -149,14 +149,96 @@ impl Endpoint {
 fn run(
     endpoint: &mut Endpoint,
 ) -> Result<matrix_runtime::LocalGraphOutput, matrix_runtime::LocalRunError> {
+    run_with(|req| endpoint.exchange(req))
+}
+
+fn run_with(
+    exchange: impl FnMut(Request) -> Reply,
+) -> Result<matrix_runtime::LocalGraphOutput, matrix_runtime::LocalRunError> {
     run_local_graph(
         &graph(),
         &[&3.0_f32.to_le_bytes()],
         DEVICE,
         &profile(),
         JOB,
-        |req| endpoint.exchange(req),
+        exchange,
     )
+}
+
+#[test]
+fn adapter_owns_the_reservation_hidden_by_a_lost_allocation_reply() {
+    let mut endpoint = Endpoint::default();
+    let mut hidden = None;
+    let error = run_with(|request| {
+        let reply = endpoint.exchange(request);
+        if endpoint.calls == 2 {
+            let Reply::BufferAllocated { buffer } = reply else {
+                panic!("the endpoint should have created an allocation");
+            };
+            hidden = Some(buffer);
+            return Reply::Error {
+                code: ErrorCode::RUNTIME_ERROR,
+                message: "injected loss of successful allocation reply".into(),
+                job_id: None,
+            };
+        }
+        reply
+    })
+    .unwrap_err();
+    let hidden = hidden.unwrap();
+    assert_eq!(error.failure, Some(LocalRunFailure::Allocate));
+    assert!(error.unreleased.is_empty());
+    assert_eq!(endpoint.releases, [BufferId(101)]);
+    assert_eq!(endpoint.live, BTreeSet::from([hidden]));
+
+    assert!(matches!(
+        endpoint.exchange(Request::FreeBuffer { buffer: hidden }),
+        Reply::BufferFreed
+    ));
+    let output = run(&mut endpoint).unwrap();
+    assert_eq!(
+        output.outputs,
+        [5.0_f32.to_le_bytes(), 3.0_f32.to_le_bytes()]
+    );
+    assert!(endpoint.live.is_empty());
+}
+
+#[test]
+fn lost_release_ack_is_reported_even_after_the_endpoint_freed_the_buffer() {
+    let mut endpoint = Endpoint::default();
+    let mut lost = None;
+    let error = run_with(|request| {
+        let release = match &request {
+            Request::FreeBuffer { buffer } => Some(*buffer),
+            _ => None,
+        };
+        let reply = endpoint.exchange(request);
+        if let (Some(buffer), None) = (release, lost) {
+            assert!(matches!(reply, Reply::BufferFreed));
+            lost = Some(buffer);
+            return Reply::Error {
+                code: ErrorCode::RUNTIME_ERROR,
+                message: "injected loss of successful release reply".into(),
+                job_id: None,
+            };
+        }
+        reply
+    })
+    .unwrap_err();
+
+    assert_eq!(error.failure, None);
+    assert_eq!(error.unreleased, [lost.unwrap()]);
+    assert_eq!(
+        endpoint.releases,
+        [BufferId(104), BufferId(103), BufferId(102), BufferId(101)]
+    );
+    assert!(endpoint.live.is_empty());
+    let output = run(&mut endpoint).unwrap();
+    assert_eq!(
+        output.outputs,
+        [5.0_f32.to_le_bytes(), 3.0_f32.to_le_bytes()]
+    );
+    assert!(endpoint.live.is_empty());
 }
 
 #[test]
