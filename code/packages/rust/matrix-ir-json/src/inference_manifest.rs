@@ -1,6 +1,7 @@
 use std::{collections::BTreeSet, error::Error as StdError, fmt};
 
-use coding_adventures_json_value::JsonValue;
+use coding_adventures_json_parser::try_parse_json;
+use coding_adventures_json_value::{from_ast, JsonValue};
 use matrix_ir::{Graph, IrError, Op, Tensor, TensorId};
 
 use crate::{
@@ -163,9 +164,12 @@ pub fn encode_inference_manifest(
 /// Decode one bounded V1 wrapper and validate the embedded logical graph.
 pub fn decode_inference_manifest(text: &str) -> Result<InferenceManifest, InferenceManifestError> {
     check_document_budget(text)?;
-    let value = coding_adventures_json_value::parse(text).map_err(|error| Error::JsonSyntax {
-        message: error.message,
-    })?;
+    let value = {
+        let ast = try_parse_json(text).map_err(|message| Error::JsonSyntax { message })?;
+        from_ast(&ast).map_err(|error| Error::JsonSyntax {
+            message: error.message,
+        })?
+    };
     check_object_keys(&value)?;
     let fields = expect_object(&value, "/")?;
     // Exactly four fields plus presence of all required names also refuses
@@ -187,7 +191,36 @@ pub fn decode_inference_manifest(text: &str) -> Result<InferenceManifest, Infere
     let graph = get_field(fields, "graph", "/")?;
     let input_names = decode_names(get_field(fields, "input_names", "/")?, "input")?;
     let output_names = decode_names(get_field(fields, "output_names", "/")?, "output")?;
-    InferenceManifest::new(decode_graph_value(graph)?, input_names, output_names)
+    let manifest = InferenceManifest::new(decode_graph_value(graph)?, input_names, output_names)?;
+    check_graph_fields(graph, &graph_to_json_value(manifest.graph()))?;
+    Ok(manifest)
+}
+
+// The legacy decoder has already checked field values. Match the encoder's
+// object structure without comparing member order or normalized values.
+fn check_graph_fields(actual: &JsonValue, canonical: &JsonValue) -> Result<(), Error> {
+    match (actual, canonical) {
+        (JsonValue::Object(actual), JsonValue::Object(expected)) => {
+            for (name, value) in actual {
+                let field = expected
+                    .iter()
+                    .find(|(key, _)| key == name)
+                    .map(|(_, field)| field)
+                    .ok_or_else(|| Error::SchemaMismatch {
+                        path: "/graph".into(),
+                        reason: format!("unknown embedded MatrixIR field {name:?}"),
+                    })?;
+                check_graph_fields(value, field)?;
+            }
+        }
+        (JsonValue::Array(actual), JsonValue::Array(expected)) => {
+            for (value, field) in actual.iter().zip(expected) {
+                check_graph_fields(value, field)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 // The legacy decoder accepts duplicate object fields. The wrapper refuses

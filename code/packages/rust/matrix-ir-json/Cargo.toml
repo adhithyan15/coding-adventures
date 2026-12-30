@@ -7,5 +7,6 @@ license = "MIT"
 
 [dependencies]
 matrix-ir                          = { path = "../matrix-ir" }
+coding-adventures-json-parser      = { path = "../json-parser" }
 coding-adventures-json-value       = { path = "../json-value" }
 coding-adventures-json-serializer  = { path = "../json-serializer" }

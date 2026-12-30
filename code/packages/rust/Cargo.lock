@@ -10512,6 +10512,7 @@ version = "0.3.0"
 name = "matrix-ir-json"
 version = "0.1.0"
 dependencies = [
+ "coding-adventures-json-parser",
  "coding-adventures-json-serializer",
  "coding-adventures-json-value",
  "matrix-ir",
