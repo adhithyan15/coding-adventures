@@ -34,7 +34,11 @@ __all__ = [
 _ROOM_COUNT = 9
 _EXCLUDED_ROOM_INDEX = 5
 _UINT32 = struct.Struct("<I")
-_BINARY64 = struct.Struct("<d")
+_PRESENT_BINARY64 = struct.Struct("<Bd")
+# Each channel has eight possible present cells and a missing room-six marker.
+_MAX_ROW_FRAME_BYTES = _UINT32.size + 2 * (
+    1 + (_ROOM_COUNT - 1) * _PRESENT_BINARY64.size
+)
 _PREFIX_HEADER = (
     b"sensor-gap-development-prefix-v1\0"
     + _SERIES.encode("ascii")
@@ -73,25 +77,27 @@ class DevelopmentProjection:
     labels: tuple[DevelopmentWindowLabels, ...]
 
 
-def _channel_frame(values: object, low: float, high: float) -> bytes:
+def _pack_channel_frame(
+    values: object, low: float, high: float, frame: bytearray, offset: int
+) -> int:
     if type(values) is not tuple or len(values) != _ROOM_COUNT:
         raise ValueError(
             "development SensorRow channels must be fixed nine-value tuples"
         )
     if values[_EXCLUDED_ROOM_INDEX] is not None:
         raise ValueError("room-six channels must remain omitted from the indoor prefix")
-    frame = bytearray()
     for value in values:
         if value is None:
-            frame.append(0)
+            frame[offset] = 0
+            offset += 1
         else:
             if type(value) is not float or not low <= value <= high:
                 raise ValueError(
                     "development SensorRow channel is outside its finite bound"
                 )
-            frame.append(1)
-            frame.extend(_BINARY64.pack(value))
-    return bytes(frame)
+            _PRESENT_BINARY64.pack_into(frame, offset, 1, value)
+            offset += _PRESENT_BINARY64.size
+    return offset
 
 
 def _verified_rows(
@@ -103,25 +109,31 @@ def _verified_rows(
         raise ValueError("development prefix must contain exactly 6912 typed rows")
     _prefix_record(trusted_prefix)
     digest = hashlib.sha256(_PREFIX_HEADER)
-    for step, row in enumerate(rows):
-        if type(row) is not SensorRow:
-            raise ValueError("development prefix must contain SensorRow records")
-        series = getattr(row, "series_id", None)
-        index = getattr(row, "step", None)
-        if (
-            type(series) is not str
-            or series != _SERIES
-            or type(index) is not int
-            or index != step
-        ):
-            raise ValueError(
-                "development prefix must keep its exact series and original steps"
+    frame = bytearray(_MAX_ROW_FRAME_BYTES)
+    with memoryview(frame) as view:
+        for step, row in enumerate(rows):
+            if type(row) is not SensorRow:
+                raise ValueError("development prefix must contain SensorRow records")
+            series = getattr(row, "series_id", None)
+            index = getattr(row, "step", None)
+            if (
+                type(series) is not str
+                or series != _SERIES
+                or type(index) is not int
+                or index != step
+            ):
+                raise ValueError(
+                    "development prefix must keep its exact series and original steps"
+                )
+            _UINT32.pack_into(frame, 0, step)
+            offset = _pack_channel_frame(
+                getattr(row, "temperatures_c", None), -50.0, 60.0, frame, _UINT32.size
             )
-        digest.update(_UINT32.pack(step))
-        digest.update(_channel_frame(getattr(row, "temperatures_c", None), -50.0, 60.0))
-        digest.update(
-            _channel_frame(getattr(row, "humidities_percent", None), 0.0, 100.0)
-        )
+            offset = _pack_channel_frame(
+                getattr(row, "humidities_percent", None), 0.0, 100.0, frame, offset
+            )
+            # A shorter row may leave prior bytes past the cursor.
+            digest.update(view[:offset])
     if digest.hexdigest() != trusted_prefix.sha256:
         raise ValueError("development prefix digest differs from the trusted identity")
 
