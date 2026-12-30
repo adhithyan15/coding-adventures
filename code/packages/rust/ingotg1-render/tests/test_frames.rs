@@ -28,7 +28,7 @@ fn all_goldens() -> Vec<[u8; 16]> {
 /// exception, so its 32 colour clocks are excluded and nothing else is; frame 1 is exact.
 /// Also checks that frame 1 from the seek shortcut is identical to the natural frame 1.
 #[test]
-#[ignore]
+#[ignore = "Slow in debug. Both build recipes run this full-frame test in release."]
 fn full_frame_natural_run_frames_0_and_1_match_the_closed_form() {
     let netlist = chip().unwrap();
     let mut harness = gpu(&netlist, &all_goldens()).unwrap();
@@ -62,7 +62,7 @@ fn full_frame_natural_run_frames_0_and_1_match_the_closed_form() {
 /// The seek shortcut is the natural run: frame 1 reached by seek (the pre-roll, dirty chip) is
 /// identical, pixel for pixel and for every lane, to frame 1 of the natural run from reset.
 #[test]
-#[ignore]
+#[ignore = "Slow in debug. Both build recipes run this full-frame test in release."]
 fn full_frame_seek_matches_the_natural_run() {
     let netlist = chip().unwrap();
     let mut harness = gpu(&netlist, &all_goldens()).unwrap();
@@ -77,7 +77,7 @@ fn full_frame_seek_matches_the_natural_run() {
 /// Frames 255 and 256, both by seek: the frame counter shows 255, then (after the wrap) 0. The
 /// closed form takes f mod 256, so frame 256 is checked against f = 0.
 #[test]
-#[ignore]
+#[ignore = "Slow in debug. Both build recipes run this full-frame test in release."]
 fn full_frame_seeked_frames_255_and_256_match_the_closed_form() {
     let netlist = chip().unwrap();
     let mut harness = gpu(&netlist, &all_goldens()).unwrap();
@@ -99,7 +99,7 @@ fn full_frame_seeked_frames_255_and_256_match_the_closed_form() {
 /// The command line end to end: a PPM of frame 0 and a PPM and VCD of frame 1, each checked
 /// against the closed form (exit code 0), with the files read back from disk.
 #[test]
-#[ignore]
+#[ignore = "Slow in debug. Both build recipes run this full-frame test in release."]
 fn full_frame_cli_writes_checked_ppm_and_vcd_files() {
     let dir: PathBuf = std::env::temp_dir().join(format!("ingotg1-render-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -190,7 +190,7 @@ fn full_frame_cli_writes_checked_ppm_and_vcd_files() {
 /// `D1 C1 C1 E0 FF`) at frame 1: every row of every column is `y >> 2`, with `y` the shader line
 /// (two screen rows each) up to 239, so bits 6 and 7 of `y` are observed on rows 128..479.
 #[test]
-#[ignore]
+#[ignore = "Slow in debug. Both build recipes run this full-frame test in release."]
 fn full_frame_the_high_bits_of_y_reach_the_pins() {
     let image =
         ingotg1_isa::assembler::assemble("RDS r0,Y ; SHR r0 ; SHR r0 ; OUT r0 ; END").unwrap();
@@ -209,7 +209,7 @@ fn full_frame_the_high_bits_of_y_reach_the_pins() {
 /// The vertical-blanking and sync faults, planted on the pins of the **real chip** (S1, frame 1,
 /// from the seek point): the clean capture recovers, and each planted fault is refused by name.
 #[test]
-#[ignore]
+#[ignore = "Slow in debug. Both build recipes run this full-frame test in release."]
 fn full_frame_planted_faults_on_the_real_pins_are_refused() {
     use ingotg1_render::chip::capture_seeked;
     use ingotg1_render::recover::{recover_frame, RecoverError};
