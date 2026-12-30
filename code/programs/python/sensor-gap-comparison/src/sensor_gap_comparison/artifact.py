@@ -29,6 +29,15 @@ _ASCII_WRITER_CHUNK_BYTES = 1024
 # Unescaped ASCII, excluding quote and backslash. A match span gives the
 # wire byte count directly without taking a substring.
 _JSON_ASCII_STRING_RUN = re.compile(r"[\x20-\x21\x23-\x5b\x5d-\x7f]+")
+_JSON_STRING_ESCAPES = {
+    '"': '\\"',
+    "\\": "\\\\",
+    "\b": "\\b",
+    "\f": "\\f",
+    "\n": "\\n",
+    "\r": "\\r",
+    "\t": "\\t",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -1219,17 +1228,8 @@ class _CappedWriter:
                 self._append(value[start : start + _ASCII_WRITER_CHUNK_BYTES])
             self._append('"')
             return
-        escapes = {
-            '"': '\\"',
-            "\\": "\\\\",
-            "\b": "\\b",
-            "\f": "\\f",
-            "\n": "\\n",
-            "\r": "\\r",
-            "\t": "\\t",
-        }
         for character in value:
-            escaped = escapes.get(character)
+            escaped = _JSON_STRING_ESCAPES.get(character)
             if escaped is not None:
                 self._append(escaped)
             elif ord(character) < 0x20:
