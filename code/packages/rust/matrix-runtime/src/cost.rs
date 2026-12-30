@@ -9,6 +9,8 @@
 //! model with good defaults beats none, and the planner only needs
 //! ordinal correctness — pick the cheapest backend, not the exact ns.
 
+use crate::registry::Registry;
+use compute_ir::{ExecutorId, CPU_EXECUTOR};
 use executor_protocol::BackendProfile;
 use matrix_ir::{DType, Op, Shape, Tensor};
 
@@ -89,9 +91,8 @@ pub fn estimate_matmul_flops(a: &Tensor, b: &Tensor) -> u64 {
 /// Estimate the time (in nanoseconds) to transfer `bytes` between
 /// the runtime host memory and an executor with the given profile.
 ///
-/// `direction == "in"` → host-to-device; `"out"` → device-to-host;
-/// any other string → device-internal (for ops that produce output
-/// on the same device that consumed inputs).
+/// The direction selects the profile's ingress, egress, or internal
+/// bandwidth. Cross-executor placement routes are composed separately.
 pub fn transfer_cost_ns(bytes: u64, profile: &BackendProfile, direction: TransferDirection) -> u64 {
     let bw = match direction {
         TransferDirection::HostToDevice => profile.host_to_device_bw,
@@ -109,6 +110,35 @@ pub fn transfer_cost_ns(bytes: u64, profile: &BackendProfile, direction: Transfe
     xfer_ns.saturating_add(profile.transport_latency_ns as u64)
 }
 
+/// Cost of the host legs used by an emitted placement transfer. The
+/// reserved CPU executor represents the host endpoint.
+pub(crate) fn route_cost_ns(
+    bytes: u64,
+    source: ExecutorId,
+    destination: ExecutorId,
+    registry: &Registry,
+) -> u64 {
+    if source == destination {
+        return 0;
+    }
+    let mut cost = 0;
+    if source != CPU_EXECUTOR {
+        let source = registry.get(source).expect("transfer source is registered");
+        cost = transfer_cost_ns(bytes, &source.profile, TransferDirection::DeviceToHost);
+    }
+    if destination != CPU_EXECUTOR {
+        let destination = registry
+            .get(destination)
+            .expect("transfer destination is registered");
+        cost = cost.saturating_add(transfer_cost_ns(
+            bytes,
+            &destination.profile,
+            TransferDirection::HostToDevice,
+        ));
+    }
+    cost
+}
+
 /// Direction of a host↔device transfer.  Used by [`transfer_cost_ns`].
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum TransferDirection {
@@ -116,9 +146,8 @@ pub enum TransferDirection {
     HostToDevice,
     /// Executor → runtime host memory.
     DeviceToHost,
-    /// Executor → another executor (device-to-device).  V1 routes
-    /// through the runtime, so this is the sum of DeviceToHost +
-    /// HostToDevice elsewhere; this variant exists for V2 peer-to-peer.
+    /// Internal movement within one executor. V1 placement uses two
+    /// host legs for transfers between devices.
     DeviceInternal,
 }
 
@@ -248,7 +277,10 @@ mod tests {
             cpu_ns < sentinel,
             "CPU f64 cost should be finite, not the sentinel: {cpu_ns}"
         );
-        assert!(cpu_ns < gpu_ns, "CPU {cpu_ns} should beat GPU {gpu_ns} for f64");
+        assert!(
+            cpu_ns < gpu_ns,
+            "CPU {cpu_ns} should beat GPU {gpu_ns} for f64"
+        );
     }
 
     #[test]

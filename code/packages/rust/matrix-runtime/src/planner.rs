@@ -5,12 +5,12 @@
 //!
 //! 1. **Capability filter** — for each op, set of executors that can run it.
 //! 2. **Greedy cost minimisation** — for each op in topological order,
-//!    pick the executor that minimises (compute + transfer-in) cost.
+//!    pick the executor that minimises compute and live-operand transfer cost.
 //!    2b. **Single-executor preference** (V1.1, spec MX04 §"Single-executor
 //!    preference") — for each healthy executor that is a candidate for
 //!    *every* op, compute the total cost of running the entire graph
-//!    on it (compute_ns per op, plus a *one-time* host→device transfer
-//!    for each input/constant).  If any uniform placement is strictly
+//!    on it, including its inline constant ingress and operand moves.
+//!    If any uniform placement is strictly
 //!    cheaper than the greedy total, replace `placement` with the
 //!    uniform vector.  This fixes the well-known greedy pathology
 //!    where per-op transfer costs prevent ever amortising the up-front
@@ -21,7 +21,7 @@
 //! 4. **Lifetime annotation** — insert `Alloc` before first use and
 //!    `Free` after last use of each non-input/non-output buffer.
 
-use crate::cost::{compute_cost, estimate_flops, estimate_matmul_flops, transfer_cost_ns, TransferDirection};
+use crate::cost::{compute_cost, estimate_flops, estimate_matmul_flops, route_cost_ns};
 use crate::registry::Registry;
 use compute_ir::{
     BufferId, ComputeGraph, ExecutorId, OpTiming, PlacedConstant, PlacedOp, PlacedTensor, Residency,
@@ -93,10 +93,10 @@ pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanErro
 
     // ──────── Pass 2: greedy cost minimisation ────────
     //
-    // Track each tensor's *current* residency as we walk the ops in
-    // topological order.  Initially:
-    //   - Inputs are on CPU (host) — buffer ids assigned sequentially.
-    //   - Constants are on CPU as well.
+    // Birth buffer IDs feed the emitted table. Greedy decisions track
+    // logical operand locations separately as earlier uses move tensors.
+    let mut current = initial_locations(graph, CPU_EXECUTOR);
+    let mut seen = HashSet::new();
     let mut residency: HashMap<TensorId, Residency> = HashMap::new();
     let mut next_buffer_id_per_executor: HashMap<ExecutorId, u64> = HashMap::new();
     let next_buf = |exec: ExecutorId,
@@ -138,23 +138,19 @@ pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanErro
             tensor: op.output(),
         })?;
         let flops = flops_for(graph, op);
+        let mut inputs = op.inputs();
+        seen.clear();
+        inputs.retain(|&input| seen.insert(input));
         let mut best = candidates[i][0];
         let mut best_cost = u64::MAX;
         for &exec_id in &candidates[i] {
             let exec = registry.get(exec_id).expect("candidate is in registry");
             let mut cost = compute_cost(flops, dtype, &exec.profile);
-            for input in op.inputs() {
-                if let Some(r) = residency.get(&input) {
-                    if r.executor != exec_id {
-                        // We'd need to transfer the input.  Bytes =
-                        // numel × dtype size.
-                        let bytes = bytes_for_tensor(graph, input).unwrap_or(0);
-                        cost = cost.saturating_add(transfer_cost_ns(
-                            bytes,
-                            &exec.profile,
-                            TransferDirection::HostToDevice,
-                        ));
-                    }
+            for &input in &inputs {
+                let source = current[&input];
+                if source != exec_id {
+                    let bytes = bytes_for_tensor(graph, input).unwrap_or(0);
+                    cost = cost.saturating_add(route_cost_ns(bytes, source, exec_id, registry));
                 }
             }
             if cost < best_cost {
@@ -162,6 +158,8 @@ pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanErro
                 best = exec_id;
             }
         }
+        current.extend(inputs.into_iter().map(|input| (input, best)));
+        current.insert(op.output(), best);
         placement.push(best);
         // Output of this op now lives on `best`, with a fresh buffer.
         let b = next_buf(best, &mut next_buffer_id_per_executor);
@@ -190,7 +188,7 @@ pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanErro
     // ops, so the uniform tally just sums those plus more.  The interesting
     // wins are uniform-Metal / uniform-CUDA on graphs that are tight
     // chains of supported ops.
-    let greedy_total = total_cost_for_placement(graph, registry, &placement, &residency);
+    let greedy_total = total_cost_for_placement(graph, registry, &placement, CPU_EXECUTOR);
     let mut best_uniform_total = greedy_total;
     let mut best_uniform_exec: Option<ExecutorId> = None;
     for exec in registry.healthy() {
@@ -202,7 +200,7 @@ pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanErro
             continue;
         }
         let uniform = vec![exec.id; graph.ops.len()];
-        let total = total_cost_for_placement(graph, registry, &uniform, &residency);
+        let total = total_cost_for_placement(graph, registry, &uniform, exec.id);
         if total < best_uniform_total {
             best_uniform_total = total;
             best_uniform_exec = Some(exec.id);
@@ -269,7 +267,7 @@ pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanErro
     let mut allocated: HashSet<Residency> = HashSet::new();
     let mut placed_ops: Vec<PlacedOp> = Vec::new();
 
-    // Inputs and constants are pre-allocated on CPU.
+    // Inputs and constants start at their selected birth locations.
     for inp in &graph.inputs {
         let r = residency.get(&inp.id).copied().unwrap();
         allocated.insert(r);
@@ -300,12 +298,7 @@ pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanErro
                     bytes,
                 });
                 allocated.insert(dst);
-                let exec_profile = &registry.get(exec).expect("exec in registry").profile;
-                let est_xfer_ns = transfer_cost_ns(
-                    bytes,
-                    exec_profile,
-                    TransferDirection::HostToDevice,
-                );
+                let est_xfer_ns = route_cost_ns(bytes, cur.executor, exec, registry);
                 placed_ops.push(PlacedOp::Transfer {
                     tensor: input,
                     src: cur,
@@ -461,78 +454,49 @@ fn flops_for(graph: &Graph, op: &Op) -> u64 {
     }
 }
 
-/// Compute the total estimated cost (in nanoseconds) of executing
-/// `graph` under `placement`, starting from the input/constant
-/// residencies in `residency_init`.
-///
-/// Transfers are charged **at most once per tensor** — after a tensor
-/// is first moved to an executor, subsequent ops on the same executor
-/// see it already there.  This matches what real dispatch does and is
-/// the key reason the single-executor preference can beat per-op
-/// greedy: greedy charges transfer cost at op 0 *and* doesn't get to
-/// amortise across the rest of the chain.
-///
-/// Used by pass 2b to compare uniform-placement candidates against the
-/// greedy placement.  Pure — does not mutate `residency_init`.
+fn initial_locations(
+    graph: &Graph,
+    literal_executor: ExecutorId,
+) -> HashMap<TensorId, ExecutorId> {
+    graph
+        .inputs
+        .iter()
+        .map(|input| (input.id, CPU_EXECUTOR))
+        .chain(graph.constants.iter().map(|literal| (literal.tensor.id, literal_executor)))
+        .collect()
+}
+
+/// Score the same births and live-residency transitions as the emitter.
+/// An inline device literal has a host upload even when it needs no
+/// explicit Transfer. Repeated operands observe the first move within
+/// their op. A later move back to an older device still pays for its route.
 fn total_cost_for_placement(
     graph: &Graph,
     registry: &Registry,
     placement: &[ExecutorId],
-    residency_init: &HashMap<TensorId, Residency>,
+    literal_executor: ExecutorId,
 ) -> u64 {
-    let mut current: HashMap<TensorId, Residency> = HashMap::new();
-    for inp in &graph.inputs {
-        if let Some(&r) = residency_init.get(&inp.id) {
-            current.insert(inp.id, r);
-        }
-    }
-    for c in &graph.constants {
-        if let Some(&r) = residency_init.get(&c.tensor.id) {
-            current.insert(c.tensor.id, r);
-        }
-    }
-    let mut total: u64 = 0;
-    for (i, op) in graph.ops.iter().enumerate() {
-        let exec_id = placement[i];
-        let exec = match registry.get(exec_id) {
-            Some(e) => e,
-            None => return u64::MAX,
-        };
-        let dtype = match output_dtype_of(graph, op) {
-            Some(d) => d,
-            None => return u64::MAX,
-        };
-        let flops = flops_for(graph, op);
-        let mut cost = compute_cost(flops, dtype, &exec.profile);
+    let mut current = initial_locations(graph, literal_executor);
+    let mut total = graph.constants.iter().fold(0u64, |total, literal| {
+        total.saturating_add(route_cost_ns(
+            literal.bytes.len() as u64,
+            CPU_EXECUTOR,
+            literal_executor,
+            registry,
+        ))
+    });
+    for (op, &exec_id) in graph.ops.iter().zip(placement) {
+        let exec = registry.get(exec_id).expect("placement executor is registered");
+        let dtype = output_dtype_of(graph, op).expect("output dtype was validated");
+        total = total.saturating_add(compute_cost(flops_for(graph, op), dtype, &exec.profile));
         for input in op.inputs() {
-            if let Some(r) = current.get(&input).copied() {
-                if r.executor != exec_id {
-                    let bytes = bytes_for_tensor(graph, input).unwrap_or(0);
-                    cost = cost.saturating_add(transfer_cost_ns(
-                        bytes,
-                        &exec.profile,
-                        TransferDirection::HostToDevice,
-                    ));
-                    // Update the simulated residency so we don't charge
-                    // the same tensor again on the next op that reads it.
-                    current.insert(
-                        input,
-                        Residency {
-                            executor: exec_id,
-                            buffer: BufferId(0),
-                        },
-                    );
-                }
+            let source = current.insert(input, exec_id).expect("input location was defined");
+            if source != exec_id {
+                let bytes = bytes_for_tensor(graph, input).unwrap_or(0);
+                total = total.saturating_add(route_cost_ns(bytes, source, exec_id, registry));
             }
         }
-        total = total.saturating_add(cost);
-        current.insert(
-            op.output(),
-            Residency {
-                executor: exec_id,
-                buffer: BufferId(0),
-            },
-        );
+        current.insert(op.output(), exec_id);
     }
     total
 }
@@ -790,3 +754,6 @@ mod tests {
         placed.validate().expect("validates");
     }
 }
+
+#[cfg(test)]
+mod accounting_tests;

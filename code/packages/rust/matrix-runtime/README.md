@@ -24,7 +24,7 @@ The planner is a four-pass algorithm:
 1. **Capability filter** — for each op, find executors that support
    it (op kind + dtype).  Fall back to CPU if none.
 2. **Greedy cost minimisation** — pick the executor with the lowest
-   `compute + transfer-in` cost for each op in topological order.
+   `compute + input movement` cost for each op in topological order.
 3. **Transfer insertion** — insert `PlacedOp::Transfer` whenever an
    input's residency doesn't match its consumer's executor.
 4. **Lifetime annotation** — `Alloc` before first use, `Free` after
@@ -88,6 +88,14 @@ The planner naturally:
 
 These behaviours are all consequences of one cost function — no
 special-case logic.
+
+The planner follows one current executor per tensor. Each op pays
+once to move a distinct input from its current executor. A move into
+a device uses its ingress profile, a move to the host uses the source
+device's egress profile, and a move between devices uses both host legs.
+Uniform candidates also account for the ingress of their inline device
+constants. The quoted placement cost ends with the recorded output
+residencies.
 
 ## Inspectable
 

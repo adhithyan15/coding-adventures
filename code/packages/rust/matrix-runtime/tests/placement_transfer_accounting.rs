@@ -220,3 +220,26 @@ fn a_uniform_device_candidate_pays_for_its_inline_literal_upload() {
     assert_eq!(compute_executors(&placed), [CPU_EXECUTOR; 4]);
     assert!(transitions(&placed).is_empty());
 }
+
+#[test]
+fn uniform_cpu_can_beat_a_greedy_device_visit_with_slow_egress() {
+    let mut graph = GraphBuilder::new();
+    let input = graph.input(DType::F32, Shape::from(&[128]));
+    let expensive = graph.exp(&input);
+    let returned = graph.cast(&expensive, DType::I32);
+    graph.output(&returned);
+    let graph = graph.build().unwrap();
+
+    let mut runtime = Runtime::new(profile("cpu", 4));
+    let mut gpu = profile("fake-gpu", 128);
+    gpu.device_to_host_bw = 1;
+    supports(&mut gpu, &graph, &[0]);
+    runtime.register("fake-gpu", gpu);
+
+    let placed = runtime.plan(&graph).unwrap();
+    placed.validate().unwrap();
+    // The first compute alone costs 13 ns on the device against 160 ns
+    // on CPU. Its required egress costs another 512 ns.
+    assert_eq!(compute_executors(&placed), [CPU_EXECUTOR; 2]);
+    assert!(transitions(&placed).is_empty());
+}
