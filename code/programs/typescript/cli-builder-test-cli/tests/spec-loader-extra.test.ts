@@ -214,6 +214,51 @@ describe("SpecLoader — non-array fields", () => {
   });
 });
 
+describe("SpecLoader — contradictory flag constraints", () => {
+  const left = { id: "left", long: "left", description: "Left", type: "boolean" };
+  const right = { id: "right", long: "right", description: "Right", type: "boolean" };
+
+  it("refuses a flag that conflicts with itself", () => {
+    const spec = { ...BASE, flags: [{ ...left, conflicts_with: ["left"] }] };
+    expect(() => new SpecLoader(JSON.stringify(spec)).load()).toThrow(SpecContradictionError);
+  });
+
+  it("refuses a command flag that requires and conflicts with the same inherited flag", () => {
+    const spec = {
+      ...BASE,
+      global_flags: [right],
+      commands: [{
+        id: "run", name: "run", description: "Run",
+        flags: [{ ...left, conflicts_with: ["right"], requires: ["right"] }],
+      }],
+    };
+    expect(() => new SpecLoader("(test)").loadFromObject(spec)).toThrow(SpecContradictionError);
+  });
+
+  it("validates unknown references before reporting a contradiction", () => {
+    const spec = { ...BASE, flags: [{ ...left, conflicts_with: ["missing"], requires: ["missing"] }] };
+    expect(() => new SpecLoader(JSON.stringify(spec)).load()).toThrow(/unknown flag id/);
+  });
+
+  it("loads disjoint constraints and reads only indexed reference entries", () => {
+    const required = ["right"];
+    Object.defineProperty(required, Symbol.iterator, {
+      value() { throw new Error("unexpected reference iterator call"); },
+    });
+    const spec = {
+      ...BASE,
+      flags: [
+        { ...left, conflicts_with: ["other"], requires: required },
+        right,
+        { id: "other", long: "other", description: "Other", type: "boolean" },
+      ],
+    };
+    const loaded = new SpecLoader("(test)", { limits: { maxIdReferences: 1 } }).loadFromObject(spec);
+    expect(loaded.flags[0].requires).toEqual(["right"]);
+    expect(loaded.flags[0].conflictsWith).toEqual(["other"]);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Exclusive group validation
 // ---------------------------------------------------------------------------

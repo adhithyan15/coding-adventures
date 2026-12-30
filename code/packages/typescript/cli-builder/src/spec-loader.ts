@@ -422,6 +422,14 @@ export class SpecLoader {
       }
     }
 
+    for (const flag of flags) {
+      if (flag.conflictsWith.length === 0) continue;
+      const required = new Set(flag.requires);
+      if (flag.conflictsWith.some((ref) => ref === flag.id || required.has(ref))) {
+        throw new SpecContradictionError(`A flag in ${fieldPath} conflicts with itself or a flag it requires`);
+      }
+    }
+
     return flags;
   }
 
@@ -448,9 +456,9 @@ export class SpecLoader {
       this._checkName(n, path);
     }
     for (const field of ["enum_values"]) this._checkList(raw, field, "maxEnumValues", path);
-    for (const field of ["conflicts_with", "requires", "required_unless"]) {
-      this._checkList(raw, field, "maxIdReferences", path);
-    }
+    const conflictsWith = this._readIdReferences(raw["conflicts_with"], `${path}.conflicts_with`);
+    const requires = this._readIdReferences(raw["requires"], `${path}.requires`);
+    const requiredUnless = this._readIdReferences(raw["required_unless"], `${path}.required_unless`);
     this._checkList(raw, "long_aliases", "maxAliases", path);
     refuseReserved(id, "flag id", path);
     if (long !== undefined) refuseReserved(long, "long name", path);
@@ -506,15 +514,9 @@ export class SpecLoader {
         typeof raw["value_name"] === "string" ? raw["value_name"] : undefined,
       enumValues,
       defaultWhenPresent,
-      conflictsWith: Array.isArray(raw["conflicts_with"])
-        ? (raw["conflicts_with"] as string[])
-        : [],
-      requires: Array.isArray(raw["requires"])
-        ? (raw["requires"] as string[])
-        : [],
-      requiredUnless: Array.isArray(raw["required_unless"])
-        ? (raw["required_unless"] as string[])
-        : [],
+      conflictsWith,
+      requires,
+      requiredUnless,
       repeatable: raw["repeatable"] === true,
     };
   }
@@ -770,16 +772,7 @@ export class SpecLoader {
           `${fieldPath}[${i}] missing required field "flag_ids"`,
         );
       }
-      const memberCount = rawIds.length;
-      this._checkCount(memberCount, "maxIdReferences", `entries in ${membersPath}`);
-      const flagIds = new Set<string>();
-      for (let index = 0; index < memberCount; index++) {
-        const id: unknown = Object.hasOwn(rawIds, index) ? rawIds[index] : undefined;
-        if (typeof id !== "string") {
-          throw new SpecError(`${membersPath} entries must be strings`);
-        }
-        flagIds.add(id);
-      }
+      const flagIds = new Set(this._readIdReferences(rawIds, membersPath));
 
       // Rule 5: all flag_ids must reference valid flags in scope
       for (const fid of flagIds) {
@@ -866,6 +859,20 @@ export class SpecLoader {
   // ---------------------------------------------------------------------------
   // Low-level helpers
   // ---------------------------------------------------------------------------
+
+  /** Snapshot bounded references without invoking an array's custom iterator. */
+  private _readIdReferences(raw: unknown, path: string): string[] {
+    if (!Array.isArray(raw)) return [];
+    const count = raw.length;
+    this._checkCount(count, "maxIdReferences", `entries in ${path}`);
+    const ids: string[] = [];
+    for (let index = 0; index < count; index++) {
+      const id: unknown = Object.hasOwn(raw, index) ? raw[index] : undefined;
+      if (typeof id !== "string") throw new SpecError(`${path} entries must be strings`);
+      ids.push(id);
+    }
+    return ids;
+  }
 
   /** Refuse `count` above the named limit. `what` names the things counted. */
   private _checkCount(count: number, limit: keyof Limits, what: string): void {
