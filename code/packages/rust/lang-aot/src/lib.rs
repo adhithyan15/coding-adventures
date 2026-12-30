@@ -2093,7 +2093,7 @@ pub fn compile_file_to_intel8008_bin(
     let _ = stem;
     let mut bytes = Vec::new();
     let empty_params: Vec<(String, String)> = Vec::new();
-    for f in &module.functions {
+    for f in entry_first(&module) {
         let inferred = aot_core::infer::infer_types(f);
         let cir = aot_core::specialise::aot_specialise(f, Some(&inferred));
         let ctx = jit_core::backend::FunctionContext {
@@ -2120,7 +2120,7 @@ pub fn compile_file_to_intel8008_bin(
 /// ARMv7-A instruction words encoded as little-endian bytes.
 /// Downstream consumers:
 ///
-/// * [`arm-simulator`](../arm-simulator) — load + execute in-process.
+/// * [`arm7tdmi-simulator`](../arm7tdmi-simulator) — load + execute in-process.
 /// * `qemu-arm` — `qemu-arm -kernel out.bin`.
 /// * `objcopy` + a phone-class Linux linker for an ELF executable on
 ///   a Cortex-A7/A8/A9-era SoC.
@@ -2133,7 +2133,7 @@ pub fn compile_file_to_intel8008_bin(
 /// Each emitted A32 word is written as **little-endian** bytes.
 /// ARMv7 is configurable-endian but defaults to little-endian on
 /// every modern Linux / Android distribution, on QEMU, and on the
-/// in-tree `arm-simulator`.  `Vec<u32>::iter().flat_map(u32::to_le_bytes)`
+/// in-tree `arm7tdmi-simulator`.  `Vec<u32>::iter().flat_map(u32::to_le_bytes)`
 /// is the canonical Rust expression of that encoding.
 ///
 /// # Why no host gating?
@@ -2142,7 +2142,7 @@ pub fn compile_file_to_intel8008_bin(
 /// Most LANG VM developers don't have one as their dev host, so we
 /// never produce a "native" binary the host can execute — the
 /// downstream consumer is always a simulator (in-tree
-/// `arm-simulator`, `qemu-arm`), a phone-class Linux board, or a
+/// `arm7tdmi-simulator`, `qemu-arm`), a phone-class Linux board, or a
 /// flash loader.  All host OSes can write a flat byte file, so the
 /// pipeline is universally available.
 ///
@@ -2799,6 +2799,24 @@ pub fn compile_file_to_sparc_v8_bin(
 
     std::fs::write(out, &bytes)?;
     Ok(())
+}
+
+/// The functions of a multi-function module in entry-first order: `main`
+/// first, the rest in module order. Frontends append `main` last, and the
+/// small-target simulators start at byte 0, so without this the first user
+/// function runs instead of `main` (#23023). The RISC-V backend does the
+/// same swap inside `compile_module`; the flat-`.bin` emitters use this.
+fn entry_first(module: &IIRModule) -> Vec<&interpreter_ir::IIRFunction> {
+    let mut main = Vec::new();
+    let mut rest = Vec::new();
+    for f in &module.functions {
+        if f.name.as_str() == "main" {
+            main.push(f);
+        } else {
+            rest.push(f);
+        }
+    }
+    main.into_iter().chain(rest).collect()
 }
 
 /// Cross-platform: source → IIR → Intel 4004 machine code (`.bin`) on disk.

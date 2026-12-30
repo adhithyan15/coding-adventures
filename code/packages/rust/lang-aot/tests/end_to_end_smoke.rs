@@ -1415,6 +1415,38 @@ fn end_to_end_twig_42_emits_intel8008_bin_via_lang_aot() {
         "Twig `42` should produce `MVI A, 42; HLT`; got: {bytes:02x?}");
 }
 
+// #23023: a multi-function module must start execution at `main`, not at
+// the first user function. `(define (f) 7) 42` returns 42 from main and 7
+// from f; before the entry-first fix the simulator ran f first and A held 7.
+#[test]
+fn intel8008_two_function_module_starts_at_main() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let src = dir.path().join("entry.twig");
+    let bin = dir.path().join("entry.bin");
+    std::fs::write(&src, b"(define (f) 7)\n42\n").unwrap();
+
+    if let Err(e) = lang_aot::compile_file_to_intel8008_bin(&src, &bin, lang_aot::Language::Twig) {
+        let msg = format!("{e}");
+        if msg.contains("UnsupportedOp")
+            || msg.contains("UnsupportedType")
+            || msg.contains("InvalidOperand")
+            || msg.contains("OutOfRegisters")
+        {
+            eprintln!("skipping: Twig Intel 8008 lowering gap (expected): {msg}");
+            return;
+        }
+        panic!("unexpected Twig -> Intel 8008 error: {e}");
+    }
+
+    let bytes = std::fs::read(&bin).expect("read .bin");
+    assert!(!bytes.is_empty(), "two-function module should produce a non-empty .bin");
+    // Byte-for-byte parity is not sufficient — genuinely execute the
+    // emitted bytes in intel8008-simulator and check the accumulator.
+    let mut sim = intel8008_simulator::Simulator::new();
+    sim.run(&bytes, 100).expect("generated Intel 8008 program should execute");
+    assert_eq!(sim.a(), 42, "execution must start at main (42), not at f (7)");
+}
+
 // ===========================================================================
 // A3+++ — source -> IIR -> ARMv7 (A32) machine code (.bin) via lang-aot
 // ===========================================================================

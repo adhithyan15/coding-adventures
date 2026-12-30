@@ -102,6 +102,9 @@ intel4004-simulator = { path = "../intel4004-simulator" }
 # Executes the intel8080-backend e2e smoke test's emitted bytes to check
 # the actual accumulator value, not just a hand-derived byte array.
 intel8080-simulator = { path = "../intel8080-simulator" }
+# Executes the intel8008-backend entry test's emitted multi-function bytes
+# (#23023: execution must start at main, not at the first user function).
+intel8008-simulator = { package = "coding-adventures-intel8008-simulator", path = "../intel8008-simulator" }
 # In-repo wasm module runtime — used to RUN emitted wasm in tests and assert
 # the computed result (LANG77 / McCarthy L3b-3a-2). Keeps wasm verification
 # zero-external-dep.

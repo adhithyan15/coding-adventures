@@ -9746,6 +9746,7 @@ dependencies = [
  "cli-builder",
  "clr-simulator",
  "cobol-iir-compiler",
+ "coding-adventures-intel8008-simulator",
  "coding-adventures-macrooct-iir-compiler",
  "dartmouth-basic-iir-compiler",
  "dynval-runtime",
