@@ -93,8 +93,8 @@ function refuseReserved(name: string, what: string, path: string): void {
  * Construct with the spec's text. Call `load()` to get the internal `CliSpec`
  * object. Throws `SpecError` on any validation failure.
  *
- * The loader caches the result after the first call — a spec is read once at
- * startup, not on every parse.
+ * Calling `load()` again reuses the validated constructor text. Object loads
+ * validate the supplied object each time.
  *
  * @example
  * ```typescript
@@ -180,14 +180,10 @@ export class SpecLoader {
    * Load a spec from an already-parsed object.
    *
    * Skips JSON parsing. Useful for embedding a spec directly in code.
-   * Results are cached after the first call — subsequent calls return the same object.
+   * Validate the supplied object independently of other loads.
    */
   loadFromObject(raw: Record<string, unknown>): CliSpec {
-    if (this._cached !== null) {
-      return this._cached;
-    }
-    this._cached = this._parseSpec(raw);
-    return this._cached;
+    return this._parseSpec(raw);
   }
 
   // ---------------------------------------------------------------------------

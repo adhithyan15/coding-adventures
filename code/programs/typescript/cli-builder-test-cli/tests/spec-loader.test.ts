@@ -241,12 +241,31 @@ describe("SpecLoader — valid spec", () => {
     expect(spec.mutuallyExclusiveGroups[0].flagIds).toContain("create");
   });
 
-  it("caches the result on repeated load() calls", () => {
-    const loader = new SpecLoader("(test)");
-    const spec1 = loader.loadFromObject(ECHO_SPEC);
-    const spec2 = loader.loadFromObject(ECHO_SPEC);
-    // Second call returns the cached object (same reference)
-    expect(spec1).toBe(spec2);
+  it("caches the constructor text on repeated load() calls", () => {
+    const loader = new SpecLoader(JSON.stringify(ECHO_SPEC));
+    expect(loader.load()).toBe(loader.load());
+  });
+
+  it("loads each supplied object and validates it independently", () => {
+    const loader = new SpecLoader(JSON.stringify(ECHO_SPEC));
+    const input = { ...ECHO_SPEC, name: "first" };
+    const first = loader.loadFromObject(input);
+    const second = loader.loadFromObject({ ...ECHO_SPEC, name: "second" });
+    expect(first.name).toBe("first");
+    expect(second.name).toBe("second");
+    input.name = "updated";
+    expect(loader.loadFromObject(input).name).toBe("updated");
+    expect(() => loader.loadFromObject({ name: "invalid" })).toThrow(SpecError);
+  });
+
+  it("keeps the cached constructor text independent of object loads", () => {
+    const loader = new SpecLoader(JSON.stringify(ECHO_SPEC));
+    const object = loader.loadFromObject({ ...ECHO_SPEC, name: "object" });
+    const text = loader.load();
+    expect(object.name).toBe("object");
+    expect(text.name).toBe("echo");
+    expect(loader.loadFromObject({ ...ECHO_SPEC, name: "after-text" }).name).toBe("after-text");
+    expect(loader.load()).toBe(text);
   });
 });
 
