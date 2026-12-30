@@ -33,6 +33,7 @@ pub struct DispatchCtx<'a> {
 struct GraphDispatch<'context, 'queue> {
     context: &'context mut DispatchCtx<'queue>,
     pending: Submissions<MetalCommandBatch<'queue>>,
+    live: HashMap<TensorId, Residency>,
 }
 
 impl Batch for MetalCommandBatch<'_> {
@@ -63,10 +64,35 @@ impl GraphDispatch<'_, '_> {
         }
         Ok(())
     }
+
+    fn input_location(&self, graph: &ComputeGraph, id: TensorId) -> Result<Residency, String> {
+        let residency = self
+            .live
+            .get(&id)
+            .copied()
+            .ok_or_else(|| format!("tensor {} has no live Metal binding", id.0))?;
+        let required = tensor_bytes(graph, id)? as usize;
+        if required == 0 {
+            return Ok(residency);
+        }
+        let allocated = self
+            .context
+            .buffers
+            .allocation_bytes(residency.buffer)
+            .ok_or_else(|| format!("buffer {} not found", residency.buffer.0))?;
+        if allocated < required {
+            return Err(format!("buffer {} is too short for tensor {}", residency.buffer.0, id.0));
+        }
+        Ok(residency)
+    }
 }
 
 pub fn run(ctx: &mut DispatchCtx<'_>, graph: &ComputeGraph) -> Result<Vec<OpTiming>, String> {
-    execute(&mut GraphDispatch { context: ctx, pending: Submissions::default() }, graph)
+    execute(&mut GraphDispatch {
+        context: ctx,
+        pending: Submissions::default(),
+        live: HashMap::new(),
+    }, graph)
 }
 
 fn execute(ctx: &mut GraphDispatch<'_, '_>, graph: &ComputeGraph) -> Result<Vec<OpTiming>, String> {
@@ -86,12 +112,11 @@ fn execute(ctx: &mut GraphDispatch<'_, '_>, graph: &ComputeGraph) -> Result<Vec<
     }
 
     // ──── Pre-upload constants ────
-    let mut residency: HashMap<TensorId, Residency> = HashMap::new();
     for inp in &graph.inputs {
-        residency.insert(inp.id, inp.residency);
+        ctx.live.insert(inp.id, inp.residency);
     }
     for c in &graph.constants {
-        residency.insert(c.tensor, c.residency);
+        ctx.live.insert(c.tensor, c.residency);
         if !ctx.context.buffers.contains(c.residency.buffer) {
             ctx.context.buffers
                 .alloc(ctx.context.device, c.residency.buffer, c.bytes.len())?;
@@ -110,6 +135,7 @@ fn execute(ctx: &mut GraphDispatch<'_, '_>, graph: &ComputeGraph) -> Result<Vec<
             PlacedOp::Free { residency: r } => {
                 ctx.retire(r.buffer)?;
                 ctx.context.buffers.free(r.buffer);
+                ctx.live.retain(|_, current| current != r);
             }
             PlacedOp::Transfer {
                 tensor,
@@ -118,14 +144,32 @@ fn execute(ctx: &mut GraphDispatch<'_, '_>, graph: &ComputeGraph) -> Result<Vec<
                 bytes,
                 ..
             } => {
+                if src.executor == CPU_EXECUTOR || src.executor != dst.executor {
+                    return Err("Metal dispatch requires a local transfer".into());
+                }
+                if ctx.live.get(tensor) != Some(src) {
+                    return Err(format!("transfer source does not hold tensor {}", tensor.0));
+                }
+                let expected = tensor_bytes(graph, *tensor)?;
+                if *bytes != expected {
+                    return Err(format!(
+                        "transfer of tensor {} declares {} bytes, expected {}",
+                        tensor.0, bytes, expected
+                    ));
+                }
+                let extent = expected as usize;
+                if ctx.context.buffers.allocation_bytes(dst.buffer).is_some_and(|size| size < extent) {
+                    return Err(format!("transfer destination buffer {} is too short", dst.buffer.0));
+                }
+                ctx.input_location(graph, *tensor)?;
                 ctx.finish_pending()?;
-                let data = ctx.context.buffers.read(src.buffer, 0, *bytes as usize)?;
+                let data = ctx.context.buffers.read(src.buffer, 0, extent)?;
                 if !ctx.context.buffers.contains(dst.buffer) {
                     ctx.context.buffers
-                        .alloc(ctx.context.device, dst.buffer, *bytes as usize)?;
+                        .alloc(ctx.context.device, dst.buffer, extent)?;
                 }
                 ctx.context.buffers.write(dst.buffer, 0, &data)?;
-                residency.insert(*tensor, *dst);
+                ctx.live.insert(*tensor, *dst);
             }
             PlacedOp::Compute {
                 op,
@@ -151,7 +195,10 @@ fn execute(ctx: &mut GraphDispatch<'_, '_>, graph: &ComputeGraph) -> Result<Vec<
                 // each executor at registration time so this check
                 // can come back as a real one.
                 let _ = ctx.context.our_id;
+                let output = op.output();
+                let birth = output_location(graph, output)?;
                 exec_compute(ctx, graph, op)?;
+                ctx.live.insert(output, birth);
                 timings.push(OpTiming {
                     op_index: op_idx as u32,
                     ns: 0,
@@ -176,7 +223,7 @@ fn exec_compute(
                 .constants
                 .get(*constant as usize)
                 .ok_or_else(|| format!("constant index {} out of range", constant))?;
-            let out_residency = lookup_residency(graph, *output)?;
+            let out_residency = output_location(graph, *output)?;
             if !ctx.context.buffers.contains(out_residency.buffer) {
                 ctx.context.buffers
                     .alloc(ctx.context.device, out_residency.buffer, c.bytes.len())?;
@@ -277,8 +324,8 @@ fn unary_dispatch(
     let in_t = graph
         .tensor(input)
         .ok_or_else(|| format!("input tensor {} not found", input.0))?;
-    let in_residency = in_t.residency;
-    let out_residency = lookup_residency(graph, output)?;
+    let in_residency = ctx.input_location(graph, input)?;
+    let out_residency = output_location(graph, output)?;
     let n = in_t
         .shape
         .numel()
@@ -326,10 +373,9 @@ fn binary_dispatch(
     let lhs_t = graph
         .tensor(lhs)
         .ok_or_else(|| format!("lhs tensor {} not found", lhs.0))?;
-    let rhs_t = graph
-        .tensor(rhs)
-        .ok_or_else(|| format!("rhs tensor {} not found", rhs.0))?;
-    let out_residency = lookup_residency(graph, output)?;
+    let lhs_buffer = ctx.input_location(graph, lhs)?.buffer;
+    let rhs_buffer = ctx.input_location(graph, rhs)?.buffer;
+    let out_residency = output_location(graph, output)?;
     let n = lhs_t
         .shape
         .numel()
@@ -342,8 +388,8 @@ fn binary_dispatch(
         .get(kernel_name)
         .ok_or_else(|| format!("pipeline {} not in cache", kernel_name))?;
 
-    let a_ptr = ctx.context.buffers.get(lhs_t.residency.buffer)? as *const _;
-    let b_ptr = ctx.context.buffers.get(rhs_t.residency.buffer)? as *const _;
+    let a_ptr = ctx.context.buffers.get(lhs_buffer)? as *const _;
+    let b_ptr = ctx.context.buffers.get(rhs_buffer)? as *const _;
     let out_ptr = ctx.context.buffers.get(out_residency.buffer)? as *const _;
     // SAFETY: see unary_dispatch.
     let a_buf = unsafe { &*a_ptr };
@@ -372,7 +418,7 @@ fn matmul_dispatch(
 ) -> Result<(), String> {
     let a_t = graph.tensor(a).ok_or_else(|| format!("a tensor {} not found", a.0))?;
     let b_t = graph.tensor(b).ok_or_else(|| format!("b tensor {} not found", b.0))?;
-    let out_residency = lookup_residency(graph, output)?;
+    let out_residency = output_location(graph, output)?;
     if a_t.shape.rank() != 2 || b_t.shape.rank() != 2 {
         return Err("matmul inputs must be rank 2".to_string());
     }
@@ -388,8 +434,8 @@ fn matmul_dispatch(
         .get("matmul_f32")
         .ok_or_else(|| "matmul_f32 pipeline not in cache".to_string())?;
 
-    let a_ptr = ctx.context.buffers.get(a_t.residency.buffer)? as *const _;
-    let b_ptr = ctx.context.buffers.get(b_t.residency.buffer)? as *const _;
+    let a_ptr = ctx.context.buffers.get(ctx.input_location(graph, a)?.buffer)? as *const _;
+    let b_ptr = ctx.context.buffers.get(ctx.input_location(graph, b)?.buffer)? as *const _;
     let out_ptr = ctx.context.buffers.get(out_residency.buffer)? as *const _;
     // SAFETY: see unary_dispatch.
     let a_buf = unsafe { &*a_ptr };
@@ -441,7 +487,7 @@ fn transpose_dispatch(
     let out_t = graph
         .tensor(output)
         .ok_or_else(|| format!("transpose output tensor {} not found", output.0))?;
-    let in_residency = in_t.residency;
+    let in_residency = ctx.input_location(graph, input)?;
     let out_residency = out_t.residency;
     let rank = in_t.shape.rank();
     if rank == 0 {
@@ -563,7 +609,7 @@ fn broadcast_dispatch(
     let out_t = graph
         .tensor(output)
         .ok_or_else(|| format!("broadcast output tensor {} not found", output.0))?;
-    let in_residency = in_t.residency;
+    let in_residency = ctx.input_location(graph, input)?;
     let out_residency = out_t.residency;
     let rank = out_t.shape.rank();
     if in_t.shape.rank() != rank {
@@ -671,8 +717,8 @@ fn reshape_dispatch(
     let in_t = graph
         .tensor(input)
         .ok_or_else(|| format!("input tensor {} not found", input.0))?;
-    let in_residency = in_t.residency;
-    let out_residency = lookup_residency(graph, output)?;
+    let in_residency = ctx.input_location(graph, input)?;
+    let out_residency = output_location(graph, output)?;
     let n_bytes = in_t
         .shape
         .byte_size(in_t.dtype)
@@ -704,7 +750,7 @@ fn cast_dispatch(
     let in_t = graph
         .tensor(input)
         .ok_or_else(|| format!("cast input tensor {} not found", input.0))?;
-    let out_residency = lookup_residency(graph, output)?;
+    let out_residency = output_location(graph, output)?;
     let n = in_t
         .shape
         .numel()
@@ -742,7 +788,7 @@ fn cast_dispatch(
         .get(kernel_name)
         .ok_or_else(|| format!("pipeline {} not in cache", kernel_name))?;
 
-    let in_buf_ptr = ctx.context.buffers.get(in_t.residency.buffer)? as *const _;
+    let in_buf_ptr = ctx.context.buffers.get(ctx.input_location(graph, input)?.buffer)? as *const _;
     let out_buf_ptr = ctx.context.buffers.get(out_residency.buffer)? as *const _;
     // SAFETY: see `unary_dispatch` — same pattern, both buffers live
     // for the duration of the dispatch call via `&BufferStore`.
@@ -792,7 +838,7 @@ fn reduce_dispatch(
         .tensor(output)
         .ok_or_else(|| format!("reduce output tensor {} not found", output.0))?;
     let out_residency = out_t.residency;
-    let in_residency = in_t.residency;
+    let in_residency = ctx.input_location(graph, input)?;
 
     if axes.len() != 1 {
         return Err(format!(
@@ -884,7 +930,13 @@ fn reduce_dispatch(
     Ok(())
 }
 
-fn lookup_residency(graph: &ComputeGraph, id: TensorId) -> Result<Residency, String> {
+fn tensor_bytes(graph: &ComputeGraph, id: TensorId) -> Result<u64, String> {
+    let tensor = graph.tensor(id).ok_or_else(|| format!("tensor {} not in graph", id.0))?;
+    tensor.shape.byte_size(tensor.dtype)
+        .ok_or_else(|| format!("tensor {} byte_size overflows u64", id.0))
+}
+
+fn output_location(graph: &ComputeGraph, id: TensorId) -> Result<Residency, String> {
     graph
         .tensor(id)
         .map(|t| t.residency)
