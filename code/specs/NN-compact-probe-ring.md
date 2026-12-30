@@ -105,6 +105,12 @@ ring. An invalid slot in that input requires no retained ring buffer. Other
 buffer inputs, including read-only views that may alias mutable storage, use
 the owned copy for slot validation. Both paths use the same slot rules and
 error order. Slot validation visits occupied slots in chronological order.
+For a scan with at least 32 occupied slots, one native batch reader per
+nonempty physical span reads the step ID and last bitmap byte from a bounded
+view. A wrapped full ring therefore uses two batch readers and carries the
+previous step across their boundary. Smaller scans use the direct slot loop.
+The first invalid slot and the step-before-bitmap error order within each
+slot remain observable. The span views do not copy any occupied payload.
 An occupied slot with unused bits needs only its last bitmap byte. The
 checked cursor rules require the occupied slots of a partial ring to form
 a physical prefix, so all unused steps and bitmaps form a single suffix.
