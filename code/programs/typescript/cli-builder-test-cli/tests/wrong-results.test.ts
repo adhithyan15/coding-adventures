@@ -403,7 +403,7 @@ describe("values are not coerced by accident (#22609)", () => {
     ],
   });
 
-  for (const arg of ["--b=false", "--b=", "--v=abc", "--version=x"]) {
+  for (const arg of ["--b=false", "--b=", "--v=abc", "--version=x", "--help=false", "--help="]) {
     it(`${arg} is an unexpected value`, () => {
       expect(problems(spec, arg)).toEqual(["unexpected_value"]);
     });
@@ -728,6 +728,35 @@ describe("a stacked -h is the same as a lone -h (#22609)", () => {
       expect(result.text).toEqual(run("-h", ...args.slice(1)).text);
     });
   }
+
+  it("rejects an attached help value before entering a command", () => {
+    expect(problems(spec, "--help=false", "sub")).toEqual(["unexpected_value"]);
+  });
+
+  it("rejects attached built-in help when an authored flag shares its internal id", () => {
+    const custom = load({
+      flags: [flag("__builtin_help", "string", { long: "topic" })],
+      commands: [command("sub")],
+    });
+    expect(problems(custom, "--help=topic", "sub")).toEqual(["unexpected_value"]);
+  });
+
+  it("gives enabled built-in help precedence in a caller-supplied spec", () => {
+    const authored = load({
+      builtin_flags: { help: false },
+      flags: [flag("help", "string")],
+    });
+    const custom = { ...authored, builtinFlags: { ...authored.builtinFlags, help: true } };
+    expect(problems(custom, "--help=topic")).toEqual(["unexpected_value"]);
+  });
+
+  it("allows a value on an authored help flag when builtin help is disabled", () => {
+    const custom = load({
+      builtin_flags: { help: false },
+      flags: [flag("help", "string")],
+    });
+    expect(parse(custom, "--help=topic").flags["help"]).toBe("topic");
+  });
 
   it("--version=x before a command is one problem, not two", () => {
     expect(problems(spec, "--version=x", "sub")).toEqual(["unexpected_value"]);

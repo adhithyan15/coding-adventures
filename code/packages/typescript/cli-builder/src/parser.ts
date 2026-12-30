@@ -531,16 +531,20 @@ export class Parser {
       }
     };
 
+    const rejectAttachedValue = (flag: FlagDef): void => {
+      errors.push({
+        errorType: "unexpected_value",
+        message: `${this._flagDisplay(flag)} does not take a value`,
+        context: fullPath(),
+      });
+    };
+
     // A flag with its value attached (`--name=value`, `-xVALUE`).
     const setAttached = (flag: FlagDef, raw: string): void => {
       supplied.add(flag);
       explicitFlags.push(flag.id);
       if (flag.type === "boolean" || flag.type === "count") {
-        errors.push({
-          errorType: "unexpected_value",
-          message: `${this._flagDisplay(flag)} does not take a value`,
-          context: fullPath(),
-        });
+        rejectAttachedValue(flag);
         return;
       }
       const coerced = coerceValue(
@@ -728,11 +732,12 @@ export class Parser {
             }
 
             case "LONG_FLAG_WITH_VALUE": {
+              // The enabled built-in spelling takes precedence over the active
+              // flag lookup, even for a CliSpec supplied directly by the caller.
               if (classified.name === "help" && spec.builtinFlags.help) {
-                helpRequested = true;
+                rejectAttachedValue(BUILTIN_HELP);
                 break;
               }
-
               const flag = classifier.lookupByLong(classified.name);
               if (!flag) {
                 unknownFlag(token, i);

@@ -241,11 +241,10 @@ describe("Parser — Phase 2 scanning: LONG_FLAG_WITH_VALUE", () => {
     expect(result.flags["message"]).toBe("fix bug");
   });
 
-  it("--help=anything triggers early return as HelpResult", () => {
+  it("rejects a value attached to builtin help", () => {
     const spec = loadSpec(ECHO_SPEC_RAW);
-    const parser = new Parser(spec, ["echo", "--help=ignored"]);
-    const result = parser.parse();
-    expect("text" in result).toBe(true);
+    const parser = new Parser(spec, ["echo", "--help=value"]);
+    expect(() => parser.parse()).toThrow(ParseErrors);
   });
 
   it("--unknown=value for unknown long flag → unknown_flag error", () => {
