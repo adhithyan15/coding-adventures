@@ -35,7 +35,8 @@ Omitted constant values use zero and omitted activation values use
 ReLU, as in the current scalar VM. Cycles and malformed activation or
 output fan-in fail through the shared compiler.
 
-Numeric literals and edge weights are narrowed once to binary32.
+Numeric literals and weighted-sum coefficients are narrowed once to
+binary32.
 The source and narrowed values must both be finite. Rounding to adjacent
 representable values, signed zero, and underflow to zero are permitted.
 The exact resulting little-endian F32 bits are repeated for each sample
