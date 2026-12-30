@@ -10530,6 +10530,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "matrix-opencl"
+version = "0.1.0"
+dependencies = [
+ "coding-adventures-json-serializer",
+ "coding-adventures-json-value",
+ "compute-ir",
+ "executor-protocol",
+ "libloading 0.8.9",
+ "matrix-cpu",
+ "matrix-ir",
+ "matrix-ir-json",
+ "matrix-runtime",
+]
+
+[[package]]
 name = "matrix-profile"
 version = "0.3.0"
 dependencies = [

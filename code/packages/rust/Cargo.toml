@@ -778,6 +778,7 @@ members = [
     "matrix-ir",
     "matrix-ir-json",
     "matrix-metal",
+    "matrix-opencl",
     "matrix-profile",
     "matrix-runtime",
     "matrix-rust-napi",

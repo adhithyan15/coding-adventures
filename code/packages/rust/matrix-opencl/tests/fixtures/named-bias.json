@@ -1,0 +1,65 @@
+{
+  "manifest_version": 1,
+  "graph": {
+    "matrix_ir_version": 1,
+    "tensors": [
+      {
+        "id": 0,
+        "dtype": "f32",
+        "shape": [
+          8,
+          1
+        ]
+      },
+      {
+        "id": 1,
+        "dtype": "f32",
+        "shape": [
+          8,
+          1
+        ]
+      },
+      {
+        "id": 2,
+        "dtype": "f32",
+        "shape": [
+          8,
+          1
+        ]
+      }
+    ],
+    "inputs": [
+      0
+    ],
+    "outputs": [
+      2,
+      2
+    ],
+    "ops": [
+      {
+        "kind": "Add",
+        "lhs": 0,
+        "rhs": 1,
+        "output": 2
+      }
+    ],
+    "constants": [
+      {
+        "tensor_id": 1,
+        "dtype": "f32",
+        "shape": [
+          8,
+          1
+        ],
+        "bytes_hex": "000000400000008001000000ffff7f00010000800000804c0000807f000080bf"
+      }
+    ]
+  },
+  "input_names": [
+    "reading"
+  ],
+  "output_names": [
+    "prediction",
+    "summary"
+  ]
+}

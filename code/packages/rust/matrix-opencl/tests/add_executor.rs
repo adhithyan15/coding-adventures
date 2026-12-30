@@ -1,0 +1,526 @@
+mod support;
+
+use std::cell::RefCell;
+use std::sync::{
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    Arc,
+};
+
+use compute_ir::{
+    BufferId, ComputeGraph, OpTiming, PlacedConstant, PlacedOp, PlacedTensor, Residency,
+    WIRE_FORMAT_VERSION,
+};
+use executor_protocol::{block_on, ErrorCode, ExecutorRequest, ExecutorResponse, Transport};
+use matrix_ir::{DType, Op, Shape, TensorId};
+use matrix_opencl::{profile, AddDevice, DeviceError, OpenClExecutor};
+use matrix_runtime::Runtime;
+
+#[derive(Default)]
+struct Counters {
+    allocations: AtomicUsize,
+    fail_allocate: AtomicBool,
+    fail_upload: AtomicBool,
+    fail_download: AtomicBool,
+    fail_on_add: AtomicUsize,
+    calls: AtomicUsize,
+    releases: AtomicUsize,
+}
+
+struct MockBuffer {
+    counters: Arc<Counters>,
+    bytes: RefCell<Vec<u8>>,
+}
+
+impl Drop for MockBuffer {
+    fn drop(&mut self) {
+        self.counters.releases.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+struct MockDevice(Arc<Counters>);
+
+impl AddDevice for MockDevice {
+    type Buffer = MockBuffer;
+
+    fn allocate(&mut self, bytes: usize) -> Result<Self::Buffer, DeviceError> {
+        self.0.allocations.fetch_add(1, Ordering::Relaxed);
+        if self.0.fail_allocate.load(Ordering::Relaxed) {
+            return Err(DeviceError::Call {
+                operation: "injected allocation",
+                code: -5,
+            });
+        }
+        Ok(MockBuffer {
+            counters: Arc::clone(&self.0),
+            bytes: RefCell::new(vec![0; bytes]),
+        })
+    }
+
+    fn upload(
+        &mut self,
+        buffer: &Self::Buffer,
+        offset: usize,
+        data: &[u8],
+    ) -> Result<(), DeviceError> {
+        if self.0.fail_upload.load(Ordering::Relaxed) {
+            return Err(DeviceError::Call {
+                operation: "injected upload",
+                code: -5,
+            });
+        }
+        buffer.bytes.borrow_mut()[offset..offset + data.len()].copy_from_slice(data);
+        Ok(())
+    }
+
+    fn download(
+        &mut self,
+        buffer: &Self::Buffer,
+        offset: usize,
+        data: &mut [u8],
+    ) -> Result<(), DeviceError> {
+        data.copy_from_slice(&buffer.bytes.borrow()[offset..offset + data.len()]);
+        if self.0.fail_download.load(Ordering::Relaxed) {
+            return Err(DeviceError::Call {
+                operation: "injected download",
+                code: -5,
+            });
+        }
+
+        Ok(())
+    }
+
+    fn add(
+        &mut self,
+        lhs: &Self::Buffer,
+        rhs: &Self::Buffer,
+        output: &Self::Buffer,
+        elements: usize,
+    ) -> Result<(), DeviceError> {
+        let call = self.0.calls.fetch_add(1, Ordering::Relaxed) + 1;
+        let left = lhs.bytes.borrow();
+        let right = rhs.bytes.borrow();
+        let mut target = output.bytes.borrow_mut();
+        for index in 0..elements {
+            let range = 4 * index..4 * index + 4;
+            let a = f32::from_le_bytes(left[range.clone()].try_into().unwrap());
+            let b = f32::from_le_bytes(right[range.clone()].try_into().unwrap());
+            target[range].copy_from_slice(&(a + b).to_le_bytes());
+        }
+        if self.0.fail_on_add.load(Ordering::Relaxed) == call {
+            return Err(DeviceError::Call {
+                operation: "injected Add",
+                code: -5,
+            });
+        }
+        Ok(())
+    }
+}
+
+fn bytes(values: &[f32]) -> Vec<u8> {
+    values
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
+}
+
+fn fixture(cpu: &Arc<OpenClExecutor<MockDevice>>, width: u32) -> (BufferId, ComputeGraph) {
+    let source = cpu.handle(ExecutorRequest::AllocBuffer {
+        bytes: 4 * u64::from(width),
+    });
+    let ExecutorResponse::BufferAllocated { buffer } = source else {
+        panic!("unexpected buffer response: {source:?}");
+    };
+    let r = |buffer| Residency {
+        executor: cpu.executor_id(),
+        buffer,
+    };
+    let tensor = |id, buffer| PlacedTensor {
+        id: TensorId(id),
+        dtype: DType::F32,
+        shape: Shape::from(&[width, 1]),
+        residency: r(buffer),
+    };
+    let input = tensor(0, buffer);
+    let bias = tensor(1, BufferId(100));
+    let output = tensor(2, BufferId(101));
+    let graph = ComputeGraph {
+        format_version: WIRE_FORMAT_VERSION,
+        inputs: vec![input.clone()],
+        outputs: vec![output.clone(), output.clone()],
+        constants: vec![PlacedConstant {
+            tensor: bias.id,
+            bytes: bytes(&vec![2.0; width as usize]),
+            residency: bias.residency,
+        }],
+        ops: vec![
+            PlacedOp::Alloc {
+                residency: output.residency,
+                bytes: 4 * u64::from(width),
+            },
+            PlacedOp::Compute {
+                op: Op::Add {
+                    lhs: input.id,
+                    rhs: bias.id,
+                    output: output.id,
+                },
+                executor: cpu.executor_id(),
+                timing: OpTiming { estimated_ns: 0 },
+            },
+        ],
+        tensors: vec![input, bias, output],
+    };
+    graph.validate().unwrap();
+    (buffer, graph)
+}
+
+fn make(counters: &Arc<Counters>) -> Arc<OpenClExecutor<MockDevice>> {
+    let mut profile_cpu = profile();
+    profile_cpu.kind = "cpu".to_owned();
+    let mut runtime = Runtime::new(profile_cpu);
+    Arc::new(OpenClExecutor::attach(MockDevice(Arc::clone(counters)), &mut runtime).unwrap())
+}
+
+#[test]
+fn typed_transport_dispatches_literal_bias_and_output_alias() {
+    let counters = Arc::new(Counters::default());
+    let device = make(&counters);
+    let (input, graph) = fixture(&device, 3);
+    let transport = device.transport();
+    let submit = |request| block_on(transport.request(request)).unwrap();
+    assert_eq!(
+        submit(ExecutorRequest::UploadBuffer {
+            buffer: input,
+            offset: 0,
+            data: bytes(&[-4.0, 1.0, 3.0])
+        }),
+        ExecutorResponse::BufferUploaded { buffer: input }
+    );
+    let output = graph.outputs[0].residency.buffer;
+    assert!(matches!(
+        submit(ExecutorRequest::Dispatch { job_id: 3, graph }),
+        ExecutorResponse::DispatchDone { job_id: 3, .. }
+    ));
+    assert_eq!(
+        submit(ExecutorRequest::DownloadBuffer {
+            buffer: output,
+            offset: 0,
+            len: 12
+        }),
+        ExecutorResponse::BufferData {
+            buffer: output,
+            data: bytes(&[-2.0, 3.0, 5.0])
+        }
+    );
+    assert_eq!(counters.calls.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn driver_failure_drops_unpublished_results_and_retries_same_graph() {
+    let counters = Arc::new(Counters::default());
+    let device = make(&counters);
+    let (input, graph) = fixture(&device, 3);
+    let upload = device.handle(ExecutorRequest::UploadBuffer {
+        buffer: input,
+        offset: 0,
+        data: bytes(&[-4.0, 1.0, 3.0]),
+    });
+    assert!(matches!(upload, ExecutorResponse::BufferUploaded { .. }));
+    let output = graph.outputs[0].residency.buffer;
+    counters.fail_on_add.store(1, Ordering::Relaxed);
+    assert!(matches!(
+        device.handle(ExecutorRequest::Dispatch {
+            job_id: 4,
+            graph: graph.clone()
+        }),
+        ExecutorResponse::Error {
+            job_id: Some(4),
+            ..
+        }
+    ));
+    assert_eq!(counters.releases.load(Ordering::Relaxed), 2);
+    assert!(matches!(
+        device.handle(ExecutorRequest::DownloadBuffer {
+            buffer: output,
+            offset: 0,
+            len: 12
+        }),
+        ExecutorResponse::Error { .. }
+    ));
+    assert_eq!(
+        device.handle(ExecutorRequest::DownloadBuffer {
+            buffer: input,
+            offset: 0,
+            len: 12
+        }),
+        ExecutorResponse::BufferData {
+            buffer: input,
+            data: bytes(&[-4.0, 1.0, 3.0])
+        }
+    );
+    counters.fail_on_add.store(0, Ordering::Relaxed);
+    assert!(matches!(
+        device.handle(ExecutorRequest::Dispatch { job_id: 5, graph }),
+        ExecutorResponse::DispatchDone { job_id: 5, .. }
+    ));
+}
+
+#[test]
+fn zero_extent_and_unsupported_operations_do_not_call_driver_kernel() {
+    let counters = Arc::new(Counters::default());
+    let device = make(&counters);
+    let (_, graph) = fixture(&device, 0);
+    assert!(matches!(
+        device.handle(ExecutorRequest::Dispatch { job_id: 6, graph }),
+        ExecutorResponse::DispatchDone { job_id: 6, .. }
+    ));
+    let (_, mut unsupported) = fixture(&device, 1);
+    let PlacedOp::Compute { op, .. } = &mut unsupported.ops[1] else {
+        unreachable!()
+    };
+    *op = Op::Neg {
+        input: TensorId(0),
+        output: TensorId(2),
+    };
+    assert!(matches!(
+        device.handle(ExecutorRequest::Dispatch {
+            job_id: 7,
+            graph: unsupported
+        }),
+        ExecutorResponse::Error {
+            job_id: Some(7),
+            ..
+        }
+    ));
+    assert_eq!(counters.calls.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn shared_named_fixture_matches_the_ordinary_cpu_fallback() {
+    let counters = Arc::new(Counters::default());
+    let fixture = support::named_fixture();
+    assert_eq!(fixture.input_name, "reading");
+    assert_eq!(fixture.output_names.len(), 2);
+    let expected = support::cpu(&fixture);
+    let device = make(&counters);
+    assert_eq!(support::replay(&fixture, &device), expected);
+}
+
+#[test]
+fn unavailable_driver_does_not_register_and_cpu_runs_the_same_artifact() {
+    let mut runtime = Runtime::new(matrix_cpu::profile());
+    let refused: Result<MockDevice, _> = Err(DeviceError::Unavailable("injected device refusal"));
+    let result = refused.and_then(|device| OpenClExecutor::attach(device, &mut runtime));
+    assert!(matches!(result, Err(DeviceError::Unavailable(_))));
+    assert_eq!(runtime.executors().len(), 1);
+    assert_eq!(runtime.executors()[0].kind, "cpu");
+    let fixture = support::named_fixture();
+    assert_eq!(support::cpu(&fixture).len(), 2);
+}
+
+#[test]
+fn allocation_upload_and_download_faults_keep_the_owned_input_and_allow_retry() {
+    let counters = Arc::new(Counters::default());
+    let device = make(&counters);
+    let (input, graph) = fixture(&device, 2);
+    let upload = |values| ExecutorRequest::UploadBuffer {
+        buffer: input,
+        offset: 0,
+        data: bytes(values),
+    };
+    let download = || ExecutorRequest::DownloadBuffer {
+        buffer: input,
+        offset: 0,
+        len: 8,
+    };
+    let dispatch = |job_id| ExecutorRequest::Dispatch {
+        job_id,
+        graph: graph.clone(),
+    };
+    assert_eq!(
+        device.handle(upload(&[3.0, 4.0])),
+        ExecutorResponse::BufferUploaded { buffer: input }
+    );
+
+    counters.fail_allocate.store(true, Ordering::Relaxed);
+    assert!(matches!(
+        device.handle(dispatch(21)),
+        ExecutorResponse::Error {
+            job_id: Some(21),
+            ..
+        }
+    ));
+    counters.fail_allocate.store(false, Ordering::Relaxed);
+    assert_eq!(counters.releases.load(Ordering::Relaxed), 0);
+
+    counters.fail_upload.store(true, Ordering::Relaxed);
+    assert!(matches!(
+        device.handle(upload(&[-7.0, -8.0])),
+        ExecutorResponse::Error { .. }
+    ));
+    assert!(matches!(
+        device.handle(dispatch(22)),
+        ExecutorResponse::Error {
+            job_id: Some(22),
+            ..
+        }
+    ));
+    counters.fail_upload.store(false, Ordering::Relaxed);
+    assert_eq!(counters.releases.load(Ordering::Relaxed), 1);
+    assert_eq!(counters.calls.load(Ordering::Relaxed), 0);
+
+    counters.fail_download.store(true, Ordering::Relaxed);
+    assert!(matches!(
+        device.handle(download()),
+        ExecutorResponse::Error { .. }
+    ));
+    counters.fail_download.store(false, Ordering::Relaxed);
+    assert_eq!(
+        device.handle(download()),
+        ExecutorResponse::BufferData {
+            buffer: input,
+            data: bytes(&[3.0, 4.0])
+        }
+    );
+    assert!(matches!(
+        device.handle(dispatch(23)),
+        ExecutorResponse::DispatchDone { job_id: 23, .. }
+    ));
+}
+
+#[test]
+fn second_completion_fault_discards_both_results_and_defers_the_input_free() {
+    let counters = Arc::new(Counters::default());
+    let device = make(&counters);
+    let (input, mut graph) = fixture(&device, 2);
+    assert_eq!(
+        device.handle(ExecutorRequest::UploadBuffer {
+            buffer: input,
+            offset: 0,
+            data: bytes(&[-4.0, 3.0])
+        }),
+        ExecutorResponse::BufferUploaded { buffer: input }
+    );
+    let first = graph.outputs[0].residency.buffer;
+    let final_buffer = BufferId(102);
+    let mut result = graph.outputs[0].clone();
+    result.id = TensorId(3);
+    result.residency.buffer = final_buffer;
+    graph.ops.push(PlacedOp::Free {
+        residency: graph.inputs[0].residency,
+    });
+    graph.ops.push(PlacedOp::Alloc {
+        residency: result.residency,
+        bytes: 8,
+    });
+    graph.ops.push(PlacedOp::Compute {
+        op: Op::Add {
+            lhs: TensorId(2),
+            rhs: TensorId(1),
+            output: result.id,
+        },
+        executor: result.residency.executor,
+        timing: OpTiming { estimated_ns: 0 },
+    });
+    graph.tensors.push(result.clone());
+    graph.outputs = vec![result];
+    graph.validate().unwrap();
+    let download = |buffer| ExecutorRequest::DownloadBuffer {
+        buffer,
+        offset: 0,
+        len: 8,
+    };
+
+    counters.fail_on_add.store(2, Ordering::Relaxed);
+    assert!(matches!(
+        device.handle(ExecutorRequest::Dispatch {
+            job_id: 29,
+            graph: graph.clone()
+        }),
+        ExecutorResponse::Error {
+            job_id: Some(29),
+            ..
+        }
+    ));
+    assert_eq!(counters.calls.load(Ordering::Relaxed), 2);
+    assert_eq!(counters.releases.load(Ordering::Relaxed), 3);
+    for unpublished in [first, final_buffer] {
+        assert!(matches!(
+            device.handle(download(unpublished)),
+            ExecutorResponse::Error { .. }
+        ));
+    }
+    assert_eq!(
+        device.handle(download(input)),
+        ExecutorResponse::BufferData {
+            buffer: input,
+            data: bytes(&[-4.0, 3.0])
+        }
+    );
+
+    counters.fail_on_add.store(0, Ordering::Relaxed);
+    assert!(matches!(
+        device.handle(ExecutorRequest::Dispatch { job_id: 30, graph }),
+        ExecutorResponse::DispatchDone { job_id: 30, .. }
+    ));
+    assert_eq!(counters.calls.load(Ordering::Relaxed), 4);
+    assert!(matches!(
+        device.handle(download(input)),
+        ExecutorResponse::Error { .. }
+    ));
+    assert_eq!(
+        device.handle(download(final_buffer)),
+        ExecutorResponse::BufferData {
+            buffer: final_buffer,
+            data: bytes(&[0.0, 7.0])
+        }
+    );
+}
+
+#[test]
+fn device_calls_start_only_after_admission() {
+    let counters = Arc::new(Counters::default());
+    let device = make(&counters);
+    let (_, graph) = fixture(&device, 2);
+    let initial_allocations = counters.allocations.load(Ordering::Relaxed);
+
+    let mut oversized = graph.clone();
+    let PlacedOp::Alloc { bytes, .. } = &mut oversized.ops[0] else {
+        unreachable!()
+    };
+    *bytes = 16 * 1024 * 1024 + 1;
+    assert!(matches!(
+        device.handle(ExecutorRequest::Dispatch {
+            job_id: 31,
+            graph: oversized
+        }),
+        ExecutorResponse::Error {
+            code: ErrorCode::OUT_OF_MEMORY,
+            ..
+        }
+    ));
+
+    let mut incomplete = graph.clone();
+    let PlacedOp::Alloc { bytes, .. } = &mut incomplete.ops[0] else {
+        unreachable!()
+    };
+    *bytes = 4;
+    assert!(matches!(
+        device.handle(ExecutorRequest::Dispatch {
+            job_id: 32,
+            graph: incomplete
+        }),
+        ExecutorResponse::Error {
+            code: ErrorCode::RUNTIME_ERROR,
+            ..
+        }
+    ));
+    assert_eq!(
+        counters.allocations.load(Ordering::Relaxed),
+        initial_allocations
+    );
+    assert_eq!(counters.calls.load(Ordering::Relaxed), 0);
+    assert!(matches!(
+        device.handle(ExecutorRequest::Dispatch { job_id: 33, graph }),
+        ExecutorResponse::DispatchDone { job_id: 33, .. }
+    ));
+}

@@ -1,0 +1,23 @@
+[package]
+name = "matrix-opencl"
+version = "0.1.0"
+edition = "2021"
+description = "Opt-in OpenCL F32 Add executor for the MatrixIR protocol"
+license = "MIT"
+
+[features]
+default = []
+native-opencl = ["dep:libloading"]
+
+[dependencies]
+compute-ir = { path = "../compute-ir" }
+executor-protocol = { path = "../executor-protocol" }
+matrix-ir = { path = "../matrix-ir" }
+matrix-runtime = { path = "../matrix-runtime" }
+libloading = { version = "=0.8.9", optional = true }
+
+[dev-dependencies]
+coding-adventures-json-serializer = { path = "../json-serializer" }
+coding-adventures-json-value = { path = "../json-value" }
+matrix-cpu = { path = "../matrix-cpu" }
+matrix-ir-json = { path = "../matrix-ir-json" }
