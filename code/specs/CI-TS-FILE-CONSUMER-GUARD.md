@@ -14,8 +14,13 @@ or queueing; a reviewed warehouse child is not release-ready.
 
 ## Metadata graph and BUILD fronts
 
-Inspect tracked `package.json` files under TypeScript packages and programs
-with `BUILD` or `BUILD_windows`. Resolve local `file:` paths in both
+Inventory tracked `package.json` files under TypeScript packages and programs.
+Stage 1 checks the directed-graph provider and every package/program that
+reaches it through one or more local `file:` edges, including consumers added
+after this guard lands. It does not freeze a list of package names. A wider
+repo-wide check remains #24083 follow-up because the first exploratory census
+found substantial inherited debt outside this source-consumer closure.
+Resolve local `file:` paths in both
 `dependencies` and `devDependencies` relative to the declaring package;
 require an in-repository tracked target `package.json`. Walk the transitive
 closure, report cycles/invalid targets, and use a deterministic order.
@@ -42,9 +47,10 @@ violation. If the selected entry resolves under `dist/` or a literal
 package-local `compilerOptions.outDir` in a tracked `tsconfig.json`, every
 transitive consumer front must build the provider after its prerequisites and
 before consumer install/load. A name mentioned in a comment or a command
-that does not build the provider is insufficient. An `outDir` inherited
-through an unmodeled `extends` is an unsupported-format violation subject to
-the same ratchet. Type-only, `require` and subpath entries are reported
+that does not build the provider is insufficient. An inherited `outDir`
+alone is not evidence that a selected source entry is build output; stage 1
+does not guess it. Unresolvable selected ESM entry syntax is a ratcheted
+unsupported-format violation. Type-only, `require` and subpath entries are reported
 separately and not silently treated as plain ESM import entries. Test that
 `exports.import` pointing to source overrides an otherwise dist-only `main`.
 
@@ -52,8 +58,10 @@ separately and not silently treated as plain ESM import entries. Test that
 
 Compute the same deterministic violation fingerprints against the exact
 trusted merge-base metadata blobs and the candidate tree. Require the base
-commit to be an ancestor of the candidate; compare exact object IDs, not
-package-name allowlists. A new or worsened missing-install, wrong-order or
+commit to be an ancestor of the candidate; retain exact object IDs for
+input provenance and changed-file inventory, not package-name allowlists.
+Semantic missing/order keys remain stable across irrelevant BUILD comments;
+unsupported command fingerprints include the command bytes. A new or worsened missing-install, wrong-order or
 dist-entry violation fails. Existing violations may remain until separately
 repaired, and removing one passes. Missing history, unreadable blobs, path
 escape, symlink target, duplicate/ambiguous package directory, or invalid
@@ -84,6 +92,7 @@ package contracts. Run global doc-shard, boundary, corpus, CI-S19/security
 and normal plans on the final exact tree. SAT feasibility receives a bounded
 note; finite tests do not prove every possible shell command.
 
-Issue #24083 still owns stage 2 (clean ignored output before selected
-consumer BUILDs and scheduled census) and the distinct pack-time entry
+Issue #24083 still owns the broader repo-wide metadata generalization,
+stage 2 (clean ignored output before selected consumer BUILDs and scheduled
+census), and the distinct pack-time entry
 rewrite before publication. Neither is implemented or claimed here.
