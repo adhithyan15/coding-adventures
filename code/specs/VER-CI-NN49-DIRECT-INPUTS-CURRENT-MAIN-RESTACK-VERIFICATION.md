@@ -2,9 +2,10 @@
 
 ## Scope and review state
 
-**Warehouse-only. The exact selector/test/receipt tree has independent final
-review PASS at `9515180b`. Fresh-main merge, CI-S19, remote and queue
-preflight remain pending.**
+**Warehouse-only. The selector/test/receipt tree has independent pre-merge
+review PASS at `9515180b`, and actual fresh-main merge `b491d26c` has
+independent lineage/tree review PASS. Final merged receipt review PASS at
+`128ab610`; CI-S19, remote and queue preflight remain pending.**
 The branch starts at `main@f7627c1b1991a61c8008d55159dbaf6bf846ed7a`.
 Priority `e7fcb3dd`, lineage specification `70919954` and separately reviewed
 VER row relocation `46d2024a` precede the selector source. The row relocation
@@ -70,11 +71,24 @@ Fresh `main@8de2f78a` has 22 incoming Rust chief-of-staff paths and no
 intersection with the selector's scoped source or docs paths. The independently
 reviewed read-only merge of preliminary receipt sim `d3a118a0` with main8de
 has tree `ec4d4b3d`, preserves registry/test blobs and diff-check cleanliness;
-its P0 corpus merge is also clean at tree `2a0a64cc`. The actual branch merge
-and affected exact-head gate/plan renewal are pending before release. A normal
-feature-only plan on that read-only main8de merge validates 6,539/1/78,
-orphan OK, no fallback and 33/33 special jobs true (log/JSON `c47dc5a4`/
-`c53070f7`); the planned branch merge has not yet been committed.
+its P0 corpus merge is also clean at tree `2a0a64cc`. A normal feature-only
+plan on that read-only main8de merge validates 6,539/1/78, orphan OK, no
+fallback and 33/33 special jobs true (log/JSON `c47dc5a4`/`c53070f7`).
+
+The actual merge commit `b491d26c` has parents exact reviewed feature
+`b17565db` and `main@8de2f78a`, and tree `98fd1a47` equals its independently
+reviewed merge-tree. Its source/test registry blobs remain `f062baca`,
+`f2aa85aa` and `4f4ec341`. On that exact merged tree, focused production
+evaluator tests pass (`494a492a`), `go vet ./...` passes empty, compiled global
+shards pass empty, CI-S20 reports no new violations among 670 directories
+(`ac235026`), and actual boundary sync passes (`7f18a34b`). The 21-package
+full Go suite above is source-bound evidence because the incoming main changes
+only Rust chief-of-staff files; it was not rerun in full after the merge. The
+normal exact merged-head plan against main8de validates 6,539/1/78, orphan
+OK, no fallback, and all 33 special gates true (log/JSON `3b79d2dd`/
+`c53070f7`). The actual head merge-trees cleanly with queued P0 corpus fix
+(tree `8ecceb06`). Its corpus 6/6 result above is source-bound simulation,
+not an exact-stack pass.
 The Rust Graph cycle branch may be sequenced after this selector to avoid
 redundant NN49 CI; this correction addresses CI selection cost rather than
 Graph behavior. The queue request for this branch must wait after
