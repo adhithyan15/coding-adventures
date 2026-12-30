@@ -15,8 +15,8 @@ from hashlib import sha256
 from itertools import product
 from pathlib import Path
 
-from instrumented_cli import make_recording_vm_operations, run_instrumented_cli
 import test_public_cli as cli_tests
+from instrumented_cli import make_recording_vm_operations, run_instrumented_cli
 
 from scalar_affine_vm_experiment.lifecycle import (
     DEFAULT_VM_OPERATIONS,
