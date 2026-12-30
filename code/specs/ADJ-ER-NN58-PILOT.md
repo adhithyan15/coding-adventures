@@ -19,3 +19,9 @@ Validate proof behavior against the independent rule oracle. Report false and mi
 The baseline can emit several competing labels for one fragment. The selective reader uses the same NN58 pages. Fit monotone score reliability tables for each finding label on DEV. Choose a minimum reliability and winner margin that minimize extra findings while retaining at least 90% of exact baseline DEV findings. Emit the winning finding or abstain. Retain only scalar scores across page loads. The method assumes one gold finding per fragment and preserves the router, source offsets, and ADJ rules.
 
 Freeze the calibration selection before scoring TEST. Compare both decoders under learned and always-all routing. Report finding recall, extra findings and whole-program agreement. Reliability values describe DEV examples and carry no clinical interpretation.
+
+## Independently frozen challenge and corrections
+
+Freeze the digest of the separate authored challenge before evaluating either reader. Compare the locked readers on unseen co-occurrences, negation, attribution, contradictions and distractor-only encounters. Keep the authored challenge data with the local release candidate.
+
+For temporal controls, store the original findings from each source. A typed correction annotation names an earlier finding of the same field and its replacement. ADJ derives which reports are superseded before applying the ED rules to active findings. Validation rejects backwards links, unknown references, cross-field links and duplicate source names. Separate proof queries cite the correction annotation and both original observations. The temporal probe replays supplied observations without predicting chronology from the note.
