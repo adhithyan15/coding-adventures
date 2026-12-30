@@ -1,0 +1,213 @@
+warrant directed_graph v2 profile interface
+
+-- V2 port interface for the REPO01 Directed Graph pilot.
+-- directed-graph.warrant supplies the behavioral and evidence baseline.
+-- Reconcile the domain error rows and port that evidence before adopting
+-- this interface as the source for a released package.
+
+error GraphError
+  INVALID_LIMIT = 1
+  INVALID_NAME = 2
+  INVALID_LABEL = 3
+  INVALID_WEIGHT = 4
+  INVALID_PROPERTY = 5
+  INVALID_OPTION = 6
+  SELF_LOOP = 7
+  NODE_NOT_FOUND = 8
+  EDGE_NOT_FOUND = 9
+  CYCLE = 10
+  NODE_LIMIT_EXCEEDED = 11
+  EDGE_LIMIT_EXCEEDED = 12
+  PROPERTY_LIMIT_EXCEEDED = 13
+  OUTPUT_LIMIT_EXCEEDED = 14
+  INVALID_ARGUMENT = 15
+
+variant PropertyValue = Null | Flag(flag: Bool) | Number(bits: Bytes<8>) | Str(text: Bytes)
+
+record Property
+  key: Bytes
+  value: PropertyValue
+
+record Limits
+  max_nodes: Nat
+  max_edges: Nat
+  max_name_bytes: Nat
+  max_label_bytes: Nat
+  max_properties: Nat
+  max_value_bytes: Nat
+  max_property_bytes: Nat
+
+record Node
+  name: Bytes
+  properties: List<Property>
+
+record Edge
+  src: Bytes
+  dst: Bytes
+  weight: Bytes<8>
+  properties: List<Property>
+
+record Graph
+  allow_self_loops: Bool
+  limits: Limits
+  properties: List<Property>
+  nodes: List<Node>
+  edges: List<Edge>
+
+record LEdge
+  src: Bytes
+  dst: Bytes
+  label: Bytes
+
+record LabeledGraph
+  limits: Limits
+  nodes: List<Bytes>
+  edges: List<LEdge>
+
+variant Rankdir = LR | TB
+
+variant Direction = Across | Down
+
+variant AttrKey = Shape | Color | FillColor | FontColor | Style | Caption | PenWidth | Peripheries
+
+record Attr
+  key: AttrKey
+  value: Bytes
+
+record NodeAttr
+  node: Bytes
+  attrs: List<Attr>
+
+record DotOptions
+  name: Bytes
+  rankdir: Rankdir
+  node_attrs: List<NodeAttr>
+  initial: Option<Bytes>
+  max_output_bytes: Nat
+
+record MermaidOptions
+  direction: Direction
+  initial: Option<Bytes>
+  max_output_bytes: Nat
+
+port Construction
+  op new_graph(allow_self_loops: Bool, limits: Limits) -> Result<Graph, GraphError>
+    errors INVALID_LIMIT, INVALID_ARGUMENT
+  op new_labeled_graph(limits: Limits) -> Result<LabeledGraph, GraphError>
+    errors INVALID_LIMIT, INVALID_ARGUMENT
+
+port NodeStore
+  op add_node(g: Graph, name: Bytes, properties: List<Property>) -> Result<Graph, GraphError>
+    errors INVALID_NAME, INVALID_PROPERTY, NODE_LIMIT_EXCEEDED, PROPERTY_LIMIT_EXCEEDED, INVALID_ARGUMENT
+  op remove_node(g: Graph, name: Bytes) -> Result<Graph, GraphError>
+    errors NODE_NOT_FOUND, INVALID_ARGUMENT
+  op has_node(g: Graph, name: Bytes) -> Result<Bool, GraphError>
+    errors INVALID_ARGUMENT
+  op nodes(g: Graph) -> Result<List<Bytes>, GraphError>
+    errors INVALID_ARGUMENT
+
+port EdgeStore
+  op add_edge(g: Graph, src: Bytes, dst: Bytes, weight: Bytes<8>, properties: List<Property>) -> Result<Graph, GraphError>
+    errors INVALID_NAME, INVALID_WEIGHT, INVALID_PROPERTY, SELF_LOOP, NODE_LIMIT_EXCEEDED, EDGE_LIMIT_EXCEEDED, PROPERTY_LIMIT_EXCEEDED, INVALID_ARGUMENT
+  op remove_edge(g: Graph, src: Bytes, dst: Bytes) -> Result<Graph, GraphError>
+    errors EDGE_NOT_FOUND, INVALID_ARGUMENT
+  op has_edge(g: Graph, src: Bytes, dst: Bytes) -> Result<Bool, GraphError>
+    errors INVALID_ARGUMENT
+  op edges(g: Graph) -> Result<List<Edge>, GraphError>
+    errors INVALID_ARGUMENT
+  op edge_weight(g: Graph, src: Bytes, dst: Bytes) -> Result<Bytes<8>, GraphError>
+    errors EDGE_NOT_FOUND, INVALID_ARGUMENT
+  op predecessors(g: Graph, name: Bytes) -> Result<List<Bytes>, GraphError>
+    errors NODE_NOT_FOUND, INVALID_ARGUMENT
+  op successors(g: Graph, name: Bytes) -> Result<List<Bytes>, GraphError>
+    errors NODE_NOT_FOUND, INVALID_ARGUMENT
+
+port GraphAndNodeProperties
+  op graph_properties(g: Graph) -> Result<List<Property>, GraphError>
+    errors INVALID_ARGUMENT
+  op set_graph_property(g: Graph, key: Bytes, value: PropertyValue) -> Result<Graph, GraphError>
+    errors INVALID_PROPERTY, PROPERTY_LIMIT_EXCEEDED, INVALID_ARGUMENT
+  op remove_graph_property(g: Graph, key: Bytes) -> Result<Graph, GraphError>
+    errors INVALID_ARGUMENT
+  op node_properties(g: Graph, name: Bytes) -> Result<List<Property>, GraphError>
+    errors NODE_NOT_FOUND, INVALID_ARGUMENT
+  op set_node_property(g: Graph, name: Bytes, key: Bytes, value: PropertyValue) -> Result<Graph, GraphError>
+    errors INVALID_PROPERTY, NODE_NOT_FOUND, PROPERTY_LIMIT_EXCEEDED, INVALID_ARGUMENT
+  op remove_node_property(g: Graph, name: Bytes, key: Bytes) -> Result<Graph, GraphError>
+    errors NODE_NOT_FOUND, INVALID_ARGUMENT
+
+port EdgeProperties
+  op edge_properties(g: Graph, src: Bytes, dst: Bytes) -> Result<List<Property>, GraphError>
+    errors EDGE_NOT_FOUND, INVALID_ARGUMENT
+  op set_edge_property(g: Graph, src: Bytes, dst: Bytes, key: Bytes, value: PropertyValue) -> Result<Graph, GraphError>
+    errors INVALID_WEIGHT, INVALID_PROPERTY, EDGE_NOT_FOUND, PROPERTY_LIMIT_EXCEEDED, INVALID_ARGUMENT
+  op remove_edge_property(g: Graph, src: Bytes, dst: Bytes, key: Bytes) -> Result<Graph, GraphError>
+    errors EDGE_NOT_FOUND, INVALID_ARGUMENT
+
+port GraphAlgorithms
+  op has_cycle(g: Graph) -> Result<Bool, GraphError>
+    errors INVALID_ARGUMENT
+  op find_cycle(g: Graph) -> Result<Option<List<Bytes>>, GraphError>
+    errors INVALID_ARGUMENT
+  op topological_sort(g: Graph) -> Result<List<Bytes>, GraphError>
+    errors CYCLE, INVALID_ARGUMENT
+  op independent_groups(g: Graph) -> Result<List<List<Bytes>>, GraphError>
+    errors CYCLE, INVALID_ARGUMENT
+  op transitive_closure(g: Graph, name: Bytes) -> Result<List<Bytes>, GraphError>
+    errors NODE_NOT_FOUND, INVALID_ARGUMENT
+  op transitive_dependents(g: Graph, name: Bytes) -> Result<List<Bytes>, GraphError>
+    errors NODE_NOT_FOUND, INVALID_ARGUMENT
+  op affected_nodes(g: Graph, changed: List<Bytes>) -> Result<List<Bytes>, GraphError>
+    errors NODE_LIMIT_EXCEEDED, INVALID_ARGUMENT
+
+port LabeledStore
+  op add_labeled_node(g: LabeledGraph, name: Bytes) -> Result<LabeledGraph, GraphError>
+    errors INVALID_NAME, NODE_LIMIT_EXCEEDED, INVALID_ARGUMENT
+  op remove_labeled_node(g: LabeledGraph, name: Bytes) -> Result<LabeledGraph, GraphError>
+    errors NODE_NOT_FOUND, INVALID_ARGUMENT
+  op add_labeled_edge(g: LabeledGraph, src: Bytes, dst: Bytes, label: Bytes) -> Result<LabeledGraph, GraphError>
+    errors INVALID_NAME, INVALID_LABEL, NODE_LIMIT_EXCEEDED, EDGE_LIMIT_EXCEEDED, INVALID_ARGUMENT
+  op remove_labeled_edge(g: LabeledGraph, src: Bytes, dst: Bytes, label: Bytes) -> Result<LabeledGraph, GraphError>
+    errors EDGE_NOT_FOUND, INVALID_ARGUMENT
+
+port LabeledQueries
+  op has_labeled_edge(g: LabeledGraph, src: Bytes, dst: Bytes, label: Bytes) -> Result<Bool, GraphError>
+    errors INVALID_ARGUMENT
+  op edge_labels(g: LabeledGraph, src: Bytes, dst: Bytes) -> Result<List<Bytes>, GraphError>
+    errors EDGE_NOT_FOUND, INVALID_ARGUMENT
+  op labeled_edges(g: LabeledGraph) -> Result<List<LEdge>, GraphError>
+    errors INVALID_ARGUMENT
+  op labeled_successors(g: LabeledGraph, name: Bytes, label: Bytes) -> Result<List<Bytes>, GraphError>
+    errors NODE_NOT_FOUND, INVALID_ARGUMENT
+  op labeled_predecessors(g: LabeledGraph, name: Bytes, label: Bytes) -> Result<List<Bytes>, GraphError>
+    errors NODE_NOT_FOUND, INVALID_ARGUMENT
+  op underlying(g: LabeledGraph) -> Result<Graph, GraphError>
+    errors INVALID_ARGUMENT
+
+port GraphRenderer
+  op to_dot(g: Graph, options: DotOptions) -> Result<Bytes, GraphError>
+    errors INVALID_OPTION, NODE_NOT_FOUND, OUTPUT_LIMIT_EXCEEDED, INVALID_ARGUMENT
+  op to_mermaid(g: Graph, options: MermaidOptions) -> Result<Bytes, GraphError>
+    errors INVALID_OPTION, NODE_NOT_FOUND, OUTPUT_LIMIT_EXCEEDED, INVALID_ARGUMENT
+  op to_ascii_table(g: Graph, max_output_bytes: Nat) -> Result<Bytes, GraphError>
+    errors INVALID_OPTION, OUTPUT_LIMIT_EXCEEDED, INVALID_ARGUMENT
+
+port LabeledRenderer
+  op labeled_to_dot(g: LabeledGraph, options: DotOptions) -> Result<Bytes, GraphError>
+    errors INVALID_OPTION, NODE_NOT_FOUND, OUTPUT_LIMIT_EXCEEDED, INVALID_ARGUMENT
+  op labeled_to_mermaid(g: LabeledGraph, options: MermaidOptions) -> Result<Bytes, GraphError>
+    errors INVALID_OPTION, NODE_NOT_FOUND, OUTPUT_LIMIT_EXCEEDED, INVALID_ARGUMENT
+  op labeled_to_ascii_table(g: LabeledGraph, max_output_bytes: Nat) -> Result<Bytes, GraphError>
+    errors INVALID_OPTION, OUTPUT_LIMIT_EXCEEDED, INVALID_ARGUMENT
+
+port DirectedGraphFactory
+  op create_construction() -> Construction
+  op create_node_store() -> NodeStore
+  op create_edge_store() -> EdgeStore
+  op create_graph_and_node_properties() -> GraphAndNodeProperties
+  op create_edge_properties() -> EdgeProperties
+  op create_graph_algorithms() -> GraphAlgorithms
+  op create_labeled_store() -> LabeledStore
+  op create_labeled_queries() -> LabeledQueries
+  op create_graph_renderer() -> GraphRenderer
+  op create_labeled_renderer() -> LabeledRenderer

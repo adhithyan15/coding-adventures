@@ -184,6 +184,10 @@ reads this file.
 
 ## V2 entry validation
 
+[The staged v2 interface](../../fixtures/directed-graph-v2-interface/directed-graph-v2.warrant) defines the pilot ports,
+factory and explicit error rows. Use the v1 contract as the behavioral
+baseline when porting examples, claims and refusal witnesses.
+
 The `profile interface` migration adds the fieldless
 `GraphError.INVALID_ARGUMENT = 15` (DG-015). It preserves the names and ordinals
 of DG-001 through DG-014 and the TypeScript signatures for valid calls.
