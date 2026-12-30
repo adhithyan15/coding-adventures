@@ -123,6 +123,11 @@ export function defaultRepoRoot(): string {
  */
 export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
+    path: "code/packages/rust/graph/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     path: "code/packages/rust/board-vm-client/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
