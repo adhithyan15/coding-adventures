@@ -69,3 +69,26 @@ alone is not proof of interchange. C ABI,
 bindings, CNN/RNN/transformer training, GPU execution, and large-model performance
 are not provided here. See [NN38](../../../specs/NN38-native-rust-dense-framework.md)
 and the [framework roadmap](../../../learning/machine-learning/FRAMEWORK-ROADMAP.md).
+
+## Scalar Elman recurrence
+
+The Rust `scalar_elman` module trains one shared recurrent cell on
+one sequence at a time. Choose its fixed length, activation, and scalar
+input weight, recurrent weight, and bias. Each call supplies an initial
+state. Training differentiates the final half-square loss through all
+steps and commits a checked SGD update.
+
+```rust
+use neural_framework::scalar_elman::{ElmanParameters, ScalarElman};
+use neural_framework::Activation;
+
+let mut model = ScalarElman::new(
+    3,
+    ElmanParameters { input_weight: 2.0, recurrent_weight: 0.5, bias: -1.0 },
+    Activation::Relu,
+).unwrap();
+let inputs = [1.0, 2.0, 0.0];
+let before = model.train_step(&inputs, 0.0, 0.0, 0.1).unwrap();
+assert_eq!(before.prediction, 0.75);
+assert_eq!(model.predict(&inputs, 0.0).unwrap(), 0.0);
+```

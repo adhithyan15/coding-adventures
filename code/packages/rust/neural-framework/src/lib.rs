@@ -563,3 +563,6 @@ fn json_vector_value(value: &[f64]) -> JsonValue {
 fn json_grid_value(value: &Grid) -> JsonValue {
     JsonValue::Array(value.iter().map(|row| json_vector_value(row)).collect())
 }
+
+/// Fixed-length scalar Elman recurrence and training.
+pub mod scalar_elman;
