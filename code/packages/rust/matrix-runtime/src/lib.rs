@@ -63,6 +63,14 @@ pub use matrix_profile::{
 // need a separate import.
 pub use executor_protocol::BackendProfile;
 
+mod literal_broadcasts;
+pub mod tensor_layout;
+pub use literal_broadcasts::{
+    materialize_literal_broadcasts, LiteralBroadcastBudget, LiteralBroadcastError,
+    LiteralBroadcastReport,
+};
+
+
 /// The CPU executor's id — always-available fallback.  Same as
 /// [`compute_ir::CPU_EXECUTOR`] but re-exported here for callers
 /// that only depend on `matrix-runtime`.

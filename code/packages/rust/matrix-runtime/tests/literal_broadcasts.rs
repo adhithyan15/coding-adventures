@@ -295,3 +295,109 @@ fn preparation_unlocks_a_const_matmul_target_without_changing_default_planning()
         })
         .all(|executor| executor == gpu));
 }
+
+#[test]
+fn hard_byte_work_and_literal_limits_are_inclusive() {
+    let fixture = |width| {
+        let mut b = GraphBuilder::new();
+        let scalar = b.constant(
+            DType::F64,
+            Shape::from(&[1, 1]),
+            (-0.0_f64).to_bits().to_le_bytes().to_vec(),
+        );
+        let output = b.broadcast(&scalar, Shape::from(&[1024, width]));
+        b.output(&output);
+        b.build().unwrap()
+    };
+    let unlimited = LiteralBroadcastBudget {
+        added_bytes: u64::MAX,
+        index_steps: u64::MAX,
+    };
+    let mut exact = fixture(1024);
+    let report = materialize_literal_broadcasts(&mut exact, &profile(CONST), unlimited).unwrap();
+    assert_eq!(
+        (report.added_bytes, report.index_steps),
+        (8 * 1024 * 1024, 2 * 1024 * 1024)
+    );
+    let bytes = &exact.constants.last().unwrap().bytes;
+    assert_eq!(&bytes[..8], &(-0.0_f64).to_bits().to_le_bytes());
+    assert_eq!(
+        &bytes[bytes.len() - 8..],
+        &(-0.0_f64).to_bits().to_le_bytes()
+    );
+    let mut above = fixture(1025);
+    let before = above.clone();
+    assert!(matches!(
+        materialize_literal_broadcasts(&mut above, &profile(CONST), unlimited),
+        Err(LiteralBroadcastError::BudgetExceeded)
+    ));
+    assert_eq!(above, before);
+
+    let many = |count| {
+        let mut b = GraphBuilder::new();
+        let lit = b.constant(DType::U8, Shape::from(&[1]), vec![253]);
+        for _ in 0..count {
+            let result = b.broadcast(&lit, Shape::from(&[2]));
+            b.output(&result);
+        }
+        b.build().unwrap()
+    };
+    let mut allowed = many(1024);
+    assert_eq!(
+        materialize_literal_broadcasts(&mut allowed, &profile(CONST), unlimited)
+            .unwrap()
+            .folded,
+        1024
+    );
+    let mut rejected = many(1025);
+    let before = rejected.clone();
+    assert!(matches!(
+        materialize_literal_broadcasts(&mut rejected, &profile(CONST), unlimited),
+        Err(LiteralBroadcastError::BudgetExceeded)
+    ));
+    assert_eq!(rejected, before);
+}
+
+#[test]
+fn exact_word_projection_matches_independent_reverse_indexing() {
+    let mut random = 20853_u32;
+    let mut draw = || {
+        random ^= random << 13;
+        random ^= random >> 17;
+        random ^= random << 5;
+        random
+    };
+    for i in 0..96 {
+        let rank = i % 5;
+        let target: Vec<_> = (0..rank).map(|_| 1 + draw() % 4).collect();
+        let source: Vec<_> = target
+            .iter()
+            .map(|&d| if draw() % 2 == 0 { 1 } else { d })
+            .collect();
+        let words: Vec<_> = (0..source.iter().product::<u32>())
+            .map(|_| draw())
+            .collect();
+        let mut graph = static_broadcast(&source, &target, &words);
+        let mut expected = Vec::new();
+        for mut position in 0..target.iter().product::<u32>() {
+            let mut stride = 1;
+            let mut at = 0;
+            for (&target_d, &source_d) in target.iter().zip(&source).rev() {
+                if source_d > 1 {
+                    at += (position % target_d) * stride;
+                }
+                position /= target_d;
+                stride *= source_d;
+            }
+            expected.push(words[at as usize]);
+        }
+        let report = materialize_literal_broadcasts(
+            &mut graph,
+            &profile(CONST),
+            LiteralBroadcastBudget::default(),
+        )
+        .unwrap();
+        assert_eq!(report.folded, 1);
+        expect_folded_bytes(&graph, 1, &expected);
+    }
+}

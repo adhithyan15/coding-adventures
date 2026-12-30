@@ -89,6 +89,15 @@ The planner naturally:
 These behaviours are all consequences of one cost function — no
 special-case logic.
 
+## Prepare a frozen graph for a selected target
+
+When a selected profile accepts Const but lacks Broadcast,
+`materialize_literal_broadcasts(&mut graph, &profile, budget)`
+can prepare literal operands before ordinary planning. It preserves
+existing tensor bindings and bounds newly added bytes and coordinate
+work. Broadcasts that depend on runtime data stay in the graph.
+See [bounded literal preparation](../../../specs/MX04-literal-broadcast-preparation.md).
+
 ## Inspectable
 
 `ComputeGraph::dump()` shows every transfer with its estimated cost.

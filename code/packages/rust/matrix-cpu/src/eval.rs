@@ -225,27 +225,12 @@ pub fn matmul_u8(a: &[u8], b: &[u8], c: &mut [u8], m: usize, k: usize, n: usize)
     }
 }
 
+// Preserve the CPU evaluator's public helpers while sharing the same byte
+// layout implementation with literal preparation.
+use matrix_runtime::tensor_layout::unravel_with_strides;
+pub use matrix_runtime::tensor_layout::{broadcast_bytes, numel, ravel, row_major_strides};
+
 // ──────────────────────────── Reduction helpers ────────────────────────────
-
-/// Compute strides for a row-major shape.  `dims = [d0, d1, ..., dr-1]` →
-/// `strides = [d1*d2*...*dr-1, d2*...*dr-1, ..., 1]`.
-pub fn row_major_strides(dims: &[u32]) -> Vec<usize> {
-    let r = dims.len();
-    if r == 0 {
-        return Vec::new();
-    }
-    let mut strides = vec![0usize; r];
-    strides[r - 1] = 1;
-    for i in (0..r - 1).rev() {
-        strides[i] = strides[i + 1] * dims[i + 1] as usize;
-    }
-    strides
-}
-
-/// Total number of elements in a shape.
-pub fn numel(dims: &[u32]) -> usize {
-    dims.iter().map(|&d| d as usize).product()
-}
 
 /// Decompose a flat index into multidim coordinates per `dims`.
 // Public index-decomposition helper in this internal module; kept as part of the
@@ -260,11 +245,6 @@ pub fn unravel(mut flat: usize, dims: &[u32]) -> Vec<usize> {
         flat /= d;
     }
     coords
-}
-
-/// Compose multidim coordinates into a flat row-major index.
-pub fn ravel(coords: &[usize], strides: &[usize]) -> usize {
-    coords.iter().zip(strides.iter()).map(|(c, s)| c * s).sum()
 }
 
 /// Reduce f32 along the given axes using `fold` (initialized at `init`).
@@ -542,23 +522,6 @@ pub fn reduce_u8(
     (acc, out_dims)
 }
 
-/// Helper: decompose flat index using precomputed strides.
-// Explicit `if divisor == 0` guard is intentional (and clearer than checked_div here); allow the 1.97 manual_checked_ops lint.
-#[allow(clippy::manual_checked_ops)]
-fn unravel_with_strides(flat: usize, strides: &[usize], rank: usize) -> Vec<usize> {
-    let mut coords = vec![0usize; rank];
-    let mut remainder = flat;
-    for i in 0..rank {
-        if strides[i] == 0 {
-            coords[i] = 0;
-        } else {
-            coords[i] = remainder / strides[i];
-            remainder %= strides[i];
-        }
-    }
-    coords
-}
-
 // ──────────────────────────── Transpose ────────────────────────────
 
 pub fn transpose_bytes(
@@ -580,32 +543,6 @@ pub fn transpose_bytes(
             .copy_from_slice(&input[flat_in * elem_bytes..(flat_in + 1) * elem_bytes]);
     }
     (out, out_dims)
-}
-
-// ──────────────────────────── Broadcast ────────────────────────────
-
-pub fn broadcast_bytes(
-    input: &[u8],
-    in_dims: &[u32],
-    target_dims: &[u32],
-    elem_bytes: usize,
-) -> Vec<u8> {
-    let n = numel(target_dims);
-    let mut out = vec![0u8; n * elem_bytes];
-    let in_strides = row_major_strides(in_dims);
-    let target_strides = row_major_strides(target_dims);
-    for flat_t in 0..n {
-        let t_coords = unravel_with_strides(flat_t, &target_strides, target_dims.len());
-        let in_coords: Vec<usize> = t_coords
-            .iter()
-            .zip(in_dims.iter())
-            .map(|(c, &d)| if d == 1 { 0 } else { *c })
-            .collect();
-        let flat_in = ravel(&in_coords, &in_strides);
-        out[flat_t * elem_bytes..(flat_t + 1) * elem_bytes]
-            .copy_from_slice(&input[flat_in * elem_bytes..(flat_in + 1) * elem_bytes]);
-    }
-    out
 }
 
 // ──────────────────────────── Slice ────────────────────────────
@@ -870,6 +807,19 @@ mod tests {
         write_f32_vec(&mut input, &xs);
         let out = cast(&input, DType::F32, DType::U8, 3);
         assert_eq!(out, vec![0u8, 100u8, 255u8]);
+    }
+
+    #[test]
+    fn broadcast_reads_only_logical_input_prefix() {
+        let words = [0x8000_0000_0000_0000_u64, 0x7ff8_0000_0000_1234, 42];
+        let backing: Vec<_> = words.into_iter().flat_map(u64::to_le_bytes).collect();
+        let actual = broadcast_bytes(&backing, &[2, 1], &[2, 3], 8);
+        let expected: Vec<_> = [words[0]; 3]
+            .into_iter()
+            .chain([words[1]; 3])
+            .flat_map(u64::to_le_bytes)
+            .collect();
+        assert_eq!(actual, expected);
     }
 
     #[test]
