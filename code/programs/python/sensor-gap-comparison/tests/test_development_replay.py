@@ -496,9 +496,8 @@ def test_public_replay_streams_role_means_without_materialized_error_tuples(
         sys.setprofile(previous)
 
     assert replay.diagnostic.failed_seeds == ()
-    assert [(row.train_count, row.validation_count) for row in replay.learned_seeds] == [
-        (153, 153),
-        (153, 153),
-        (153, 153),
+    counts = [
+        (row.train_count, row.validation_count) for row in replay.learned_seeds
     ]
+    assert counts == [(153, 153), (153, 153), (153, 153)]
     assert materialized_float_collections == []
