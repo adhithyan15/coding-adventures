@@ -1,0 +1,12 @@
+# Preserve the byte-exact section boundaries of the historical changelog.
+CHANGELOG.d/00020-0-2-0-2026-05-04-f4db1f60.md whitespace=-blank-at-eof
+CHANGELOG.d/00030-0-3-0-2026-05-04-a7765b79.md whitespace=-blank-at-eof
+CHANGELOG.d/00040-0-4-0-2026-05-05-b200ef25.md whitespace=-blank-at-eof
+CHANGELOG.d/00050-0-5-0-2026-05-05-f5283ab5.md whitespace=-blank-at-eof
+CHANGELOG.d/00060-0-6-0-2026-05-05-4355db02.md whitespace=-blank-at-eof
+CHANGELOG.d/00070-0-7-0-2026-05-05-16405496.md whitespace=-blank-at-eof
+CHANGELOG.d/00080-0-8-0-2026-05-05-ba11ac7b.md whitespace=-blank-at-eof
+CHANGELOG.d/00090-0-9-0-2026-05-13-0d95bfd9.md whitespace=-blank-at-eof
+CHANGELOG.d/00100-0-10-0-2026-05-13-692cad0d.md whitespace=-blank-at-eof
+CHANGELOG.d/00110-UNRELEASED-MX12-F64-DTYPE-f1ef8a1d.md whitespace=-blank-at-eof
+CHANGELOG.d/_meta.md whitespace=-blank-at-eof
