@@ -28,6 +28,15 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+it("assertProperty runs the default number of generated cases without options", () => {
+  let cases = 0;
+  assertProperty(new Gen(() => true), (value) => {
+    cases++;
+    return value;
+  });
+  expect(cases).toBe(100);
+});
+
 function getField(record: Record, fieldName: string): Value {
   const val = record.fields.get(fieldName);
   if (!val) {

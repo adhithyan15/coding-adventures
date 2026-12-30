@@ -4,6 +4,7 @@
  * file.  never-pass.test.ts proves the same rules on the real node host.
  */
 import { describe, it } from "node:test";
+import { throws } from "node:assert/strict";
 import { expect } from "../dist/matchers.js";
 import {
   armSabotage,
@@ -54,6 +55,7 @@ const context = (names: { name: string; fullName?: string }) => {
 
 describe("never-pass on an injected host", () => {
   it("counts only the body's own assertions", async () => {
+    throws(() => armSabotage("never-pass"), { message: "armSabotage: never-pass needs the async host" });
     armSabotage("never-pass", host);
 
     const asserted = context({ name: "a" });
