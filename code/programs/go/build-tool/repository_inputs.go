@@ -1130,6 +1130,17 @@ const (
 )
 
 var repositoryInputConsumers = []repositoryInputConsumer{
+	// UI95 W1: the contract gate's tests compile the three pilot contracts and
+	// the components they describe, which live outside the crate. A change to
+	// any of them re-runs the gate, and only the gate: this is the package-local
+	// check that stands in for a repository-wide CI job.
+	{
+		name: "rust/mosaic-warrant-gate", language: "rust",
+		inputs:  "the Mosaic pilot contracts and the piloted toolkit components",
+		matches: isMosaicPilotContractInput,
+		paths:   []string{mosaicPilotManifestPath},
+		globs:   mosaicPilotContractInputGlobs,
+	},
 	// NETSIM-001: the Python deterministic-link tests read these exact shared
 	// schema and conformance vectors. Keep selection and fallback cache inputs
 	// registered together so fixture-only edits cannot reuse stale results.
@@ -3460,6 +3471,40 @@ func historicalUnixBuildOcamlSwiftRow(language string) repositoryInputConsumer {
 		matches:  exactRepositoryPath(historicalUnixBuildOcamlSwiftPath),
 		paths:    []string{historicalUnixBuildOcamlSwiftPath},
 	}
+}
+
+const (
+	mosaicPilotManifestPath = "code/packages/mosaic/mosaic-pkg-toolkit/mosaic-package.toml"
+	mosaicPilotSourcePrefix = "code/packages/mosaic/mosaic-pkg-toolkit/src/"
+	mosaicPilotSpecPrefix   = "code/specs/contracts/mosaic-pilot-"
+)
+
+// mosaicPilotExports are the components whose pilot contracts
+// mosaic-warrant-gate checks.
+var mosaicPilotExports = []string{"Button", "SegmentedControl", "Accordion"}
+
+// mosaicPilotContractInputGlobs is isMosaicPilotContractInput, without the
+// manifest, as globs.
+var mosaicPilotContractInputGlobs = func() []string {
+	globs := []string{mosaicPilotSpecPrefix + "*/**"}
+	for _, export := range mosaicPilotExports {
+		globs = append(globs, mosaicPilotSourcePrefix+export+".*")
+	}
+	return globs
+}()
+
+// isMosaicPilotContractInput selects by prefix, so a new theme, a hostile
+// stories file or a new pilot directory is seen without editing this list.
+func isMosaicPilotContractInput(changed string) bool {
+	if changed == mosaicPilotManifestPath || strings.HasPrefix(changed, mosaicPilotSpecPrefix) {
+		return true
+	}
+	for _, export := range mosaicPilotExports {
+		if strings.HasPrefix(changed, mosaicPilotSourcePrefix+export+".") {
+			return true
+		}
+	}
+	return false
 }
 
 func exactRepositoryPath(expected string) func(string) bool {

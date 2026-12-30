@@ -22,7 +22,7 @@ Compose), shown in each host's `HostSurface`.
 | subsystem | crates | state | largest gaps |
 |---|---|---|---|
 | HTML tokenizer | `html-lexer` | html5lib tokenizer suite: 6,806 upstream cases, 0 missing, exact tokens and error codes | error positions only spot-checked |
-| HTML tree builder | `html-parser` | WPT tree-construction: 2,654 local cases pass (1 upstream case missing, `template.dat:124`) | see §2: not structured on the spec, partly test-shaped |
+| HTML tree builder | `html-parser` | WPT tree-construction: 2,647 of 2,655 local cases pass, no upstream case missing (updated 2026-12-28; the 8 declared expected failures are 6 scripted cases, `template.dat:124` and `tricky01.dat:8`) | see §2: not structured on the spec, partly test-shaped |
 | Byte decoding | none | missing | no BOM / HTTP charset / `<meta>` prescan / windows-1252 fallback; callers use `from_utf8_lossy` |
 | DOM | `dom-core` (177 lines) | minimal owned tree | no node identity, parent links, mutation, events, template fragments, serialization |
 | CSS syntax | `css-lexer`, `css-parser` | grammar-driven | not CSS Syntax Level 3 tokenization and error recovery |

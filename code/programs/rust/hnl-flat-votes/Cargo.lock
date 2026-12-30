@@ -51,6 +51,7 @@ dependencies = [
 name = "hnl-bricks-mem"
 version = "0.1.1"
 dependencies = [
+ "coding_adventures_sha256",
  "hnl-bricks-comb",
  "hnl-builder",
 ]

@@ -14,6 +14,17 @@ name = "coding_adventures_bounded_json"
 version = "0.1.0"
 
 [[package]]
+name = "coding_adventures_sha256"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_zeroize",
+]
+
+[[package]]
+name = "coding_adventures_zeroize"
+version = "0.1.1"
+
+[[package]]
 name = "cpu-lockstep"
 version = "0.1.0"
 dependencies = [
@@ -61,6 +72,7 @@ dependencies = [
 name = "hnl-bricks-mem"
 version = "0.1.1"
 dependencies = [
+ "coding_adventures_sha256",
  "hnl-bricks-comb",
  "hnl-builder",
 ]

@@ -7,6 +7,11 @@
 
 ## Unreleased
 
+- **New bricks (ING05 B2, #21578): `read-reg` and `rom-image`.** `read_reg*` is the register of a
+  synchronous read (`clk rst en d -> q`). `rom_image*` builds a ROM from gates: the image is a
+  parameter, the table a shared `MUX2` decision diagram (capped at 32,768 nodes), the module name
+  carries 12 hex digits of the image digest, `read` is `async` or `sync1` (registered address).
+  Every bad parameter is a typed error. New dependency: `coding_adventures_sha256`.
 - **Fix: the release envelope no longer fails on a busy runner.**
   `tests/hostile_release.rs` asserted 2 s of wall clock per shape. It failed 6
   of 13 scheduled main runs (issue #22497) with the code unchanged, each time

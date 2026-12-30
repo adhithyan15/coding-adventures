@@ -13,11 +13,14 @@
 //! | `dir_dff_r`, `dir_dff_s`, `dir_dff_rs`, `dir_vec_clk` | the directed asynchronous sequences of spec section 7 |
 //! | `glitch` | the hazard example of spec section 2.2 |
 //! | `tz_*` | time zero (spec section 2.3): tied pins, no poke |
+//! | `rom_image_a8_d8_async_*` | the registered `rom-image` brick (ING05 B2): its **gold model is a Verilog `case` table written from the image**, not from the netlist, so the equivalence vote compares the gates with the image |
 //!
 //! Every entry's module name equals its entry name, so the file is
 //! `<name>.v` and Verilator's `DECLFILENAME` style check is satisfied
 //! without a waiver.
 
+use hnl_bricks_mem::{rom_image_module, RomImageCfg, RomRead};
+use hnl_builder::NetlistBuilder;
 use hnl_flat::{read, CellKind, FlatNetlist, FlopKind, Limits};
 
 use crate::builder::NetBuilder;
@@ -42,6 +45,9 @@ pub struct Entry {
     /// The hazard example: the writer's Verilog is expected to *disagree* with
     /// the reference in an event simulation.
     pub expect_disagree: bool,
+    /// A gold model that does not come from the netlist (the `rom-image` entry: a `case` table
+    /// written from the image).  `None`: the gold model is built from the `hnl-aig` cut.
+    pub gold: Option<String>,
 }
 
 fn entry(name: &str, role: &'static str, net: FlatNetlist, events: Vec<Event>) -> Entry {
@@ -53,6 +59,7 @@ fn entry(name: &str, role: &'static str, net: FlatNetlist, events: Vec<Event>) -
         poke: true,
         time_zero: false,
         expect_disagree: false,
+        gold: None,
     }
 }
 
@@ -85,7 +92,64 @@ pub fn corpus() -> Result<Vec<Entry>, String> {
     ] {
         v.push(time_zero(name, kind, r, s)?);
     }
+    v.push(rom_image()?);
     Ok(v)
+}
+
+// -------------------------------------------------------------- rom_image ---
+
+/// The image of the real registered `rom-image` set (`brick-proofs/src/bricks/rom_image.rs`):
+/// 240 words of a test pattern, addresses 240 to 255 unprogrammed.  A copy, and it cannot drift
+/// unseen: the module name carries the image's digest, and `brick-proofs` compares this entry's
+/// record with the module digest of its claim.
+fn rom_words() -> Vec<u64> {
+    (0..240u64)
+        .map(|a| ((a * a + 7 * a + 0x3E) ^ (a >> 4)) & 0xFF)
+        .collect()
+}
+
+/// The image as a Verilog `case` table.  Nothing here looks at the netlist.
+fn case_table(name: &str, words: &[u64]) -> String {
+    let mut v = format!(
+        "// Gold model written from the ROM image: a case table.\nmodule {name} (\\addr , \\data );\n  input [7:0] \\addr ;\n  output [7:0] \\data ;\n  reg [7:0] \\data ;\n  always @* begin\n    case (\\addr )\n"
+    );
+    for (a, w) in words.iter().enumerate() {
+        v.push_str(&format!("      8'h{a:02x}: \\data = 8'h{w:02x};\n"));
+    }
+    v.push_str("      default: \\data = 8'h00;\n    endcase\n  end\nendmodule\n");
+    v
+}
+
+fn rom_image() -> Result<Entry, String> {
+    let words = rom_words();
+    let cfg = RomImageCfg {
+        addr_w: 8,
+        data_w: 8,
+        image: words.clone(),
+        read: RomRead::Async,
+    };
+    let mut b = NetlistBuilder::new("brick_unused_root");
+    let name = rom_image_module(&mut b, &cfg);
+    let mut nl = b.finish().map_err(|e| format!("rom_image: {e:?}"))?;
+    nl.top = name.clone();
+    let net = hnl_flat::from_netlist(&nl).map_err(|e| format!("from_netlist: {e}"))?;
+    // Every address, one bit changing at a time (a Gray-code walk).
+    let mut events = vec![set(0, 0, false)];
+    let mut prev = 0u32;
+    for n in 1..256u32 {
+        let g = n ^ (n >> 1);
+        events.push(set(0, (g ^ prev).trailing_zeros(), g & (g ^ prev) != 0));
+        prev = g;
+    }
+    let gold = case_table(&name, &words);
+    let mut e = entry(
+        &name,
+        "the registered rom-image brick; gold is a case table written from the image",
+        net,
+        events,
+    );
+    e.gold = Some(gold);
+    Ok(e)
 }
 
 // ---------------------------------------------------------------- Ingot-4 ---

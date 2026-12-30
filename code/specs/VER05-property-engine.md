@@ -185,6 +185,48 @@ Extending the TF01 failure schema (§6), property testing registers four closed 
     ```
   - The full reproducer bundle (`seed`, inputs, stack trace) is written to a secured, non-public artifact store outside public repository logs.
 
+### 5.3 Budgets (`max_retries`, `max_shrink_steps`, timeouts)
+
+In the Rust lane both entry points honour `max_retries` and
+`max_shrink_steps`: `check_property` is `check_property_with` with no step or
+time limit. (It used to ignore both fields. Honouring them, rather than
+refusing them, leaves no setting that is silently ignored and needs no change
+from a caller. A run that passed before draws the same cases and still passes.)
+
+- **`max_retries`.** When a generator returns `property-exhausted` for a case,
+  the engine draws again up to `max_retries` more times before failing with
+  `property-exhausted`. Any other generator error fails at once.
+- **`max_shrink_steps`.** The shrinker is caller code, so the engine bounds it
+  through the predicate it is given: after `max_shrink_steps` candidates have
+  been accepted (predicate answered "still fails"), every further candidate is
+  answered "passes". Asking again about the current witness (the last accepted
+  candidate, at first the original) is not a step, so that a shrinker which
+  restarts on each part of a value keeps its progress once the budget is
+  spent. The witness is recognised by its `Debug` form, which need not be
+  injective, so at most `max_shrink_steps + 1` such answers are given free.
+  `0` means the shrinker is not called. The reported step
+  count never exceeds the budget. Once the budget is spent the witness is not
+  known to be minimal: the message names it `best=`, not `minimal=`, and says
+  that shrinking was cut. `minimal=` means the shrinker stopped by itself: a
+  shrinker that panicked or returned a passing value also gives `best=`, with
+  "shrinking aborted". Stopping by itself does not prove that no smaller input
+  fails.
+- **`property-timeout`.** `check_property_with` gives the property a
+  cooperative `ExecBudget`, which the property polls with `tick()` in its
+  loops. `max_steps = n` allows `n` ticks per evaluation and is
+  deterministic, so a timeout replays exactly. A deadline needs a clock
+  injected by the caller (the engine reads none) and is checked at every tick
+  and again when the property returns. A tripped budget unwinds out of the
+  property without running the panic hook; if the property swallows that
+  unwind the trip is still remembered. A `tick()` made while the thread is
+  already unwinding only records the trip. (The fuzz engine's guarded runner
+  has its own handle with the same step semantics, `StepCounter`, VER06
+  §9.5.) An evaluation that trips the budget fails with
+  `property-timeout`, and the input is shrunk while it still times out. A
+  property that never ticks and never returns is not detected. While shrinking
+  a counterexample, a candidate that times out does not count as the same
+  failure.
+
 ---
 
 ## 6. The `pbt-v1` Conformance Corpus Specification
@@ -239,9 +281,10 @@ The tests are `code/packages/rust/test-bootstrap/tests/pbt_properties.rs`
 2. The reported minimal witness is **re-verified**: the engine calls the
    property on the shrinker's result and reports it only if the property still
    fails. If the shrinker returns a passing value, panics, or hits a property
-   that panics on smaller input, the engine reports the *original* falsifying
-   candidate with zero shrink steps. The verdict is `property-counterexample`
-   in every case; the witness is always a real counterexample.
+   that panics on smaller input, the engine reports the last candidate it
+   accepted (re-verified), or the *original* with zero shrink steps if it
+   accepted none. The verdict is `property-counterexample` in every case; the
+   witness is always a real counterexample.
 3. A generator error is `property-exhausted`; a panic in the property is
    `property-panic`; any falsification is `property-counterexample`. No path
    returns `Pass` other than "every case evaluated and held".
@@ -308,5 +351,5 @@ guarantees a **local minimum**, which is the contract:
 | 2 | §5.1 / §4.4 witness is a counterexample | shrinker result was trusted; `num_tests == 0` passed | Fixed (7.1) |
 | 3 | §5.2 SHA-256 digest of the reproducer bundle | CI message carries `repro-fnv`, a 64-bit FNV-1a of `iter;steps;shrunk` and also prints `iteration` and `steps`; the digest preimage space is tiny, so it is **brute-forceable**, which a SHA-256 of the same low-entropy string would also be | Open caveat: a keyed digest (HMAC with a private key) is the only real fix; not implemented. CI output must still be treated as potentially revealing for small input domains |
 | 4 | §3.1 lists `gen_nat`, `gen_ascii` | Not implemented (`Gen::bounded` covers `gen_nat`) | Open: spec lists them, nothing consumes them |
-| 5 | §5.1 `property-timeout` | Registered but never produced; `PbtOptions.max_retries` and `max_shrink_steps` are not read by `check_property` (budgets live in the caller's shrinker and filters) | Open: documented, harmless |
+| 5 | §5.1 `property-timeout` | Was registered but never produced; `PbtOptions.max_retries` and `max_shrink_steps` were not read by `check_property` | Fixed: both entry points honour both fields; only `check_property_with` can time out (§5.3) |
 | 6 | §4.3 chunk removal by powers of two | Bisection then single-element deletion | Equivalent guarantee (1-minimal), recorded |

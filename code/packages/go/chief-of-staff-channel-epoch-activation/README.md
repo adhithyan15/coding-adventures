@@ -58,6 +58,27 @@ activated, err := store.ActivatePreparedEpoch(definition, newEpoch)
 reservation, err := store.ReservePublishUsingActiveEpoch(definition, request, plaintext)
 ```
 
+## Recovering a publish reservation
+
+Keep the header that `ReservePublishUsingActiveEpoch` returns. To give that
+publish up, release exactly your own reservation:
+
+```go
+reservation, err := store.ReservePublishUsingActiveEpoch(definition, request, plaintext)
+// ... the publish fails ...
+abandoned, err := store.AbandonPendingAt(reservation.Header.Sequence())
+```
+
+`abandoned == false` means your reservation is no longer the pending one. It
+does not mean "not published". Check the message slot at your sequence before
+publishing again.
+
+The D18T profile also allows retrying a failed commit; this Go port has no
+commit step of its own, so there is nothing here to retry.
+
+The unconditional `AbandonPending` is unsafe for recovery: it can clear another
+writer's newer reservation.
+
 `NewStore` refuses custody that reports `Durable() == false`. Use
 `NewStoreForTesting` with `InMemoryKeyCustody` in tests — that type honestly
 declares itself non-durable, so it cannot be wired into a real channel by

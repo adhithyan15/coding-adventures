@@ -87,6 +87,41 @@ public static class MosaicHost
 
     public static string ApplyProps(VentureChrome component)
     {
+        try
+        {
+            return MountBrowser(component);
+        }
+        catch (Exception error)
+        {
+            // The generated shell turns this into status text and keeps the
+            // window open, so record it where an acceptance run can read it.
+            // Only the type: a message can name a file path or a URL.
+            if (AcceptancePhaseReporting)
+            {
+                ReportAcceptancePhase($"apply-props-failed: {error.GetType().Name}");
+                if (error is DllNotFoundException)
+                {
+                    ReportMissingBridge();
+                }
+            }
+            throw;
+        }
+    }
+
+    // A DllNotFoundException does not say which half is missing. "False" means
+    // the bridge was never put beside the executable; "True" means it is there
+    // and something it depends on could not be loaded. Only the file name is
+    // recorded, never a folder.
+    private static void ReportMissingBridge()
+    {
+        var file = Native.Library + ".dll";
+        var beside = System.IO.File.Exists(
+            System.IO.Path.Combine(AppContext.BaseDirectory, file));
+        ReportAcceptancePhase($"native-load-failed file={file} beside-exe={beside}");
+    }
+
+    private static string MountBrowser(VentureChrome component)
+    {
         ReportAcceptancePhase("apply-props-entered");
         EnsureBrowser();
         if (browser == IntPtr.Zero)
@@ -1163,7 +1198,34 @@ public static class MosaicHost
 
         var startUrl = Environment.GetEnvironmentVariable("VENTURE_START_URL")
             ?? "http://info.cern.ch/";
-        browser = Native.New(startUrl, ViewportWidth, ViewportHeight);
+        if (!AcceptancePhaseReporting)
+        {
+            browser = Native.New(startUrl, ViewportWidth, ViewportHeight);
+            return;
+        }
+
+        // An acceptance run: have the bridge name each step of construction.
+        // The marker starts a launch section; every render appends to the log
+        // afterwards, so a reader looks for the last marker.
+        ReportAcceptancePhase("launch-started");
+        Native.PhaseCallback report = phase =>
+        {
+            // Rust calls this. An exception must not unwind into it, whatever
+            // its type, and a lost diagnostic line is the only cost.
+            try
+            {
+                ReportAcceptancePhase(Marshal.PtrToStringUTF8(phase) ?? string.Empty);
+            }
+            catch (Exception)
+            {
+            }
+        };
+        ReportAcceptancePhase("native-new-calling");
+        browser = Native.NewReporting(startUrl, ViewportWidth, ViewportHeight, report);
+        GC.KeepAlive(report);
+        ReportAcceptancePhase(browser == IntPtr.Zero
+            ? "native-new-returned-null"
+            : "native-new-returned");
     }
 
     private static string ApplyResponse(VentureChrome component, JsonDocument? response)
@@ -1352,7 +1414,10 @@ public static class MosaicHost
             }
 
             var required = Native.RenderBgra(browser, null, 0, out var width, out var height);
-            ReportAcceptancePhase("render-size-read");
+            if (AcceptancePhaseReporting)
+            {
+                ReportAcceptancePhase($"render-size-read bytes={required} {width}x{height}");
+            }
             if (required == 0 || width == 0 || height == 0 || required > int.MaxValue)
             {
                 return;
@@ -1769,23 +1834,38 @@ public static class MosaicHost
         System.IO.File.WriteAllText(path, "{\"backend\":\"xaml\",\"status\":\"ready\"}\n");
     }
 
+    // Phase lines are written only in an acceptance run. Callers that would
+    // have to build a line first ask here, so an ordinary run builds nothing.
+    private static bool AcceptancePhaseReporting =>
+        !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(
+            "VENTURE_BROWSER_ACCEPTANCE_DIAGNOSTIC_PATH"));
+
     private static void ReportAcceptancePhase(string phase)
     {
-        var path = Environment.GetEnvironmentVariable(
-            "VENTURE_BROWSER_ACCEPTANCE_DIAGNOSTIC_PATH");
-        if (string.IsNullOrWhiteSpace(path))
+        try
         {
-            return;
-        }
+            var path = Environment.GetEnvironmentVariable(
+                "VENTURE_BROWSER_ACCEPTANCE_DIAGNOSTIC_PATH");
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return;
+            }
 
-        System.IO.File.WriteAllText(
-            path,
-            JsonSerializer.Serialize(new { backend = "xaml", phase }) + "\n");
+            // One line per step, so a stalled launch shows the path it took.
+            System.IO.File.AppendAllText(
+                path,
+                JsonSerializer.Serialize(new { backend = "xaml", phase }) + "\n");
+        }
+        catch (Exception error)
+        {
+            // A diagnostic must never stop the app, or unwind into the bridge.
+            System.Diagnostics.Debug.WriteLine($"Venture phase log: {error.GetType().Name}");
+        }
     }
 
     private static class Native
     {
-        private const string Library = "venture_browser_windows";
+        internal const string Library = "venture_browser_windows";
 
         [DllImport(Library, EntryPoint = "venture_browser_windows_new",
             CallingConvention = CallingConvention.Cdecl)]
@@ -1793,6 +1873,17 @@ public static class MosaicHost
             [MarshalAs(UnmanagedType.LPUTF8Str)] string startUrl,
             double width,
             double height);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal delegate void PhaseCallback(IntPtr phase);
+
+        [DllImport(Library, EntryPoint = "venture_browser_windows_new_reporting",
+            CallingConvention = CallingConvention.Cdecl)]
+        internal static extern IntPtr NewReporting(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string startUrl,
+            double width,
+            double height,
+            PhaseCallback report);
 
         [DllImport(Library, EntryPoint = "venture_browser_windows_apply_props",
             CallingConvention = CallingConvention.Cdecl)]

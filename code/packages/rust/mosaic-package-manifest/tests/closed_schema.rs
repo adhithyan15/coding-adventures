@@ -80,6 +80,10 @@ kinds = ["files.save"]
 
 [kernel]
 version = "1"
+
+[contracts]
+warrant = "1"
+missing = []
 "#;
 
 /// `(table, keys)` rows of the spec; `""` is the top level.
@@ -102,7 +106,7 @@ fn roster() -> Vec<(&'static str, Vec<&'static str>)> {
             (table, ticked(cells[3]))
         })
         .collect();
-    assert_eq!(rows.len(), 13, "a row was added or lost: update the tests");
+    assert_eq!(rows.len(), 14, "a row was added or lost: update the tests");
     rows
 }
 
@@ -206,6 +210,7 @@ per_table! {
     host_effects_files: "host_effects.files", "tagret" => "target";
     host_effects_handlers: "host_effects.handlers", "Kinds" => "kinds";
     kernel: "kernel", "verison" => "version";
+    contracts: "contracts", "mising" => "missing";
 }
 
 #[test]
@@ -601,4 +606,46 @@ fn property_random_nesting_never_aborts() {
         .expect("thread")
         .join()
         .expect("no panic");
+}
+
+// ---------------------------------------------------------------------------
+// `[contracts]` (UI95 §7.1)
+// ---------------------------------------------------------------------------
+
+const PACKAGE_ONLY: &str = "[package]\nname = \"probe\"\nversion = \"0.1.0\"\n\
+description = \"d\"\nlicense = \"MIT\"\n[components]\nexports = [\"Probe\"]\n\
+[kernel]\nversion = \"1\"\n";
+
+#[test]
+fn contracts_are_absent_until_adopted_and_read_when_present() {
+    assert_eq!(parse(PACKAGE_ONLY).expect("parses").contracts, None);
+    let source = format!("{PACKAGE_ONLY}[contracts]\nwarrant = \"1\"\nmissing = [\"Probe\"]\n");
+    let contracts = parse(&source).expect("parses").contracts.expect("adopted");
+    assert_eq!(contracts.warrant, "1");
+    assert_eq!(contracts.missing, ["Probe"]);
+}
+
+#[test]
+fn a_malformed_contracts_section_is_refused_with_the_reason() {
+    for (body, reason) in [
+        ("missing = []\n", "`warrant` must be \"1\""),
+        ("warrant = \"2\"\nmissing = []\n", "`warrant` must be \"1\""),
+        ("warrant = 1\nmissing = []\n", "`warrant` must be \"1\""),
+        ("warrant = \"1\"\n", "`missing` must be an array"),
+        (
+            "warrant = \"1\"\nmissing = \"Probe\"\n",
+            "`missing` must be an array",
+        ),
+        (
+            "warrant = \"1\"\nmissing = [1]\n",
+            "`missing` must be an array",
+        ),
+        (
+            "warrant = \"1\"\nmissing = [\"A\", \"A\"]\n",
+            "`missing` lists a name twice",
+        ),
+    ] {
+        let error = parse(&format!("{PACKAGE_ONLY}[contracts]\n{body}")).expect_err(body);
+        assert!(error.to_string().contains(reason), "{body}: {error}");
+    }
 }

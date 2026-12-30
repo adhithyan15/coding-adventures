@@ -79,6 +79,7 @@ on:
       - "code/sites/blog/README.md"
       - "code/sites/landing-page/README.md"
       - ".github/workflows/deploy-products.yml"
+      - ".github/actions/setup-chrome/**"
   push:
     branches: [main]
     paths:
@@ -142,6 +143,7 @@ on:
       - "code/sites/blog/README.md"
       - "code/sites/landing-page/README.md"
       - ".github/workflows/deploy-products.yml"
+      - ".github/actions/setup-chrome/**"
   # PF-019: the "Now building" feed is generated from history, so the site is
   # redeployed daily even when no products-site file changed.  A schedule only
   # ever runs on the default branch.
@@ -234,19 +236,14 @@ jobs:
           if grep -R "forme-asset:" code/sites/products/dist; then exit 1; fi
           if grep -R "<script" code/sites/products/dist; then exit 1; fi
 
-      # setup-chrome's install-dependencies runs its own apt index update,
-      # outside apt-install.sh, so a preinstalled vendor source that 403s
-      # (packages.microsoft.com, 2026-12-16) failed this job although Chrome's
-      # libraries come from the Ubuntu archive. Prune the unused sources first
-      # with the same allowlist the wrapper uses; prune-only stops before apt.
-      - name: Prune unused apt sources before Chrome dependencies
-        timeout-minutes: 2
-        shell: bash
-        run: APT_PRUNE_ONLY=1 bash code/scripts/ci/apt-install.sh
-
+      # Chrome for Testing, downloaded by our own code and checked against a
+      # SHA-256 in .github/actions/setup-chrome/checksums.json. On Linux its
+      # shared libraries come through apt-install.sh, which prunes vendor apt
+      # sources first (a packages.microsoft.com 403 once failed this job).
       - name: Install reviewed Chrome for Testing
         id: chrome
-        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        timeout-minutes: 20  # apt can stall on a mirror; fail fast, not at 6h (#12163)
+        uses: ./.github/actions/setup-chrome
         with:
           chrome-version: 154.0.8037.92
           install-dependencies: true
@@ -332,11 +329,6 @@ jobs:
         working-directory: code/packages/typescript/forme-deploy-runner-fs-adapter
         run: npm test
 
-      - name: Checksum exact deploy input
-        if: (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
-        working-directory: code/sites/products/.forme/deploy-input
-        run: find . -type f ! -name CHECKSUMS.sha256 -print0 | sort -z | xargs -0 sha256sum > CHECKSUMS.sha256
-
       - name: Upload exact deploy input
         if: (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -347,18 +339,57 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # The only job that can write to the repository. It runs no npm and no build
+  # code: it checks the built files against their manifest and pushes them.
   deploy:
     if: (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
-    # Bounds the Pages live-check wait below (about 30 min) plus the publish.
-    timeout-minutes: 60
+    timeout-minutes: 15
     permissions:
       contents: write
     concurrency:
       group: gh-pages-deployment
       cancel-in-progress: false
       queue: max
+    steps:
+      # Only the publisher itself. No build code runs beside the write token.
+      - name: Checkout the publisher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: code/scripts
+
+      - name: Download exact deploy input
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: forme-products-deploy-input
+          path: deploy-input
+
+      # The deploy input comes from the build, so it is untrusted: --allow is
+      # the only part of gh-pages this site may create, change or delete.
+      # A re-run of an older run than the one last published does nothing.
+      - name: Publish to GitHub Pages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEPLOY_INPUT: deploy-input
+          DEPLOYMENT_OWNER: products
+        run: >-
+          python3 -I code/scripts/deploy_forme_pages.py
+          --input-dir "$DEPLOY_INPUT" --owner "$DEPLOYMENT_OWNER"
+          --allow products/
+          --allow factory/
+          --allow about/
+
+  # Looks at the live site afterwards. Read-only: this is the place for any
+  # check that needs npm.
+  verify-live:
+    needs: deploy
+    runs-on: ubuntu-latest
+    # Bounds the Pages live-check wait below (about 30 min).
+    timeout-minutes: 60
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -373,22 +404,6 @@ jobs:
       - name: Bootstrap reviewed local dependency graph
         working-directory: code/sites/products
         run: npm run bootstrap
-
-      - name: Download exact deploy input
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: forme-products-deploy-input
-          path: code/sites/products/.forme/deploy-input
-
-      - name: Verify deploy input checksum
-        working-directory: code/sites/products/.forme/deploy-input
-        run: sha256sum -c CHECKSUMS.sha256
-
-      - name: Publish through Forme
-        working-directory: code/sites/products
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npm run deploy
 
       - name: Assert bounded live availability
         run: |

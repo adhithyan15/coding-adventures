@@ -43,6 +43,10 @@ P006b2 establishes the origin contract for layout-bearing tokens:
    - Blank lines (only whitespace) and comment-only lines (lines where the first
      non-whitespace characters are `--`) are ignored for indentation tracking.
      They do not alter the indentation stack or emit `NEWLINE`, `INDENT` or `DEDENT` tokens.
+   - A physical line that starts inside `()`, `[]` or `{}` continues the previous
+     logical line. Its break and leading whitespace do not emit layout tokens.
+     A closer on that line does not start a new logical line. Indentation can
+     take effect again at the next physical line that starts outside brackets.
    - Non-blank lines are measured by the number of leading ASCII spaces before the
      first real token or comment.
 5. **Indentation comparison:**
@@ -56,10 +60,10 @@ P006b2 establishes the origin contract for layout-bearing tokens:
      located at the boundary of the line's first token. If no matching level exists,
      reject immediately as an inconsistent dedent.
 6. **End-of-file closure:**
-   - At normalized EOF, if the indentation stack has depth greater than 1 (level 0),
-     pop all remaining levels and emit one `DEDENT` token per level at normalized EOF.
-   - If the token stream does not end with `NEWLINE` and non-layout tokens were emitted,
-     emit a final `NEWLINE` at EOF.
+   - If the final logical line has no `NEWLINE` and non-layout tokens were emitted,
+     emit a final `NEWLINE` at normalized EOF before closing open indentation levels.
+   - Pop all remaining levels above level 0 and emit one `DEDENT` token per level at
+     normalized EOF. Do not add another `NEWLINE` after those `DEDENT` tokens.
 
 ## Limits, budgets and failure policy
 
