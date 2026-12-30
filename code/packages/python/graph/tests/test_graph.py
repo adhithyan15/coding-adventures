@@ -235,6 +235,46 @@ class TestNodeOperations:
 # ---------------------------------------------------------------------------
 
 
+class _EqualReprEdgeLabel:
+    """Distinct hash keys can have the same display text."""
+
+    def __init__(self, key: int) -> None:
+        self.key = key
+
+    def __hash__(self) -> int:
+        return self.key
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _EqualReprEdgeLabel) and self.key == other.key
+
+    def __repr__(self) -> str:
+        return "same-rendering"
+
+
+def _observed_edge_state(
+    graph: Graph[object], labels: Sequence[object]
+) -> dict[tuple[int, int], dict[str, object]]:
+    """Read public edge state by independent integer slots, including properties."""
+    observed: dict[tuple[int, int], dict[str, object]] = {}
+    for left in range(len(labels)):
+        for right in range(left, len(labels)):
+            u, v = labels[left], labels[right]
+            assert graph.has_edge(u, v) == graph.has_edge(v, u)
+            if graph.has_edge(u, v):
+                properties = graph.edge_properties(u, v)
+                assert properties == graph.edge_properties(v, u)
+                observed[(left, right)] = dict(properties)
+    return observed
+
+
+def _edge_state_accepted(
+    observed: dict[tuple[int, int], dict[str, object]],
+    expected: dict[tuple[int, int], dict[str, object]],
+) -> bool:
+    """Apply one model predicate to live and deliberately fabricated states."""
+    return observed == expected
+
+
 class TestEdgeOperations:
     """add_edge, remove_edge, has_edge, edges, edge_weight."""
 
@@ -285,6 +325,189 @@ class TestEdgeOperations:
         g.add_node("B")
         with _raises(KeyError):
             g.remove_edge("A", "B")
+
+    @_parametrize("repr", list(GraphRepr))
+    def test_remove_nan_self_loop_cleans_properties(self, repr: GraphRepr) -> None:
+        nan = float("nan")
+        graph: Graph[object] = Graph(repr=repr)
+        graph.add_edge(nan, nan, weight=0.0, properties={"tag": "old"})
+        graph.add_edge(None, "other", properties={"tag": "keep"})
+        before_nodes = graph.nodes()
+
+        graph.remove_edge(nan, nan)
+        assert graph.nodes() == before_nodes
+        assert not graph.has_edge(nan, nan)
+        assert graph.edge_properties(None, "other") == {
+            "tag": "keep",
+            "weight": 1.0,
+        }
+        with _raises(KeyError):
+            graph.edge_properties(nan, nan)
+
+        graph.add_edge(nan, nan, weight=2.0)
+        assert graph.edge_properties(nan, nan) == {"weight": 2.0}
+
+    @_parametrize("repr", list(GraphRepr))
+    def test_remove_missing_edge_preserves_observable_state(
+        self, repr: GraphRepr
+    ) -> None:
+        nan = float("nan")
+        labels: tuple[object, ...] = (None, nan, "other")
+        graph: Graph[object] = Graph(repr=repr)
+        graph.set_graph_property("purpose", "retained")
+        graph.add_node(None, {"tag": "node"})
+        graph.add_node(nan)
+        graph.add_edge(None, "other", properties={"tag": "edge"})
+        before = (
+            graph.nodes(),
+            graph.graph_properties(),
+            graph.node_properties(None),
+            _observed_edge_state(graph, labels),
+        )
+        with _raises(KeyError):
+            graph.remove_edge(nan, None)
+        assert (
+            graph.nodes(),
+            graph.graph_properties(),
+            graph.node_properties(None),
+            _observed_edge_state(graph, labels),
+        ) == before
+
+    @_parametrize("repr", list(GraphRepr))
+    def test_remove_equal_key_and_distinct_nan_endpoints(self, repr: GraphRepr) -> None:
+        graph: Graph[object] = Graph(repr=repr)
+        first, equal_key = _EqualReprEdgeLabel(1), _EqualReprEdgeLabel(1)
+        other = _EqualReprEdgeLabel(2)
+        nan_left, nan_right = float("nan"), float("nan")
+        graph.add_edge(first, first, properties={"tag": "self"})
+        graph.add_edge(nan_left, nan_right, weight=0.0)
+        graph.add_edge(None, other)
+
+        graph.remove_edge(equal_key, first)
+        assert not graph.has_edge(first, equal_key)
+        assert graph.has_edge(nan_left, nan_right)
+        graph.remove_edge(nan_right, nan_left)
+        assert not graph.has_edge(nan_left, nan_right)
+        assert graph.has_edge(None, other)
+        assert len(graph.nodes()) == 5
+
+    @_parametrize("repr", list(GraphRepr))
+    def test_remove_edge_index_model_finite(self, repr: GraphRepr) -> None:
+        """Enumerate all edge sets over four index-identified labels."""
+        labels: tuple[object, ...] = (
+            None,
+            float("nan"),
+            float("nan"),
+            _EqualReprEdgeLabel(1),
+        )
+        pairs = [(i, j) for i in range(4) for j in range(i, 4)]
+        for mask in range(1 << len(pairs)):
+            graph: Graph[object] = Graph(repr=repr)
+            for label in labels:
+                graph.add_node(label)
+            expected: dict[tuple[int, int], dict[str, object]] = {}
+            for bit, pair in enumerate(pairs):
+                if mask & (1 << bit):
+                    left, right = pair
+                    weight = 0.0 if left == right else 2.0
+                    graph.add_edge(
+                        labels[left],
+                        labels[right],
+                        weight=weight,
+                        properties={"tag": f"old-{left}-{right}"},
+                    )
+                    expected[pair] = {
+                        "tag": f"old-{left}-{right}",
+                        "weight": weight,
+                    }
+            assert len(graph.nodes()) == len(labels)
+            assert _edge_state_accepted(
+                _observed_edge_state(graph, labels), expected
+            ), mask
+
+            for pair in tuple(expected):
+                left, right = pair
+                graph.remove_edge(labels[right], labels[left])
+                del expected[pair]
+                assert _edge_state_accepted(
+                    _observed_edge_state(graph, labels), expected
+                ), (mask, pair)
+                graph.add_edge(labels[left], labels[right], weight=0.0)
+                expected[pair] = {"weight": 0.0}
+                assert _edge_state_accepted(
+                    _observed_edge_state(graph, labels), expected
+                ), (mask, pair, "re-add")
+
+    @_parametrize("repr", list(GraphRepr))
+    def test_remove_edge_replay_and_model_negatives(self, repr: GraphRepr) -> None:
+        """Replay byte seeds with an index model, including stale properties."""
+        from random import Random
+
+        labels: tuple[object, ...] = (
+            None,
+            float("nan"),
+            float("nan"),
+            _EqualReprEdgeLabel(1),
+            _EqualReprEdgeLabel(2),
+            "tail",
+        )
+        for seed in range(128):
+            seed_bytes = seed.to_bytes(2, "little")
+            rng = Random(int.from_bytes(seed_bytes, "little"))
+            graph: Graph[object] = Graph(repr=repr)
+            for label in labels:
+                graph.add_node(label)
+            expected: dict[tuple[int, int], dict[str, object]] = {}
+            for step in range(64):
+                left, right = sorted(
+                    (rng.randrange(len(labels)), rng.randrange(len(labels)))
+                )
+                pair = (left, right)
+                u, v = labels[left], labels[right]
+                if rng.randrange(3) == 0 and pair in expected:
+                    graph.remove_edge(v, u)
+                    del expected[pair]
+                elif pair not in expected:
+                    weight = 0.0 if step % 2 == 0 else 3.0
+                    tag = f"{seed}-{step}"
+                    graph.add_edge(u, v, weight=weight, properties={"tag": tag})
+                    expected[pair] = {"tag": tag, "weight": weight}
+                else:
+                    missing = next(
+                        (
+                            (i, j)
+                            for i in range(len(labels))
+                            for j in range(i, len(labels))
+                            if (i, j) not in expected
+                        ),
+                        None,
+                    )
+                    if missing is not None:
+                        before = _observed_edge_state(graph, labels)
+                        with _raises(KeyError):
+                            graph.remove_edge(labels[missing[0]], labels[missing[1]])
+                        assert _observed_edge_state(graph, labels) == before
+                assert _edge_state_accepted(
+                    _observed_edge_state(graph, labels), expected
+                ), (seed_bytes.hex(), step)
+
+        graph: Graph[object] = Graph(repr=repr)
+        nan = float("nan")
+        slots: tuple[object, ...] = (nan, "other")
+        graph.add_edge(nan, nan, weight=0.0, properties={"tag": "old"})
+        old = {(0, 0): {"tag": "old", "weight": 0.0}}
+        observed = _observed_edge_state(graph, slots)
+        assert _edge_state_accepted(observed, old)
+        extra = dict(observed)
+        extra[(0, 1)] = {"weight": 1.0}
+        assert not _edge_state_accepted(extra, old)
+        graph.remove_edge(nan, nan)
+        assert _edge_state_accepted(_observed_edge_state(graph, slots), {})
+        assert not _edge_state_accepted(old, {})  # stale edge
+        graph.add_edge(nan, nan)
+        fresh = {(0, 0): {"weight": 1.0}}
+        assert _edge_state_accepted(_observed_edge_state(graph, slots), fresh)
+        assert not _edge_state_accepted(old, fresh)  # stale property
 
     @_parametrize("repr", list(GraphRepr))
     def test_edges_no_duplicates(self, repr: GraphRepr) -> None:

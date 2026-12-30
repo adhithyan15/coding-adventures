@@ -233,9 +233,11 @@ class Graph[T]:
         if self._repr is GraphRepr.ADJACENCY_LIST:
             if u not in self._adj or v not in self._adj[u]:
                 raise KeyError((u, v))
-            del self._adj[u][v]
-            if u != v:
-                del self._adj[v][u]
+            u_neighbours = self._adj[u]
+            v_neighbours = self._adj[v]
+            del u_neighbours[v]
+            if u_neighbours is not v_neighbours:
+                del v_neighbours[u]
             self._edge_properties.pop(_edge_key(u, v), None)
         else:
             if u not in self._node_idx or v not in self._node_idx:
