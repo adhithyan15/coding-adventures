@@ -63,7 +63,10 @@ use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 use grid::{apply_grid_line, clamp_placement};
 use limits::*;
 use selectors::{parse_selector, NodePosition, PseudoElement, Selector, Specificity};
-use values::{inline_declaration_list, media_query_list_applies, number, resolve_css_value, resolve_css_value_counted};
+use values::{
+    inline_declaration_list, media_query_list_applies, number, resolve_css_value,
+    resolve_css_value_counted,
+};
 
 pub const VERSION: &str = "0.7.0";
 
@@ -535,7 +538,12 @@ impl<'a> Cascade<'a> {
     ) where
         F: Fn(&str) -> bool + ?Sized,
     {
-        for active in self.selectors.get(pseudo_slot(pseudo)).into_iter().flatten() {
+        for active in self
+            .selectors
+            .get(pseudo_slot(pseudo))
+            .into_iter()
+            .flatten()
+        {
             if self.work.exhausted() {
                 break;
             }
@@ -730,6 +738,8 @@ struct ConversionState<'a> {
     focus_index: usize,
     access_index: usize,
     top_layers: Vec<LayoutNode>,
+    /// Whether the node being converted is in an `inert` subtree.
+    inert: bool,
     image_maps: Vec<ImageMapDefinition<'a>>,
 }
 
@@ -797,6 +807,13 @@ fn collect_image_maps(nodes: &[BrowserRenderNode]) -> Vec<ImageMapDefinition<'_>
         .collect()
 }
 
+/// HTML: `inert` covers a node's whole subtree, and a modal dialog escapes it.
+fn effective_inert(node: &BrowserRenderNode, outer: bool) -> bool {
+    let modal = node.disclosure_kind.as_deref() == Some("dialog")
+        && node.aria_modal.as_deref() == Some("true");
+    node.inert || (outer && !modal)
+}
+
 fn convert_node<F>(
     node: &BrowserRenderNode,
     cascade: &Cascade<'_>,
@@ -841,18 +858,28 @@ where
         || (top_layer_kind.is_some() && !node.open)
         || (node.role == "control" && node.control_type.as_deref() == Some("hidden"))
     {
-        state.disclosure_index = state.disclosure_index.saturating_add(count_details_nodes(&node.children));
-        state.top_layer_index = state.top_layer_index.saturating_add(count_top_layer_nodes(&node.children));
+        state.disclosure_index = state
+            .disclosure_index
+            .saturating_add(count_details_nodes(&node.children));
+        state.top_layer_index = state
+            .top_layer_index
+            .saturating_add(count_top_layer_nodes(&node.children));
         state.skipped_subtree = true;
         return None;
     }
 
-    let focus_order = sequential_focus_order(node).map(|_| {
-        let index = state.focus_index;
-        state.focus_index = state.focus_index.saturating_add(1);
-        index
-    });
-    let access_order = access_key_eligible(node).then(|| {
+    // HTML: `inert` covers the whole subtree. A modal dialog escapes it.
+    let outer_inert = state.inert;
+    state.inert = effective_inert(node, outer_inert);
+
+    let focus_order = sequential_focus_order(node)
+        .filter(|_| !state.inert)
+        .map(|_| {
+            let index = state.focus_index;
+            state.focus_index = state.focus_index.saturating_add(1);
+            index
+        });
+    let access_order = (!state.inert && access_key_eligible(node)).then(|| {
         let index = state.access_index;
         state.access_index = state.access_index.saturating_add(1);
         index
@@ -868,14 +895,7 @@ where
         && !matches!(display, "inline-text" | "line-break" | "inline-replaced");
     let generated = if supports_generated {
         leading_boxes(
-            node,
-            cascade,
-            &style,
-            display,
-            ancestors,
-            position,
-            state,
-            is_visited,
+            node, cascade, &style, display, ancestors, position, state, is_visited,
         )
     } else {
         Vec::new()
@@ -900,15 +920,7 @@ where
 
     if supports_generated {
         layout = surround(
-            layout,
-            generated,
-            node,
-            cascade,
-            &style,
-            display,
-            ancestors,
-            position,
-            state,
+            layout, generated, node, cascade, &style, display, ancestors, position, state,
             is_visited,
         );
     }
@@ -946,9 +958,11 @@ where
         }
         state.top_layers.push(layout);
         state.counters.exit(counter_scope);
+        state.inert = outer_inert;
         return None;
     }
     state.counters.exit(counter_scope);
+    state.inert = outer_inert;
     Some(layout)
 }
 
@@ -1238,19 +1252,18 @@ where
             .iter()
             .any(|child| child.disclosure_kind.as_deref() == Some("summary"))
     {
-        let focus_order = state.focus_index;
-        state.focus_index = state.focus_index.saturating_add(1);
         let mut summary = text_leaf("Details", style);
-        summary.ext.insert(
-            "html".into(),
-            ExtValue::Map(HashMap::from([
-                ("role".into(), ExtValue::Str("disclosure_summary".into())),
-                ("tag".into(), ExtValue::Str("summary".into())),
-                ("disclosureKind".into(), ExtValue::Str("summary".into())),
-                ("focusOrder".into(), ExtValue::Int(int(focus_order))),
-                ("tabIndex".into(), ExtValue::Int(0)),
-            ])),
-        );
+        let mut values = HashMap::from([
+            ("role".into(), ExtValue::Str("disclosure_summary".into())),
+            ("tag".into(), ExtValue::Str("summary".into())),
+            ("disclosureKind".into(), ExtValue::Str("summary".into())),
+        ]);
+        if !state.inert {
+            values.insert("focusOrder".into(), ExtValue::Int(int(state.focus_index)));
+            values.insert("tabIndex".into(), ExtValue::Int(0));
+            state.focus_index = state.focus_index.saturating_add(1);
+        }
+        summary.ext.insert("html".into(), ExtValue::Map(values));
         children.insert(0, summary);
     }
 
@@ -1284,9 +1297,17 @@ fn flattened<F>(
 where
     F: Fn(&str) -> bool + ?Sized,
 {
-    let mut pending = nodes.iter().rev().collect::<Vec<_>>();
+    // Each pending node carries what its ancestors said about `inert`, which
+    // the recursion would otherwise have held.
+    let outer_inert = state.inert;
+    let mut pending = nodes
+        .iter()
+        .rev()
+        .map(|node| (node, outer_inert))
+        .collect::<Vec<_>>();
     let mut boxes = Vec::new();
-    while let Some(node) = pending.pop() {
+    while let Some((node, inherited_inert)) = pending.pop() {
+        state.inert = inherited_inert;
         state.skipped_subtree = false;
         boxes.extend(convert_node(
             node, cascade, style, ancestors, None, state, is_visited,
@@ -1294,16 +1315,19 @@ where
         if state.skipped_subtree {
             continue;
         }
+        let inert = effective_inert(node, inherited_inert);
         if node.disclosure_kind.as_deref() == Some("details") && !node.open {
             pending.extend(
                 node.children
                     .iter()
-                    .find(|child| child.disclosure_kind.as_deref() == Some("summary")),
+                    .find(|child| child.disclosure_kind.as_deref() == Some("summary"))
+                    .map(|child| (child, inert)),
             );
         } else {
-            pending.extend(node.children.iter().rev());
+            pending.extend(node.children.iter().rev().map(|child| (child, inert)));
         }
     }
+    state.inert = outer_inert;
     boxes
 }
 
@@ -1609,7 +1633,7 @@ fn apply_control_ua_defaults(style: &mut HtmlComputedStyle, node: &BrowserRender
         style.border_width = edges_all(2.0);
         style.border_color = [Some(rgb(0, 95, 204)); 4];
     }
-    if node.disabled || node.aria_disabled.as_deref() == Some("true") {
+    if node.disabled {
         style.set_color(rgb(112, 112, 112));
         style.background = Some(rgb(235, 235, 235));
     }
@@ -1667,7 +1691,10 @@ where
     style.counter_increment.clear();
     if node.role == "heading" {
         let level = node.heading_level.unwrap_or(1).clamp(1, 6);
-        if let Some(font) = theme.heading_fonts.get(usize::from(level.saturating_sub(1))) {
+        if let Some(font) = theme
+            .heading_fonts
+            .get(usize::from(level.saturating_sub(1)))
+        {
             style.font = font.clone();
         }
         style.set_color(theme.heading_color);
@@ -1788,7 +1815,12 @@ fn root_computed_style(context: &HtmlStyleContext) -> HtmlComputedStyle {
             }
             for selector in &rule.selectors {
                 if selector.matches_virtual_body() {
-                    record_declarations(&mut winners, &rule.declarations, selector.specificity, &mut order);
+                    record_declarations(
+                        &mut winners,
+                        &rule.declarations,
+                        selector.specificity,
+                        &mut order,
+                    );
                 }
             }
         }
@@ -1817,11 +1849,22 @@ fn apply_author_cascade<F>(
     let mut winners = CascadeWinners::default();
     let mut order = 0;
     cascade.collect(
-        None, node, ancestors, position, is_visited, &mut winners, &mut order,
+        None,
+        node,
+        ancestors,
+        position,
+        is_visited,
+        &mut winners,
+        &mut order,
     );
     if let Some(inline_style) = node.style.as_deref() {
         if let Ok(declarations) = parse_inline_declarations(inline_style) {
-            record_declarations(&mut winners.plain, &declarations, Specificity::INLINE, &mut order);
+            record_declarations(
+                &mut winners.plain,
+                &declarations,
+                Specificity::INLINE,
+                &mut order,
+            );
         }
     }
     apply_cascade_winners(style, winners, cascade);
@@ -1876,7 +1919,14 @@ fn record_declarations(
 ) {
     for declaration in declarations {
         for (property, value) in expand_declaration(declaration) {
-            record(winners, property, value, declaration.important, specificity, order);
+            record(
+                winners,
+                property,
+                value,
+                declaration.important,
+                specificity,
+                order,
+            );
         }
     }
 }
@@ -1970,10 +2020,8 @@ fn apply_cascade_winners(
     let (mut used, mut unused) = (Paints::new(), Paints::new());
     'matches: for matched in history {
         let mut order = matched.order;
-        for (declaration, (property, value)) in matched
-            .declarations
-            .iter()
-            .flat_map(|declaration| {
+        for (declaration, (property, value)) in
+            matched.declarations.iter().flat_map(|declaration| {
                 let expanded = expand_declaration(declaration).into_iter();
                 expanded.map(move |longhand| (declaration, longhand))
             })
@@ -1983,9 +2031,9 @@ fn apply_cascade_winners(
                 continue;
             }
             let resolution = resolve_css_value_counted(&value, &style.custom_properties);
-            let bytes = value
-                .iter()
-                .fold(resolution.expanded, |total, token| total.saturating_add(token.len()));
+            let bytes = value.iter().fold(resolution.expanded, |total, token| {
+                total.saturating_add(token.len())
+            });
             let steps = budget::units(resolution.substitutions);
             let cost = (budget::units(bytes) >> 6)
                 .saturating_add(steps)
@@ -2018,8 +2066,16 @@ fn apply_cascade_winners(
                 .flatten()
                 .filter_map(|name| rivals.get(name))
                 .all(|other| priority > *other);
-            let paints = if matched.visited { &mut used } else { &mut unused };
-            if wins && paints.get(&property).is_none_or(|(current, _)| priority >= *current) {
+            let paints = if matched.visited {
+                &mut used
+            } else {
+                &mut unused
+            };
+            if wins
+                && paints
+                    .get(&property)
+                    .is_none_or(|(current, _)| priority >= *current)
+            {
                 paints.insert(property, (priority, colour));
             }
         }
@@ -2048,7 +2104,9 @@ fn paint_history(style: &mut HtmlComputedStyle, paints: Paints) {
             _ => continue,
         };
         // An unset border colour is the text colour, opacity included.
-        let old = side.of(&style.border_color).unwrap_or(style.painted_color());
+        let old = side
+            .of(&style.border_color)
+            .unwrap_or(style.painted_color());
         *side.of_mut(&mut style.border_color) = Some(repaint(old, colour));
     }
 }
@@ -2108,8 +2166,20 @@ fn apply_declaration_winners(
             }
         }
     }
+    // A shadow with no colour of its own takes `currentColor`: the element's
+    // computed `color`, wherever `color` sits in the declarations. So, like
+    // `font-size`, the winning `color` is settled before anything reads it.
+    if let Some((_, raw_value)) = winners.get("color") {
+        if let Some(color) = resolve_css_value(raw_value, &style.custom_properties)
+            .and_then(|value| parse_color(&value))
+        {
+            style.set_color(color);
+        }
+    }
     let mut resolved_winners = winners.into_iter().collect::<Vec<_>>();
-    resolved_winners.sort_by(|left, right| left.0.cmp(&right.0));
+    // Apply in ascending cascade priority, not by name: where a shorthand and a
+    // longhand set the same value, the one that wins the cascade must be last.
+    resolved_winners.sort_by_key(|(_, (priority, _))| *priority);
     for (property, (_, raw_value)) in resolved_winners {
         if property.starts_with("--") {
             continue;
@@ -2118,11 +2188,8 @@ fn apply_declaration_winners(
             continue;
         };
         match property.as_str() {
-            "color" => {
-                if let Some(color) = parse_color(&value) {
-                    style.set_color(color);
-                }
-            }
+            // Both were settled above, before the loop.
+            "color" | "font-size" => {}
             "background-color" => style.background = parse_color(&value),
             "background" => {
                 style.background = parse_color(&value);
@@ -2168,10 +2235,11 @@ fn apply_declaration_winners(
                     style.font.family = family.trim_matches(['\'', '"']).to_string();
                 }
             }
-            "font-size" => {}
             "font-weight" => {
                 if value.first().is_some_and(|value| value == "bold") {
                     style.font = font_bold(style.font.clone());
+                } else if value.first().is_some_and(|value| value == "normal") {
+                    style.font.weight = 400;
                 } else if let Some(weight) = value
                     .first()
                     .and_then(|value| value.parse().ok())
@@ -2187,6 +2255,9 @@ fn apply_declaration_winners(
                     .is_some_and(|value| matches!(value.as_str(), "italic" | "oblique")) =>
             {
                 style.font = font_italic(style.font.clone());
+            }
+            "font-style" if value.first().is_some_and(|value| value == "normal") => {
+                style.font.italic = false;
             }
             "line-height" => {
                 if let Some(line_height) = value.first().and_then(|value| number(value)) {
@@ -2516,8 +2587,14 @@ fn background_style_for_layout(style: &HtmlComputedStyle, padding: Edges) -> Bac
         .unwrap_or_default();
     apply_background_list(style, "background-position", &mut layers, |layer, value| {
         let parts = value.split_whitespace().collect::<Vec<_>>();
-        layer.position_x = parse_background_position(parts.first().copied(), true, style);
-        layer.position_y = parse_background_position(parts.get(1).copied(), false, style);
+        let (mut x, mut y) = (parts.first().copied(), parts.get(1).copied());
+        // CSS Backgrounds 3: `top` and `bottom` always name the vertical axis,
+        // and `left` and `right` the horizontal, in whichever order they come.
+        if matches!(x, Some("top" | "bottom")) || matches!(y, Some("left" | "right")) {
+            std::mem::swap(&mut x, &mut y);
+        }
+        layer.position_x = parse_background_position(x, true, style);
+        layer.position_y = parse_background_position(y, false, style);
     });
     apply_background_list(style, "background-size", &mut layers, |layer, value| {
         layer.size = match value.trim() {
@@ -2830,10 +2907,7 @@ fn parse_transform(
             "translatey" => translation(0.0, parse_effect_length(args.first()?, style, context)?),
             "scale" => {
                 let x = number(args.first()?)?;
-                let y = args
-                    .get(1)
-                    .and_then(|value| number(value))
-                    .unwrap_or(x);
+                let y = args.get(1).and_then(|value| number(value)).unwrap_or(x);
                 scale(x, y)
             }
             "scalex" => scale(number(args.first()?)?, 1.0),
@@ -2901,9 +2975,9 @@ fn parse_origin_component(
         ("left", true) | ("top", false) => Some(OriginComponent::percent(0.0)),
         ("center", _) => Some(OriginComponent::percent(0.5)),
         ("right", true) | ("bottom", false) => Some(OriginComponent::percent(1.0)),
-        (value, _) if value.ends_with('%') => number(value
-            .trim_end_matches('%'))
-            .map(|value| OriginComponent::percent(value / 100.0)),
+        (value, _) if value.ends_with('%') => {
+            number(value.trim_end_matches('%')).map(|value| OriginComponent::percent(value / 100.0))
+        }
         (value, _) => parse_effect_length(value, style, context).map(OriginComponent::length),
     }
 }
@@ -3246,7 +3320,8 @@ fn parse_generated_content(value: &[String]) -> Option<Vec<ContentPart>> {
                         name: counter.trim().to_string(),
                         separator: arguments
                             .get(1)
-                            .map(|separator| unquote_css_string(separator))
+                            // Only the quotes come off: `")"` is a separator.
+                            .map(|separator| unquote_css_string(separator.trim()))
                             .unwrap_or_default(),
                         style: arguments
                             .get(2)
@@ -3448,7 +3523,8 @@ fn apply_place_content(style: &mut HtmlComputedStyle, value: &[String]) {
     if value.is_empty() {
         return;
     }
-    style.grid_container.align_content = parse_grid_content_alignment(value.get(..1).unwrap_or_default());
+    style.grid_container.align_content =
+        parse_grid_content_alignment(value.get(..1).unwrap_or_default());
     style.grid_container.justify_content = value
         .get(1..2)
         .map(parse_grid_content_alignment)
@@ -3685,6 +3761,16 @@ fn apply_flex_shorthand(
         }
         _ => {}
     }
+    // CSS Flexbox 7.1.1: `flex: <basis>` alone means `1 1 <basis>`.
+    if let [only] = value {
+        let basis = parse_flex_basis(std::slice::from_ref(only), style, context);
+        if number(only).is_none() && basis != FlexBasis::Auto {
+            style.flex_item.grow = 1.0;
+            style.flex_item.shrink = 1.0;
+            style.flex_item.basis = basis;
+            return;
+        }
+    }
     let mut numbers = value
         .iter()
         .filter_map(|token| number(token))
@@ -3701,11 +3787,7 @@ fn apply_flex_shorthand(
     }
 }
 
-fn collect_style_rules(
-    node: &GrammarASTNode,
-    media: &[Vec<String>],
-    rules: &mut Vec<StyleRule>,
-) {
+fn collect_style_rules(node: &GrammarASTNode, media: &[Vec<String>], rules: &mut Vec<StyleRule>) {
     match node.rule_name.as_str() {
         "qualified_rule" => {
             if let Some(mut rule) = parse_style_rule(node) {
@@ -3862,8 +3944,11 @@ fn collect_direct_declarations(node: &GrammarASTNode, declarations: &mut Vec<Dec
         return;
     }
     if node.rule_name == "declaration" {
-        let property = descendant_named_node(node, "property")
-            .and_then(|property| descendant_tokens(property).first().map(|name| property_name(name)));
+        let property = descendant_named_node(node, "property").and_then(|property| {
+            descendant_tokens(property)
+                .first()
+                .map(|name| property_name(name))
+        });
         let value = descendant_named_node(node, "value_list").map(descendant_css_value_tokens);
         let value = value.filter(|value| value.len() <= MAX_VALUE_TOKENS);
         if let (Some(property), Some(value)) = (property, value) {
@@ -4546,13 +4631,10 @@ fn html_ext(
     ExtValue::Map(values)
 }
 
+/// ARIA (`aria-disabled`, `aria-hidden`) describes a page to assistive
+/// technology and takes nothing out of the focus order, here or below.
 fn sequential_focus_order(node: &BrowserRenderNode) -> Option<i32> {
-    if node.disabled
-        || node.hidden
-        || node.inert
-        || node.aria_hidden
-        || node.aria_disabled.as_deref() == Some("true")
-    {
+    if node.disabled || node.hidden || node.inert {
         return None;
     }
     let naturally_focusable = ((node.role == "link" || node.role == "image_map_area")
@@ -4574,12 +4656,7 @@ fn sequential_focus_order(node: &BrowserRenderNode) -> Option<i32> {
 }
 
 fn access_key_eligible(node: &BrowserRenderNode) -> bool {
-    !node.accesskey.is_empty()
-        && !node.disabled
-        && !node.hidden
-        && !node.inert
-        && !node.aria_hidden
-        && node.aria_disabled.as_deref() != Some("true")
+    !node.accesskey.is_empty() && !node.disabled && !node.hidden && !node.inert
 }
 
 fn image_map_ext(
@@ -4653,15 +4730,12 @@ fn image_map_ext(
                     "accessKeys".into(),
                     ExtValue::List(area.accesskey.iter().cloned().map(ExtValue::Str).collect()),
                 );
-                if access_key_eligible(area) {
-                    values.insert(
-                        "accessOrder".into(),
-                        ExtValue::Int(int(state.access_index)),
-                    );
+                if !state.inert && access_key_eligible(area) {
+                    values.insert("accessOrder".into(), ExtValue::Int(int(state.access_index)));
                     state.access_index = state.access_index.saturating_add(1);
                 }
             }
-            if let Some(tab_index) = sequential_focus_order(area) {
+            if let Some(tab_index) = sequential_focus_order(area).filter(|_| !state.inert) {
                 let order = state.focus_index;
                 state.focus_index = state.focus_index.saturating_add(1);
                 values.insert("focusOrder".into(), ExtValue::Int(int(order)));
@@ -4708,10 +4782,7 @@ fn image_map_ext(
 }
 
 fn root_html_ext(style_budget_exhausted: bool) -> ExtValue {
-    let mut values = HashMap::from([(
-        "role".into(),
-        ExtValue::Str("document".into()),
-    )]);
+    let mut values = HashMap::from([("role".into(), ExtValue::Str("document".into()))]);
     if style_budget_exhausted {
         values.insert("styleBudgetExhausted".into(), ExtValue::Bool(true));
     }
@@ -4771,7 +4842,10 @@ fn box_paint_ext(style: &HtmlComputedStyle) -> ExtValue {
             values.insert(format!("border{name}Width"), ExtValue::Float(width));
             values.insert(
                 format!("border{name}Color"),
-                color_ext(side.of(&style.border_color).unwrap_or(style.painted_color())),
+                color_ext(
+                    side.of(&style.border_color)
+                        .unwrap_or(style.painted_color()),
+                ),
             );
             values.insert(
                 format!("border{name}Style"),
@@ -4815,1080 +4889,4 @@ fn insert_optional(values: &mut HashMap<String, ExtValue>, key: &str, value: Opt
     clippy::let_underscore_must_use,
     clippy::get_unwrap
 )]
-mod tests {
-    mod behaviour;
-    mod branches;
-    mod cascade;
-    mod complexity;
-    mod history;
-    mod limit_boundaries;
-    mod sat_bounds;
-
-    use super::*;
-    use coding_adventures_html_parser::parse_browser_render_tree;
-    use layout_block::layout_block;
-    use layout_ir::{constraints_width, Content, MeasureResult, PositionedNode, TextMeasurer};
-
-    struct TestMeasurer;
-
-    impl TextMeasurer for TestMeasurer {
-        fn measure(&self, text: &str, font: &FontSpec, max_width: Option<f64>) -> MeasureResult {
-            let width = text.chars().count() as f64 * font.size * 0.5;
-            MeasureResult {
-                width: max_width.map_or(width, |limit| width.min(limit)),
-                height: font.size * font.line_height,
-                baseline: font.size * 0.8,
-                line_count: 1,
-            }
-        }
-    }
-
-    #[test]
-    fn mosaic_theme_uses_era_defaults() {
-        let theme = mosaic_html_theme();
-        assert_eq!(theme.body_font.family, "Times New Roman");
-        assert_eq!(theme.link_color, rgb(0, 0, 238));
-        assert_eq!(theme.visited_link_color, rgb(85, 26, 139));
-        assert_eq!(theme.link_decoration, Some(TextDecoration::underline()));
-        assert_eq!(theme.page_background, rgb(192, 192, 192));
-    }
-
-    #[test]
-    fn link_state_colors_and_underlines_nested_text_without_leaking_policy() {
-        let render = parse_browser_render_tree(
-            "<base href='https://example.test/docs/'>\
-             <p><a href='seen'><strong>Seen</strong> page</a> and \
-             <a href='new'>new</a>.</p>",
-        )
-        .unwrap();
-        let layout =
-            html_render_tree_to_layout_with_link_state(&render, &mosaic_html_theme(), &|url| {
-                url == "https://example.test/docs/seen"
-            });
-
-        let seen = find_by_href(&layout, "https://example.test/docs/seen").unwrap();
-        let unseen = find_by_href(&layout, "https://example.test/docs/new").unwrap();
-        let seen_text = first_text(seen).unwrap();
-        assert_eq!(seen_text.color, rgb(85, 26, 139));
-        assert_eq!(seen_text.decoration, Some(TextDecoration::underline()));
-        assert_eq!(seen_text.font.weight, 700);
-        assert_eq!(first_text(unseen).unwrap().color, rgb(0, 0, 238));
-        assert_eq!(
-            first_text(unseen).unwrap().decoration,
-            Some(TextDecoration::underline())
-        );
-
-        let default_layout = html_render_tree_to_layout(&render, &mosaic_html_theme());
-        assert_eq!(
-            first_text(find_by_href(&default_layout, "https://example.test/docs/seen").unwrap())
-                .unwrap()
-                .color,
-            rgb(0, 0, 238)
-        );
-    }
-
-    #[test]
-    fn legacy_anchor_names_survive_as_navigation_metadata() {
-        let render = parse_browser_render_tree("<a name='legacy-target'>Old section</a>").unwrap();
-        let layout = html_render_tree_to_layout(&render, &mosaic_html_theme());
-        let anchor = find_by_html_role(&layout, "link").unwrap();
-
-        assert_eq!(html_string(anchor, "tag"), Some("a"));
-        assert_eq!(html_string(anchor, "name"), Some("legacy-target"));
-    }
-
-    #[test]
-    fn author_cascade_resolves_specificity_inheritance_and_display() {
-        let render = parse_browser_render_tree(
-            "<main><p id='hero' class='lead'>Styled</p><p class='hidden'>Gone</p></main>",
-        )
-        .unwrap();
-        let context = HtmlStyleContext::with_author_stylesheets(
-            mosaic_html_theme(),
-            ["p { color: red; } .lead { color: blue; } \
-                 #hero { color: #00ff00 !important; font-size: 20px; } \
-                 .hidden { display: none; } body { background-color: white; padding: 8px; }"],
-        )
-        .unwrap();
-        let layout =
-            html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
-
-        let hero = find_by_id(&layout, "hero").unwrap();
-        let text = first_text(hero).unwrap();
-        assert_eq!(text.color, rgb(0, 255, 0));
-        assert_eq!(text.font.size, 20.0);
-        assert!(!all_text(&layout).contains(&"Gone"));
-        assert_eq!(layout.padding, Some(edges_all(8.0)));
-        assert_eq!(
-            layout.ext.get("paint"),
-            Some(&background_ext(rgb(255, 255, 255)))
-        );
-    }
-
-    #[test]
-    fn visited_pseudo_class_stays_session_owned() {
-        let render =
-            parse_browser_render_tree("<a href='https://example.test/seen'>Seen</a>").unwrap();
-        let context = HtmlStyleContext::with_author_stylesheets(
-            mosaic_html_theme(),
-            ["a:link { color: blue; } a:visited { color: maroon; }"],
-        )
-        .unwrap();
-        let layout = html_render_tree_to_layout_with_style_context(&render, &context, &|url| {
-            url == "https://example.test/seen"
-        });
-        assert_eq!(first_text(&layout).unwrap().color, rgb(128, 0, 0));
-    }
-
-    #[test]
-    fn stylesheet_media_rules_apply_only_to_the_screen_profile() {
-        let render = parse_browser_render_tree("<p>Screen</p>").unwrap();
-        let context = HtmlStyleContext::with_author_stylesheets(
-            mosaic_html_theme(),
-            ["@media print { p { color: red; } } @media screen { p { color: green; } }"],
-        )
-        .unwrap();
-        let layout =
-            html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
-        assert_eq!(first_text(&layout).unwrap().color, rgb(0, 128, 0));
-        assert!(HtmlAuthorStylesheet::parse("p { color: ; }").is_err());
-    }
-
-    #[test]
-    fn element_styles_custom_properties_and_edge_shorthands_share_the_cascade() {
-        let render = parse_browser_render_tree(
-            "<main style='--accent: #123456'><p id='hero' \
-             style='color: var(--accent); margin: 1px 2px 3px 4px; padding: 5px 6px'>Inline</p></main>",
-        )
-        .unwrap();
-        let context = HtmlStyleContext::with_author_stylesheets(
-            mosaic_html_theme(),
-            ["#hero { color: red; margin-left: 99px; }"],
-        )
-        .unwrap();
-        let layout =
-            html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
-        let hero = find_by_id(&layout, "hero").unwrap();
-        assert_eq!(first_text(hero).unwrap().color, rgb(18, 52, 86));
-        assert_eq!(
-            hero.margin,
-            Some(Edges {
-                top: 1.0,
-                right: 2.0,
-                bottom: 3.0,
-                left: 4.0,
-            })
-        );
-        assert_eq!(
-            hero.padding,
-            Some(Edges {
-                top: 5.0,
-                right: 6.0,
-                bottom: 5.0,
-                left: 6.0,
-            })
-        );
-    }
-
-    #[test]
-    fn computed_box_values_project_relative_sizes_flow_and_border_paint() {
-        let render = parse_browser_render_tree(
-            "<main><p id='box'>Centered text that must stay together</p></main>",
-        )
-        .unwrap();
-        let context = HtmlStyleContext::with_author_stylesheets(
-            mosaic_html_theme(),
-            ["#box { width: 50%; min-width: 120px; max-width: 240px; \
-              margin: 1em auto; padding: 1em 2rem; border: 2px solid blue; \
-              box-sizing: border-box; font-size: 20px; text-align: center; \
-              white-space: nowrap; }"],
-        )
-        .unwrap()
-        .with_viewport(400.0, 300.0);
-        let layout =
-            html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
-        let box_node = find_by_id(&layout, "box").unwrap();
-        assert_eq!(box_node.width, Some(SizeValue::Percent(0.5)));
-        assert_eq!(box_node.min_width, Some(120.0));
-        assert_eq!(box_node.max_width, Some(240.0));
-        assert_eq!(
-            box_node.padding,
-            Some(Edges {
-                top: 20.0,
-                right: 28.0,
-                bottom: 20.0,
-                left: 28.0,
-            })
-        );
-        let text = first_text(box_node).unwrap();
-        assert_eq!(text.text_align, TextAlign::Center);
-        assert!(!text.wrap);
-        assert!(matches!(
-            box_node.ext.get("paint"),
-            Some(ExtValue::Map(values))
-                if values.get("borderTopWidth") == Some(&ExtValue::Float(2.0))
-                    && values.get("borderTopStyle") == Some(&ExtValue::Str("solid".into()))
-        ));
-
-        let positioned = layout_block(&layout, constraints_width(400.0), &TestMeasurer);
-        let positioned_box = find_positioned_by_id(&positioned, "box").unwrap();
-        assert_eq!(positioned_box.width, 184.0);
-        assert_eq!(positioned_box.x, 92.0);
-    }
-
-    #[test]
-    fn computed_visual_effects_project_to_the_shared_contract() {
-        let render = parse_browser_render_tree(
-            "<div id='effect'>Layered <a href='next.html'>link</a></div>",
-        )
-        .unwrap();
-        let context = HtmlStyleContext::with_author_stylesheets(
-            mosaic_html_theme(),
-            ["#effect { width: 80px; height: 30px; background: red; \
-              border-radius: 6px; opacity: 0.5; \
-              transform: translate(10px, 4px) scale(1.5); \
-              transform-origin: left top; filter: blur(2px) brightness(120%); \
-              box-shadow: 3px 4px 5px #000; mix-blend-mode: multiply; \
-              isolation: isolate; }"],
-        )
-        .unwrap();
-        let layout =
-            html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
-        let effect = find_by_id(&layout, "effect").unwrap();
-        let effects = EffectStyle::from_layout(effect);
-
-        assert_eq!(effects.opacity, 0.5);
-        assert_eq!(effects.transform_origin.x, OriginComponent::percent(0.0));
-        assert_eq!(effects.transform_origin.y, OriginComponent::percent(0.0));
-        assert_eq!(effects.filters.len(), 3);
-        assert_eq!(effects.blend_mode, EffectBlendMode::Multiply);
-        assert!(effects.isolation);
-        assert!(matches!(
-            effect.ext.get("paint"),
-            Some(ExtValue::Map(values))
-                if values.get("cornerRadius") == Some(&ExtValue::Float(6.0))
-        ));
-    }
-
-    #[test]
-    fn computed_background_layers_project_to_the_shared_contract() {
-        let render = parse_browser_render_tree("<div id='card'>Background</div>").unwrap();
-        let context = HtmlStyleContext::with_author_stylesheets(
-            mosaic_html_theme(),
-            [
-                "#card { width: 120px; height: 60px; padding: 4px; border: 2px solid black; \
-              background-image: linear-gradient(90deg, red 0%, blue 100%), url(checker.gif); \
-              background-position: center, 10px 20%; background-size: cover, 16px 12px; \
-              background-repeat: no-repeat, repeat-x; background-origin: padding-box, content-box; \
-              background-clip: border-box, padding-box; border-radius: 12px 8px / 6px 4px; }",
-            ],
-        )
-        .unwrap();
-        let layout =
-            html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
-        let card = find_by_id(&layout, "card").unwrap();
-        let backgrounds = BackgroundStyle::from_layout(card);
-        assert_eq!(backgrounds.layers.len(), 2);
-        assert!(matches!(
-            backgrounds.layers[0].source,
-            BackgroundSource::LinearGradient { .. }
-        ));
-        assert_eq!(backgrounds.layers[1].repeat_x, BackgroundRepeat::Repeat);
-        assert_eq!(backgrounds.layers[1].repeat_y, BackgroundRepeat::NoRepeat);
-        assert_eq!(backgrounds.layers[1].origin, BackgroundBox::Content);
-        assert_eq!(backgrounds.color_clip, BackgroundBox::Padding);
-        assert_eq!(backgrounds.corners[0].x, LengthPercent::length(12.0));
-        assert_eq!(backgrounds.corners[0].y, LengthPercent::length(6.0));
-    }
-
-    #[test]
-    fn computed_inline_box_edges_fragment_through_shared_layout() {
-        let render = parse_browser_render_tree(
-            "<p id='line'><a id='edge' href='next.html'>one two three four five</a></p>",
-        )
-        .unwrap();
-        let context = HtmlStyleContext::with_author_stylesheets(
-            mosaic_html_theme(),
-            [
-                "#line { width: 70px; margin: 0; } #edge { margin: 0 2px; padding: 2px 4px; \
-              border: 1px solid blue; background: red; box-decoration-break: clone; }",
-            ],
-        )
-        .unwrap();
-        let layout =
-            html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
-        let edge = find_by_id(&layout, "edge").unwrap();
-        assert_eq!(
-            layout_inline_box::InlineBoxStyle::from_layout(edge).decoration_break,
-            BoxDecorationBreak::Clone
-        );
-
-        let positioned = layout_block(&layout, constraints_width(240.0), &TestMeasurer);
-        let mut fragments = Vec::new();
-        collect_positioned_by_href(&positioned, "next.html", &mut fragments);
-        assert!(fragments.len() >= 2);
-        assert!(fragments.iter().all(|fragment| {
-            matches!(fragment.ext.get("paint"), Some(ExtValue::Map(values))
-                if values.get("borderLeftWidth") == Some(&ExtValue::Float(1.0))
-                    && values.get("borderRightWidth") == Some(&ExtValue::Float(1.0)))
-        }));
-        assert!(fragments.windows(2).all(|pair| pair[0].y < pair[1].y));
-    }
-
-    #[test]
-    fn decoded_intrinsics_and_css_ratio_project_replaced_geometry() {
-        let render =
-            parse_browser_render_tree("<img id='hero' src='hero.gif' alt='hero'>").unwrap();
-        let context = HtmlStyleContext::with_author_stylesheets(
-            mosaic_html_theme(),
-            ["#hero { width: 80px; height: auto; aspect-ratio: 4 / 3; object-fit: cover; }"],
-        )
-        .unwrap()
-        .with_image_intrinsics([("hero.gif".into(), 40.0, 80.0)]);
-        let layout =
-            html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
-        let hero = find_by_id(&layout, "hero").unwrap();
-        assert!(matches!(
-            &hero.content,
-            Some(Content::Image(image)) if image.fit == ImageFit::Cover
-        ));
-        assert_eq!(
-            layout_replaced::IntrinsicSize::from_layout(hero),
-            layout_replaced::IntrinsicSize {
-                width: Some(40.0),
-                height: Some(80.0),
-                aspect_ratio: Some(4.0 / 3.0),
-            }
-        );
-        let positioned = layout_block(&layout, constraints_width(200.0), &TestMeasurer);
-        let hero = find_positioned_by_id(&positioned, "hero").unwrap();
-        assert_eq!((hero.width, hero.height), (80.0, 60.0));
-    }
-
-    #[test]
-    fn computed_positioning_removes_items_from_flow_and_orders_stacking() {
-        let render = parse_browser_render_tree(
-            "<main id='stage'><div id='normal'>N</div><div id='front'>F</div>\
-             <div id='back'>B</div><div id='shifted'>R</div></main>",
-        )
-        .unwrap();
-        let context = HtmlStyleContext::with_author_stylesheets(
-            mosaic_html_theme(),
-            ["#stage { position: relative; width: 200px; height: 100px; overflow: hidden; } \
-              #normal { height: 20px; } \
-              #front { position: absolute; inset: 10px auto auto 30px; width: 40px; height: 20px; z-index: 4; } \
-              #back { position: absolute; left: 5px; top: 2px; width: 20px; height: 10px; z-index: -1; } \
-              #shifted { position: relative; left: 5px; top: 3px; height: 10px; }"],
-        )
-        .unwrap()
-        .with_viewport(240.0, 160.0);
-        let layout =
-            html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
-        let stage = find_by_id(&layout, "stage").unwrap();
-        let stage_style = PositionedStyle::from_layout(stage);
-        assert_eq!(stage_style.position, Position::Relative);
-        assert_eq!(stage_style.overflow_x, Overflow::Hidden);
-
-        let positioned = layout_block(&layout, constraints_width(240.0), &TestMeasurer);
-        let stage = find_positioned_by_id(&positioned, "stage").unwrap();
-        assert_eq!(stage.height, 100.0);
-        assert_eq!(find_positioned_by_id(stage, "normal").unwrap().y, 0.0);
-        assert_eq!(find_positioned_by_id(stage, "shifted").unwrap().y, 23.0);
-        assert_eq!(find_positioned_by_id(stage, "front").unwrap().x, 30.0);
-        assert_eq!(find_positioned_by_id(stage, "front").unwrap().y, 10.0);
-        assert_eq!(stage.children.first().unwrap().id.as_deref(), Some("back"));
-        assert_eq!(stage.children.last().unwrap().id.as_deref(), Some("front"));
-    }
-
-    #[test]
-    fn computed_float_and_clear_values_drive_exclusion_geometry() {
-        let render = parse_browser_render_tree(
-            "<main id='stage'><div id='left'>L</div><div id='right'>R</div>\
-             <p id='flow'>one two three four five six</p><div id='clear'>C</div></main>",
-        )
-        .unwrap();
-        let context = HtmlStyleContext::with_author_stylesheets(
-            mosaic_html_theme(),
-            ["#stage { width: 240px; } \
-              #left { float: left; width: 70px; height: 48px; } \
-              #right { float: right; width: 50px; height: 36px; } \
-              #flow { margin: 0; } #clear { clear: both; height: 20px; }"],
-        )
-        .unwrap();
-        let layout =
-            html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
-        assert_eq!(
-            FloatStyle::from_layout(find_by_id(&layout, "left").unwrap()).side,
-            FloatSide::Left
-        );
-        assert_eq!(
-            FloatStyle::from_layout(find_by_id(&layout, "clear").unwrap()).clear,
-            Clear::Both
-        );
-
-        let positioned = layout_block(&layout, constraints_width(240.0), &TestMeasurer);
-        let stage = find_positioned_by_id(&positioned, "stage").unwrap();
-        assert_eq!(find_positioned_by_id(stage, "left").unwrap().x, 0.0);
-        assert_eq!(
-            find_positioned_by_id(stage, "right").unwrap().x,
-            stage.width - 50.0
-        );
-        let flow = find_positioned_by_id(stage, "flow").unwrap();
-        assert!(flow.x >= 70.0);
-        assert!(flow.x + flow.width <= stage.width - 50.0);
-        assert!(find_positioned_by_id(stage, "clear").unwrap().y >= 48.0);
-    }
-
-    #[test]
-    fn computed_flex_values_drive_shared_wrapped_geometry() {
-        let render = parse_browser_render_tree(
-            "<div id='deck'><div id='a'>A</div><div id='b'>B</div><div id='c'>C</div></div>",
-        )
-        .unwrap();
-        let context = HtmlStyleContext::with_author_stylesheets(
-            mosaic_html_theme(),
-            ["#deck { display: flex; width: 240px; height: 100px; \
-                flex-flow: row wrap; gap: 10px; align-content: space-between; \
-                align-items: center; } \
-              #deck > div { flex: 0 0 100px; height: 20px; } \
-              #a { order: 2; } #b { order: 0; } #c { order: 1; }"],
-        )
-        .unwrap();
-        let layout =
-            html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
-        let deck = find_by_id(&layout, "deck").unwrap();
-        let flex = FlexContainerStyle::from_node(deck);
-        assert_eq!(flex.wrap, FlexWrap::Wrap);
-        assert_eq!(flex.row_gap, 10.0);
-        assert_eq!(flex.column_gap, 10.0);
-        assert_eq!(flex.align_content, AlignContent::SpaceBetween);
-        assert_eq!(
-            FlexItemStyle::from_node(find_by_id(&layout, "a").unwrap()).order,
-            2
-        );
-
-        let positioned = layout_block(&layout, constraints_width(640.0), &TestMeasurer);
-        let deck = find_positioned_by_id(&positioned, "deck").unwrap();
-        assert_eq!(deck.children.len(), 3);
-        assert_eq!(deck.children[0].id.as_deref(), Some("b"));
-        assert_eq!(deck.children[1].id.as_deref(), Some("c"));
-        assert_eq!(deck.children[2].id.as_deref(), Some("a"));
-        assert_eq!(deck.children[0].x, 0.0);
-        assert_eq!(deck.children[1].x, 110.0);
-        assert_eq!(deck.children[2].y, 80.0);
-        assert_eq!(deck.children[2].width, 100.0);
-    }
-
-    #[test]
-    fn computed_grid_values_drive_named_track_geometry() {
-        let render = parse_browser_render_tree(
-            "<div id='grid'><div id='head'>Head</div><div id='main'>Main</div><div id='side'>Side</div></div>",
-        )
-        .unwrap();
-        let context = HtmlStyleContext::with_author_stylesheets(
-            mosaic_html_theme(),
-            ["#grid { display: grid; width: 300px; height: 120px; \
-                grid-template-columns: 80px minmax(50px, 1fr) 1fr; \
-                grid-template-rows: 40px 1fr; gap: 10px; \
-                grid-template-areas: 'head head side' 'main main side'; } \
-              #head { grid-area: head; } #main { grid-area: main; } \
-              #side { grid-area: side; order: -1; justify-self: center; }"],
-        )
-        .unwrap();
-        let layout =
-            html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
-        let grid = find_by_id(&layout, "grid").unwrap();
-        let style = GridContainerStyle::from_node(grid);
-        assert_eq!(style.template_columns.len(), 3);
-        assert_eq!(style.template_areas.len(), 2);
-        assert_eq!(style.row_gap, 10.0);
-        assert_eq!(
-            GridItemStyle::from_node(find_by_id(&layout, "side").unwrap()).order,
-            -1
-        );
-
-        let positioned = layout_block(&layout, constraints_width(640.0), &TestMeasurer);
-        let grid = find_positioned_by_id(&positioned, "grid").unwrap();
-        assert_eq!(grid.children[0].id.as_deref(), Some("side"));
-        assert_eq!((grid.children[0].x, grid.children[0].y), (236.0, 0.0));
-        assert_eq!((grid.children[1].x, grid.children[1].y), (0.0, 0.0));
-        assert_eq!((grid.children[2].x, grid.children[2].y), (0.0, 50.0));
-        assert_eq!(grid.children[2].width, 190.0);
-    }
-
-    #[test]
-    fn computed_table_values_drive_sections_spans_and_caption_geometry() {
-        let render = parse_browser_render_tree(
-            "<table id='prices'><tfoot><tr id='foot'><td id='total' colspan='2'>Total</td></tr></tfoot>\
-             <tbody><tr id='body'><td id='item'>Tea</td><td>$4</td></tr></tbody>\
-             <thead><tr id='head'><th id='label'>Item</th><th>Price</th></tr></thead>\
-             <caption id='caption'>Menu</caption></table>",
-        )
-        .unwrap();
-        let context = HtmlStyleContext::with_author_stylesheets(
-            mosaic_html_theme(),
-            [
-                "#prices { width: 240px; table-layout: fixed; border-collapse: separate; \
-                border-spacing: 4px 6px; caption-side: bottom; } \
-              #label { width: 80px; } td { vertical-align: bottom; }",
-            ],
-        )
-        .unwrap();
-        let layout =
-            html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
-        let table = find_by_id(&layout, "prices").unwrap();
-        let table_style = TableContainerStyle::from_node(table);
-        assert_eq!(table_style.layout, TableLayout::Fixed);
-        assert_eq!(table_style.border_spacing_x, 4.0);
-        assert_eq!(table_style.border_spacing_y, 6.0);
-        assert_eq!(
-            TableItemStyle::from_node(find_by_id(&layout, "total").unwrap()).column_span,
-            2
-        );
-
-        let positioned = layout_block(&layout, constraints_width(640.0), &TestMeasurer);
-        let table = find_positioned_by_id(&positioned, "prices").unwrap();
-        assert_eq!(table.width, 240.0);
-        assert_eq!(table.children[0].id.as_deref(), Some("head"));
-        assert_eq!(table.children[1].id.as_deref(), Some("body"));
-        assert_eq!(table.children[2].id.as_deref(), Some("foot"));
-        assert_eq!(table.children[3].id.as_deref(), Some("caption"));
-        let head = &table.children[0];
-        assert_eq!(head.children[0].width, 80.0);
-        assert_eq!(head.children[1].x, 88.0);
-        assert_eq!(table.children[2].children[0].width, 232.0);
-    }
-
-    #[test]
-    fn list_markers_resolve_html_ordinals_authored_style_and_outside_gutters() {
-        let render = parse_browser_render_tree(
-            "<ol start='3' reversed><li id='first'>Tea</li><li id='second' value='7'>Cake</li></ol>",
-        )
-        .unwrap();
-        let context = HtmlStyleContext::with_author_stylesheets(
-            mosaic_html_theme(),
-            ["ol { list-style: upper-alpha outside; } li::marker { color: blue; }"],
-        )
-        .unwrap();
-        let layout =
-            html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
-        let first = find_by_id(&layout, "first").unwrap();
-        let second = find_by_id(&layout, "second").unwrap();
-        assert!(matches!(
-            &first.children[0].content,
-            Some(Content::Text(text)) if text.value == "C." && text.color == rgb(0, 0, 255)
-        ));
-        assert!(matches!(
-            &second.children[0].content,
-            Some(Content::Text(text)) if text.value == "G."
-        ));
-        assert_eq!(
-            layout_generated::generated_kind(&first.children[0]),
-            Some(GeneratedKind::Marker)
-        );
-
-        let positioned = layout_block(&layout, constraints_width(240.0), &TestMeasurer);
-        let first = find_positioned_by_id(&positioned, "first").unwrap();
-        assert!(first.children[0].x < first.children[1].x);
-        assert_eq!(first.children[0].y, first.children[1].y);
-    }
-
-    #[test]
-    fn pseudo_content_evaluates_scoped_counters_attributes_and_source_order() {
-        let render = parse_browser_render_tree(
-            "<section><h2 id='one' title='Intro'>Alpha</h2><h2 id='two' title='Next'>Beta</h2></section>",
-        )
-        .unwrap();
-        let context = HtmlStyleContext::with_author_stylesheets(
-            mosaic_html_theme(),
-            ["section { counter-reset: chapter 0; } h2 { counter-increment: chapter; } \
-              h2::before { content: 'Chapter ' counter(chapter, upper-roman) ': ' attr(title) ' — '; } \
-              h2::after { content: '!'; color: red; }"],
-        )
-        .unwrap();
-        let layout =
-            html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
-        let one = find_by_id(&layout, "one").unwrap();
-        let two = find_by_id(&layout, "two").unwrap();
-        let Some(Content::Text(one_before)) = &one.children[0].content else {
-            panic!("expected generated text");
-        };
-        let Some(Content::Text(two_before)) = &two.children[0].content else {
-            panic!("expected generated text");
-        };
-        assert_eq!(one_before.value, "Chapter I: Intro — ");
-        assert_eq!(two_before.value, "Chapter II: Next — ");
-        assert!(matches!(
-            &one.children[2].content,
-            Some(Content::Text(text)) if text.value == "!" && text.color == rgb(255, 0, 0)
-        ));
-        assert_eq!(
-            layout_generated::generated_kind(&one.children[0]),
-            Some(GeneratedKind::Before)
-        );
-        assert_eq!(
-            layout_generated::generated_kind(&one.children[2]),
-            Some(GeneratedKind::After)
-        );
-        assert!(one.children[0].id.is_none() && one.children[2].id.is_none());
-    }
-
-    #[test]
-    fn attribute_and_structural_selectors_match_rendered_element_positions() {
-        let render = parse_browser_render_tree(
-            "<section><p id='first' title='lead story'>One</p><p id='second'>Two</p><p id='last'>Three</p></section>",
-        )
-        .unwrap();
-        let context = HtmlStyleContext::with_author_stylesheets(
-            mosaic_html_theme(),
-            ["p[title~='story']:first-child { color: red; } \
-              p:nth-child(2) { color: green; } p:last-child { color: blue; }"],
-        )
-        .unwrap();
-        let layout =
-            html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
-        assert_eq!(
-            first_text(find_by_id(&layout, "first").unwrap())
-                .unwrap()
-                .color,
-            rgb(255, 0, 0)
-        );
-        assert_eq!(
-            first_text(find_by_id(&layout, "second").unwrap())
-                .unwrap()
-                .color,
-            rgb(0, 128, 0)
-        );
-        assert_eq!(
-            first_text(find_by_id(&layout, "last").unwrap())
-                .unwrap()
-                .color,
-            rgb(0, 0, 255)
-        );
-    }
-
-    #[test]
-    fn viewport_media_and_import_metadata_remain_parser_owned() {
-        let stylesheet = HtmlAuthorStylesheet::parse(
-            "@import url('base.css') screen and (min-width: 400px); \
-             @media screen and (max-width: 500px) { p { color: red; } } \
-             @media screen and (min-width: 501px) { p { color: blue; } }",
-        )
-        .unwrap();
-        assert_eq!(stylesheet.imports().len(), 1);
-        assert_eq!(stylesheet.imports()[0].href, "base.css");
-        assert!(stylesheet.imports()[0]
-            .media
-            .as_deref()
-            .is_some_and(|media| media.contains("min-width")));
-
-        let render = parse_browser_render_tree("<p>Viewport</p>").unwrap();
-        let mut narrow = HtmlStyleContext::new(mosaic_html_theme()).with_viewport(480.0, 320.0);
-        narrow.author_stylesheets.push(stylesheet.clone());
-        let mut wide = HtmlStyleContext::new(mosaic_html_theme()).with_viewport(800.0, 600.0);
-        wide.author_stylesheets.push(stylesheet);
-        assert_eq!(
-            first_text(&html_render_tree_to_layout_with_style_context(
-                &render,
-                &narrow,
-                &never_visited,
-            ))
-            .unwrap()
-            .color,
-            rgb(255, 0, 0)
-        );
-        assert_eq!(
-            first_text(&html_render_tree_to_layout_with_style_context(
-                &render,
-                &wide,
-                &never_visited,
-            ))
-            .unwrap()
-            .color,
-            rgb(0, 0, 255)
-        );
-    }
-
-    #[test]
-    fn maps_heading_link_and_resolved_image_metadata() {
-        let render = parse_browser_render_tree(
-            r#"<base href="https://example.test/docs/">
-               <h2 id="intro">Hello</h2>
-               <p>Read <a href="next.html">next</a>.</p>
-               <img src="logo.gif" alt="Logo" width="64" height="32">"#,
-        )
-        .unwrap();
-        let layout = html_render_tree_to_layout(&render, &mosaic_html_theme());
-
-        let heading = find_by_id(&layout, "intro").unwrap();
-        let heading_text = first_text(heading).unwrap();
-        assert_eq!(heading_text.value, "Hello");
-        assert_eq!(heading_text.font.size, 20.0);
-
-        let link = find_by_html_role(&layout, "link").unwrap();
-        assert_eq!(
-            html_string(link, "href"),
-            Some("https://example.test/docs/next.html")
-        );
-        assert_eq!(first_text(link).unwrap().color, rgb(0, 0, 238));
-
-        let image = find_by_html_role(&layout, "image").unwrap();
-        assert_eq!(image.width, Some(SizeValue::Fixed(64.0)));
-        assert_eq!(image.height, Some(SizeValue::Fixed(32.0)));
-        assert!(matches!(
-            image.content.as_ref(),
-            Some(Content::Image(content))
-                if content.src == "https://example.test/docs/logo.gif"
-        ));
-    }
-
-    #[test]
-    fn omits_hidden_browser_content() {
-        let render = parse_browser_render_tree(
-            "<p>shown</p><p aria-hidden=\"true\">visual</p><p hidden>hidden</p>",
-        )
-        .unwrap();
-        let layout = html_render_tree_to_layout(&render, &mosaic_html_theme());
-        let text = all_text(&layout);
-        assert_eq!(text, vec!["shown", "visual"]);
-    }
-
-    #[test]
-    fn details_only_lays_out_its_summary_until_opened() {
-        let closed = parse_browser_render_tree(
-            "<details><summary>More</summary><p>Hidden body</p></details>",
-        )
-        .unwrap();
-        let open = parse_browser_render_tree(
-            "<details open><summary>More</summary><p>Visible body</p></details>",
-        )
-        .unwrap();
-        let fallback = parse_browser_render_tree("<details><p>Hidden body</p></details>").unwrap();
-
-        let closed_layout = html_render_tree_to_layout(&closed, &mosaic_html_theme());
-        let closed_text = all_text(&closed_layout);
-        assert!(closed_text.contains(&"More"));
-        assert!(!closed_text.contains(&"Hidden body"));
-        let open_layout = html_render_tree_to_layout(&open, &mosaic_html_theme());
-        let open_text = all_text(&open_layout);
-        assert!(open_text.contains(&"More"));
-        assert!(open_text.contains(&"Visible body"));
-        assert_eq!(
-            all_text(&html_render_tree_to_layout(&fallback, &mosaic_html_theme())),
-            vec!["Details"]
-        );
-    }
-
-    #[test]
-    fn closed_surfaces_are_hidden_and_open_surfaces_join_the_root_top_layer() {
-        let render = parse_browser_render_tree(
-            "<main><dialog id='closed'>Closed</dialog><div><dialog id='modal' open aria-modal='true'>Modal</dialog></div><div id='menu' popover>Menu</div></main>",
-        )
-        .unwrap();
-        let layout = html_render_tree_to_layout(&render, &mosaic_html_theme());
-
-        assert!(find_by_id(&layout, "closed").is_none());
-        assert!(find_by_id(&layout, "menu").is_none());
-        let modal = find_by_id(&layout, "modal").expect("open dialog should be visible");
-        assert!(matches!(
-            modal.ext.get("html"),
-            Some(ExtValue::Map(values))
-                if values.get("topLayer") == Some(&ExtValue::Bool(true))
-                    && values.get("topLayerModal") == Some(&ExtValue::Bool(true))
-        ));
-        assert_eq!(
-            PositionedStyle::from_layout(modal).position,
-            Position::Fixed
-        );
-        assert!(layout.children.iter().any(|child| matches!(
-            child.ext.get("html"),
-            Some(ExtValue::Map(values))
-                if values.get("topLayerBackdrop") == Some(&ExtValue::Bool(true))
-        )));
-        assert_eq!(
-            layout.children.last().and_then(|node| node.id.as_deref()),
-            Some("modal")
-        );
-    }
-
-    #[test]
-    fn preformatted_content_projects_shared_white_space_policy() {
-        let render = parse_browser_render_tree("<pre>one  two\nthree</pre>").unwrap();
-        let layout = html_render_tree_to_layout(&render, &mosaic_html_theme());
-        let pre = find_by_html_role(&layout, "preformatted").unwrap();
-        assert!(matches!(
-            pre.ext.get("block"),
-            Some(ExtValue::Map(values))
-                if values.get("whiteSpace") == Some(&ExtValue::Str("pre".into()))
-        ));
-    }
-
-    #[test]
-    fn parser_to_positioned_layout_acceptance_path_is_executable() {
-        let render = parse_browser_render_tree(
-            r#"<base href="https://example.test/">
-               <main><h1>Mosaic lives</h1>
-               <p>The browser pipeline is <a href="status">connected</a>.</p></main>"#,
-        )
-        .unwrap();
-        let layout = html_render_tree_to_layout(&render, &mosaic_html_theme());
-        let positioned = layout_block(&layout, constraints_width(640.0), &TestMeasurer);
-
-        assert_eq!(positioned.width, 640.0);
-        assert!(positioned.height > 0.0);
-        assert_eq!(
-            positioned_text(&positioned),
-            vec![
-                "Mosaic lives",
-                "The browser pipeline is",
-                " connected",
-                ".",
-            ]
-        );
-        let link = find_positioned_by_html_role(&positioned, "link").unwrap();
-        let leading_text = find_positioned_text(&positioned, "The browser pipeline is").unwrap();
-        let trailing_text = find_positioned_text(&positioned, ".").unwrap();
-        assert_eq!(link.y, leading_text.y);
-        assert_eq!(trailing_text.y, link.y);
-        assert!(link.x > leading_text.x);
-        assert!(trailing_text.x > link.x);
-        assert_eq!(
-            positioned_html_string(link, "href"),
-            Some("https://example.test/status")
-        );
-    }
-
-    fn find_by_id<'a>(node: &'a LayoutNode, id: &str) -> Option<&'a LayoutNode> {
-        if node.id.as_deref() == Some(id) {
-            return Some(node);
-        }
-        node.children.iter().find_map(|child| find_by_id(child, id))
-    }
-
-    fn find_by_html_role<'a>(node: &'a LayoutNode, role: &str) -> Option<&'a LayoutNode> {
-        if html_string(node, "role") == Some(role) {
-            return Some(node);
-        }
-        node.children
-            .iter()
-            .find_map(|child| find_by_html_role(child, role))
-    }
-
-    fn find_by_href<'a>(node: &'a LayoutNode, href: &str) -> Option<&'a LayoutNode> {
-        if html_string(node, "href") == Some(href) {
-            return Some(node);
-        }
-        node.children
-            .iter()
-            .find_map(|child| find_by_href(child, href))
-    }
-
-    fn html_string<'a>(node: &'a LayoutNode, key: &str) -> Option<&'a str> {
-        let ExtValue::Map(values) = node.ext.get("html")? else {
-            return None;
-        };
-        let ExtValue::Str(value) = values.get(key)? else {
-            return None;
-        };
-        Some(value)
-    }
-
-    fn first_text(node: &LayoutNode) -> Option<&TextContent> {
-        if let Some(Content::Text(text)) = &node.content {
-            return Some(text);
-        }
-        node.children.iter().find_map(first_text)
-    }
-
-    #[test]
-    fn form_controls_project_intrinsic_sizes_state_and_computed_appearance() {
-        let render = parse_browser_render_tree(
-            "<input id='query' name='q' value='hello' size='12'>\
-             <textarea rows='4' cols='30'>memo</textarea>\
-             <select><option>Short</option><option selected>Long option</option></select>\
-             <input type='checkbox' checked disabled>",
-        )
-        .unwrap();
-        let context = HtmlStyleContext::with_author_stylesheets(
-            mosaic_html_theme(),
-            ["#query { appearance: none; width: 120px; min-width: 100px; max-width: 140px; }"],
-        )
-        .unwrap();
-        let layout =
-            html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
-        let controls = collect_layout_controls(&layout);
-
-        assert_eq!(controls.len(), 4);
-        assert_eq!(controls[0].0.key, "control:0:id:query");
-        assert_eq!(controls[0].0.name.as_deref(), Some("q"));
-        assert_eq!(controls[0].0.appearance, ControlAppearance::None);
-        assert_eq!(controls[0].1.width, Some(SizeValue::Fixed(120.0)));
-        assert_eq!(controls[0].1.min_width, Some(100.0));
-        assert_eq!(controls[1].0.kind, ControlKind::TextArea);
-        assert_eq!((controls[1].0.columns, controls[1].0.rows), (30, 4));
-        assert_eq!(controls[2].0.display_value(), "Long option");
-        assert!(controls[3].0.checked && controls[3].0.disabled);
-    }
-
-    fn collect_layout_controls(
-        node: &LayoutNode,
-    ) -> Vec<(layout_controls::ControlState, &LayoutNode)> {
-        let mut values = Vec::new();
-        if let Some(control) = layout_controls::control_state(node) {
-            values.push((control, node));
-        }
-        for child in &node.children {
-            values.extend(collect_layout_controls(child));
-        }
-        values
-    }
-
-    fn all_text(node: &LayoutNode) -> Vec<&str> {
-        let mut values = Vec::new();
-        if let Some(Content::Text(text)) = &node.content {
-            values.push(text.value.as_str());
-        }
-        for child in &node.children {
-            values.extend(all_text(child));
-        }
-        values
-    }
-
-    fn positioned_text(node: &PositionedNode) -> Vec<&str> {
-        let mut values = Vec::new();
-        if let Some(Content::Text(text)) = &node.content {
-            values.push(text.value.as_str());
-        }
-        for child in &node.children {
-            values.extend(positioned_text(child));
-        }
-        values
-    }
-
-    fn find_positioned_text<'a>(
-        node: &'a PositionedNode,
-        value: &str,
-    ) -> Option<&'a PositionedNode> {
-        if matches!(&node.content, Some(Content::Text(text)) if text.value == value) {
-            return Some(node);
-        }
-        node.children
-            .iter()
-            .find_map(|child| find_positioned_text(child, value))
-    }
-
-    fn find_positioned_by_id<'a>(node: &'a PositionedNode, id: &str) -> Option<&'a PositionedNode> {
-        if node.id.as_deref() == Some(id) {
-            return Some(node);
-        }
-        node.children
-            .iter()
-            .find_map(|child| find_positioned_by_id(child, id))
-    }
-
-    fn collect_positioned_by_href<'a>(
-        node: &'a PositionedNode,
-        href: &str,
-        matches: &mut Vec<&'a PositionedNode>,
-    ) {
-        if positioned_html_string(node, "href") == Some(href) {
-            matches.push(node);
-        }
-        for child in &node.children {
-            collect_positioned_by_href(child, href, matches);
-        }
-    }
-
-    fn find_positioned_by_html_role<'a>(
-        node: &'a PositionedNode,
-        role: &str,
-    ) -> Option<&'a PositionedNode> {
-        if positioned_html_string(node, "role") == Some(role) {
-            return Some(node);
-        }
-        node.children
-            .iter()
-            .find_map(|child| find_positioned_by_html_role(child, role))
-    }
-
-    fn positioned_html_string<'a>(node: &'a PositionedNode, key: &str) -> Option<&'a str> {
-        let ExtValue::Map(values) = node.ext.get("html")? else {
-            return None;
-        };
-        let ExtValue::Str(value) = values.get(key)? else {
-            return None;
-        };
-        Some(value)
-    }
-
-    #[test]
-    fn client_side_image_maps_follow_usemap_into_layout_metadata() {
-        let render = parse_browser_render_tree(
-            "<img id='plan' src='plan.gif' width='200' height='100' usemap='#zones'>\
-             <map name='zones'><area id='north' shape='rect' coords='0,0,80,50' \
-             href='north.html' alt='North' target='preview'></map>",
-        )
-        .unwrap();
-        let layout = html_render_tree_to_layout(&render, &mosaic_html_theme());
-        let image = find_by_id(&layout, "plan").expect("mapped image should remain visible");
-        let ExtValue::Map(map) = image.ext.get("imageMap").expect("image-map metadata") else {
-            panic!("image-map metadata should be a map");
-        };
-        assert_eq!(map.get("name"), Some(&ExtValue::Str("zones".into())));
-        assert_eq!(map.get("coordinateWidth"), Some(&ExtValue::Float(200.0)));
-        let Some(ExtValue::List(areas)) = map.get("areas") else {
-            panic!("mapped areas should be ordered");
-        };
-        let ExtValue::Map(area) = &areas[0] else {
-            panic!("area metadata should be a map");
-        };
-        assert_eq!(
-            area.get("key"),
-            Some(&ExtValue::Str(
-                "image-map:id:plan:map:zones:id:north".into()
-            ))
-        );
-        assert_eq!(area.get("href"), Some(&ExtValue::Str("north.html".into())));
-        assert_eq!(area.get("focusOrder"), Some(&ExtValue::Int(0)));
-        assert_eq!(area.get("tabIndex"), Some(&ExtValue::Int(0)));
-    }
-
-    #[test]
-    fn authored_focusability_projects_generic_role_name_and_order() {
-        let render = parse_browser_render_tree(
-            "<div id='action' role='button' tabindex='3' aria-label='Run report'>Run</div>\
-             <section id='editor' contenteditable aria-label='Notes'>Draft</section>\
-             <div id='skipped' tabindex='-1'>Skip</div>",
-        )
-        .unwrap();
-        let layout = html_render_tree_to_layout(&render, &mosaic_html_theme());
-        let action = find_by_id(&layout, "action").unwrap();
-        let editor = find_by_id(&layout, "editor").unwrap();
-        let skipped = find_by_id(&layout, "skipped").unwrap();
-        let ExtValue::Map(action_html) = action.ext.get("html").unwrap() else {
-            panic!("generic focus metadata should be a map");
-        };
-        assert_eq!(
-            action_html.get("authoredRole"),
-            Some(&ExtValue::Str("button".into()))
-        );
-        assert_eq!(
-            action_html.get("accessibleName"),
-            Some(&ExtValue::Str("Run report".into()))
-        );
-        assert_eq!(action_html.get("focusOrder"), Some(&ExtValue::Int(0)));
-        assert_eq!(action_html.get("tabIndex"), Some(&ExtValue::Int(3)));
-        let ExtValue::Map(editor_html) = editor.ext.get("html").unwrap() else {
-            panic!("editor focus metadata should be a map");
-        };
-        assert_eq!(
-            editor_html.get("editingMode"),
-            Some(&ExtValue::Str("richtext".into()))
-        );
-        assert_eq!(editor_html.get("focusOrder"), Some(&ExtValue::Int(1)));
-        let ExtValue::Map(skipped_html) = skipped.ext.get("html").unwrap() else {
-            panic!("skipped metadata should be a map");
-        };
-        assert!(!skipped_html.contains_key("focusOrder"));
-    }
-}
+mod tests;

@@ -31,6 +31,8 @@ use crate::insertion_mode::InsertionMode;
 use crate::open_elements::{OpenElements, Scope};
 use coding_adventures_html_lexer::{HtmlLexContext, HtmlScriptingMode, SourcePosition, Token};
 use dom_core::Attribute;
+use std::collections::{HashMap, HashSet};
+use std::mem::size_of;
 
 /// A tree-construction parse error: the specification's code where it names
 /// one, and where in the source the token that caused it was emitted.
@@ -154,6 +156,16 @@ pub struct TreeBuilder {
     position: SourcePosition,
     stopped: bool,
     pub(crate) diagnostics: Vec<TreeDiagnostic>,
+    /// The most diagnostics to store; later ones are only counted.
+    max_diagnostics: usize,
+    diagnostics_dropped: usize,
+    /// What may still be spent copying formatting elements, and whether a
+    /// copy has been refused.
+    copy_bytes_left: usize,
+    copies_refused: bool,
+    /// The attribute names of each element that a repeated `<html>` or
+    /// `<body>` tag has merged into, so that no merge re-reads them all.
+    merged_names: HashMap<NodeId, HashSet<String>>,
 }
 
 impl TreeBuilder {
@@ -181,6 +193,11 @@ impl TreeBuilder {
             position: SourcePosition::default(),
             stopped: false,
             diagnostics: Vec::new(),
+            max_diagnostics: crate::DEFAULT_MAX_DIAGNOSTICS,
+            diagnostics_dropped: 0,
+            copy_bytes_left: crate::DEFAULT_MAX_COPY_BYTES,
+            copies_refused: false,
+            merged_names: HashMap::new(),
         }
     }
 
@@ -220,7 +237,9 @@ impl TreeBuilder {
     /// The `html` root a fragment parse collects its nodes under.
     pub fn fragment_root(&self) -> Option<NodeId> {
         self.fragment_context?;
-        self.open.top().or_else(|| self.arena.children(Arena::DOCUMENT).first().copied())
+        self.open
+            .top()
+            .or_else(|| self.arena.children(Arena::DOCUMENT).first().copied())
     }
 
     pub fn document_mode(&self) -> DocumentMode {
@@ -439,6 +458,65 @@ impl TreeBuilder {
         }
     }
 
+    /// Store at most `max` diagnostics and count the rest, so that a page of
+    /// parse errors cannot grow the list without bound (CWE-400).
+    pub fn set_max_diagnostics(&mut self, max: usize) {
+        self.max_diagnostics = max;
+    }
+
+    /// How many diagnostics were raised past the ceiling and not stored.
+    pub fn diagnostics_dropped(&self) -> usize {
+        self.diagnostics_dropped
+    }
+
+    /// Set what may be spent copying formatting elements; see
+    /// [`crate::TreeBuilderLimits::max_copy_bytes`].
+    pub fn set_max_copy_bytes(&mut self, max: usize) {
+        self.copy_bytes_left = max;
+    }
+
+    /// Charge for one more copy of the element listed for `node`, and return
+    /// its token; without its attributes once the budget is spent. Charged
+    /// before cloning, so a refused copy costs nothing.
+    fn copy_token(&mut self, node: NodeId) -> Option<FormattingToken> {
+        let name = self.formatting.token_for(node)?.name.clone();
+        let attributes = if self.charge_copy(node) {
+            self.formatting.token_for(node)?.attributes.clone()
+        } else {
+            Vec::new()
+        };
+        Some(FormattingToken { name, attributes })
+    }
+
+    /// Whether another copy of the element listed for `node` fits. The first
+    /// refusal closes the budget and is reported.
+    fn charge_copy(&mut self, node: NodeId) -> bool {
+        if self.copies_refused {
+            return false;
+        }
+        let cost = self.formatting.token_for(node).map_or(0, |token| {
+            token.attributes.iter().fold(
+                size_of::<dom_core::Node>() + token.name.len(),
+                |total, attribute| {
+                    total.saturating_add(
+                        size_of::<Attribute>() + attribute.name.len() + attribute.value.len(),
+                    )
+                },
+            )
+        });
+        match self.copy_bytes_left.checked_sub(cost) {
+            Some(left) => {
+                self.copy_bytes_left = left;
+                true
+            }
+            None => {
+                self.copies_refused = true;
+                self.error("tree-builder-copy-limit");
+                false
+            }
+        }
+    }
+
     pub fn finish(self) -> (Arena, Vec<TreeDiagnostic>) {
         (self.arena, self.diagnostics)
     }
@@ -448,6 +526,10 @@ impl TreeBuilder {
     // ----------------------------------------------------------------------
 
     fn error(&mut self, code: &'static str) {
+        if self.diagnostics.len() >= self.max_diagnostics {
+            self.diagnostics_dropped = self.diagnostics_dropped.saturating_add(1);
+            return;
+        }
         self.diagnostics.push(TreeDiagnostic {
             code,
             position: self.position,
@@ -756,7 +838,13 @@ impl TreeBuilder {
         }
         // …then advance, creating a fresh element for each.
         for position in index..self.formatting.len() {
-            let Some(Entry::Element { token, .. }) = self.formatting.get(position).cloned() else {
+            let Some(node) = self.formatting.get(position).and_then(Entry::node) else {
+                continue;
+            };
+            if !self.charge_copy(node) {
+                return;
+            }
+            let Some(token) = self.formatting.token_for(node).cloned() else {
                 continue;
             };
             let fresh = self.insert_html_element(&Tag {
@@ -865,7 +953,7 @@ impl TreeBuilder {
                 if inner > 3 && self.formatting.contains(node) {
                     self.formatting.remove(node);
                 }
-                let Some(token) = self.formatting.token_for(node).cloned() else {
+                let Some(token) = self.copy_token(node) else {
                     self.open.remove(&self.arena, node);
                     continue;
                 };
@@ -890,9 +978,7 @@ impl TreeBuilder {
             }
             // 4.15–4.17
             let token = self
-                .formatting
-                .token_for(formatting_element)
-                .cloned()
+                .copy_token(formatting_element)
                 .expect("the formatting element is in the list");
             let fresh = self.arena.create_element(
                 Namespace::Html,
@@ -1330,12 +1416,15 @@ impl TreeBuilder {
     /// `<body>` start tags met in the body).
     fn merge_attributes(&mut self, target: NodeId, tag: Tag) {
         if let Some(element) = self.arena.element_mut(target) {
-            for attribute in tag.attributes {
-                if !element
+            let names = self.merged_names.entry(target).or_insert_with(|| {
+                element
                     .attributes
                     .iter()
-                    .any(|existing| existing.name == attribute.name)
-                {
+                    .map(|attribute| attribute.name.clone())
+                    .collect()
+            });
+            for attribute in tag.attributes {
+                if names.insert(attribute.name.clone()) {
                     element.attributes.push(attribute);
                 }
             }
@@ -1453,9 +1542,9 @@ impl TreeBuilder {
             "a" => {
                 if let Some(existing) = self.formatting.last_named_after_marker(&self.arena, "a") {
                     self.error("unexpected-start-tag-implies-end-tag");
-                    if !self.adoption_agency("a") {
-                        self.any_other_end_tag("a");
-                    }
+                    // The agency falls back to "any other end tag" only
+                    // when the list holds no <a>, and it does: `existing`.
+                    let _ = self.adoption_agency("a");
                     self.formatting.remove(existing);
                     self.open.remove(&self.arena, existing);
                 }
@@ -1989,10 +2078,7 @@ impl TreeBuilder {
                         .is_some_and(|kind| kind.eq_ignore_ascii_case("hidden")) =>
             {
                 self.error("unexpected-hidden-input-in-table");
-                let Tok::StartTag(tag) = token else {
-                    unreachable!("matched a start tag")
-                };
-                self.insert_void_element(&tag);
+                self.insert_void_element(tag);
                 Flow::Done
             }
             Tok::StartTag(tag) if tag.name == "form" => {
@@ -2423,10 +2509,7 @@ impl TreeBuilder {
                 self.insert_text(&text);
                 self.frameset_ok = false;
             }
-            Tok::Comment(ref data) if self.comment_is_cdata && data.starts_with("[CDATA[") => {
-                let Tok::Comment(data) = token else {
-                    unreachable!("matched a comment")
-                };
+            Tok::Comment(data) if self.comment_is_cdata && data.starts_with("[CDATA[") => {
                 self.cdata_section(&data);
             }
             Tok::Comment(_) | Tok::ProcessingInstruction { .. } => {
@@ -2892,5 +2975,30 @@ mod tests {
             ]
         );
         assert!(split_runs("").is_empty());
+    }
+
+    /// The stack helpers are total: with nothing open, or with a node that is
+    /// not an element, they do nothing rather than panic.
+    #[test]
+    fn stack_helpers_do_nothing_with_nothing_to_act_on() {
+        let mut builder = TreeBuilder::new(HtmlScriptingMode::Disabled);
+        builder.generate_implied_end_tags(None);
+        builder.generate_all_implied_end_tags_thoroughly();
+        builder.clear_stack_back_to(&["table"]);
+        assert!(builder.open.is_empty());
+
+        let text = builder.arena.create(NodeKind::Text("x".into()));
+        builder.merge_attributes(
+            text,
+            Tag {
+                name: "body".into(),
+                attributes: Vec::new(),
+                self_closing: false,
+            },
+        );
+        builder.open.push(&builder.arena, text);
+        builder.generate_implied_end_tags(None);
+        builder.generate_all_implied_end_tags_thoroughly();
+        assert_eq!(builder.open.len(), 1);
     }
 }

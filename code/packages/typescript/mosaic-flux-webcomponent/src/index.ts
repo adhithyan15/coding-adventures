@@ -15,7 +15,7 @@ export type {
 } from "./store.js";
 export { MosaicStore } from "./store.js";
 
-export type { Middleware } from "./middleware.js";
+export type { LoggerSink, Middleware, MiddlewareLog } from "./middleware.js";
 export { composeMiddleware, loggerMiddleware } from "./middleware.js";
 
 export { createSelector } from "./selector.js";
@@ -23,7 +23,9 @@ export { createSelector } from "./selector.js";
 export type {
   ActionEvent,
   DevToolsEvent,
+  DevToolsHost,
   DevToolsOptions,
+  DevToolsSocket,
   SubscriptionEvent,
 } from "./devtools.js";
 export { devToolsMiddleware } from "./devtools.js";
@@ -37,5 +39,5 @@ export {
 } from "./dom.js";
 
 // WebComponent-specific surface
-export type { Unsubscribe } from "./element.js";
+export type { ElementRegistry, Unsubscribe } from "./element.js";
 export { MosaicHostElement, defineMosaicElement } from "./element.js";

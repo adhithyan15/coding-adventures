@@ -8,8 +8,9 @@ or `npm ci` of hundreds of packages, Vite, Rust build scripts. Any of it can
 read `.git/config`.
 
 None of them needs the stored token. Every one publishes through
-`code/scripts/deploy_gh_pages.py`, which is given the token in `GH_TOKEN` and
-clones `gh-pages` into its own directory. So the checkout drops it, and the
+`code/scripts/deploy_gh_pages.py` (the Forme sites through
+`deploy_forme_pages.py`), which is given the token in `GH_TOKEN` and clones
+`gh-pages` into its own directory. So the checkout drops it, and the
 job that does hold the token runs no build:
 
     build job   (contents: read)   checkout -> build -> upload artifact
@@ -30,9 +31,10 @@ from pathlib import Path
 WORKFLOWS = Path(__file__).resolve().parents[3] / ".github" / "workflows"
 # The shared script, or the inline `git push` a scaffolded workflow carries.
 # Any mention outside a comment counts, however the command line is wrapped.
-PUBLISHER = re.compile(r"deploy_gh_pages\.py|HEAD:(?:refs/heads/)?gh-pages")
+# ``test_deploy_..._pages.py`` is the publisher's test, not the publisher.
+PUBLISHER = re.compile(r"(?<!test_)deploy_(?:gh|forme)_pages\.py|HEAD:(?:refs/heads/)?gh-pages")
 # What must never share a job with the publisher.
-BUILD_TOOLS = re.compile(r"\b(npm|npx|yarn|pnpm|cargo|pip|bundle exec|make)\b")
+BUILD_TOOLS = re.compile(r"\b(npm|npx|yarn|pnpm|setup-node|cargo|pip|bundle exec|make)\b")
 
 
 # Any spelling GitHub accepts: quoted or not, extra spaces, any letter case

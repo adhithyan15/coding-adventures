@@ -13,7 +13,7 @@ then tiny reusable implementations in later pieces.
 | 3 | 1973 | Hewitt et al., Actor formalism | [read and experiment](./1973-01-actor.md) |
 | 4 | 1984 | Birrell and Nelson, Implementing RPCs | [read and experiment](./1984-01-rpc.md) |
 | 5 | 1986 | Accetta et al., Mach | [read and experiment](./1986-mach.md) |
-| 6 | 1987 | Ungar and Smith, Self | queued |
+| 6 | 1987 | Ungar and Smith, Self | [1991-revision synthetic experiment; 1987 original gap open](./1987-self.md) |
 | 7 | 1987-88 | Sun: XDR, ONC RPC, NFS | queued |
 | 8 | 1988 | Fidge and Mattern, vector clocks | queued |
 | 9 | 1989/98 | Lamport, The Part-Time Parliament | queued |

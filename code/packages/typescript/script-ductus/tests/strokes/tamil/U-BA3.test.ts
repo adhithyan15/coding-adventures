@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, it } from "@coding-adventures/test-bootstrap";
+import { expect } from "../../support/expect.ts";
 import { DUCTUS, penLifts, type Point } from "../../../src/strokes";
 import { entry } from "../../../src/strokes/tamil/U-BA3.ts";
 import { registerStrokeHonestyTests } from "../../support/stroke-honesty";

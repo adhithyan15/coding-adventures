@@ -6,7 +6,7 @@
   "grammars": [
     {
       "path": "code/grammars/rosie/rosie-choice.tokens",
-      "sha256": "d5128062a9d0f019e1ef581314c48f813f3fd5f84d1cf82c1bd81513e903364f"
+      "sha256": "0511ec8f948c48160095da81559718691d0180b662aa1ce0fddb11005f2a4ae0"
     },
     {
       "path": "code/grammars/rosie/rosie-choice.grammar",

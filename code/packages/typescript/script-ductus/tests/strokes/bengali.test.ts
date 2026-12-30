@@ -18,7 +18,8 @@
 // seen on the page — the reverse of the y-down convention of the traces.
 // ---------------------------------------------------------------------------
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, it } from "@coding-adventures/test-bootstrap";
+import { expect } from "../support/expect.ts";
 import { verifiedLetterFont } from "../../src/scriptdata";
 import {
   DUCTUS,

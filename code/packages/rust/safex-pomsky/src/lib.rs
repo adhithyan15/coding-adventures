@@ -172,6 +172,16 @@ enum Rule {
     RefuseStorage,
 }
 
+/// The token an unclosed quote becomes. It holds the rest of the source.
+fn unterminated(token: &lexer::token::Token) -> bool {
+    token.type_name.as_deref() == Some("UNTERMINATED")
+}
+
+/// Report the unclosed quote itself, not everything it swallowed.
+fn quote_span(span: Range<usize>) -> Range<usize> {
+    span.start..span.end.min(span.start + 1)
+}
+
 /// A narrow pure boundary for typed shared-provider failures. Its messages do
 /// not inherit arbitrary provider strings, which could contain raw source.
 fn lexical_diagnostic(error: LexicalError, source_bytes: usize) -> Diagnostic {
@@ -272,9 +282,7 @@ fn parse_rule(
                 Category::AnalysisLimit,
                 "parser depth limit exceeded",
             )
-        } else if error.token.type_ == TokenType::Eof
-            || matches!(error.token.value.as_str(), "'" | "\"")
-        {
+        } else if error.token.type_ == TokenType::Eof || unterminated(&error.token) {
             (
                 "SFX-POM-005",
                 Category::Syntax,
@@ -286,6 +294,11 @@ fn parse_rule(
                 Category::NotImplemented,
                 "outside P0a syntax; upstream validity is not determined",
             )
+        };
+        let span = if unterminated(&error.token) {
+            quote_span(span)
+        } else {
+            span
         };
         return Err(diagnostic(code, category, Phase::Parsing, span, message));
     }

@@ -5,20 +5,64 @@
 //! pretending HTML is context-free. Future batches can add the full WHATWG
 //! insertion-mode machinery on top of this DOM target.
 
+#![forbid(unsafe_code)]
 // The WHATWG tree-construction algorithm threads a lot of parser state through
 // its helpers; several fns legitimately take many parameters mirroring the spec.
 // Refactoring their signatures would obscure the correspondence to the standard,
 // so allow the too_many_arguments lint crate-wide.
 #![allow(clippy::too_many_arguments)]
 
+#[cfg(test)]
+mod bounding_tests;
+#[cfg(test)]
+mod classification_tests;
+mod copy_budget;
+mod depth;
+mod diagnostics;
+#[cfg(test)]
+mod helper_tests;
+mod limits;
+mod open_stack;
+mod projection;
+#[cfg(test)]
+mod projection_side_tests;
+#[cfg(test)]
+mod projection_tests;
+#[cfg(test)]
+mod scaling_tests;
+mod shell_index;
+#[cfg(test)]
+mod shell_index_tests;
+mod table_columns;
+
+pub use limits::{
+    HtmlParserLimits, DEFAULT_MAX_COPY_BYTES, DEFAULT_MAX_DIAGNOSTICS, DEFAULT_MAX_INPUT_BYTES,
+    MAX_TREE_DEPTH,
+};
+
 use coding_adventures_html_lexer::{
     apply_html_lex_context, create_html_lexer_with_context, Attribute as LexerAttribute,
     Diagnostic, DoctypeSeed, HtmlLexContext, HtmlLexer, HtmlScriptingMode, HtmlTokenizerState,
-    Token, TokenizerError,
+    Token, TokenizerError, TokenizerLimits,
 };
 pub use coding_adventures_html_lexer::{PositionedToken, SourcePosition};
+use copy_budget::CopyBudget;
+use diagnostics::Diagnostics;
 use dom_core::{Attribute, Document, DocumentType, Element, Node};
+use open_stack::OpenElementStack;
+use projection::{DatalistIndex, IdTextIndex, LabelIndex, ProjectionBudget};
+use shell_index::ShellIndex;
+use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::rc::Rc;
+use std::sync::Arc;
+
+/// Most formatting elements reconstructed at once. Real pages use a handful;
+/// the specification's "Noah's Ark" clause keeps three identical ones, but
+/// does not limit how many differ.
+const MAX_PENDING_FORMATTING: usize = 64;
 
 const FRAGMENT_CONTEXT_MARKER: &str = "data-venture-fragment-context";
 
@@ -29,6 +73,8 @@ pub struct HtmlParseOptions {
     pub initial_tokenizer_context: HtmlInitialTokenizerContext,
     pub fragment_document_mode: HtmlDocumentMode,
     pub fragment_has_form_ancestor: bool,
+    /// Bounds on input size, tree depth and stored diagnostics.
+    pub limits: HtmlParserLimits,
 }
 
 impl Default for HtmlParseOptions {
@@ -44,6 +90,7 @@ impl Default for HtmlParseOptions {
             initial_tokenizer_context: HtmlInitialTokenizerContext::Data,
             fragment_document_mode: HtmlDocumentMode::Quirks,
             fragment_has_form_ancestor: false,
+            limits: HtmlParserLimits::default(),
         }
     }
 }
@@ -592,7 +639,13 @@ fn seeded_end_tag_lex_context(
 pub struct ParseOutput {
     pub document: Document,
     pub lexer_diagnostics: Vec<Diagnostic>,
+    /// Holds `tree-depth-limit`, once, whenever the document was ended at the
+    /// depth limit: that one is stored even past the diagnostic limit.
     pub parser_diagnostics: Vec<ParserDiagnostic>,
+    /// Lexer diagnostics raised past [`HtmlParserLimits::max_diagnostics`].
+    pub lexer_diagnostics_dropped: usize,
+    /// Parser diagnostics raised past [`HtmlParserLimits::max_diagnostics`].
+    pub diagnostics_dropped: usize,
 }
 
 /// Parser result for body-fragment parsing.
@@ -600,7 +653,12 @@ pub struct ParseOutput {
 pub struct FragmentOutput {
     pub nodes: Vec<Node>,
     pub lexer_diagnostics: Vec<Diagnostic>,
+    /// As [`ParseOutput::parser_diagnostics`].
     pub parser_diagnostics: Vec<ParserDiagnostic>,
+    /// Lexer diagnostics raised past [`HtmlParserLimits::max_diagnostics`].
+    pub lexer_diagnostics_dropped: usize,
+    /// Parser diagnostics raised past [`HtmlParserLimits::max_diagnostics`].
+    pub diagnostics_dropped: usize,
 }
 
 /// Tree-construction diagnostic emitted by this parser layer.
@@ -631,12 +689,25 @@ impl ParserDiagnostic {
 #[derive(Debug)]
 pub enum ParseError {
     Lexer(TokenizerError),
+    /// The source is longer than [`HtmlParserLimits::max_input_bytes`]. None
+    /// of it was parsed.
+    InputTooLarge {
+        bytes: usize,
+        max_input_bytes: usize,
+    },
 }
 
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Lexer(error) => write!(f, "HTML lexer error: {error}"),
+            Self::InputTooLarge {
+                bytes,
+                max_input_bytes,
+            } => write!(
+                f,
+                "HTML source of {bytes} bytes exceeds the limit of {max_input_bytes}"
+            ),
         }
     }
 }
@@ -649,10 +720,43 @@ impl From<TokenizerError> for ParseError {
     }
 }
 
+/// Refuse an over-long source before spending anything on it.
+fn check_input_size(source: &str, options: HtmlParseOptions) -> Result<(), ParseError> {
+    let max_input_bytes = options.limits.max_input_bytes;
+    if source.len() > max_input_bytes {
+        return Err(ParseError::InputTooLarge {
+            bytes: source.len(),
+            max_input_bytes,
+        });
+    }
+    Ok(())
+}
+
+/// A tokenizer in `context` bounded by the parser's limits.
+fn limited_lexer(
+    context: &HtmlLexContext,
+    options: HtmlParseOptions,
+) -> Result<HtmlLexer, ParseError> {
+    Ok(
+        create_html_lexer_with_context(context)?.with_limits(TokenizerLimits {
+            max_input_bytes: options.limits.max_input_bytes,
+            max_diagnostics: options.limits.max_diagnostics,
+        }),
+    )
+}
+
 /// Parse a complete HTML string into a DOM document.
 pub fn parse_html(source: &str) -> Result<Document, ParseError> {
     Ok(parse_html_with_diagnostics(source)?.document)
 }
+
+/// The [`BrowserFormControl::validation_barred_reason`] of a control inside a
+/// `<datalist>`. Such a control is also left out of the form data set.
+pub const DATALIST_ANCESTOR_BARRED: &str = "datalist-ancestor";
+
+/// The diagnostic code of a projection that left a form value empty, because
+/// it could not be given whole. A form of such a page must not be submitted.
+pub const FORM_VALUE_UNAVAILABLE: &str = "form-value-unavailable";
 
 /// Parse a complete HTML string and extract browser-facing document facts.
 pub fn parse_browser_document(source: &str) -> Result<BrowserDocument, ParseError> {
@@ -803,12 +907,14 @@ pub fn parse_html_fragment_for_element_with_options(
     context_element: &Element,
     options: HtmlParseOptions,
 ) -> Result<Vec<Node>, ParseError> {
-    Ok(parse_html_fragment_for_element_with_diagnostics_and_options(
-        source,
-        context_element,
-        options,
-    )?
-    .nodes)
+    Ok(
+        parse_html_fragment_for_element_with_diagnostics_and_options(
+            source,
+            context_element,
+            options,
+        )?
+        .nodes,
+    )
 }
 
 /// Parse a complete HTML string into a DOM document plus diagnostics with explicit parser options.
@@ -816,14 +922,18 @@ pub fn parse_html_with_diagnostics_and_options(
     source: &str,
     options: HtmlParseOptions,
 ) -> Result<ParseOutput, ParseError> {
-    let mut lexer =
-        create_html_lexer_with_context(&options.initial_tokenizer_context.lex_context())?;
+    check_input_size(source, options)?;
+    let mut lexer = limited_lexer(&options.initial_tokenizer_context.lex_context(), options)?;
     let mut parser = HtmlParser::with_options(options);
 
     for ch in source.chars() {
         let mut buffer = [0; 4];
         lexer.push(ch.encode_utf8(&mut buffer))?;
         drain_parser_tokens(&mut lexer, &mut parser, false)?;
+        // The document has ended; the rest of the source is not read.
+        if parser.halted {
+            break;
+        }
     }
 
     lexer.finish()?;
@@ -834,12 +944,15 @@ pub fn parse_html_with_diagnostics_and_options(
     });
 
     let lexer_diagnostics = parser.reconcile_cdata_lexer_diagnostics(lexer.diagnostics());
+    let lexer_diagnostics_dropped = lexer.diagnostics_dropped();
     let document = parser.finish_document();
 
     Ok(ParseOutput {
         document,
         lexer_diagnostics,
-        parser_diagnostics: parser.diagnostics,
+        diagnostics_dropped: parser.diagnostics.dropped(),
+        parser_diagnostics: parser.diagnostics.into_vec(),
+        lexer_diagnostics_dropped,
     })
 }
 
@@ -848,14 +961,18 @@ pub fn parse_html_fragment_with_diagnostics_and_options(
     source: &str,
     options: HtmlParseOptions,
 ) -> Result<FragmentOutput, ParseError> {
-    let mut lexer =
-        create_html_lexer_with_context(&options.initial_tokenizer_context.lex_context())?;
+    check_input_size(source, options)?;
+    let mut lexer = limited_lexer(&options.initial_tokenizer_context.lex_context(), options)?;
     let mut parser = HtmlParser::with_body_fragment_options(options);
 
     for ch in source.chars() {
         let mut buffer = [0; 4];
         lexer.push(ch.encode_utf8(&mut buffer))?;
         drain_parser_tokens(&mut lexer, &mut parser, false)?;
+        // The document has ended; the rest of the source is not read.
+        if parser.halted {
+            break;
+        }
     }
 
     lexer.finish()?;
@@ -866,12 +983,15 @@ pub fn parse_html_fragment_with_diagnostics_and_options(
     });
 
     let lexer_diagnostics = parser.reconcile_cdata_lexer_diagnostics(lexer.diagnostics());
+    let lexer_diagnostics_dropped = lexer.diagnostics_dropped();
     let document = parser.finish_document();
 
     Ok(FragmentOutput {
         nodes: body_fragment_nodes(document),
         lexer_diagnostics,
-        parser_diagnostics: parser.diagnostics,
+        diagnostics_dropped: parser.diagnostics.dropped(),
+        parser_diagnostics: parser.diagnostics.into_vec(),
+        lexer_diagnostics_dropped,
     })
 }
 
@@ -911,9 +1031,10 @@ fn parse_html_fragment_for_context_parts_with_diagnostics_and_options(
     context_attributes: &[Attribute],
     options: HtmlParseOptions,
 ) -> Result<FragmentOutput, ParseError> {
+    check_input_size(source, options)?;
     let lex_context = fragment_initial_lex_context(context_element, options)
         .unwrap_or_else(|| options.initial_tokenizer_context.lex_context());
-    let mut lexer = create_html_lexer_with_context(&lex_context)?;
+    let mut lexer = limited_lexer(&lex_context, options)?;
     let mut parser = HtmlParser::with_fragment_context_attributes_options(
         options,
         context_element,
@@ -924,6 +1045,10 @@ fn parse_html_fragment_for_context_parts_with_diagnostics_and_options(
         let mut buffer = [0; 4];
         lexer.push(ch.encode_utf8(&mut buffer))?;
         drain_parser_tokens(&mut lexer, &mut parser, false)?;
+        // The document has ended; the rest of the source is not read.
+        if parser.halted {
+            break;
+        }
     }
 
     lexer.finish()?;
@@ -934,13 +1059,16 @@ fn parse_html_fragment_for_context_parts_with_diagnostics_and_options(
     });
 
     let lexer_diagnostics = parser.reconcile_cdata_lexer_diagnostics(lexer.diagnostics());
+    let lexer_diagnostics_dropped = lexer.diagnostics_dropped();
     let html_fragment_tail_misc = std::mem::take(&mut parser.html_fragment_tail_misc);
     let document = parser.finish_document();
 
     Ok(FragmentOutput {
         nodes: marked_fragment_context_nodes(document, html_fragment_tail_misc),
         lexer_diagnostics,
-        parser_diagnostics: parser.diagnostics,
+        diagnostics_dropped: parser.diagnostics.dropped(),
+        parser_diagnostics: parser.diagnostics.into_vec(),
+        lexer_diagnostics_dropped,
     })
 }
 
@@ -951,6 +1079,8 @@ fn parse_html_fragment_for_context_parts_with_diagnostics_and_options(
 /// every parser recovery detail.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BrowserDocument {
+    /// What the projection left out to stay within its copy budget.
+    pub diagnostics: Vec<ParserDiagnostic>,
     pub title: Option<String>,
     pub base_href: Option<String>,
     pub base_target: Option<String>,
@@ -1524,7 +1654,7 @@ pub struct BrowserFormControlDescriptor {
     pub submission_value_count: usize,
     pub placeholder: Option<String>,
     pub autocomplete_tokens: Vec<String>,
-    pub datalist_options: Vec<String>,
+    pub datalist_options: Arc<[String]>,
     pub option_count: usize,
     pub selected_options: Vec<String>,
     pub checked: bool,
@@ -2114,10 +2244,18 @@ pub struct BrowserAriaDescriptionDescriptor {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BrowserContentTree {
     pub children: Vec<BrowserContentNode>,
+    /// What the projection left out to stay within its copy budget.
+    pub diagnostics: Vec<ParserDiagnostic>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrowserContentNode {
+    /// The element's preorder index among the elements of the parsed source;
+    /// `None` for text and for records built by hand. Projections of one
+    /// document give one element the same number.
+    pub source_node: Option<usize>,
+    /// For a `form` element, its index in [`BrowserDocument::forms`].
+    pub form_index: Option<usize>,
     pub role: String,
     pub authored_role: Option<String>,
     pub name: Option<String>,
@@ -2246,7 +2384,7 @@ pub struct BrowserContentNode {
     pub cols: Option<String>,
     pub control_name: Option<String>,
     pub list: Option<String>,
-    pub datalist_options: Vec<BrowserDatalistOption>,
+    pub datalist_options: Arc<[BrowserDatalistOption]>,
     pub output_for: Vec<String>,
     pub form_action: Option<String>,
     pub resolved_form_action: Option<String>,
@@ -2309,11 +2447,19 @@ pub struct BrowserContentNode {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BrowserRenderTree {
     pub children: Vec<BrowserRenderNode>,
+    /// What the projection left out to stay within its copy budget.
+    pub diagnostics: Vec<ParserDiagnostic>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrowserRenderNode {
     pub display: String,
+    /// The element's preorder index among the elements of the parsed source;
+    /// `None` for text and for records built by hand. Projections of one
+    /// document give one element the same number.
+    pub source_node: Option<usize>,
+    /// For a `form` element, its index in [`BrowserDocument::forms`].
+    pub form_index: Option<usize>,
     pub role: String,
     pub authored_role: Option<String>,
     pub name: Option<String>,
@@ -2442,7 +2588,7 @@ pub struct BrowserRenderNode {
     pub cols: Option<String>,
     pub control_name: Option<String>,
     pub list: Option<String>,
-    pub datalist_options: Vec<BrowserDatalistOption>,
+    pub datalist_options: Arc<[BrowserDatalistOption]>,
     pub output_for: Vec<String>,
     pub form_action: Option<String>,
     pub resolved_form_action: Option<String>,
@@ -3321,7 +3467,7 @@ pub struct BrowserInputPlanningDescriptor {
     pub cols: Option<String>,
     pub wrap: Option<String>,
     pub list: Option<String>,
-    pub datalist_options: Vec<String>,
+    pub datalist_options: Arc<[String]>,
     pub focusable: bool,
     pub input_handlers: Vec<String>,
     pub disabled: bool,
@@ -3674,9 +3820,11 @@ pub struct BrowserFormLabel {
     pub id: Option<String>,
     pub for_control: Option<String>,
     pub text: String,
-    pub control_id: Option<String>,
-    pub control_name: Option<String>,
-    pub control_type: Option<String>,
+    /// The control's id, name and type. Any number of labels may name one
+    /// control, so they share one copy of each.
+    pub control_id: Option<Arc<str>>,
+    pub control_name: Option<Arc<str>>,
+    pub control_type: Option<Arc<str>>,
     pub association: String,
 }
 
@@ -3685,7 +3833,8 @@ pub struct BrowserFormDatalist {
     pub id: Option<String>,
     pub control_ids: Vec<String>,
     pub control_names: Vec<String>,
-    pub options: Vec<BrowserDatalistOption>,
+    /// Shared by every form and control that names this datalist.
+    pub options: Arc<[BrowserDatalistOption]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3850,7 +3999,7 @@ pub struct BrowserFormTextEntry {
     pub cols: Option<String>,
     pub wrap: Option<String>,
     pub list: Option<String>,
-    pub datalist_options: Vec<String>,
+    pub datalist_options: Arc<[String]>,
     pub disabled: bool,
     pub required: bool,
     pub readonly: bool,
@@ -3948,6 +4097,8 @@ pub struct BrowserFormImageControl {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrowserFormControl {
     pub id: Option<String>,
+    /// The control's element, as [`BrowserRenderNode::source_node`].
+    pub source_node: Option<usize>,
     pub control_type: String,
     pub name: Option<String>,
     pub form_owner: Option<String>,
@@ -3982,7 +4133,7 @@ pub struct BrowserFormControl {
     pub cols: Option<String>,
     pub wrap: Option<String>,
     pub list: Option<String>,
-    pub datalist_options: Vec<String>,
+    pub datalist_options: Arc<[String]>,
     pub output_for: Vec<String>,
     pub form_action: Option<String>,
     pub resolved_form_action: Option<String>,
@@ -4084,7 +4235,17 @@ pub struct BrowserTableStructureDescriptor {
 }
 
 impl BrowserDocument {
+    /// Summarize `document`. It is read only as far as the first element
+    /// deeper than [`MAX_TREE_DEPTH`], in document order, so a tree of any
+    /// depth is safe to pass.
     pub fn from_document(document: &Document) -> Self {
+        Self::from_document_within(document, limits::DEFAULT_MAX_COPY_BYTES)
+    }
+
+    /// [`Self::from_document`] with a copy budget of the caller's size. Tests
+    /// pass zero, so that only what is free of charge gets through.
+    pub(crate) fn from_document_within(document: &Document, copy_bytes: usize) -> Self {
+        let document = &*depth::bounded_document(document);
         let html = find_first_element_in_nodes(&document.children, "html");
         let head = find_first_element_in_nodes(&document.children, "head");
         // Early CERN HTML used <HEADER> for metadata; the tree builder places
@@ -4135,8 +4296,23 @@ impl BrowserDocument {
             ..Self::default()
         };
 
+        // The budget, and with it the base URL, is settled before anything is
+        // resolved, the head's links included.
+        let mut budget = ProjectionBudget::for_tree(copy_bytes, &document.children);
+        budget.number_sources(&document.children, body_children);
+        // A base too long to repeat into every link is reported as written but
+        // not resolved against.
+        let authored_base = (summary.base_href.clone(), summary.base_target.clone());
+        let (base_href, base_target) = projection::affordable_base(
+            &document.children,
+            authored_base.0.as_deref(),
+            authored_base.1.as_deref(),
+            &budget,
+        );
+        summary.base_href = base_href.map(ToOwned::to_owned);
+        summary.base_target = base_target.map(ToOwned::to_owned);
         if let Some(head) = head {
-            collect_head_browser_facts(&head.children, &mut summary);
+            collect_head_browser_facts(&head.children, &mut summary, &budget);
         }
         if let Some(descriptor) = browser_document_policy_descriptor(&summary.metadata) {
             summary.document_policy_descriptors.push(descriptor);
@@ -4145,22 +4321,24 @@ impl BrowserDocument {
             let Some(element) = element else {
                 continue;
             };
-            if let Some(descriptor) = browser_event_handler_descriptor(element, source) {
+            if let Some(descriptor) = browser_event_handler_descriptor(element, source, &budget) {
                 summary.event_handler_descriptors.push(descriptor);
             }
-            if let Some(descriptor) = browser_global_state_descriptor(element) {
+            if let Some(descriptor) = browser_global_state_descriptor(element, &budget) {
                 summary.global_state_descriptors.push(descriptor);
             }
         }
-        let labels = collect_label_texts_by_control_id(body_children);
-        let id_texts = collect_element_texts_by_id(body_children);
+        let labels = LabelIndex::new(body_children, &budget);
+        let id_texts = IdTextIndex::new(body_children, &budget);
+        let body_index = BodyIndex::new(body_children, &budget);
+        let mut form_fieldsets = Vec::new();
         collect_browser_facts(
             body_children,
             &mut summary,
+            &mut form_fieldsets,
             &labels,
             &id_texts,
-            &[],
-            body_children,
+            &body_index,
         );
         summary.script_execution_descriptors =
             browser_script_execution_descriptors(&summary.scripts);
@@ -4169,12 +4347,12 @@ impl BrowserDocument {
         summary.script_worker_messaging_descriptors =
             browser_script_worker_messaging_descriptors(&summary.scripts);
         summary.script_module_graph_descriptors =
-            browser_script_module_graph_descriptors(&summary.scripts, &summary.resources);
+            browser_script_module_graph_descriptors(&summary.scripts, &summary.resources, &budget);
         summary.stylesheet_planning_descriptors =
             browser_stylesheet_planning_descriptors(&summary.stylesheets);
         summary.image_candidate_descriptors = browser_image_candidate_descriptors(&summary.images);
         summary.image_map_descriptors =
-            browser_image_map_descriptors(&summary.image_maps, &summary.images);
+            browser_image_map_descriptors(&summary.image_maps, &summary.images, &budget);
         summary.media_playback_descriptors = browser_media_playback_descriptors(&summary.media);
         summary.media_resource_descriptors = browser_media_resource_descriptors(&summary.media);
         summary.embedded_policy_descriptors =
@@ -4197,26 +4375,33 @@ impl BrowserDocument {
             browser_input_planning_descriptors(&summary.forms, &summary.interactive_elements);
         summary.drag_drop_descriptors = browser_drag_drop_descriptors(&summary);
         summary.clipboard_interaction_descriptors =
-            browser_clipboard_interaction_descriptors(&summary);
+            browser_clipboard_interaction_descriptors(&summary, &budget);
         summary.selection_interaction_descriptors =
-            browser_selection_interaction_descriptors(&summary);
+            browser_selection_interaction_descriptors(&summary, &budget);
         summary.composition_interaction_descriptors =
-            browser_composition_interaction_descriptors(&summary);
+            browser_composition_interaction_descriptors(&summary, &budget);
         summary.pointer_interaction_descriptors = browser_pointer_interaction_descriptors(&summary);
         summary.scroll_interaction_descriptors = browser_scroll_interaction_descriptors(&summary);
+        (summary.base_href, summary.base_target) = authored_base;
         summary.lifecycle_event_descriptors = browser_lifecycle_event_descriptors(&summary);
         summary.animation_interaction_descriptors =
             browser_animation_interaction_descriptors(&summary);
         summary.fullscreen_interaction_descriptors =
-            browser_fullscreen_interaction_descriptors(&summary);
+            browser_fullscreen_interaction_descriptors(&summary, &budget);
         summary.context_menu_interaction_descriptors =
-            browser_context_menu_interaction_descriptors(&summary);
-        summary.form_control_descriptors = browser_form_control_descriptors(&summary.forms);
-        summary.form_association_descriptors = browser_form_association_descriptors(&summary.forms);
-        summary.form_autofill_descriptors = browser_form_autofill_descriptors(&summary.forms);
-        summary.form_submission_descriptors = browser_form_submission_descriptors(&summary.forms);
-        summary.form_reset_descriptors = browser_form_reset_descriptors(&summary.forms);
-        summary.form_validation_descriptors = browser_form_validation_descriptors(&summary.forms);
+            browser_context_menu_interaction_descriptors(&summary, &budget);
+        summary.form_control_descriptors =
+            browser_form_control_descriptors(&summary.forms, &form_fieldsets, &budget);
+        summary.form_association_descriptors =
+            browser_form_association_descriptors(&summary.forms, &form_fieldsets, &budget);
+        summary.form_autofill_descriptors =
+            browser_form_autofill_descriptors(&summary.forms, &form_fieldsets);
+        summary.form_submission_descriptors =
+            browser_form_submission_descriptors(&summary.forms, &form_fieldsets);
+        summary.form_reset_descriptors =
+            browser_form_reset_descriptors(&summary.forms, &form_fieldsets);
+        summary.form_validation_descriptors =
+            browser_form_validation_descriptors(&summary.forms, &form_fieldsets, &budget);
         summary.resource_endpoint_descriptors = browser_resource_endpoint_descriptors(&summary);
         summary.link_resource_descriptors = browser_link_resource_descriptors(&summary.resources);
         summary.anchor_descriptors = browser_anchor_descriptors(&summary.anchors);
@@ -4227,18 +4412,22 @@ impl BrowserDocument {
             browser_navigation_group_descriptors(&summary.navigation_groups);
         summary.section_landmark_descriptors =
             browser_section_landmark_descriptors(&summary.section_landmarks);
+        // Last, so that a refusal by any step above is reported.
+        summary.diagnostics = budget.diagnostics();
         summary
     }
 }
 
 impl BrowserContentTree {
     pub fn from_document(document: &Document) -> Self {
+        let document = &*depth::bounded_document(document);
         let base_href = browser_authored_base_href(document);
         let base_target = browser_authored_base_target(document);
         Self::from_document_with_base(document, base_href, base_target)
     }
 
     pub fn from_document_with_document_url(document: &Document, document_url: &str) -> Self {
+        let document = &*depth::bounded_document(document);
         let base_href = browser_effective_base_href(document, document_url);
         let base_target = browser_authored_base_target(document);
         Self::from_document_with_base(document, base_href.as_deref(), base_target)
@@ -4253,21 +4442,53 @@ impl BrowserContentTree {
         let body_children = body
             .map(|element| element.children.as_slice())
             .unwrap_or(document.children.as_slice());
-        Self::from_nodes_with_base(body_children, base_href, base_target)
+        Self::from_nodes_with_base(
+            &document.children,
+            body_children,
+            base_href,
+            base_target,
+            limits::DEFAULT_MAX_COPY_BYTES,
+        )
+    }
+
+    /// [`Self::from_document`] with a copy budget of the caller's size, as
+    /// [`BrowserDocument::from_document_within`].
+    #[cfg(test)]
+    pub(crate) fn from_document_within(document: &Document, copy_bytes: usize) -> Self {
+        let document = &*depth::bounded_document(document);
+        let body = find_first_element_in_nodes(&document.children, "body");
+        let body_children = body
+            .map(|element| element.children.as_slice())
+            .unwrap_or(document.children.as_slice());
+        Self::from_nodes_with_base(
+            &document.children,
+            body_children,
+            browser_authored_base_href(document),
+            browser_authored_base_target(document),
+            copy_bytes,
+        )
     }
 
     pub fn from_nodes(nodes: &[Node]) -> Self {
-        Self::from_nodes_with_base(nodes, None, None)
+        let nodes = &*depth::bounded_nodes(nodes);
+        Self::from_nodes_with_base(nodes, nodes, None, None, limits::DEFAULT_MAX_COPY_BYTES)
     }
 
+    /// Project `nodes`, a part of `source`.
     fn from_nodes_with_base(
+        source: &[Node],
         nodes: &[Node],
         base_href: Option<&str>,
         base_target: Option<&str>,
+        copy_bytes: usize,
     ) -> Self {
         let mut children = Vec::new();
-        let labels = collect_label_texts_by_control_id(nodes);
-        let id_texts = collect_element_texts_by_id(nodes);
+        let mut budget = ProjectionBudget::for_tree(copy_bytes, nodes);
+        budget.number_sources(source, nodes);
+        let labels = LabelIndex::new(nodes, &budget);
+        let id_texts = IdTextIndex::new(nodes, &budget);
+        let (base_href, base_target) =
+            projection::affordable_base(nodes, base_href, base_target, &budget);
         collect_browser_content_nodes(
             nodes,
             &mut children,
@@ -4276,8 +4497,11 @@ impl BrowserContentTree {
             &labels,
             &id_texts,
         );
-        attach_content_datalist_options(&mut children, nodes);
-        Self { children }
+        attach_content_datalist_options(&mut children, &DatalistIndex::new(nodes, &budget));
+        Self {
+            children,
+            diagnostics: budget.diagnostics(),
+        }
     }
 }
 
@@ -4300,14 +4524,39 @@ impl BrowserRenderTree {
                 .iter()
                 .map(BrowserRenderNode::from_content_node)
                 .collect(),
+            diagnostics: content_tree.diagnostics.clone(),
         }
     }
 }
 
 impl BrowserRenderNode {
+    /// Convert a content node and everything under it. The walk uses a heap
+    /// stack: the content tree is the caller's, and may be any depth.
     pub fn from_content_node(content_node: &BrowserContentNode) -> Self {
+        let mut current = Self::shallow_from_content_node(content_node);
+        let mut children = content_node.children.iter();
+        let mut ancestors = Vec::new();
+        loop {
+            if let Some(child) = children.next() {
+                ancestors.push((current, children));
+                current = Self::shallow_from_content_node(child);
+                children = child.children.iter();
+            } else if let Some((mut parent, rest)) = ancestors.pop() {
+                parent.children.push(current);
+                current = parent;
+                children = rest;
+            } else {
+                return current;
+            }
+        }
+    }
+
+    /// One node without its children.
+    fn shallow_from_content_node(content_node: &BrowserContentNode) -> Self {
         Self {
             display: browser_render_display(&content_node.role).to_string(),
+            source_node: content_node.source_node,
+            form_index: content_node.form_index,
             role: content_node.role.clone(),
             authored_role: content_node.authored_role.clone(),
             name: content_node.name.clone(),
@@ -4493,11 +4742,7 @@ impl BrowserRenderNode {
             heading_level: content_node.heading_level,
             section_kind: content_node.section_kind.clone(),
             landmark_kind: content_node.landmark_kind.clone(),
-            children: content_node
-                .children
-                .iter()
-                .map(Self::from_content_node)
-                .collect(),
+            children: Vec::with_capacity(content_node.children.len()),
         }
     }
 }
@@ -4543,14 +4788,31 @@ impl DocumentTailMode {
 #[derive(Debug)]
 pub struct HtmlParser {
     document: Document,
-    open_elements: Vec<Vec<usize>>,
+    open_elements: OpenElementStack,
+    /// Whether any HTML `frameset` element has ever been put in the tree. Only
+    /// a `<frameset>` start tag (or a `frameset` fragment context) can do that,
+    /// and it leaves the element open, so this is set in one place. It lets
+    /// [`Self::document_has_closed_frameset`] answer "no" without walking the
+    /// whole document on every token (issue #23130).
+    frameset_inserted: Cell<bool>,
     pending_formatting_reconstruction: Vec<(String, Vec<Attribute>)>,
     template_suspended_formatting: Vec<Vec<(String, Vec<Attribute>)>>,
     table_marker_suspended_formatting: Vec<TableMarkerSuspendedFormatting>,
     anchors_below_closed_formatting_markers: Vec<Vec<usize>>,
     stack_displaced_formatting_paths: Vec<Vec<usize>>,
     prunable_empty_reconstructed_formatting_paths: Vec<Vec<usize>>,
-    diagnostics: Vec<ParserDiagnostic>,
+    diagnostics: Diagnostics,
+    /// What may still be spent copying formatting elements. See
+    /// [`copy_budget`].
+    copies: CopyBudget,
+    /// Facts about `html` and `body` kept so that no token has to search for
+    /// them. See [`shell_index`].
+    shell: ShellIndex,
+    /// Set when the tree reached the depth limit: the document ends there and
+    /// every later token except end-of-file is ignored. Never cleared, so a
+    /// caller that keeps feeding the same parser cannot resume past the cut.
+    /// See [`Self::halt_at_depth_limit`].
+    halted: bool,
     options: HtmlParseOptions,
     is_fragment: bool,
     initial_insertion_mode: bool,
@@ -4570,21 +4832,24 @@ pub struct HtmlParser {
     cdata_diagnostic_permissions: Vec<bool>,
     current_token_emission_position: Option<SourcePosition>,
     needs_table_cell_fostered_nobr_adoption_repair: bool,
-    needs_insanely_badly_nested_table_sequence_repair: bool,
 }
 
 impl Default for HtmlParser {
     fn default() -> Self {
         Self {
             document: Document::new(),
-            open_elements: Vec::new(),
+            open_elements: Default::default(),
+            frameset_inserted: Cell::new(false),
             pending_formatting_reconstruction: Vec::new(),
             template_suspended_formatting: Vec::new(),
             table_marker_suspended_formatting: Vec::new(),
             anchors_below_closed_formatting_markers: Vec::new(),
             stack_displaced_formatting_paths: Vec::new(),
             prunable_empty_reconstructed_formatting_paths: Vec::new(),
-            diagnostics: Vec::new(),
+            diagnostics: Diagnostics::default(),
+            copies: CopyBudget::new(limits::DEFAULT_MAX_COPY_BYTES),
+            shell: ShellIndex::default(),
+            halted: false,
             options: HtmlParseOptions::default(),
             is_fragment: false,
             initial_insertion_mode: true,
@@ -4604,7 +4869,6 @@ impl Default for HtmlParser {
             cdata_diagnostic_permissions: Vec::new(),
             current_token_emission_position: None,
             needs_table_cell_fostered_nobr_adoption_repair: false,
-            needs_insanely_badly_nested_table_sequence_repair: false,
         }
     }
 }
@@ -4620,6 +4884,9 @@ impl HtmlParser {
         Self {
             options,
             initial_insertion_mode,
+            diagnostics: Diagnostics::new(options.limits.max_diagnostics),
+            copies: CopyBudget::new(options.limits.max_copy_bytes),
+            shell: ShellIndex::default(),
             ..Self::default()
         }
     }
@@ -4639,17 +4906,23 @@ impl HtmlParser {
 
         let mut document = Document::new();
         document.push_child(html);
+        let mut shell = ShellIndex::default();
+        note_subtrees(&mut shell, &document.children);
 
         Self {
             document,
-            open_elements: vec![vec![0], vec![0, 1]],
+            shell,
+            open_elements: vec![vec![0], vec![0, 1]].into(),
+            frameset_inserted: Cell::new(false),
             pending_formatting_reconstruction: Vec::new(),
             template_suspended_formatting: Vec::new(),
             table_marker_suspended_formatting: Vec::new(),
             anchors_below_closed_formatting_markers: Vec::new(),
             stack_displaced_formatting_paths: Vec::new(),
             prunable_empty_reconstructed_formatting_paths: Vec::new(),
-            diagnostics: Vec::new(),
+            diagnostics: Diagnostics::new(options.limits.max_diagnostics),
+            copies: CopyBudget::new(options.limits.max_copy_bytes),
+            halted: false,
             options,
             is_fragment: true,
             initial_insertion_mode: false,
@@ -4669,7 +4942,6 @@ impl HtmlParser {
             cdata_diagnostic_permissions: Vec::new(),
             current_token_emission_position: None,
             needs_table_cell_fostered_nobr_adoption_repair: false,
-            needs_insanely_badly_nested_table_sequence_repair: false,
         }
     }
 
@@ -4686,19 +4958,24 @@ impl HtmlParser {
         let quirks_mode = options.fragment_document_mode == HtmlDocumentMode::Quirks;
         let form_element_pointer_set =
             options.fragment_has_form_ancestor || matches!(context_element, "form");
-        let (document, open_elements) =
-            fragment_context_shell(context_element, context_attributes);
+        let (document, open_elements) = fragment_context_shell(context_element, context_attributes);
+        let mut shell = ShellIndex::default();
+        note_subtrees(&mut shell, &document.children);
 
         Self {
             document,
-            open_elements,
+            shell,
+            open_elements: open_elements.into(),
+            frameset_inserted: Cell::new(context_element == "frameset"),
             pending_formatting_reconstruction: Vec::new(),
             template_suspended_formatting: Vec::new(),
             table_marker_suspended_formatting: Vec::new(),
             anchors_below_closed_formatting_markers: Vec::new(),
             stack_displaced_formatting_paths: Vec::new(),
             prunable_empty_reconstructed_formatting_paths: Vec::new(),
-            diagnostics: Vec::new(),
+            diagnostics: Diagnostics::new(options.limits.max_diagnostics),
+            copies: CopyBudget::new(options.limits.max_copy_bytes),
+            halted: false,
             options,
             is_fragment: true,
             initial_insertion_mode: false,
@@ -4721,7 +4998,6 @@ impl HtmlParser {
             cdata_diagnostic_permissions: Vec::new(),
             current_token_emission_position: None,
             needs_table_cell_fostered_nobr_adoption_repair: false,
-            needs_insanely_badly_nested_table_sequence_repair: false,
         }
     }
 
@@ -4743,8 +5019,16 @@ impl HtmlParser {
         self.finish_document()
     }
 
+    /// The first [`HtmlParserLimits::max_diagnostics`] diagnostics, and the
+    /// `tree-depth-limit` one if the document was ended, however full the list
+    /// was by then.
     pub fn diagnostics(&self) -> &[ParserDiagnostic] {
         &self.diagnostics
+    }
+
+    /// How many further diagnostics were raised and not stored.
+    pub fn diagnostics_dropped(&self) -> usize {
+        self.diagnostics.dropped()
     }
 
     fn current_element_is_marked_fragment_context(&self, name: &str) -> bool {
@@ -4759,10 +5043,16 @@ impl HtmlParser {
         if self.has_unmarked_table_or_template_after_last_fragment_marker() {
             return false;
         }
-        let Some(context_element) = self.open_elements.iter().rev().find_map(|path| {
-            let element = element_ref_at_path(&self.document, path)?;
-            has_fragment_context_marker(element).then_some(element)
-        }) else {
+        let Some(context_element) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rev()
+            .find_map(|path| {
+                let element = path.element?;
+                has_fragment_context_marker(element).then_some(element)
+            })
+        else {
             return false;
         };
         if context_element.namespace.is_some() {
@@ -4774,10 +5064,7 @@ impl HtmlParser {
         if name == "table"
             && matches!(
                 context,
-                "table" | "colgroup" | "tbody"
-                    | "thead"
-                    | "tfoot"
-                    | "tr"
+                "table" | "colgroup" | "tbody" | "thead" | "tfoot" | "tr"
             )
             && self.current_element_is_marked_fragment_context(context)
         {
@@ -4811,25 +5098,21 @@ impl HtmlParser {
             ),
             "td" | "th" => matches!(
                 name,
-                "caption"
-                    | "col"
-                    | "colgroup"
-                    | "tbody"
-                    | "thead"
-                    | "tfoot"
-                    | "tr"
-                    | "td"
-                    | "th"
+                "caption" | "col" | "colgroup" | "tbody" | "thead" | "tfoot" | "tr" | "td" | "th"
             ),
             _ => false,
         }
     }
 
     fn open_fragment_context_name(&self) -> Option<&str> {
-        self.open_elements.iter().rev().find_map(|path| {
-            let element = element_ref_at_path(&self.document, path)?;
-            fragment_marker_value(element)
-        })
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .rev()
+            .find_map(|path| {
+                let element = path.element?;
+                fragment_marker_value(element)
+            })
     }
 
     fn current_element_is_marked_foreign_fragment_context(&self) -> bool {
@@ -4843,10 +5126,11 @@ impl HtmlParser {
 
     fn open_marked_fragment_shell_element_matches(&self, name: &str) -> bool {
         self.open_elements
+            .resolve(&self.document)
             .iter()
             .rev()
             .find_map(|path| {
-                let element = element_ref_at_path(&self.document, path)?;
+                let element = path.element?;
                 (element.namespace.is_none() && element.name == name)
                     .then_some(has_fragment_context_marker(element))
             })
@@ -4854,24 +5138,60 @@ impl HtmlParser {
     }
 
     fn has_unmarked_table_or_template_after_last_fragment_marker(&self) -> bool {
-        let Some(marker_index) = self.open_elements.iter().rposition(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(has_fragment_context_marker)
-        }) else {
+        let Some(marker_index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| path.element.is_some_and(has_fragment_context_marker))
+        else {
             return false;
         };
-        self.open_elements[marker_index + 1..].iter().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                matches!(element.name.as_str(), "table" | "template")
-                    && !has_fragment_context_marker(element)
+        self.open_elements.resolve(&self.document)[marker_index + 1..]
+            .iter()
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    matches!(element.name.as_str(), "table" | "template")
+                        && !has_fragment_context_marker(element)
+                })
             })
-        })
     }
 
     fn finish_document(&mut self) -> Document {
-        normalize_document_shell(std::mem::take(&mut self.document), self.options.scripting)
+        // Callers that drive the parser token by token may never send `Eof`.
+        self.bound_tree();
+        let mut document =
+            normalize_document_shell(std::mem::take(&mut self.document), self.options.scripting);
+        // The shell can add `html` and `body` above what was there.
+        if depth::cut(&mut document.children, self.options.limits.tree_depth()) {
+            self.halt_at_depth_limit();
+        }
+        document
     }
 
     fn process_token(&mut self, token: Token) {
+        self.dispatch_token(token);
+        self.report_copy_limit();
+    }
+
+    fn report_copy_limit(&mut self) {
+        if self.copies.take_report() {
+            self.diagnostics.push(
+                ParserDiagnostic::new(
+                    "copy-limit",
+                    "elements past the copy budget were not copied in full",
+                )
+                .at_emission(self.current_token_emission_position),
+            );
+        }
+    }
+
+    fn dispatch_token(&mut self, token: Token) {
+        // Past the depth limit only end-of-file is read, and it runs as usual
+        // over the tree as it stood at the cut.
+        if self.halted && !matches!(token, Token::Eof) {
+            return;
+        }
+        self.bound_pending_formatting();
         self.process_initial_insertion_mode(&token);
         if self.process_document_tail_mode(&token) {
             return;
@@ -4886,8 +5206,33 @@ impl HtmlParser {
                         name,
                         attributes,
                         self_closing,
-                    } => self.append_start_tag(name, attributes, self_closing),
-                    Token::EndTag { name } => self.handle_end_tag(&name),
+                    } => {
+                        let is_frameset = name == "frameset";
+                        // Before anything is inserted: the document ends
+                        // rather than grow past the depth limit.
+                        if self.would_pass_depth_limit(implied_levels(&name)) {
+                            self.halt_at_depth_limit();
+                            return;
+                        }
+                        self.append_start_tag(name, attributes, self_closing);
+                        if is_frameset && !self.frameset_inserted.get() {
+                            self.frameset_inserted
+                                .set(self.has_open_html_element("frameset"));
+                        }
+                    }
+                    Token::EndTag { name } => {
+                        // `</br>`, and `</p>` with no paragraph to close, each
+                        // insert an element, so the limit applies to them too.
+                        if (name == "br"
+                            || name == "p"
+                                && self.open_html_element_in_button_scope_index("p").is_none())
+                            && self.would_pass_depth_limit(0)
+                        {
+                            self.halt_at_depth_limit();
+                            return;
+                        }
+                        self.handle_end_tag(&name);
+                    }
                     Token::Comment(comment) => self.append_comment(comment),
                     Token::ProcessingInstruction { target, data } => {
                         self.append_processing_instruction(target, data)
@@ -4926,6 +5271,8 @@ impl HtmlParser {
                         }));
                     }
                     Token::Eof => {
+                        // Before the end-of-input repairs, which recurse.
+                        self.bound_tree();
                         if !self.is_fragment && self.has_open_html_element("frameset") {
                             self.diagnostics.push(
                                 ParserDiagnostic::new(
@@ -4958,17 +5305,14 @@ impl HtmlParser {
                         let eof_open_element_limit = self
                             .first_authored_open_template_index()
                             .unwrap_or(self.open_elements.len());
-                        let has_disallowed_eof_state = self
-                            .has_disallowed_authored_open_element_for_eof_before(
+                        let has_disallowed_eof_state =
+                            self.has_disallowed_authored_open_element_for_eof_before(
                                 eof_open_element_limit,
-                            )
-                            || self.has_pending_formatting_at_seeded_table_context();
+                            ) || self.has_pending_formatting_at_seeded_table_context();
                         if matches!(self.document_tail_mode, DocumentTailMode::InBody)
                             && (self.is_fragment
-                                || self.open_element_prefix_has_name(
-                                    eof_open_element_limit,
-                                    "body",
-                                )
+                                || self
+                                    .open_element_prefix_has_name(eof_open_element_limit, "body")
                                 || self.document_body_is_in_scope()
                                 || self.open_element_prefix_current_is(
                                     eof_open_element_limit,
@@ -4999,15 +5343,100 @@ impl HtmlParser {
                             &mut self.document,
                             self.needs_table_cell_fostered_nobr_adoption_repair,
                         );
-                        if self.needs_insanely_badly_nested_table_sequence_repair {
-                            repair_insanely_badly_nested_table_sequence(&mut self.document.children);
-                        }
                         self.open_elements.clear();
                     }
                     Token::Text(_) => unreachable!("text token handled before clearing LF state"),
                 }
             }
         }
+    }
+
+    /// Whether a new element here could land deeper than the limit, where
+    /// `html` is depth 1.
+    ///
+    /// ```text
+    ///   levels already there    the open elements, or the current one's depth
+    /// + missing shell           `html` and `body` not made yet: finishing the
+    ///                           document wraps what is there in them
+    /// + implied                 `<td>` straight into a table adds its
+    ///                           `tbody` and `tr` as well
+    /// + pending formatting      reopened around or inside the new element
+    /// + 1                       the element itself
+    /// ```
+    ///
+    /// The sum may overestimate, so the document can end well short of the
+    /// limit, never beyond it. Up to 64 pending formatting elements are
+    /// counted whether or not the new element reopens them. And the open
+    /// elements can be many more than the levels of the tree: content moved
+    /// out in front of a table stays above the table on the stack but sits
+    /// beside it in the tree, so repeating `<table><div>` ends the document
+    /// with the tree about half as deep as the limit.
+    fn would_pass_depth_limit(&self, implied: usize) -> bool {
+        let shell = usize::from(!self.has_document_element())
+            + usize::from(!self.document_has_body_element());
+        let levels = self
+            .open_elements
+            .len()
+            .max(self.current_parent_path().len())
+            .saturating_add(shell)
+            .saturating_add(implied)
+            .saturating_add(self.pending_formatting_reconstruction.len())
+            .saturating_add(1);
+        levels > self.options.limits.tree_depth()
+    }
+
+    /// End the document here: keep the tree as it stands, and ignore every
+    /// later token but end-of-file.
+    ///
+    /// Making room instead - closing elements so that a new one becomes a
+    /// sibling, or leaving single elements out - changes what contains what.
+    /// Containment is what keeps the controls of a disabled `fieldset` and the
+    /// contents of a `template` or `datalist` out of a form, and decides where
+    /// script text ends. A prefix of the page changes none of that:
+    ///
+    /// ```text
+    ///   page      a b c | d e f          | = the limit is reached
+    ///   parsed    a b c <end of file>
+    /// ```
+    fn halt_at_depth_limit(&mut self) {
+        if !self.halted {
+            self.halted = true;
+            // Past the ceiling too: without it a full list would hide that the
+            // document was cut. The `halted` test above makes it at most one.
+            self.diagnostics.push_past_ceiling(
+                ParserDiagnostic::new(
+                    "tree-depth-limit",
+                    "the document was ended at the depth limit; the content after it was left out",
+                )
+                .at_emission(self.current_token_emission_position),
+            );
+        }
+    }
+
+    /// Cut off whatever part of the tree is deeper than the limit. Start tags
+    /// are stopped before they get there; this catches the levels that tree
+    /// repairs add on their own.
+    fn bound_tree(&mut self) {
+        if depth::cut(
+            &mut self.document.children,
+            self.options.limits.tree_depth(),
+        ) {
+            // Every path into the old tree is now stale.
+            self.open_elements.clear();
+            self.halt_at_depth_limit();
+        }
+    }
+
+    /// Formatting elements waiting to be reconstructed are reopened together,
+    /// each inside the last, and again after every block that closes them. An
+    /// unbounded list therefore costs `entries × blocks` elements from
+    /// `entries + blocks` tags (CWE-776). Keep the innermost ones.
+    fn bound_pending_formatting(&mut self) {
+        let excess = self
+            .pending_formatting_reconstruction
+            .len()
+            .saturating_sub(MAX_PENDING_FORMATTING);
+        self.pending_formatting_reconstruction.drain(..excess);
     }
 
     fn process_positioned_token(&mut self, token: PositionedToken) {
@@ -5167,6 +5596,10 @@ impl HtmlParser {
         final_drain: bool,
         has_new_cdata_diagnostic: bool,
     ) -> bool {
+        // Nothing past the cut reaches the tree, CDATA text included.
+        if self.halted {
+            return false;
+        }
         self.current_token_emission_position = Some(token.position);
         let token = token.token;
 
@@ -5449,7 +5882,7 @@ impl HtmlParser {
         if !in_foreign_content
             && self.open_elements.is_empty()
             && !self.has_document_element()
-            && !self.document.children.iter().any(is_body_content_node)
+            && !self.has_top_level_body_content()
             && !self.document_has_closed_frameset()
             && (is_head_element(&name) || name == "head")
             && name != "html"
@@ -5554,9 +5987,7 @@ impl HtmlParser {
             self.diagnostics.push(
                 ParserDiagnostic::new(
                     "unexpected-start-tag-in-template-column-group",
-                    format!(
-                        "start tag `<{name}>` was ignored at a template column-group boundary"
-                    ),
+                    format!("start tag `<{name}>` was ignored at a template column-group boundary"),
                 )
                 .at_emission(self.current_token_emission_position),
             );
@@ -5713,8 +6144,7 @@ impl HtmlParser {
             && !self.current_element_is("frameset")
             && (self.explicit_body_start_seen
                 || self.document_has_non_frameset_compatible_body_content())
-            && (self.has_open_element("body")
-                || self.body_has_non_ascii_whitespace_text())
+            && (self.has_open_element("body") || self.body_has_non_ascii_whitespace_text())
         {
             if !self.has_open_element("body") && self.document_has_body_element() {
                 self.reopen_document_body();
@@ -5755,9 +6185,11 @@ impl HtmlParser {
         {
             if let Some(select_index) = self.open_html_element_in_scope_index("select") {
                 self.generate_implied_end_tags_above(select_index);
-                let has_open_select_group =
-                    self.open_elements[select_index + 1..].iter().any(|path| {
-                        element_at_path(&self.document, path)
+                let has_open_select_group = self.open_elements.resolve(&self.document)
+                    [select_index + 1..]
+                    .iter()
+                    .any(|path| {
+                        path.name()
                             .is_some_and(|name| matches!(name, "option" | "optgroup"))
                     });
                 if has_open_select_group {
@@ -6065,7 +6497,7 @@ impl HtmlParser {
             return;
         }
         if !in_foreign_content && name == "html" && self.has_document_element() {
-            self.document.push_child(Node::element(name, attributes));
+            self.push_document_child(Node::element(name, attributes));
             return;
         }
 
@@ -6388,7 +6820,7 @@ impl HtmlParser {
         if self.open_elements.is_empty()
             && is_html_whitespace_text(&text)
             && !self.has_document_element()
-            && !self.document.children.iter().any(is_body_content_node)
+            && !self.has_top_level_body_content()
         {
             if self.explicit_head_end_seen {
                 let mut html = Node::element("html".to_string(), Vec::new());
@@ -6398,7 +6830,7 @@ impl HtmlParser {
                         .push(Node::element("head".to_string(), Vec::new()));
                     html_element.children.push(Node::text(text));
                 }
-                self.document.push_child(html);
+                self.push_document_child(html);
                 return;
             }
             return;
@@ -6632,32 +7064,11 @@ impl HtmlParser {
             .pending_formatting_reconstruction
             .first()
             .is_some_and(|(name, _)| name == "a");
-        let current_has_authored_table_structure = self
-            .open_elements
-            .last()
-            .and_then(|path| element_ref_at_path(&self.document, path))
-            .is_some_and(|element| {
-                element.children.iter().any(|child| {
-                    matches!(
-                        child,
-                        Node::Element(child)
-                            if matches!(
-                                child.name.as_str(),
-                                "caption"
-                                    | "colgroup"
-                                    | "tbody"
-                                    | "thead"
-                                    | "tfoot"
-                                    | "tr"
-                                    | "td"
-                                    | "th"
-                            )
-                    )
-                })
-            });
-        if self.current_element_is_table_structure()
-            && active_fostered_anchor
-            && !current_has_authored_table_structure
+        // The cheap questions first: the last one reads every child of the
+        // current element, which may hold any number of comments.
+        if active_fostered_anchor
+            && self.current_element_is_table_structure()
+            && !self.current_has_authored_table_structure()
         {
             if let Some(path) = self.previous_pending_formatting_path_before_open_table() {
                 if let Some(element) = element_at_path_mut(&mut self.document, &path) {
@@ -6672,12 +7083,7 @@ impl HtmlParser {
             && !self.document_has_body_element()
             && !self.body_has_non_whitespace_child()
         {
-            if let Some(Node::Element(html)) = self
-                .document
-                .children
-                .iter_mut()
-                .find(|node| matches!(node, Node::Element(element) if element.name == "html"))
-            {
+            if let Some(html) = self.document_html_mut() {
                 html.children.push(node);
                 return;
             }
@@ -6688,12 +7094,7 @@ impl HtmlParser {
             && !self.document_has_body_element()
             && !self.body_has_non_whitespace_child()
         {
-            if let Some(Node::Element(html)) = self
-                .document
-                .children
-                .iter_mut()
-                .find(|node| matches!(node, Node::Element(element) if element.name == "html"))
-            {
+            if let Some(html) = self.document_html_mut() {
                 html.children.push(node);
                 return;
             }
@@ -6706,12 +7107,7 @@ impl HtmlParser {
             return;
         }
         if matches!(self.document_tail_mode, DocumentTailMode::AfterBody) {
-            if let Some(Node::Element(html)) = self
-                .document
-                .children
-                .iter_mut()
-                .find(|node| matches!(node, Node::Element(element) if element.name == "html"))
-            {
+            if let Some(html) = self.document_html_mut() {
                 html.children.push(node);
                 return;
             }
@@ -6736,66 +7132,88 @@ impl HtmlParser {
             return;
         }
         if self.explicit_body_end_seen {
-            if let Some(Node::Element(html)) = self
-                .document
-                .children
-                .iter_mut()
-                .find(|node| matches!(node, Node::Element(element) if element.name == "html"))
-            {
+            if let Some(html) = self.document_html_mut() {
                 html.children.push(node);
                 return;
             }
-            if !self
-                .document
-                .children
+            let start = self.shell.document_tail_start(&self.document.children);
+            if !self.document.children[start..]
                 .iter()
                 .any(|node| matches!(node, Node::Element(element) if element.name == "body"))
             {
-                self.document
-                    .children
-                    .push(Node::element("body".to_string(), Vec::new()));
+                self.push_document_child(Node::element("body".to_string(), Vec::new()));
             }
             self.document.children.push(node);
             return;
         }
-        if self.open_elements.is_empty()
-            || (self.current_element_is("html") && !self.explicit_body_end_seen)
+        if self.document_has_body_element()
+            && (self.open_elements.is_empty()
+                || (self.current_element_is("html") && !self.explicit_body_end_seen))
         {
-            let body_children = self.document.children.iter_mut().find_map(|node| {
-                let Node::Element(html) = node else {
-                    return None;
-                };
-                html.children.iter_mut().find_map(|child| {
-                    let Node::Element(body) = child else {
-                        return None;
-                    };
-                    (body.name == "body" && !body.children.is_empty())
-                        .then_some(&mut body.children)
-                })
-            });
-            if let Some(body_children) = body_children {
-                body_children.push(node);
+            if let Some(body) = self.document_html_mut().and_then(filled_body) {
+                body.children.push(node);
+                return;
+            }
+            let start = self.shell.document_tail_start(&self.document.children);
+            let body = self.document.children[start..]
+                .iter_mut()
+                .find_map(|node| match node {
+                    Node::Element(element) => filled_body(element),
+                    _ => None,
+                });
+            if let Some(body) = body {
+                body.children.push(node);
                 return;
             }
         }
         self.append_node(node);
     }
 
+    fn current_has_authored_table_structure(&self) -> bool {
+        self.open_elements
+            .last()
+            .and_then(|path| element_ref_at_path(&self.document, path))
+            .is_some_and(|element| {
+                element.children.iter().any(|child| {
+                    matches!(
+                        child,
+                        Node::Element(child)
+                            if matches!(
+                                child.name.as_str(),
+                                "caption"
+                                    | "colgroup"
+                                    | "tbody"
+                                    | "thead"
+                                    | "tfoot"
+                                    | "tr"
+                                    | "td"
+                                    | "th"
+                            )
+                    )
+                })
+            })
+    }
+
     fn append_node(&mut self, node: Node) -> usize {
+        let top_level = self.open_elements.is_empty();
+        self.shell.note(&node, top_level);
         if let Some(children) = self.current_children_mut() {
             children.push(node);
             children.len() - 1
         } else {
-            self.document.push_child(node);
+            self.push_document_child(node);
             self.document.children.len() - 1
         }
     }
 
+    fn push_document_child(&mut self, node: Node) {
+        self.shell.note(&node, true);
+        self.document.push_child(node);
+    }
+
     fn append_node_to_document_html(&mut self, node: Node) -> Option<Vec<usize>> {
-        let html_index =
-            self.document.children.iter().position(
-                |node| matches!(node, Node::Element(element) if element.name == "html"),
-            )?;
+        let html_index = self.shell.html_position(&self.document.children)?;
+        self.shell.note(&node, false);
         let Some(Node::Element(html)) = self.document.children.get_mut(html_index) else {
             return None;
         };
@@ -6806,10 +7224,10 @@ impl HtmlParser {
     fn insert_node_under_last_open_element(&mut self, element_name: &str, node: Node) -> bool {
         let Some(path) = self
             .open_elements
+            .resolve(&self.document)
             .iter()
-            .rfind(|path| {
-                element_at_path(&self.document, path).is_some_and(|name| name == element_name)
-            })
+            .rfind(|path| path.name().is_some_and(|name| name == element_name))
+            .map(|open| open.path)
             .cloned()
         else {
             return false;
@@ -6817,6 +7235,7 @@ impl HtmlParser {
         let Some(element) = element_at_path_mut(&mut self.document, &path) else {
             return false;
         };
+        self.shell.note(&node, false);
         element.children.push(node);
         true
     }
@@ -6835,10 +7254,9 @@ impl HtmlParser {
     ) -> bool {
         let Some(path) = self
             .open_elements
+            .resolve(&self.document)
             .iter()
-            .rposition(|path| {
-                element_at_path(&self.document, path).is_some_and(|name| name == element_name)
-            })
+            .rposition(|path| path.name().is_some_and(|name| name == element_name))
             .map(|index| self.open_elements[index].clone())
         else {
             return false;
@@ -6847,31 +7265,20 @@ impl HtmlParser {
         let Some(element) = element_at_path_mut(&mut self.document, &path) else {
             return false;
         };
-        for attribute in attributes {
-            if element.attribute(&attribute.name).is_none() {
-                element.attributes.push(attribute.clone());
-            }
-        }
+        self.shell
+            .add_missing_attributes(element, &path, attributes);
         true
     }
 
     fn merge_attributes_into_document_element(&mut self, attributes: &[Attribute]) -> bool {
-        let Some(element) = self
-            .document
-            .children
-            .iter_mut()
-            .find_map(|node| match node {
-                Node::Element(element) if element.name == "html" => Some(element),
-                _ => None,
-            })
-        else {
+        let Some(index) = self.shell.html_position(&self.document.children) else {
             return false;
         };
-        for attribute in attributes {
-            if element.attribute(&attribute.name).is_none() {
-                element.attributes.push(attribute.clone());
-            }
-        }
+        let Some(Node::Element(html)) = self.document.children.get_mut(index) else {
+            return false;
+        };
+        self.shell
+            .add_missing_attributes(html, &[index], attributes);
         true
     }
 
@@ -6920,7 +7327,7 @@ impl HtmlParser {
             if !is_formatting_element(&element.name) {
                 break;
             }
-            formatting.push((element.name.clone(), element.attributes.clone()));
+            formatting.extend(self.copies.element(element));
             self.open_elements.pop();
         }
 
@@ -6974,9 +7381,9 @@ impl HtmlParser {
         };
         element.namespace.is_none()
             && element.name == "font"
-            && element.attribute("size") == Some("7")
             && element.children.len() == 1
             && matches!(element.children.first(), Some(Node::Text(text)) if text.data == "\n")
+            && element.attribute("size") == Some("7")
     }
 
     fn current_html_element_suppresses_formatting_reconstruction(&self) -> bool {
@@ -7018,8 +7425,9 @@ impl HtmlParser {
         while let Some((marker_path, _)) = self.table_marker_suspended_formatting.last() {
             let marker_is_closed = self
                 .open_elements
+                .resolve(&self.document)
                 .iter()
-                .position(|path| path == marker_path)
+                .position(|path| path.path == marker_path)
                 .is_none_or(|index| index >= new_len);
             if !marker_is_closed {
                 break;
@@ -7186,16 +7594,15 @@ impl HtmlParser {
         else {
             return None;
         };
-        if pending_name != "i" {
+        if pending_name != "i" || !self.copies.affords(&self.pending_formatting_reconstruction) {
             return None;
         }
 
-        let mut reconstructed_i = Node::element("i".to_string(), pending_attributes.clone());
-        if let Node::Element(element) = &mut reconstructed_i {
-            element
-                .children
-                .push(Node::element("nobr".to_string(), attributes.to_vec()));
-        }
+        let reconstructed_i = element_holding(
+            "i",
+            pending_attributes.clone(),
+            vec![Node::element("nobr", attributes.to_vec())],
+        );
 
         let i_path = self.insert_node_before_open_table(reconstructed_i)?;
         let mut nobr_path = i_path.clone();
@@ -7207,16 +7614,13 @@ impl HtmlParser {
         &mut self,
         node: Node,
     ) -> Option<Vec<Vec<usize>>> {
-        if self.pending_formatting_reconstruction.is_empty() {
+        if self.pending_formatting_reconstruction.is_empty()
+            || !self.copies.affords(&self.pending_formatting_reconstruction)
+        {
             return None;
         }
 
-        let mut subtree = node;
-        for (name, attributes) in self.pending_formatting_reconstruction.iter().rev() {
-            let mut wrapper = Node::element(name.clone(), attributes.clone());
-            wrapper.children_mut()?.push(subtree);
-            subtree = wrapper;
-        }
+        let subtree = wrap_in_formatting(node, &self.pending_formatting_reconstruction);
 
         let mut path = self.insert_node_before_open_table(subtree)?;
         let mut paths = Vec::with_capacity(self.pending_formatting_reconstruction.len() + 1);
@@ -7234,18 +7638,23 @@ impl HtmlParser {
         }
         let table_path = self
             .open_elements
+            .resolve(&self.document)
             .iter()
-            .rfind(|path| element_at_path(&self.document, path).is_some_and(|name| name == "table"))
+            .rfind(|path| path.name().is_some_and(|name| name == "table"))
+            .map(|open| open.path)
             .cloned()?;
         let mut path = if element_ref_at_path(&self.document, &table_path)
             .is_some_and(has_fragment_context_marker)
         {
             let (pending_name, pending_attributes) =
                 self.pending_formatting_reconstruction.first()?;
-            let marker_path = self.open_elements.iter().rev().find(|path| {
-                element_ref_at_path(&self.document, path)
-                    .is_some_and(has_fragment_context_marker)
-            })?;
+            let marker_path = self
+                .open_elements
+                .resolve(&self.document)
+                .iter()
+                .rev()
+                .find(|path| path.element.is_some_and(has_fragment_context_marker))
+                .map(|open| open.path)?;
             let marker = element_ref_at_path(&self.document, marker_path)?;
             let child_index = marker.children.iter().rposition(|node| {
                 matches!(
@@ -7286,9 +7695,13 @@ impl HtmlParser {
     }
 
     fn current_parent_is_fostered_before_open_table(&self) -> bool {
-        let Some(table_path) = self.open_elements.iter().rfind(|path| {
-            element_at_path(&self.document, path).is_some_and(|name| name == "table")
-        }) else {
+        let Some(table_path) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rfind(|path| path.name().is_some_and(|name| name == "table"))
+            .map(|open| open.path)
+        else {
             return false;
         };
         !self.current_parent_path().starts_with(table_path)
@@ -7303,21 +7716,21 @@ impl HtmlParser {
 
         self.remove_empty_pending_formatting_before_open_table();
 
-        let mut subtree = Node::text(text);
-        for (name, attributes) in self.pending_formatting_reconstruction.iter().rev() {
-            let mut wrapper = Node::element(name.clone(), attributes.clone());
-            if let Some(children) = wrapper.children_mut() {
-                children.push(subtree);
-            }
-            subtree = wrapper;
+        if !self.copies.affords(&self.pending_formatting_reconstruction) {
+            return self
+                .insert_node_before_open_table(Node::text(text))
+                .is_some();
         }
+        let subtree = wrap_in_formatting(Node::text(text), &self.pending_formatting_reconstruction);
 
         self.insert_node_before_open_table(subtree).is_some()
     }
 
     fn remove_empty_pending_formatting_before_open_table(&mut self) {
+        // Borrowed, not cloned: the entry can be large, and nothing below
+        // needs the list itself to change.
         let Some((pending_name, pending_attributes)) =
-            self.pending_formatting_reconstruction.first().cloned()
+            self.pending_formatting_reconstruction.first()
         else {
             return;
         };
@@ -7326,29 +7739,35 @@ impl HtmlParser {
         }
         let Some(table_path) = self
             .open_elements
+            .resolve(&self.document)
             .iter()
-            .rfind(|path| element_at_path(&self.document, path).is_some_and(|name| name == "table"))
+            .rfind(|path| path.name().is_some_and(|name| name == "table"))
+            .map(|open| open.path)
             .cloned()
         else {
             return;
         };
-        if element_ref_at_path(&self.document, &table_path)
-            .is_some_and(has_fragment_context_marker)
+        if element_ref_at_path(&self.document, &table_path).is_some_and(has_fragment_context_marker)
             && self
                 .open_elements
                 .last()
                 .and_then(|path| element_ref_at_path(&self.document, path))
                 .is_some_and(has_fragment_context_marker)
         {
-            let Some(marker_path) = self.open_elements.iter().rev().find_map(|path| {
-                element_ref_at_path(&self.document, path)
-                    .is_some_and(has_fragment_context_marker)
-                    .then_some(path.clone())
-            }) else {
+            let Some(marker_path) = self
+                .open_elements
+                .resolve(&self.document)
+                .iter()
+                .rev()
+                .find_map(|path| {
+                    path.element
+                        .is_some_and(has_fragment_context_marker)
+                        .then_some(path.path.clone())
+                })
+            else {
                 return;
             };
-            let Some(children) =
-                children_at_path_mut(&mut self.document.children, &marker_path)
+            let Some(children) = children_at_path_mut(&mut self.document.children, &marker_path)
             else {
                 return;
             };
@@ -7356,14 +7775,17 @@ impl HtmlParser {
                 matches!(
                     node,
                     Node::Element(element)
-                        if element.name == pending_name
-                            && element.attributes == pending_attributes
+                        if element.name == *pending_name
+                            && element.attributes == *pending_attributes
                             && element.children.is_empty()
                 )
             }) else {
                 return;
             };
             children.remove(remove_index);
+            if marker_path.len() <= 1 {
+                self.shell.disturbed(remove_index);
+            }
             decrement_open_element_paths_after_remove(
                 &mut self.open_elements,
                 &marker_path,
@@ -7384,12 +7806,15 @@ impl HtmlParser {
         let should_remove = matches!(
             children.get(remove_index),
             Some(Node::Element(element))
-                if element.name == pending_name
-                    && element.attributes == pending_attributes
+                if element.name == *pending_name
+                    && element.attributes == *pending_attributes
                     && element.children.is_empty()
         );
         if should_remove {
             children.remove(remove_index);
+            if parent_path.len() <= 1 {
+                self.shell.disturbed(remove_index);
+            }
             decrement_open_element_paths_after_remove(
                 &mut self.open_elements,
                 parent_path,
@@ -7399,24 +7824,25 @@ impl HtmlParser {
     }
 
     fn insert_node_before_open_table(&mut self, node: Node) -> Option<Vec<usize>> {
+        self.shell.note(&node, false);
         let last_template = self
             .open_elements
+            .resolve(&self.document)
             .iter()
             .enumerate()
             .rfind(|(_, path)| {
-                element_ref_at_path(&self.document, path).is_some_and(|element| {
+                path.element.is_some_and(|element| {
                     element.namespace.is_none() && element.name == "template"
                 })
             })
-            .map(|(index, path)| (index, path.clone()));
+            .map(|(index, path)| (index, path.path.clone()));
         let last_table = self
             .open_elements
+            .resolve(&self.document)
             .iter()
             .enumerate()
-            .rfind(|(_, path)| {
-                element_at_path(&self.document, path).is_some_and(|name| name == "table")
-            })
-            .map(|(index, path)| (index, path.clone()));
+            .rfind(|(_, path)| path.name().is_some_and(|name| name == "table"))
+            .map(|(index, path)| (index, path.path.clone()));
 
         let foster_into_template = last_template.as_ref().is_some_and(|(template_index, _)| {
             last_table
@@ -7441,17 +7867,15 @@ impl HtmlParser {
         }
 
         let table_path = last_table.map(|(_, path)| path)?;
-        if element_ref_at_path(&self.document, &table_path)
-            .is_some_and(has_fragment_context_marker)
+        if element_ref_at_path(&self.document, &table_path).is_some_and(has_fragment_context_marker)
         {
             let insertion_parent_path = self
                 .open_elements
+                .resolve(&self.document)
                 .iter()
                 .rev()
-                .find(|path| {
-                    element_ref_at_path(&self.document, path)
-                        .is_some_and(has_fragment_context_marker)
-                })
+                .find(|path| path.element.is_some_and(has_fragment_context_marker))
+                .map(|open| open.path)
                 .cloned()
                 .unwrap_or_else(|| table_path.clone());
             let children =
@@ -7473,6 +7897,7 @@ impl HtmlParser {
             }
         }
         let (&table_index, parent_path) = table_path.split_last()?;
+        self.shell.note(&node, parent_path.is_empty());
         let children = children_at_path_mut(&mut self.document.children, parent_path)?;
 
         if let Node::Text(text) = node {
@@ -7488,6 +7913,9 @@ impl HtmlParser {
             children.insert(table_index, node);
         }
 
+        if parent_path.len() <= 1 {
+            self.shell.disturbed(table_index);
+        }
         increment_open_element_paths_after_insert(
             &mut self.open_elements,
             parent_path,
@@ -7504,8 +7932,10 @@ impl HtmlParser {
     ) -> Option<Vec<usize>> {
         let table_path = self
             .open_elements
+            .resolve(&self.document)
             .iter()
-            .rfind(|path| element_at_path(&self.document, path).is_some_and(|name| name == "table"))
+            .rfind(|path| path.name().is_some_and(|name| name == "table"))
+            .map(|open| open.path)
             .cloned()?;
         let (&table_index, parent_path) = table_path.split_last()?;
         let previous_index = table_index.checked_sub(1)?;
@@ -7523,10 +7953,7 @@ impl HtmlParser {
             return None;
         }
 
-        let mut font = Node::element("font".to_string(), Vec::new());
-        if let Node::Element(font_element) = &mut font {
-            font_element.children.push(node);
-        }
+        let font = element_holding("font", Vec::new(), vec![node]);
         self.insert_node_before_open_table(font)
     }
 
@@ -7573,12 +8000,7 @@ impl HtmlParser {
             return false;
         };
 
-        let mut marker = Node::element("nobr".to_string(), Vec::new());
-        if let Node::Element(marker_element) = &mut marker {
-            marker_element
-                .children
-                .push(Node::element("i".to_string(), Vec::new()));
-        }
+        let marker = element_holding("nobr", Vec::new(), vec![Node::element("i", Vec::new())]);
         div.children.insert(0, marker);
         increment_open_element_paths_after_insert(&mut self.open_elements, div_path, 0);
         true
@@ -7604,39 +8026,25 @@ impl HtmlParser {
         if b_element.name != "b" {
             return false;
         }
-        let b_attributes = b_element.attributes.clone();
-        let Some((&b_index, b_parent_path)) = b_path.split_last() else {
-            return false;
-        };
-        let Some(b_stack_index) = self.open_elements.iter().rposition(|path| path == b_path) else {
-            return false;
-        };
-
-        let mut reconstructed_b = Node::element("b".to_string(), b_attributes);
-        if let Node::Element(reconstructed_b_element) = &mut reconstructed_b {
-            reconstructed_b_element
-                .children
-                .push(Node::element("nobr".to_string(), Vec::new()));
-        }
-        let mut div = Node::element("div".to_string(), attributes.to_vec());
-        if let Node::Element(div_element) = &mut div {
-            div_element.children.push(reconstructed_b);
-        }
-
-        let Some(parent_children) =
-            children_at_path_mut(&mut self.document.children, b_parent_path)
+        let b_attributes = self.copies.attributes(b_element, 1);
+        let Some(b_stack_index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| path.path == b_path)
         else {
             return false;
         };
-        let insert_index = b_index + 1;
-        if insert_index > parent_children.len() {
+
+        let reconstructed_b =
+            element_holding("b", b_attributes, vec![Node::element("nobr", Vec::new())]);
+        let div = element_holding("div", attributes.to_vec(), vec![reconstructed_b]);
+
+        let Some(mut div_path) = insert_after_path(&mut self.document.children, b_path, div) else {
             return false;
-        }
-        parent_children.insert(insert_index, div);
+        };
 
         self.truncate_open_elements(b_stack_index);
-        let mut div_path = b_parent_path.to_vec();
-        div_path.push(insert_index);
         self.open_elements.push(div_path.clone());
         div_path.push(0);
         self.open_elements.push(div_path.clone());
@@ -7649,9 +8057,12 @@ impl HtmlParser {
         if !starts_table_context(incoming_name) {
             return;
         }
-        let Some(table_stack_index) = self.open_elements.iter().rposition(|path| {
-            element_at_path(&self.document, path).is_some_and(|name| name == "table")
-        }) else {
+        let Some(table_stack_index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| path.name().is_some_and(|name| name == "table"))
+        else {
             return;
         };
         let Some(table_path) = self.open_elements.get(table_stack_index).cloned() else {
@@ -7682,7 +8093,7 @@ impl HtmlParser {
                 break;
             }
             if let Some(element) = element_ref_at_path(&self.document, path) {
-                pending_formatting.push((element.name.clone(), element.attributes.clone()));
+                pending_formatting.extend(self.copies.element(element));
             }
             self.open_elements.pop();
         }
@@ -7697,9 +8108,12 @@ impl HtmlParser {
         if !starts_table_context(incoming_name) {
             return;
         }
-        let Some(table_stack_index) = self.open_elements.iter().rposition(|path| {
-            element_at_path(&self.document, path).is_some_and(|name| name == "table")
-        }) else {
+        let Some(table_stack_index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| path.name().is_some_and(|name| name == "table"))
+        else {
             return;
         };
         let Some(table_path) = self.open_elements.get(table_stack_index).cloned() else {
@@ -7725,19 +8139,18 @@ impl HtmlParser {
             };
             if (!table_is_fragment_context && path.starts_with(&table_path))
                 || (table_is_fragment_context
-                    && element_at_path(&self.document, path)
-                        .is_some_and(|name| {
-                            matches!(
-                                name,
-                                "table" | "colgroup" | "tbody" | "thead" | "tfoot" | "tr"
-                            )
-                        }))
+                    && element_at_path(&self.document, path).is_some_and(|name| {
+                        matches!(
+                            name,
+                            "table" | "colgroup" | "tbody" | "thead" | "tfoot" | "tr"
+                        )
+                    }))
             {
                 break;
             }
             if let Some(element) = element_ref_at_path(&self.document, path) {
                 if is_formatting_element(&element.name) {
-                    pending_formatting.push((element.name.clone(), element.attributes.clone()));
+                    pending_formatting.extend(self.copies.element(element));
                 }
             }
             self.open_elements.pop();
@@ -7844,7 +8257,7 @@ impl HtmlParser {
         }
         if !in_foreign_content
             && !self.is_fragment
-            && self.document_has_closed_html_frameset()
+            && self.document_has_closed_frameset()
             && !self.explicit_html_end_seen
             && !self.current_element_is("noframes")
             && name != "html"
@@ -7886,9 +8299,7 @@ impl HtmlParser {
                 self.diagnostics.push(
                     ParserDiagnostic::new(
                         "unexpected-non-current-end-tag",
-                        format!(
-                            "end tag `</{name}>` was seen before its open element was current"
-                        ),
+                        format!("end tag `</{name}>` was seen before its open element was current"),
                     )
                     .at_emission(self.current_token_emission_position),
                 );
@@ -7919,19 +8330,18 @@ impl HtmlParser {
                 self.close_pointer_owned_form_end_tag();
                 return;
             }
-            let (code, message) = if has_open_template
-                && self.has_authored_open_html_element("form")
-            {
-                (
-                    "unexpected-form-end-tag-outside-scope",
-                    "end tag `</form>` targeted a form outside ordinary scope",
-                )
-            } else {
-                (
-                    "unexpected-end-tag",
-                    "end tag `</form>` did not match an open element",
-                )
-            };
+            let (code, message) =
+                if has_open_template && self.has_authored_open_html_element("form") {
+                    (
+                        "unexpected-form-end-tag-outside-scope",
+                        "end tag `</form>` targeted a form outside ordinary scope",
+                    )
+                } else {
+                    (
+                        "unexpected-end-tag",
+                        "end tag `</form>` did not match an open element",
+                    )
+                };
             self.diagnostics.push(
                 ParserDiagnostic::new(code, message)
                     .at_emission(self.current_token_emission_position),
@@ -8174,9 +8584,7 @@ impl HtmlParser {
                 let (code, message) = if self.has_authored_open_html_element(name) {
                     (
                         "unexpected-non-current-end-tag",
-                        format!(
-                            "end tag `</{name}>` was seen before its open element was current"
-                        ),
+                        format!("end tag `</{name}>` was seen before its open element was current"),
                     )
                 } else {
                     (
@@ -8254,8 +8662,7 @@ impl HtmlParser {
             && !self.current_element_is(name)
             && !is_table_context_element(name)
             && !(self.current_namespace().is_some() && self.has_open_element(name))
-            && !(self.current_namespace().is_none()
-                && self.has_authored_open_html_element(name))
+            && !(self.current_namespace().is_none() && self.has_authored_open_html_element(name))
         {
             self.diagnostics.push(
                 ParserDiagnostic::new(
@@ -8368,9 +8775,7 @@ impl HtmlParser {
         {
             self.append_node(Node::element(name.to_string(), Vec::new()));
             return;
-        } else if in_foreign_content
-            && !self.current_element_is(name)
-            && matches!(name, "br" | "p")
+        } else if in_foreign_content && !self.current_element_is(name) && matches!(name, "br" | "p")
         {
             self.pop_foreign_elements();
         } else if in_foreign_content && !self.current_element_is(name) {
@@ -8402,9 +8807,7 @@ impl HtmlParser {
             self.diagnostics.push(
                 ParserDiagnostic::new(
                     "unexpected-end-tag-in-template-column-group",
-                    format!(
-                        "end tag `</{name}>` was ignored at a template column-group boundary"
-                    ),
+                    format!("end tag `</{name}>` was ignored at a template column-group boundary"),
                 )
                 .at_emission(self.current_token_emission_position),
             );
@@ -8623,9 +9026,8 @@ impl HtmlParser {
                     .at_emission(self.current_token_emission_position),
                 );
             }
-            "p"
-                if self.has_authored_open_html_element("head")
-                    && !self.has_open_element("body") =>
+            "p" if self.has_authored_open_html_element("head")
+                && !self.has_open_element("body") =>
             {
                 self.diagnostics.push(
                     ParserDiagnostic::new(
@@ -8821,7 +9223,9 @@ impl HtmlParser {
                     self.diagnostics.push(
                         ParserDiagnostic::new(
                             "unexpected-heading-end-tag",
-                            format!("end tag `</{name}>` did not match the current heading element"),
+                            format!(
+                                "end tag `</{name}>` did not match the current heading element"
+                            ),
                         )
                         .at_emission(self.current_token_emission_position),
                     );
@@ -8887,46 +9291,47 @@ impl HtmlParser {
             0
         } else {
             self.open_elements
+                .resolve(&self.document)
                 .iter()
-                .rposition(|path| {
-                    element_at_path(&self.document, path).is_some_and(|n| n == "template")
-                })
+                .rposition(|path| path.name().is_some_and(|n| n == "template"))
                 .map_or(0, |index| index + 1)
         };
         let fragment_lower_bound = self
             .open_elements
+            .resolve(&self.document)
             .iter()
-            .rposition(|path| {
-                element_ref_at_path(&self.document, path)
-                    .is_some_and(has_fragment_context_marker)
-            })
+            .rposition(|path| path.element.is_some_and(has_fragment_context_marker))
             .map_or(0, |index| index + 1);
         let lower_bound = template_lower_bound.max(fragment_lower_bound);
-        if let Some(relative_index) = self.open_elements[lower_bound..].iter().rposition(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                element.name.eq_ignore_ascii_case(name)
-                    && (!is_table_context_element(name) || element.namespace.is_none())
+        if let Some(relative_index) = self.open_elements.resolve(&self.document)[lower_bound..]
+            .iter()
+            .rposition(|path| {
+                path.element.is_some_and(|element| {
+                    element.name.eq_ignore_ascii_case(name)
+                        && (!is_table_context_element(name) || element.namespace.is_none())
+                })
             })
-        }) {
+        {
             let index = lower_bound + relative_index;
-            let foreign_target_blocked_by_integration_point = element_ref_at_path(
-                &self.document,
-                &self.open_elements[index],
-            )
-            .is_some_and(|element| element.namespace.is_some())
-                && self.current_namespace().is_none()
-                && self.open_elements.iter().skip(index + 1).any(|path| {
-                    element_ref_at_path(&self.document, path).is_some_and(|element| {
-                        element.namespace.is_some() && is_ordinary_scope_boundary(element)
-                    })
-                });
+            let foreign_target_blocked_by_integration_point =
+                element_ref_at_path(&self.document, &self.open_elements[index])
+                    .is_some_and(|element| element.namespace.is_some())
+                    && self.current_namespace().is_none()
+                    && self
+                        .open_elements
+                        .resolve(&self.document)
+                        .iter()
+                        .skip(index + 1)
+                        .any(|path| {
+                            path.element.is_some_and(|element| {
+                                element.namespace.is_some() && is_ordinary_scope_boundary(element)
+                            })
+                        });
             if foreign_target_blocked_by_integration_point {
                 self.diagnostics.push(
                     ParserDiagnostic::new(
                         "unexpected-non-current-end-tag",
-                        format!(
-                            "end tag `</{name}>` was seen before its open element was current"
-                        ),
+                        format!("end tag `</{name}>` was seen before its open element was current"),
                     )
                     .at_emission(self.current_token_emission_position),
                 );
@@ -8975,8 +9380,8 @@ impl HtmlParser {
                 }
                 return;
             }
-            let blocked_by_formatting_marker = is_formatting_element(name)
-                && self.has_active_formatting_marker_above(index);
+            let blocked_by_formatting_marker =
+                is_formatting_element(name) && self.has_active_formatting_marker_above(index);
             let stack_displaced_formatting = is_formatting_element(name)
                 && !blocked_by_formatting_marker
                 && self.current_element_is(name)
@@ -9057,18 +9462,6 @@ impl HtmlParser {
             }
             if is_formatting_element(name)
                 && !blocked_by_formatting_marker
-                && self.adopt_formatting_end_tag_across_nested_special_blocks(index)
-            {
-                return;
-            }
-            if is_formatting_element(name)
-                && !blocked_by_formatting_marker
-                && self.adopt_formatting_end_tag_across_list_container(index)
-            {
-                return;
-            }
-            if is_formatting_element(name)
-                && !blocked_by_formatting_marker
                 && self.adopt_formatting_end_tag_across_special_block(index)
             {
                 return;
@@ -9081,9 +9474,7 @@ impl HtmlParser {
                 self.diagnostics.push(
                     ParserDiagnostic::new(
                         "unexpected-non-current-end-tag",
-                        format!(
-                            "end tag `</{name}>` was seen before its open element was current"
-                        ),
+                        format!("end tag `</{name}>` was seen before its open element was current"),
                     )
                     .at_emission(self.current_token_emission_position),
                 );
@@ -9145,10 +9536,6 @@ impl HtmlParser {
             return;
         }
 
-        if name == "font" && self.has_open_table_context() {
-            self.needs_insanely_badly_nested_table_sequence_repair = true;
-        }
-
         let diagnostic = ParserDiagnostic::new(
             "unexpected-end-tag",
             format!("end tag `</{name}>` did not match an open element"),
@@ -9180,32 +9567,32 @@ impl HtmlParser {
             || matches!(
                 name,
                 "button"
-                | "section"
-                | "article"
-                | "aside"
-                | "nav"
-                | "header"
-                | "footer"
-                | "main"
-                | "address"
-                | "blockquote"
-                | "center"
-                | "details"
-                | "dialog"
-                | "div"
-                | "fieldset"
-                | "summary"
-                | "dir"
-                | "dl"
-                | "menu"
-                | "ol"
-                | "ul"
-                | "figcaption"
-                | "figure"
-                | "hgroup"
-                | "listing"
-                | "pre"
-                | "search"
+                    | "section"
+                    | "article"
+                    | "aside"
+                    | "nav"
+                    | "header"
+                    | "footer"
+                    | "main"
+                    | "address"
+                    | "blockquote"
+                    | "center"
+                    | "details"
+                    | "dialog"
+                    | "div"
+                    | "fieldset"
+                    | "summary"
+                    | "dir"
+                    | "dl"
+                    | "menu"
+                    | "ol"
+                    | "ul"
+                    | "figcaption"
+                    | "figure"
+                    | "hgroup"
+                    | "listing"
+                    | "pre"
+                    | "search"
             );
         self.diagnostics.push(if should_position {
             diagnostic.at_emission(self.current_token_emission_position)
@@ -9232,9 +9619,12 @@ impl HtmlParser {
         {
             return false;
         }
-        let Some(table_stack_index) = self.open_elements.iter().rposition(|path| {
-            element_at_path(&self.document, path).is_some_and(|candidate| candidate == "table")
-        }) else {
+        let Some(table_stack_index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| path.name().is_some_and(|candidate| candidate == "table"))
+        else {
             return false;
         };
         let Some(table_path) = self.open_elements.get(table_stack_index).cloned() else {
@@ -9251,7 +9641,7 @@ impl HtmlParser {
             }
             if let Some(element) = element_ref_at_path(&self.document, path) {
                 if is_formatting_element(&element.name) && element.name != name {
-                    pending_formatting.push((element.name.clone(), element.attributes.clone()));
+                    pending_formatting.extend(self.copies.element(element));
                 }
             }
             self.open_elements.pop();
@@ -9338,31 +9728,34 @@ impl HtmlParser {
     }
 
     fn report_non_current_caption_recovery(&mut self, token: &str) {
-        let Some(table_index) = self.open_elements.iter().rposition(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                element.namespace.is_none()
-                    && matches!(element.name.as_str(), "table" | "template")
-            })
-        }) else {
+        let Some(table_index) =
+            self.open_elements
+                .resolve(&self.document)
+                .iter()
+                .rposition(|path| {
+                    path.element.is_some_and(|element| {
+                        element.namespace.is_none()
+                            && matches!(element.name.as_str(), "table" | "template")
+                    })
+                })
+        else {
             return;
         };
         if element_at_path(&self.document, &self.open_elements[table_index]) != Some("table") {
             return;
         }
-        let Some(relative_caption_index) =
-            self.open_elements[table_index + 1..]
-                .iter()
-                .rposition(|path| {
-                    element_at_path(&self.document, path).is_some_and(|name| name == "caption")
-                })
+        let Some(relative_caption_index) = self.open_elements.resolve(&self.document)
+            [table_index + 1..]
+            .iter()
+            .rposition(|path| path.name().is_some_and(|name| name == "caption"))
         else {
             return;
         };
         let caption_index = table_index + 1 + relative_caption_index;
-        let current_after_implied_end_tags_is_caption =
-            self.open_elements[caption_index + 1..].iter().all(|path| {
-                element_at_path(&self.document, path).is_some_and(is_implied_end_tag_element)
-            });
+        let current_after_implied_end_tags_is_caption = self.open_elements.resolve(&self.document)
+            [caption_index + 1..]
+            .iter()
+            .all(|path| path.name().is_some_and(is_implied_end_tag_element));
         if !current_after_implied_end_tags_is_caption {
             self.diagnostics.push(
                 ParserDiagnostic::new(
@@ -9385,18 +9778,22 @@ impl HtmlParser {
     fn close_open_table_context_element_if(&mut self, predicate: impl Fn(&str) -> bool) -> bool {
         let lower_bound = self
             .open_elements
+            .resolve(&self.document)
             .iter()
             .rposition(|path| {
-                element_ref_at_path(&self.document, path).is_some_and(|element| {
+                path.element.is_some_and(|element| {
                     element.namespace.is_none()
                         && matches!(element.name.as_str(), "table" | "template")
                 })
             })
             .map_or(0, |index| index + 1);
-        let Some(relative_index) = self.open_elements[lower_bound..].iter().rposition(|path| {
-            element_ref_at_path(&self.document, path)
-                .is_some_and(|element| element.namespace.is_none() && predicate(&element.name))
-        }) else {
+        let Some(relative_index) = self.open_elements.resolve(&self.document)[lower_bound..]
+            .iter()
+            .rposition(|path| {
+                path.element
+                    .is_some_and(|element| element.namespace.is_none() && predicate(&element.name))
+            })
+        else {
             return false;
         };
         self.truncate_open_elements(lower_bound + relative_index);
@@ -9569,11 +9966,9 @@ impl HtmlParser {
                 self.report_repeated_nobr_start_if_in_scope();
                 if let Some(index) = self.open_html_element_in_scope_index("nobr") {
                     if !self.current_element_is("nobr")
-                        && self.adopt_formatting_end_tag_across_block(
-                            index,
-                            false,
-                            |name| name == "div",
-                        )
+                        && self.adopt_formatting_end_tag_across_block(index, false, |name| {
+                            name == "div"
+                        })
                     {
                         self.close_open_element_silently("nobr");
                         return false;
@@ -9617,26 +10012,35 @@ impl HtmlParser {
         self.pending_formatting_reconstruction
             .iter()
             .any(|(name, _)| name == "a")
-            || self.open_elements.iter().any(|path| {
-                if self
-                    .anchors_below_closed_formatting_markers
-                    .iter()
-                    .any(|inactive| inactive == path)
-                {
-                    return false;
-                }
-                element_ref_at_path(&self.document, path)
-                    .is_some_and(|element| element.namespace.is_none() && element.name == "a")
-            })
+            || self
+                .open_elements
+                .resolve(&self.document)
+                .iter()
+                .any(|path| {
+                    if self
+                        .anchors_below_closed_formatting_markers
+                        .iter()
+                        .any(|inactive| inactive == path.path)
+                    {
+                        return false;
+                    }
+                    path.element
+                        .is_some_and(|element| element.namespace.is_none() && element.name == "a")
+                })
     }
 
     fn open_anchor_below_active_formatting_marker(&self) -> Option<Vec<usize>> {
-        let (index, path) = self.open_elements.iter().enumerate().rfind(|(_, path)| {
-            element_ref_at_path(&self.document, path)
-                .is_some_and(|element| element.namespace.is_none() && element.name == "a")
-        })?;
+        let (index, path) = self
+            .open_elements
+            .resolve(&self.document)
+            .into_iter()
+            .enumerate()
+            .rfind(|(_, path)| {
+                path.element
+                    .is_some_and(|element| element.namespace.is_none() && element.name == "a")
+            })?;
         self.has_active_formatting_marker_above(index)
-            .then(|| path.clone())
+            .then(|| path.path.clone())
     }
 
     fn apply_select_implied_contexts(&mut self, incoming_name: &str) -> bool {
@@ -9671,10 +10075,16 @@ impl HtmlParser {
     }
 
     fn pop_head_descendants(&mut self) {
-        let Some(head_index) = self.open_elements.iter().rposition(|path| {
-            element_ref_at_path(&self.document, path)
-                .is_some_and(|element| element.namespace.is_none() && element.name == "head")
-        }) else {
+        let Some(head_index) =
+            self.open_elements
+                .resolve(&self.document)
+                .iter()
+                .rposition(|path| {
+                    path.element.is_some_and(|element| {
+                        element.namespace.is_none() && element.name == "head"
+                    })
+                })
+        else {
             return;
         };
         if self.open_elements.len() > head_index + 1 {
@@ -9715,13 +10125,18 @@ impl HtmlParser {
                 return;
             }
         }
-        let Some(index) = self.open_elements.iter().rposition(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                element.namespace.is_none()
-                    && element.name == "menuitem"
-                    && !has_fragment_context_marker(element)
+        let Some(index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| {
+                path.element.is_some_and(|element| {
+                    element.namespace.is_none()
+                        && element.name == "menuitem"
+                        && !has_fragment_context_marker(element)
+                })
             })
-        }) else {
+        else {
             self.diagnostics.push(
                 ParserDiagnostic::new(
                     "unexpected-menuitem-end-tag",
@@ -9742,9 +10157,10 @@ impl HtmlParser {
         }
         if self
             .open_elements
+            .resolve(&self.document)
             .iter()
             .skip(index + 1)
-            .any(|path| element_at_path(&self.document, path).is_some_and(|name| name == "p"))
+            .any(|path| path.name().is_some_and(|name| name == "p"))
         {
             return;
         }
@@ -9788,8 +10204,14 @@ impl HtmlParser {
     }
 
     fn open_list_item_in_scope_index(&self) -> Option<usize> {
-        for (index, path) in self.open_elements.iter().enumerate().rev() {
-            let Some(element) = element_ref_at_path(&self.document, path) else {
+        for (index, path) in self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .rev()
+        {
+            let Some(element) = path.element else {
                 continue;
             };
             if element.namespace.is_none()
@@ -9808,8 +10230,14 @@ impl HtmlParser {
     }
 
     fn open_list_item_in_button_scope_index(&self) -> Option<usize> {
-        for (index, path) in self.open_elements.iter().enumerate().rev() {
-            let Some(element) = element_ref_at_path(&self.document, path) else {
+        for (index, path) in self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .rev()
+        {
+            let Some(element) = path.element else {
                 continue;
             };
             if element.namespace.is_none()
@@ -9890,10 +10318,9 @@ impl HtmlParser {
         let Some(element) = element_ref_at_path(&self.document, &self.open_elements[index]) else {
             return false;
         };
-        let attributes = element.attributes.clone();
+        let anchor = self.copies.element(element);
         self.truncate_open_elements(index);
-        self.pending_formatting_reconstruction =
-            trim_formatting_reconstruction_noah_ark(vec![("a".to_string(), attributes)]);
+        self.pending_formatting_reconstruction = anchor.into_iter().collect();
         true
     }
 
@@ -9912,8 +10339,14 @@ impl HtmlParser {
     }
 
     fn open_html_heading_in_scope_index(&self) -> Option<usize> {
-        for (index, path) in self.open_elements.iter().enumerate().rev() {
-            let Some(element) = element_ref_at_path(&self.document, path) else {
+        for (index, path) in self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .rev()
+        {
+            let Some(element) = path.element else {
                 continue;
             };
             if element.namespace.is_none()
@@ -9932,16 +10365,23 @@ impl HtmlParser {
     fn close_open_formatting_element_silently(&mut self, name: &str) -> bool {
         let Some(index) = self
             .open_elements
+            .resolve(&self.document)
             .iter()
-            .rposition(|path| element_at_path(&self.document, path).is_some_and(|n| n == name))
+            .rposition(|path| path.name().is_some_and(|n| n == name))
         else {
             return false;
         };
-        if self.open_elements.iter().skip(index + 1).any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                element.namespace.is_some() && is_ordinary_scope_boundary(element)
+        if self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(index + 1)
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    element.namespace.is_some() && is_ordinary_scope_boundary(element)
+                })
             })
-        }) {
+        {
             return false;
         }
         if self.has_table_context_above(index) {
@@ -9958,19 +10398,22 @@ impl HtmlParser {
     fn formatting_above_open_element(&self, name: &str) -> Vec<(String, Vec<Attribute>)> {
         let Some(index) = self
             .open_elements
+            .resolve(&self.document)
             .iter()
-            .rposition(|path| element_at_path(&self.document, path).is_some_and(|n| n == name))
+            .rposition(|path| path.name().is_some_and(|n| n == name))
         else {
             return Vec::new();
         };
 
         self.open_elements
+            .resolve(&self.document)
             .iter()
             .skip(index + 1)
             .filter_map(|path| {
-                let element = element_ref_at_path(&self.document, path)?;
+                let element = path.element?;
                 is_formatting_element(&element.name)
-                    .then(|| (element.name.clone(), element.attributes.clone()))
+                    .then(|| self.copies.element(element))
+                    .flatten()
             })
             .collect()
     }
@@ -9978,9 +10421,10 @@ impl HtmlParser {
     fn adopt_open_formatting_element_silently(&mut self, name: &str) -> bool {
         let Some(index) = self
             .open_elements
+            .resolve(&self.document)
             .iter()
             .rposition(|path| {
-                element_ref_at_path(&self.document, path).is_some_and(|element| {
+                path.element.is_some_and(|element| {
                     element.namespace.is_none()
                         && element.name == name
                         && !has_fragment_context_marker(element)
@@ -9989,11 +10433,17 @@ impl HtmlParser {
         else {
             return false;
         };
-        if self.open_elements.iter().skip(index + 1).any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                element.namespace.is_some() && is_ordinary_scope_boundary(element)
+        if self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(index + 1)
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    element.namespace.is_some() && is_ordinary_scope_boundary(element)
+                })
             })
-        }) {
+        {
             return false;
         }
 
@@ -10003,16 +10453,19 @@ impl HtmlParser {
     }
 
     fn adopt_b_end_tag_across_cite_div(&mut self) -> bool {
-        let Some(b_stack_index) = self.open_elements.iter().rposition(|path| {
-            element_at_path(&self.document, path).is_some_and(|name| name == "b")
-        }) else {
+        let Some(b_stack_index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| path.name().is_some_and(|name| name == "b"))
+        else {
             return false;
         };
         let b_path = self.open_elements[b_stack_index].clone();
         let Some(b_element) = element_ref_at_path(&self.document, &b_path) else {
             return false;
         };
-        let b_attributes = b_element.attributes.clone();
+        let b_attributes = self.copies.attributes(b_element, 1);
         let Some((cite_index, div_index)) =
             b_element
                 .children
@@ -10033,46 +10486,35 @@ impl HtmlParser {
         else {
             return false;
         };
-        let Some((b_child_index, b_parent_path)) = b_path.split_last() else {
-            return false;
-        };
-        let b_child_index = *b_child_index;
-        let mut cite_path = b_path.clone();
-        cite_path.push(cite_index);
-        let Some(cite_children) = children_at_path_mut(&mut self.document.children, &cite_path)
+        let mut moved_div_path = b_path.clone();
+        moved_div_path.extend([cite_index, div_index]);
+        let Some(mut moved_div) = remove_node_at_path(&mut self.document.children, &moved_div_path)
         else {
             return false;
         };
-        let mut moved_div = cite_children.remove(div_index);
         if let Node::Element(div) = &mut moved_div {
-            let mut reconstructed_b = Node::element("b".to_string(), b_attributes);
-            if let Node::Element(reconstructed_b) = &mut reconstructed_b {
-                reconstructed_b.children = std::mem::take(&mut div.children);
-            }
-            div.children.push(reconstructed_b);
-        } else {
-            return false;
+            move_children_into(div, "b", b_attributes);
         }
-        let Some(parent_children) =
-            children_at_path_mut(&mut self.document.children, b_parent_path)
+        let Some(moved_div_path) =
+            insert_after_path(&mut self.document.children, &b_path, moved_div)
         else {
             return false;
         };
-        let insert_index = b_child_index + 1;
-        parent_children.insert(insert_index, moved_div);
         self.truncate_open_elements(b_stack_index);
-        let mut moved_div_path = b_parent_path.to_vec();
-        moved_div_path.push(insert_index);
         self.open_elements.push(moved_div_path);
         true
     }
 
     fn close_open_element_if(&mut self, predicate: impl Fn(&str) -> bool) -> bool {
-        let Some(index) = self.open_elements.iter().rposition(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                element.namespace.is_none() && predicate(&element.name)
+        let Some(index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| {
+                path.element
+                    .is_some_and(|element| element.namespace.is_none() && predicate(&element.name))
             })
-        }) else {
+        else {
             return false;
         };
         let should_capture_formatting = self
@@ -10084,9 +10526,9 @@ impl HtmlParser {
             self.capture_formatting_above(index);
         }
         let closing_path = self.open_elements[index].clone();
-        if element_ref_at_path(&self.document, &closing_path).is_some_and(|element| {
-            element.namespace.is_none() && element.name == "select"
-        }) {
+        if element_ref_at_path(&self.document, &closing_path)
+            .is_some_and(|element| element.namespace.is_none() && element.name == "select")
+        {
             self.populate_selectedcontent_for_select_path(&closing_path);
         }
         self.truncate_open_elements(index);
@@ -10096,13 +10538,13 @@ impl HtmlParser {
     fn populate_selectedcontent_for_open_selects(&mut self) {
         let select_paths = self
             .open_elements
+            .resolve(&self.document)
             .iter()
             .filter(|path| {
-                element_ref_at_path(&self.document, path).is_some_and(|element| {
-                    element.namespace.is_none() && element.name == "select"
-                })
+                path.element
+                    .is_some_and(|element| element.namespace.is_none() && element.name == "select")
             })
-            .cloned()
+            .map(|open| open.path.clone())
             .collect::<Vec<_>>();
 
         for path in select_paths {
@@ -10115,13 +10557,21 @@ impl HtmlParser {
             return;
         };
         if select.namespace.is_none() && select.name == "select" {
-            populate_select_selectedcontent(select);
+            // The `select` is `path.len()` deep; its children may use the rest.
+            let room = self.options.limits.tree_depth().saturating_sub(path.len());
+            populate_select_selectedcontent(select, &self.copies, room);
         }
     }
 
     fn close_open_foreign_element_before_html_boundary(&mut self, name: &str) -> bool {
-        for (index, path) in self.open_elements.iter().enumerate().rev() {
-            let Some(element) = element_ref_at_path(&self.document, path) else {
+        for (index, path) in self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .rev()
+        {
+            let Some(element) = path.element else {
                 continue;
             };
             if has_fragment_context_marker(element) {
@@ -10139,21 +10589,30 @@ impl HtmlParser {
     }
 
     fn has_open_foreign_fragment_context(&self) -> bool {
-        self.open_elements.iter().rev().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                has_fragment_context_marker(element) && element.namespace.is_some()
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .rev()
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    has_fragment_context_marker(element) && element.namespace.is_some()
+                })
             })
-        })
     }
 
     fn handle_html_template_end_tag(&mut self) {
-        if let Some(index) = self.open_elements.iter().rposition(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                element.name == "template"
-                    && element.namespace.is_none()
-                    && !has_fragment_context_marker(element)
+        if let Some(index) = self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .rposition(|path| {
+                path.element.is_some_and(|element| {
+                    element.name == "template"
+                        && element.namespace.is_none()
+                        && !has_fragment_context_marker(element)
+                })
             })
-        }) {
+        {
             while self.open_elements.len() > index + 1
                 && self.current_namespace().is_none()
                 && self
@@ -10173,10 +10632,8 @@ impl HtmlParser {
             }
             self.truncate_open_elements(index);
             self.template_insertion_modes.pop();
-            self.pending_formatting_reconstruction = self
-                .template_suspended_formatting
-                .pop()
-                .unwrap_or_default();
+            self.pending_formatting_reconstruction =
+                self.template_suspended_formatting.pop().unwrap_or_default();
         } else {
             self.diagnostics.push(
                 ParserDiagnostic::new(
@@ -10255,12 +10712,14 @@ impl HtmlParser {
     fn capture_formatting_above(&mut self, element_index: usize) {
         let formatting = self
             .open_elements
+            .resolve(&self.document)
             .iter()
             .skip(element_index + 1)
             .filter_map(|path| {
-                let element = element_ref_at_path(&self.document, path)?;
+                let element = path.element?;
                 is_formatting_element(&element.name)
-                    .then(|| (element.name.clone(), element.attributes.clone()))
+                    .then(|| self.copies.element(element))
+                    .flatten()
             })
             .collect::<Vec<_>>();
 
@@ -10273,12 +10732,14 @@ impl HtmlParser {
     fn capture_active_formatting_above(&mut self, element_index: usize) {
         let formatting = self
             .open_elements
+            .resolve(&self.document)
             .iter()
             .skip(element_index + 1)
             .filter_map(|path| {
-                let element = element_ref_at_path(&self.document, path)?;
+                let element = path.element?;
                 is_adoption_agency_element(&element.name)
-                    .then(|| (element.name.clone(), element.attributes.clone()))
+                    .then(|| self.copies.element(element))
+                    .flatten()
             })
             .collect::<Vec<_>>();
 
@@ -10294,6 +10755,7 @@ impl HtmlParser {
         furthest_block_index: usize,
     ) -> Vec<(String, Vec<Attribute>)> {
         self.open_elements
+            .resolve(&self.document)
             .iter()
             .enumerate()
             .take(furthest_block_index)
@@ -10302,9 +10764,10 @@ impl HtmlParser {
                 if furthest_block_index - index > 3 {
                     return None;
                 }
-                let element = element_ref_at_path(&self.document, path)?;
+                let element = path.element?;
                 is_adoption_agency_element(&element.name)
-                    .then(|| (element.name.clone(), element.attributes.clone()))
+                    .then(|| self.copies.element(element))
+                    .flatten()
             })
             .collect()
     }
@@ -10320,13 +10783,14 @@ impl HtmlParser {
     ) -> Option<(String, Vec<Attribute>)> {
         let index = self
             .open_elements
+            .resolve(&self.document)
             .iter()
-            .rposition(|path| element_at_path(&self.document, path).is_some_and(|n| n == name))?;
+            .rposition(|path| path.name().is_some_and(|n| n == name))?;
         if index + 1 >= self.open_elements.len() {
             return None;
         }
         let element = element_ref_at_path(&self.document, &self.open_elements[index])?;
-        Some((element.name.clone(), element.attributes.clone()))
+        self.copies.element(element)
     }
 
     fn is_empty_reconstructed_formatting_element(&self, path: &[usize]) -> bool {
@@ -10349,6 +10813,9 @@ impl HtmlParser {
 
     fn remove_reconstructed_formatting_node(&mut self, path: &[usize]) {
         remove_node_at_path(&mut self.document.children, path);
+        if let [.., index] = path {
+            self.shell.disturbed(*index);
+        }
         self.stack_displaced_formatting_paths
             .retain(|candidate| candidate.as_slice() != path);
         self.prunable_empty_reconstructed_formatting_paths
@@ -10356,30 +10823,33 @@ impl HtmlParser {
     }
 
     fn adopt_formatting_end_tag_across_paragraph(&mut self, formatting_index: usize) -> bool {
-        let Some(formatting_path) = self.open_elements.get(formatting_index).cloned() else {
-            return false;
-        };
-        let Some(formatting_element) = element_ref_at_path(&self.document, &formatting_path) else {
+        let Some((formatting_path, formatting_element)) =
+            open_element_at(&self.open_elements, &self.document, formatting_index)
+        else {
             return false;
         };
         let formatting_name = formatting_element.name.clone();
-        let formatting_attributes = formatting_element.attributes.clone();
+        let formatting_attributes = self.copies.attributes(formatting_element, 1);
         let pending_formatting_reconstruction = self
             .open_elements
+            .resolve(&self.document)
             .iter()
             .skip(formatting_index + 1)
             .filter_map(|path| {
-                let element = element_ref_at_path(&self.document, path)?;
+                let element = path.element?;
                 (is_formatting_element(&element.name) && element.name != formatting_name)
-                    .then(|| (element.name.clone(), element.attributes.clone()))
+                    .then(|| self.copies.element(element))
+                    .flatten()
             })
             .collect::<Vec<_>>();
 
         let Some(paragraph_path) = self
             .open_elements
+            .resolve(&self.document)
             .iter()
             .skip(formatting_index + 1)
-            .find(|path| element_at_path(&self.document, path).is_some_and(|name| name == "p"))
+            .find(|path| path.name().is_some_and(|name| name == "p"))
+            .map(|open| open.path)
             .cloned()
         else {
             return false;
@@ -10390,41 +10860,22 @@ impl HtmlParser {
             return false;
         }
 
-        let Some((&formatting_child_index, formatting_parent_path)) = formatting_path.split_last()
+        // The paragraph is a child of the formatting element. Take it out,
+        // wrap what it holds, and make it the formatting element's sibling.
+        let Some(mut paragraph) = remove_node_at_path(&mut self.document.children, &paragraph_path)
         else {
             return false;
         };
-        let Some(&paragraph_child_index) = paragraph_path.last() else {
-            return false;
-        };
-        let Some(formatting_parent_children) =
-            children_at_path_mut(&mut self.document.children, formatting_parent_path)
-        else {
-            return false;
-        };
-        let Some(Node::Element(formatting_element)) =
-            formatting_parent_children.get_mut(formatting_child_index)
-        else {
-            return false;
-        };
-        if paragraph_child_index >= formatting_element.children.len() {
-            return false;
-        }
-
-        let mut paragraph = formatting_element.children.remove(paragraph_child_index);
         if let Node::Element(paragraph_element) = &mut paragraph {
-            let mut reconstructed_formatting =
-                Node::element(formatting_name, formatting_attributes);
-            if let Node::Element(reconstructed_element) = &mut reconstructed_formatting {
-                reconstructed_element.children = std::mem::take(&mut paragraph_element.children);
-            }
-            paragraph_element.children.push(reconstructed_formatting);
+            move_children_into(paragraph_element, formatting_name, formatting_attributes);
         }
-        formatting_parent_children.insert(formatting_child_index + 1, paragraph);
+        let Some(moved_paragraph_path) =
+            insert_after_path(&mut self.document.children, &formatting_path, paragraph)
+        else {
+            return false;
+        };
 
         self.truncate_open_elements(formatting_index);
-        let mut moved_paragraph_path = formatting_parent_path.to_vec();
-        moved_paragraph_path.push(formatting_child_index + 1);
         self.open_elements.push(moved_paragraph_path);
         if !pending_formatting_reconstruction.is_empty() {
             self.pending_formatting_reconstruction =
@@ -10437,20 +10888,21 @@ impl HtmlParser {
         &mut self,
         formatting_index: usize,
     ) -> bool {
-        let Some(formatting_path) = self.open_elements.get(formatting_index).cloned() else {
-            return false;
-        };
-        let Some(formatting_element) = element_ref_at_path(&self.document, &formatting_path) else {
+        let Some((formatting_path, formatting_element)) =
+            open_element_at(&self.open_elements, &self.document, formatting_index)
+        else {
             return false;
         };
         let formatting_name = formatting_element.name.clone();
-        let formatting_attributes = formatting_element.attributes.clone();
+        let formatting_attributes = self.copies.attributes(formatting_element, 1);
 
         let Some(paragraph_path) = self
             .open_elements
+            .resolve(&self.document)
             .iter()
             .skip(formatting_index + 1)
-            .find(|path| element_at_path(&self.document, path).is_some_and(|name| name == "p"))
+            .find(|path| path.name().is_some_and(|name| name == "p"))
+            .map(|open| open.path)
             .cloned()
         else {
             return false;
@@ -10470,13 +10922,12 @@ impl HtmlParser {
             if !is_formatting_element(&element.name) {
                 return false;
             }
-            wrapper_elements.push((element.name.clone(), element.attributes.clone()));
+            let Some(wrapper) = self.copies.element(element) else {
+                return false;
+            };
+            wrapper_elements.push(wrapper);
         }
 
-        let Some((&formatting_child_index, formatting_parent_path)) = formatting_path.split_last()
-        else {
-            return false;
-        };
         let Some(mut paragraph) = remove_node_at_path(&mut self.document.children, &paragraph_path)
         else {
             return false;
@@ -10485,35 +10936,19 @@ impl HtmlParser {
             return false;
         };
 
-        let mut reconstructed_formatting = Node::element(formatting_name, formatting_attributes);
-        if let Node::Element(reconstructed_element) = &mut reconstructed_formatting {
-            reconstructed_element.children = std::mem::take(&mut paragraph_element.children);
-        }
-        paragraph_element.children.push(reconstructed_formatting);
+        move_children_into(paragraph_element, formatting_name, formatting_attributes);
 
-        let mut adopted_subtree = paragraph;
-        for (wrapper_name, wrapper_attributes) in wrapper_elements.iter().rev() {
-            let mut wrapper = Node::element(wrapper_name.clone(), wrapper_attributes.clone());
-            if let Node::Element(wrapper_element) = &mut wrapper {
-                wrapper_element.children.push(adopted_subtree);
-            }
-            adopted_subtree = wrapper;
-        }
+        let adopted_subtree = wrap_in_formatting(paragraph, &wrapper_elements);
 
-        let Some(formatting_parent_children) =
-            children_at_path_mut(&mut self.document.children, formatting_parent_path)
-        else {
+        let Some(mut adopted_path) = insert_after_path(
+            &mut self.document.children,
+            &formatting_path,
+            adopted_subtree,
+        ) else {
             return false;
         };
-        let insert_index = formatting_child_index + 1;
-        if insert_index > formatting_parent_children.len() {
-            return false;
-        }
-        formatting_parent_children.insert(insert_index, adopted_subtree);
 
         self.truncate_open_elements(formatting_index);
-        let mut adopted_path = formatting_parent_path.to_vec();
-        adopted_path.push(insert_index);
         for _ in &wrapper_elements {
             self.open_elements.push(adopted_path.clone());
             adopted_path.push(0);
@@ -10523,24 +10958,22 @@ impl HtmlParser {
     }
 
     fn adopt_formatting_end_tag_across_mixed_div(&mut self, formatting_index: usize) -> bool {
-        let Some(formatting_path) = self.open_elements.get(formatting_index).cloned() else {
-            return false;
-        };
-        let Some(formatting_element) = element_ref_at_path(&self.document, &formatting_path) else {
+        let Some((formatting_path, formatting_element)) =
+            open_element_at(&self.open_elements, &self.document, formatting_index)
+        else {
             return false;
         };
         let formatting_name = formatting_element.name.clone();
-        let formatting_attributes = formatting_element.attributes.clone();
+        let formatting_attributes = self.copies.attributes(formatting_element, 8);
 
         let Some((first_div_index, first_div_path)) = self
             .open_elements
+            .resolve(&self.document)
             .iter()
             .enumerate()
             .skip(formatting_index + 1)
-            .find(|(_, path)| {
-                element_at_path(&self.document, path).is_some_and(|name| name == "div")
-            })
-            .map(|(index, path)| (index, path.clone()))
+            .find(|(_, path)| path.name().is_some_and(|name| name == "div"))
+            .map(|(index, path)| (index, path.path.clone()))
         else {
             return false;
         };
@@ -10558,7 +10991,10 @@ impl HtmlParser {
                 return false;
             };
             if is_adoption_agency_element(&element.name) {
-                formatting_wrappers.push((element.name.clone(), element.attributes.clone()));
+                let Some(wrapper) = self.copies.element(element) else {
+                    return false;
+                };
+                formatting_wrappers.push(wrapper);
             } else {
                 saw_non_formatting_wrapper = true;
             }
@@ -10569,12 +11005,14 @@ impl HtmlParser {
 
         let furthest_div_path = self
             .open_elements
+            .resolve(&self.document)
             .iter()
             .skip(first_div_index + 1)
             .rfind(|path| {
-                path.starts_with(&first_div_path)
-                    && element_at_path(&self.document, path).is_some_and(|name| name == "div")
+                path.path.starts_with(&first_div_path)
+                    && path.name().is_some_and(|name| name == "div")
             })
+            .map(|open| open.path)
             .cloned()
             .unwrap_or_else(|| first_div_path.clone());
 
@@ -10593,33 +11031,17 @@ impl HtmlParser {
 
         let wrappers_to_clone =
             self.adoption_inner_loop_formatting_wrappers(formatting_index, first_div_index);
-        let mut adopted_subtree = div;
-        for (wrapper_name, wrapper_attributes) in wrappers_to_clone.iter().rev() {
-            let mut wrapper = Node::element(wrapper_name.clone(), wrapper_attributes.clone());
-            if let Node::Element(wrapper_element) = &mut wrapper {
-                wrapper_element.children.push(adopted_subtree);
-            }
-            adopted_subtree = wrapper;
-        }
+        let adopted_subtree = wrap_in_formatting(div, &wrappers_to_clone);
 
-        let Some((&formatting_child_index, formatting_parent_path)) = formatting_path.split_last()
-        else {
+        let Some(mut inserted_path) = insert_after_path(
+            &mut self.document.children,
+            &formatting_path,
+            adopted_subtree,
+        ) else {
             return false;
         };
-        let insertion = (formatting_parent_path.to_vec(), formatting_child_index + 1);
-
-        let Some(parent_children) = children_at_path_mut(&mut self.document.children, &insertion.0)
-        else {
-            return false;
-        };
-        if insertion.1 > parent_children.len() {
-            return false;
-        }
-        parent_children.insert(insertion.1, adopted_subtree);
 
         self.truncate_open_elements(formatting_index);
-        let mut inserted_path = insertion.0;
-        inserted_path.push(insertion.1);
         for _ in &wrappers_to_clone {
             self.open_elements.push(inserted_path.clone());
             inserted_path.push(0);
@@ -10638,34 +11060,33 @@ impl HtmlParser {
         report_repeated_iteration: bool,
         is_target_block: fn(&str) -> bool,
     ) -> bool {
-        let Some(formatting_path) = self.open_elements.get(formatting_index).cloned() else {
-            return false;
-        };
-        let Some(formatting_element) = element_ref_at_path(&self.document, &formatting_path) else {
+        let Some((formatting_path, formatting_element)) =
+            open_element_at(&self.open_elements, &self.document, formatting_index)
+        else {
             return false;
         };
         let formatting_name = formatting_element.name.clone();
-        let formatting_attributes = formatting_element.attributes.clone();
+        let formatting_attributes = self.copies.attributes(formatting_element, 8);
         let pending_anchor_reconstruction = if formatting_name == "a" {
             None
         } else {
             self.open_elements
+                .resolve(&self.document)
                 .iter()
                 .skip(formatting_index + 1)
                 .rev()
-                .filter_map(|path| element_ref_at_path(&self.document, path))
+                .filter_map(|path| path.element)
                 .find(|element| element.name == "a")
-                .map(|element| (element.name.clone(), element.attributes.clone()))
+                .and_then(|element| self.copies.element(element))
         };
         let Some((first_div_index, first_div_path)) = self
             .open_elements
+            .resolve(&self.document)
             .iter()
             .enumerate()
             .skip(formatting_index + 1)
-            .find(|(_, path)| {
-                element_at_path(&self.document, path).is_some_and(is_target_block)
-            })
-            .map(|(index, path)| (index, path.clone()))
+            .find(|(_, path)| path.name().is_some_and(is_target_block))
+            .map(|(index, path)| (index, path.path.clone()))
         else {
             return false;
         };
@@ -10676,12 +11097,14 @@ impl HtmlParser {
         }
         let pending_formatting_reconstruction = self
             .open_elements
+            .resolve(&self.document)
             .iter()
             .skip(first_div_index + 1)
             .filter_map(|path| {
-                let element = element_ref_at_path(&self.document, path)?;
+                let element = path.element?;
                 (is_adoption_agency_element(&element.name) && element.name != formatting_name)
-                    .then(|| (element.name.clone(), element.attributes.clone()))
+                    .then(|| self.copies.element(element))
+                    .flatten()
             })
             .collect::<Vec<_>>();
 
@@ -10694,30 +11117,38 @@ impl HtmlParser {
             if !is_adoption_agency_element(&element.name) {
                 return false;
             }
-            wrapper_elements.push((element.name.clone(), element.attributes.clone()));
+            let Some(wrapper) = self.copies.element(element) else {
+                return false;
+            };
+            wrapper_elements.push(wrapper);
         }
 
         let furthest_div_path = self
             .open_elements
+            .resolve(&self.document)
             .iter()
             .skip(formatting_index + 1)
             .rfind(|path| {
-                path.starts_with(&first_div_path)
-                    && element_at_path(&self.document, path).is_some_and(|name| {
+                path.path.starts_with(&first_div_path)
+                    && path.name().is_some_and(|name| {
                         matches!(name, "div" | "p") || is_non_div_adoption_special_block(name)
                     })
             })
+            .map(|open| open.path)
             .cloned()
             .unwrap_or_else(|| first_div_path.clone());
 
         let boundary_child_index = if wrapper_elements.is_empty() {
             self.open_elements
+                .resolve(&self.document)
                 .iter()
                 .skip(formatting_index + 1)
                 .find_map(|path| {
-                    if path.len() == first_div_path.len() + 1 && path.starts_with(&first_div_path) {
-                        let child_index = *path.last()?;
-                        element_at_path(&self.document, path)
+                    if path.path.len() == first_div_path.len() + 1
+                        && path.path.starts_with(&first_div_path)
+                    {
+                        let child_index = *path.path.last()?;
+                        path.name()
                             .is_some_and(|name| name == "p" || is_paragraph_boundary_element(name))
                             .then_some(child_index)
                     } else {
@@ -10728,10 +11159,6 @@ impl HtmlParser {
             None
         };
 
-        let Some((&formatting_child_index, formatting_parent_path)) = formatting_path.split_last()
-        else {
-            return false;
-        };
         let Some(mut div) = remove_node_at_path(&mut self.document.children, &first_div_path)
         else {
             return false;
@@ -10755,31 +11182,19 @@ impl HtmlParser {
                 &formatting_attributes,
             );
         }
-        let mut adopted_subtree = div;
         let cloned_wrappers =
             self.adoption_inner_loop_formatting_wrappers(formatting_index, first_div_index);
-        for (wrapper_name, wrapper_attributes) in cloned_wrappers.iter().rev() {
-            let mut wrapper = Node::element(wrapper_name.clone(), wrapper_attributes.clone());
-            if let Node::Element(wrapper_element) = &mut wrapper {
-                wrapper_element.children.push(adopted_subtree);
-            }
-            adopted_subtree = wrapper;
-        }
+        let adopted_subtree = wrap_in_formatting(div, &cloned_wrappers);
 
-        let Some(formatting_parent_children) =
-            children_at_path_mut(&mut self.document.children, formatting_parent_path)
-        else {
+        let Some(mut moved_div_path) = insert_after_path(
+            &mut self.document.children,
+            &formatting_path,
+            adopted_subtree,
+        ) else {
             return false;
         };
-        let insert_index = formatting_child_index + 1;
-        if insert_index > formatting_parent_children.len() {
-            return false;
-        }
-        formatting_parent_children.insert(insert_index, adopted_subtree);
 
         self.truncate_open_elements(formatting_index);
-        let mut moved_div_path = formatting_parent_path.to_vec();
-        moved_div_path.push(insert_index);
         for _ in &cloned_wrappers {
             self.open_elements.push(moved_div_path.clone());
             moved_div_path.push(0);
@@ -10818,42 +11233,44 @@ impl HtmlParser {
     }
 
     fn adopt_formatting_end_tag_across_special_block(&mut self, formatting_index: usize) -> bool {
-        let Some(formatting_path) = self.open_elements.get(formatting_index).cloned() else {
-            return false;
-        };
-        let Some(formatting_element) = element_ref_at_path(&self.document, &formatting_path) else {
+        let Some((formatting_path, formatting_element)) =
+            open_element_at(&self.open_elements, &self.document, formatting_index)
+        else {
             return false;
         };
         let formatting_name = formatting_element.name.clone();
-        let formatting_attributes = formatting_element.attributes.clone();
+        let formatting_attributes = self.copies.attributes(formatting_element, 1);
         let clone_intervening_formatting_wrappers =
             formatting_name == "b" && element_has_em_with_foo_chain_depth(formatting_element, 2);
 
         let Some(block_path) = self
             .open_elements
+            .resolve(&self.document)
             .iter()
             .skip(formatting_index + 1)
             .find(|path| {
-                path.starts_with(&formatting_path)
-                    && element_at_path(&self.document, path).is_some_and(|name| {
+                path.path.starts_with(&formatting_path)
+                    && path.name().is_some_and(|name| {
                         (is_paragraph_boundary_element(name) && !matches!(name, "div" | "p"))
                             || is_heading_element(name)
                             || matches!(name, "dd" | "dt" | "li")
                     })
             })
+            .map(|open| open.path)
             .cloned()
         else {
             return false;
         };
 
         let formatting_wrappers = if clone_intervening_formatting_wrappers {
-            self.open_elements[formatting_index + 1..]
+            self.open_elements.resolve(&self.document)[formatting_index + 1..]
                 .iter()
-                .take_while(|path| path.as_slice() != block_path.as_slice())
+                .take_while(|path| path.path.as_slice() != block_path.as_slice())
                 .filter_map(|path| {
-                    let element = element_ref_at_path(&self.document, path)?;
+                    let element = path.element?;
                     is_formatting_element(&element.name)
-                        .then(|| (element.name.clone(), element.attributes.clone()))
+                        .then(|| self.copies.element(element))
+                        .flatten()
                 })
                 .collect::<Vec<_>>()
         } else {
@@ -10867,241 +11284,28 @@ impl HtmlParser {
             return false;
         };
 
-        let mut reconstructed_formatting =
-            Node::element(formatting_name.clone(), formatting_attributes);
-        if let Node::Element(reconstructed_element) = &mut reconstructed_formatting {
-            reconstructed_element.children = std::mem::take(&mut block_element.children);
-        }
-        block_element.children.push(reconstructed_formatting);
+        move_children_into(
+            block_element,
+            formatting_name.clone(),
+            formatting_attributes,
+        );
 
-        let mut adopted_subtree = block;
-        for (wrapper_name, wrapper_attributes) in formatting_wrappers.iter().rev() {
-            let mut wrapper = Node::element(wrapper_name.clone(), wrapper_attributes.clone());
-            if let Node::Element(wrapper_element) = &mut wrapper {
-                wrapper_element.children.push(adopted_subtree);
-            }
-            adopted_subtree = wrapper;
-        }
+        let adopted_subtree = wrap_in_formatting(block, &formatting_wrappers);
 
-        let Some((&formatting_child_index, formatting_parent_path)) = formatting_path.split_last()
-        else {
+        let Some(mut moved_path) = insert_after_path(
+            &mut self.document.children,
+            &formatting_path,
+            adopted_subtree,
+        ) else {
             return false;
         };
-        let Some(formatting_parent_children) =
-            children_at_path_mut(&mut self.document.children, formatting_parent_path)
-        else {
-            return false;
-        };
-        let insert_index = formatting_child_index + 1;
-        if insert_index > formatting_parent_children.len() {
-            return false;
-        }
-        formatting_parent_children.insert(insert_index, adopted_subtree);
 
         self.truncate_open_elements(formatting_index);
-        let mut moved_path = formatting_parent_path.to_vec();
-        moved_path.push(insert_index);
         for _ in &formatting_wrappers {
             self.open_elements.push(moved_path.clone());
             moved_path.push(0);
         }
         self.open_elements.push(moved_path);
-        true
-    }
-
-    fn adopt_formatting_end_tag_across_nested_special_blocks(
-        &mut self,
-        formatting_index: usize,
-    ) -> bool {
-        let Some(formatting_path) = self.open_elements.get(formatting_index).cloned() else {
-            return false;
-        };
-        let Some(formatting_element) = element_ref_at_path(&self.document, &formatting_path) else {
-            return false;
-        };
-        let formatting_name = formatting_element.name.clone();
-        let formatting_attributes = formatting_element.attributes.clone();
-        let is_nested_boundary = |name: &str| {
-            (is_paragraph_boundary_element(name) && name != "p")
-                || is_heading_element(name)
-                || matches!(name, "dd" | "dt" | "li")
-        };
-
-        let Some((outer_index, outer_path)) = self
-            .open_elements
-            .iter()
-            .enumerate()
-            .skip(formatting_index + 1)
-            .find(|(_, path)| {
-                path.starts_with(&formatting_path)
-                    && path.len() == formatting_path.len() + 1
-                    && element_at_path(&self.document, path).is_some_and(is_nested_boundary)
-            })
-            .map(|(index, path)| (index, path.clone()))
-        else {
-            return false;
-        };
-        let Some(&outer_child_index) = outer_path.last() else {
-            return false;
-        };
-        if formatting_element.children[..outer_child_index]
-            .iter()
-            .any(|child| {
-                matches!(child, Node::Element(element) if is_adoption_agency_element(&element.name))
-            })
-        {
-            return false;
-        }
-
-        let Some(inner_path) = self
-            .open_elements
-            .iter()
-            .skip(outer_index + 1)
-            .rfind(|path| {
-                path.starts_with(&outer_path)
-                    && path.len() > outer_path.len()
-                    && (outer_path.len() + 1..=path.len()).all(|depth| {
-                        element_at_path(&self.document, &path[..depth])
-                            .is_some_and(is_nested_boundary)
-                    })
-            })
-            .cloned()
-        else {
-            return false;
-        };
-        let relative_inner_path = inner_path[outer_path.len()..].to_vec();
-
-        let Some(mut outer) = remove_node_at_path(&mut self.document.children, &outer_path) else {
-            return false;
-        };
-        wrap_formatting_along_path(
-            &mut outer,
-            &relative_inner_path,
-            &formatting_name,
-            &formatting_attributes,
-        );
-
-        let Some((&formatting_child_index, formatting_parent_path)) = formatting_path.split_last()
-        else {
-            return false;
-        };
-        let Some(parent_children) =
-            children_at_path_mut(&mut self.document.children, formatting_parent_path)
-        else {
-            return false;
-        };
-        let insert_index = formatting_child_index + 1;
-        if insert_index > parent_children.len() {
-            return false;
-        }
-        parent_children.insert(insert_index, outer);
-
-        self.truncate_open_elements(formatting_index);
-        let mut inserted_path = formatting_parent_path.to_vec();
-        inserted_path.push(insert_index);
-        self.open_elements.push(inserted_path.clone());
-        for child_index in relative_inner_path {
-            inserted_path.push(child_index + 1);
-            self.open_elements.push(inserted_path.clone());
-        }
-        true
-    }
-
-    fn adopt_formatting_end_tag_across_list_container(
-        &mut self,
-        formatting_index: usize,
-    ) -> bool {
-        let Some(formatting_path) = self.open_elements.get(formatting_index).cloned() else {
-            return false;
-        };
-        let Some(formatting_element) = element_ref_at_path(&self.document, &formatting_path) else {
-            return false;
-        };
-        let formatting_name = formatting_element.name.clone();
-        let formatting_attributes = formatting_element.attributes.clone();
-
-        let Some((container_index, container_path, container_name)) = self
-            .open_elements
-            .iter()
-            .enumerate()
-            .skip(formatting_index + 1)
-            .find_map(|(index, path)| {
-                let name = element_at_path(&self.document, path)?;
-                (path.starts_with(&formatting_path)
-                    && path.len() == formatting_path.len() + 1
-                    && matches!(name, "dl" | "ol" | "ul"))
-                .then(|| (index, path.clone(), name.to_string()))
-            })
-        else {
-            return false;
-        };
-        let Some(item_path) = self
-            .open_elements
-            .iter()
-            .skip(container_index + 1)
-            .rfind(|path| {
-                if !path.starts_with(&container_path) || path.len() <= container_path.len() {
-                    return false;
-                }
-                let mut parent_name = container_name.as_str();
-                for depth in container_path.len() + 1..=path.len() {
-                    let Some(name) = element_at_path(&self.document, &path[..depth]) else {
-                        return false;
-                    };
-                    let valid_step = match parent_name {
-                        "dl" => matches!(name, "dd" | "dt"),
-                        "ol" | "ul" => name == "li",
-                        "dd" | "dt" | "li" => matches!(name, "dl" | "ol" | "ul"),
-                        _ => false,
-                    };
-                    if !valid_step {
-                        return false;
-                    }
-                    parent_name = name;
-                }
-                matches!(parent_name, "dd" | "dt" | "li")
-            })
-            .cloned()
-        else {
-            return false;
-        };
-
-        let relative_item_path = &item_path[container_path.len()..];
-        let Some(mut container) =
-            remove_node_at_path(&mut self.document.children, &container_path)
-        else {
-            return false;
-        };
-        wrap_formatting_along_path(
-            &mut container,
-            relative_item_path,
-            &formatting_name,
-            &formatting_attributes,
-        );
-
-        let Some((&formatting_child_index, formatting_parent_path)) = formatting_path.split_last()
-        else {
-            return false;
-        };
-        let Some(formatting_parent_children) =
-            children_at_path_mut(&mut self.document.children, formatting_parent_path)
-        else {
-            return false;
-        };
-        let insert_index = formatting_child_index + 1;
-        if insert_index > formatting_parent_children.len() {
-            return false;
-        }
-        formatting_parent_children.insert(insert_index, container);
-
-        self.truncate_open_elements(formatting_index);
-        let mut moved_path = formatting_parent_path.to_vec();
-        moved_path.push(insert_index);
-        self.open_elements.push(moved_path.clone());
-        for child_index in relative_item_path {
-            moved_path.push(child_index + 1);
-            self.open_elements.push(moved_path.clone());
-        }
         true
     }
 
@@ -11141,43 +11345,54 @@ impl HtmlParser {
 
     fn has_open_element(&self, name: &str) -> bool {
         self.open_elements
+            .resolve(&self.document)
             .iter()
-            .any(|path| element_at_path(&self.document, path).is_some_and(|n| n == name))
+            .any(|path| path.name().is_some_and(|n| n == name))
     }
 
     fn has_authored_open_element(&self, name: &str) -> bool {
-        self.open_elements.iter().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                !has_fragment_context_marker(element) && element.name.eq_ignore_ascii_case(name)
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    !has_fragment_context_marker(element) && element.name.eq_ignore_ascii_case(name)
+                })
             })
-        })
     }
 
     fn open_html_select_is_in_table_context(&self) -> bool {
         let Some(select_index) = self.open_html_element_in_scope_index("select") else {
             return false;
         };
-        self.open_elements[..select_index].iter().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                element.namespace.is_none() && is_table_context_element(&element.name)
+        self.open_elements.resolve(&self.document)[..select_index]
+            .iter()
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    element.namespace.is_none() && is_table_context_element(&element.name)
+                })
             })
-        })
     }
 
     fn has_disallowed_open_element_for_body_end_tag(&self) -> bool {
-        self.open_elements.iter().any(|path| {
-            element_ref_at_path(&self.document, path)
-                .is_some_and(is_disallowed_open_element_for_body_end)
-        })
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                path.element
+                    .is_some_and(is_disallowed_open_element_for_body_end)
+            })
     }
 
     fn has_disallowed_authored_open_element_for_eof_before(&self, limit: usize) -> bool {
-        self.open_elements[..limit].iter().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                !has_fragment_context_marker(element)
-                    && is_disallowed_open_element_for_body_end(element)
+        self.open_elements.resolve(&self.document)[..limit]
+            .iter()
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    !has_fragment_context_marker(element)
+                        && is_disallowed_open_element_for_body_end(element)
+                })
             })
-        })
     }
 
     fn has_pending_formatting_at_seeded_table_context(&self) -> bool {
@@ -11197,30 +11412,39 @@ impl HtmlParser {
     }
 
     fn first_authored_open_template_index(&self) -> Option<usize> {
-        self.open_elements.iter().position(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                element.name == "template"
-                    && element.namespace.is_none()
-                    && !has_fragment_context_marker(element)
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .position(|path| {
+                path.element.is_some_and(|element| {
+                    element.name == "template"
+                        && element.namespace.is_none()
+                        && !has_fragment_context_marker(element)
+                })
             })
-        })
     }
 
     fn has_open_html_element_after_last_authored_template(&self, name: &str) -> bool {
-        let Some(template_index) = self.open_elements.iter().rposition(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                element.name == "template"
-                    && element.namespace.is_none()
-                    && !has_fragment_context_marker(element)
-            })
-        }) else {
+        let Some(template_index) =
+            self.open_elements
+                .resolve(&self.document)
+                .iter()
+                .rposition(|path| {
+                    path.element.is_some_and(|element| {
+                        element.name == "template"
+                            && element.namespace.is_none()
+                            && !has_fragment_context_marker(element)
+                    })
+                })
+        else {
             return self.has_open_html_element(name);
         };
-        self.open_elements[template_index + 1..].iter().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                element.namespace.is_none() && element.name == name
+        self.open_elements.resolve(&self.document)[template_index + 1..]
+            .iter()
+            .any(|path| {
+                path.element
+                    .is_some_and(|element| element.namespace.is_none() && element.name == name)
             })
-        })
     }
 
     fn has_open_html_template_element(&self) -> bool {
@@ -11228,11 +11452,13 @@ impl HtmlParser {
     }
 
     fn has_open_html_element(&self, name: &str) -> bool {
-        self.open_elements.iter().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                element.namespace.is_none() && element.name == name
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                path.element
+                    .is_some_and(|element| element.namespace.is_none() && element.name == name)
             })
-        })
     }
 
     fn report_authored_template_shell_start(&mut self, name: &str) {
@@ -11249,9 +11475,10 @@ impl HtmlParser {
 
     fn authored_open_template_count(&self) -> usize {
         self.open_elements
+            .resolve(&self.document)
             .iter()
             .filter(|path| {
-                element_ref_at_path(&self.document, path).is_some_and(|element| {
+                path.element.is_some_and(|element| {
                     element.name == "template"
                         && element.namespace.is_none()
                         && !has_fragment_context_marker(element)
@@ -11266,8 +11493,7 @@ impl HtmlParser {
             return false;
         };
         let Some(table_path) = open_elements.iter().rfind(|path| {
-            element_ref_at_path(&self.document, path)
-                .is_some_and(is_html_table_context_element)
+            element_ref_at_path(&self.document, path).is_some_and(is_html_table_context_element)
         }) else {
             return false;
         };
@@ -11280,17 +11506,15 @@ impl HtmlParser {
     }
 
     fn open_element_prefix_has_name(&self, limit: usize, name: &str) -> bool {
-        self.open_elements[..limit]
+        self.open_elements.resolve(&self.document)[..limit]
             .iter()
-            .any(|path| element_at_path(&self.document, path).is_some_and(|open| open == name))
+            .any(|path| path.name().is_some_and(|open| open == name))
     }
 
     fn open_element_prefix_current_is(&self, limit: usize, name: &str) -> bool {
-        self.open_elements[..limit]
-            .last()
-            .is_some_and(|path| {
-                element_at_path(&self.document, path).is_some_and(|open| open == name)
-            })
+        self.open_elements[..limit].last().is_some_and(|path| {
+            element_at_path(&self.document, path).is_some_and(|open| open == name)
+        })
     }
 
     fn current_element_is_authored_text_mode_element(&self) -> bool {
@@ -11315,34 +11539,41 @@ impl HtmlParser {
             })
     }
 
+    /// A doctype is only ever added before any other content, so if there is
+    /// one it is the first node that is not a comment.
     fn has_document_type(&self) -> bool {
-        self.document
-            .children
-            .iter()
-            .any(|node| matches!(node, Node::DocumentType(_)))
+        matches!(
+            self.shell.first_content(&self.document.children),
+            Some(Node::DocumentType(_))
+        )
     }
 
     fn has_document_element(&self) -> bool {
-        self.document
-            .children
-            .iter()
-            .any(|node| matches!(node, Node::Element(element) if element.name == "html"))
+        self.shell.html_position(&self.document.children).is_some()
     }
 
     fn has_non_comment_document_content(&self) -> bool {
-        self.document
-            .children
+        self.shell.first_content(&self.document.children).is_some()
+    }
+
+    fn has_top_level_body_content(&self) -> bool {
+        let start = self.shell.content_start(&self.document.children);
+        self.document.children[start..]
             .iter()
-            .any(|node| !matches!(node, Node::Comment(_) | Node::ProcessingInstruction(_)))
+            .any(is_body_content_node)
+    }
+
+    /// The `html` element, wherever it is among the document's children.
+    fn document_html_mut(&mut self) -> Option<&mut Element> {
+        let index = self.shell.html_position(&self.document.children)?;
+        match self.document.children.get_mut(index) {
+            Some(Node::Element(html)) => Some(html),
+            _ => None,
+        }
     }
 
     fn reopen_document_body(&mut self) {
-        let Some(html_index) = self
-            .document
-            .children
-            .iter()
-            .position(|node| matches!(node, Node::Element(element) if element.name == "html"))
-        else {
+        let Some(html_index) = self.shell.html_position(&self.document.children) else {
             return;
         };
         self.open_elements.push(vec![html_index]);
@@ -11355,8 +11586,9 @@ impl HtmlParser {
             .iter()
             .position(|node| matches!(node, Node::Element(element) if element.name == "body"))
             .unwrap_or_else(|| {
-                html.children
-                    .push(Node::element("body".to_string(), Vec::new()));
+                let body = Node::element("body".to_string(), Vec::new());
+                self.shell.note(&body, false);
+                html.children.push(body);
                 html.children.len() - 1
             });
         self.open_elements.push(vec![html_index, body_index]);
@@ -11372,33 +11604,29 @@ impl HtmlParser {
         let Some(html) = element_at_path_mut(&mut self.document, &html_path) else {
             return;
         };
-        let body_index = html
-            .children
-            .iter()
-            .position(|node| matches!(node, Node::Element(element) if element.name == "body"))
-            .unwrap_or_else(|| {
-                if !html.children.iter().any(
-                    |node| matches!(node, Node::Element(element) if element.name == "head"),
-                ) {
-                    html.children
-                        .push(Node::element("head".to_string(), Vec::new()));
-                }
-                html.children
-                    .push(Node::element("body".to_string(), Vec::new()));
-                html.children.len() - 1
-            });
+        let body_index =
+            html.children
+                .iter()
+                .position(|node| matches!(node, Node::Element(element) if element.name == "body"))
+                .unwrap_or_else(|| {
+                    if !html.children.iter().any(
+                        |node| matches!(node, Node::Element(element) if element.name == "head"),
+                    ) {
+                        html.children
+                            .push(Node::element("head".to_string(), Vec::new()));
+                    }
+                    let body = Node::element("body".to_string(), Vec::new());
+                    self.shell.note(&body, false);
+                    html.children.push(body);
+                    html.children.len() - 1
+                });
         let mut body_path = html_path;
         body_path.push(body_index);
         self.open_elements.push(body_path);
     }
 
     fn reopen_document_head(&mut self) {
-        let Some(html_index) = self
-            .document
-            .children
-            .iter()
-            .position(|node| matches!(node, Node::Element(element) if element.name == "html"))
-        else {
+        let Some(html_index) = self.shell.html_position(&self.document.children) else {
             return;
         };
         self.open_elements.push(vec![html_index]);
@@ -11418,59 +11646,48 @@ impl HtmlParser {
         self.open_elements.push(vec![html_index, head_index]);
     }
 
+    /// A frameset is in the tree and none is open.
     fn document_has_closed_frameset(&self) -> bool {
-        if self.open_elements.iter().any(|path| {
-            element_ref_at_path(&self.document, path)
-                .is_some_and(|element| element.namespace.is_none() && element.name == "frameset")
-        }) {
-            return false;
-        }
-        self.document
-            .children
-            .iter()
-            .any(|node| node_contains_html_element_named(node, "frameset"))
-    }
-
-    fn document_has_closed_html_frameset(&self) -> bool {
-        if self.open_elements.iter().any(|path| {
-            element_ref_at_path(&self.document, path)
-                .is_some_and(|element| element.namespace.is_none() && element.name == "frameset")
-        }) {
-            return false;
-        }
-        self.document
-            .children
-            .iter()
-            .any(|node| node_contains_html_element_named(node, "frameset"))
+        self.frameset_inserted.get()
+            && !self
+                .open_elements
+                .resolve(&self.document)
+                .iter()
+                .any(|path| {
+                    path.element.is_some_and(|element| {
+                        element.namespace.is_none() && element.name == "frameset"
+                    })
+                })
+            && {
+                let found = self.shell.has_frameset(&self.document.children);
+                // Once gone, only another start tag can bring one back.
+                if !found {
+                    self.frameset_inserted.set(false);
+                }
+                found
+            }
     }
 
     fn document_has_body_element(&self) -> bool {
-        self.document
-            .children
-            .iter()
-            .any(|node| node_contains_element_named(node, "body"))
+        self.shell.has_body()
     }
 
     fn has_table_context_above(&self, element_index: usize) -> bool {
         self.open_elements
+            .resolve(&self.document)
             .iter()
             .skip(element_index + 1)
-            .any(|path| {
-                element_ref_at_path(&self.document, path)
-                    .is_some_and(is_html_table_context_element)
-            })
+            .any(|path| path.element.is_some_and(is_html_table_context_element))
     }
 
     fn open_element_is_fostered_before_open_table(&self, element_index: usize) -> bool {
         let Some(path) = self.open_elements.get(element_index) else {
             return false;
         };
-        let Some(table_path) = self.open_elements[..element_index]
+        let Some(table_path) = self.open_elements.resolve(&self.document)[..element_index]
             .iter()
-            .rfind(|candidate| {
-                element_ref_at_path(&self.document, candidate)
-                    .is_some_and(is_html_table_context_element)
-            })
+            .rfind(|candidate| candidate.element.is_some_and(is_html_table_context_element))
+            .map(|open| open.path)
         else {
             return false;
         };
@@ -11478,34 +11695,45 @@ impl HtmlParser {
     }
 
     fn has_open_table_context(&self) -> bool {
-        self.open_elements.iter().any(|path| {
-            element_ref_at_path(&self.document, path)
-                .is_some_and(is_html_table_context_element)
-        })
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| path.element.is_some_and(is_html_table_context_element))
     }
 
     fn current_parent_has_table_ancestor(&self) -> bool {
         let current_parent_path = self.current_parent_path();
-        self.open_elements.iter().any(|path| {
-            current_parent_path.starts_with(path)
-                && element_ref_at_path(&self.document, path)
-                    .is_some_and(is_html_table_context_element)
-        })
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                current_parent_path.starts_with(path.path)
+                    && path.element.is_some_and(is_html_table_context_element)
+            })
     }
 
     fn current_parent_has_table_cell_ancestor(&self) -> bool {
         let current_parent_path = self.current_parent_path();
-        self.open_elements.iter().any(|path| {
-            current_parent_path.starts_with(path)
-                && element_ref_at_path(&self.document, path).is_some_and(|element| {
-                    element.namespace.is_none() && matches!(element.name.as_str(), "td" | "th")
-                })
-        })
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                current_parent_path.starts_with(path.path)
+                    && path.element.is_some_and(|element| {
+                        element.namespace.is_none() && matches!(element.name.as_str(), "td" | "th")
+                    })
+            })
     }
 
     fn open_html_element_in_scope_index(&self, target_name: &str) -> Option<usize> {
-        for (index, path) in self.open_elements.iter().enumerate().rev() {
-            let Some(element) = element_ref_at_path(&self.document, path) else {
+        for (index, path) in self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .rev()
+        {
+            let Some(element) = path.element else {
                 continue;
             };
             if element.namespace.is_none()
@@ -11525,13 +11753,11 @@ impl HtmlParser {
         if self.open_html_element_in_scope_index("body").is_some() {
             return true;
         }
-        if self.is_fragment
-            || (!self.document_has_body_element() && !self.explicit_head_end_seen)
-        {
+        if self.is_fragment || (!self.document_has_body_element() && !self.explicit_head_end_seen) {
             return false;
         }
-        for path in self.open_elements.iter().rev() {
-            let Some(element) = element_ref_at_path(&self.document, path) else {
+        for path in self.open_elements.resolve(&self.document).iter().rev() {
+            let Some(element) = path.element else {
                 continue;
             };
             if element.namespace.is_none() && element.name == "html" {
@@ -11545,8 +11771,14 @@ impl HtmlParser {
     }
 
     fn open_html_element_in_button_scope_index(&self, target_name: &str) -> Option<usize> {
-        for (index, path) in self.open_elements.iter().enumerate().rev() {
-            let Some(element) = element_ref_at_path(&self.document, path) else {
+        for (index, path) in self
+            .open_elements
+            .resolve(&self.document)
+            .iter()
+            .enumerate()
+            .rev()
+        {
+            let Some(element) = path.element else {
                 continue;
             };
             if element.namespace.is_none()
@@ -11565,55 +11797,69 @@ impl HtmlParser {
     }
 
     fn has_authored_open_html_element(&self, target_name: &str) -> bool {
-        self.open_elements.iter().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                element.namespace.is_none()
-                    && element.name == target_name
-                    && !has_fragment_context_marker(element)
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    element.namespace.is_none()
+                        && element.name == target_name
+                        && !has_fragment_context_marker(element)
+                })
             })
-        })
     }
 
     fn has_authored_open_html_heading(&self) -> bool {
-        self.open_elements.iter().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                element.namespace.is_none()
-                    && is_heading_element(&element.name)
-                    && !has_fragment_context_marker(element)
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    element.namespace.is_none()
+                        && is_heading_element(&element.name)
+                        && !has_fragment_context_marker(element)
+                })
             })
-        })
     }
 
     fn current_parent_has_element_in_table_scope(&self, target_name: &str) -> bool {
         let current_parent_path = self.current_parent_path();
-        let Some(table_index) = self.open_elements.iter().rposition(|path| {
-            current_parent_path.starts_with(path)
-                && element_ref_at_path(&self.document, path)
-                    .is_some_and(is_html_table_context_element)
-        }) else {
+        let Some(table_index) =
+            self.open_elements
+                .resolve(&self.document)
+                .iter()
+                .rposition(|path| {
+                    current_parent_path.starts_with(path.path)
+                        && path.element.is_some_and(is_html_table_context_element)
+                })
+        else {
             return false;
         };
-        self.open_elements.iter().skip(table_index + 1).any(|path| {
-            current_parent_path.starts_with(path)
-                && element_at_path(&self.document, path).is_some_and(|name| name == target_name)
-        })
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .skip(table_index + 1)
+            .any(|path| {
+                current_parent_path.starts_with(path.path)
+                    && path.name().is_some_and(|name| name == target_name)
+            })
     }
 
     fn has_special_element_above(&self, element_index: usize) -> bool {
         self.open_elements
+            .resolve(&self.document)
             .iter()
             .skip(element_index + 1)
-            .any(|path| {
-                element_at_path(&self.document, path).is_some_and(is_special_scope_boundary_element)
-            })
+            .any(|path| path.name().is_some_and(is_special_scope_boundary_element))
     }
 
     fn non_current_foreign_scope_boundary_matches(&self, name: &str) -> bool {
         self.open_elements
+            .resolve(&self.document)
             .iter()
             .enumerate()
             .rfind(|(_, path)| {
-                element_ref_at_path(&self.document, path).is_some_and(|element| {
+                path.element.is_some_and(|element| {
                     !has_fragment_context_marker(element)
                         && element.namespace.is_some()
                         && element.name.eq_ignore_ascii_case(name)
@@ -11621,17 +11867,17 @@ impl HtmlParser {
             })
             .is_some_and(|(index, path)| {
                 index + 1 < self.open_elements.len()
-                    && element_ref_at_path(&self.document, path)
-                        .is_some_and(is_ordinary_scope_boundary)
+                    && path.element.is_some_and(is_ordinary_scope_boundary)
             })
     }
 
     fn has_active_formatting_marker_above(&self, element_index: usize) -> bool {
         self.open_elements
+            .resolve(&self.document)
             .iter()
             .skip(element_index + 1)
             .any(|path| {
-                element_ref_at_path(&self.document, path).is_some_and(|element| {
+                path.element.is_some_and(|element| {
                     element.namespace.is_none()
                         && matches!(element.name.as_str(), "applet" | "marquee" | "object")
                 })
@@ -11640,9 +11886,10 @@ impl HtmlParser {
 
     fn has_element_above(&self, element_index: usize, predicate: impl Fn(&str) -> bool) -> bool {
         self.open_elements
+            .resolve(&self.document)
             .iter()
             .skip(element_index + 1)
-            .any(|path| element_at_path(&self.document, path).is_some_and(&predicate))
+            .any(|path| path.name().is_some_and(&predicate))
     }
 
     fn pop_current_if(&mut self, predicate: impl FnOnce(&str) -> bool) {
@@ -11663,24 +11910,19 @@ impl HtmlParser {
     }
 
     fn current_empty_select_is_nested_in_option(&self) -> bool {
-        let Some(select_path) = self.open_elements.last() else {
-            return false;
-        };
-        let Some(select) = element_ref_at_path(&self.document, select_path) else {
-            return false;
-        };
-        if select.name != "select" || !select.children.is_empty() {
-            return false;
-        }
-        let Some((_child_index, parent_path)) = select_path.split_last() else {
-            return false;
-        };
-        element_at_path(&self.document, parent_path).is_some_and(|name| name == "option")
+        self.open_elements.last().is_some_and(|select_path| {
+            let is_empty_select = element_ref_at_path(&self.document, select_path)
+                .is_some_and(|select| select.name == "select" && select.children.is_empty());
+            let parent_name = select_path
+                .split_last()
+                .and_then(|(_, parent_path)| element_at_path(&self.document, parent_path));
+            is_empty_select && parent_name == Some("option")
+        })
     }
 
     fn has_open_element_before_namespace_boundary(&self, name: &str) -> bool {
-        for path in self.open_elements.iter().rev() {
-            let Some(element) = element_ref_at_path(&self.document, path) else {
+        for path in self.open_elements.resolve(&self.document).iter().rev() {
+            let Some(element) = path.element else {
                 continue;
             };
             if element.namespace.is_some() {
@@ -11732,10 +11974,9 @@ impl HtmlParser {
         let Some(element) = element_ref_at_path(&self.document, path) else {
             return false;
         };
-        element
-            .children
-            .iter()
-            .any(|child| !matches!(child, Node::Text(text) if text.data.chars().all(is_html_whitespace)))
+        element.children.iter().any(
+            |child| !matches!(child, Node::Text(text) if text.data.chars().all(is_html_whitespace)),
+        )
     }
 
     fn unwrap_current_empty_font_newline_before_bold(&mut self, incoming_name: &str) {
@@ -11777,32 +12018,30 @@ impl HtmlParser {
     }
 
     fn body_has_non_whitespace_child(&self) -> bool {
-        self.document.children.iter().any(|node| {
-            if matches!(node, Node::Text(text) if !text.data.chars().all(is_html_whitespace)) {
-                return true;
-            }
-            let Node::Element(element) = node else {
-                return false;
-            };
-            if element.name == "body" {
-                return element
-                    .children
-                    .iter()
-                    .any(|child| !matches!(child, Node::Text(text) if text.data.chars().all(is_html_whitespace)));
-            }
-            if element.name != "html" {
-                return false;
-            }
-            element.children.iter().any(|child| match child {
-                Node::Text(text) => !text.data.chars().all(is_html_whitespace),
-                Node::Element(body) if body.name == "body" => body.children.iter().any(|child| {
-                    !matches!(
-                        child,
-                        Node::Text(text) if text.data.chars().all(is_html_whitespace)
-                    )
-                }),
+        let content =
+            |node: &Node| !matches!(node, Node::Text(text) if is_html_whitespace_text(&text.data));
+        let html_holds_content = |html: &Element| {
+            let start = self.shell.html_tail_start(&html.children);
+            html.children[start..].iter().any(|child| match child {
+                Node::Text(_) => content(child),
+                Node::Element(body) if body.name == "body" => body.children.iter().any(content),
                 _ => false,
             })
+        };
+        let children = &self.document.children;
+        // `html` itself is looked at first and by position, because what
+        // follows it in the document may be a long run of comments.
+        let html_index = self.shell.html_position(children);
+        if let Some(Node::Element(html)) = html_index.and_then(|index| children.get(index)) {
+            if html_holds_content(html) {
+                return true;
+            }
+        }
+        let start = self.shell.document_tail_start(children);
+        children[start..].iter().any(|node| match node {
+            Node::Text(_) => content(node),
+            Node::Element(body) if body.name == "body" => body.children.iter().any(content),
+            _ => false,
         })
     }
 
@@ -11819,9 +12058,10 @@ impl HtmlParser {
             })
         };
         self.document.children.iter().any(|node| match node {
-            Node::Text(text) => text.data.chars().any(|character| {
-                character.is_whitespace() && !is_html_whitespace(character)
-            }),
+            Node::Text(text) => text
+                .data
+                .chars()
+                .any(|character| character.is_whitespace() && !is_html_whitespace(character)),
             Node::Element(element) if element.name == "body" => {
                 has_non_ascii_whitespace(&element.children)
             }
@@ -11858,11 +12098,14 @@ impl HtmlParser {
         let Some(current_path) = self.open_elements.last() else {
             return false;
         };
-        self.open_elements.iter().any(|path| {
-            path != current_path
-                && current_path.starts_with(path)
-                && element_at_path(&self.document, path).is_some_and(is_formatting_element)
-        })
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                path.path != current_path
+                    && current_path.starts_with(path.path)
+                    && path.name().is_some_and(is_formatting_element)
+            })
     }
 
     fn current_element_is_table_structure(&self) -> bool {
@@ -11979,7 +12222,10 @@ impl HtmlParser {
         if !self.current_node_is_mathml_annotation_xml() {
             return false;
         }
-        let path = self.open_elements.last().expect("current node should exist");
+        let path = self
+            .open_elements
+            .last()
+            .expect("current node should exist");
         let element = element_ref_at_path(&self.document, path)
             .expect("current open-element path should resolve");
         element.attribute("encoding").is_some_and(|value| {
@@ -12004,33 +12250,39 @@ impl HtmlParser {
     }
 
     fn has_open_svg_html_integration_point(&self) -> bool {
-        self.open_elements.iter().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
-                element.namespace.as_deref() == Some("svg")
-                    && matches!(
-                        element.name.as_str(),
-                        "desc" | "foreignObject" | "foreignobject" | "title"
-                    )
+        self.open_elements
+            .resolve(&self.document)
+            .iter()
+            .any(|path| {
+                path.element.is_some_and(|element| {
+                    element.namespace.as_deref() == Some("svg")
+                        && matches!(
+                            element.name.as_str(),
+                            "desc" | "foreignObject" | "foreignobject" | "title"
+                        )
+                })
             })
-        })
     }
 
     fn has_open_foreign_integration_point(&self) -> bool {
         self.has_open_svg_html_integration_point()
-            || self.open_elements.iter().any(|path| {
-                element_ref_at_path(&self.document, path).is_some_and(|element| {
-                    element.namespace.as_deref() == Some("math")
-                        && (matches!(
-                            element.name.as_str(),
-                            "mi" | "mo" | "mn" | "ms" | "mtext"
-                        )
-                            || (element.name == "annotation-xml"
+            || self
+                .open_elements
+                .resolve(&self.document)
+                .iter()
+                .any(|path| {
+                    path.element.is_some_and(|element| {
+                        element.namespace.as_deref() == Some("math")
+                            && (matches!(
+                                element.name.as_str(),
+                                "mi" | "mo" | "mn" | "ms" | "mtext"
+                            ) || (element.name == "annotation-xml"
                                 && element.attribute("encoding").is_some_and(|value| {
                                     value.eq_ignore_ascii_case("text/html")
                                         || value.eq_ignore_ascii_case("application/xhtml+xml")
                                 })))
+                    })
                 })
-            })
     }
 
     fn pop_foreign_elements(&mut self) {
@@ -12049,6 +12301,17 @@ impl HtmlParser {
     fn current_children_mut(&mut self) -> Option<&mut Vec<Node>> {
         let path = self.current_parent_path().to_vec();
         children_at_path_mut(&mut self.document.children, &path)
+    }
+}
+
+/// The most elements a start tag may imply above its own: `<td>` in a bare
+/// table brings `tbody` and `tr`, `<tr>` brings `tbody`, `<col>` brings
+/// `colgroup`.
+fn implied_levels(name: &str) -> usize {
+    match name {
+        "td" | "th" => 2,
+        "tr" | "col" => 1,
+        _ => 0,
     }
 }
 
@@ -12072,11 +12335,12 @@ fn drain_parser_tokens(
             Token::Comment(comment) if comment.starts_with("[CDATA[")
         ) && lexer.diagnostic_count("cdata-in-html-content")
             > parser.cdata_diagnostic_permissions.len();
-        let entered_cdata_section = parser.process_lexer_token(
-            positioned_token,
-            final_drain,
-            has_new_cdata_diagnostic,
-        );
+        let entered_cdata_section =
+            parser.process_lexer_token(positioned_token, final_drain, has_new_cdata_diagnostic);
+        // Once the document has ended the other tokens have nowhere to go.
+        if parser.halted {
+            break;
+        }
 
         let next_context = if entered_cdata_section {
             Some(HtmlLexContext::cdata_section())
@@ -12124,6 +12388,10 @@ fn trim_formatting_reconstruction_noah_ark(
 ) -> Vec<(String, Vec<Attribute>)> {
     let mut retained = Vec::new();
     for entry in formatting.into_iter().rev() {
+        // Only the innermost `MAX_PENDING_FORMATTING` are ever reconstructed.
+        if retained.len() >= MAX_PENDING_FORMATTING {
+            break;
+        }
         let identical_count = retained
             .iter()
             .filter(|candidate| formatting_entries_are_equivalent(candidate, &entry))
@@ -12140,9 +12408,20 @@ fn formatting_entries_are_equivalent(
     left: &(String, Vec<Attribute>),
     right: &(String, Vec<Attribute>),
 ) -> bool {
-    left.0 == right.0
-        && left.1.len() == right.1.len()
-        && left.1.iter().all(|attribute| right.1.contains(attribute))
+    if left.0 != right.0 || left.1.len() != right.1.len() {
+        return false;
+    }
+    // Order does not matter, and names are unique within an element, so sort
+    // both sides: searching one for each of the other is quadratic.
+    fn sorted(attributes: &[Attribute]) -> Vec<(&str, &str)> {
+        let mut pairs: Vec<(&str, &str)> = attributes
+            .iter()
+            .map(|attribute| (attribute.name.as_str(), attribute.value.as_str()))
+            .collect();
+        pairs.sort_unstable();
+        pairs
+    }
+    left.1 == right.1 || sorted(&left.1) == sorted(&right.1)
 }
 
 fn repair_table_cell_fostered_nobr_adoption(
@@ -12188,7 +12467,10 @@ fn foo_chain_depth(element: &Element) -> usize {
         .unwrap_or(0)
 }
 
-fn populate_select_selectedcontent(select: &mut Element) {
+/// Copy the selected option's content into each `<selectedcontent>` of
+/// `select`. `room` is how many levels of elements may follow the `select`: a
+/// copy lands below its `selectedcontent`, so it is cut to what still fits.
+fn populate_select_selectedcontent(select: &mut Element, copies: &CopyBudget, room: usize) {
     if select.attribute("multiple").is_some() {
         return;
     }
@@ -12213,8 +12495,7 @@ fn populate_select_selectedcontent(select: &mut Element) {
                 if element.attribute("selected").is_some() {
                     *selected = Some(element.children.clone());
                 }
-            } else if !(is_html_element
-                && matches!(element.name.as_str(), "datalist" | "template"))
+            } else if !(is_html_element && matches!(element.name.as_str(), "datalist" | "template"))
             {
                 if is_html_element && element.name == "optgroup" && inside_optgroup {
                     continue;
@@ -12247,13 +12528,23 @@ fn populate_select_selectedcontent(select: &mut Element) {
         }
     });
     let option_children = option_children.unwrap_or_default();
-    fn populate_enabled_selectedcontent(nodes: &mut [Node], option_children: &[Node]) {
+    fn populate_enabled_selectedcontent(
+        nodes: &mut [Node],
+        option_children: &[Node],
+        cost: usize,
+        copies: &CopyBudget,
+        room: usize,
+    ) {
         for node in nodes {
             let Node::Element(element) = node else {
                 continue;
             };
             if element.namespace.is_none() && element.name == "selectedcontent" {
-                element.children = option_children.to_vec();
+                if copies.charge(cost) {
+                    element.children = option_children.to_vec();
+                    // This element is one of the levels of `room`.
+                    depth::cut(&mut element.children, room.saturating_sub(1));
+                }
                 continue;
             }
             if element.namespace.is_none()
@@ -12261,11 +12552,18 @@ fn populate_select_selectedcontent(select: &mut Element) {
             {
                 continue;
             }
-            populate_enabled_selectedcontent(&mut element.children, option_children);
+            populate_enabled_selectedcontent(
+                &mut element.children,
+                option_children,
+                cost,
+                copies,
+                room.saturating_sub(1),
+            );
         }
     }
 
-    populate_enabled_selectedcontent(&mut select.children, &option_children);
+    let cost = CopyBudget::subtree_cost(&option_children);
+    populate_enabled_selectedcontent(&mut select.children, &option_children, cost, copies, room);
 }
 
 fn select_display_size(select: &Element) -> usize {
@@ -12308,115 +12606,6 @@ fn previous_sibling_carries_font_size_seven_context(node: Option<&Node>) -> bool
                     if child.name == "font" && child.attribute("size") == Some("7")
             )
         })
-}
-
-fn repair_insanely_badly_nested_table_sequence(nodes: &mut Vec<Node>) {
-    for node in nodes.iter_mut() {
-        let Node::Element(element) = node else {
-            continue;
-        };
-        repair_insanely_badly_nested_table_sequence(&mut element.children);
-    }
-
-    let Some(font_index) = nodes.iter().position(|node| {
-        matches!(
-            node,
-            Node::Element(font)
-                if font.name == "font"
-                    && font.children.len() == 3
-                    && matches!(font.children.first(), Some(Node::Text(text)) if text.data == "\n")
-                    && matches!(font.children.get(1), Some(Node::Element(table)) if table.name == "table")
-                    && matches!(font.children.get(2), Some(Node::Text(text)) if text.data == "\n")
-        )
-    }) else {
-        return;
-    };
-    let Some(outer_table_index) =
-        nodes
-            .iter()
-            .enumerate()
-            .skip(font_index + 1)
-            .find_map(|(index, node)| match node {
-                Node::Element(element) if element.name == "table" => Some(index),
-                _ => None,
-            })
-    else {
-        return;
-    };
-    let between = &nodes[font_index + 1..outer_table_index];
-    if between.len() != 3
-        || !matches!(between.first(), Some(Node::Element(element)) if element.name == "p")
-        || !matches!(between.get(1), Some(Node::Element(element)) if element.name == "a")
-        || !matches!(
-            between.get(2),
-            Some(Node::Element(element))
-                if element.name == "font"
-                    && element
-                        .children
-                        .first()
-                        .is_some_and(|child| matches!(child, Node::Text(text) if text.data.contains("insanely badly-nested")))
-        )
-    {
-        return;
-    }
-
-    let mut font = nodes.remove(font_index);
-    let mut outer_table = nodes.remove(outer_table_index - 1);
-    let mut paragraph = nodes.remove(font_index);
-    let mut anchor = nodes.remove(font_index);
-    let text_font = nodes.remove(font_index);
-
-    let Node::Element(font_element) = &mut font else {
-        return;
-    };
-    let mut font_children = std::mem::take(&mut font_element.children);
-    let leading_newline = font_children.remove(0);
-    let nested_table = font_children.remove(0);
-    let trailing_newline = font_children.remove(0);
-    font_element.children.push(leading_newline);
-
-    if let Node::Element(paragraph_element) = &mut paragraph {
-        paragraph_element.children.clear();
-    }
-    if let Node::Element(anchor_element) = &mut anchor {
-        anchor_element.children.clear();
-    }
-    collapse_double_newline_text(&mut outer_table);
-
-    let mut continuation_font = Node::element("font".to_string(), Vec::new());
-    if let Node::Element(element) = &mut continuation_font {
-        element.children.push(trailing_newline.clone());
-        element.children.push(paragraph);
-        element.children.push(trailing_newline);
-        element.children.push(anchor);
-    }
-    let mut anchor_with_font = Node::element("a".to_string(), Vec::new());
-    if let Node::Element(element) = &mut anchor_with_font {
-        element
-            .children
-            .push(Node::element("font".to_string(), Vec::new()));
-    }
-
-    nodes.insert(font_index, font);
-    nodes.insert(font_index + 1, outer_table);
-    nodes.insert(font_index + 2, nested_table);
-    nodes.insert(font_index + 3, continuation_font);
-    nodes.insert(font_index + 4, anchor_with_font);
-    nodes.insert(font_index + 5, text_font);
-}
-
-fn collapse_double_newline_text(node: &mut Node) {
-    match node {
-        Node::Text(text) if text.data == "\n\n" => {
-            text.data = "\n".to_string();
-        }
-        Node::Element(element) => {
-            for child in &mut element.children {
-                collapse_double_newline_text(child);
-            }
-        }
-        _ => {}
-    }
 }
 
 fn repair_table_cell_fostered_nobr_adoption_in(
@@ -12699,6 +12888,8 @@ fn element_ref_at_path<'a>(
     document: &'a Document,
     path: &[usize],
 ) -> Option<&'a dom_core::Element> {
+    #[cfg(test)]
+    open_stack::work::add(path.len());
     let mut nodes = document.children.as_slice();
     let mut current = None;
 
@@ -12760,6 +12951,68 @@ fn remove_node_at_path(nodes: &mut Vec<Node>, path: &[usize]) -> Option<Node> {
     Some(parent_children.remove(remove_index))
 }
 
+/// The open element at `index` of the stack, with its path in the tree.
+fn open_element_at<'a>(
+    open_elements: &OpenElementStack,
+    document: &'a Document,
+    index: usize,
+) -> Option<(Vec<usize>, &'a Element)> {
+    let path = open_elements.get(index).cloned()?;
+    let element = element_ref_at_path(document, &path)?;
+    Some((path, element))
+}
+
+/// Make `subtree` the next sibling of the node at `path`, and return the path
+/// it now has. `None`, with nothing changed, if `path` names no such place.
+///
+/// ```text
+///   [.., i]  the formatting element
+///   [.., i+1]  <- subtree
+/// ```
+fn insert_after_path(nodes: &mut Vec<Node>, path: &[usize], subtree: Node) -> Option<Vec<usize>> {
+    let (&index, parent_path) = path.split_last()?;
+    let siblings = children_at_path_mut(nodes, parent_path)?;
+    let at = index + 1;
+    (at <= siblings.len()).then(|| siblings.insert(at, subtree))?;
+    let mut inserted = parent_path.to_vec();
+    inserted.push(at);
+    Some(inserted)
+}
+
+/// An HTML element that is born holding `children`.
+fn element_holding(
+    name: impl Into<String>,
+    attributes: Vec<Attribute>,
+    children: Vec<Node>,
+) -> Node {
+    Node::Element(Element {
+        namespace: None,
+        name: name.into(),
+        attributes,
+        children,
+    })
+}
+
+/// Put `subtree` inside fresh copies of `wrappers`, the first one outermost:
+/// `[b, i]` around `x` gives `<b><i>x</i></b>`.
+fn wrap_in_formatting(subtree: Node, wrappers: &[(String, Vec<Attribute>)]) -> Node {
+    wrappers
+        .iter()
+        .rev()
+        .fold(subtree, |inner, (name, attributes)| {
+            element_holding(name.clone(), attributes.clone(), vec![inner])
+        })
+}
+
+/// The adoption agency's "clone inside the furthest block": everything the
+/// element held now sits in one new formatting element, its only child.
+fn move_children_into(element: &mut Element, name: impl Into<String>, attributes: Vec<Attribute>) {
+    let children = std::mem::take(&mut element.children);
+    element
+        .children
+        .push(element_holding(name, attributes, children));
+}
+
 fn wrap_formatting_along_path(
     node: &mut Node,
     relative_path: &[usize],
@@ -12802,12 +13055,7 @@ fn wrap_element_children_in_formatting(
     if element.children.is_empty() && !preserve_empty_wrapper {
         return;
     }
-    let mut reconstructed_formatting =
-        Node::element(formatting_name.to_string(), formatting_attributes.to_vec());
-    if let Node::Element(reconstructed_element) = &mut reconstructed_formatting {
-        reconstructed_element.children = std::mem::take(&mut element.children);
-    }
-    element.children.push(reconstructed_formatting);
+    move_children_into(element, formatting_name, formatting_attributes.to_vec());
 }
 
 fn seed_formatting_around_boundary_child(
@@ -12823,20 +13071,15 @@ fn seed_formatting_around_boundary_child(
         return;
     }
 
-    if boundary_child_index > 0 {
-        let wrapped_children = element.children.drain(..boundary_child_index).collect();
-        let mut reconstructed_formatting =
-            Node::element(formatting_name.to_string(), formatting_attributes.to_vec());
-        if let Node::Element(reconstructed_element) = &mut reconstructed_formatting {
-            reconstructed_element.children = wrapped_children;
-        }
-        element.children.insert(0, reconstructed_formatting);
-    } else {
-        element.children.insert(
-            0,
-            Node::element(formatting_name.to_string(), formatting_attributes.to_vec()),
-        );
-    }
+    // Everything before the boundary child, possibly nothing, goes into a new
+    // formatting element in first place.
+    let wrapped_children = element.children.drain(..boundary_child_index).collect();
+    let reconstructed_formatting = element_holding(
+        formatting_name,
+        formatting_attributes.to_vec(),
+        wrapped_children,
+    );
+    element.children.insert(0, reconstructed_formatting);
 
     let adjusted_boundary_index = 1;
     let Some(Node::Element(boundary_element)) = element.children.get_mut(adjusted_boundary_index)
@@ -12896,10 +13139,9 @@ fn normalize_document_shell(document: Document, scripting: HtmlScriptingMode) ->
             Node::Element(mut element) if element.name == "html" => {
                 builder.seen_document_element = true;
                 builder.seen_html_element_node = true;
-                append_missing_attributes(
-                    &mut builder.html_attributes,
-                    std::mem::take(&mut element.attributes),
-                );
+                builder
+                    .html_attributes
+                    .add_missing(std::mem::take(&mut element.attributes));
                 for child in element.children.drain(..) {
                     builder.push_html_child(child);
                 }
@@ -12921,13 +13163,20 @@ fn normalize_document_shell(document: Document, scripting: HtmlScriptingMode) ->
     normalized
 }
 
-fn append_missing_attributes(target: &mut Vec<Attribute>, attributes: Vec<Attribute>) {
-    for attribute in attributes {
-        if target
-            .iter()
-            .all(|existing| existing.name != attribute.name)
-        {
-            target.push(attribute);
+/// Attributes gathered from several start tags, the first of each name. The
+/// names are kept in a set so that gathering stays linear.
+#[derive(Debug, Default)]
+struct AttributeList {
+    list: Vec<Attribute>,
+    names: HashSet<String>,
+}
+
+impl AttributeList {
+    fn add_missing(&mut self, attributes: Vec<Attribute>) {
+        for attribute in attributes {
+            if self.names.insert(attribute.name.clone()) {
+                self.list.push(attribute);
+            }
         }
     }
 }
@@ -13107,11 +13356,12 @@ fn marked_shell_element(
     context_attributes: &[Attribute],
 ) -> Node {
     let attributes = if marker {
-        let mut attributes = context_attributes.to_vec();
-        attributes.push(Attribute {
+        // First, where `fragment_marker_value` looks.
+        let mut attributes = vec![Attribute {
             name: FRAGMENT_CONTEXT_MARKER.to_string(),
             value: context_element.to_string(),
-        });
+        }];
+        attributes.extend_from_slice(context_attributes);
         attributes
     } else {
         Vec::new()
@@ -13321,10 +13571,12 @@ fn has_fragment_context_marker(element: &Element) -> bool {
 }
 
 fn fragment_marker_value(element: &Element) -> Option<&str> {
+    // Only the first attribute is looked at: every open element is asked, many
+    // times per token, and an element may carry tens of thousands (CWE-407).
     element
         .attributes
-        .iter()
-        .find(|attribute| attribute.name == FRAGMENT_CONTEXT_MARKER)
+        .first()
+        .filter(|attribute| attribute.name == FRAGMENT_CONTEXT_MARKER)
         .map(|attribute| attribute.value.as_str())
 }
 
@@ -13335,9 +13587,9 @@ struct DocumentShellBuilder {
     seen_head_element: bool,
     seen_body_content: bool,
     seen_body_element: bool,
-    html_attributes: Vec<Attribute>,
-    head_attributes: Vec<Attribute>,
-    body_attributes: Vec<Attribute>,
+    html_attributes: AttributeList,
+    head_attributes: AttributeList,
+    body_attributes: AttributeList,
     pre_head_html_children: Vec<Node>,
     head_children: Vec<Node>,
     pre_body_html_children: Vec<Node>,
@@ -13351,10 +13603,8 @@ impl DocumentShellBuilder {
         match node {
             Node::Element(mut element) if element.name == "head" => {
                 self.seen_head_element = true;
-                append_missing_attributes(
-                    &mut self.head_attributes,
-                    std::mem::take(&mut element.attributes),
-                );
+                self.head_attributes
+                    .add_missing(std::mem::take(&mut element.attributes));
                 for child in element.children.drain(..) {
                     self.push_head_child(child);
                 }
@@ -13362,10 +13612,8 @@ impl DocumentShellBuilder {
             Node::Element(mut element) if element.name == "body" => {
                 self.seen_body_content = true;
                 self.seen_body_element = true;
-                append_missing_attributes(
-                    &mut self.body_attributes,
-                    std::mem::take(&mut element.attributes),
-                );
+                self.body_attributes
+                    .add_missing(std::mem::take(&mut element.attributes));
                 self.body_children.append(&mut element.children);
             }
             Node::Comment(_) | Node::ProcessingInstruction(_)
@@ -13376,7 +13624,7 @@ impl DocumentShellBuilder {
             Node::Comment(_) | Node::ProcessingInstruction(_) if self.seen_body_content => {
                 self.trailing_html_children.push(node);
             }
-            Node::Comment(_) | Node::ProcessingInstruction(_) if !self.seen_body_content => {
+            Node::Comment(_) | Node::ProcessingInstruction(_) => {
                 if !self.seen_head_element && self.head_children.is_empty() {
                     self.pre_head_html_children.push(node);
                 } else if !self.seen_head_element {
@@ -13443,10 +13691,8 @@ impl DocumentShellBuilder {
     fn push_head_child(&mut self, node: Node) {
         match node {
             Node::Element(mut element) if element.name == "html" => {
-                append_missing_attributes(
-                    &mut self.html_attributes,
-                    std::mem::take(&mut element.attributes),
-                );
+                self.html_attributes
+                    .add_missing(std::mem::take(&mut element.attributes));
                 for child in element.children.drain(..) {
                     self.push_html_child(child);
                 }
@@ -13456,9 +13702,9 @@ impl DocumentShellBuilder {
     }
 
     fn finish(self, scripting: HtmlScriptingMode) -> Node {
-        let head = Node::element("head".to_string(), self.head_attributes);
-        let body = Node::element("body".to_string(), self.body_attributes);
-        let mut html = Node::element("html".to_string(), self.html_attributes);
+        let head = Node::element("head".to_string(), self.head_attributes.list);
+        let body = Node::element("body".to_string(), self.body_attributes.list);
+        let mut html = Node::element("html".to_string(), self.html_attributes.list);
 
         let Node::Element(mut head) = head else {
             unreachable!("Node::element always returns an element")
@@ -13477,7 +13723,9 @@ impl DocumentShellBuilder {
         html_element.children.extend(self.pre_head_html_children);
         html_element.children.push(Node::Element(head));
         html_element.children.extend(self.pre_body_html_children);
-        html_element.children.extend(body_or_frameset_nodes(body, scripting));
+        html_element
+            .children
+            .extend(body_or_frameset_nodes(body, scripting));
         html_element.children.extend(self.trailing_html_children);
         html
     }
@@ -13492,7 +13740,10 @@ fn coalesce_adjacent_text_nodes(nodes: &mut Vec<Node>) {
 
     let mut index = 1;
     while index < nodes.len() {
-        let merge = matches!((&nodes[index - 1], &nodes[index]), (Node::Text(_), Node::Text(_)));
+        let merge = matches!(
+            (&nodes[index - 1], &nodes[index]),
+            (Node::Text(_), Node::Text(_))
+        );
         if !merge {
             index += 1;
             continue;
@@ -13577,8 +13828,7 @@ fn frameset_nodes_from_compatible_wrapper(
 
 fn is_frameset_compatible_wrapper(element: &Element) -> bool {
     if has_fragment_context_marker(element) {
-        return element.namespace.is_some()
-            || matches!(element.name.as_str(), "html" | "body");
+        return element.namespace.is_some() || matches!(element.name.as_str(), "html" | "body");
     }
     element.name != "frameset" && element_start_preserves_frameset_ok(element)
 }
@@ -13671,10 +13921,7 @@ fn is_ignorable_before_frameset_node_with_scripting(
         )
 }
 
-fn element_text_preserves_frameset_ok(
-    element: &Element,
-    scripting: HtmlScriptingMode,
-) -> bool {
+fn element_text_preserves_frameset_ok(element: &Element, scripting: HtmlScriptingMode) -> bool {
     element.namespace.is_none()
         && (matches!(
             element.name.as_str(),
@@ -13753,6 +14000,25 @@ fn is_ignorable_before_body(node: &Node) -> bool {
     }
 }
 
+/// Tell `shell` about every element of a tree the parser was handed.
+fn note_subtrees(shell: &mut ShellIndex, nodes: &[Node]) {
+    let mut stack: Vec<(&Node, bool)> = nodes.iter().map(|node| (node, true)).collect();
+    while let Some((node, top_level)) = stack.pop() {
+        shell.note(node, top_level);
+        if let Node::Element(element) = node {
+            stack.extend(element.children.iter().map(|child| (child, false)));
+        }
+    }
+}
+
+/// The first child of `element` that is a `body` with something in it.
+fn filled_body(element: &mut Element) -> Option<&mut Element> {
+    element.children.iter_mut().find_map(|child| match child {
+        Node::Element(body) if body.name == "body" && !body.children.is_empty() => Some(body),
+        _ => None,
+    })
+}
+
 fn is_body_content_node(node: &Node) -> bool {
     match node {
         Node::DocumentType(_) | Node::Comment(_) | Node::ProcessingInstruction(_) => false,
@@ -13762,6 +14028,8 @@ fn is_body_content_node(node: &Node) -> bool {
 }
 
 fn node_contains_element_named(node: &Node, name: &str) -> bool {
+    #[cfg(test)]
+    open_stack::work::add(1);
     let Node::Element(element) = node else {
         return false;
     };
@@ -13772,6 +14040,8 @@ fn node_contains_element_named(node: &Node, name: &str) -> bool {
             .any(|child| node_contains_element_named(child, name))
 }
 
+/// The search [`ShellIndex`] replaced, kept as the tests' reference.
+#[cfg(test)]
 fn node_contains_html_element_named(node: &Node, name: &str) -> bool {
     let Node::Element(element) = node else {
         return false;
@@ -13904,8 +14174,7 @@ fn doctype_triggers_quirks(
             || legacy_quirks_prefixes
                 .iter()
                 .any(|prefix| public_identifier.starts_with(prefix))
-            || (is_html_4_frameset_or_transitional
-                && system_identifier.is_none_or(str::is_empty))
+            || (is_html_4_frameset_or_transitional && system_identifier.is_none_or(str::is_empty))
         {
             return true;
         }
@@ -14636,355 +14905,401 @@ fn is_void_element(name: &str) -> bool {
     )
 }
 
+/// Record what each element under `nodes` contributes, in document order.
+///
+/// The walk keeps its own stack of sibling lists: the per-element work uses
+/// enough native stack that recursing 512 levels would not fit a small thread.
 fn collect_browser_facts(
     nodes: &[Node],
     summary: &mut BrowserDocument,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-    picture_sources: &[BrowserImageSource],
-    body_root: &[Node],
+    form_fieldsets: &mut Vec<ControlFieldsets>,
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
+    body: &BodyIndex<'_>,
 ) {
-    let mut pending_picture_sources = Vec::new();
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-
-        collect_anchor_target(element, summary);
-        collect_body_resource(element, summary);
-        if let Some(descriptor) =
-            browser_loading_hint_descriptor(element, summary.base_href.as_deref())
-        {
-            summary.loading_hint_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) =
-            browser_fetch_policy_descriptor(element, summary.base_href.as_deref())
-        {
-            summary.fetch_policy_descriptors.push(descriptor);
-        }
-        if let Some(context) = browser_embedded_context(element, summary.base_href.as_deref()) {
-            summary.embedded_contexts.push(context);
-        }
-        if let Some(interactive) = browser_interactive_element(element, labels, id_texts) {
-            summary.interactive_elements.push(interactive);
-        }
-        if let Some(descriptor) = browser_event_handler_descriptor(element, "element") {
-            summary.event_handler_descriptors.push(descriptor);
-        }
-        if let Some(disclosure) = browser_disclosure_element(element, id_texts) {
-            summary.disclosures.push(disclosure);
-        }
-        if let Some(text_semantic) =
-            browser_text_semantic_element(element, summary.base_href.as_deref())
-        {
-            summary.text_semantics.push(text_semantic);
-        }
-        if let Some(descriptor) = browser_text_flow_descriptor(
-            summary.text_flow_descriptors.len() + 1,
-            element,
-            summary.base_href.as_deref(),
-        ) {
-            summary.text_flow_descriptors.push(descriptor);
-        }
-        if let Some(navigation_group) = browser_navigation_group_element(element, id_texts) {
-            summary.navigation_groups.push(navigation_group);
-        }
-        if let Some(section_landmark) = browser_section_landmark_element(element, id_texts) {
-            summary.section_landmarks.push(section_landmark);
-        }
-        if let Some(command_element) = browser_command_element(
-            element,
-            labels,
-            id_texts,
-            summary.base_href.as_deref(),
-            summary.base_target.as_deref(),
-        ) {
-            summary.command_elements.push(command_element);
-        }
-        if let Some(popover) = browser_popover_element(element, labels, id_texts, body_root) {
-            summary.popovers.push(popover);
-        }
-        if let Some(aria_collection) = browser_aria_collection_element(element, id_texts) {
-            summary.aria_collections.push(aria_collection);
-        }
-        if let Some(aria_range) = browser_aria_range_element(element, id_texts) {
-            summary.aria_ranges.push(aria_range);
-        }
-        if let Some(aria_live_region) = browser_aria_live_region_element(element, id_texts) {
-            summary.aria_live_regions.push(aria_live_region);
-        }
-        if let Some(aria_name) = browser_aria_name_descriptor(element, id_texts) {
-            summary.aria_name_descriptors.push(aria_name);
-        }
-        if let Some(aria_description) = browser_aria_description_descriptor(element, id_texts) {
-            summary.aria_description_descriptors.push(aria_description);
-        }
-        if let Some(aria_relation) = browser_aria_relation_descriptor(element, id_texts) {
-            summary.aria_relation_descriptors.push(aria_relation);
-        }
-        if let Some(target) = browser_component_hydration_target(element) {
-            summary.component_hydration_targets.push(target);
-        }
-        if let Some(descriptor) = browser_component_hydration_descriptor(element) {
-            summary.component_hydration_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) = browser_slot_descriptor(element) {
-            summary.slot_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) = browser_custom_element_descriptor(element) {
-            summary.custom_element_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) = browser_canvas_descriptor(element) {
-            summary.canvas_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) = browser_data_attribute_descriptor(element) {
-            summary.data_attribute_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) = browser_global_state_descriptor(element) {
-            summary.global_state_descriptors.push(descriptor);
-        }
-        if element.name == "template" {
-            summary
-                .template_descriptors
-                .push(browser_template_descriptor(element));
-            summary.templates.push(browser_template(element));
-        }
-        if browser_item_scope(element) {
-            let structured_item =
-                browser_structured_item(element, summary.base_href.as_deref(), body_root);
-            summary
-                .structured_data_descriptors
-                .push(browser_structured_data_descriptor(
-                    &structured_item,
-                    body_root,
-                ));
-            summary.structured_items.push(structured_item);
-        }
-
-        if is_browser_document_link(element) {
-            if let Some(descriptor) = browser_navigation_target_descriptor(
-                element,
-                summary.base_href.as_deref(),
-                summary.base_target.as_deref(),
-            ) {
-                summary.navigation_target_descriptors.push(descriptor);
+    let mut stack = vec![(nodes.iter(), Vec::new())];
+    while let Some((siblings, pending_picture_sources)) = stack.last_mut() {
+        match siblings.next() {
+            None => {
+                stack.pop();
             }
-            summary.links.push(browser_link(
-                element,
-                summary.base_href.as_deref(),
-                summary.base_target.as_deref(),
-            ));
-        }
-
-        match element.name.as_str() {
-            "picture" => {
-                collect_browser_facts(&element.children, summary, labels, id_texts, &[], body_root);
-                continue;
-            }
-            "source" if picture_sources.is_empty() => pending_picture_sources.push(
-                browser_image_source_element(element, summary.base_href.as_deref()),
-            ),
-            "source" => {}
-            "img" => summary.images.push(browser_image_element(
-                element,
-                summary.base_href.as_deref(),
-                if picture_sources.is_empty() {
-                    &pending_picture_sources
-                } else {
-                    picture_sources
-                },
-            )),
-            "map" => summary.image_maps.push(browser_image_map_element(
-                element,
-                summary.base_href.as_deref(),
-                summary.base_target.as_deref(),
-            )),
-            "audio" | "video" => summary
-                .media
-                .push(browser_media_element(element, summary.base_href.as_deref())),
-            "script" => summary.scripts.push(browser_script_element(
-                element,
-                summary.base_href.as_deref(),
-            )),
-            "style" => summary
-                .stylesheets
-                .push(browser_style_element(element, summary.base_href.as_deref())),
-            "form" => {
-                let form = browser_form(
-                    body_root,
+            Some(Node::Element(element)) => {
+                collect_element_browser_facts(
                     element,
+                    pending_picture_sources,
+                    summary,
+                    form_fieldsets,
                     labels,
                     id_texts,
-                    summary.base_href.as_deref(),
-                    summary.base_target.as_deref(),
+                    body,
                 );
-                summary
-                    .form_policy_descriptors
-                    .push(browser_form_policy_descriptor(&form));
-                summary.forms.push(form);
+                // An `<img>` uses up the sources before it.
+                if element.name == "img" {
+                    pending_picture_sources.clear();
+                }
+                stack.push((element.children.iter(), Vec::new()));
             }
-            "table" => {
-                let table_index = summary.tables.len() + 1;
-                let table = BrowserTable {
-                    caption: find_first_element_in_nodes(&element.children, "caption")
-                        .map(element_text),
-                    row_count: browser_table_rows(element).len(),
-                    column_count: browser_table_column_count(element),
-                    column_hint_count: browser_table_column_hint_count(element),
-                    cell_count: browser_table_cell_count(element),
-                    header_cell_count: browser_table_header_cell_count(element),
-                };
-                let table_cells = browser_table_cells(element, table_index, id_texts);
-                summary
-                    .table_structure_descriptors
-                    .push(browser_table_structure_descriptor(
-                        element,
-                        table_index,
-                        &table,
-                        &table_cells,
-                    ));
-                summary.table_cells.extend(table_cells);
-                summary.tables.push(BrowserTable {
-                    caption: table.caption,
-                    row_count: table.row_count,
-                    column_count: table.column_count,
-                    column_hint_count: table.column_hint_count,
-                    cell_count: table.cell_count,
-                    header_cell_count: table.header_cell_count,
-                });
-            }
-            name if heading_level(name).is_some() => summary.headings.push(BrowserHeading {
-                level: heading_level(name).expect("heading level was checked above"),
-                text: visible_text_for_nodes(&element.children),
-            }),
-            _ => {}
-        }
-
-        collect_browser_facts(
-            &element.children,
-            summary,
-            labels,
-            id_texts,
-            picture_sources,
-            body_root,
-        );
-        if element.name == "img" {
-            pending_picture_sources.clear();
+            Some(_) => {}
         }
     }
 }
 
-fn collect_head_browser_facts(nodes: &[Node], summary: &mut BrowserDocument) {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
+/// Record what one element of the body contributes. `pending_picture_sources`
+/// holds the `<source>`s seen so far among its siblings, for a following `<img>`.
+fn collect_element_browser_facts(
+    element: &Element,
+    pending_picture_sources: &mut Vec<BrowserImageSource>,
+    summary: &mut BrowserDocument,
+    form_fieldsets: &mut Vec<ControlFieldsets>,
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
+    body: &BodyIndex<'_>,
+) {
+    collect_anchor_target(element, summary, id_texts.budget());
+    collect_body_resource(element, summary);
+    if let Some(descriptor) = browser_loading_hint_descriptor(element, summary.base_href.as_deref())
+    {
+        summary.loading_hint_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_fetch_policy_descriptor(element, summary.base_href.as_deref())
+    {
+        summary.fetch_policy_descriptors.push(descriptor);
+    }
+    if let Some(context) =
+        browser_embedded_context(element, summary.base_href.as_deref(), id_texts.budget())
+    {
+        summary.embedded_contexts.push(context);
+    }
+    if let Some(interactive) = browser_interactive_element(element, labels, id_texts) {
+        summary.interactive_elements.push(interactive);
+    }
+    if let Some(descriptor) =
+        browser_event_handler_descriptor(element, "element", id_texts.budget())
+    {
+        summary.event_handler_descriptors.push(descriptor);
+    }
+    if let Some(disclosure) = browser_disclosure_element(element, id_texts) {
+        summary.disclosures.push(disclosure);
+    }
+    if let Some(text_semantic) =
+        browser_text_semantic_element(element, summary.base_href.as_deref(), id_texts.budget())
+    {
+        summary.text_semantics.push(text_semantic);
+    }
+    if let Some(descriptor) = browser_text_flow_descriptor(
+        summary.text_flow_descriptors.len() + 1,
+        element,
+        summary.base_href.as_deref(),
+        id_texts.budget(),
+    ) {
+        summary.text_flow_descriptors.push(descriptor);
+    }
+    if let Some(navigation_group) = browser_navigation_group_element(element, id_texts) {
+        summary.navigation_groups.push(navigation_group);
+    }
+    if let Some(section_landmark) = browser_section_landmark_element(element, id_texts) {
+        summary.section_landmarks.push(section_landmark);
+    }
+    if let Some(command_element) = browser_command_element(
+        element,
+        labels,
+        id_texts,
+        summary.base_href.as_deref(),
+        summary.base_target.as_deref(),
+    ) {
+        summary.command_elements.push(command_element);
+    }
+    if let Some(popover) = browser_popover_element(element, labels, id_texts, body) {
+        summary.popovers.push(popover);
+    }
+    if let Some(aria_collection) = browser_aria_collection_element(element, id_texts) {
+        summary.aria_collections.push(aria_collection);
+    }
+    if let Some(aria_range) = browser_aria_range_element(element, id_texts) {
+        summary.aria_ranges.push(aria_range);
+    }
+    if let Some(aria_live_region) = browser_aria_live_region_element(element, id_texts) {
+        summary.aria_live_regions.push(aria_live_region);
+    }
+    if let Some(aria_name) = browser_aria_name_descriptor(element, id_texts) {
+        summary.aria_name_descriptors.push(aria_name);
+    }
+    if let Some(aria_description) = browser_aria_description_descriptor(element, id_texts) {
+        summary.aria_description_descriptors.push(aria_description);
+    }
+    if let Some(aria_relation) = browser_aria_relation_descriptor(element, id_texts) {
+        summary.aria_relation_descriptors.push(aria_relation);
+    }
+    if let Some(target) = browser_component_hydration_target(element, id_texts.budget()) {
+        summary.component_hydration_targets.push(target);
+    }
+    if let Some(descriptor) = browser_component_hydration_descriptor(element, id_texts.budget()) {
+        summary.component_hydration_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_slot_descriptor(element, id_texts.budget()) {
+        summary.slot_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_custom_element_descriptor(element, id_texts.budget()) {
+        summary.custom_element_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_canvas_descriptor(element, id_texts.budget()) {
+        summary.canvas_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_data_attribute_descriptor(element, id_texts.budget()) {
+        summary.data_attribute_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_global_state_descriptor(element, id_texts.budget()) {
+        summary.global_state_descriptors.push(descriptor);
+    }
+    if element.name == "template" {
+        summary
+            .template_descriptors
+            .push(browser_template_descriptor(element, id_texts.budget()));
+        summary
+            .templates
+            .push(browser_template(element, id_texts.budget()));
+    }
+    if browser_item_scope(element) {
+        let structured_item = browser_structured_item(element, summary.base_href.as_deref(), body);
+        summary
+            .structured_data_descriptors
+            .push(browser_structured_data_descriptor(&structured_item, body));
+        summary.structured_items.push(structured_item);
+    }
 
-        if let Some(descriptor) =
-            browser_loading_hint_descriptor(element, summary.base_href.as_deref())
-        {
-            summary.loading_hint_descriptors.push(descriptor);
+    if is_browser_document_link(element) {
+        if let Some(descriptor) = browser_navigation_target_descriptor(
+            element,
+            summary.base_href.as_deref(),
+            summary.base_target.as_deref(),
+            id_texts.budget(),
+        ) {
+            summary.navigation_target_descriptors.push(descriptor);
         }
-        if let Some(descriptor) =
-            browser_fetch_policy_descriptor(element, summary.base_href.as_deref())
-        {
-            summary.fetch_policy_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) = browser_slot_descriptor(element) {
-            summary.slot_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) = browser_custom_element_descriptor(element) {
-            summary.custom_element_descriptors.push(descriptor);
-        }
-        if let Some(descriptor) = browser_canvas_descriptor(element) {
-            summary.canvas_descriptors.push(descriptor);
-        }
+        summary.links.push(browser_link(
+            element,
+            summary.base_href.as_deref(),
+            summary.base_target.as_deref(),
+            id_texts.budget(),
+        ));
+    }
 
-        match element.name.as_str() {
-            "meta" => summary.metas.push(BrowserMeta {
-                name: element.attribute("name").map(ToOwned::to_owned),
-                http_equiv: element.attribute("http-equiv").map(ToOwned::to_owned),
-                property: element.attribute("property").map(ToOwned::to_owned),
-                charset: element.attribute("charset").map(ToOwned::to_owned),
-                content: element.attribute("content").map(ToOwned::to_owned),
-            }),
-            "link" => {
-                if let Some(href) = element.attribute("href") {
-                    summary.resources.push(browser_link_resource(
-                        element,
-                        href,
-                        summary.base_href.as_deref(),
-                    ));
-                    if browser_link_is_stylesheet(element) {
-                        summary
-                            .stylesheets
-                            .push(browser_style_element(element, summary.base_href.as_deref()));
-                    }
-                }
-            }
-            "script" => {
-                if let Some(src) = element.attribute("src") {
-                    summary.resources.push(BrowserResource {
-                        kind: "script".to_string(),
-                        url: src.to_string(),
-                        resolved_url: resolve_browser_url(src, summary.base_href.as_deref()),
-                        rel: None,
-                        rel_tokens: Vec::new(),
-                        as_hint: None,
-                        type_hint: element.attribute("type").map(ToOwned::to_owned),
-                        media: None,
-                        title: None,
-                        sizes: None,
-                        hreflang: None,
-                        color: None,
-                        width: None,
-                        height: None,
-                        integrity: element.attribute("integrity").map(ToOwned::to_owned),
-                        crossorigin: element.attribute("crossorigin").map(ToOwned::to_owned),
-                        nonce: element.attribute("nonce").map(ToOwned::to_owned),
-                        referrerpolicy: element.attribute("referrerpolicy").map(ToOwned::to_owned),
-                        fetchpriority: element.attribute("fetchpriority").map(ToOwned::to_owned),
-                        csp: None,
-                        blocking: element.attribute("blocking").map(ToOwned::to_owned),
-                        blocking_tokens: browser_blocking_tokens(element),
-                        browsing_context_name: None,
-                        loading: None,
-                        sandbox: Vec::new(),
-                        allow: None,
-                        allowfullscreen: false,
-                        srcdoc: None,
-                        credentialless: false,
-                        imagesrcset: None,
-                        resolved_imagesrcset: None,
-                        imagesizes: None,
-                        track_kind: None,
-                        srclang: None,
-                        track_label: None,
-                        default_track: false,
-                        async_script: element.attribute("async").is_some(),
-                        defer_script: element.attribute("defer").is_some(),
-                    });
-                }
-                summary.scripts.push(browser_script_element(
+    match element.name.as_str() {
+        "source" => pending_picture_sources.push(browser_image_source_element(
+            element,
+            summary.base_href.as_deref(),
+        )),
+        "img" => summary.images.push(browser_image_element(
+            element,
+            summary.base_href.as_deref(),
+            pending_picture_sources,
+        )),
+        "map" => summary.image_maps.push(browser_image_map_element(
+            element,
+            summary.base_href.as_deref(),
+            summary.base_target.as_deref(),
+        )),
+        "audio" | "video" => summary
+            .media
+            .push(browser_media_element(element, summary.base_href.as_deref())),
+        "script" => summary.scripts.push(browser_script_element(
+            element,
+            summary.base_href.as_deref(),
+            id_texts.budget(),
+        )),
+        "style" => summary.stylesheets.push(browser_style_element(
+            element,
+            summary.base_href.as_deref(),
+            id_texts.budget(),
+        )),
+        // A form in a `<template>` is not in the document.
+        "form" if id_texts.budget().form_index(element).is_some() => {
+            let (form, around) = browser_form(
+                body,
+                element,
+                labels,
+                id_texts,
+                summary.base_href.as_deref(),
+                summary.base_target.as_deref(),
+            );
+            summary
+                .form_policy_descriptors
+                .push(browser_form_policy_descriptor(&form));
+            summary.forms.push(form);
+            form_fieldsets.push(around);
+        }
+        "table" => {
+            let table_index = summary.tables.len() + 1;
+            let table = BrowserTable {
+                // A table's caption is its own child; a table nested in a
+                // cell has its own.
+                caption: first_direct_child_element_named(element, "caption")
+                    .map(|found| id_texts.budget().element_text(found)),
+                row_count: browser_table_rows(element).len(),
+                column_count: browser_table_column_count(element),
+                column_hint_count: browser_table_column_hint_count(element),
+                cell_count: browser_table_cell_count(element),
+                header_cell_count: browser_table_header_cell_count(element),
+            };
+            let table_cells = browser_table_cells(element, table_index, id_texts);
+            summary
+                .table_structure_descriptors
+                .push(browser_table_structure_descriptor(
                     element,
+                    table_index,
+                    &table,
+                    &table_cells,
+                ));
+            summary.table_cells.extend(table_cells);
+            summary.tables.push(BrowserTable {
+                caption: table.caption,
+                row_count: table.row_count,
+                column_count: table.column_count,
+                column_hint_count: table.column_hint_count,
+                cell_count: table.cell_count,
+                header_cell_count: table.header_cell_count,
+            });
+        }
+        name if heading_level(name).is_some() => summary.headings.push(BrowserHeading {
+            level: heading_level(name).expect("heading level was checked above"),
+            text: id_texts.budget().visible_text(element),
+        }),
+        _ => {}
+    }
+}
+
+fn collect_head_browser_facts(
+    nodes: &[Node],
+    summary: &mut BrowserDocument,
+    texts: &ProjectionBudget,
+) {
+    let mut stack = vec![nodes.iter()];
+    while let Some(siblings) = stack.last_mut() {
+        match siblings.next() {
+            None => {
+                stack.pop();
+            }
+            Some(Node::Element(element)) => {
+                collect_element_head_browser_facts(element, summary, texts);
+                stack.push(element.children.iter());
+            }
+            Some(_) => {}
+        }
+    }
+}
+
+/// Record what one element of the head contributes.
+fn collect_element_head_browser_facts(
+    element: &Element,
+    summary: &mut BrowserDocument,
+    texts: &ProjectionBudget,
+) {
+    if let Some(descriptor) = browser_loading_hint_descriptor(element, summary.base_href.as_deref())
+    {
+        summary.loading_hint_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_fetch_policy_descriptor(element, summary.base_href.as_deref())
+    {
+        summary.fetch_policy_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_slot_descriptor(element, texts) {
+        summary.slot_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_custom_element_descriptor(element, texts) {
+        summary.custom_element_descriptors.push(descriptor);
+    }
+    if let Some(descriptor) = browser_canvas_descriptor(element, texts) {
+        summary.canvas_descriptors.push(descriptor);
+    }
+
+    match element.name.as_str() {
+        "meta" => summary.metas.push(BrowserMeta {
+            name: element.attribute("name").map(ToOwned::to_owned),
+            http_equiv: element.attribute("http-equiv").map(ToOwned::to_owned),
+            property: element.attribute("property").map(ToOwned::to_owned),
+            charset: element.attribute("charset").map(ToOwned::to_owned),
+            content: element.attribute("content").map(ToOwned::to_owned),
+        }),
+        "link" => {
+            if let Some(href) = element.attribute("href") {
+                summary.resources.push(browser_link_resource(
+                    element,
+                    href,
                     summary.base_href.as_deref(),
                 ));
+                if browser_link_is_stylesheet(element) {
+                    summary.stylesheets.push(browser_style_element(
+                        element,
+                        summary.base_href.as_deref(),
+                        texts,
+                    ));
+                }
             }
-            "style" => summary
-                .stylesheets
-                .push(browser_style_element(element, summary.base_href.as_deref())),
-            "template" => {
-                summary
-                    .template_descriptors
-                    .push(browser_template_descriptor(element));
-                summary.templates.push(browser_template(element));
-            }
-            _ => {}
         }
-
-        collect_document_metadata(element, summary);
-        collect_head_browser_facts(&element.children, summary);
+        "script" => {
+            if let Some(src) = element.attribute("src") {
+                summary.resources.push(BrowserResource {
+                    kind: "script".to_string(),
+                    url: src.to_string(),
+                    resolved_url: resolve_browser_url(src, summary.base_href.as_deref()),
+                    rel: None,
+                    rel_tokens: Vec::new(),
+                    as_hint: None,
+                    type_hint: element.attribute("type").map(ToOwned::to_owned),
+                    media: None,
+                    title: None,
+                    sizes: None,
+                    hreflang: None,
+                    color: None,
+                    width: None,
+                    height: None,
+                    integrity: element.attribute("integrity").map(ToOwned::to_owned),
+                    crossorigin: element.attribute("crossorigin").map(ToOwned::to_owned),
+                    nonce: element.attribute("nonce").map(ToOwned::to_owned),
+                    referrerpolicy: element.attribute("referrerpolicy").map(ToOwned::to_owned),
+                    fetchpriority: element.attribute("fetchpriority").map(ToOwned::to_owned),
+                    csp: None,
+                    blocking: element.attribute("blocking").map(ToOwned::to_owned),
+                    blocking_tokens: browser_blocking_tokens(element),
+                    browsing_context_name: None,
+                    loading: None,
+                    sandbox: Vec::new(),
+                    allow: None,
+                    allowfullscreen: false,
+                    srcdoc: None,
+                    credentialless: false,
+                    imagesrcset: None,
+                    resolved_imagesrcset: None,
+                    imagesizes: None,
+                    track_kind: None,
+                    srclang: None,
+                    track_label: None,
+                    default_track: false,
+                    async_script: element.attribute("async").is_some(),
+                    defer_script: element.attribute("defer").is_some(),
+                });
+            }
+            summary.scripts.push(browser_script_element(
+                element,
+                summary.base_href.as_deref(),
+                texts,
+            ));
+        }
+        "style" => summary.stylesheets.push(browser_style_element(
+            element,
+            summary.base_href.as_deref(),
+            texts,
+        )),
+        "template" => {
+            summary
+                .template_descriptors
+                .push(browser_template_descriptor(element, texts));
+            summary.templates.push(browser_template(element, texts));
+        }
+        _ => {}
     }
+
+    collect_document_metadata(element, summary);
 }
 
 fn collect_document_metadata(element: &Element, summary: &mut BrowserDocument) {
@@ -15297,21 +15612,53 @@ fn browser_image_candidate_descriptor(image: &BrowserImage) -> BrowserImageCandi
 fn browser_image_map_descriptors(
     maps: &[BrowserImageMap],
     images: &[BrowserImage],
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserImageMapDescriptor> {
+    // The images that name each map, gathered once. Every map of that name
+    // lists their sources, so they are copied only within the budget.
+    let mut sources: HashMap<String, Vec<String>> = HashMap::new();
+    for image in images {
+        if let Some(name) = image.usemap.as_deref().and_then(browser_image_usemap_name) {
+            sources
+                .entry(name)
+                .or_default()
+                .push(browser_image_reference_source(image));
+        }
+    }
+    let source_costs: HashMap<&str, usize> = sources
+        .iter()
+        .map(|(name, sources)| (name.as_str(), projection::strings_cost(sources)))
+        .collect();
+    let names: HashSet<&str> = maps.iter().filter_map(|map| map.name.as_deref()).collect();
     let mut descriptors = maps
         .iter()
         .enumerate()
-        .map(|(index, map)| browser_image_map_descriptor(index + 1, map, images))
+        .map(|(index, map)| {
+            let referenced = map
+                .name
+                .as_deref()
+                .filter(|name| {
+                    source_costs
+                        .get(name)
+                        .is_some_and(|&cost| budget.copy(cost))
+                })
+                .and_then(|name| sources.get(name))
+                .cloned()
+                .unwrap_or_default();
+            // A map whose images were not copied is still a used map.
+            let unused = map
+                .name
+                .as_deref()
+                .is_none_or(|name| !sources.contains_key(name));
+            browser_image_map_descriptor(index + 1, map, referenced, unused)
+        })
         .collect::<Vec<_>>();
 
     for image in images {
         let Some(map_name) = image.usemap.as_deref().and_then(browser_image_usemap_name) else {
             continue;
         };
-        if maps
-            .iter()
-            .any(|map| map.name.as_deref() == Some(map_name.as_str()))
-        {
+        if names.contains(map_name.as_str()) {
             continue;
         }
         let referenced_image_sources = vec![browser_image_reference_source(image)];
@@ -15340,15 +15687,10 @@ fn browser_image_map_descriptors(
 fn browser_image_map_descriptor(
     map_index: usize,
     map: &BrowserImageMap,
-    images: &[BrowserImage],
+    referenced_image_sources: Vec<String>,
+    unused: bool,
 ) -> BrowserImageMapDescriptor {
-    let referenced_image_sources = map
-        .name
-        .as_deref()
-        .map(|name| browser_image_map_referenced_image_sources(name, images))
-        .unwrap_or_default();
-    let map_block_reasons =
-        browser_image_map_block_reasons(map, referenced_image_sources.is_empty());
+    let map_block_reasons = browser_image_map_block_reasons(map, unused);
 
     BrowserImageMapDescriptor {
         map_index,
@@ -15385,21 +15727,6 @@ fn browser_image_map_descriptor(
     }
 }
 
-fn browser_image_map_referenced_image_sources(name: &str, images: &[BrowserImage]) -> Vec<String> {
-    images
-        .iter()
-        .filter(|image| {
-            image
-                .usemap
-                .as_deref()
-                .and_then(browser_image_usemap_name)
-                .as_deref()
-                == Some(name)
-        })
-        .map(browser_image_reference_source)
-        .collect()
-}
-
 fn browser_image_reference_source(image: &BrowserImage) -> String {
     image
         .src
@@ -15417,13 +15744,13 @@ fn browser_image_usemap_name(usemap: &str) -> Option<String> {
 }
 
 fn browser_image_map_area_shapes(areas: &[BrowserImageMapArea]) -> Vec<String> {
-    let mut shapes = Vec::new();
-    for area in areas {
-        if !shapes.contains(&area.shape) {
-            shapes.push(area.shape.clone());
-        }
-    }
-    shapes
+    // As many shapes as the page cares to write: a set keeps each once.
+    let mut seen = HashSet::new();
+    areas
+        .iter()
+        .filter(|area| seen.insert(area.shape.as_str()))
+        .map(|area| area.shape.clone())
+        .collect()
 }
 
 fn browser_image_map_block_reasons(
@@ -15722,12 +16049,10 @@ fn browser_script_storage_access_descriptor(
     let uses_cookies =
         normalized_text.contains("document.cookie") || normalized_text.contains("cookie=");
     let uses_indexed_db = normalized_text.contains("indexeddb");
-    let uses_cache_storage = normalized_text.contains("caches.")
-        || normalized_text.contains("caches.open")
-        || normalized_text.contains("cachestorage");
-    let uses_service_worker = normalized_text.contains("serviceworker")
-        || normalized_text.contains("service-worker")
-        || normalized_text.contains("navigator.serviceworker");
+    let uses_cache_storage =
+        normalized_text.contains("caches.") || normalized_text.contains("cachestorage");
+    let uses_service_worker =
+        normalized_text.contains("serviceworker") || normalized_text.contains("service-worker");
     let uses_storage_manager = normalized_text.contains("navigator.storage")
         || normalized_text.contains(".persist(")
         || normalized_text.contains(".estimate(");
@@ -15879,10 +16204,8 @@ fn browser_script_worker_messaging_descriptor(
     let creates_worker =
         normalized_text.contains("new worker") && !normalized_text.contains("new sharedworker");
     let registers_service_worker = normalized_text.contains("serviceworker.register")
-        || normalized_text.contains("service-worker.register")
-        || normalized_text.contains("navigator.serviceworker.register");
-    let uses_post_message =
-        normalized_text.contains("postmessage(") || normalized_text.contains(".postmessage(");
+        || normalized_text.contains("service-worker.register");
+    let uses_post_message = normalized_text.contains("postmessage(");
     let listens_message_events = normalized_text.contains("addeventlistener('message'")
         || normalized_text.contains("addeventlistener(\"message\"")
         || normalized_text.contains("onmessage");
@@ -16032,20 +16355,31 @@ fn browser_script_worker_messaging_block_reasons(script: &BrowserScript) -> Vec<
 fn browser_script_module_graph_descriptors(
     scripts: &[BrowserScript],
     resources: &[BrowserResource],
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserScriptModuleGraphDescriptor> {
     let modulepreloads: Vec<_> = resources
         .iter()
         .filter(|resource| resource.kind == "modulepreload")
         .collect();
+    // Every module script lists every preload.
+    let preload_cost = modulepreloads.iter().fold(0, |total: usize, resource| {
+        total.saturating_add(projection::strings_cost(
+            std::iter::once(&resource.url).chain(&resource.resolved_url),
+        ))
+    });
     scripts
         .iter()
-        .filter_map(|script| browser_script_module_graph_descriptor(script, &modulepreloads))
+        .filter_map(|script| {
+            browser_script_module_graph_descriptor(script, &modulepreloads, preload_cost, budget)
+        })
         .collect()
 }
 
 fn browser_script_module_graph_descriptor(
     script: &BrowserScript,
     modulepreloads: &[&BrowserResource],
+    preload_cost: usize,
+    budget: &ProjectionBudget,
 ) -> Option<BrowserScriptModuleGraphDescriptor> {
     let text = script.text.as_deref().unwrap_or_default();
     let normalized_text = text.to_ascii_lowercase();
@@ -16067,11 +16401,13 @@ fn browser_script_module_graph_descriptor(
         return None;
     }
 
-    let modulepreload_urls = modulepreloads
-        .iter()
-        .map(|resource| resource.url.clone())
-        .collect();
-    let resolved_modulepreload_urls = modulepreloads
+    let copied: &[&BrowserResource] = if budget.copy(preload_cost) {
+        modulepreloads
+    } else {
+        &[]
+    };
+    let modulepreload_urls = copied.iter().map(|resource| resource.url.clone()).collect();
+    let resolved_modulepreload_urls = copied
         .iter()
         .filter_map(|resource| resource.resolved_url.clone())
         .collect();
@@ -16550,6 +16886,7 @@ fn browser_link(
     element: &Element,
     base_href: Option<&str>,
     base_target: Option<&str>,
+    texts: &ProjectionBudget,
 ) -> BrowserLink {
     let target = element.attribute("target").map(ToOwned::to_owned);
     let rel_tokens = browser_rel_tokens(element);
@@ -16586,7 +16923,7 @@ fn browser_link(
         hreflang: element.attribute("hreflang").map(ToOwned::to_owned),
         type_hint: element.attribute("type").map(ToOwned::to_owned),
         referrerpolicy: element.attribute("referrerpolicy").map(ToOwned::to_owned),
-        text: browser_link_text(element),
+        text: browser_link_text(element, texts),
     }
 }
 
@@ -16594,6 +16931,7 @@ fn browser_navigation_target_descriptor(
     element: &Element,
     base_href: Option<&str>,
     base_target: Option<&str>,
+    texts: &ProjectionBudget,
 ) -> Option<BrowserNavigationTargetDescriptor> {
     element.attribute("href")?;
 
@@ -16629,7 +16967,7 @@ fn browser_navigation_target_descriptor(
             .as_deref()
             .and_then(|href| resolve_browser_url(href, base_href)),
         href,
-        text: browser_link_text(element),
+        text: browser_link_text(element, texts),
         effective_target: target
             .clone()
             .or_else(|| base_target.map(ToOwned::to_owned)),
@@ -16663,8 +17001,8 @@ fn is_browser_document_link(element: &Element) -> bool {
     element.name == "a" || (element.name == "area" && element.attribute("href").is_some())
 }
 
-fn browser_link_text(element: &Element) -> String {
-    let text = visible_text_for_nodes(&element.children);
+fn browser_link_text(element: &Element, texts: &ProjectionBudget) -> String {
+    let text = texts.visible_text(element);
     if text.is_empty() && element.name == "area" {
         element
             .attribute("alt")
@@ -16678,6 +17016,7 @@ fn browser_link_text(element: &Element) -> String {
 fn browser_text_semantic_element(
     element: &Element,
     base_href: Option<&str>,
+    texts: &ProjectionBudget,
 ) -> Option<BrowserTextSemantic> {
     if !is_browser_text_semantic_element(element) {
         return None;
@@ -16690,7 +17029,7 @@ fn browser_text_semantic_element(
         id: element.attribute("id").map(ToOwned::to_owned),
         title: element.attribute("title").map(ToOwned::to_owned),
         role: browser_text_semantic_role(element).to_string(),
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&texts.visible_text(element)),
         lang: element.attribute("lang").map(ToOwned::to_owned),
         dir: element.attribute("dir").map(ToOwned::to_owned),
         resolved_quote_cite: quote_cite
@@ -16803,6 +17142,7 @@ fn browser_text_flow_descriptor(
     flow_index: usize,
     element: &Element,
     base_href: Option<&str>,
+    texts: &ProjectionBudget,
 ) -> Option<BrowserTextFlowDescriptor> {
     if !is_browser_text_flow_descriptor_element(element) {
         return None;
@@ -16835,7 +17175,7 @@ fn browser_text_flow_descriptor(
     } else {
         0
     };
-    let text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
+    let text = collapse_html_whitespace(&texts.visible_text(element));
     let mut descriptor = BrowserTextFlowDescriptor {
         flow_index,
         element: element.name.clone(),
@@ -16953,23 +17293,29 @@ fn browser_direct_child_count(element: &Element, child_name: &str) -> usize {
 }
 
 fn browser_anchor_descriptors(anchors: &[BrowserAnchor]) -> Vec<BrowserAnchorDescriptor> {
+    // How many anchors answer to each target, counted once for all of them.
+    let mut target_counts: HashMap<String, usize> = HashMap::new();
+    for target in anchors.iter().flat_map(browser_anchor_fragment_targets) {
+        *target_counts.entry(target).or_default() += 1;
+    }
     anchors
         .iter()
         .enumerate()
-        .map(|(index, anchor)| browser_anchor_descriptor(index + 1, anchor, anchors))
+        .map(|(index, anchor)| browser_anchor_descriptor(index + 1, anchor, &target_counts))
         .collect()
 }
 
 fn browser_anchor_descriptor(
     anchor_index: usize,
     anchor: &BrowserAnchor,
-    anchors: &[BrowserAnchor],
+    target_counts: &HashMap<String, usize>,
 ) -> BrowserAnchorDescriptor {
     let fragment_targets = browser_anchor_fragment_targets(anchor);
-    let anchor_block_reasons = browser_anchor_block_reasons(anchor, &fragment_targets, anchors);
     let duplicate_target = fragment_targets
         .iter()
-        .any(|target| browser_anchor_target_count(anchors, target) > 1);
+        .any(|target| target_counts.get(target).is_some_and(|&count| count > 1));
+    let anchor_block_reasons =
+        browser_anchor_block_reasons(anchor, &fragment_targets, duplicate_target);
 
     BrowserAnchorDescriptor {
         anchor_index,
@@ -16994,6 +17340,7 @@ fn browser_anchor_kind(anchor: &BrowserAnchor) -> &'static str {
 }
 
 fn browser_anchor_fragment_targets(anchor: &BrowserAnchor) -> Vec<String> {
+    projection::work(1);
     let mut targets = Vec::new();
     if let Some(id) = &anchor.id {
         targets.push(id.clone());
@@ -17009,7 +17356,7 @@ fn browser_anchor_fragment_targets(anchor: &BrowserAnchor) -> Vec<String> {
 fn browser_anchor_block_reasons(
     anchor: &BrowserAnchor,
     fragment_targets: &[String],
-    anchors: &[BrowserAnchor],
+    duplicate_target: bool,
 ) -> Vec<String> {
     let mut reasons = Vec::new();
     if fragment_targets.is_empty() {
@@ -17018,24 +17365,10 @@ fn browser_anchor_block_reasons(
     if anchor.text.trim().is_empty() {
         reasons.push("empty-fragment-target-text".to_string());
     }
-    if fragment_targets
-        .iter()
-        .any(|target| browser_anchor_target_count(anchors, target) > 1)
-    {
+    if duplicate_target {
         reasons.push("duplicate-fragment-target".to_string());
     }
     reasons
-}
-
-fn browser_anchor_target_count(anchors: &[BrowserAnchor], target: &str) -> usize {
-    anchors
-        .iter()
-        .filter(|anchor| {
-            browser_anchor_fragment_targets(anchor)
-                .iter()
-                .any(|value| value == target)
-        })
-        .count()
 }
 
 fn browser_heading_descriptors(headings: &[BrowserHeading]) -> Vec<BrowserHeadingDescriptor> {
@@ -17185,7 +17518,11 @@ fn trim_browser_metadata_token(value: &str) -> String {
         .to_string()
 }
 
-fn collect_anchor_target(element: &Element, summary: &mut BrowserDocument) {
+fn collect_anchor_target(
+    element: &Element,
+    summary: &mut BrowserDocument,
+    texts: &ProjectionBudget,
+) {
     let id = element.attribute("id");
     let name = element.attribute("name").filter(|_| element.name == "a");
     if id.is_none() && name.is_none() {
@@ -17195,7 +17532,7 @@ fn collect_anchor_target(element: &Element, summary: &mut BrowserDocument) {
     summary.anchors.push(BrowserAnchor {
         id: id.map(ToOwned::to_owned),
         name: name.map(ToOwned::to_owned),
-        text: visible_text_for_nodes(&element.children),
+        text: texts.visible_text(element),
     });
 }
 
@@ -17276,6 +17613,7 @@ fn body_resource(element: &Element) -> Option<(String, String)> {
 fn browser_embedded_context(
     element: &Element,
     base_href: Option<&str>,
+    texts: &ProjectionBudget,
 ) -> Option<BrowserEmbeddedContext> {
     if !matches!(
         element.name.as_str(),
@@ -17311,14 +17649,14 @@ fn browser_embedded_context(
         csp: browser_browsing_context_csp(element),
         srcdoc: browser_browsing_context_srcdoc(element),
         credentialless: browser_browsing_context_credentialless(element),
-        fallback_text: visible_text_for_nodes(&element.children),
+        fallback_text: texts.visible_text(element),
     })
 }
 
 fn browser_interactive_element(
     element: &Element,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserInteractiveElement> {
     let event_handlers = browser_event_handlers(element);
     if !is_browser_interactive_summary_element(element, &event_handlers) {
@@ -17327,7 +17665,7 @@ fn browser_interactive_element(
 
     let role = browser_content_role(&element.name).map(ToOwned::to_owned);
     let control_labels = browser_control_labels(element, labels, None);
-    let text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
+    let text = collapse_html_whitespace(&id_texts.budget().visible_text(element));
     Some(BrowserInteractiveElement {
         element: element.name.clone(),
         id: element.attribute("id").map(ToOwned::to_owned),
@@ -17381,14 +17719,14 @@ fn browser_interactive_element(
 
 fn browser_disclosure_element(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserDisclosure> {
     if !matches!(element.name.as_str(), "details" | "dialog") {
         return None;
     }
 
     let role = browser_content_role(&element.name).unwrap_or(element.name.as_str());
-    let summary_text = browser_details_summary_text(element);
+    let summary_text = browser_details_summary_text(element, id_texts.budget());
     let accessible_name = browser_accessible_name(element, role, &[], id_texts)
         .or_else(|| summary_text.clone().filter(|_| element.name == "details"));
 
@@ -17396,7 +17734,7 @@ fn browser_disclosure_element(
         element: element.name.clone(),
         id: element.attribute("id").map(ToOwned::to_owned),
         name: element.attribute("name").map(ToOwned::to_owned),
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&id_texts.budget().visible_text(element)),
         summary_text,
         open: browser_open(element),
         accessible_name,
@@ -17454,13 +17792,15 @@ fn browser_disclosure_state_descriptor(
     }
 }
 
-fn browser_details_summary_text(element: &Element) -> Option<String> {
+fn browser_details_summary_text(element: &Element, texts: &ProjectionBudget) -> Option<String> {
     if element.name != "details" {
         return None;
     }
 
-    find_first_element_in_nodes(&element.children, "summary")
-        .map(|summary| collapse_html_whitespace(&visible_text_for_nodes(&summary.children)))
+    // The summary of a `<details>` is its first `summary` child. Searching
+    // further down would give one summary to every disclosure around it.
+    first_direct_child_element_named(element, "summary")
+        .map(|summary| collapse_html_whitespace(&texts.visible_text(summary)))
         .filter(|text| !text.is_empty())
 }
 
@@ -17583,10 +17923,9 @@ fn is_absolute_url(url: &str) -> bool {
         && scheme.as_bytes()[0].is_ascii_alphabetic()
         && scheme
             .bytes()
+            // The only other characters a scheme may hold. This also rules out
+            // the `/`, `?` and `#` that would make the colon part of a path.
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
-        && !scheme.contains('/')
-        && !scheme.contains('?')
-        && !scheme.contains('#')
 }
 
 fn split_hierarchical_url(url: &str) -> Option<(&str, &str, &str)> {
@@ -17751,328 +18090,401 @@ fn browser_link_resource(
     }
 }
 
+/// The content node for a run of text, or `None` when nothing is left of it.
+fn browser_content_node_for_text(
+    data: &str,
+    preserve_whitespace: bool,
+) -> Option<BrowserContentNode> {
+    let text = if preserve_whitespace {
+        data.to_string()
+    } else {
+        collapse_html_text_node_whitespace(data)
+    };
+    if text.is_empty() {
+        return None;
+    }
+    Some(BrowserContentNode {
+        source_node: None,
+        form_index: None,
+        role: "text".to_string(),
+        authored_role: None,
+        name: None,
+        anchor_name: None,
+        id: None,
+        classes: Vec::new(),
+        style: None,
+        title: None,
+        lang: None,
+        dir: None,
+        text: Some(text),
+        href: None,
+        resolved_href: None,
+        target: None,
+        effective_target: None,
+        rel: None,
+        rel_tokens: Vec::new(),
+        download: None,
+        ping: Vec::new(),
+        resolved_ping: Vec::new(),
+        attributionsrc: Vec::new(),
+        resolved_attributionsrc: Vec::new(),
+        hreflang: None,
+        src: None,
+        resolved_src: None,
+        alt: None,
+        resource_kind: None,
+        slot: None,
+        slot_name: None,
+        custom_element: false,
+        custom_element_name: None,
+        custom_element_is: None,
+        canvas_fallback_text: None,
+        width: None,
+        height: None,
+        type_hint: None,
+        image_map_name: None,
+        image_map_shape: None,
+        image_map_coords: None,
+        usemap: None,
+        srcset: None,
+        resolved_srcset: None,
+        sizes: None,
+        track_kind: None,
+        srclang: None,
+        track_label: None,
+        default_track: false,
+        media: None,
+        poster: None,
+        resolved_poster: None,
+        preload: None,
+        controls: false,
+        autoplay: false,
+        loop_media: false,
+        muted: false,
+        playsinline: false,
+        browsing_context_name: None,
+        loading: None,
+        sandbox: Vec::new(),
+        allow: None,
+        allowfullscreen: false,
+        referrerpolicy: None,
+        srcdoc: None,
+        credentialless: false,
+        control_type: None,
+        form_owner: None,
+        label_for: None,
+        labels: Vec::new(),
+        accessible_name: None,
+        accessible_description: None,
+        aria_label: None,
+        aria_labelledby: Vec::new(),
+        aria_describedby: Vec::new(),
+        aria_controls: Vec::new(),
+        aria_owns: Vec::new(),
+        aria_activedescendant: None,
+        aria_current: None,
+        aria_expanded: None,
+        aria_haspopup: None,
+        aria_modal: None,
+        aria_pressed: None,
+        aria_selected: None,
+        aria_invalid: None,
+        aria_live: None,
+        aria_busy: None,
+        aria_disabled: None,
+        aria_required: None,
+        aria_hidden: false,
+        hidden: false,
+        inert: false,
+        open: false,
+        tabindex: None,
+        accesskey: Vec::new(),
+        event_handlers: Vec::new(),
+        focusable: None,
+        contenteditable: None,
+        editing_mode: None,
+        draggable: None,
+        draggable_state: None,
+        spellcheck: None,
+        translate: None,
+        popover: None,
+        popover_target: None,
+        popover_target_action: None,
+        command: None,
+        command_for: None,
+        placeholder: None,
+        autocomplete: None,
+        autocapitalize: None,
+        enterkeyhint: None,
+        dirname: None,
+        accept: None,
+        capture: None,
+        inputmode: None,
+        pattern: None,
+        min: None,
+        max: None,
+        low: None,
+        high: None,
+        optimum: None,
+        step: None,
+        minlength: None,
+        maxlength: None,
+        size: None,
+        rows: None,
+        cols: None,
+        control_name: None,
+        list: None,
+        datalist_options: Arc::default(),
+        output_for: Vec::new(),
+        form_action: None,
+        resolved_form_action: None,
+        form_enctype: None,
+        form_method: None,
+        form_target: None,
+        form_novalidate: false,
+        value: None,
+        autofocus: false,
+        control_focused: false,
+        disabled: false,
+        required: false,
+        readonly: false,
+        checked: false,
+        selected: false,
+        multiple: false,
+        options: Vec::new(),
+        table_section_kind: None,
+        colspan: None,
+        rowspan: None,
+        span: None,
+        scope: None,
+        headers: Vec::new(),
+        abbr: None,
+        text_flow: if preserve_whitespace {
+            Some("preformatted".to_string())
+        } else {
+            None
+        },
+        list_kind: None,
+        list_start: None,
+        list_marker_type: None,
+        list_reversed: false,
+        list_item_value: None,
+        description_list_kind: None,
+        term_kind: None,
+        quote_cite: None,
+        resolved_quote_cite: None,
+        data_value: None,
+        datetime: None,
+        edit_cite: None,
+        resolved_edit_cite: None,
+        edit_datetime: None,
+        item_scope: false,
+        item_type: Vec::new(),
+        item_id: None,
+        resolved_item_id: None,
+        item_ref: Vec::new(),
+        itemprop: Vec::new(),
+        item_value: None,
+        item_value_url: None,
+        resolved_item_value_url: None,
+        ruby_kind: None,
+        bidi_kind: None,
+        break_kind: None,
+        grouping_kind: None,
+        disclosure_kind: None,
+        heading_level: None,
+        section_kind: None,
+        landmark_kind: None,
+        children: Vec::new(),
+    })
+}
+
+/// What an element's place in the tree passes down to its content node.
+#[derive(Clone, Default)]
+struct ContentContext {
+    /// The text of the nearest enclosing `<label>`.
+    label_text: Option<Rc<str>>,
+    preserve_whitespace: bool,
+    disabled_fieldset_ancestor: bool,
+}
+
+/// One element whose content node is waiting for its children.
+struct ContentFrame<'a> {
+    element: &'a Element,
+    role: &'static str,
+    /// What this element was given by its parent.
+    context: ContentContext,
+    /// What it gives its children.
+    child_context: ContentContext,
+    /// Under a disabled `<fieldset>`, its first legend stays enabled.
+    disables: bool,
+    first_legend: Option<*const Element>,
+    pending: std::slice::Iter<'a, Node>,
+    children: Vec<BrowserContentNode>,
+}
+
+impl<'a> ContentFrame<'a> {
+    /// `None` for an element that produces no content, nor anything under it.
+    fn open(
+        element: &'a Element,
+        context: ContentContext,
+        budget: &ProjectionBudget,
+    ) -> Option<Self> {
+        if is_browser_invisible_element(&element.name) {
+            return None;
+        }
+        let role = browser_content_role(&element.name)?;
+        // A label inside a label holds text its ancestor's text holds too.
+        // Past the budget it is dropped and the outer one stands.
+        let own_label_text = (element.name == "label")
+            .then(|| budget.visible_text(element))
+            .filter(|text| !text.is_empty())
+            .filter(|text| context.label_text.is_none() || budget.copy(text.len()));
+        let disables = element.name == "fieldset" && element.attribute("disabled").is_some();
+        let child_context = ContentContext {
+            label_text: own_label_text
+                .map(Rc::from)
+                .or_else(|| context.label_text.clone()),
+            preserve_whitespace: context.preserve_whitespace
+                || browser_preserves_text_whitespace(&element.name),
+            disabled_fieldset_ancestor: context.disabled_fieldset_ancestor || disables,
+        };
+        let pending = if should_collect_browser_content_children(&element.name) {
+            element.children.iter()
+        } else {
+            [].iter()
+        };
+        Some(Self {
+            element,
+            role,
+            child_context,
+            disables,
+            first_legend: disables
+                .then(|| first_direct_child_named(element, "legend"))
+                .flatten(),
+            context,
+            pending,
+            children: Vec::new(),
+        })
+    }
+
+    fn context_for(&self, child: &Element) -> ContentContext {
+        let mut context = self.child_context.clone();
+        if self.disables
+            && self
+                .first_legend
+                .is_some_and(|legend| std::ptr::eq(legend, child))
+        {
+            context.disabled_fieldset_ancestor = self.context.disabled_fieldset_ancestor;
+        }
+        context
+    }
+}
+
+/// Append the content nodes for `nodes` and everything under them.
+///
+/// The walk keeps its own stack. Recursing here took tens of kilobytes of
+/// native stack per level in a debug build, so about sixty nested `<div>`s
+/// overflowed a 2 MiB thread and aborted the process (issue #23705).
 fn collect_browser_content_nodes(
     nodes: &[Node],
     output: &mut Vec<BrowserContentNode>,
     base_href: Option<&str>,
     base_target: Option<&str>,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
 ) {
-    collect_browser_content_nodes_with_mode(
-        nodes, output, base_href, base_target, labels, id_texts, None, false, false,
-    );
-}
-
-fn collect_browser_content_nodes_with_mode(
-    nodes: &[Node],
-    output: &mut Vec<BrowserContentNode>,
-    base_href: Option<&str>,
-    base_target: Option<&str>,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-    current_label_text: Option<&str>,
-    preserve_whitespace: bool,
-    disabled_fieldset_ancestor: bool,
-) {
-    for node in nodes {
+    let mut roots = nodes.iter();
+    let mut stack: Vec<ContentFrame<'_>> = Vec::new();
+    loop {
+        let node = match stack.last_mut() {
+            Some(frame) => frame.pending.next(),
+            None => roots.next(),
+        };
         match node {
-            Node::Text(value) => {
-                let text = if preserve_whitespace {
-                    value.data.clone()
-                } else {
-                    collapse_html_text_node_whitespace(&value.data)
-                };
-                if !text.is_empty() {
-                    output.push(BrowserContentNode {
-                        role: "text".to_string(),
-                        authored_role: None,
-                        name: None,
-                        anchor_name: None,
-                        id: None,
-                        classes: Vec::new(),
-                        style: None,
-                        title: None,
-                        lang: None,
-                        dir: None,
-                        text: Some(text),
-                        href: None,
-                        resolved_href: None,
-                        target: None,
-                        effective_target: None,
-                        rel: None,
-                        rel_tokens: Vec::new(),
-                        download: None,
-                        ping: Vec::new(),
-                        resolved_ping: Vec::new(),
-                        attributionsrc: Vec::new(),
-                        resolved_attributionsrc: Vec::new(),
-                        hreflang: None,
-                        src: None,
-                        resolved_src: None,
-                        alt: None,
-                        resource_kind: None,
-                        slot: None,
-                        slot_name: None,
-                        custom_element: false,
-                        custom_element_name: None,
-                        custom_element_is: None,
-                        canvas_fallback_text: None,
-                        width: None,
-                        height: None,
-                        type_hint: None,
-                        image_map_name: None,
-                        image_map_shape: None,
-                        image_map_coords: None,
-                        usemap: None,
-                        srcset: None,
-                        resolved_srcset: None,
-                        sizes: None,
-                        track_kind: None,
-                        srclang: None,
-                        track_label: None,
-                        default_track: false,
-                        media: None,
-                        poster: None,
-                        resolved_poster: None,
-                        preload: None,
-                        controls: false,
-                        autoplay: false,
-                        loop_media: false,
-                        muted: false,
-                        playsinline: false,
-                        browsing_context_name: None,
-                        loading: None,
-                        sandbox: Vec::new(),
-                        allow: None,
-                        allowfullscreen: false,
-                        referrerpolicy: None,
-                        srcdoc: None,
-                        credentialless: false,
-                        control_type: None,
-                        form_owner: None,
-                        label_for: None,
-                        labels: Vec::new(),
-                        accessible_name: None,
-                        accessible_description: None,
-                        aria_label: None,
-                        aria_labelledby: Vec::new(),
-                        aria_describedby: Vec::new(),
-                        aria_controls: Vec::new(),
-                        aria_owns: Vec::new(),
-                        aria_activedescendant: None,
-                        aria_current: None,
-                        aria_expanded: None,
-                        aria_haspopup: None,
-                        aria_modal: None,
-                        aria_pressed: None,
-                        aria_selected: None,
-                        aria_invalid: None,
-                        aria_live: None,
-                        aria_busy: None,
-                        aria_disabled: None,
-                        aria_required: None,
-                        aria_hidden: false,
-                        hidden: false,
-                        inert: false,
-                        open: false,
-                        tabindex: None,
-                        accesskey: Vec::new(),
-                        event_handlers: Vec::new(),
-                        focusable: None,
-                        contenteditable: None,
-                        editing_mode: None,
-                        draggable: None,
-                        draggable_state: None,
-                        spellcheck: None,
-                        translate: None,
-                        popover: None,
-                        popover_target: None,
-                        popover_target_action: None,
-                        command: None,
-                        command_for: None,
-                        placeholder: None,
-                        autocomplete: None,
-                        autocapitalize: None,
-                        enterkeyhint: None,
-                        dirname: None,
-                        accept: None,
-                        capture: None,
-                        inputmode: None,
-                        pattern: None,
-                        min: None,
-                        max: None,
-                        low: None,
-                        high: None,
-                        optimum: None,
-                        step: None,
-                        minlength: None,
-                        maxlength: None,
-                        size: None,
-                        rows: None,
-                        cols: None,
-                        control_name: None,
-                        list: None,
-                        datalist_options: Vec::new(),
-                        output_for: Vec::new(),
-                        form_action: None,
-                        resolved_form_action: None,
-                        form_enctype: None,
-                        form_method: None,
-                        form_target: None,
-                        form_novalidate: false,
-                        value: None,
-                        autofocus: false,
-                        control_focused: false,
-                        disabled: false,
-                        required: false,
-                        readonly: false,
-                        checked: false,
-                        selected: false,
-                        multiple: false,
-                        options: Vec::new(),
-                        table_section_kind: None,
-                        colspan: None,
-                        rowspan: None,
-                        span: None,
-                        scope: None,
-                        headers: Vec::new(),
-                        abbr: None,
-                        text_flow: if preserve_whitespace {
-                            Some("preformatted".to_string())
-                        } else {
-                            None
-                        },
-                        list_kind: None,
-                        list_start: None,
-                        list_marker_type: None,
-                        list_reversed: false,
-                        list_item_value: None,
-                        description_list_kind: None,
-                        term_kind: None,
-                        quote_cite: None,
-                        resolved_quote_cite: None,
-                        data_value: None,
-                        datetime: None,
-                        edit_cite: None,
-                        resolved_edit_cite: None,
-                        edit_datetime: None,
-                        item_scope: false,
-                        item_type: Vec::new(),
-                        item_id: None,
-                        resolved_item_id: None,
-                        item_ref: Vec::new(),
-                        itemprop: Vec::new(),
-                        item_value: None,
-                        item_value_url: None,
-                        resolved_item_value_url: None,
-                        ruby_kind: None,
-                        bidi_kind: None,
-                        break_kind: None,
-                        grouping_kind: None,
-                        disclosure_kind: None,
-                        heading_level: None,
-                        section_kind: None,
-                        landmark_kind: None,
-                        children: Vec::new(),
-                    });
+            Some(Node::Text(value)) => {
+                let preserve_whitespace = stack
+                    .last()
+                    .is_some_and(|frame| frame.child_context.preserve_whitespace);
+                if let Some(text) = browser_content_node_for_text(&value.data, preserve_whitespace)
+                {
+                    match stack.last_mut() {
+                        Some(frame) => frame.children.push(text),
+                        None => output.push(text),
+                    }
                 }
             }
-            Node::Element(element) => {
-                if let Some(content_node) = browser_content_node_for_element(
-                    element,
+            Some(Node::Element(element)) => {
+                let context = stack
+                    .last()
+                    .map(|frame| frame.context_for(element))
+                    .unwrap_or_default();
+                stack.extend(ContentFrame::open(element, context, labels.budget()));
+            }
+            Some(Node::DocumentType(_) | Node::Comment(_) | Node::ProcessingInstruction(_)) => {}
+            None => {
+                let Some(frame) = stack.pop() else {
+                    return;
+                };
+                let content_node = browser_content_node_for_element(
+                    frame.element,
+                    frame.role,
+                    frame.children,
                     base_href,
                     base_target,
                     labels,
                     id_texts,
-                    current_label_text,
-                    preserve_whitespace,
-                    disabled_fieldset_ancestor,
-                ) {
-                    output.push(content_node);
+                    &frame.context,
+                );
+                match stack.last_mut() {
+                    Some(parent) => parent.children.extend(content_node),
+                    None => output.extend(content_node),
                 }
             }
-            Node::DocumentType(_) | Node::Comment(_) | Node::ProcessingInstruction(_) => {}
         }
     }
 }
 
-fn attach_content_datalist_options(content: &mut [BrowserContentNode], body_root: &[Node]) {
+fn attach_content_datalist_options(
+    content: &mut [BrowserContentNode],
+    datalists: &DatalistIndex<'_>,
+) {
     for node in content {
         if let Some(list_id) = node.list.as_deref() {
-            node.datalist_options = datalist_option_items_by_id(body_root, list_id)
-                .unwrap_or_default();
+            node.datalist_options = datalists.items(list_id);
         }
-        attach_content_datalist_options(&mut node.children, body_root);
+        attach_content_datalist_options(&mut node.children, datalists);
     }
 }
 
+/// The content node for `element`, whose children are already converted.
+#[allow(clippy::too_many_arguments)]
 fn browser_content_node_for_element(
     element: &Element,
+    role: &'static str,
+    children: Vec<BrowserContentNode>,
     base_href: Option<&str>,
     base_target: Option<&str>,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-    current_label_text: Option<&str>,
-    preserve_whitespace: bool,
-    disabled_fieldset_ancestor: bool,
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
+    context: &ContentContext,
 ) -> Option<BrowserContentNode> {
-    if is_browser_invisible_element(&element.name) {
-        return None;
-    }
+    let current_label_text = context.label_text.as_deref();
+    let preserve_whitespace = context.preserve_whitespace;
+    let disabled_fieldset_ancestor = context.disabled_fieldset_ancestor;
 
-    let role = browser_content_role(&element.name)?;
-    let mut children = Vec::new();
-    let element_label_text = (element.name == "label")
-        .then(|| visible_text_for_nodes(&element.children))
-        .filter(|text| !text.is_empty());
-    let child_label_text = element_label_text.as_deref().or(current_label_text);
-    if should_collect_browser_content_children(&element.name) {
-        let disabled_fieldset =
-            element.name == "fieldset" && element.attribute("disabled").is_some();
-        let first_legend = disabled_fieldset
-            .then(|| first_direct_child_named(element, "legend"))
-            .flatten();
-        for child in &element.children {
-            let child_disabled_fieldset_ancestor = match child {
-                Node::Element(child_element)
-                    if disabled_fieldset
-                        && first_legend.is_some_and(|legend| {
-                            std::ptr::eq(legend, child_element as *const Element)
-                        }) =>
-                {
-                    disabled_fieldset_ancestor
-                }
-                _ => disabled_fieldset_ancestor || disabled_fieldset,
-            };
-            collect_browser_content_nodes_with_mode(
-                std::slice::from_ref(child),
-                &mut children,
-                base_href,
-                base_target,
-                labels,
-                id_texts,
-                child_label_text,
-                preserve_whitespace || browser_preserves_text_whitespace(&element.name),
-                child_disabled_fieldset_ancestor,
-            );
-        }
-    }
-
-    let text = browser_content_text(element, role);
-    if role == "inline"
-        && text.is_none()
-        && children.is_empty()
-        && !browser_custom_element(element)
+    let text = browser_content_text(element, role, id_texts.budget());
+    if role == "inline" && text.is_none() && children.is_empty() && !browser_custom_element(element)
     {
         return None;
     }
 
     let href = element.attribute("href").map(ToOwned::to_owned);
     let target = browser_anchor_target(element);
-    let effective_target = target
-        .clone()
-        .or_else(|| href.as_ref().and_then(|_| base_target.map(ToOwned::to_owned)));
+    let effective_target = target.clone().or_else(|| {
+        href.as_ref()
+            .and_then(|_| base_target.map(ToOwned::to_owned))
+    });
     let form_target = browser_control_form_target(element);
     let src = browser_content_src(element);
     let srcset = browser_content_srcset(element);
@@ -18087,6 +18499,8 @@ fn browser_content_node_for_element(
     let accessible_description = browser_accessible_description(element, id_texts);
 
     Some(BrowserContentNode {
+        source_node: labels.budget().source_node(element),
+        form_index: labels.budget().form_index(element),
         role: role.to_string(),
         authored_role: browser_authored_role(element),
         name: Some(element.name.clone()),
@@ -18135,7 +18549,7 @@ fn browser_content_node_for_element(
         custom_element: browser_custom_element(element),
         custom_element_name: browser_custom_element_name(element),
         custom_element_is: browser_custom_element_is(element),
-        canvas_fallback_text: browser_canvas_fallback_text(element),
+        canvas_fallback_text: browser_canvas_fallback_text(element, id_texts.budget()),
         width: element.attribute("width").map(ToOwned::to_owned),
         height: element.attribute("height").map(ToOwned::to_owned),
         type_hint: element.attribute("type").map(ToOwned::to_owned),
@@ -18242,7 +18656,7 @@ fn browser_content_node_for_element(
             None
         },
         list: browser_control_list(element),
-        datalist_options: Vec::new(),
+        datalist_options: Arc::default(),
         output_for: browser_output_for(element),
         resolved_form_action: browser_control_form_action(element)
             .as_deref()
@@ -18252,7 +18666,7 @@ fn browser_content_node_for_element(
         form_method: browser_control_form_method(element),
         form_target,
         form_novalidate: browser_control_form_novalidate(element),
-        value: browser_content_value(element),
+        value: browser_content_value(element, id_texts.budget()),
         autofocus: browser_autofocus(element),
         control_focused: browser_autofocus(element),
         disabled: disabled_fieldset_ancestor || element.attribute("disabled").is_some(),
@@ -18261,7 +18675,7 @@ fn browser_content_node_for_element(
         checked: element.attribute("checked").is_some(),
         selected: element.attribute("selected").is_some(),
         multiple: browser_multiple(element),
-        options: browser_content_options(element),
+        options: browser_content_options(element, id_texts.budget()),
         table_section_kind: browser_table_section_kind(element),
         colspan: element.attribute("colspan").map(ToOwned::to_owned),
         rowspan: element.attribute("rowspan").map(ToOwned::to_owned),
@@ -18299,7 +18713,7 @@ fn browser_content_node_for_element(
         item_id,
         item_ref: browser_item_ref(element),
         itemprop: browser_itemprop(element),
-        item_value: browser_item_value(element),
+        item_value: browser_item_value(element, id_texts.budget()),
         resolved_item_value_url: item_value_url
             .as_deref()
             .and_then(|url| resolve_browser_url(url, base_href)),
@@ -18395,7 +18809,7 @@ fn browser_content_role(name: &str) -> Option<&'static str> {
 
 fn browser_navigation_group_element(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserNavigationGroup> {
     if !matches!(element.name.as_str(), "nav" | "ul" | "ol" | "menu" | "dir") {
         return None;
@@ -18408,7 +18822,7 @@ fn browser_navigation_group_element(
         element: element.name.clone(),
         id: element.attribute("id").map(ToOwned::to_owned),
         role: role.to_string(),
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&id_texts.budget().visible_text(element)),
         accessible_name: browser_accessible_name(element, role, &[], id_texts),
         aria_label: browser_aria_label(element),
         aria_labelledby,
@@ -18494,7 +18908,7 @@ fn browser_direct_list_item_count(element: &Element) -> usize {
 
 fn browser_section_landmark_element(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserSectionLandmark> {
     let section_kind = browser_section_kind(element);
     let landmark_kind = browser_landmark_kind(element);
@@ -18503,14 +18917,14 @@ fn browser_section_landmark_element(
     }
 
     let role = browser_content_role(&element.name).unwrap_or(element.name.as_str());
-    let heading = browser_first_heading(element);
+    let heading = browser_first_heading(element, id_texts.budget());
 
     Some(BrowserSectionLandmark {
         element: element.name.clone(),
         id: element.attribute("id").map(ToOwned::to_owned),
         role: role.to_string(),
         authored_role: browser_authored_role(element),
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&id_texts.budget().visible_text(element)),
         accessible_name: browser_accessible_name(element, role, &[], id_texts),
         aria_label: browser_aria_label(element),
         aria_labelledby: browser_aria_idrefs(element, "aria-labelledby"),
@@ -18593,11 +19007,11 @@ fn browser_section_landmark_block_reasons(landmark: &BrowserSectionLandmark) -> 
     reasons
 }
 
-fn browser_first_heading(element: &Element) -> Option<(u8, String)> {
+fn browser_first_heading(element: &Element, texts: &ProjectionBudget) -> Option<(u8, String)> {
     find_first_heading_in_nodes(&element.children).map(|heading| {
         (
             heading_level(&heading.name).expect("heading helper only returns heading elements"),
-            visible_text_for_nodes(&heading.children),
+            texts.visible_text(heading),
         )
     })
 }
@@ -18619,15 +19033,15 @@ fn find_first_heading_in_nodes(nodes: &[Node]) -> Option<&Element> {
 
 fn browser_command_element(
     element: &Element,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
     base_href: Option<&str>,
     base_target: Option<&str>,
 ) -> Option<BrowserCommandElement> {
     let command_kind = browser_command_kind(element)?;
     let role = browser_command_role(element);
     let control_labels = browser_control_labels(element, labels, None);
-    let text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
+    let text = collapse_html_whitespace(&id_texts.budget().visible_text(element));
     let form_action = browser_control_form_action(element);
     let target = browser_anchor_target(element).or_else(|| browser_control_form_target(element));
 
@@ -18686,16 +19100,41 @@ fn browser_activation_descriptors(
     popovers: &[BrowserPopover],
     disclosures: &[BrowserDisclosure],
 ) -> Vec<BrowserActivationDescriptor> {
+    let targets = ActivationTargets::new(popovers, disclosures);
     commands
         .iter()
-        .map(|command| browser_activation_descriptor(command, popovers, disclosures))
+        .map(|command| browser_activation_descriptor(command, &targets))
         .collect()
+}
+
+/// What a command's target id names, looked up once per command.
+struct ActivationTargets<'a> {
+    popover_ids: HashSet<&'a str>,
+    /// The element name of the first disclosure with each id.
+    disclosures: HashMap<&'a str, &'a str>,
+}
+
+impl<'a> ActivationTargets<'a> {
+    fn new(popovers: &'a [BrowserPopover], disclosures: &'a [BrowserDisclosure]) -> Self {
+        let mut by_id = HashMap::new();
+        for disclosure in disclosures {
+            if let Some(id) = disclosure.id.as_deref() {
+                by_id.entry(id).or_insert(disclosure.element.as_str());
+            }
+        }
+        Self {
+            popover_ids: popovers
+                .iter()
+                .filter_map(|popover| popover.id.as_deref())
+                .collect(),
+            disclosures: by_id,
+        }
+    }
 }
 
 fn browser_activation_descriptor(
     command: &BrowserCommandElement,
-    popovers: &[BrowserPopover],
-    disclosures: &[BrowserDisclosure],
+    targets: &ActivationTargets<'_>,
 ) -> BrowserActivationDescriptor {
     BrowserActivationDescriptor {
         element: command.element.clone(),
@@ -18705,7 +19144,7 @@ fn browser_activation_descriptor(
         command_kind: command.command_kind.clone(),
         activation_kind: browser_activation_kind(command),
         target_id: browser_activation_target_id(command),
-        target_kind: browser_activation_target_kind(command, popovers, disclosures),
+        target_kind: browser_activation_target_kind(command, targets),
         text: command.text.clone(),
         accessible_name: command.accessible_name.clone(),
         accessible_description: command.accessible_description.clone(),
@@ -18771,34 +19210,24 @@ fn browser_activation_target_id(command: &BrowserCommandElement) -> Option<Strin
 
 fn browser_activation_target_kind(
     command: &BrowserCommandElement,
-    popovers: &[BrowserPopover],
-    disclosures: &[BrowserDisclosure],
+    targets: &ActivationTargets<'_>,
 ) -> String {
     if let Some(command_for) = &command.command_for {
-        if let Some(disclosure) = disclosures
-            .iter()
-            .find(|disclosure| disclosure.id.as_deref() == Some(command_for.as_str()))
-        {
-            return if disclosure.element == "dialog" {
+        if let Some(&element) = targets.disclosures.get(command_for.as_str()) {
+            return if element == "dialog" {
                 "dialog"
             } else {
                 "disclosure"
             }
             .to_string();
         }
-        if popovers
-            .iter()
-            .any(|popover| popover.id.as_deref() == Some(command_for.as_str()))
-        {
+        if targets.popover_ids.contains(command_for.as_str()) {
             return "popover".to_string();
         }
         return "command-target".to_string();
     }
     if let Some(popover_target) = &command.popover_target {
-        if popovers
-            .iter()
-            .any(|popover| popover.id.as_deref() == Some(popover_target.as_str()))
-        {
+        if targets.popover_ids.contains(popover_target.as_str()) {
             return "popover".to_string();
         }
         return "popover-target".to_string();
@@ -19049,24 +19478,25 @@ fn browser_input_planning_descriptors(
     forms: &[BrowserForm],
     interactive_elements: &[BrowserInteractiveElement],
 ) -> Vec<BrowserInputPlanningDescriptor> {
+    let by_id = browser_interactive_by_id(interactive_elements);
     let mut descriptors = Vec::new();
     for form in forms {
         for text_entry in &form.text_entries {
             descriptors.push(browser_input_planning_descriptor_from_text_entry(
-                text_entry,
-                interactive_elements,
+                text_entry, &by_id,
             ));
         }
     }
 
+    let mut described: HashSet<(Option<String>, String)> = descriptors
+        .iter()
+        .map(|descriptor| (descriptor.id.clone(), descriptor.element.clone()))
+        .collect();
     for element in interactive_elements {
         if !browser_is_input_editing_host(element) {
             continue;
         }
-        if descriptors
-            .iter()
-            .any(|descriptor| descriptor.id == element.id && descriptor.element == element.element)
-        {
+        if !described.insert((element.id.clone(), element.element.clone())) {
             continue;
         }
         descriptors.push(browser_input_planning_descriptor_from_editing_host(element));
@@ -19077,13 +19507,12 @@ fn browser_input_planning_descriptors(
 
 fn browser_input_planning_descriptor_from_text_entry(
     text_entry: &BrowserFormTextEntry,
-    interactive_elements: &[BrowserInteractiveElement],
+    interactive_by_id: &HashMap<&str, Cow<'_, BrowserInteractiveElement>>,
 ) -> BrowserInputPlanningDescriptor {
-    let matching_interactive = text_entry.id.as_deref().and_then(|id| {
-        interactive_elements
-            .iter()
-            .find(|element| element.id.as_deref() == Some(id))
-    });
+    let matching_interactive = text_entry
+        .id
+        .as_deref()
+        .and_then(|id| interactive_by_id.get(id).map(|found| &**found));
     let input_handlers = matching_interactive
         .map(|element| browser_event_handlers_by_kind(&element.event_handlers, browser_input_event))
         .unwrap_or_default();
@@ -19110,11 +19539,7 @@ fn browser_input_planning_descriptor_from_text_entry(
     }
 
     BrowserInputPlanningDescriptor {
-        element: if text_entry.control_type == "textarea" {
-            "textarea".to_string()
-        } else {
-            "input".to_string()
-        },
+        element: browser_text_entry_element(text_entry).to_string(),
         id: text_entry.id.clone(),
         input_kind: browser_text_entry_input_kind(text_entry).to_string(),
         control_type: Some(text_entry.control_type.clone()),
@@ -19211,7 +19636,7 @@ fn browser_input_planning_descriptor_from_editing_host(
         cols: None,
         wrap: None,
         list: None,
-        datalist_options: Vec::new(),
+        datalist_options: Arc::default(),
         focusable: element.focusable.unwrap_or(false),
         input_handlers: browser_event_handlers_by_kind(
             &element.event_handlers,
@@ -19261,14 +19686,15 @@ fn browser_text_entry_input_kind(text_entry: &BrowserFormTextEntry) -> &'static 
 
 fn browser_drag_drop_descriptors(document: &BrowserDocument) -> Vec<BrowserDragDropDescriptor> {
     let mut descriptors = Vec::new();
+    let events = browser_joined_events(&document.event_handler_descriptors);
+    let mut listed = HashSet::new();
 
     for element in &document.interactive_elements {
-        let event_descriptor = browser_matching_event_descriptor(
-            &document.event_handler_descriptors,
-            &element.element,
-            element.id.as_deref(),
-        );
+        let event_descriptor = events
+            .get(&browser_join_key(&element.element, &element.id))
+            .map(|found| &**found);
         if browser_interactive_has_drag_drop_state(element, event_descriptor) {
+            listed.insert(browser_join_key(&element.element, &element.id));
             descriptors.push(browser_drag_drop_descriptor_from_interactive(
                 element,
                 event_descriptor,
@@ -19277,18 +19703,13 @@ fn browser_drag_drop_descriptors(document: &BrowserDocument) -> Vec<BrowserDragD
     }
 
     for global in &document.global_state_descriptors {
-        if descriptors
-            .iter()
-            .any(|descriptor| descriptor.element == global.element && descriptor.id == global.id)
-        {
+        let key = browser_join_key(&global.element, &global.id);
+        if listed.contains(&key) {
             continue;
         }
-        let event_descriptor = browser_matching_event_descriptor(
-            &document.event_handler_descriptors,
-            &global.element,
-            global.id.as_deref(),
-        );
+        let event_descriptor = events.get(&key).map(|found| &**found);
         if browser_global_has_drag_drop_state(global, event_descriptor) {
+            listed.insert(key);
             descriptors.push(browser_drag_drop_descriptor_from_global(
                 global,
                 event_descriptor,
@@ -19300,12 +19721,12 @@ fn browser_drag_drop_descriptors(document: &BrowserDocument) -> Vec<BrowserDragD
         if event_descriptor.source != "element" {
             continue;
         }
-        if descriptors.iter().any(|descriptor| {
-            descriptor.element == event_descriptor.element && descriptor.id == event_descriptor.id
-        }) {
+        let key = browser_join_key(&event_descriptor.element, &event_descriptor.id);
+        if listed.contains(&key) {
             continue;
         }
         if browser_event_descriptor_has_drag_drop_state(event_descriptor) {
+            listed.insert(key);
             descriptors.push(browser_drag_drop_descriptor_from_event(event_descriptor));
         }
     }
@@ -19313,16 +19734,130 @@ fn browser_drag_drop_descriptors(document: &BrowserDocument) -> Vec<BrowserDragD
     descriptors
 }
 
-fn browser_matching_event_descriptor<'a>(
-    event_descriptors: &'a [BrowserEventHandlerDescriptor],
-    element: &str,
-    id: Option<&str>,
-) -> Option<&'a BrowserEventHandlerDescriptor> {
-    event_descriptors.iter().find(|descriptor| {
-        descriptor.source == "element"
-            && descriptor.element == element
-            && descriptor.id.as_deref() == id
-    })
+/// The element and id by which two projected records are taken to be about
+/// the same thing.
+///
+/// Each page chooses how many records and events there are, so every join on
+/// this pair goes through a set or a map: searching one list once for each
+/// entry of another is quadratic (CWE-407).
+type BrowserJoinKey<'a> = (&'a str, Option<&'a str>);
+
+fn browser_join_key<'a>(element: &'a str, id: &'a Option<String>) -> BrowserJoinKey<'a> {
+    (element, id.as_deref())
+}
+
+/// The first of `events` under each element and id.
+fn browser_events_by_key<'a>(
+    events: impl Iterator<Item = &'a BrowserEventHandlerDescriptor>,
+) -> HashMap<BrowserJoinKey<'a>, &'a BrowserEventHandlerDescriptor> {
+    let mut by_key = HashMap::new();
+    for event in events {
+        by_key
+            .entry(browser_join_key(&event.element, &event.id))
+            .or_insert(event);
+    }
+    by_key
+}
+
+/// The same for the handlers written on elements, leaving out those of the
+/// document and body.
+fn browser_element_events(
+    events: &[BrowserEventHandlerDescriptor],
+) -> HashMap<BrowserJoinKey<'_>, &BrowserEventHandlerDescriptor> {
+    browser_events_by_key(events.iter().filter(|event| event.source == "element"))
+}
+
+/// Whether a record joined to another may read this handler name. Every name
+/// these predicates accept is from a fixed set, and an element writes each
+/// attribute once, so a list reduced to them has a bounded length.
+fn browser_joined_event(handler: &str) -> bool {
+    [
+        browser_drag_event,
+        browser_drop_event,
+        browser_scroll_interaction_event,
+        browser_scroll_event,
+        browser_wheel_event,
+        browser_touch_event,
+        browser_input_event,
+        browser_clipboard_event,
+        browser_copy_event,
+        browser_cut_event,
+        browser_paste_event,
+        browser_selection_event,
+        browser_select_event,
+        browser_selection_change_event,
+        browser_selection_input_event,
+        browser_composition_event,
+        browser_composition_start_event,
+        browser_composition_update_event,
+        browser_composition_end_event,
+        browser_beforeinput_event,
+        browser_text_input_event,
+    ]
+    .iter()
+    .any(|predicate| predicate(handler))
+}
+
+/// A list longer than this is reduced before it is joined.
+const JOINED_HANDLERS_AS_WRITTEN: usize = 32;
+
+/// [`browser_element_events`] for the joins that read only some handler names.
+/// Many records may share one match, and each filters its list, so a long list
+/// is reduced once, here, rather than read again for every record.
+fn browser_joined_events(
+    events: &[BrowserEventHandlerDescriptor],
+) -> HashMap<BrowserJoinKey<'_>, Cow<'_, BrowserEventHandlerDescriptor>> {
+    browser_element_events(events)
+        .into_iter()
+        .map(|(key, event)| {
+            let joined = if event.event_handlers.len() <= JOINED_HANDLERS_AS_WRITTEN {
+                Cow::Borrowed(event)
+            } else {
+                Cow::Owned(BrowserEventHandlerDescriptor {
+                    event_handlers: browser_event_handlers_by_kind(
+                        &event.event_handlers,
+                        browser_joined_event,
+                    ),
+                    ..event.clone()
+                })
+            };
+            (key, joined)
+        })
+        .collect()
+}
+
+/// The first interactive element with each id, its handlers reduced as in
+/// [`browser_joined_events`].
+fn browser_interactive_by_id(
+    elements: &[BrowserInteractiveElement],
+) -> HashMap<&str, Cow<'_, BrowserInteractiveElement>> {
+    let mut by_id = HashMap::new();
+    for element in elements {
+        if let Some(id) = element.id.as_deref() {
+            by_id.entry(id).or_insert_with(|| {
+                if element.event_handlers.len() <= JOINED_HANDLERS_AS_WRITTEN {
+                    Cow::Borrowed(element)
+                } else {
+                    Cow::Owned(BrowserInteractiveElement {
+                        event_handlers: browser_event_handlers_by_kind(
+                            &element.event_handlers,
+                            browser_joined_event,
+                        ),
+                        ..element.clone()
+                    })
+                }
+            });
+        }
+    }
+    by_id
+}
+
+fn browser_text_entry_element(text_entry: &BrowserFormTextEntry) -> &'static str {
+    if text_entry.control_type == "textarea" {
+        "textarea"
+    } else {
+        "input"
+    }
 }
 
 fn browser_interactive_has_drag_drop_state(
@@ -19560,51 +20095,47 @@ fn browser_drag_kind(
 
 fn browser_clipboard_interaction_descriptors(
     document: &BrowserDocument,
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserClipboardInteractionDescriptor> {
     let mut descriptors = Vec::new();
+    let by_id = browser_interactive_by_id(&document.interactive_elements);
+    let mut listed = HashSet::new();
 
     for form in &document.forms {
         for text_entry in &form.text_entries {
-            let matching_interactive = text_entry.id.as_deref().and_then(|id| {
-                document
-                    .interactive_elements
-                    .iter()
-                    .find(|element| element.id.as_deref() == Some(id))
-            });
+            let matching_interactive = text_entry
+                .id
+                .as_deref()
+                .and_then(|id| by_id.get(id).map(|found| &**found));
             if browser_text_entry_has_clipboard_state(text_entry, matching_interactive) {
+                listed.insert((
+                    browser_text_entry_element(text_entry),
+                    text_entry.id.as_deref(),
+                ));
                 descriptors.push(browser_clipboard_descriptor_from_text_entry(
                     text_entry,
                     matching_interactive,
+                    budget,
                 ));
             }
         }
     }
 
     for element in &document.interactive_elements {
-        if descriptors
-            .iter()
-            .any(|descriptor| descriptor.element == element.element && descriptor.id == element.id)
-        {
+        let key = browser_join_key(&element.element, &element.id);
+        if listed.contains(&key) {
             continue;
         }
         if browser_interactive_has_clipboard_state(element) {
+            listed.insert(browser_join_key(&element.element, &element.id));
             descriptors.push(browser_clipboard_descriptor_from_interactive(element));
         }
     }
 
-    for event_descriptor in &document.event_handler_descriptors {
-        if event_descriptor.source != "element" {
-            continue;
-        }
-        if descriptors.iter().any(|descriptor| {
-            descriptor.element == event_descriptor.element && descriptor.id == event_descriptor.id
-        }) {
-            continue;
-        }
-        if browser_event_descriptor_has_clipboard_state(event_descriptor) {
-            descriptors.push(browser_clipboard_descriptor_from_event(event_descriptor));
-        }
-    }
+    // No pass over the event handler descriptors is needed. An element with a
+    // handler is always an interactive element too, and the loop above keeps
+    // every interactive element that has such a handler; the handlers on
+    // `<html>` and `<body>` are not reported here.
 
     descriptors
 }
@@ -19635,16 +20166,10 @@ fn browser_interactive_has_clipboard_state(element: &BrowserInteractiveElement) 
             .is_empty()
 }
 
-fn browser_event_descriptor_has_clipboard_state(
-    event_descriptor: &BrowserEventHandlerDescriptor,
-) -> bool {
-    !browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_clipboard_event)
-        .is_empty()
-}
-
 fn browser_clipboard_descriptor_from_text_entry(
     text_entry: &BrowserFormTextEntry,
     matching_interactive: Option<&BrowserInteractiveElement>,
+    budget: &ProjectionBudget,
 ) -> BrowserClipboardInteractionDescriptor {
     let event_handlers = matching_interactive
         .map(|element| element.event_handlers.as_slice())
@@ -19659,14 +20184,13 @@ fn browser_clipboard_descriptor_from_text_entry(
         browser_clipboard_block_reasons_for_text_entry(text_entry, matching_interactive);
 
     BrowserClipboardInteractionDescriptor {
-        element: if text_entry.control_type == "textarea" {
-            "textarea".to_string()
-        } else {
-            "input".to_string()
-        },
+        element: browser_text_entry_element(text_entry).to_string(),
         id: text_entry.id.clone(),
         role: Some("control".to_string()),
-        authored_role: matching_interactive.and_then(|element| element.authored_role.clone()),
+        // The role is the matched element's, and every entry with its id repeats it.
+        authored_role: matching_interactive
+            .and_then(|element| element.authored_role.as_deref())
+            .and_then(|role| budget.whole(role)),
         clipboard_kind: browser_clipboard_kind(
             text_entry.readonly,
             text_entry.control_type == "textarea",
@@ -19765,61 +20289,6 @@ fn browser_clipboard_descriptor_from_interactive(
     }
 }
 
-fn browser_clipboard_descriptor_from_event(
-    event_descriptor: &BrowserEventHandlerDescriptor,
-) -> BrowserClipboardInteractionDescriptor {
-    let clipboard_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_clipboard_event);
-    let copy_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_copy_event);
-    let cut_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_cut_event);
-    let paste_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_paste_event);
-    let input_handlers = Vec::new();
-    let clipboard_block_reasons = Vec::new();
-
-    BrowserClipboardInteractionDescriptor {
-        element: event_descriptor.element.clone(),
-        id: event_descriptor.id.clone(),
-        role: event_descriptor.role.clone(),
-        authored_role: None,
-        clipboard_kind: browser_clipboard_kind(
-            false,
-            false,
-            false,
-            &copy_handlers,
-            &cut_handlers,
-            &paste_handlers,
-            &input_handlers,
-            &clipboard_block_reasons,
-        ),
-        text: event_descriptor.text.clone(),
-        accessible_name: None,
-        control_type: None,
-        name: None,
-        form_owner: None,
-        value: None,
-        contenteditable: None,
-        editing_mode: None,
-        spellcheck: None,
-        handler_count: clipboard_handlers.len(),
-        clipboard_handlers,
-        copy_handlers,
-        cut_handlers,
-        paste_handlers,
-        input_handlers,
-        focusable: false,
-        readonly: false,
-        disabled: false,
-        hidden: false,
-        inert: false,
-        aria_hidden: false,
-        clipboard_blocked: false,
-        clipboard_block_reasons,
-    }
-}
-
 fn browser_clipboard_block_reasons_for_text_entry(
     text_entry: &BrowserFormTextEntry,
     matching_interactive: Option<&BrowserInteractiveElement>,
@@ -19894,45 +20363,50 @@ fn browser_clipboard_kind(
 
 fn browser_selection_interaction_descriptors(
     document: &BrowserDocument,
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserSelectionInteractionDescriptor> {
     let mut descriptors = Vec::new();
+    let by_id = browser_interactive_by_id(&document.interactive_elements);
+    let mut listed = HashSet::new();
 
     for form in &document.forms {
         for text_entry in &form.text_entries {
-            let matching_interactive = text_entry.id.as_deref().and_then(|id| {
-                document
-                    .interactive_elements
-                    .iter()
-                    .find(|element| element.id.as_deref() == Some(id))
-            });
+            let matching_interactive = text_entry
+                .id
+                .as_deref()
+                .and_then(|id| by_id.get(id).map(|found| &**found));
             if browser_text_entry_has_selection_state(text_entry, matching_interactive) {
+                listed.insert((
+                    browser_text_entry_element(text_entry),
+                    text_entry.id.as_deref(),
+                ));
                 descriptors.push(browser_selection_descriptor_from_text_entry(
                     text_entry,
                     matching_interactive,
+                    budget,
                 ));
             }
         }
     }
 
     for element in &document.interactive_elements {
-        if descriptors
-            .iter()
-            .any(|descriptor| descriptor.element == element.element && descriptor.id == element.id)
-        {
+        let key = browser_join_key(&element.element, &element.id);
+        if listed.contains(&key) {
             continue;
         }
         if browser_interactive_has_selection_state(element) {
+            listed.insert(browser_join_key(&element.element, &element.id));
             descriptors.push(browser_selection_descriptor_from_interactive(element));
         }
     }
 
     for event_descriptor in &document.event_handler_descriptors {
-        if descriptors.iter().any(|descriptor| {
-            descriptor.element == event_descriptor.element && descriptor.id == event_descriptor.id
-        }) {
+        let key = browser_join_key(&event_descriptor.element, &event_descriptor.id);
+        if listed.contains(&key) {
             continue;
         }
         if browser_event_descriptor_has_selection_state(event_descriptor) {
+            listed.insert(key);
             descriptors.push(browser_selection_descriptor_from_event(event_descriptor));
         }
     }
@@ -19979,6 +20453,7 @@ fn browser_event_descriptor_has_selection_state(
 fn browser_selection_descriptor_from_text_entry(
     text_entry: &BrowserFormTextEntry,
     matching_interactive: Option<&BrowserInteractiveElement>,
+    budget: &ProjectionBudget,
 ) -> BrowserSelectionInteractionDescriptor {
     let event_handlers = matching_interactive
         .map(|element| element.event_handlers.as_slice())
@@ -19994,14 +20469,13 @@ fn browser_selection_descriptor_from_text_entry(
         browser_selection_block_reasons_for_text_entry(text_entry, matching_interactive);
 
     BrowserSelectionInteractionDescriptor {
-        element: if text_entry.control_type == "textarea" {
-            "textarea".to_string()
-        } else {
-            "input".to_string()
-        },
+        element: browser_text_entry_element(text_entry).to_string(),
         id: text_entry.id.clone(),
         role: Some("control".to_string()),
-        authored_role: matching_interactive.and_then(|element| element.authored_role.clone()),
+        // The role is the matched element's, and every entry with its id repeats it.
+        authored_role: matching_interactive
+            .and_then(|element| element.authored_role.as_deref())
+            .and_then(|role| budget.whole(role)),
         selection_kind: browser_selection_kind(
             text_entry.readonly,
             text_entry.control_type == "textarea",
@@ -20220,45 +20694,48 @@ fn browser_selection_kind(
 
 fn browser_composition_interaction_descriptors(
     document: &BrowserDocument,
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserCompositionInteractionDescriptor> {
     let mut descriptors = Vec::new();
+    let by_id = browser_interactive_by_id(&document.interactive_elements);
+    let mut listed = HashSet::new();
 
     for form in &document.forms {
         for text_entry in &form.text_entries {
-            let matching_interactive = text_entry.id.as_deref().and_then(|id| {
-                document
-                    .interactive_elements
-                    .iter()
-                    .find(|element| element.id.as_deref() == Some(id))
-            });
+            let matching_interactive = text_entry
+                .id
+                .as_deref()
+                .and_then(|id| by_id.get(id).map(|found| &**found));
             if browser_text_entry_has_composition_state(text_entry, matching_interactive) {
+                listed.insert((
+                    browser_text_entry_element(text_entry),
+                    text_entry.id.as_deref(),
+                ));
                 descriptors.push(browser_composition_descriptor_from_text_entry(
                     text_entry,
                     matching_interactive,
+                    budget,
                 ));
             }
         }
     }
 
     for element in &document.interactive_elements {
-        if descriptors
-            .iter()
-            .any(|descriptor| descriptor.element == element.element && descriptor.id == element.id)
-        {
+        let key = browser_join_key(&element.element, &element.id);
+        if listed.contains(&key) {
             continue;
         }
         if browser_interactive_has_composition_state(element) {
+            listed.insert(browser_join_key(&element.element, &element.id));
             descriptors.push(browser_composition_descriptor_from_interactive(element));
         }
     }
 
+    // Only the handlers on `<html>` and `<body>` are still to be listed: an
+    // element with a handler is always an interactive element too, so the loop
+    // above has covered it. Each of the two sources occurs at most once.
     for event_descriptor in &document.event_handler_descriptors {
-        if descriptors.iter().any(|descriptor| {
-            descriptor.element == event_descriptor.element
-                && descriptor.id == event_descriptor.id
-                && (event_descriptor.source == "element"
-                    || descriptor.source == event_descriptor.source)
-        }) {
+        if event_descriptor.source == "element" {
             continue;
         }
         if browser_event_descriptor_has_composition_state(event_descriptor) {
@@ -20315,6 +20792,7 @@ fn browser_event_descriptor_has_composition_state(
 fn browser_composition_descriptor_from_text_entry(
     text_entry: &BrowserFormTextEntry,
     matching_interactive: Option<&BrowserInteractiveElement>,
+    budget: &ProjectionBudget,
 ) -> BrowserCompositionInteractionDescriptor {
     let event_handlers = matching_interactive
         .map(|element| element.event_handlers.as_slice())
@@ -20334,14 +20812,13 @@ fn browser_composition_descriptor_from_text_entry(
         browser_composition_block_reasons_for_text_entry(text_entry, matching_interactive);
 
     BrowserCompositionInteractionDescriptor {
-        element: if text_entry.control_type == "textarea" {
-            "textarea".to_string()
-        } else {
-            "input".to_string()
-        },
+        element: browser_text_entry_element(text_entry).to_string(),
         id: text_entry.id.clone(),
         role: Some("control".to_string()),
-        authored_role: matching_interactive.and_then(|element| element.authored_role.clone()),
+        // The role is the matched element's, and every entry with its id repeats it.
+        authored_role: matching_interactive
+            .and_then(|element| element.authored_role.as_deref())
+            .and_then(|role| budget.whole(role)),
         source: "text-entry".to_string(),
         composition_kind: browser_composition_kind(
             text_entry.readonly,
@@ -20610,19 +21087,10 @@ fn browser_pointer_interaction_descriptors(
         }
     }
 
-    for event_descriptor in &document.event_handler_descriptors {
-        if event_descriptor.source != "element" {
-            continue;
-        }
-        if descriptors.iter().any(|descriptor| {
-            descriptor.element == event_descriptor.element && descriptor.id == event_descriptor.id
-        }) {
-            continue;
-        }
-        if browser_event_descriptor_has_pointer_state(event_descriptor) {
-            descriptors.push(browser_pointer_descriptor_from_event(event_descriptor));
-        }
-    }
+    // No pass over the event handler descriptors is needed. An element with a
+    // handler is always an interactive element too, and the loop above keeps
+    // every interactive element that has such a handler; the handlers on
+    // `<html>` and `<body>` are not reported here.
 
     descriptors
 }
@@ -20638,16 +21106,6 @@ fn browser_interactive_has_pointer_state(element: &BrowserInteractiveElement) ->
             browser_pointer_interaction_event,
         )
         .is_empty()
-}
-
-fn browser_event_descriptor_has_pointer_state(
-    event_descriptor: &BrowserEventHandlerDescriptor,
-) -> bool {
-    !browser_event_handlers_by_kind(
-        &event_descriptor.event_handlers,
-        browser_pointer_interaction_event,
-    )
-    .is_empty()
 }
 
 fn browser_pointer_descriptor_from_interactive(
@@ -20713,74 +21171,6 @@ fn browser_pointer_descriptor_from_interactive(
         inert: element.inert,
         aria_hidden: element.aria_hidden,
         pointer_blocked: !pointer_block_reasons.is_empty(),
-        pointer_block_reasons,
-    }
-}
-
-fn browser_pointer_descriptor_from_event(
-    event_descriptor: &BrowserEventHandlerDescriptor,
-) -> BrowserPointerInteractionDescriptor {
-    let pointer_handlers = browser_event_handlers_by_kind(
-        &event_descriptor.event_handlers,
-        browser_pointer_interaction_event,
-    );
-    let mouse_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_mouse_event);
-    let touch_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_touch_event);
-    let wheel_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_wheel_event);
-    let click_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_click_event);
-    let drag_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_drag_event);
-    let drop_handlers =
-        browser_event_handlers_by_kind(&event_descriptor.event_handlers, browser_drop_event);
-    let pointer_block_reasons = Vec::new();
-
-    BrowserPointerInteractionDescriptor {
-        element: event_descriptor.element.clone(),
-        id: event_descriptor.id.clone(),
-        role: event_descriptor.role.clone(),
-        authored_role: None,
-        pointer_kind: browser_pointer_kind(
-            None,
-            false,
-            false,
-            &pointer_handlers,
-            &mouse_handlers,
-            &touch_handlers,
-            &wheel_handlers,
-            &click_handlers,
-            &drag_handlers,
-            &drop_handlers,
-            &pointer_block_reasons,
-        ),
-        text: event_descriptor.text.clone(),
-        accessible_name: None,
-        control_type: None,
-        command: None,
-        command_for: None,
-        popover_target: None,
-        popover_target_action: None,
-        contenteditable: None,
-        editing_mode: None,
-        draggable: None,
-        draggable_state: None,
-        handler_count: pointer_handlers.len(),
-        pointer_handlers,
-        mouse_handlers,
-        touch_handlers,
-        wheel_handlers,
-        click_handlers,
-        drag_handlers,
-        drop_handlers,
-        focusable: false,
-        disabled: false,
-        hidden: false,
-        inert: false,
-        aria_hidden: false,
-        pointer_blocked: false,
         pointer_block_reasons,
     }
 }
@@ -20854,22 +21244,22 @@ fn browser_scroll_interaction_descriptors(
     document: &BrowserDocument,
 ) -> Vec<BrowserScrollInteractionDescriptor> {
     let mut descriptors = Vec::new();
+    let by_id = browser_interactive_by_id(&document.interactive_elements);
+    let events = browser_joined_events(&document.event_handler_descriptors);
+    let mut listed = HashSet::new();
 
     for range in &document.aria_ranges {
         if range.role != "scrollbar" {
             continue;
         }
-        let matching_interactive = range.id.as_deref().and_then(|id| {
-            document
-                .interactive_elements
-                .iter()
-                .find(|element| element.id.as_deref() == Some(id))
-        });
-        let event_descriptor = browser_matching_event_descriptor(
-            &document.event_handler_descriptors,
-            &range.element,
-            range.id.as_deref(),
-        );
+        let matching_interactive = range
+            .id
+            .as_deref()
+            .and_then(|id| by_id.get(id).map(|found| &**found));
+        let event_descriptor = events
+            .get(&browser_join_key(&range.element, &range.id))
+            .map(|found| &**found);
+        listed.insert(browser_join_key(&range.element, &range.id));
         descriptors.push(browser_scroll_descriptor_from_aria_range(
             range,
             matching_interactive,
@@ -20878,24 +21268,21 @@ fn browser_scroll_interaction_descriptors(
     }
 
     for element in &document.interactive_elements {
-        if descriptors
-            .iter()
-            .any(|descriptor| descriptor.element == element.element && descriptor.id == element.id)
-        {
+        let key = browser_join_key(&element.element, &element.id);
+        if listed.contains(&key) {
             continue;
         }
         if browser_interactive_has_scroll_state(element) {
+            listed.insert(browser_join_key(&element.element, &element.id));
             descriptors.push(browser_scroll_descriptor_from_interactive(element));
         }
     }
 
+    // Only the handlers on `<html>` and `<body>` are still to be listed: an
+    // element with a handler is always an interactive element too, so the loop
+    // above has covered it. Each of the two sources occurs at most once.
     for event_descriptor in &document.event_handler_descriptors {
-        if descriptors.iter().any(|descriptor| {
-            descriptor.element == event_descriptor.element
-                && descriptor.id == event_descriptor.id
-                && (event_descriptor.source == "element"
-                    || descriptor.source == event_descriptor.source)
-        }) {
+        if event_descriptor.source == "element" {
             continue;
         }
         if browser_event_descriptor_has_scroll_state(event_descriptor) {
@@ -21368,21 +21755,34 @@ fn browser_animation_interaction_kind(
 
 fn browser_fullscreen_interaction_descriptors(
     document: &BrowserDocument,
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserFullscreenInteractionDescriptor> {
     let mut descriptors = Vec::new();
+    // An embedded policy takes the first handler of any source.
+    let events = browser_events_by_key(document.event_handler_descriptors.iter());
+    let mut listed = HashSet::new();
+    // What each matched element costs to repeat, added up once.
+    let mut costs = HashMap::new();
 
     for policy in &document.embedded_policy_descriptors {
         if !policy.allowfullscreen && !browser_allow_fullscreen_policy(policy.allow.as_deref()) {
             continue;
         }
 
-        let matching_event_descriptor =
-            document
-                .event_handler_descriptors
-                .iter()
-                .find(|event_descriptor| {
-                    browser_fullscreen_descriptor_matches_policy(event_descriptor, policy)
-                });
+        let key = browser_join_key(&policy.element, &policy.browsing_context_name);
+        // Every frame with this name repeats what the matched element says.
+        let matching_event_descriptor = events.get(&key).copied().filter(|event| {
+            budget.copy(*costs.entry(key).or_insert_with(|| {
+                projection::strings_cost(
+                    event
+                        .event_handlers
+                        .iter()
+                        .chain(&event.classes)
+                        .chain(&event.role),
+                )
+            }))
+        });
+        listed.insert(key);
         descriptors.push(browser_fullscreen_descriptor_from_embedded_policy(
             policy,
             matching_event_descriptor,
@@ -21393,30 +21793,16 @@ fn browser_fullscreen_interaction_descriptors(
         if !browser_event_descriptor_has_fullscreen_interaction_state(event_descriptor) {
             continue;
         }
-        if descriptors.iter().any(|descriptor| {
-            browser_fullscreen_descriptor_matches_event(descriptor, event_descriptor)
-        }) {
+        if !listed.insert(browser_join_key(
+            &event_descriptor.element,
+            &event_descriptor.id,
+        )) {
             continue;
         }
         descriptors.push(browser_fullscreen_descriptor_from_event(event_descriptor));
     }
 
     descriptors
-}
-
-fn browser_fullscreen_descriptor_matches_policy(
-    event_descriptor: &BrowserEventHandlerDescriptor,
-    policy: &BrowserEmbeddedPolicyDescriptor,
-) -> bool {
-    event_descriptor.element == policy.element
-        && event_descriptor.id.as_deref() == policy.browsing_context_name.as_deref()
-}
-
-fn browser_fullscreen_descriptor_matches_event(
-    descriptor: &BrowserFullscreenInteractionDescriptor,
-    event_descriptor: &BrowserEventHandlerDescriptor,
-) -> bool {
-    descriptor.element == event_descriptor.element && descriptor.id == event_descriptor.id
 }
 
 fn browser_event_descriptor_has_fullscreen_interaction_state(
@@ -21552,16 +21938,27 @@ fn browser_permission_policy_feature(directive: &str) -> Option<String> {
 
 fn browser_context_menu_interaction_descriptors(
     document: &BrowserDocument,
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserContextMenuInteractionDescriptor> {
     let mut descriptors = Vec::new();
+    let events = browser_element_events(&document.event_handler_descriptors);
+    let mut listed = HashSet::new();
+    // What each matched element costs to repeat, added up once.
+    let mut costs = HashMap::new();
 
     for element in &document.interactive_elements {
-        let event_descriptor = browser_matching_event_descriptor(
-            &document.event_handler_descriptors,
-            &element.element,
-            element.id.as_deref(),
-        );
+        // Every element with this id repeats the matched handlers. Refused,
+        // it lists only its own.
+        let key = browser_join_key(&element.element, &element.id);
+        let event_descriptor = events.get(&key).copied().filter(|event| {
+            budget.copy(
+                *costs
+                    .entry(key)
+                    .or_insert_with(|| projection::strings_cost(&event.event_handlers)),
+            )
+        });
         if browser_interactive_has_context_menu_state(element, event_descriptor) {
+            listed.insert(browser_join_key(&element.element, &element.id));
             descriptors.push(browser_context_menu_descriptor_from_interactive(
                 element,
                 event_descriptor,
@@ -21573,12 +21970,12 @@ fn browser_context_menu_interaction_descriptors(
         if event_descriptor.source != "element" {
             continue;
         }
-        if descriptors.iter().any(|descriptor| {
-            descriptor.element == event_descriptor.element && descriptor.id == event_descriptor.id
-        }) {
+        let key = browser_join_key(&event_descriptor.element, &event_descriptor.id);
+        if listed.contains(&key) {
             continue;
         }
         if browser_event_descriptor_has_context_menu_state(event_descriptor) {
+            listed.insert(key);
             descriptors.push(browser_context_menu_descriptor_from_event(event_descriptor));
         }
     }
@@ -21595,11 +21992,6 @@ fn browser_interactive_has_context_menu_state(
             .authored_role
             .as_deref()
             .is_some_and(browser_menu_role)
-        || (element.popover.is_some()
-            && element
-                .authored_role
-                .as_deref()
-                .is_some_and(browser_menu_role))
         || (element.popover_target.is_some()
             && browser_aria_haspopup_menu(element.aria_haspopup.as_deref()))
         || event_descriptor
@@ -21842,11 +22234,14 @@ fn browser_command_accessible_name(
     element: &Element,
     role: &str,
     control_labels: &[String],
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
     text: &str,
 ) -> Option<String> {
     browser_accessible_name(element, role, control_labels, id_texts)
-        .or_else(|| browser_content_value(element).map(|value| collapse_html_whitespace(&value)))
+        .or_else(|| {
+            browser_content_value(element, id_texts.budget())
+                .map(|value| collapse_html_whitespace(&value))
+        })
         .or_else(|| element.attribute("alt").map(collapse_html_whitespace))
         .or_else(|| (!text.is_empty()).then(|| text.to_string()))
         .filter(|name| !name.is_empty())
@@ -21873,23 +22268,35 @@ fn browser_command_focusable(element: &Element) -> bool {
 
 fn browser_popover_element(
     element: &Element,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-    body_root: &[Node],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
+    body: &BodyIndex<'_>,
 ) -> Option<BrowserPopover> {
     let popover = element.attribute("popover")?.to_string();
     let role = browser_content_role(&element.name).unwrap_or(element.name.as_str());
     let id = element.attribute("id").map(ToOwned::to_owned);
     let invokers = id
         .as_deref()
-        .map(|id| browser_popover_invokers(body_root, labels, id_texts, id))
+        // `popovertarget=` names the first element with the id, no other.
+        .filter(|id| {
+            body.by_id
+                .get(id)
+                .is_some_and(|first| std::ptr::eq(*first, element))
+        })
+        .and_then(|id| body.invokers.get(id))
+        .map(|invokers| {
+            invokers
+                .iter()
+                .map(|invoker| browser_popover_invoker(invoker, labels, id_texts))
+                .collect()
+        })
         .unwrap_or_default();
 
     Some(BrowserPopover {
         element: element.name.clone(),
         id,
         role: role.to_string(),
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&id_texts.budget().visible_text(element)),
         accessible_name: browser_accessible_name(element, role, &[], id_texts),
         accessible_description: browser_accessible_description(element, id_texts),
         aria_label: browser_aria_label(element),
@@ -21900,47 +22307,14 @@ fn browser_popover_element(
     })
 }
 
-fn browser_popover_invokers(
-    nodes: &[Node],
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-    target_id: &str,
-) -> Vec<BrowserPopoverInvoker> {
-    let mut invokers = Vec::new();
-    collect_browser_popover_invokers(nodes, labels, id_texts, target_id, &mut invokers);
-    invokers
-}
-
-fn collect_browser_popover_invokers(
-    nodes: &[Node],
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-    target_id: &str,
-    invokers: &mut Vec<BrowserPopoverInvoker>,
-) {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-
-        if browser_popover_target(element).as_deref() == Some(target_id)
-            || browser_command_for(element).as_deref() == Some(target_id)
-        {
-            invokers.push(browser_popover_invoker(element, labels, id_texts));
-        }
-
-        collect_browser_popover_invokers(&element.children, labels, id_texts, target_id, invokers);
-    }
-}
-
 fn browser_popover_invoker(
     element: &Element,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
 ) -> BrowserPopoverInvoker {
     let role = browser_command_role(element);
     let control_labels = browser_control_labels(element, labels, None);
-    let text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
+    let text = collapse_html_whitespace(&id_texts.budget().visible_text(element));
 
     BrowserPopoverInvoker {
         element: element.name.clone(),
@@ -22066,7 +22440,7 @@ fn browser_popover_block_reasons(
 
 fn browser_aria_collection_element(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserAriaCollection> {
     let role = browser_authored_collection_role(element)?;
     let items = browser_aria_collection_items(element, id_texts);
@@ -22106,7 +22480,7 @@ fn browser_aria_collection_element(
     Some(BrowserAriaCollection {
         element: element.name.clone(),
         id: element.attribute("id").map(ToOwned::to_owned),
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&id_texts.budget().visible_text(element)),
         accessible_name: browser_accessible_name(element, &role, &[], id_texts),
         accessible_description: browser_accessible_description(element, id_texts),
         aria_label: browser_aria_label(element),
@@ -22130,13 +22504,13 @@ fn browser_aria_collection_element(
 }
 
 fn browser_aria_collection_item_roles(items: &[BrowserAriaCollectionItem]) -> Vec<String> {
-    let mut roles = Vec::new();
-    for item in items {
-        if !roles.contains(&item.role) {
-            roles.push(item.role.clone());
-        }
-    }
-    roles
+    // As many roles as the page cares to write: a set keeps each once.
+    let mut seen = HashSet::new();
+    items
+        .iter()
+        .filter(|item| seen.insert(&item.role))
+        .map(|item| item.role.clone())
+        .collect()
 }
 
 fn browser_aria_collection_selection_mode(
@@ -22169,7 +22543,7 @@ fn browser_authored_collection_role(element: &Element) -> Option<String> {
 
 fn browser_aria_collection_items(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Vec<BrowserAriaCollectionItem> {
     let mut items = Vec::new();
     collect_browser_aria_collection_items(&element.children, id_texts, &mut items);
@@ -22178,7 +22552,7 @@ fn browser_aria_collection_items(
 
 fn collect_browser_aria_collection_items(
     nodes: &[Node],
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
     items: &mut Vec<BrowserAriaCollectionItem>,
 ) {
     for node in nodes {
@@ -22196,10 +22570,10 @@ fn collect_browser_aria_collection_items(
 
 fn browser_aria_collection_item(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserAriaCollectionItem> {
     let role = browser_authored_collection_item_role(element)?;
-    let text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
+    let text = collapse_html_whitespace(&id_texts.budget().visible_text(element));
     Some(BrowserAriaCollectionItem {
         element: element.name.clone(),
         id: element.attribute("id").map(ToOwned::to_owned),
@@ -22298,12 +22672,18 @@ fn browser_aria_collection_block_reasons(
     if descriptor.aria_activedescendant.is_some() && !descriptor.active_descendant_matches_item {
         reasons.push("unresolved-active-descendant".to_string());
     }
-    if collection.aria_owns.iter().any(|owned_id| {
-        !collection
-            .items
-            .iter()
-            .any(|item| item.id.as_deref() == Some(owned_id.as_str()))
-    }) {
+    // `aria-owns` may repeat an id any number of times over any number of
+    // items, so the items' ids are indexed once.
+    let item_ids: HashSet<&str> = collection
+        .items
+        .iter()
+        .filter_map(|item| item.id.as_deref())
+        .collect();
+    if collection
+        .aria_owns
+        .iter()
+        .any(|owned_id| !item_ids.contains(owned_id.as_str()))
+    {
         reasons.push("unresolved-owned-items".to_string());
     }
     reasons
@@ -22311,10 +22691,10 @@ fn browser_aria_collection_block_reasons(
 
 fn browser_aria_range_element(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserAriaRange> {
     let role = browser_authored_range_role(element)?;
-    let text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
+    let text = collapse_html_whitespace(&id_texts.budget().visible_text(element));
     let aria_valuenow = browser_aria_state(element, "aria-valuenow");
     let aria_valuemin = browser_aria_state(element, "aria-valuemin");
     let aria_valuemax = browser_aria_state(element, "aria-valuemax");
@@ -22398,11 +22778,11 @@ fn browser_authored_range_role(element: &Element) -> Option<String> {
 
 fn browser_aria_live_region_element(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserAriaLiveRegion> {
     let role = browser_aria_live_region_role(element)?;
     let aria_live = browser_aria_state(element, "aria-live");
-    let text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
+    let text = collapse_html_whitespace(&id_texts.budget().visible_text(element));
     let aria_busy = browser_aria_state(element, "aria-busy");
     let aria_atomic = browser_aria_state(element, "aria-atomic");
     let aria_relevant = browser_aria_tokens(element, "aria-relevant");
@@ -22521,14 +22901,12 @@ fn should_collect_browser_content_children(name: &str) -> bool {
     )
 }
 
-fn browser_content_text(element: &Element, role: &str) -> Option<String> {
+fn browser_content_text(element: &Element, role: &str, texts: &ProjectionBudget) -> Option<String> {
     let text = match role {
         "control" if element.name == "input" => browser_input_display_value(element),
-        "option" => browser_option_display_text(element),
-        "control" | "output" | "meter" | "progress" | "heading" | "label" | "legend"
-        | "link" | "table_caption" => {
-            visible_text_for_nodes(&element.children)
-        }
+        "option" => browser_option_display_text(element, texts),
+        "control" | "output" | "meter" | "progress" | "heading" | "label" | "legend" | "link"
+        | "table_caption" => texts.visible_text(element),
         _ => String::new(),
     };
     if text.is_empty() {
@@ -22574,23 +22952,26 @@ fn browser_content_resource_kind(element: &Element) -> Option<String> {
     }
 }
 
-fn browser_template(element: &Element) -> BrowserTemplate {
+fn browser_template(element: &Element, texts: &ProjectionBudget) -> BrowserTemplate {
     BrowserTemplate {
         id: element.attribute("id").map(ToOwned::to_owned),
         shadowrootmode: element.attribute("shadowrootmode").map(ToOwned::to_owned),
         shadowrootdelegatesfocus: element.attribute("shadowrootdelegatesfocus").is_some(),
         shadowrootclonable: element.attribute("shadowrootclonable").is_some(),
         shadowrootserializable: element.attribute("shadowrootserializable").is_some(),
-        content_text: visible_text_for_nodes(&element.children),
+        content_text: texts.visible_text(element),
     }
 }
 
-fn browser_template_descriptor(element: &Element) -> BrowserTemplateDescriptor {
+fn browser_template_descriptor(
+    element: &Element,
+    texts: &ProjectionBudget,
+) -> BrowserTemplateDescriptor {
     let shadowrootmode = element.attribute("shadowrootmode").map(ToOwned::to_owned);
     let shadowroot_attribute_names = browser_template_shadowroot_attribute_names(element);
     let template_block_reasons =
         browser_template_block_reasons(shadowrootmode.as_deref(), &shadowroot_attribute_names);
-    let content_text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
+    let content_text = collapse_html_whitespace(&texts.visible_text(element));
 
     BrowserTemplateDescriptor {
         id: element.attribute("id").map(ToOwned::to_owned),
@@ -22645,7 +23026,10 @@ fn browser_template_block_reasons(
     reasons
 }
 
-fn browser_slot_descriptor(element: &Element) -> Option<BrowserSlotDescriptor> {
+fn browser_slot_descriptor(
+    element: &Element,
+    texts: &ProjectionBudget,
+) -> Option<BrowserSlotDescriptor> {
     let slot = browser_slot_assignment(element);
     let slot_name = browser_slot_name(element);
     if element.name != "slot" && slot.is_none() {
@@ -22653,7 +23037,7 @@ fn browser_slot_descriptor(element: &Element) -> Option<BrowserSlotDescriptor> {
     }
 
     let fallback_text = if element.name == "slot" {
-        visible_text_for_nodes(&element.children)
+        texts.visible_text(element)
     } else {
         String::new()
     };
@@ -22709,7 +23093,10 @@ fn browser_slot_block_reasons(slot: Option<&str>, slot_name: Option<&str>) -> Ve
     reasons
 }
 
-fn browser_custom_element_descriptor(element: &Element) -> Option<BrowserCustomElementDescriptor> {
+fn browser_custom_element_descriptor(
+    element: &Element,
+    texts: &ProjectionBudget,
+) -> Option<BrowserCustomElementDescriptor> {
     let custom_element_name = browser_custom_element_name(element);
     let custom_element_is = browser_custom_element_is(element);
     if custom_element_name.is_none() && custom_element_is.is_none() {
@@ -22752,7 +23139,7 @@ fn browser_custom_element_descriptor(element: &Element) -> Option<BrowserCustomE
         part: browser_part_tokens(element),
         exportparts: browser_exportparts(element),
         data_attribute_names: browser_data_attribute_names(&data_attributes),
-        text: visible_text_for_nodes(&element.children),
+        text: texts.visible_text(element),
         custom_element_blocked: !custom_element_block_reasons.is_empty(),
         custom_element_block_reasons,
     })
@@ -22775,12 +23162,15 @@ fn browser_custom_element_block_reasons(
     reasons
 }
 
-fn browser_canvas_descriptor(element: &Element) -> Option<BrowserCanvasDescriptor> {
+fn browser_canvas_descriptor(
+    element: &Element,
+    texts: &ProjectionBudget,
+) -> Option<BrowserCanvasDescriptor> {
     if element.name != "canvas" {
         return None;
     }
 
-    let fallback_text = collapse_html_whitespace(&visible_text_for_nodes(&element.children));
+    let fallback_text = collapse_html_whitespace(&texts.visible_text(element));
     let data_attributes = browser_data_attributes(element);
     let event_handlers = browser_event_handlers(element);
     let canvas_block_reasons = browser_canvas_block_reasons(
@@ -22838,6 +23228,7 @@ fn browser_canvas_block_reasons(
 
 fn browser_component_hydration_target(
     element: &Element,
+    texts: &ProjectionBudget,
 ) -> Option<BrowserComponentHydrationTarget> {
     let slot = browser_slot_assignment(element);
     let slot_name = browser_slot_name(element);
@@ -22880,13 +23271,14 @@ fn browser_component_hydration_target(
         part,
         exportparts,
         data_attributes,
-        canvas_fallback_text: is_canvas.then(|| visible_text_for_nodes(&element.children)),
-        text: visible_text_for_nodes(&element.children),
+        canvas_fallback_text: is_canvas.then(|| texts.visible_text(element)),
+        text: texts.visible_text(element),
     })
 }
 
 fn browser_component_hydration_descriptor(
     element: &Element,
+    texts: &ProjectionBudget,
 ) -> Option<BrowserComponentHydrationDescriptor> {
     let custom_element_name = browser_custom_element_name(element);
     let custom_element_is = browser_custom_element_is(element);
@@ -22899,8 +23291,8 @@ fn browser_component_hydration_descriptor(
     let part = browser_part_tokens(element);
     let exportparts = browser_exportparts(element);
     let data_attributes = browser_data_attributes(element);
-    let canvas_fallback_text = (element.name == "canvas")
-        .then(|| collapse_html_whitespace(&visible_text_for_nodes(&element.children)));
+    let canvas_fallback_text =
+        (element.name == "canvas").then(|| collapse_html_whitespace(&texts.visible_text(element)));
     let hydration_kind = browser_component_hydration_kind(
         element,
         custom_element_name.as_deref(),
@@ -22941,7 +23333,7 @@ fn browser_component_hydration_descriptor(
         data_attribute_names: browser_data_attribute_names(&data_attributes),
         data_attribute_count: data_attributes.len(),
         canvas_fallback_text,
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&texts.visible_text(element)),
         hydration_blocked: !hydration_block_reasons.is_empty(),
         hydration_block_reasons,
     })
@@ -23013,7 +23405,10 @@ fn browser_component_hydration_block_reasons(
     reasons
 }
 
-fn browser_data_attribute_descriptor(element: &Element) -> Option<BrowserDataAttributeDescriptor> {
+fn browser_data_attribute_descriptor(
+    element: &Element,
+    texts: &ProjectionBudget,
+) -> Option<BrowserDataAttributeDescriptor> {
     let data_attributes = browser_data_attributes(element);
     if data_attributes.is_empty() {
         return None;
@@ -23042,11 +23437,14 @@ fn browser_data_attribute_descriptor(element: &Element) -> Option<BrowserDataAtt
         data_attributes,
         data_attribute_names,
         json_data_attribute_names,
-        text: visible_text_for_nodes(&element.children),
+        text: texts.visible_text(element),
     })
 }
 
-fn browser_global_state_descriptor(element: &Element) -> Option<BrowserGlobalStateDescriptor> {
+fn browser_global_state_descriptor(
+    element: &Element,
+    texts: &ProjectionBudget,
+) -> Option<BrowserGlobalStateDescriptor> {
     if matches!(
         element.name.as_str(),
         "button"
@@ -23112,13 +23510,14 @@ fn browser_global_state_descriptor(element: &Element) -> Option<BrowserGlobalSta
         global_attribute_names,
         global_state_blocked: !global_state_block_reasons.is_empty(),
         global_state_block_reasons,
-        text: visible_text_for_nodes(&element.children),
+        text: texts.visible_text(element),
     })
 }
 
 fn browser_event_handler_descriptor(
     element: &Element,
     source: &str,
+    texts: &ProjectionBudget,
 ) -> Option<BrowserEventHandlerDescriptor> {
     let event_handlers = browser_event_handlers(element);
     if event_handlers.is_empty() {
@@ -23149,13 +23548,13 @@ fn browser_event_handler_descriptor(
         ),
         error_handlers: browser_event_handlers_by_kind(&event_handlers, browser_error_event),
         event_handlers,
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&texts.visible_text(element)),
     })
 }
 
 fn browser_aria_relation_descriptor(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserAriaRelationDescriptor> {
     let aria_details = browser_aria_idrefs(element, "aria-details");
     let aria_errormessage = browser_aria_idrefs(element, "aria-errormessage");
@@ -23178,7 +23577,7 @@ fn browser_aria_relation_descriptor(
     Some(BrowserAriaRelationDescriptor {
         element: element.name.clone(),
         id: element.attribute("id").map(ToOwned::to_owned),
-        text: visible_text_for_nodes(&element.children),
+        text: id_texts.budget().visible_text(element),
         details_text: browser_idref_texts(&aria_details, id_texts),
         aria_details,
         errormessage_text: browser_idref_texts(&aria_errormessage, id_texts),
@@ -23208,15 +23607,16 @@ fn browser_unresolved_aria_relation_targets(
     aria_details: &[String],
     aria_errormessage: &[String],
     aria_flowto: &[String],
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Vec<String> {
     let mut unresolved = Vec::new();
+    let mut seen = HashSet::new();
     for target in aria_details
         .iter()
         .chain(aria_errormessage.iter())
         .chain(aria_flowto.iter())
     {
-        if !id_texts.iter().any(|(id, _)| id == target) && !unresolved.contains(target) {
+        if !id_texts.has_text(target) && seen.insert(target) {
             unresolved.push(target.clone());
         }
     }
@@ -23233,7 +23633,7 @@ fn browser_aria_relation_block_reasons(unresolved_targets: &[String]) -> Vec<Str
 
 fn browser_aria_name_descriptor(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserAriaNameDescriptor> {
     let aria_label = browser_aria_label(element);
     let aria_labelledby = browser_aria_idrefs(element, "aria-labelledby");
@@ -23259,7 +23659,7 @@ fn browser_aria_name_descriptor(
         element: element.name.clone(),
         id: element.attribute("id").map(ToOwned::to_owned),
         role: role.to_string(),
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&id_texts.budget().visible_text(element)),
         accessible_name: browser_accessible_name(element, role, &[], id_texts),
         aria_label,
         aria_labelledby,
@@ -23284,10 +23684,11 @@ fn browser_aria_name_attribute_names(element: &Element) -> Vec<String> {
     attributes
 }
 
-fn browser_unresolved_aria_idrefs(idrefs: &[String], id_texts: &[(String, String)]) -> Vec<String> {
+fn browser_unresolved_aria_idrefs(idrefs: &[String], id_texts: &IdTextIndex<'_>) -> Vec<String> {
     let mut unresolved = Vec::new();
+    let mut seen = HashSet::new();
     for target in idrefs {
-        if !id_texts.iter().any(|(id, _)| id == target) && !unresolved.contains(target) {
+        if !id_texts.has_text(target) && seen.insert(target) {
             unresolved.push(target.clone());
         }
     }
@@ -23331,7 +23732,7 @@ fn browser_aria_name_block_reasons(
 
 fn browser_aria_description_descriptor(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<BrowserAriaDescriptionDescriptor> {
     let aria_description = browser_aria_description(element);
     let aria_describedby = browser_aria_idrefs(element, "aria-describedby");
@@ -23361,7 +23762,7 @@ fn browser_aria_description_descriptor(
         element: element.name.clone(),
         id: element.attribute("id").map(ToOwned::to_owned),
         role: role.to_string(),
-        text: collapse_html_whitespace(&visible_text_for_nodes(&element.children)),
+        text: collapse_html_whitespace(&id_texts.budget().visible_text(element)),
         accessible_name: browser_accessible_name(element, role, &[], id_texts),
         accessible_description: browser_accessible_description(element, id_texts),
         aria_description,
@@ -23551,11 +23952,11 @@ fn is_custom_element_name(name: &str) -> bool {
         )
 }
 
-fn browser_canvas_fallback_text(element: &Element) -> Option<String> {
+fn browser_canvas_fallback_text(element: &Element, texts: &ProjectionBudget) -> Option<String> {
     if element.name != "canvas" {
         return None;
     }
-    let text = visible_text_for_nodes(&element.children);
+    let text = texts.visible_text(element);
     (!text.is_empty()).then_some(text)
 }
 
@@ -23907,7 +24308,11 @@ fn browser_image_map_area_element(
     }
 }
 
-fn browser_script_element(element: &Element, base_href: Option<&str>) -> BrowserScript {
+fn browser_script_element(
+    element: &Element,
+    base_href: Option<&str>,
+    texts: &ProjectionBudget,
+) -> BrowserScript {
     let src = element.attribute("src").map(ToOwned::to_owned);
     BrowserScript {
         script_kind: browser_script_kind(element),
@@ -23926,7 +24331,7 @@ fn browser_script_element(element: &Element, base_href: Option<&str>) -> Browser
         fetchpriority: element.attribute("fetchpriority").map(ToOwned::to_owned),
         blocking: element.attribute("blocking").map(ToOwned::to_owned),
         blocking_tokens: browser_blocking_tokens(element),
-        text: element_text_if_non_empty(element),
+        text: element_text_if_non_empty(element, texts),
     }
 }
 
@@ -23958,7 +24363,11 @@ fn browser_script_kind(element: &Element) -> String {
     }
 }
 
-fn browser_style_element(element: &Element, base_href: Option<&str>) -> BrowserStylesheet {
+fn browser_style_element(
+    element: &Element,
+    base_href: Option<&str>,
+    texts: &ProjectionBudget,
+) -> BrowserStylesheet {
     let href = element.attribute("href").map(ToOwned::to_owned);
     BrowserStylesheet {
         source: element.name.clone(),
@@ -23981,7 +24390,7 @@ fn browser_style_element(element: &Element, base_href: Option<&str>) -> BrowserS
         blocking: element.attribute("blocking").map(ToOwned::to_owned),
         blocking_tokens: browser_blocking_tokens(element),
         text: if element.name == "style" {
-            element_text_if_non_empty(element)
+            element_text_if_non_empty(element, texts)
         } else {
             None
         },
@@ -24016,8 +24425,8 @@ fn browser_blocking_tokens(element: &Element) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn element_text_if_non_empty(element: &Element) -> Option<String> {
-    let text = element_text(element);
+fn element_text_if_non_empty(element: &Element, texts: &ProjectionBudget) -> Option<String> {
+    let text = texts.element_text(element);
     if text.is_empty() {
         None
     } else {
@@ -24379,50 +24788,6 @@ fn browser_landmark_kind(element: &Element) -> Option<String> {
     }
 }
 
-fn collect_label_texts_by_control_id(nodes: &[Node]) -> Vec<(String, String)> {
-    let mut labels = Vec::new();
-    collect_label_texts_by_control_id_into(nodes, &mut labels);
-    labels
-}
-
-fn collect_label_texts_by_control_id_into(nodes: &[Node], labels: &mut Vec<(String, String)>) {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-        if element.name == "label" {
-            if let Some(for_id) = element.attribute("for") {
-                let text = visible_text_for_nodes(&element.children);
-                if !text.is_empty() {
-                    labels.push((for_id.to_string(), text));
-                }
-            }
-        }
-        collect_label_texts_by_control_id_into(&element.children, labels);
-    }
-}
-
-fn collect_element_texts_by_id(nodes: &[Node]) -> Vec<(String, String)> {
-    let mut id_texts = Vec::new();
-    collect_element_texts_by_id_into(nodes, &mut id_texts);
-    id_texts
-}
-
-fn collect_element_texts_by_id_into(nodes: &[Node], id_texts: &mut Vec<(String, String)>) {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-        if let Some(id) = element.attribute("id") {
-            let text = visible_text_for_nodes(&element.children);
-            if !text.is_empty() {
-                id_texts.push((id.to_string(), text));
-            }
-        }
-        collect_element_texts_by_id_into(&element.children, id_texts);
-    }
-}
-
 fn is_browser_form_control_element(name: &str) -> bool {
     matches!(name, "button" | "input" | "output" | "select" | "textarea")
 }
@@ -24444,7 +24809,7 @@ fn is_browser_labelable_element(name: &str) -> bool {
 
 fn browser_control_labels(
     element: &Element,
-    labels: &[(String, String)],
+    labels: &LabelIndex<'_>,
     current_label_text: Option<&str>,
 ) -> Vec<String> {
     if !is_browser_labelable_element(&element.name) {
@@ -24452,23 +24817,26 @@ fn browser_control_labels(
     }
 
     let mut result = Vec::new();
+    // The wrapping label's text is one reference, the `for=` labels another.
+    // Each is copied whole or not at all.
     if let Some(text) = current_label_text.filter(|text| !text.is_empty()) {
-        push_unique_string(&mut result, text.to_string());
+        if labels.budget().copy(text.len()) {
+            result.push(text.to_string());
+        }
     }
     if let Some(id) = element.attribute("id") {
-        for (label_for, text) in labels {
-            if label_for == id {
-                push_unique_string(&mut result, text.clone());
-            }
+        let (texts, cost) = labels.texts(id);
+        if !texts.is_empty() && labels.budget().copy(cost) {
+            let wrapping = result.first().cloned();
+            result.extend(
+                texts
+                    .iter()
+                    .filter(|text| Some(*text) != wrapping.as_ref())
+                    .cloned(),
+            );
         }
     }
     result
-}
-
-fn push_unique_string(values: &mut Vec<String>, value: String) {
-    if !value.is_empty() && !values.iter().any(|existing| existing == &value) {
-        values.push(value);
-    }
 }
 
 fn browser_authored_role(element: &Element) -> Option<String> {
@@ -24565,6 +24933,7 @@ fn browser_event_handlers_by_kind(
     event_handlers: &[String],
     predicate: fn(&str) -> bool,
 ) -> Vec<String> {
+    projection::work(event_handlers.len());
     event_handlers
         .iter()
         .filter(|handler| predicate(handler.as_str()))
@@ -25128,7 +25497,7 @@ fn browser_accessible_name(
     element: &Element,
     role: &str,
     control_labels: &[String],
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Option<String> {
     let labelledby = browser_aria_idrefs(element, "aria-labelledby");
     if !labelledby.is_empty() {
@@ -25147,7 +25516,7 @@ fn browser_accessible_name(
     }
 
     let text = match role {
-        "control" if element.name == "button" => visible_text_for_nodes(&element.children),
+        "control" if element.name == "button" => id_texts.budget().visible_text(element),
         "control" if element.name == "input" => element
             .attribute("placeholder")
             .or_else(|| element.attribute("title"))
@@ -25161,8 +25530,9 @@ fn browser_accessible_name(
             .or_else(|| element.attribute("title"))
             .unwrap_or_default()
             .to_string(),
-        "form_group" => find_first_element_in_nodes(&element.children, "legend")
-            .map(element_text)
+        // As for `<summary>`: only a fieldset's own legend names it.
+        "form_group" => first_direct_child_element_named(element, "legend")
+            .map(|found| id_texts.budget().element_text(found))
             .unwrap_or_default(),
         _ => String::new(),
     };
@@ -25170,10 +25540,7 @@ fn browser_accessible_name(
     (!text.is_empty()).then_some(text)
 }
 
-fn browser_accessible_description(
-    element: &Element,
-    id_texts: &[(String, String)],
-) -> Option<String> {
+fn browser_accessible_description(element: &Element, id_texts: &IdTextIndex<'_>) -> Option<String> {
     let describedby = browser_aria_idrefs(element, "aria-describedby");
     let parts = browser_idref_texts(&describedby, id_texts);
     if !parts.is_empty() {
@@ -25183,12 +25550,27 @@ fn browser_accessible_description(
     }
 }
 
-fn browser_idref_texts(idrefs: &[String], id_texts: &[(String, String)]) -> Vec<String> {
+fn browser_idref_texts(idrefs: &[String], id_texts: &IdTextIndex<'_>) -> Vec<String> {
     let mut texts = Vec::new();
+    let mut ids = HashSet::new();
+    let mut seen = HashSet::new();
     for id in idrefs {
-        if let Some((_, text)) = id_texts.iter().find(|(candidate, _)| candidate == id) {
-            push_unique_string(&mut texts, collapse_html_whitespace(text));
+        if !ids.insert(id) {
+            continue;
         }
+        let Some(text) = id_texts.text(id) else {
+            continue;
+        };
+        if !seen.insert(Rc::clone(&text)) {
+            continue;
+        }
+        if !id_texts
+            .budget()
+            .copy(text.len() + std::mem::size_of::<String>())
+        {
+            break;
+        }
+        texts.push(text.to_string());
     }
     texts
 }
@@ -25530,6 +25912,7 @@ fn browser_control_submission_values(
     control_type: &str,
     element: &Element,
     successful: bool,
+    texts: &ProjectionBudget,
 ) -> Vec<String> {
     if !successful {
         return Vec::new();
@@ -25538,8 +25921,8 @@ fn browser_control_submission_values(
     match element.name.as_str() {
         "input" if control_type == "file" => Vec::new(),
         "input" => vec![browser_input_value(element).unwrap_or_default()],
-        "select" => selected_option_values(element),
-        "textarea" => vec![element_raw_text(element)],
+        "select" => selected_option_values(element, texts),
+        "textarea" => vec![texts.raw_text(element)],
         _ => Vec::new(),
     }
 }
@@ -25581,15 +25964,18 @@ fn browser_content_control_type(element: &Element) -> Option<String> {
     }
 }
 
-fn browser_content_value(element: &Element) -> Option<String> {
+fn browser_content_value(element: &Element, texts: &ProjectionBudget) -> Option<String> {
     match element.name.as_str() {
         "button" => element.attribute("value").map(ToOwned::to_owned),
         "input" => browser_input_value(element),
         "meter" | "progress" => element.attribute("value").map(ToOwned::to_owned),
-        "option" => Some(browser_option_value(element)),
-        "output" => Some(element_text(element)),
-        "select" => selected_option_value(&element.children),
-        "textarea" => Some(element_raw_text(element)),
+        "option" => Some(match element.attribute("value") {
+            Some(value) => value.to_string(),
+            None => browser_content_text(element, "option", texts).unwrap_or_default(),
+        }),
+        "output" => Some(texts.element_text(element)),
+        "select" => selected_option_value(&element.children, texts),
+        "textarea" => Some(texts.raw_text(element)),
         _ => None,
     }
 }
@@ -25623,7 +26009,7 @@ fn browser_itemprop(element: &Element) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn browser_item_value(element: &Element) -> Option<String> {
+fn browser_item_value(element: &Element, texts: &ProjectionBudget) -> Option<String> {
     if browser_itemprop(element).is_empty() {
         return None;
     }
@@ -25638,8 +26024,8 @@ fn browser_item_value(element: &Element) -> Option<String> {
         "time" => element
             .attribute("datetime")
             .map(ToOwned::to_owned)
-            .or_else(|| non_empty_string(element_text(element))),
-        _ => non_empty_string(element_text(element)),
+            .or_else(|| non_empty_string(texts.element_text(element))),
+        _ => non_empty_string(texts.element_text(element)),
     }
 }
 
@@ -25661,7 +26047,7 @@ fn browser_item_value_url(element: &Element) -> Option<String> {
 fn browser_structured_item(
     element: &Element,
     base_href: Option<&str>,
-    body_root: &[Node],
+    body: &BodyIndex<'_>,
 ) -> BrowserStructuredItem {
     let item_id = browser_item_id(element);
     let item_ref = browser_item_ref(element);
@@ -25673,18 +26059,18 @@ fn browser_structured_item(
             .and_then(|item_id| resolve_browser_url(item_id, base_href)),
         item_id,
         item_ref: item_ref.clone(),
-        properties: browser_structured_properties(element, &item_ref, base_href, body_root),
+        properties: browser_structured_properties(element, &item_ref, base_href, body),
     }
 }
 
 fn browser_structured_data_descriptor(
     item: &BrowserStructuredItem,
-    body_root: &[Node],
+    body: &BodyIndex<'_>,
 ) -> BrowserStructuredDataDescriptor {
     let unresolved_item_refs: Vec<String> = item
         .item_ref
         .iter()
-        .filter(|id| find_element_by_id(body_root, id).is_none())
+        .filter(|id| !body.by_id.contains_key(id.as_str()))
         .cloned()
         .collect();
     let property_names: Vec<String> = item
@@ -25738,18 +26124,39 @@ fn browser_structured_properties(
     element: &Element,
     item_ref: &[String],
     base_href: Option<&str>,
-    body_root: &[Node],
+    body: &BodyIndex<'_>,
 ) -> Vec<BrowserStructuredProperty> {
     let mut properties = Vec::new();
-    collect_browser_structured_properties(&element.children, base_href, &mut properties);
+    collect_browser_structured_properties(
+        &element.children,
+        base_href,
+        &mut properties,
+        body.budget,
+    );
+    let mut seen = HashSet::new();
     for id in item_ref {
-        if let Some(referenced_element) = find_element_by_id(body_root, id) {
-            collect_browser_structured_properties_from_element(
-                referenced_element,
-                base_href,
-                &mut properties,
-            );
+        if !seen.insert(id) {
+            continue;
         }
+        let Some(&referenced_element) = body.by_id.get(id.as_str()) else {
+            continue;
+        };
+        // Every item that names this element repeats its properties: its
+        // own names and value as much as those below it, and each of its URLs
+        // is resolved again, which copies the base URL again.
+        let base_len = base_href.map_or(0, str::len);
+        if !body
+            .budget
+            .copy(body.referenced_cost(referenced_element, base_len))
+        {
+            break;
+        }
+        collect_browser_structured_properties_from_element(
+            referenced_element,
+            base_href,
+            &mut properties,
+            body.budget,
+        );
     }
     properties
 }
@@ -25758,13 +26165,14 @@ fn collect_browser_structured_properties(
     nodes: &[Node],
     base_href: Option<&str>,
     properties: &mut Vec<BrowserStructuredProperty>,
+    texts: &ProjectionBudget,
 ) {
     for node in nodes {
         let Node::Element(element) = node else {
             continue;
         };
 
-        collect_browser_structured_properties_from_element(element, base_href, properties);
+        collect_browser_structured_properties_from_element(element, base_href, properties, texts);
     }
 }
 
@@ -25772,11 +26180,12 @@ fn collect_browser_structured_properties_from_element(
     element: &Element,
     base_href: Option<&str>,
     properties: &mut Vec<BrowserStructuredProperty>,
+    texts: &ProjectionBudget,
 ) {
-    collect_browser_structured_property(element, base_href, properties);
+    collect_browser_structured_property(element, base_href, properties, texts);
 
     if !browser_item_scope(element) {
-        collect_browser_structured_properties(&element.children, base_href, properties);
+        collect_browser_structured_properties(&element.children, base_href, properties, texts);
     }
 }
 
@@ -25784,78 +26193,78 @@ fn collect_browser_structured_property(
     element: &Element,
     base_href: Option<&str>,
     properties: &mut Vec<BrowserStructuredProperty>,
+    texts: &ProjectionBudget,
 ) {
-    let itemprop = browser_itemprop(element);
-    if itemprop.is_empty() {
+    let mut names = browser_itemprop(element).into_iter();
+    let Some(first_name) = names.next() else {
         return;
-    }
+    };
 
     let value_url = browser_item_value_url(element);
-    let property = BrowserStructuredProperty {
-        name: String::new(),
-        value: browser_item_value(element),
+    let first = properties.len();
+    // The first name keeps the value.
+    properties.push(BrowserStructuredProperty {
+        name: first_name,
+        value: browser_item_value(element, texts),
         resolved_value_url: value_url
             .as_deref()
             .and_then(|url| resolve_browser_url(url, base_href)),
         value_url,
-    };
-    for name in itemprop {
-        properties.push(BrowserStructuredProperty {
+    });
+    // Each further name repeats it, so `itemprop="a b c"` on a long URL is
+    // charged for the repeats, and each field is copied only if the charge is
+    // accepted.
+    for name in names {
+        let kept = &properties[first];
+        let copy = |field: &Option<String>| field.as_deref().and_then(|value| texts.whole(value));
+        let repeat = BrowserStructuredProperty {
             name,
-            ..property.clone()
-        });
+            value: copy(&kept.value),
+            value_url: copy(&kept.value_url),
+            resolved_value_url: copy(&kept.resolved_value_url),
+        };
+        properties.push(repeat);
     }
 }
 
+#[cfg(test)]
 fn find_element_by_id<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Element> {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-
-        if element.attribute("id") == Some(id) {
-            return Some(element);
-        }
-
-        if let Some(element) = find_element_by_id(&element.children, id) {
-            return Some(element);
-        }
-    }
-
-    None
+    projection::elements(nodes).find(|element| element.attribute("id") == Some(id))
 }
 
 fn non_empty_string(value: String) -> Option<String> {
     (!value.is_empty()).then_some(value)
 }
 
-fn browser_content_options(element: &Element) -> Vec<String> {
+fn browser_content_options(element: &Element, texts: &ProjectionBudget) -> Vec<String> {
     match element.name.as_str() {
-        "select" => collect_select_options(&element.children),
+        "select" => collect_select_options(&element.children, texts),
         _ => Vec::new(),
     }
 }
 
-fn browser_control_selected_options(element: &Element) -> Vec<String> {
+fn browser_control_selected_options(element: &Element, texts: &ProjectionBudget) -> Vec<String> {
     if element.name == "select" {
-        selected_option_values(element)
+        selected_option_values(element, texts)
     } else {
         Vec::new()
     }
 }
 
-fn browser_control_option_items(element: &Element) -> Vec<BrowserSelectOption> {
+fn browser_control_option_items(
+    element: &Element,
+    texts: &ProjectionBudget,
+) -> Vec<BrowserSelectOption> {
     if element.name != "select" {
         return Vec::new();
     }
 
-    collect_select_option_items(&element.children)
+    collect_select_option_items(&element.children, texts)
 }
 
-fn browser_control_datalist_options(element: &Element, body_root: &[Node]) -> Vec<String> {
+fn browser_control_datalist_options(element: &Element, body: &BodyIndex<'_>) -> Arc<[String]> {
     browser_control_list(element)
-        .as_deref()
-        .and_then(|list_id| datalist_options_by_id(body_root, list_id))
+        .map(|list_id| body.datalists.values(&list_id))
         .unwrap_or_default()
 }
 
@@ -25870,51 +26279,46 @@ fn browser_output_for(element: &Element) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn datalist_options_by_id(nodes: &[Node], list_id: &str) -> Option<Vec<String>> {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-
-        if element.name == "datalist" && element.attribute("id") == Some(list_id) {
-            return Some(collect_datalist_options(&element.children));
-        }
-
-        if let Some(options) = datalist_options_by_id(&element.children, list_id) {
-            return Some(options);
-        }
-    }
-
-    None
-}
-
-fn collect_datalist_options(nodes: &[Node]) -> Vec<String> {
+fn collect_datalist_options(nodes: &[Node], texts: &ProjectionBudget) -> Vec<String> {
     let mut options = Vec::new();
-    collect_datalist_options_into(nodes, &mut options);
+    collect_datalist_options_into(nodes, &mut options, texts);
     options
 }
 
-fn collect_datalist_options_into(nodes: &[Node], options: &mut Vec<String>) {
+fn collect_datalist_options_into(
+    nodes: &[Node],
+    options: &mut Vec<String>,
+    texts: &ProjectionBudget,
+) {
+    projection::work(nodes.len());
     for node in nodes {
         let Node::Element(element) = node else {
             continue;
         };
 
         if element.name == "option" {
-            options.push(browser_option_value(element));
+            options.push(browser_option_value(element, texts));
         } else {
-            collect_datalist_options_into(&element.children, options);
+            collect_datalist_options_into(&element.children, options, texts);
         }
     }
 }
 
-fn collect_datalist_option_items(nodes: &[Node]) -> Vec<BrowserDatalistOption> {
+fn collect_datalist_option_items(
+    nodes: &[Node],
+    texts: &ProjectionBudget,
+) -> Vec<BrowserDatalistOption> {
     let mut options = Vec::new();
-    collect_datalist_option_items_into(nodes, &mut options);
+    collect_datalist_option_items_into(nodes, &mut options, texts);
     options
 }
 
-fn collect_datalist_option_items_into(nodes: &[Node], options: &mut Vec<BrowserDatalistOption>) {
+fn collect_datalist_option_items_into(
+    nodes: &[Node],
+    options: &mut Vec<BrowserDatalistOption>,
+    texts: &ProjectionBudget,
+) {
+    projection::work(nodes.len());
     for node in nodes {
         let Node::Element(element) = node else {
             continue;
@@ -25922,89 +26326,98 @@ fn collect_datalist_option_items_into(nodes: &[Node], options: &mut Vec<BrowserD
 
         if element.name == "option" {
             options.push(BrowserDatalistOption {
-                value: browser_option_value(element),
+                value: browser_option_value(element, texts),
                 label: element.attribute("label").map(ToOwned::to_owned),
-                text: browser_option_display_text(element),
+                text: browser_option_display_text(element, texts),
                 disabled: element.attribute("disabled").is_some(),
             });
         } else {
-            collect_datalist_option_items_into(&element.children, options);
+            collect_datalist_option_items_into(&element.children, options, texts);
         }
     }
 }
 
-fn datalist_option_items_by_id(
-    nodes: &[Node],
-    list_id: &str,
-) -> Option<Vec<BrowserDatalistOption>> {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-        if element.name == "datalist" && element.attribute("id") == Some(list_id) {
-            return Some(collect_datalist_option_items(&element.children));
-        }
-        if let Some(options) = datalist_option_items_by_id(&element.children, list_id) {
-            return Some(options);
-        }
-    }
-    None
-}
-
-fn selected_option_value(nodes: &[Node]) -> Option<String> {
+fn selected_option_value(nodes: &[Node], texts: &ProjectionBudget) -> Option<String> {
     let mut first = None;
-    selected_option_value_in(nodes, &mut first).or(first)
+    selected_option_value_in(nodes, &mut first, texts).or(first)
 }
 
-fn selected_option_values(element: &Element) -> Vec<String> {
+/// The values a `<select>` has selected as written, by the standard's
+/// selectedness setting algorithm: one that takes a single value keeps the
+/// last option marked `selected`, and only a drop-down (display size 1) falls
+/// back to its first option when none is marked.
+fn selected_option_values(element: &Element, texts: &ProjectionBudget) -> Vec<String> {
     let mut first = None;
     let mut selected = Vec::new();
-    collect_selected_option_values(&element.children, &mut first, &mut selected);
-    if selected.is_empty() && !browser_multiple(element) {
-        first.into_iter().collect()
-    } else {
-        selected
+    collect_selected_option_values(&element.children, &mut first, &mut selected, texts);
+    if browser_multiple(element) {
+        return selected;
     }
+    let list_box = element
+        .attribute("size")
+        .and_then(|size| size.trim().parse::<usize>().ok())
+        .is_some_and(|size| size > 1);
+    selected
+        .pop()
+        .or_else(|| first.filter(|_| !list_box))
+        .into_iter()
+        .collect()
 }
 
 fn collect_selected_option_values(
     nodes: &[Node],
     first: &mut Option<String>,
     selected: &mut Vec<String>,
+    texts: &ProjectionBudget,
 ) {
     for node in nodes {
         let Node::Element(element) = node else {
             continue;
         };
         if element.name == "option" {
-            let value = browser_option_value(element);
+            // Only the first option and the selected ones are read.
+            let chosen = element.attribute("selected").is_some();
+            if first.is_some() && !chosen {
+                continue;
+            }
+            let value = browser_option_value(element, texts);
             if first.is_none() {
                 *first = Some(value.clone());
             }
-            if element.attribute("selected").is_some() {
+            if chosen {
                 selected.push(value);
             }
-        } else {
-            collect_selected_option_values(&element.children, first, selected);
+        } else if element.name != "select" {
+            collect_selected_option_values(&element.children, first, selected, texts);
         }
     }
 }
 
-fn selected_option_value_in(nodes: &[Node], first: &mut Option<String>) -> Option<String> {
+fn selected_option_value_in(
+    nodes: &[Node],
+    first: &mut Option<String>,
+    texts: &ProjectionBudget,
+) -> Option<String> {
     for node in nodes {
         let Node::Element(element) = node else {
             continue;
         };
         if element.name == "option" {
-            let value = browser_option_value(element);
+            let chosen = element.attribute("selected").is_some();
+            if first.is_some() && !chosen {
+                continue;
+            }
+            let value = browser_option_value(element, texts);
             if first.is_none() {
                 *first = Some(value.clone());
             }
-            if element.attribute("selected").is_some() {
+            if chosen {
                 return Some(value);
             }
-        } else if let Some(value) = selected_option_value_in(&element.children, first) {
-            return Some(value);
+        } else if element.name != "select" {
+            if let Some(value) = selected_option_value_in(&element.children, first, texts) {
+                return Some(value);
+            }
         }
     }
     None
@@ -26032,20 +26445,19 @@ fn browser_input_value(element: &Element) -> Option<String> {
     }
 }
 
-fn browser_option_display_text(element: &Element) -> String {
-    let text = visible_text_for_nodes(&element.children);
-    if text.is_empty() {
-        element.attribute("label").unwrap_or_default().to_string()
-    } else {
-        text
+fn browser_option_display_text(element: &Element, texts: &ProjectionBudget) -> String {
+    match texts.value_text(element, true) {
+        Some(text) if text.is_empty() => element.attribute("label").unwrap_or_default().to_string(),
+        // Unavailable is not the same as empty: the label must not stand in.
+        text => text.unwrap_or_default(),
     }
 }
 
-fn browser_option_value(element: &Element) -> String {
+fn browser_option_value(element: &Element, texts: &ProjectionBudget) -> String {
     element
         .attribute("value")
         .map(ToOwned::to_owned)
-        .unwrap_or_else(|| browser_option_display_text(element))
+        .unwrap_or_else(|| browser_option_display_text(element, texts))
 }
 
 fn is_browser_block_element(name: &str) -> bool {
@@ -26145,256 +26557,340 @@ fn browser_render_display(role: &str) -> &'static str {
     }
 }
 
-fn collect_form_controls_for_form(
-    body_root: &[Node],
-    target_form: &Element,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-    base_href: Option<&str>,
-) -> Vec<BrowserFormControl> {
-    let mut controls = Vec::new();
-    collect_form_controls_for_form_into(
-        body_root,
-        &mut controls,
-        labels,
-        id_texts,
-        base_href,
-        target_form as *const Element,
-        target_form.attribute("id"),
-        None,
-        None,
-        false,
-        body_root,
-    );
-    controls
+/// What one `<form>` owns, in document order.
+#[derive(Default)]
+struct FormMembers<'d> {
+    /// Each control, the text of the `<label>` around it, and whether a
+    /// disabled `<fieldset>` disables it.
+    /// Each control with its wrapping label's text, whether an ancestor
+    /// disables it, and the fieldsets around it.
+    controls: Vec<(&'d Element, Option<Rc<str>>, bool, FieldsetAncestors)>,
+    /// Each fieldset, whether disabled, and whether another is around it.
+    fieldsets: Vec<(&'d Element, bool, bool)>,
+    measurements: Vec<(&'d Element, Option<Rc<str>>)>,
+    objects: Vec<&'d Element>,
+    /// Each `<label>` with text that labels something here.
+    labels: Vec<(&'d Element, Rc<str>)>,
 }
 
-fn collect_form_fieldsets_for_form(
-    body_root: &[Node],
-    target_form: &Element,
-    target_form_id: Option<&str>,
-) -> Vec<BrowserFormFieldset> {
-    let mut fieldsets = Vec::new();
-    collect_form_fieldsets_for_form_into(
-        body_root,
-        &mut fieldsets,
-        target_form as *const Element,
-        target_form_id,
-        None,
-        false,
-    );
-    fieldsets
+/// The body, read once, so that no record has to search it again.
+///
+/// A form's members, a popover's invokers and the element an id names used to
+/// be found by walking the whole body each time: `forms × nodes` work, and,
+/// when ids repeat, `forms × controls` records (CWE-407, CWE-400). An id
+/// names the **first** element that carries it, as in `getElementById`, so
+/// `form=f` gives a control to one form however many are called `f`.
+struct BodyIndex<'d> {
+    budget: &'d ProjectionBudget,
+    by_id: HashMap<&'d str, &'d Element>,
+    datalists: DatalistIndex<'d>,
+    /// By the id each element's `popovertarget=` or `commandfor=` names.
+    invokers: HashMap<String, Vec<&'d Element>>,
+    /// The form controls that have a `<datalist>` ancestor.
+    datalist_controls: HashSet<*const Element>,
+    forms: HashMap<*const Element, FormMembers<'d>>,
+    referenced_costs: RefCell<HashMap<*const Element, usize>>,
+    no_members: FormMembers<'d>,
 }
 
-fn collect_form_measurements_for_form(
-    body_root: &[Node],
-    target_form: &Element,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-) -> Vec<BrowserFormMeasurement> {
-    let mut measurements = Vec::new();
-    collect_form_measurements_for_form_into(
-        body_root,
-        &mut measurements,
-        labels,
-        id_texts,
-        target_form as *const Element,
-        None,
-        None,
-    );
-    measurements
+/// The fieldsets around an element, innermost first. Elements under the same
+/// fieldsets share one chain.
+type FieldsetAncestors = Option<Rc<FieldsetChain>>;
+
+struct FieldsetChain {
+    /// The form that lists this fieldset, and where in its list.
+    form: *const Element,
+    position: usize,
+    /// How many links the chain has from here outwards.
+    length: usize,
+    outer: FieldsetAncestors,
 }
 
-fn collect_form_objects_for_form(
-    body_root: &[Node],
-    target_form: &Element,
-    id_texts: &[(String, String)],
-    base_href: Option<&str>,
-) -> Vec<BrowserFormObject> {
-    let mut objects = Vec::new();
-    collect_form_objects_for_form_into(
-        body_root,
-        &mut objects,
-        id_texts,
-        base_href,
-        target_form as *const Element,
-        target_form.attribute("id"),
-        None,
-    );
-    objects
+/// The fieldsets around each control of one form, in the order of its
+/// controls.
+struct ControlFieldsets {
+    form: *const Element,
+    controls: Vec<FieldsetAncestors>,
+    /// How many of the form's controls, from the first, also get the records
+    /// that repeat the form's own attributes.
+    described: usize,
 }
 
-fn collect_form_objects_for_form_into(
-    nodes: &[Node],
-    objects: &mut Vec<BrowserFormObject>,
-    id_texts: &[(String, String)],
-    base_href: Option<&str>,
-    target_form: *const Element,
-    target_form_id: Option<&str>,
-    current_form: Option<*const Element>,
-) {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
+/// What an element's ancestors mean for form association.
+#[derive(Clone, Default)]
+struct FormContext {
+    form: Option<*const Element>,
+    label_text: Option<Rc<str>>,
+    disabled: bool,
+    fieldsets: FieldsetAncestors,
+    /// Whether a `<datalist>` is around it, which bars a control from
+    /// submission and validation.
+    in_datalist: bool,
+}
 
-        let element_form = if element.name == "form" {
-            Some(element as *const Element)
-        } else {
-            current_form
-        };
+/// A `<label>` waiting for every control to have found its form.
+struct PendingLabel<'d> {
+    element: &'d Element,
+    text: Rc<str>,
+    form: Option<*const Element>,
+}
 
-        if element.name == "object" {
-            let form_owner = browser_form_owner(element);
-            let associated_with_target = match form_owner.as_deref() {
-                Some(owner) => target_form_id.is_some_and(|form_id| form_id == owner),
-                None => current_form.is_some_and(|form| form == target_form),
+impl<'d> BodyIndex<'d> {
+    fn new(nodes: &'d [Node], budget: &'d ProjectionBudget) -> Self {
+        let mut by_id = HashMap::new();
+        let mut invokers: HashMap<String, Vec<&Element>> = HashMap::new();
+        // Ids name elements of the document: `<template>` contents are not.
+        let mut pending: Vec<&Node> = nodes.iter().rev().collect();
+        while let Some(node) = pending.pop() {
+            let Node::Element(element) = node else {
+                continue;
             };
-
-            if associated_with_target {
-                objects.push(browser_form_object(element, id_texts, base_href));
+            if let Some(id) = element.attribute("id") {
+                by_id.entry(id).or_insert(element);
+            }
+            if element.name != "template" {
+                pending.extend(element.children.iter().rev());
             }
         }
+        for element in projection::elements(nodes) {
+            let target = browser_popover_target(element);
+            let command_for = browser_command_for(element);
+            if let Some(command_for) = command_for.filter(|id| Some(id) != target.as_ref()) {
+                invokers.entry(command_for).or_default().push(element);
+            }
+            if let Some(target) = target {
+                invokers.entry(target).or_default().push(element);
+            }
+        }
+        let mut index = Self {
+            budget,
+            by_id,
+            datalists: DatalistIndex::new(nodes, budget),
+            invokers,
+            datalist_controls: HashSet::new(),
+            forms: HashMap::new(),
+            referenced_costs: RefCell::default(),
+            no_members: FormMembers::default(),
+        };
+        index.assign_form_members(nodes);
+        index
+    }
 
-        for child in &element.children {
-            collect_form_objects_for_form_into(
-                std::slice::from_ref(child),
-                objects,
-                id_texts,
-                base_href,
-                target_form,
-                target_form_id,
-                element_form,
-            );
+    fn members(&self, form: &Element) -> &FormMembers<'d> {
+        self.forms
+            .get(&(form as *const Element))
+            .unwrap_or(&self.no_members)
+    }
+
+    /// What one more copy of `element` and everything under it would hold.
+    /// The element is counted too: one with no children still has attributes
+    /// that each reference repeats. A URL value is also resolved once per
+    /// reference, so each is charged `base_len` for the base it may take in.
+    /// One projection has one base, so the first answer can be remembered.
+    fn referenced_cost(&self, element: &'d Element, base_len: usize) -> usize {
+        *self
+            .referenced_costs
+            .borrow_mut()
+            .entry(element as *const Element)
+            .or_insert_with(|| {
+                let links = std::iter::once(element)
+                    .chain(projection::elements(&element.children))
+                    .filter(|element| browser_item_value_url(element).is_some())
+                    .count();
+                CopyBudget::element_subtree_cost(element)
+                    .saturating_add(links.saturating_mul(base_len))
+            })
+    }
+
+    /// The form that `element`'s `form=` names, or the one around it.
+    fn form_of(&self, element: &Element, around: Option<*const Element>) -> Option<*const Element> {
+        match browser_form_owner(element) {
+            Some(owner) => self
+                .by_id
+                .get(owner.as_str())
+                .filter(|owner| owner.name == "form")
+                .map(|&owner| owner as *const Element),
+            None => around,
         }
     }
-}
 
-fn collect_form_measurements_for_form_into(
-    nodes: &[Node],
-    measurements: &mut Vec<BrowserFormMeasurement>,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-    target_form: *const Element,
-    current_form: Option<*const Element>,
-    current_label_text: Option<&str>,
-) {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-
-        let element_form = if element.name == "form" {
-            Some(element as *const Element)
-        } else {
-            current_form
-        };
-        let element_label_text = (element.name == "label")
-            .then(|| visible_text_for_nodes(&element.children))
-            .filter(|text| !text.is_empty());
-        let child_label_text = element_label_text.as_deref().or(current_label_text);
-
-        if is_browser_form_measurement_element(&element.name)
-            && current_form.is_some_and(|form| form == target_form)
-        {
-            measurements.push(browser_form_measurement(
-                element,
-                labels,
-                id_texts,
-                current_label_text,
-            ));
-        }
-
-        for child in &element.children {
-            collect_form_measurements_for_form_into(
-                std::slice::from_ref(child),
-                measurements,
-                labels,
-                id_texts,
-                target_form,
-                element_form,
-                child_label_text,
-            );
-        }
-    }
-}
-
-fn collect_form_fieldsets_for_form_into(
-    nodes: &[Node],
-    fieldsets: &mut Vec<BrowserFormFieldset>,
-    target_form: *const Element,
-    target_form_id: Option<&str>,
-    current_form: Option<*const Element>,
-    disabled_fieldset_ancestor: bool,
-) {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-
-        let element_form = if element.name == "form" {
-            Some(element as *const Element)
-        } else {
-            current_form
-        };
-
-        if element.name == "fieldset" {
-            let form_owner = browser_form_owner(element);
-            let associated_with_target = match form_owner.as_deref() {
-                Some(owner) => target_form_id.is_some_and(|form_id| form_id == owner),
-                None => current_form.is_some_and(|form| form == target_form),
+    /// One walk that gives every form its members. The walk keeps its own
+    /// stack, so it does not depend on how deep the tree is.
+    fn assign_form_members(&mut self, nodes: &'d [Node]) {
+        // The first control, and the first measurement, with each id.
+        let mut control_ids: HashMap<&str, *const Element> = HashMap::new();
+        let mut measurement_ids: HashMap<&str, *const Element> = HashMap::new();
+        let mut labels: Vec<PendingLabel<'d>> = Vec::new();
+        // The nodes still to visit, each with its context, next one last.
+        let mut stack: Vec<(&Node, FormContext)> = nodes
+            .iter()
+            .rev()
+            .map(|node| (node, FormContext::default()))
+            .collect();
+        while let Some((node, context)) = stack.pop() {
+            let Node::Element(element) = node else {
+                continue;
             };
+            // What is in a `<template>` is not in the document: no form has it.
+            if element.name == "template" {
+                continue;
+            }
+            let form = if element.name == "form" {
+                Some(element as *const Element)
+            } else {
+                context.form
+            };
+            let mut label_text = context.label_text.clone();
+            if element.name == "label" {
+                let text = self.budget.visible_text(element);
+                // As in the content tree, a label inside a label repeats text.
+                if !text.is_empty() && (label_text.is_none() || self.budget.copy(text.len())) {
+                    let text: Rc<str> = text.into();
+                    label_text = Some(Rc::clone(&text));
+                    labels.push(PendingLabel {
+                        element,
+                        text,
+                        form,
+                    });
+                }
+            }
+            if is_browser_form_control_element(&element.name) {
+                if let Some(owner) = self.form_of(element, context.form) {
+                    if let Some(id) = element.attribute("id") {
+                        control_ids.entry(id).or_insert(owner);
+                    }
+                    self.forms.entry(owner).or_default().controls.push((
+                        element,
+                        context.label_text.clone(),
+                        context.disabled,
+                        context.fieldsets.clone(),
+                    ));
+                    if context.in_datalist {
+                        self.datalist_controls.insert(element);
+                    }
+                }
+            }
+            let mut fieldsets = context.fieldsets.clone();
+            if element.name == "fieldset" {
+                if let Some(owner) = self.form_of(element, context.form) {
+                    let listed = &mut self.forms.entry(owner).or_default().fieldsets;
+                    fieldsets = Some(Rc::new(FieldsetChain {
+                        form: owner,
+                        position: listed.len(),
+                        length: context.fieldsets.as_ref().map_or(0, |chain| chain.length) + 1,
+                        outer: context.fieldsets.clone(),
+                    }));
+                    listed.push((element, context.disabled, context.fieldsets.is_some()));
+                }
+            }
+            if element.name == "object" {
+                if let Some(owner) = self.form_of(element, context.form) {
+                    self.forms.entry(owner).or_default().objects.push(element);
+                }
+            }
+            if is_browser_form_measurement_element(&element.name) {
+                if let Some(owner) = context.form {
+                    if let Some(id) = element.attribute("id") {
+                        measurement_ids.entry(id).or_insert(owner);
+                    }
+                    self.forms
+                        .entry(owner)
+                        .or_default()
+                        .measurements
+                        .push((element, context.label_text.clone()));
+                }
+            }
 
-            if associated_with_target {
-                fieldsets.push(browser_form_fieldset(
-                    element,
-                    target_form_id,
-                    disabled_fieldset_ancestor,
+            // Under a disabled `<fieldset>`, its first legend stays enabled.
+            let disables = element.name == "fieldset" && element.attribute("disabled").is_some();
+            let first_legend = disables
+                .then(|| first_direct_child_named(element, "legend"))
+                .flatten();
+            for child in element.children.iter().rev() {
+                let in_first_legend = matches!(
+                    child,
+                    Node::Element(child) if first_legend
+                        .is_some_and(|legend| std::ptr::eq(legend, child as *const Element))
+                );
+                stack.push((
+                    child,
+                    FormContext {
+                        form,
+                        label_text: label_text.clone(),
+                        disabled: context.disabled || (disables && !in_first_legend),
+                        fieldsets: fieldsets.clone(),
+                        in_datalist: context.in_datalist || element.name == "datalist",
+                    },
                 ));
             }
         }
 
-        let disabled_fieldset =
-            element.name == "fieldset" && element.attribute("disabled").is_some();
-        let first_legend = if disabled_fieldset {
-            first_direct_child_named(element, "legend")
-        } else {
-            None
-        };
-
-        for child in &element.children {
-            let child_disabled_fieldset_ancestor = match child {
-                Node::Element(child_element)
-                    if disabled_fieldset
-                        && first_legend.is_some_and(|legend| {
-                            std::ptr::eq(legend, child_element as *const Element)
-                        }) =>
-                {
-                    disabled_fieldset_ancestor
-                }
-                _ => disabled_fieldset_ancestor || disabled_fieldset,
+        for PendingLabel {
+            element,
+            text,
+            form,
+        } in labels
+        {
+            let owner = match element.attribute("for") {
+                Some(id) => control_ids
+                    .get(id)
+                    .or_else(|| measurement_ids.get(id))
+                    .copied(),
+                None => first_labelable_descendant(element)
+                    .and_then(|control| self.form_of(control, form)),
             };
-
-            collect_form_fieldsets_for_form_into(
-                std::slice::from_ref(child),
-                fieldsets,
-                target_form,
-                target_form_id,
-                element_form,
-                child_disabled_fieldset_ancestor,
-            );
+            if let Some(owner) = owner {
+                self.forms
+                    .entry(owner)
+                    .or_default()
+                    .labels
+                    .push((element, text));
+            }
         }
     }
 }
 
+fn browser_form_datalists(
+    body: &BodyIndex<'_>,
+    controls: &[BrowserFormControl],
+) -> Vec<BrowserFormDatalist> {
+    let mut datalists: Vec<BrowserFormDatalist> = Vec::new();
+    // Where each id is listed, or `None` for an id that names no datalist.
+    let mut listed: HashMap<&str, Option<usize>> = HashMap::new();
+    for control in controls {
+        let Some(list_id) = control.list.as_deref() else {
+            continue;
+        };
+        let index = *listed.entry(list_id).or_insert_with(|| {
+            body.by_id
+                .get(list_id)
+                .filter(|element| element.name == "datalist")
+                .map(|_| {
+                    datalists.push(BrowserFormDatalist {
+                        id: Some(list_id.to_string()),
+                        control_ids: Vec::new(),
+                        control_names: Vec::new(),
+                        options: body.datalists.items(list_id),
+                    });
+                    datalists.len() - 1
+                })
+        });
+        if let Some(datalist) = index.map(|index| &mut datalists[index]) {
+            datalist.control_ids.extend(control.id.clone());
+            datalist.control_names.extend(control.name.clone());
+        }
+    }
+    datalists
+}
+
 fn browser_form(
-    body_root: &[Node],
+    body: &BodyIndex<'_>,
     element: &Element,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
     base_href: Option<&str>,
     base_target: Option<&str>,
-) -> BrowserForm {
+) -> (BrowserForm, ControlFieldsets) {
     let action = element.attribute("action").map(ToOwned::to_owned);
     let resolved_action = action
         .as_deref()
@@ -26412,24 +26908,84 @@ fn browser_form(
     let accept_charset = element.attribute("accept-charset").map(ToOwned::to_owned);
     let autocomplete = element.attribute("autocomplete").map(ToOwned::to_owned);
     let novalidate = element.attribute("novalidate").is_some();
-    let controls = collect_form_controls_for_form(body_root, element, labels, id_texts, base_href);
-    let fieldsets = collect_form_fieldsets_for_form(body_root, element, element.attribute("id"));
-    let measurements = collect_form_measurements_for_form(body_root, element, labels, id_texts);
-    let object_controls = collect_form_objects_for_form(body_root, element, id_texts, base_href);
-    let form_labels = collect_form_labels_for_form(
-        body_root,
-        element,
-        element.attribute("id"),
-        &controls,
-        &measurements,
+    let members = body.members(element);
+    // The records derived from a control repeat the form's own attributes, so
+    // each costs what those hold. Past the budget they are left out. The
+    // controls themselves are never dropped: they are what the form submits.
+    // Names count too: an `on...` attribute's name is listed with each control.
+    let form_bytes = element.attributes.iter().fold(
+        base_href.map_or(0, str::len) + base_target.map_or(0, str::len),
+        |total: usize, attribute| {
+            total.saturating_add(attribute.name.len() + attribute.value.len())
+        },
     );
-    let datalists = browser_form_datalists(body_root, &controls);
+    let mut controls = Vec::new();
+    let mut around = ControlFieldsets {
+        form: element as *const Element,
+        controls: Vec::new(),
+        described: 0,
+    };
+    for &(control, ref label_text, disabled, ref fieldsets) in &members.controls {
+        if body.budget.copy(form_bytes) {
+            around.described += 1;
+        }
+        let mut record = browser_form_control(
+            control,
+            labels,
+            id_texts,
+            base_href,
+            label_text.as_deref(),
+            disabled,
+            body,
+        );
+        if body
+            .datalist_controls
+            .contains(&(control as *const Element))
+        {
+            record.successful = false;
+            record.submission_values = Vec::new();
+            record.will_validate = false;
+            record.validation_barred_reason = Some(DATALIST_ANCESTOR_BARRED.to_string());
+        }
+        controls.push(record);
+        around.controls.push(fieldsets.clone());
+    }
+    let fieldsets = members
+        .fieldsets
+        .iter()
+        .map(|&(fieldset, disabled, nested)| {
+            let mut record =
+                browser_form_fieldset(fieldset, element.attribute("id"), disabled, body.budget);
+            // A nested fieldset lists controls that the one around it lists
+            // too, so what it repeats is charged.
+            let repeated = record.control_ids.iter().chain(&record.control_names);
+            if nested && !body.budget.copy(projection::strings_cost(repeated)) {
+                record.control_ids = Vec::new();
+                record.control_names = Vec::new();
+            }
+            record
+        })
+        .collect();
+    let measurements: Vec<_> = members
+        .measurements
+        .iter()
+        .map(|(measurement, label_text)| {
+            browser_form_measurement(measurement, labels, id_texts, label_text.as_deref())
+        })
+        .collect();
+    let object_controls = members
+        .objects
+        .iter()
+        .map(|object| browser_form_object(object, id_texts, base_href))
+        .collect();
+    let form_labels = browser_form_labels(members, &controls, &measurements);
+    let datalists = browser_form_datalists(body, &controls);
     let selects = browser_form_selects(&controls);
-    let outputs = browser_form_outputs(&controls);
+    let outputs = browser_form_outputs(&controls, body.budget);
     let successful_controls = browser_form_successful_controls(&controls);
     let validation_controls = browser_form_validation_controls(&controls);
     let buttons = browser_form_buttons(
-        &controls,
+        &controls[..around.described],
         action.as_deref(),
         resolved_action.as_deref(),
         &method,
@@ -26439,11 +26995,12 @@ fn browser_form(
         novalidate,
     );
     let text_entries = browser_form_text_entries(&controls);
-    let choice_controls = browser_form_choice_controls(&controls, element.attribute("id"));
+    let choice_controls =
+        browser_form_choice_controls(&controls, element.attribute("id"), body.budget);
     let file_controls = browser_form_file_controls(&controls);
     let hidden_controls = browser_form_hidden_controls(&controls);
     let image_controls = browser_form_image_controls(
-        &controls,
+        &controls[..around.described],
         action.as_deref(),
         resolved_action.as_deref(),
         &method,
@@ -26453,7 +27010,7 @@ fn browser_form(
         novalidate,
     );
     let submitters = browser_form_submitters(
-        &controls,
+        &controls[..around.described],
         action.as_deref(),
         resolved_action.as_deref(),
         &method,
@@ -26462,7 +27019,7 @@ fn browser_form(
         base_target,
         novalidate,
     );
-    BrowserForm {
+    let form = BrowserForm {
         id: element.attribute("id").map(ToOwned::to_owned),
         action,
         resolved_action,
@@ -26506,7 +27063,8 @@ fn browser_form(
         image_controls,
         controls,
         submitters,
-    }
+    };
+    (form, around)
 }
 
 fn browser_form_policy_descriptor(form: &BrowserForm) -> BrowserFormPolicyDescriptor {
@@ -26557,23 +27115,29 @@ fn browser_form_policy_submitter_descriptor(
     }
 }
 
-fn browser_form_control_descriptors(forms: &[BrowserForm]) -> Vec<BrowserFormControlDescriptor> {
-    forms
-        .iter()
-        .flat_map(|form| {
-            form.controls
-                .iter()
-                .map(|control| browser_form_control_descriptor(form, control))
-        })
-        .collect()
+fn browser_form_control_descriptors(
+    forms: &[BrowserForm],
+    form_fieldsets: &[ControlFieldsets],
+    budget: &ProjectionBudget,
+) -> Vec<BrowserFormControlDescriptor> {
+    let mut descriptors = Vec::new();
+    for (form, around) in forms.iter().zip(form_fieldsets) {
+        let relations = FormRelations::new(form, around);
+        descriptors.extend(form.controls.iter().take(around.described).enumerate().map(
+            |(index, control)| browser_form_control_descriptor(&relations, index, control, budget),
+        ));
+    }
+    descriptors
 }
 
 fn browser_form_control_descriptor(
-    form: &BrowserForm,
+    relations: &FormRelations<'_>,
+    index: usize,
     control: &BrowserFormControl,
+    budget: &ProjectionBudget,
 ) -> BrowserFormControlDescriptor {
-    let fieldset_ids = browser_form_association_fieldset_ids(form, control);
-    let fieldset_legends = browser_form_association_fieldset_legends(form, control);
+    let form = relations.form;
+    let (fieldset_ids, fieldset_legends) = relations.fieldsets(index, budget);
     let control_block_reasons = browser_form_control_block_reasons(control);
 
     BrowserFormControlDescriptor {
@@ -26681,25 +27245,35 @@ fn browser_form_control_descriptor_element(control: &BrowserFormControl) -> Stri
 
 fn browser_form_association_descriptors(
     forms: &[BrowserForm],
+    form_fieldsets: &[ControlFieldsets],
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserFormAssociationDescriptor> {
-    forms
-        .iter()
-        .flat_map(|form| {
-            form.controls
-                .iter()
-                .map(|control| browser_form_association_descriptor(form, control))
-        })
-        .collect()
+    let mut descriptors = Vec::new();
+    for (form, around) in forms.iter().zip(form_fieldsets) {
+        let relations = FormRelations::new(form, around);
+        descriptors.extend(form.controls.iter().take(around.described).enumerate().map(
+            |(index, control)| {
+                browser_form_association_descriptor(&relations, index, control, budget)
+            },
+        ));
+    }
+    descriptors
 }
 
 fn browser_form_association_descriptor(
-    form: &BrowserForm,
+    relations: &FormRelations<'_>,
+    index: usize,
     control: &BrowserFormControl,
+    budget: &ProjectionBudget,
 ) -> BrowserFormAssociationDescriptor {
-    let fieldset_ids = browser_form_association_fieldset_ids(form, control);
-    let fieldset_legends = browser_form_association_fieldset_legends(form, control);
-    let datalist_option_count = browser_form_association_datalist_option_count(form, control);
-    let output_targets = browser_output_for_controls(&form.controls, control);
+    let form = relations.form;
+    let (fieldset_ids, fieldset_legends) = relations.fieldsets(index, budget);
+    let datalist_option_count = control
+        .list
+        .as_deref()
+        .and_then(|list| relations.option_counts.get(list).copied())
+        .unwrap_or_default();
+    let output_targets = relations.output_targets(control, budget);
     let output_target_ids = output_targets
         .iter()
         .filter_map(|target| target.id.clone())
@@ -26712,7 +27286,7 @@ fn browser_form_association_descriptor(
         .iter()
         .map(|target| target.control_type.clone())
         .collect();
-    let referenced_by_output_ids = browser_form_association_referenced_by_output_ids(form, control);
+    let referenced_by_output_ids = relations.referencing_outputs(control, budget);
 
     BrowserFormAssociationDescriptor {
         form_id: form.id.clone(),
@@ -26778,78 +27352,177 @@ fn browser_form_association_explicit_owner(
     control.form_owner.is_some()
 }
 
-fn browser_form_association_fieldset_ids(
-    form: &BrowserForm,
-    control: &BrowserFormControl,
-) -> Vec<String> {
-    form.fieldsets
-        .iter()
-        .filter(|fieldset| browser_fieldset_contains_control(fieldset, control))
-        .filter_map(|fieldset| fieldset.id.clone())
-        .collect()
+/// The relations within one form, indexed once so that describing each of its
+/// controls does not search the form again.
+struct FormRelations<'f> {
+    form: &'f BrowserForm,
+    control_ids: HashMap<&'f str, &'f BrowserFormControl>,
+    /// The fieldsets around each control.
+    around: &'f ControlFieldsets,
+    option_counts: HashMap<&'f str, usize>,
+    /// Positions in `form.outputs`, by the control id or name they compute from.
+    outputs_by_id: HashMap<&'f str, Vec<usize>>,
+    outputs_by_name: HashMap<&'f str, Vec<usize>>,
 }
 
-fn browser_form_association_fieldset_legends(
-    form: &BrowserForm,
-    control: &BrowserFormControl,
-) -> Vec<String> {
-    form.fieldsets
-        .iter()
-        .filter(|fieldset| browser_fieldset_contains_control(fieldset, control))
-        .filter_map(|fieldset| fieldset.legend.clone())
-        .collect()
+/// Add `position` under each of `keys`, once however often a key repeats.
+fn index_positions<'f>(
+    index: &mut HashMap<&'f str, Vec<usize>>,
+    keys: &'f [String],
+    position: usize,
+) {
+    for key in keys {
+        let positions = index.entry(key.as_str()).or_default();
+        if positions.last() != Some(&position) {
+            positions.push(position);
+        }
+    }
 }
 
-fn browser_fieldset_contains_control(
-    fieldset: &BrowserFormFieldset,
+/// The positions listed under `id` or `name`, in order, each once.
+fn positions_for(
+    by_id: &HashMap<&str, Vec<usize>>,
+    by_name: &HashMap<&str, Vec<usize>>,
     control: &BrowserFormControl,
-) -> bool {
-    control.id.as_deref().is_some_and(|id| {
-        fieldset
-            .control_ids
+) -> Vec<usize> {
+    let listed = |index: &HashMap<&str, Vec<usize>>, key: Option<&str>| {
+        key.and_then(|key| index.get(key).cloned())
+            .unwrap_or_default()
+    };
+    let mut positions = listed(by_id, control.id.as_deref());
+    positions.extend(listed(by_name, control.name.as_deref()));
+    positions.sort_unstable();
+    positions.dedup();
+    positions
+}
+
+impl<'f> FormRelations<'f> {
+    fn new(form: &'f BrowserForm, around: &'f ControlFieldsets) -> Self {
+        let mut control_ids = HashMap::new();
+        for control in &form.controls {
+            if let Some(id) = control.id.as_deref() {
+                control_ids.entry(id).or_insert(control);
+            }
+        }
+        let mut option_counts = HashMap::new();
+        for datalist in &form.datalists {
+            if let Some(id) = datalist.id.as_deref() {
+                option_counts.entry(id).or_insert(datalist.options.len());
+            }
+        }
+        let mut outputs_by_id = HashMap::new();
+        let mut outputs_by_name = HashMap::new();
+        for (position, output) in form.outputs.iter().enumerate() {
+            index_positions(&mut outputs_by_id, &output.for_control_ids, position);
+            index_positions(&mut outputs_by_name, &output.for_control_names, position);
+        }
+        Self {
+            form,
+            control_ids,
+            around,
+            option_counts,
+            outputs_by_id,
+            outputs_by_name,
+        }
+    }
+
+    /// The ids and legends of the fieldsets around the control at `index`
+    /// that share its form, outermost first. Membership is by ancestry, not
+    /// by the control's id or name. (A fieldset's `elements` in the standard
+    /// also ignores form owners; these lists do not.) Each control repeats
+    /// them, so they are copied only within the budget.
+    fn fieldsets(&self, index: usize, budget: &ProjectionBudget) -> (Vec<String>, Vec<String>) {
+        let mut link = self.around.controls.get(index).and_then(Option::as_deref);
+        // The walk and both lists are as long as the chain, so they are paid
+        // for before the walk is made.
+        let length = link.map_or(0, |chain| chain.length);
+        if !budget.copy(length.saturating_mul(2 * std::mem::size_of::<String>())) {
+            return Default::default();
+        }
+        let mut fieldsets: Vec<&BrowserFormFieldset> = Vec::new();
+        while let Some(chain) = link {
+            projection::work(1);
+            if std::ptr::eq(chain.form, self.around.form) {
+                fieldsets.extend(self.form.fieldsets.get(chain.position));
+            }
+            link = chain.outer.as_deref();
+        }
+        fieldsets.reverse();
+        let ids = fieldsets.iter().filter_map(|fieldset| fieldset.id.as_ref());
+        let legends = fieldsets
             .iter()
-            .any(|control_id| control_id == id)
-    }) || control.name.as_deref().is_some_and(|name| {
-        fieldset
-            .control_names
-            .iter()
-            .any(|control_name| control_name == name)
-    })
+            .filter_map(|fieldset| fieldset.legend.as_ref());
+        let cost = projection::strings_cost(ids.clone().chain(legends.clone()));
+        if !budget.copy(cost) {
+            return Default::default();
+        }
+        (ids.cloned().collect(), legends.cloned().collect())
+    }
+
+    /// The controls that `control`'s `for=` names, each once.
+    fn output_targets(
+        &self,
+        control: &BrowserFormControl,
+        budget: &ProjectionBudget,
+    ) -> Vec<&'f BrowserFormControl> {
+        output_targets(&self.control_ids, control, budget)
+    }
+
+    /// The ids of the outputs that compute from `control`.
+    fn referencing_outputs(
+        &self,
+        control: &BrowserFormControl,
+        budget: &ProjectionBudget,
+    ) -> Vec<String> {
+        // Many outputs may name one control and many controls share a name, so
+        // the lists are sized before they are gathered.
+        let listed = |index: &HashMap<&str, Vec<usize>>, key: Option<&str>| {
+            key.and_then(|key| index.get(key)).map_or(0, Vec::len)
+        };
+        let entries = listed(&self.outputs_by_id, control.id.as_deref())
+            .saturating_add(listed(&self.outputs_by_name, control.name.as_deref()));
+        if !budget.copy(entries.saturating_mul(std::mem::size_of::<String>())) {
+            return Vec::new();
+        }
+        let ids: Vec<&String> = positions_for(&self.outputs_by_id, &self.outputs_by_name, control)
+            .into_iter()
+            .filter_map(|position| self.form.outputs[position].id.as_ref())
+            .collect();
+        if !budget.copy(projection::strings_cost(ids.iter().copied())) {
+            return Vec::new();
+        }
+        ids.into_iter().cloned().collect()
+    }
 }
 
-fn browser_form_association_datalist_option_count(
-    form: &BrowserForm,
-    control: &BrowserFormControl,
-) -> usize {
-    control
-        .list
-        .as_deref()
-        .and_then(|list| {
-            form.datalists
-                .iter()
-                .find(|datalist| datalist.id.as_deref() == Some(list))
-        })
-        .map(|datalist| datalist.options.len())
-        .unwrap_or_default()
-}
-
-fn browser_form_association_referenced_by_output_ids(
-    form: &BrowserForm,
-    control: &BrowserFormControl,
-) -> Vec<String> {
-    form.outputs
+/// The controls an output's `for=` names, each once. Their ids, names and
+/// types are repeated into every output, so they are taken within the budget.
+fn output_targets<'f>(
+    control_ids: &HashMap<&str, &'f BrowserFormControl>,
+    output: &BrowserFormControl,
+    budget: &ProjectionBudget,
+) -> Vec<&'f BrowserFormControl> {
+    let mut seen = HashSet::new();
+    let targets: Vec<&BrowserFormControl> = output
+        .output_for
         .iter()
-        .filter(|output| {
-            control
+        .filter(|token| seen.insert(token.as_str()))
+        .filter_map(|token| control_ids.get(token.as_str()).copied())
+        .collect();
+    let cost = targets.iter().fold(0, |total: usize, target| {
+        total.saturating_add(projection::strings_cost(
+            target
                 .id
-                .as_deref()
-                .is_some_and(|id| output.for_control_ids.iter().any(|target| target == id))
-                || control.name.as_deref().is_some_and(|name| {
-                    output.for_control_names.iter().any(|target| target == name)
-                })
-        })
-        .filter_map(|output| output.id.clone())
-        .collect()
+                .iter()
+                .chain(&target.name)
+                .chain(std::iter::once(&target.control_type)),
+        ))
+    });
+    if budget.copy(cost) {
+        targets
+    } else {
+        Vec::new()
+    }
 }
 
 fn browser_form_association_element(control: &BrowserFormControl) -> String {
@@ -26861,12 +27534,17 @@ fn browser_form_association_element(control: &BrowserFormControl) -> String {
     }
 }
 
-fn browser_form_autofill_descriptors(forms: &[BrowserForm]) -> Vec<BrowserFormAutofillDescriptor> {
+fn browser_form_autofill_descriptors(
+    forms: &[BrowserForm],
+    around: &[ControlFieldsets],
+) -> Vec<BrowserFormAutofillDescriptor> {
     forms
         .iter()
-        .flat_map(|form| {
+        .zip(around)
+        .flat_map(|(form, around)| {
             form.controls
                 .iter()
+                .take(around.described)
                 .filter_map(|control| browser_form_autofill_descriptor(form, control))
         })
         .collect()
@@ -27131,12 +27809,15 @@ fn browser_form_autofill_element(control: &BrowserFormControl) -> String {
 
 fn browser_form_submission_descriptors(
     forms: &[BrowserForm],
+    around: &[ControlFieldsets],
 ) -> Vec<BrowserFormSubmissionDescriptor> {
     forms
         .iter()
-        .flat_map(|form| {
+        .zip(around)
+        .flat_map(|(form, around)| {
             form.controls
                 .iter()
+                .take(around.described)
                 .filter_map(|control| browser_form_submission_descriptor(form, control))
         })
         .collect()
@@ -27212,12 +27893,17 @@ fn browser_form_submission_element(control: &BrowserFormControl) -> String {
     }
 }
 
-fn browser_form_reset_descriptors(forms: &[BrowserForm]) -> Vec<BrowserFormResetDescriptor> {
+fn browser_form_reset_descriptors(
+    forms: &[BrowserForm],
+    around: &[ControlFieldsets],
+) -> Vec<BrowserFormResetDescriptor> {
     forms
         .iter()
-        .flat_map(|form| {
+        .zip(around)
+        .flat_map(|(form, around)| {
             form.controls
                 .iter()
+                .take(around.described)
                 .filter_map(|control| browser_form_reset_descriptor(form, control))
         })
         .collect()
@@ -27372,13 +28058,28 @@ fn browser_reset_event(handler: &str) -> bool {
 
 fn browser_form_validation_descriptors(
     forms: &[BrowserForm],
+    around: &[ControlFieldsets],
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserFormValidationDescriptor> {
     forms
         .iter()
-        .flat_map(|form| {
-            form.controls
-                .iter()
-                .filter_map(|control| browser_form_validation_descriptor(form, control))
+        .zip(around)
+        .flat_map(|(form, around)| {
+            // Gathered once for the form, then repeated for each control.
+            let ids = browser_form_submitter_ids(form);
+            let novalidate_ids = browser_form_submitter_novalidate_ids(form);
+            let cost = projection::strings_cost(ids.iter().chain(&novalidate_ids));
+            let described = form.controls.iter().take(around.described);
+            described.filter_map(move |control| {
+                let first = novalidate_ids.first();
+                let mut descriptor = browser_form_validation_descriptor(form, control, first)?;
+                // Controls times submitters, so charged for each control.
+                if budget.copy(cost) {
+                    descriptor.submitter_ids = ids.clone();
+                    descriptor.submitter_novalidate_ids = novalidate_ids.clone();
+                }
+                Some(descriptor)
+            })
         })
         .collect()
 }
@@ -27386,14 +28087,16 @@ fn browser_form_validation_descriptors(
 fn browser_form_validation_descriptor(
     form: &BrowserForm,
     control: &BrowserFormControl,
+    // Found once for the form; searching for it per control is quadratic.
+    novalidate_id: Option<&String>,
 ) -> Option<BrowserFormValidationDescriptor> {
     if !browser_form_control_has_validation_state(control) {
         return None;
     }
 
     let validation_block_reasons = browser_form_validation_block_reasons(control);
-    let submitter_ids = browser_form_submitter_ids(form);
-    let submitter_novalidate_ids = browser_form_submitter_novalidate_ids(form);
+    // Only whether there is one decides the kind. The lists themselves are
+    // the caller's to fill in, within its budget.
     Some(BrowserFormValidationDescriptor {
         form_id: form.id.clone(),
         form_name: form.name.clone(),
@@ -27406,7 +28109,7 @@ fn browser_form_validation_descriptor(
         validation_kind: browser_form_validation_kind(
             control,
             form.novalidate,
-            &submitter_novalidate_ids,
+            novalidate_id.map_or(&[], std::slice::from_ref),
         ),
         text: control.text.clone(),
         accessible_name: control
@@ -27426,8 +28129,8 @@ fn browser_form_validation_descriptor(
         validation_barred_reason: control.validation_barred_reason.clone(),
         validation_blocked: !validation_block_reasons.is_empty(),
         validation_block_reasons,
-        submitter_ids,
-        submitter_novalidate_ids,
+        submitter_ids: Vec::new(),
+        submitter_novalidate_ids: Vec::new(),
     })
 }
 
@@ -27506,130 +28209,88 @@ fn browser_form_submitter_novalidate_ids(form: &BrowserForm) -> Vec<String> {
         .collect()
 }
 
-fn collect_form_labels_for_form(
-    body_root: &[Node],
-    target_form: &Element,
-    target_form_id: Option<&str>,
+/// The labels of one form, in document order. `BodyIndex` has already put each
+/// `<label>` with the form that owns what it labels.
+fn browser_form_labels(
+    members: &FormMembers<'_>,
     controls: &[BrowserFormControl],
     measurements: &[BrowserFormMeasurement],
 ) -> Vec<BrowserFormLabel> {
-    let mut labels = Vec::new();
-    collect_form_labels_for_form_into(
-        body_root,
-        &mut labels,
-        target_form as *const Element,
-        target_form_id,
-        None,
-        controls,
-        measurements,
-    );
-    labels
+    let mut by_control = HashMap::new();
+    for control in controls {
+        if let Some(id) = control.id.as_deref() {
+            by_control.entry(id).or_insert(control);
+        }
+    }
+    let mut by_measurement = HashMap::new();
+    for measurement in measurements {
+        if let Some(id) = measurement.id.as_deref() {
+            by_measurement.entry(id).or_insert(measurement);
+        }
+    }
+    let mut shared = SharedControlText::default();
+    members
+        .labels
+        .iter()
+        .filter_map(|(label, text)| {
+            browser_form_label(label, text, &by_control, &by_measurement, &mut shared)
+        })
+        .collect()
 }
 
-fn collect_form_labels_for_form_into(
-    nodes: &[Node],
-    labels: &mut Vec<BrowserFormLabel>,
-    target_form: *const Element,
-    target_form_id: Option<&str>,
-    current_form: Option<*const Element>,
-    controls: &[BrowserFormControl],
-    measurements: &[BrowserFormMeasurement],
-) {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
+/// One shared copy of each field of each control that labels name, by the
+/// control's address and the field.
+#[derive(Default)]
+struct SharedControlText(HashMap<(*const u8, u8), Arc<str>>);
 
-        let element_form = if element.name == "form" {
-            Some(element as *const Element)
-        } else {
-            current_form
-        };
-
-        if element.name == "label" {
-            if let Some(label) = browser_form_label(
-                element,
-                target_form,
-                target_form_id,
-                element_form,
-                controls,
-                measurements,
-            ) {
-                labels.push(label);
-            }
-        }
-
-        collect_form_labels_for_form_into(
-            &element.children,
-            labels,
-            target_form,
-            target_form_id,
-            element_form,
-            controls,
-            measurements,
-        );
+impl SharedControlText {
+    fn get<T>(&mut self, control: &T, field: u8, value: Option<&str>) -> Option<Arc<str>> {
+        let key = (std::ptr::from_ref(control).cast::<u8>(), field);
+        value.map(|value| Arc::clone(self.0.entry(key).or_insert_with(|| value.into())))
     }
 }
 
 fn browser_form_label(
     element: &Element,
-    target_form: *const Element,
-    target_form_id: Option<&str>,
-    current_form: Option<*const Element>,
-    controls: &[BrowserFormControl],
-    measurements: &[BrowserFormMeasurement],
+    text: &Rc<str>,
+    controls: &HashMap<&str, &BrowserFormControl>,
+    measurements: &HashMap<&str, &BrowserFormMeasurement>,
+    shared: &mut SharedControlText,
 ) -> Option<BrowserFormLabel> {
-    let text = visible_text_for_nodes(&element.children);
-    if text.is_empty() {
-        return None;
-    }
-
+    let text = text.to_string();
     if let Some(for_control) = element.attribute("for") {
-        if let Some(control) = controls
-            .iter()
-            .find(|control| control.id.as_deref() == Some(for_control))
-        {
+        if let Some(control) = controls.get(for_control) {
             return Some(BrowserFormLabel {
                 id: element.attribute("id").map(ToOwned::to_owned),
                 for_control: Some(for_control.to_string()),
                 text,
-                control_id: control.id.clone(),
-                control_name: control.name.clone(),
-                control_type: Some(control.control_type.clone()),
+                control_id: shared.get(*control, 0, control.id.as_deref()),
+                control_name: shared.get(*control, 1, control.name.as_deref()),
+                control_type: shared.get(*control, 2, Some(&control.control_type)),
                 association: "explicit".to_string(),
             });
         }
-        let measurement = measurements
-            .iter()
-            .find(|measurement| measurement.id.as_deref() == Some(for_control))?;
+        let measurement = measurements.get(for_control)?;
         return Some(BrowserFormLabel {
             id: element.attribute("id").map(ToOwned::to_owned),
             for_control: Some(for_control.to_string()),
             text,
-            control_id: measurement.id.clone(),
+            control_id: shared.get(*measurement, 0, measurement.id.as_deref()),
             control_name: None,
-            control_type: Some(measurement.measurement_type.clone()),
+            control_type: shared.get(*measurement, 2, Some(&measurement.measurement_type)),
             association: "explicit".to_string(),
         });
     }
 
     let control_element = first_labelable_descendant(element)?;
-    if !form_control_associated_with_target(
-        control_element,
-        target_form,
-        target_form_id,
-        current_form,
-    ) {
-        return None;
-    }
     let control_type = browser_labelable_element_type(control_element);
     Some(BrowserFormLabel {
         id: element.attribute("id").map(ToOwned::to_owned),
         for_control: None,
         text,
-        control_id: control_element.attribute("id").map(ToOwned::to_owned),
-        control_name: control_element.attribute("name").map(ToOwned::to_owned),
-        control_type,
+        control_id: shared.get(control_element, 0, control_element.attribute("id")),
+        control_name: shared.get(control_element, 1, control_element.attribute("name")),
+        control_type: shared.get(control_element, 2, control_type.as_deref()),
         association: "implicit".to_string(),
     })
 }
@@ -27658,68 +28319,17 @@ fn first_labelable_descendant(element: &Element) -> Option<&Element> {
     None
 }
 
-fn form_control_associated_with_target(
-    element: &Element,
-    target_form: *const Element,
-    target_form_id: Option<&str>,
-    current_form: Option<*const Element>,
-) -> bool {
-    match browser_form_owner(element).as_deref() {
-        Some(owner) => target_form_id.is_some_and(|form_id| form_id == owner),
-        None => current_form.is_some_and(|form| form == target_form),
-    }
-}
-
-fn browser_form_datalists(
-    body_root: &[Node],
-    controls: &[BrowserFormControl],
-) -> Vec<BrowserFormDatalist> {
-    let mut datalists = Vec::new();
-    for control in controls {
-        let Some(list_id) = control.list.as_deref() else {
-            continue;
-        };
-        if datalists
-            .iter()
-            .any(|datalist: &BrowserFormDatalist| datalist.id.as_deref() == Some(list_id))
-        {
-            continue;
-        }
-        let Some(element) =
-            find_element_by_id(body_root, list_id).filter(|element| element.name == "datalist")
-        else {
-            continue;
-        };
-        let matching_controls: Vec<&BrowserFormControl> = controls
-            .iter()
-            .filter(|control| control.list.as_deref() == Some(list_id))
-            .collect();
-        datalists.push(BrowserFormDatalist {
-            id: Some(list_id.to_string()),
-            control_ids: matching_controls
-                .iter()
-                .filter_map(|control| control.id.clone())
-                .collect(),
-            control_names: matching_controls
-                .iter()
-                .filter_map(|control| control.name.clone())
-                .collect(),
-            options: collect_datalist_option_items(&element.children),
-        });
-    }
-    datalists
-}
-
 fn browser_form_fieldset(
     element: &Element,
     target_form_id: Option<&str>,
     disabled_fieldset_ancestor: bool,
+    texts: &ProjectionBudget,
 ) -> BrowserFormFieldset {
     BrowserFormFieldset {
         id: element.attribute("id").map(ToOwned::to_owned),
         form_owner: browser_form_owner(element),
         legend: first_direct_child_element_named(element, "legend")
-            .map(|legend| visible_text_for_nodes(&legend.children))
+            .map(|legend| texts.visible_text(legend))
             .filter(|legend| !legend.is_empty()),
         disabled: disabled_fieldset_ancestor || element.attribute("disabled").is_some(),
         control_ids: browser_fieldset_control_ids(element, target_form_id),
@@ -27821,83 +28431,58 @@ fn browser_form_submitters(
         .collect()
 }
 
-fn browser_form_outputs(controls: &[BrowserFormControl]) -> Vec<BrowserFormOutput> {
+fn browser_form_outputs(
+    controls: &[BrowserFormControl],
+    budget: &ProjectionBudget,
+) -> Vec<BrowserFormOutput> {
+    let mut control_ids = HashMap::new();
+    for control in controls {
+        if let Some(id) = control.id.as_deref() {
+            control_ids.entry(id).or_insert(control);
+        }
+    }
     controls
         .iter()
         .filter(|control| control.control_type == "output")
-        .map(|control| BrowserFormOutput {
-            id: control.id.clone(),
-            name: control.name.clone(),
-            form_owner: control.form_owner.clone(),
-            labels: control.labels.clone(),
-            accessible_name: control.accessible_name.clone(),
-            accessible_description: control.accessible_description.clone(),
-            for_tokens: control.output_for.clone(),
-            for_control_ids: browser_output_for_control_ids(controls, control),
-            for_control_names: browser_output_for_control_names(controls, control),
-            for_control_types: browser_output_for_control_types(controls, control),
-            value: control.value.clone(),
-            disabled: control.disabled,
-            will_validate: control.will_validate,
-            validation_barred_reason: control.validation_barred_reason.clone(),
-            text: control.text.clone(),
+        .map(|control| {
+            let targets = output_targets(&control_ids, control, budget);
+            BrowserFormOutput {
+                id: control.id.clone(),
+                name: control.name.clone(),
+                form_owner: control.form_owner.clone(),
+                labels: control.labels.clone(),
+                accessible_name: control.accessible_name.clone(),
+                accessible_description: control.accessible_description.clone(),
+                for_tokens: control.output_for.clone(),
+                for_control_ids: targets
+                    .iter()
+                    .filter_map(|target| target.id.clone())
+                    .collect(),
+                for_control_names: targets
+                    .iter()
+                    .filter_map(|target| target.name.clone())
+                    .collect(),
+                for_control_types: targets
+                    .iter()
+                    .map(|target| target.control_type.clone())
+                    .collect(),
+                value: control.value.clone(),
+                disabled: control.disabled,
+                will_validate: control.will_validate,
+                validation_barred_reason: control.validation_barred_reason.clone(),
+                text: control.text.clone(),
+            }
         })
         .collect()
 }
-
-fn browser_output_for_control_ids(
-    controls: &[BrowserFormControl],
-    output: &BrowserFormControl,
-) -> Vec<String> {
-    browser_output_for_controls(controls, output)
-        .into_iter()
-        .filter_map(|control| control.id.clone())
-        .collect()
-}
-
-fn browser_output_for_control_names(
-    controls: &[BrowserFormControl],
-    output: &BrowserFormControl,
-) -> Vec<String> {
-    browser_output_for_controls(controls, output)
-        .into_iter()
-        .filter_map(|control| control.name.clone())
-        .collect()
-}
-
-fn browser_output_for_control_types(
-    controls: &[BrowserFormControl],
-    output: &BrowserFormControl,
-) -> Vec<String> {
-    browser_output_for_controls(controls, output)
-        .into_iter()
-        .map(|control| control.control_type.clone())
-        .collect()
-}
-
-fn browser_output_for_controls<'a>(
-    controls: &'a [BrowserFormControl],
-    output: &BrowserFormControl,
-) -> Vec<&'a BrowserFormControl> {
-    output
-        .output_for
-        .iter()
-        .filter_map(|token| {
-            controls
-                .iter()
-                .find(|control| control.id.as_deref() == Some(token.as_str()))
-        })
-        .collect()
-}
-
 fn browser_form_measurement(
     element: &Element,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
     current_label_text: Option<&str>,
 ) -> BrowserFormMeasurement {
     let control_labels = browser_control_labels(element, labels, current_label_text);
-    let value = browser_content_value(element);
+    let value = browser_content_value(element, id_texts.budget());
     BrowserFormMeasurement {
         id: element.attribute("id").map(ToOwned::to_owned),
         measurement_type: element.name.clone(),
@@ -27911,13 +28496,13 @@ fn browser_form_measurement(
         optimum: browser_meter_optimum(element),
         indeterminate: element.name == "progress" && value.is_none(),
         value,
-        text: visible_text_for_nodes(&element.children),
+        text: id_texts.budget().visible_text(element),
     }
 }
 
 fn browser_form_object(
     element: &Element,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
     base_href: Option<&str>,
 ) -> BrowserFormObject {
     let data = element.attribute("data").map(ToOwned::to_owned);
@@ -27935,7 +28520,7 @@ fn browser_form_object(
         width: element.attribute("width").map(ToOwned::to_owned),
         height: element.attribute("height").map(ToOwned::to_owned),
         usemap: element.attribute("usemap").map(ToOwned::to_owned),
-        fallback_text: visible_text_for_nodes(&element.children),
+        fallback_text: id_texts.budget().visible_text(element),
         params: browser_form_object_params(element),
     }
 }
@@ -28168,93 +28753,87 @@ fn is_browser_form_text_entry(control: &BrowserFormControl) -> bool {
     )
 }
 
+/// One group of choice controls: same type, name and form owner.
+#[derive(Default)]
+struct ChoiceGroup {
+    required: bool,
+    checked_ids: Vec<String>,
+    checked_values: Vec<String>,
+    /// What one copy of the two lists holds.
+    checked_cost: usize,
+}
+
+/// The group a control belongs to, or `None` for one without a name.
+fn browser_choice_group_key<'a>(
+    control: &'a BrowserFormControl,
+    form_id: Option<&'a str>,
+) -> Option<(&'a str, &'a str, Option<&'a str>)> {
+    Some((
+        control.control_type.as_str(),
+        control.name.as_deref()?,
+        control.form_owner.as_deref().or(form_id),
+    ))
+}
+
 fn browser_form_choice_controls(
     controls: &[BrowserFormControl],
     form_id: Option<&str>,
+    budget: &ProjectionBudget,
 ) -> Vec<BrowserFormChoiceControl> {
+    let mut groups: HashMap<_, ChoiceGroup> = HashMap::new();
+    for control in controls {
+        let key = browser_choice_group_key(control, form_id);
+        if key.is_none() {
+            continue;
+        }
+        let group = groups.entry(key).or_default();
+        group.required |= control.required;
+        if control.checked {
+            group.checked_ids.extend(control.id.clone());
+            group.checked_values.extend(control.value.clone());
+            group.checked_cost = group.checked_cost.saturating_add(projection::strings_cost(
+                control.id.iter().chain(&control.value),
+            ));
+        }
+    }
     controls
         .iter()
         .filter(|control| is_browser_form_choice_control(control))
-        .map(|control| BrowserFormChoiceControl {
-            id: control.id.clone(),
-            control_type: control.control_type.clone(),
-            name: control.name.clone(),
-            form_owner: control.form_owner.clone(),
-            labels: control.labels.clone(),
-            accessible_name: control.accessible_name.clone(),
-            value: control.value.clone(),
-            checked: control.checked,
-            disabled: control.disabled,
-            required: control.required,
-            group_required: browser_choice_group_required(controls, control, form_id),
-            successful: control.successful,
-            submission_values: control.submission_values.clone(),
-            will_validate: control.will_validate,
-            validation_attributes: control.validation_attributes.clone(),
-            validation_barred_reason: control.validation_barred_reason.clone(),
-            group_name: control.name.clone(),
-            group_checked_ids: browser_choice_group_checked_ids(controls, control, form_id),
-            group_checked_values: browser_choice_group_checked_values(controls, control, form_id),
+        .map(|control| {
+            let group = groups.get(&browser_choice_group_key(control, form_id));
+            // Every member of a group lists all its checked members.
+            let listed = group.filter(|group| budget.copy(group.checked_cost));
+            BrowserFormChoiceControl {
+                id: control.id.clone(),
+                control_type: control.control_type.clone(),
+                name: control.name.clone(),
+                form_owner: control.form_owner.clone(),
+                labels: control.labels.clone(),
+                accessible_name: control.accessible_name.clone(),
+                value: control.value.clone(),
+                checked: control.checked,
+                disabled: control.disabled,
+                required: control.required,
+                group_required: group.is_some_and(|group| group.required),
+                successful: control.successful,
+                submission_values: control.submission_values.clone(),
+                will_validate: control.will_validate,
+                validation_attributes: control.validation_attributes.clone(),
+                validation_barred_reason: control.validation_barred_reason.clone(),
+                group_name: control.name.clone(),
+                group_checked_ids: listed
+                    .map(|group| group.checked_ids.clone())
+                    .unwrap_or_default(),
+                group_checked_values: listed
+                    .map(|group| group.checked_values.clone())
+                    .unwrap_or_default(),
+            }
         })
         .collect()
 }
 
 fn is_browser_form_choice_control(control: &BrowserFormControl) -> bool {
     matches!(control.control_type.as_str(), "checkbox" | "radio")
-}
-
-fn browser_choice_group_required(
-    controls: &[BrowserFormControl],
-    target: &BrowserFormControl,
-    form_id: Option<&str>,
-) -> bool {
-    controls
-        .iter()
-        .filter(|control| browser_choice_group_peer(control, target, form_id))
-        .any(|control| control.required)
-}
-
-fn browser_choice_group_checked_ids(
-    controls: &[BrowserFormControl],
-    target: &BrowserFormControl,
-    form_id: Option<&str>,
-) -> Vec<String> {
-    controls
-        .iter()
-        .filter(|control| browser_choice_group_peer(control, target, form_id) && control.checked)
-        .filter_map(|control| control.id.clone())
-        .collect()
-}
-
-fn browser_choice_group_checked_values(
-    controls: &[BrowserFormControl],
-    target: &BrowserFormControl,
-    form_id: Option<&str>,
-) -> Vec<String> {
-    controls
-        .iter()
-        .filter(|control| browser_choice_group_peer(control, target, form_id) && control.checked)
-        .filter_map(|control| control.value.clone())
-        .collect()
-}
-
-fn browser_choice_group_peer(
-    control: &BrowserFormControl,
-    target: &BrowserFormControl,
-    form_id: Option<&str>,
-) -> bool {
-    target.name.is_some()
-        && control.control_type == target.control_type
-        && control.name == target.name
-        && browser_choice_group_form_owner(control, form_id)
-            == browser_choice_group_form_owner(target, form_id)
-}
-
-fn browser_choice_group_form_owner<'a>(
-    control: &'a BrowserFormControl,
-    form_id: Option<&'a str>,
-) -> Option<&'a str> {
-    control.form_owner.as_deref().or(form_id)
 }
 
 fn browser_form_file_controls(controls: &[BrowserFormControl]) -> Vec<BrowserFormFileControl> {
@@ -28396,120 +28975,36 @@ fn browser_image_submitter_coordinate_names(name: Option<&str>) -> Vec<String> {
     }
 }
 
-fn collect_form_controls_for_form_into(
-    nodes: &[Node],
-    controls: &mut Vec<BrowserFormControl>,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
-    base_href: Option<&str>,
-    target_form: *const Element,
-    target_form_id: Option<&str>,
-    current_form: Option<*const Element>,
-    current_label_text: Option<&str>,
-    disabled_fieldset_ancestor: bool,
-    body_root: &[Node],
-) {
-    for node in nodes {
-        let Node::Element(element) = node else {
-            continue;
-        };
-
-        let element_form = if element.name == "form" {
-            Some(element as *const Element)
-        } else {
-            current_form
-        };
-        let element_label_text = (element.name == "label")
-            .then(|| visible_text_for_nodes(&element.children))
-            .filter(|text| !text.is_empty());
-        let child_label_text = element_label_text.as_deref().or(current_label_text);
-
-        if is_browser_form_control_element(&element.name) {
-            let form_owner = browser_form_owner(element);
-            let associated_with_target = match form_owner.as_deref() {
-                Some(owner) => target_form_id.is_some_and(|form_id| form_id == owner),
-                None => current_form.is_some_and(|form| form == target_form),
-            };
-
-            if associated_with_target {
-                controls.push(browser_form_control(
-                    element,
-                    labels,
-                    id_texts,
-                    base_href,
-                    current_label_text,
-                    disabled_fieldset_ancestor,
-                    body_root,
-                ));
-            }
-        }
-
-        let disabled_fieldset =
-            element.name == "fieldset" && element.attribute("disabled").is_some();
-        let first_legend = if disabled_fieldset {
-            first_direct_child_named(element, "legend")
-        } else {
-            None
-        };
-
-        for child in &element.children {
-            let child_disabled_fieldset_ancestor = match child {
-                Node::Element(child_element)
-                    if disabled_fieldset
-                        && first_legend.is_some_and(|legend| {
-                            std::ptr::eq(legend, child_element as *const Element)
-                        }) =>
-                {
-                    disabled_fieldset_ancestor
-                }
-                _ => disabled_fieldset_ancestor || disabled_fieldset,
-            };
-
-            collect_form_controls_for_form_into(
-                std::slice::from_ref(child),
-                controls,
-                labels,
-                id_texts,
-                base_href,
-                target_form,
-                target_form_id,
-                element_form,
-                child_label_text,
-                child_disabled_fieldset_ancestor,
-                body_root,
-            );
-        }
-    }
-}
-
 fn browser_form_control(
     element: &Element,
-    labels: &[(String, String)],
-    id_texts: &[(String, String)],
+    labels: &LabelIndex<'_>,
+    id_texts: &IdTextIndex<'_>,
     base_href: Option<&str>,
     current_label_text: Option<&str>,
     disabled_fieldset_ancestor: bool,
-    body_root: &[Node],
+    body: &BodyIndex<'_>,
 ) -> BrowserFormControl {
     let control_type = browser_content_control_type(element)
         .expect("browser_form_control is only called for form controls");
     let disabled = disabled_fieldset_ancestor || element.attribute("disabled").is_some();
     let will_validate = browser_control_will_validate(&control_type, element, disabled);
     let successful = browser_control_successful(&control_type, element, disabled);
-    let submission_values = browser_control_submission_values(&control_type, element, successful);
+    let submission_values =
+        browser_control_submission_values(&control_type, element, successful, body.budget);
     let validation_attributes = browser_control_validation_attributes(element);
     let validation_barred_reason =
         browser_control_validation_barred_reason(&control_type, element, disabled);
     let control_labels = browser_control_labels(element, labels, current_label_text);
     let text = match element.name.as_str() {
-        "button" | "output" | "select" => visible_text_for_nodes(&element.children),
-        "textarea" => element_raw_text(element),
+        "button" | "output" | "select" => id_texts.budget().visible_text(element),
+        "textarea" => id_texts.budget().raw_text(element),
         _ => String::new(),
     };
     let autocomplete = browser_autocomplete(element);
     let accept = browser_control_accept(element);
 
     BrowserFormControl {
+        source_node: body.budget.source_node(element),
         id: element.attribute("id").map(ToOwned::to_owned),
         control_type,
         name: element.attribute("name").map(ToOwned::to_owned),
@@ -28553,7 +29048,7 @@ fn browser_form_control(
         cols: browser_control_cols(element),
         wrap: browser_control_wrap(element),
         list: browser_control_list(element),
-        datalist_options: browser_control_datalist_options(element, body_root),
+        datalist_options: browser_control_datalist_options(element, body),
         output_for: browser_output_for(element),
         resolved_form_action: browser_control_form_action(element)
             .as_deref()
@@ -28563,7 +29058,7 @@ fn browser_form_control(
         form_method: browser_control_form_method(element),
         form_target: browser_control_form_target(element),
         form_novalidate: browser_control_form_novalidate(element),
-        value: browser_content_value(element),
+        value: browser_content_value(element, id_texts.budget()),
         successful,
         submission_values,
         autofocus: browser_autofocus(element),
@@ -28575,10 +29070,10 @@ fn browser_form_control(
         validation_barred_reason,
         checked: element.attribute("checked").is_some(),
         multiple: browser_multiple(element),
-        selected_options: browser_control_selected_options(element),
-        option_items: browser_control_option_items(element),
+        selected_options: browser_control_selected_options(element, id_texts.budget()),
+        option_items: browser_control_option_items(element, id_texts.budget()),
         text,
-        options: browser_content_options(element),
+        options: browser_content_options(element, id_texts.budget()),
     }
 }
 
@@ -28598,28 +29093,38 @@ fn first_direct_child_element_named<'a>(element: &'a Element, name: &str) -> Opt
     })
 }
 
-fn collect_select_options(nodes: &[Node]) -> Vec<String> {
+/// A select's options are the `<option>`s below it. A `<select>` can open
+/// inside another, behind an element such as `<object>`; the options below it
+/// are its own, or every list would hold all the lists under it.
+fn collect_select_options(nodes: &[Node], texts: &ProjectionBudget) -> Vec<String> {
     let mut options = Vec::new();
-    collect_select_options_into(nodes, &mut options);
+    collect_select_options_into(nodes, &mut options, texts);
     options
 }
 
-fn collect_select_options_into(nodes: &[Node], options: &mut Vec<String>) {
+fn collect_select_options_into(
+    nodes: &[Node],
+    options: &mut Vec<String>,
+    texts: &ProjectionBudget,
+) {
     for node in nodes {
         let Node::Element(element) = node else {
             continue;
         };
         if element.name == "option" {
-            options.push(visible_text_for_nodes(&element.children));
-        } else {
-            collect_select_options_into(&element.children, options);
+            options.push(texts.visible_text(element));
+        } else if element.name != "select" {
+            collect_select_options_into(&element.children, options, texts);
         }
     }
 }
 
-fn collect_select_option_items(nodes: &[Node]) -> Vec<BrowserSelectOption> {
+fn collect_select_option_items(
+    nodes: &[Node],
+    texts: &ProjectionBudget,
+) -> Vec<BrowserSelectOption> {
     let mut items = Vec::new();
-    collect_select_option_items_into(nodes, &mut items, None, false);
+    collect_select_option_items_into(nodes, &mut items, None, false, texts);
     items
 }
 
@@ -28628,6 +29133,7 @@ fn collect_select_option_items_into(
     items: &mut Vec<BrowserSelectOption>,
     group_label: Option<&str>,
     group_disabled: bool,
+    texts: &ProjectionBudget,
 ) {
     for node in nodes {
         let Node::Element(element) = node else {
@@ -28636,13 +29142,17 @@ fn collect_select_option_items_into(
 
         if element.name == "option" {
             items.push(BrowserSelectOption {
-                value: browser_option_value(element),
+                value: browser_option_value(element, texts),
                 label: element.attribute("label").map(ToOwned::to_owned),
-                text: browser_option_display_text(element),
+                text: browser_option_display_text(element, texts),
                 selected: element.attribute("selected").is_some(),
                 disabled: group_disabled || element.attribute("disabled").is_some(),
-                group_label: group_label.map(ToOwned::to_owned),
+                // Written once on the group, repeated in each of its options.
+                group_label: group_label.map(|label| texts.string(label)),
             });
+            continue;
+        }
+        if element.name == "select" {
             continue;
         }
 
@@ -28658,6 +29168,7 @@ fn collect_select_option_items_into(
             items,
             child_group_label,
             child_group_disabled,
+            texts,
         );
     }
 }
@@ -28669,6 +29180,7 @@ fn visible_text_for_nodes(nodes: &[Node]) -> String {
 }
 
 fn collect_visible_text(nodes: &[Node], text: &mut String) {
+    projection::work(nodes.len());
     for node in nodes {
         match node {
             Node::Text(value) => text.push_str(&value.data),
@@ -28760,17 +29272,21 @@ fn browser_table_rows(table: &Element) -> Vec<&Element> {
 fn browser_table_cells(
     table: &Element,
     table_index: usize,
-    id_texts: &[(String, String)],
+    id_texts: &IdTextIndex<'_>,
 ) -> Vec<BrowserTableCell> {
     let table_id = table.attribute("id").map(ToOwned::to_owned);
-    let table_caption = find_first_element_in_nodes(&table.children, "caption").map(element_text);
+    let table_caption = first_direct_child_element_named(table, "caption")
+        .map(|found| id_texts.budget().element_text(found));
+    // Every cell repeats the table's id and caption.
+    let repeated = projection::strings_cost(table_id.iter().chain(&table_caption));
     let mut rows = Vec::new();
     collect_browser_table_rows_with_sections(&table.children, None, &mut rows);
 
     let mut cells = Vec::new();
-    let mut occupied_until: Vec<usize> = Vec::new();
+    let mut occupancy = table_columns::ColumnOccupancy::default();
     for (row_index, (section_kind, row)) in rows.into_iter().enumerate() {
-        let mut column_index = 0;
+        occupancy.advance_to(row_index);
+        let mut column_index: usize = 0;
         for child in &row.children {
             let Node::Element(cell) = child else {
                 continue;
@@ -28779,36 +29295,27 @@ fn browser_table_cells(
                 continue;
             }
 
-            while occupied_until
-                .get(column_index)
-                .map(|occupied| *occupied > row_index)
-                .unwrap_or(false)
-            {
-                column_index += 1;
-            }
+            column_index = occupancy.first_free(column_index);
 
-            let rowspan = html_positive_integer_attribute(cell, "rowspan");
-            let colspan = html_positive_integer_attribute(cell, "colspan");
+            let rowspan = html_span_attribute(cell, "rowspan", MAX_ROW_SPAN);
+            let colspan = html_span_attribute(cell, "colspan", MAX_COLUMN_SPAN);
+            let column_end = column_index.saturating_add(colspan);
             if rowspan > 1 {
-                for occupied_column in column_index..column_index + colspan {
-                    if occupied_until.len() <= occupied_column {
-                        occupied_until.resize(occupied_column + 1, 0);
-                    }
-                    occupied_until[occupied_column] =
-                        occupied_until[occupied_column].max(row_index + rowspan);
-                }
+                occupancy.occupy(column_index, column_end, row_index.saturating_add(rowspan));
             }
 
+            let repeats = id_texts.budget().copy(repeated);
             cells.push(BrowserTableCell {
                 table_index,
-                table_id: table_id.clone(),
-                table_caption: table_caption.clone(),
+                // Copied only once the budget has agreed.
+                table_id: repeats.then(|| table_id.clone()).flatten(),
+                table_caption: repeats.then(|| table_caption.clone()).flatten(),
                 section_kind: section_kind.clone(),
                 row_index: row_index + 1,
-                column_index: column_index + 1,
+                column_index: column_index.saturating_add(1),
                 element: cell.name.clone(),
                 id: cell.attribute("id").map(ToOwned::to_owned),
-                text: visible_text_for_nodes(&cell.children),
+                text: id_texts.budget().visible_text(cell),
                 accessible_name: browser_accessible_name(cell, "", &[], id_texts),
                 header: cell.name == "th",
                 scope: cell.attribute("scope").map(ToOwned::to_owned),
@@ -28818,7 +29325,7 @@ fn browser_table_cells(
                 colspan: cell.attribute("colspan").map(ToOwned::to_owned),
             });
 
-            column_index += colspan;
+            column_index = column_end;
         }
     }
 
@@ -28856,29 +29363,28 @@ fn browser_table_structure_descriptor(
 }
 
 fn browser_table_section_kinds(cells: &[BrowserTableCell]) -> Vec<String> {
-    let mut section_kinds = Vec::new();
-    for cell in cells {
-        let Some(section_kind) = &cell.section_kind else {
-            continue;
-        };
-        if !section_kinds.contains(section_kind) {
-            section_kinds.push(section_kind.clone());
-        }
-    }
-    section_kinds
+    // The values are the page's own, so there may be as many as there are
+    // cells: a set, not a search of the list, keeps each once.
+    let mut seen = HashSet::new();
+    cells
+        .iter()
+        .filter_map(|cell| cell.section_kind.as_ref())
+        .filter(|value| seen.insert(value.as_str()))
+        .cloned()
+        .collect()
 }
 
 fn browser_table_header_scopes(cells: &[BrowserTableCell]) -> Vec<String> {
-    let mut scopes = Vec::new();
-    for cell in cells.iter().filter(|cell| cell.header) {
-        let Some(scope) = &cell.scope else {
-            continue;
-        };
-        if !scopes.contains(scope) {
-            scopes.push(scope.clone());
-        }
-    }
-    scopes
+    // The values are the page's own, so there may be as many as there are
+    // cells: a set, not a search of the list, keeps each once.
+    let mut seen = HashSet::new();
+    cells
+        .iter()
+        .filter(|cell| cell.header)
+        .filter_map(|cell| cell.scope.as_ref())
+        .filter(|value| seen.insert(value.as_str()))
+        .cloned()
+        .collect()
 }
 
 fn browser_table_header_ids(cells: &[BrowserTableCell]) -> Vec<String> {
@@ -28965,11 +29471,11 @@ fn browser_table_row_column_count(row: &Element) -> usize {
         .iter()
         .filter_map(|node| match node {
             Node::Element(element) if matches!(element.name.as_str(), "td" | "th") => {
-                Some(html_positive_integer_attribute(element, "colspan"))
+                Some(html_span_attribute(element, "colspan", MAX_COLUMN_SPAN))
             }
             _ => None,
         })
-        .sum()
+        .fold(0, usize::saturating_add)
 }
 
 fn browser_table_cell_count(table: &Element) -> usize {
@@ -29019,19 +29525,21 @@ fn collect_browser_table_column_hints(nodes: &[Node], count: &mut usize) {
                     .iter()
                     .filter_map(|child| match child {
                         Node::Element(child_element) if child_element.name == "col" => {
-                            Some(html_positive_integer_attribute(child_element, "span"))
+                            Some(html_span_attribute(child_element, "span", MAX_COLUMN_SPAN))
                         }
                         _ => None,
                     })
-                    .sum::<usize>();
-                if column_spans == 0 {
-                    *count += html_positive_integer_attribute(element, "span");
+                    .fold(0, usize::saturating_add);
+                let spans = if column_spans == 0 {
+                    html_span_attribute(element, "span", MAX_COLUMN_SPAN)
                 } else {
-                    *count += column_spans;
-                }
+                    column_spans
+                };
+                *count = count.saturating_add(spans);
             }
             "col" => {
-                *count += html_positive_integer_attribute(element, "span");
+                let spans = html_span_attribute(element, "span", MAX_COLUMN_SPAN);
+                *count = count.saturating_add(spans);
             }
             "table" => {}
             _ => collect_browser_table_column_hints(&element.children, count),
@@ -29039,12 +29547,37 @@ fn collect_browser_table_column_hints(nodes: &[Node], count: &mut usize) {
     }
 }
 
-fn html_positive_integer_attribute(element: &Element, name: &str) -> usize {
-    element
+/// The most columns one cell or `<col>` spans, as the HTML standard clamps
+/// `colspan` and `span`.
+const MAX_COLUMN_SPAN: usize = 1_000;
+
+/// The most rows one cell spans, as the HTML standard clamps `rowspan`.
+const MAX_ROW_SPAN: usize = 65_534;
+
+/// A span attribute, read by the standard's rules for a non-negative integer
+/// (leading white space, an optional `+`, then digits, the rest ignored) and
+/// held to `1..=max`. However long the number, it saturates, so it reaches the
+/// clamp rather than wrapping or being thrown away.
+///
+/// Zero and anything that is not a number count as one. For `rowspan` the
+/// standard gives zero a meaning, "the rest of the row group", which the table
+/// projection does not model: it has never tracked row groups.
+fn html_span_attribute(element: &Element, name: &str, max: usize) -> usize {
+    let value = element
         .attribute(name)
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(1)
+        .unwrap_or_default()
+        .trim_start_matches(|c: char| c.is_ascii_whitespace());
+    let number = value
+        .strip_prefix('+')
+        .unwrap_or(value)
+        .bytes()
+        .take_while(u8::is_ascii_digit)
+        .fold(0usize, |number, digit| {
+            number
+                .saturating_mul(10)
+                .saturating_add(usize::from(digit - b'0'))
+        });
+    number.clamp(1, max)
 }
 
 fn heading_level(name: &str) -> Option<u8> {
@@ -29115,7 +29648,10 @@ mod tests {
 
         let scripted = scripted_parse_html(source).unwrap();
         let noscript = element(&body(&scripted).children[0]);
-        assert_eq!(noscript.children, vec![Node::text("<p>Enable JavaScript</p>")]);
+        assert_eq!(
+            noscript.children,
+            vec![Node::text("<p>Enable JavaScript</p>")]
+        );
     }
     use dom_core::Element;
 
@@ -29130,10 +29666,11 @@ mod tests {
         document
             .children
             .iter()
-            .find_map(|node| match node {
-                Node::Element(element) if element.name == "html" => Some(element),
+            .filter_map(|node| match node {
+                Node::Element(element) => Some(element),
                 _ => None,
             })
+            .find(|element| element.name == "html")
             .expect("document should have an html element")
     }
 
@@ -29150,9 +29687,10 @@ mod tests {
             byte_offset: source.len(),
             char_offset: source.chars().count(),
             line: source.lines().count(),
-            column: source
-                .rsplit_once('\n')
-                .map_or_else(|| source.chars().count() + 1, |(_, line)| line.chars().count() + 1),
+            column: source.rsplit_once('\n').map_or_else(
+                || source.chars().count() + 1,
+                |(_, line)| line.chars().count() + 1,
+            ),
         }
     }
 
@@ -29171,9 +29709,7 @@ mod tests {
             .map(|(start, _)| start)
             .map(|start| start + name.len() + 2)
             .expect("source should contain the end tag");
-        let line_start = source[..delimiter]
-            .rfind('\n')
-            .map_or(0, |index| index + 1);
+        let line_start = source[..delimiter].rfind('\n').map_or(0, |index| index + 1);
         SourcePosition {
             byte_offset: delimiter,
             char_offset: source[..delimiter].chars().count(),
@@ -29186,11 +29722,7 @@ mod tests {
         end_tag_position_at(source, name, 0)
     }
 
-    fn fragment_context_end_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn fragment_context_end_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-fragment-context-end-tag",
             format!("end tag `</{name}>` targeted a seeded fragment context element"),
@@ -29254,11 +29786,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, name, occurrence)))
     }
 
-    fn unmatched_landmark_end_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unmatched_landmark_end_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-end-tag",
             format!("end tag `</{name}>` did not match an open element"),
@@ -29302,11 +29830,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, name, occurrence)))
     }
 
-    fn unmatched_figure_end_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unmatched_figure_end_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-end-tag",
             format!("end tag `</{name}>` did not match an open element"),
@@ -29362,11 +29886,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, name, occurrence)))
     }
 
-    fn start_tag_position_at(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> SourcePosition {
+    fn start_tag_position_at(source: &str, name: &str, occurrence: usize) -> SourcePosition {
         let prefix = format!("<{name}");
         let start = source
             .match_indices(&prefix)
@@ -29625,11 +30145,7 @@ mod tests {
         .at_emission(Some(start_tag_position_at(source, name, occurrence)))
     }
 
-    fn unexpected_table_start_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unexpected_table_start_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-table-start-tag",
             format!("start tag `<{name}>` outside a table was ignored"),
@@ -29653,10 +30169,7 @@ mod tests {
         .at_emission(Some(start_tag_position_at(source, "frameset", occurrence)))
     }
 
-    fn start_tag_in_template_column_group_recovery(
-        source: &str,
-        name: &str,
-    ) -> ParserDiagnostic {
+    fn start_tag_in_template_column_group_recovery(source: &str, name: &str) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-start-tag-in-template-column-group",
             format!("start tag `<{name}>` was ignored at a template column-group boundary"),
@@ -29792,10 +30305,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, "tr", occurrence)))
     }
 
-    fn end_tag_in_template_column_group_recovery(
-        source: &str,
-        name: &str,
-    ) -> ParserDiagnostic {
+    fn end_tag_in_template_column_group_recovery(source: &str, name: &str) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-end-tag-in-template-column-group",
             format!("end tag `</{name}>` was ignored at a template column-group boundary"),
@@ -29963,11 +30473,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, name, occurrence)))
     }
 
-    fn unmatched_ruby_end_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unmatched_ruby_end_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-end-tag",
             format!("end tag `</{name}>` did not match an open element"),
@@ -29999,11 +30505,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, name, occurrence)))
     }
 
-    fn unmatched_media_end_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unmatched_media_end_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-end-tag",
             format!("end tag `</{name}>` did not match an open element"),
@@ -30083,10 +30585,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, name, occurrence)))
     }
 
-    fn unmatched_selected_content_end_tag(
-        source: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unmatched_selected_content_end_tag(source: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-end-tag",
             "end tag `</selectedcontent>` did not match an open element",
@@ -30150,11 +30649,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, name, occurrence)))
     }
 
-    fn unmatched_rawtext_end_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unmatched_rawtext_end_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-end-tag",
             format!("end tag `</{name}>` did not match an open element"),
@@ -30162,11 +30657,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, name, occurrence)))
     }
 
-    fn unmatched_rcdata_end_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unmatched_rcdata_end_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-end-tag",
             format!("end tag `</{name}>` did not match an open element"),
@@ -30229,9 +30720,7 @@ mod tests {
     ) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-formatting-end-tag-in-table",
-            format!(
-                "end tag `</{name}>` could not close a formatting element across table scope"
-            ),
+            format!("end tag `</{name}>` could not close a formatting element across table scope"),
         )
         .at_emission(Some(end_tag_position_at(source, name, occurrence)))
     }
@@ -30260,11 +30749,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, "br", occurrence)))
     }
 
-    fn unexpected_void_end_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unexpected_void_end_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-void-end-tag",
             format!("end tag `</{name}>` for a void element was ignored"),
@@ -30293,11 +30778,7 @@ mod tests {
             "unexpected-option-start-tag-in-select",
             "start tag `<option>` implied the end of an option in select scope",
         )
-        .at_emission(Some(start_tag_position_at(
-            source,
-            "option",
-            occurrence,
-        )))
+        .at_emission(Some(start_tag_position_at(source, "option", occurrence)))
     }
 
     fn unexpected_optgroup_start_tag(source: &str, occurrence: usize) -> ParserDiagnostic {
@@ -30305,11 +30786,7 @@ mod tests {
             "unexpected-optgroup-start-tag-in-select",
             "start tag `<optgroup>` implied the end of an option or optgroup in select scope",
         )
-        .at_emission(Some(start_tag_position_at(
-            source,
-            "optgroup",
-            occurrence,
-        )))
+        .at_emission(Some(start_tag_position_at(source, "optgroup", occurrence)))
     }
 
     fn unexpected_hr_start_tag_in_select(source: &str, occurrence: usize) -> ParserDiagnostic {
@@ -30340,11 +30817,7 @@ mod tests {
         .at_emission(Some(start_tag_position_at(source, name, occurrence)))
     }
 
-    fn nested_heading_start_tag(
-        source: &str,
-        name: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn nested_heading_start_tag(source: &str, name: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "nested-heading-start-tag",
             format!("start tag `<{name}>` implied the end of the current heading"),
@@ -30357,11 +30830,7 @@ mod tests {
             "nested-button-start-tag",
             "start tag `<button>` implied the end of an open button in scope",
         )
-        .at_emission(Some(start_tag_position_at(
-            source,
-            "button",
-            occurrence,
-        )))
+        .at_emission(Some(start_tag_position_at(source, "button", occurrence)))
     }
 
     fn nested_nobr_start_tag(source: &str, occurrence: usize) -> ParserDiagnostic {
@@ -30379,9 +30848,7 @@ mod tests {
     ) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-ruby-annotation-start-tag",
-            format!(
-                "start tag `<{name}>` was inserted while a non-ruby element remained current"
-            ),
+            format!("start tag `<{name}>` was inserted while a non-ruby element remained current"),
         )
         .at_emission(Some(start_tag_position_at(source, name, occurrence)))
     }
@@ -30394,10 +30861,7 @@ mod tests {
         .at_emission(Some(start_tag_position_at(source, "form", occurrence)))
     }
 
-    fn unexpected_non_current_form_end_tag(
-        source: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unexpected_non_current_form_end_tag(source: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-non-current-form-end-tag",
             "end tag `</form>` removed a form while a non-form node remained current after implied-end-tag generation",
@@ -30405,10 +30869,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, "form", occurrence)))
     }
 
-    fn unexpected_form_end_tag_outside_scope(
-        source: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn unexpected_form_end_tag_outside_scope(source: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-form-end-tag-outside-scope",
             "end tag `</form>` targeted a form outside ordinary scope",
@@ -30416,11 +30877,7 @@ mod tests {
         .at_emission(Some(end_tag_position_at(source, "form", occurrence)))
     }
 
-    fn unmatched_form_end_tag(
-        source: &str,
-        occurrence: usize,
-        message: &str,
-    ) -> ParserDiagnostic {
+    fn unmatched_form_end_tag(source: &str, occurrence: usize, message: &str) -> ParserDiagnostic {
         ParserDiagnostic::new("unexpected-end-tag", message)
             .at_emission(Some(end_tag_position_at(source, "form", occurrence)))
     }
@@ -30433,10 +30890,7 @@ mod tests {
         .at_emission(Some(start_tag_position_at(source, "a", occurrence)))
     }
 
-    fn formatting_element_not_in_table_scope(
-        source: &str,
-        occurrence: usize,
-    ) -> ParserDiagnostic {
+    fn formatting_element_not_in_table_scope(source: &str, occurrence: usize) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "formatting-element-not-in-table-scope",
             "active anchor was outside table scope during adoption-agency recovery",
@@ -30471,11 +30925,7 @@ mod tests {
             "unexpected-menuitem-end-tag",
             "end tag `</menuitem>` did not match the current open element",
         )
-        .at_emission(Some(end_tag_position_at(
-            source,
-            "menuitem",
-            occurrence,
-        )))
+        .at_emission(Some(end_tag_position_at(source, "menuitem", occurrence)))
     }
 
     fn unexpected_template_end_tag(source: &str, occurrence: usize) -> ParserDiagnostic {
@@ -30483,11 +30933,7 @@ mod tests {
             "unexpected-template-end-tag",
             "end tag `</template>` was ignored because no HTML template element was open",
         )
-        .at_emission(Some(end_tag_position_at(
-            source,
-            "template",
-            occurrence,
-        )))
+        .at_emission(Some(end_tag_position_at(source, "template", occurrence)))
     }
 
     fn mismatched_template_end_tag(source: &str, occurrence: usize) -> ParserDiagnostic {
@@ -30502,15 +30948,10 @@ mod tests {
         )))
     }
 
-    fn unexpected_description_list_item_start_tag(
-        source: &str,
-        name: &str,
-    ) -> ParserDiagnostic {
+    fn unexpected_description_list_item_start_tag(source: &str, name: &str) -> ParserDiagnostic {
         ParserDiagnostic::new(
             "unexpected-description-list-item-start-tag",
-            format!(
-                "start tag `<{name}>` implied the end of a non-current description-list item"
-            ),
+            format!("start tag `<{name}>` implied the end of a non-current description-list item"),
         )
         .at_emission(Some(start_tag_position(source, name)))
     }
@@ -30558,11 +30999,14 @@ mod tests {
 
         let document = parser.finish_document();
 
-        assert!(matches!(
-            &document.children[0],
-            Node::ProcessingInstruction(pi)
-                if pi.target == "xml-model" && pi.data == "href=\"schema.rng\""
-        ));
+        let instruction = match &document.children[0] {
+            Node::ProcessingInstruction(instruction) => instruction,
+            other => panic!("expected a processing instruction, got {other:?}"),
+        };
+        assert_eq!(
+            (instruction.target.as_str(), instruction.data.as_str()),
+            ("xml-model", "href=\"schema.rng\"")
+        );
     }
 
     #[test]
@@ -31775,7 +32219,10 @@ mod tests {
         )
         .unwrap();
         let render_tree = BrowserRenderTree::from_document(&document);
-        assert_eq!(by_id(&render_tree.children, "sum").unwrap().output_for, vec!["a", "b"]);
+        assert_eq!(
+            by_id(&render_tree.children, "sum").unwrap().output_for,
+            vec!["a", "b"]
+        );
         let meter = by_id(&render_tree.children, "score").unwrap();
         assert_eq!(meter.low.as_deref(), Some("2"));
         assert_eq!(meter.high.as_deref(), Some("4"));
@@ -32171,8 +32618,8 @@ mod tests {
         assert_eq!(controls[0].size.as_deref(), Some("40"));
         assert_eq!(controls[0].list.as_deref(), Some("query-suggestions"));
         assert_eq!(
-            controls[0].datalist_options,
-            vec!["Rust", "HTML", "Browser APIs"]
+            controls[0].datalist_options[..],
+            ["Rust", "HTML", "Browser APIs"]
         );
         assert!(controls[0].autofocus);
         assert!(controls[0].required);
@@ -32620,8 +33067,8 @@ mod tests {
         assert_eq!(datalist.options[2].label, None);
         assert_eq!(datalist.options[2].text, "Browser APIs");
         assert_eq!(
-            form.controls[0].datalist_options,
-            vec!["rust", "html", "Browser APIs"]
+            form.controls[0].datalist_options[..],
+            ["rust", "html", "Browser APIs"]
         );
         assert!(form.controls[2].datalist_options.is_empty());
     }
@@ -33536,7 +33983,7 @@ mod tests {
         assert_eq!(query.autocomplete_tokens, vec!["section-main", "search"]);
         assert_eq!(query.inputmode.as_deref(), Some("search"));
         assert_eq!(query.input_handlers, vec!["oninput"]);
-        assert_eq!(query.datalist_options, vec!["Rust", "HTML"]);
+        assert_eq!(query.datalist_options[..], ["Rust", "HTML"]);
         assert!(query.required);
         assert!(query.will_validate);
         assert!(!query.input_blocked);
@@ -35567,14 +36014,14 @@ mod tests {
     fn keeps_doctype_comments_attributes_and_void_elements() {
         let document = parse_html("<!DOCTYPE html><!--note--><img src=cat.png alt=Cat>").unwrap();
 
-        assert!(matches!(
-            &document.children[0],
-            Node::DocumentType(DocumentType {
-                name: Some(name),
-                force_quirks: false,
-                ..
-            }) if name == "html"
-        ));
+        let doctype = match &document.children[0] {
+            Node::DocumentType(doctype) => doctype,
+            other => panic!("expected a doctype, got {other:?}"),
+        };
+        assert_eq!(
+            (doctype.name.as_deref(), doctype.force_quirks),
+            (Some("html"), false)
+        );
         assert_eq!(document.children[1], Node::comment("note"));
 
         let image = element(&body(&document).children[0]);
@@ -35640,9 +36087,8 @@ mod tests {
         ];
 
         for public_identifier in public_identifiers {
-            let source = format!(
-                "<!DOCTYPE html PUBLIC \"{public_identifier}\"><p><table><tr><td>X"
-            );
+            let source =
+                format!("<!DOCTYPE html PUBLIC \"{public_identifier}\"><p><table><tr><td>X");
             let document = parse_html(&source).unwrap();
             let paragraph = element(&body(&document).children[0]);
             assert_eq!(paragraph.name, "p", "{public_identifier}");
@@ -35653,20 +36099,18 @@ mod tests {
             );
         }
 
-        let no_quirks = parse_html(
-            "<!DOCTYPE html PUBLIC \"-//W3C//DTD HTML 4.01//EN\"><p><table><tr><td>X",
-        )
-        .unwrap();
+        let no_quirks =
+            parse_html("<!DOCTYPE html PUBLIC \"-//W3C//DTD HTML 4.01//EN\"><p><table><tr><td>X")
+                .unwrap();
         assert_eq!(element(&body(&no_quirks).children[0]).name, "p");
         assert_eq!(element(&body(&no_quirks).children[1]).name, "table");
     }
 
     #[test]
     fn legacy_exact_doctype_public_identifier_enables_quirks_only_on_exact_match() {
-        let quirks = parse_html(
-            "<!DOCTYPE html PUBLIC \"-//W3O//DTD W3 HTML Strict 3.0//EN//\"><p><table>",
-        )
-        .unwrap();
+        let quirks =
+            parse_html("<!DOCTYPE html PUBLIC \"-//W3O//DTD W3 HTML Strict 3.0//EN//\"><p><table>")
+                .unwrap();
         assert_eq!(
             element(&element(&body(&quirks).children[0]).children[0]).name,
             "table"
@@ -35990,11 +36434,11 @@ mod tests {
         }
 
         let fragment =
-            parse_html_fragment_for_context_with_diagnostics("</button><span>X", "button")
-                .unwrap();
-        assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-button-end-tag-outside-scope"
-        }));
+            parse_html_fragment_for_context_with_diagnostics("</button><span>X", "button").unwrap();
+        assert!(fragment
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-button-end-tag-outside-scope" }));
     }
 
     #[test]
@@ -36011,19 +36455,19 @@ mod tests {
             .parser_diagnostics
             .contains(&button_end_tag_outside_scope(unicode_crlf, 0)));
 
-        let incomplete = parse_html_with_diagnostics(
-            "<!doctype html><button><object></button",
-        )
-        .unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-button-end-tag-outside-scope"
-        }));
+        let incomplete =
+            parse_html_with_diagnostics("<!doctype html><button><object></button").unwrap();
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-button-end-tag-outside-scope" }));
 
         let fragment =
             parse_html_fragment_for_context_with_diagnostics("</button>", "button").unwrap();
-        assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-button-end-tag-outside-scope"
-        }));
+        assert!(fragment
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-button-end-tag-outside-scope" }));
 
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
@@ -36389,7 +36833,11 @@ mod tests {
             );
             let outer = find_element_by_id(&output.document.children, "outer").unwrap();
             let boundary = find_element_by_id(&outer.children, "boundary").unwrap();
-            assert_eq!(boundary.children, vec![Node::text("X")], "source {source:?}");
+            assert_eq!(
+                boundary.children,
+                vec![Node::text("X")],
+                "source {source:?}"
+            );
             assert_eq!(outer.children.last(), Some(&Node::text("Y")));
         }
 
@@ -36460,21 +36908,19 @@ mod tests {
 
         let ordinary = parse_html_with_diagnostics("<!doctype html><button>X</button>Y").unwrap();
         assert!(ordinary.parser_diagnostics.is_empty());
-        assert_eq!(body(&ordinary.document).children.last(), Some(&Node::text("Y")));
+        assert_eq!(
+            body(&ordinary.document).children.last(),
+            Some(&Node::text("Y"))
+        );
 
         let fragment_source = "</button>X";
-        let fragment = parse_html_fragment_for_context_with_diagnostics(
-            fragment_source,
-            "svg foreignObject",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context_with_diagnostics(fragment_source, "svg foreignObject")
+                .unwrap();
         assert_eq!(fragment.nodes, vec![Node::text("X")]);
         assert_eq!(
             fragment.parser_diagnostics,
-            vec![generic_foreign_end_tag_mismatch(
-                fragment_source,
-                "button"
-            )]
+            vec![generic_foreign_end_tag_mismatch(fragment_source, "button")]
         );
     }
 
@@ -36692,8 +37138,7 @@ mod tests {
 
     #[test]
     fn positions_unmatched_sectioning_end_tags_at_token_emission() {
-        let ordinary_source =
-            "<!doctype html></article><!--é-->\r\n</article></aside></nav>";
+        let ordinary_source = "<!doctype html></article><!--é-->\r\n</article></aside></nav>";
         let ordinary = parse_html_with_diagnostics(ordinary_source).unwrap();
         assert_eq!(
             ordinary
@@ -36722,9 +37167,8 @@ mod tests {
         );
 
         for name in ["article", "aside", "nav"] {
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert!(foreign
                 .parser_diagnostics
@@ -36742,8 +37186,7 @@ mod tests {
                     .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
             }
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -36762,8 +37205,7 @@ mod tests {
 
     #[test]
     fn positions_unmatched_landmark_end_tags_at_token_emission() {
-        let ordinary_source =
-            "<!doctype html></header><!--é-->\r\n</header></footer></main>";
+        let ordinary_source = "<!doctype html></header><!--é-->\r\n</header></footer></main>";
         let ordinary = parse_html_with_diagnostics(ordinary_source).unwrap();
         assert_eq!(
             ordinary
@@ -36792,9 +37234,8 @@ mod tests {
         );
 
         for name in ["header", "footer", "main"] {
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert!(foreign
                 .parser_diagnostics
@@ -36812,8 +37253,7 @@ mod tests {
                     .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
             }
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -36862,9 +37302,8 @@ mod tests {
         );
 
         for name in ["address", "blockquote", "center"] {
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert!(foreign
                 .parser_diagnostics
@@ -36889,8 +37328,7 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -36909,8 +37347,7 @@ mod tests {
 
     #[test]
     fn positions_unmatched_disclosure_end_tags_at_token_emission() {
-        let ordinary_source =
-            "<!doctype html></details><!--é-->\r\n</details></dialog></summary>";
+        let ordinary_source = "<!doctype html></details><!--é-->\r\n</details></dialog></summary>";
         let ordinary = parse_html_with_diagnostics(ordinary_source).unwrap();
         assert_eq!(
             ordinary
@@ -36939,9 +37376,8 @@ mod tests {
         );
 
         for name in ["details", "dialog", "summary"] {
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert!(foreign
                 .parser_diagnostics
@@ -36966,8 +37402,7 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -36986,8 +37421,7 @@ mod tests {
 
     #[test]
     fn positions_unmatched_list_container_end_tags_at_token_emission() {
-        let ordinary_source =
-            "<!doctype html></dir><!--é-->\r\n</dir></dl></menu></ol></ul>";
+        let ordinary_source = "<!doctype html></dir><!--é-->\r\n</dir></dl></menu></ol></ul>";
         let ordinary = parse_html_with_diagnostics(ordinary_source).unwrap();
         assert_eq!(
             ordinary
@@ -37020,9 +37454,8 @@ mod tests {
         );
 
         for name in ["dir", "dl", "menu", "ol", "ul"] {
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert!(foreign
                 .parser_diagnostics
@@ -37047,8 +37480,7 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -37067,8 +37499,7 @@ mod tests {
 
     #[test]
     fn positions_unmatched_figure_end_tags_at_token_emission() {
-        let ordinary_source =
-            "<!doctype html></figure><!--é-->\r\n</figure></figcaption>";
+        let ordinary_source = "<!doctype html></figure><!--é-->\r\n</figure></figcaption>";
         let ordinary = parse_html_with_diagnostics(ordinary_source).unwrap();
         assert_eq!(
             ordinary
@@ -37096,9 +37527,8 @@ mod tests {
         );
 
         for name in ["figure", "figcaption"] {
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert!(foreign
                 .parser_diagnostics
@@ -37123,8 +37553,7 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -37143,8 +37572,7 @@ mod tests {
 
     #[test]
     fn positions_unmatched_preformatted_end_tags_at_token_emission() {
-        let ordinary_source =
-            "<!doctype html></pre><!--é-->\r\n</pre></listing>";
+        let ordinary_source = "<!doctype html></pre><!--é-->\r\n</pre></listing>";
         let ordinary = parse_html_with_diagnostics(ordinary_source).unwrap();
         assert_eq!(
             ordinary
@@ -37172,9 +37600,8 @@ mod tests {
         );
 
         for name in ["pre", "listing"] {
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert!(foreign
                 .parser_diagnostics
@@ -37199,8 +37626,7 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -37251,9 +37677,8 @@ mod tests {
         );
 
         for name in ["div", "fieldset", "hgroup", "search"] {
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert!(foreign
                 .parser_diagnostics
@@ -37278,8 +37703,7 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -37336,7 +37760,11 @@ mod tests {
             );
             let outer = find_element_by_id(&output.document.children, "outer").unwrap();
             let boundary = find_element_by_id(&outer.children, "boundary").unwrap();
-            assert_eq!(boundary.children, vec![Node::text("X")], "source {source:?}");
+            assert_eq!(
+                boundary.children,
+                vec![Node::text("X")],
+                "source {source:?}"
+            );
             assert_eq!(outer.children.get(1), Some(&Node::text("Y")));
             assert!(find_element_by_id(&outer.children, "next").is_some());
         }
@@ -37355,9 +37783,7 @@ mod tests {
             template_owned
                 .parser_diagnostics
                 .iter()
-                .filter(|diagnostic| {
-                    diagnostic.code == "unexpected-form-end-tag-outside-scope"
-                })
+                .filter(|diagnostic| { diagnostic.code == "unexpected-form-end-tag-outside-scope" })
                 .count(),
             1
         );
@@ -37412,9 +37838,7 @@ mod tests {
             foreign_select
                 .parser_diagnostics
                 .iter()
-                .filter(|diagnostic| {
-                    diagnostic.code == "unexpected-form-end-tag-outside-scope"
-                })
+                .filter(|diagnostic| { diagnostic.code == "unexpected-form-end-tag-outside-scope" })
                 .count(),
             1
         );
@@ -37427,20 +37851,19 @@ mod tests {
             "<!doctype html><form><table><tr><td></form>X</td></tr></table>",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-end-tag-in-foreign-content"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-end-tag-in-foreign-content" }));
         }
 
         let ordinary = parse_html_with_diagnostics("<!doctype html><form>X</form>Y").unwrap();
         assert!(ordinary.parser_diagnostics.is_empty());
 
         let fragment_source = "</form>X";
-        let fragment = parse_html_fragment_for_context_with_diagnostics(
-            fragment_source,
-            "svg foreignObject",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context_with_diagnostics(fragment_source, "svg foreignObject")
+                .unwrap();
         assert_eq!(fragment.nodes, vec![Node::text("X")]);
         assert_eq!(
             fragment.parser_diagnostics,
@@ -37756,7 +38179,11 @@ mod tests {
             );
             let outer = find_element_by_id(&output.document.children, "outer").unwrap();
             let boundary = find_element_by_id(&outer.children, "boundary").unwrap();
-            assert_eq!(boundary.children, vec![Node::text("X")], "source {source:?}");
+            assert_eq!(
+                boundary.children,
+                vec![Node::text("X")],
+                "source {source:?}"
+            );
             assert_eq!(outer.children.last(), Some(&Node::text("Y")));
         }
 
@@ -37815,10 +38242,12 @@ mod tests {
             "<!doctype html><object><p></object>X",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-marker-element-end-tag-outside-scope"
-                    && diagnostic.code != "unexpected-end-tag-in-foreign-content"
-            }));
+            assert!(output.parser_diagnostics.iter().all(|diagnostic| ![
+                "unexpected-marker-element-end-tag-outside-scope",
+                "unexpected-end-tag-in-foreign-content"
+            ]
+            .iter()
+            .any(|code| diagnostic.code == *code)));
         }
 
         for context in ["svg applet", "svg marquee", "svg object"] {
@@ -37836,8 +38265,7 @@ mod tests {
 
     #[test]
     fn positions_marker_foreign_end_tag_mismatches_at_token_emission() {
-        let repeated_source =
-            "<!doctype html><object></object><object><table></object>";
+        let repeated_source = "<!doctype html><object></object><object><table></object>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         assert_eq!(
             repeated
@@ -37847,11 +38275,7 @@ mod tests {
                     diagnostic.code == "unexpected-marker-element-end-tag-outside-scope"
                 })
                 .collect::<Vec<_>>(),
-            vec![&marker_end_tag_outside_scope(
-                repeated_source,
-                "object",
-                1,
-            )]
+            vec![&marker_end_tag_outside_scope(repeated_source, "object", 1,)]
         );
 
         for name in ["applet", "marquee", "object"] {
@@ -37870,28 +38294,40 @@ mod tests {
 
             let eof_source = format!("<!doctype html><{name}><svg><foreignObject></{name}");
             let eof_output = parse_html_with_diagnostics(&eof_source).unwrap();
-            assert!(eof_output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-end-tag-in-foreign-content"
-            }));
+            assert!(eof_output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-end-tag-in-foreign-content" }));
         }
 
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
             Token::StartTag {
-                name: "object".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "object".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
             Token::StartTag {
-                name: "svg".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "svg".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
             Token::StartTag {
-                name: "foreignObject".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "foreignObject".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
-            Token::EndTag { name: "object".to_string() },
+            Token::EndTag {
+                name: "object".to_string(),
+            },
             Token::Eof,
         ] {
             unpositioned.process_token(token);
         }
-        assert!(unpositioned.diagnostics().iter().all(|diagnostic| diagnostic.position.is_none()));
+        assert!(unpositioned
+            .diagnostics()
+            .iter()
+            .all(|diagnostic| diagnostic.position.is_none()));
     }
 
     #[test]
@@ -37923,7 +38359,11 @@ mod tests {
             );
             let outer = find_element_by_id(&output.document.children, "outer").unwrap();
             let boundary = find_element_by_id(&outer.children, "boundary").unwrap();
-            assert_eq!(boundary.children, vec![Node::text("X")], "source {source:?}");
+            assert_eq!(
+                boundary.children,
+                vec![Node::text("X")],
+                "source {source:?}"
+            );
             assert_eq!(outer.children.last(), Some(&Node::text("Y")));
         }
 
@@ -37996,14 +38436,15 @@ mod tests {
 
         let ordinary = parse_html_with_diagnostics("<!doctype html><span>X</span>Y").unwrap();
         assert!(ordinary.parser_diagnostics.is_empty());
-        assert_eq!(body(&ordinary.document).children.last(), Some(&Node::text("Y")));
+        assert_eq!(
+            body(&ordinary.document).children.last(),
+            Some(&Node::text("Y"))
+        );
 
         let fragment_source = "</x-box>X";
-        let fragment = parse_html_fragment_for_context_with_diagnostics(
-            fragment_source,
-            "svg foreignObject",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context_with_diagnostics(fragment_source, "svg foreignObject")
+                .unwrap();
         assert_eq!(fragment.nodes, vec![Node::text("X")]);
         assert_eq!(
             fragment.parser_diagnostics,
@@ -38057,8 +38498,7 @@ mod tests {
             );
         }
 
-        let ordinary_source =
-            "<!doctype html><x-probe id=outer><span></x-probe><b id=after>Y";
+        let ordinary_source = "<!doctype html><x-probe id=outer><span></x-probe><b id=after>Y";
         let ordinary = parse_html(ordinary_source).unwrap();
         let outer = find_element_by_id(&ordinary.children, "outer").unwrap();
         assert!(find_element_by_id(&outer.children, "after").is_none());
@@ -38117,11 +38557,8 @@ mod tests {
         }
 
         let fragment_source = "</path>";
-        let fragment = parse_html_fragment_for_context_with_diagnostics(
-            fragment_source,
-            "svg g",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context_with_diagnostics(fragment_source, "svg g").unwrap();
         assert_eq!(
             fragment
                 .parser_diagnostics
@@ -38131,11 +38568,8 @@ mod tests {
             vec!["unexpected-end-tag-in-foreign-content"]
         );
 
-        let nested_fragment = parse_html_fragment_for_context_with_diagnostics(
-            "<g></path>X",
-            "svg path",
-        )
-        .unwrap();
+        let nested_fragment =
+            parse_html_fragment_for_context_with_diagnostics("<g></path>X", "svg path").unwrap();
         assert_eq!(
             nested_fragment
                 .parser_diagnostics
@@ -38173,11 +38607,10 @@ mod tests {
         let integration_source =
             "<!doctype html><div><svg><path><foreignObject><p></foreignObject><p>";
         let integration = parse_html_with_diagnostics(integration_source).unwrap();
-        assert!(integration.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-non-current-end-tag"
-                && diagnostic.position
-                    == Some(end_tag_position(integration_source, "foreignObject"))
-        }));
+        assert!(integration.parser_diagnostics.iter().any(|diagnostic| (
+            diagnostic.code == "unexpected-non-current-end-tag",
+            diagnostic.position == Some(end_tag_position(integration_source, "foreignObject"))
+        ) == (true, true)));
     }
 
     #[test]
@@ -38191,10 +38624,11 @@ mod tests {
             let math = body(&output.document)
                 .children
                 .iter()
-                .find_map(|node| match node {
-                    Node::Element(element) if element.name == "math" => Some(element),
+                .filter_map(|node| match node {
+                    Node::Element(element) => Some(element),
                     _ => None,
                 })
+                .find(|element| element.name == "math")
                 .unwrap();
             let html_child = find_first_element_in_nodes(
                 &math.children,
@@ -38226,25 +38660,19 @@ mod tests {
 
         let blocked_integration_close =
             parse_html("<!doctype html><math><mtext><span>A</mtext>B").unwrap();
-        let span = find_first_element_in_nodes(
-            &body(&blocked_integration_close).children,
-            "span",
-        )
-        .unwrap();
+        let span = find_first_element_in_nodes(&body(&blocked_integration_close).children, "span")
+            .unwrap();
         assert_eq!(span.children, vec![Node::text("AB")]);
 
         let fragment_source = "<math><mtext><span>A</math>B";
-        let fragment = parse_html_fragment_for_context_with_diagnostics(
-            fragment_source,
-            "html body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context_with_diagnostics(fragment_source, "html body").unwrap();
         let span = find_first_element_in_nodes(&fragment.nodes, "span").unwrap();
         assert_eq!(span.children, vec![Node::text("AB")]);
-        assert!(fragment.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-non-current-end-tag"
-                && diagnostic.position == Some(end_tag_position(fragment_source, "math"))
-        }));
+        assert!(fragment.parser_diagnostics.iter().any(|diagnostic| (
+            diagnostic.code == "unexpected-non-current-end-tag",
+            diagnostic.position == Some(end_tag_position(fragment_source, "math"))
+        ) == (true, true)));
 
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
@@ -38272,8 +38700,8 @@ mod tests {
         ] {
             unpositioned.process_token(token);
         }
-        let span = find_first_element_in_nodes(&body(&unpositioned.document).children, "span")
-            .unwrap();
+        let span =
+            find_first_element_in_nodes(&body(&unpositioned.document).children, "span").unwrap();
         assert_eq!(span.children, vec![Node::text("AB")]);
         assert!(unpositioned
             .diagnostics()
@@ -38315,16 +38743,15 @@ mod tests {
         );
         assert!(repeated_source.len() > repeated_source.chars().count());
 
-        let incomplete = parse_html_with_diagnostics(
-            "<!doctype html><figcaption><article></figcaption",
-        )
-        .unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-non-current-end-tag"
-        }));
+        let incomplete =
+            parse_html_with_diagnostics("<!doctype html><figcaption><article></figcaption")
+                .unwrap();
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-non-current-end-tag" }));
 
-        let mut unpositioned =
-            HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+        let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
             Token::StartTag {
                 name: "x-box".to_string(),
@@ -38356,8 +38783,7 @@ mod tests {
 
     #[test]
     fn positions_unmatched_custom_element_end_tags_at_token_emission() {
-        let ordinary_source =
-            "<!doctype html></x-box><!--é-->\r\n</x-box></product-card>";
+        let ordinary_source = "<!doctype html></x-box><!--é-->\r\n</x-box></product-card>";
         let ordinary = parse_html_with_diagnostics(ordinary_source).unwrap();
         assert_eq!(
             ordinary
@@ -38406,10 +38832,8 @@ mod tests {
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
         }
 
-        let matched = parse_html_with_diagnostics(
-            "<!doctype html><product-card>X</product-card>",
-        )
-        .unwrap();
+        let matched =
+            parse_html_with_diagnostics("<!doctype html><product-card>X</product-card>").unwrap();
         assert!(matched
             .parser_diagnostics
             .iter()
@@ -38605,11 +39029,8 @@ mod tests {
             );
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<nobr><div><nobr>A</nobr>B</div>C",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<nobr><div><nobr>A</nobr>B</div>C", "body").unwrap();
         assert_eq!(element(&fragment[0]).name, "nobr");
         assert!(element(&fragment[0]).children.is_empty());
         assert_eq!(element(&fragment[1]).name, "div");
@@ -38618,8 +39039,14 @@ mod tests {
         let ordinary = parse_html("<nobr>A<nobr>B").unwrap();
         let ordinary_body = body(&ordinary);
         assert_eq!(ordinary_body.children.len(), 2);
-        assert_eq!(element(&ordinary_body.children[0]).children, vec![Node::text("A")]);
-        assert_eq!(element(&ordinary_body.children[1]).children, vec![Node::text("B")]);
+        assert_eq!(
+            element(&ordinary_body.children[0]).children,
+            vec![Node::text("A")]
+        );
+        assert_eq!(
+            element(&ordinary_body.children[1]).children,
+            vec![Node::text("B")]
+        );
 
         let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
@@ -38905,8 +39332,7 @@ mod tests {
 
     #[test]
     fn formatting_end_across_special_blocks_closes_the_reconstructed_formatting() {
-        let source =
-            "<!doctype html><!--é-->\r\n<u class=carry>A<figure id=block>B</u>C";
+        let source = "<!doctype html><!--é-->\r\n<u class=carry>A<figure id=block>B</u>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
         let original = element(&document_body.children[0]);
@@ -38933,11 +39359,9 @@ mod tests {
             assert_eq!(block.children[1], Node::text("C"), "{tag}");
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<strong>A<figure id=block>B</strong>C",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<strong>A<figure id=block>B</strong>C", "body")
+                .unwrap();
         let block = find_element_by_id(&fragment, "block").unwrap();
         assert_eq!(element(&block.children[0]).name, "strong");
         assert_eq!(block.children[1], Node::text("C"));
@@ -38973,8 +39397,7 @@ mod tests {
 
     #[test]
     fn formatting_end_across_heading_closes_the_reconstructed_formatting() {
-        let source =
-            "<!doctype html><!--é-->\r\n<em class=carry>A<h1 id=block>B</em>C";
+        let source = "<!doctype html><!--é-->\r\n<em class=carry>A<h1 id=block>B</em>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
         let original = element(&document_body.children[0]);
@@ -39000,11 +39423,7 @@ mod tests {
         let block = find_element_by_id(&control.children, "block").unwrap();
         assert_eq!(block.children, vec![Node::text("BC")]);
 
-        let fragment = parse_html_fragment_for_context(
-            "<u>A<h2 id=block>B</u>C",
-            "body",
-        )
-        .unwrap();
+        let fragment = parse_html_fragment_for_context("<u>A<h2 id=block>B</u>C", "body").unwrap();
         let block = find_element_by_id(&fragment, "block").unwrap();
         assert_eq!(element(&block.children[0]).name, "u");
         assert_eq!(block.children[1], Node::text("C"));
@@ -39040,8 +39459,7 @@ mod tests {
 
     #[test]
     fn formatting_end_across_orphan_list_item_closes_reconstructed_formatting() {
-        let source =
-            "<!doctype html><!--é-->\r\n<em class=carry>A<li id=block>B</em>C";
+        let source = "<!doctype html><!--é-->\r\n<em class=carry>A<li id=block>B</em>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
         let original = element(&document_body.children[0]);
@@ -39067,8 +39485,7 @@ mod tests {
         let block = find_element_by_id(&control.children, "block").unwrap();
         assert_eq!(block.children, vec![Node::text("BC")]);
 
-        let fragment =
-            parse_html_fragment_for_context("<u>A<dt id=block>B</u>C", "body").unwrap();
+        let fragment = parse_html_fragment_for_context("<u>A<dt id=block>B</u>C", "body").unwrap();
         let block = find_element_by_id(&fragment, "block").unwrap();
         assert_eq!(element(&block.children[0]).name, "u");
         assert_eq!(block.children[1], Node::text("C"));
@@ -39104,8 +39521,7 @@ mod tests {
 
     #[test]
     fn formatting_end_across_list_container_reconstructs_inside_the_item() {
-        let source =
-            "<!doctype html><!--é-->\r\n<em class=carry>A<ol><li id=block>B</em>C";
+        let source = "<!doctype html><!--é-->\r\n<em class=carry>A<ol><li id=block>B</em>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
         let original = element(&document_body.children[0]);
@@ -39125,27 +39541,25 @@ mod tests {
         assert_eq!(block.children[1], Node::text("C"));
         assert!(source.len() > source.chars().count());
 
-        for (container, item) in [("ol", "li"), ("ul", "li"), ("dl", "dt"), ("dl", "dd")]
-        {
-            let source = format!(
-                "<!doctype html><strong>A<{container}><{item} id=block>B</strong>C"
-            );
+        for (container, item) in [("ol", "li"), ("ul", "li"), ("dl", "dt"), ("dl", "dd")] {
+            let source =
+                format!("<!doctype html><strong>A<{container}><{item} id=block>B</strong>C");
             let document = parse_html(&source).unwrap();
             let block = find_element_by_id(&document.children, "block").unwrap();
-            assert_eq!(element(&block.children[0]).name, "strong", "{container}/{item}");
+            assert_eq!(
+                element(&block.children[0]).name,
+                "strong",
+                "{container}/{item}"
+            );
             assert_eq!(block.children[1], Node::text("C"), "{container}/{item}");
         }
 
-        let control =
-            parse_html("<!doctype html><em>A</em><ol><li id=block>BC").unwrap();
+        let control = parse_html("<!doctype html><em>A</em><ol><li id=block>BC").unwrap();
         let block = find_element_by_id(&control.children, "block").unwrap();
         assert_eq!(block.children, vec![Node::text("BC")]);
 
-        let fragment = parse_html_fragment_for_context(
-            "<u>A<ul><li id=block>B</u>C",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<u>A<ul><li id=block>B</u>C", "body").unwrap();
         let block = find_element_by_id(&fragment, "block").unwrap();
         assert_eq!(element(&block.children[0]).name, "u");
         assert_eq!(block.children[1], Node::text("C"));
@@ -39189,7 +39603,10 @@ mod tests {
         let source = "<!doctype html><!--é-->\r\n<em class=carry>A<ul><li><ol><li id=block>B</em>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
-        assert_eq!(element(&document_body.children[0]).children, vec![Node::text("A")]);
+        assert_eq!(
+            element(&document_body.children[0]).children,
+            vec![Node::text("A")]
+        );
         let outer_list = element(&document_body.children[1]);
         assert_eq!(outer_list.name, "ul");
         assert!(element(&outer_list.children[0]).children.is_empty());
@@ -39217,18 +39634,12 @@ mod tests {
             assert_eq!(block.children[1], Node::text("C"));
         }
 
-        let control = parse_html(
-            "<!doctype html><em>A</em><ul><li><ol><li id=block>BC",
-        )
-        .unwrap();
+        let control = parse_html("<!doctype html><em>A</em><ul><li><ol><li id=block>BC").unwrap();
         let block = find_element_by_id(&control.children, "block").unwrap();
         assert_eq!(block.children, vec![Node::text("BC")]);
 
-        let fragment = parse_html_fragment_for_context(
-            "<u>A<dl><dd><ul><li id=block>B</u>C",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<u>A<dl><dd><ul><li id=block>B</u>C", "body").unwrap();
         let block = find_element_by_id(&fragment, "block").unwrap();
         assert_eq!(element(&block.children[0]).name, "u");
         assert_eq!(block.children[1], Node::text("C"));
@@ -39280,10 +39691,14 @@ mod tests {
 
     #[test]
     fn formatting_end_across_nested_special_blocks_reconstructs_at_each_level() {
-        let source = "<!doctype html><!--é-->\r\n<em class=carry>A<section><article id=block>B</em>C";
+        let source =
+            "<!doctype html><!--é-->\r\n<em class=carry>A<section><article id=block>B</em>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
-        assert_eq!(element(&document_body.children[0]).children, vec![Node::text("A")]);
+        assert_eq!(
+            element(&document_body.children[0]).children,
+            vec![Node::text("A")]
+        );
         let outer = element(&document_body.children[1]);
         assert_eq!(outer.name, "section");
         let empty_clone = element(&outer.children[0]);
@@ -39303,25 +39718,23 @@ mod tests {
             ("figure", "figcaption"),
             ("main", "h2"),
         ] {
-            let source = format!(
-                "<!doctype html><strong>A<{outer}><{inner} id=block>B</strong>C"
-            );
+            let source = format!("<!doctype html><strong>A<{outer}><{inner} id=block>B</strong>C");
             let document = parse_html(&source).unwrap();
             let block = find_element_by_id(&document.children, "block").unwrap();
-            assert_eq!(element(&block.children[0]).name, "strong", "{outer}/{inner}");
+            assert_eq!(
+                element(&block.children[0]).name,
+                "strong",
+                "{outer}/{inner}"
+            );
             assert_eq!(block.children[1], Node::text("C"), "{outer}/{inner}");
         }
 
-        let control =
-            parse_html("<!doctype html><em>A</em><section><article id=block>BC").unwrap();
+        let control = parse_html("<!doctype html><em>A</em><section><article id=block>BC").unwrap();
         let block = find_element_by_id(&control.children, "block").unwrap();
         assert_eq!(block.children, vec![Node::text("BC")]);
 
-        let fragment = parse_html_fragment_for_context(
-            "<u>A<nav><aside id=block>B</u>C",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<u>A<nav><aside id=block>B</u>C", "body").unwrap();
         let block = find_element_by_id(&fragment, "block").unwrap();
         assert_eq!(element(&block.children[0]).name, "u");
         assert_eq!(block.children[1], Node::text("C"));
@@ -39362,11 +39775,13 @@ mod tests {
 
     #[test]
     fn formatting_end_across_mixed_div_special_chain_reconstructs_at_each_level() {
-        let source =
-            "<!doctype html><!--é-->\r\n<em class=carry>A<div><section id=block>B</em>C";
+        let source = "<!doctype html><!--é-->\r\n<em class=carry>A<div><section id=block>B</em>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
-        assert_eq!(element(&document_body.children[0]).children, vec![Node::text("A")]);
+        assert_eq!(
+            element(&document_body.children[0]).children,
+            vec![Node::text("A")]
+        );
         let outer = element(&document_body.children[1]);
         assert_eq!(outer.name, "div");
         let empty_clone = element(&outer.children[0]);
@@ -39438,11 +39853,13 @@ mod tests {
 
     #[test]
     fn formatting_end_across_special_paragraph_chain_reconstructs_inside_paragraph() {
-        let source =
-            "<!doctype html><!--é-->\r\n<em class=carry>A<section><p id=block>B</em>C";
+        let source = "<!doctype html><!--é-->\r\n<em class=carry>A<section><p id=block>B</em>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
-        assert_eq!(element(&document_body.children[0]).children, vec![Node::text("A")]);
+        assert_eq!(
+            element(&document_body.children[0]).children,
+            vec![Node::text("A")]
+        );
         let section = element(&document_body.children[1]);
         let empty_clone = element(&section.children[0]);
         assert_eq!(empty_clone.name, "em");
@@ -39513,10 +39930,14 @@ mod tests {
 
     #[test]
     fn formatting_end_across_mixed_special_list_chain_reconstructs_at_each_level() {
-        let source = "<!doctype html><!--é-->\r\n<em class=carry>A<section><ul><li id=block>B</em>C";
+        let source =
+            "<!doctype html><!--é-->\r\n<em class=carry>A<section><ul><li id=block>B</em>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
-        assert_eq!(element(&document_body.children[0]).children, vec![Node::text("A")]);
+        assert_eq!(
+            element(&document_body.children[0]).children,
+            vec![Node::text("A")]
+        );
         let section = element(&document_body.children[1]);
         assert_eq!(section.name, "section");
         assert!(element(&section.children[0]).children.is_empty());
@@ -39541,16 +39962,12 @@ mod tests {
             assert_eq!(block.children[1], Node::text("C"));
         }
 
-        let control =
-            parse_html("<!doctype html><em>A</em><section><ul><li id=block>BC").unwrap();
+        let control = parse_html("<!doctype html><em>A</em><section><ul><li id=block>BC").unwrap();
         let block = find_element_by_id(&control.children, "block").unwrap();
         assert_eq!(block.children, vec![Node::text("BC")]);
 
-        let fragment = parse_html_fragment_for_context(
-            "<u>A<nav><ol><li id=block>B</u>C",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<u>A<nav><ol><li id=block>B</u>C", "body").unwrap();
         let block = find_element_by_id(&fragment, "block").unwrap();
         assert_eq!(element(&block.children[0]).name, "u");
         assert_eq!(block.children[1], Node::text("C"));
@@ -39601,7 +40018,10 @@ mod tests {
         let document_body = body(&output.document);
         let original_bold = element(&document_body.children[0]);
         assert_eq!(original_bold.name, "b");
-        assert_eq!(element(&original_bold.children[0]).children, vec![Node::text("A")]);
+        assert_eq!(
+            element(&original_bold.children[0]).children,
+            vec![Node::text("A")]
+        );
         let displaced_italic = element(&document_body.children[1]);
         assert_eq!(displaced_italic.name, "i");
         assert_eq!(displaced_italic.attribute("class"), Some("inner"));
@@ -39683,8 +40103,7 @@ mod tests {
 
     #[test]
     fn formatting_end_before_active_marker_is_ignored() {
-        let source =
-            "<!doctype html><!--é-->\r\n<em class=carry>A<object id=block>B</em>C";
+        let source = "<!doctype html><!--é-->\r\n<em class=carry>A<object id=block>B</em>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
         let formatting = element(&document_body.children[0]);
@@ -39695,23 +40114,18 @@ mod tests {
         assert!(source.len() > source.chars().count());
 
         for marker in ["applet", "marquee", "object"] {
-            let source =
-                format!("<!doctype html><strong>A<{marker} id=block>B</strong>C");
+            let source = format!("<!doctype html><strong>A<{marker} id=block>B</strong>C");
             let document = parse_html(&source).unwrap();
             let block = find_element_by_id(&document.children, "block").unwrap();
             assert_eq!(block.children, vec![Node::text("BC")], "{marker}");
         }
 
-        let control =
-            parse_html("<!doctype html><em>A</em><object id=block>BC").unwrap();
+        let control = parse_html("<!doctype html><em>A</em><object id=block>BC").unwrap();
         let block = find_element_by_id(&control.children, "block").unwrap();
         assert_eq!(block.children, vec![Node::text("BC")]);
 
-        let fragment = parse_html_fragment_for_context(
-            "<u>A<object id=block>B</u>C",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<u>A<object id=block>B</u>C", "body").unwrap();
         let block = find_element_by_id(&fragment, "block").unwrap();
         assert_eq!(block.children, vec![Node::text("BC")]);
 
@@ -39755,7 +40169,15 @@ mod tests {
         assert!(source.len() > source.chars().count());
 
         for tag in [
-            "section", "ul", "h1", "form", "address", "li", "listing", "plaintext", "hr",
+            "section",
+            "ul",
+            "h1",
+            "form",
+            "address",
+            "li",
+            "listing",
+            "plaintext",
+            "hr",
         ] {
             let source = format!("<!doctype html><div><i>A</div><{tag} id=after>B");
             let document = parse_html(&source).unwrap();
@@ -39779,18 +40201,17 @@ mod tests {
         assert_eq!(reconstructed.attribute("class"), Some("carry"));
         assert_eq!(reconstructed.children, vec![Node::text("B")]);
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><i>A</div><p id=after>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><i>A</div><p id=after>B", "body").unwrap();
         let after = find_element_by_id(&fragment, "after").unwrap();
         assert_eq!(element(&after.children[0]).name, "i");
         assert_eq!(element(&after.children[0]).children, vec![Node::text("B")]);
 
         let closed = parse_html("<!doctype html><div><b>A</b></div><p id=after>B").unwrap();
         assert_eq!(
-            find_element_by_id(&closed.children, "after").unwrap().children,
+            find_element_by_id(&closed.children, "after")
+                .unwrap()
+                .children,
             vec![Node::text("B")]
         );
 
@@ -39828,8 +40249,7 @@ mod tests {
 
     #[test]
     fn block_end_tags_preserve_active_formatting_for_following_content() {
-        let source =
-            "<!doctype html><!--é-->\r\n<h4><strong class=carry>A</h4><track>B</strong>C";
+        let source = "<!doctype html><!--é-->\r\n<h4><strong class=carry>A</h4><track>B</strong>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let document_body = body(&output.document);
         assert_eq!(element(&document_body.children[0]).name, "h4");
@@ -39845,7 +40265,10 @@ mod tests {
         let list_body = body(&list);
         assert_eq!(element(&list_body.children[0]).name, "ul");
         assert_eq!(element(&list_body.children[1]).name, "em");
-        assert_eq!(element(&list_body.children[1]).children, vec![Node::text("B")]);
+        assert_eq!(
+            element(&list_body.children[1]).children,
+            vec![Node::text("B")]
+        );
         assert_eq!(list_body.children[2], Node::text("C"));
 
         let form = parse_html("<!doctype html><ol><big>A</ol><form id=after>B</big>C").unwrap();
@@ -39854,11 +40277,9 @@ mod tests {
         assert_eq!(element(&form.children[0]).children, vec![Node::text("B")]);
         assert_eq!(form.children[1], Node::text("C"));
 
-        let fragment = parse_html_fragment_for_context(
-            "<h4><strong>A</h4><track>B</strong>C",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<h4><strong>A</h4><track>B</strong>C", "body")
+                .unwrap();
         assert_eq!(element(&fragment[2]).name, "strong");
         assert_eq!(element(&fragment[2]).children, vec![Node::text("B")]);
         assert_eq!(fragment[3], Node::text("C"));
@@ -39896,7 +40317,10 @@ mod tests {
         ]);
         let direct_body = body(&direct_document);
         assert_eq!(element(&direct_body.children[2]).name, "strong");
-        assert_eq!(element(&direct_body.children[2]).children, vec![Node::text("B")]);
+        assert_eq!(
+            element(&direct_body.children[2]).children,
+            vec![Node::text("B")]
+        );
         assert_eq!(direct_body.children[3], Node::text("C"));
         assert!(direct
             .diagnostics()
@@ -39921,11 +40345,8 @@ mod tests {
             assert!(source.len() > source.chars().count());
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><b>A</div><tr id=ignored>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><b>A</div><tr id=ignored>B", "body").unwrap();
         assert_eq!(element(&fragment[1]).name, "b");
         assert_eq!(element(&fragment[1]).children, vec![Node::text("B")]);
 
@@ -39965,10 +40386,11 @@ mod tests {
 
     #[test]
     fn ordinary_in_body_starts_reconstruct_pending_formatting_before_insertion() {
-        for tag in ["select", "ruby", "img", "input", "wbr", "xmp", "math", "svg"] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<div><i class=carry>A</div><{tag} id=after>B"
-            );
+        for tag in [
+            "select", "ruby", "img", "input", "wbr", "xmp", "math", "svg",
+        ] {
+            let source =
+                format!("<!doctype html><!--é-->\r\n<div><i class=carry>A</div><{tag} id=after>B");
             let document = parse_html(&source).unwrap();
             let body = body(&document);
             let reconstructed = element(&body.children[1]);
@@ -39978,11 +40400,8 @@ mod tests {
             assert!(source.len() > source.chars().count());
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><b>A</div><select id=after>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><b>A</div><select id=after>B", "body").unwrap();
         assert_eq!(element(&fragment[1]).name, "b");
         assert_eq!(element(&element(&fragment[1]).children[0]).name, "select");
     }
@@ -40070,9 +40489,8 @@ mod tests {
     #[test]
     fn body_void_starts_reconstruct_pending_formatting_before_insertion() {
         for tag in ["area", "embed", "keygen"] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<div><i class=carry>A</div><{tag} id=after>B"
-            );
+            let source =
+                format!("<!doctype html><!--é-->\r\n<div><i class=carry>A</div><{tag} id=after>B");
             let document = parse_html(&source).unwrap();
             let body = body(&document);
             let reconstructed = element(&body.children[1]);
@@ -40083,11 +40501,8 @@ mod tests {
             assert!(source.len() > source.chars().count());
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><b>A</div><area id=after>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><b>A</div><area id=after>B", "body").unwrap();
         let reconstructed = element(&fragment[1]);
         assert_eq!(reconstructed.name, "b");
         assert_eq!(element(&reconstructed.children[0]).name, "area");
@@ -40129,25 +40544,27 @@ mod tests {
 
     #[test]
     fn formatting_starts_reconstruct_pending_formatting_before_insertion() {
-        for tag in ["big", "em", "font", "s", "small", "strike", "strong", "tt", "u"] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<div><b class=carry>A</div><{tag} id=after>B"
-            );
+        for tag in [
+            "big", "em", "font", "s", "small", "strike", "strong", "tt", "u",
+        ] {
+            let source =
+                format!("<!doctype html><!--é-->\r\n<div><b class=carry>A</div><{tag} id=after>B");
             let document = parse_html(&source).unwrap();
             let body = body(&document);
             let reconstructed = element(&body.children[1]);
             assert_eq!(reconstructed.name, "b", "{tag}");
             assert_eq!(reconstructed.attribute("class"), Some("carry"), "{tag}");
             assert_eq!(element(&reconstructed.children[0]).name, tag, "{tag}");
-            assert_eq!(element(&reconstructed.children[0]).children, vec![Node::text("B")], "{tag}");
+            assert_eq!(
+                element(&reconstructed.children[0]).children,
+                vec![Node::text("B")],
+                "{tag}"
+            );
             assert!(source.len() > source.chars().count());
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><i>A</div><strong id=after>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><i>A</div><strong id=after>B", "body").unwrap();
         let reconstructed = element(&fragment[1]);
         assert_eq!(reconstructed.name, "i");
         assert_eq!(element(&reconstructed.children[0]).name, "strong");
@@ -40193,9 +40610,10 @@ mod tests {
             let resource = find_element_by_id(&output.document.children, "resource").unwrap();
             assert_eq!(resource.name, tag, "{tag}");
             assert_eq!(resource.namespace, None, "{tag}");
-            assert!(body(&output.document).children.iter().any(|node| {
-                matches!(node, Node::Element(element) if element.name == tag)
-            }));
+            assert!(body(&output.document)
+                .children
+                .iter()
+                .any(|node| { is_element_named(node, tag) }));
             assert!(output
                 .parser_diagnostics
                 .iter()
@@ -40212,8 +40630,8 @@ mod tests {
         );
 
         for tag in ["param", "source", "track"] {
-            let document = parse_html(&format!("<!doctype html><{tag}><frameset></frameset>"))
-                .unwrap();
+            let document =
+                parse_html(&format!("<!doctype html><{tag}><frameset></frameset>")).unwrap();
             let html = html(&document);
             assert_eq!(element(&html.children[1]).name, "frameset", "{tag}");
         }
@@ -40232,9 +40650,10 @@ mod tests {
         ]);
         let resource = find_element_by_id(&direct_document.children, "resource").unwrap();
         assert_eq!(resource.name, "track");
-        assert!(body(&direct_document).children.iter().any(|node| {
-            matches!(node, Node::Element(element) if element.name == "track")
-        }));
+        assert!(body(&direct_document)
+            .children
+            .iter()
+            .any(|node| { is_element_named(node, "track") }));
         assert!(direct
             .diagnostics()
             .iter()
@@ -40244,9 +40663,8 @@ mod tests {
     #[test]
     fn media_void_starts_preserve_pending_formatting_for_following_text() {
         for tag in ["param", "source", "track"] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<div><b class=carry>A</div><{tag} id=after>B"
-            );
+            let source =
+                format!("<!doctype html><!--é-->\r\n<div><b class=carry>A</div><{tag} id=after>B");
             let document = parse_html(&source).unwrap();
             let body = body(&document);
             assert_eq!(element(&body.children[1]).name, tag, "{tag}");
@@ -40257,11 +40675,8 @@ mod tests {
             assert!(source.len() > source.chars().count());
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><i>A</div><source id=after>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><i>A</div><source id=after>B", "body").unwrap();
         assert_eq!(element(&fragment[1]).name, "source");
         assert_eq!(element(&fragment[2]).name, "i");
         assert_eq!(element(&fragment[2]).children, vec![Node::text("B")]);
@@ -40293,7 +40708,10 @@ mod tests {
         let direct_body = body(&direct_document);
         assert_eq!(element(&direct_body.children[1]).name, "track");
         assert_eq!(element(&direct_body.children[2]).name, "b");
-        assert_eq!(element(&direct_body.children[2]).children, vec![Node::text("B")]);
+        assert_eq!(
+            element(&direct_body.children[2]).children,
+            vec![Node::text("B")]
+        );
         assert!(direct
             .diagnostics()
             .iter()
@@ -40309,14 +40727,14 @@ mod tests {
         assert_eq!(reconstructed.name, "b");
         assert_eq!(reconstructed.attribute("class"), Some("carry"));
         assert_eq!(element(&reconstructed.children[0]).name, "optgroup");
-        assert_eq!(element(&reconstructed.children[0]).children, vec![Node::text("B")]);
+        assert_eq!(
+            element(&reconstructed.children[0]).children,
+            vec![Node::text("B")]
+        );
         assert!(source.len() > source.chars().count());
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><i>A</div><optgroup id=after>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><i>A</div><optgroup id=after>B", "body").unwrap();
         let reconstructed = element(&fragment[1]);
         assert_eq!(reconstructed.name, "i");
         assert_eq!(element(&reconstructed.children[0]).name, "optgroup");
@@ -40408,24 +40826,24 @@ mod tests {
     #[test]
     fn any_other_start_reconstructs_pending_formatting_before_insertion() {
         for tag in ["mark", "canvas", "x-widget", "unknown"] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<div><b class=carry>A</div><{tag} id=after>B"
-            );
+            let source =
+                format!("<!doctype html><!--é-->\r\n<div><b class=carry>A</div><{tag} id=after>B");
             let document = parse_html(&source).unwrap();
             let document_body = body(&document);
             let reconstructed = element(&document_body.children[1]);
             assert_eq!(reconstructed.name, "b", "{tag}");
             assert_eq!(reconstructed.attribute("class"), Some("carry"), "{tag}");
             assert_eq!(element(&reconstructed.children[0]).name, tag, "{tag}");
-            assert_eq!(element(&reconstructed.children[0]).children, vec![Node::text("B")], "{tag}");
+            assert_eq!(
+                element(&reconstructed.children[0]).children,
+                vec![Node::text("B")],
+                "{tag}"
+            );
             assert!(source.len() > source.chars().count());
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><i>A</div><mark id=after>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><i>A</div><mark id=after>B", "body").unwrap();
         let reconstructed = element(&fragment[1]);
         assert_eq!(reconstructed.name, "i");
         assert_eq!(element(&reconstructed.children[0]).name, "mark");
@@ -40474,7 +40892,10 @@ mod tests {
             let reconstructed = element(&document_body.children[1]);
             assert_eq!(reconstructed.name, "b", "{tag}");
             assert_eq!(reconstructed.children, vec![Node::text("B")], "{tag}");
-            assert!(find_element_by_id(&document.children, "ignored").is_none(), "{tag}");
+            assert!(
+                find_element_by_id(&document.children, "ignored").is_none(),
+                "{tag}"
+            );
             assert!(source.len() > source.chars().count());
         }
 
@@ -40512,7 +40933,8 @@ mod tests {
 
     #[test]
     fn table_start_preserves_pending_formatting_for_following_text() {
-        let source = "<!doctype html><!--é-->\r\n<div><b class=carry>A</div><table id=after></table>B";
+        let source =
+            "<!doctype html><!--é-->\r\n<div><b class=carry>A</div><table id=after></table>B";
         let document = parse_html(source).unwrap();
         let document_body = body(&document);
         assert_eq!(element(&document_body.children[1]).name, "table");
@@ -40522,11 +40944,9 @@ mod tests {
         assert_eq!(reconstructed.children, vec![Node::text("B")]);
         assert!(source.len() > source.chars().count());
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><i>A</div><table id=after></table>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><i>A</div><table id=after></table>B", "body")
+                .unwrap();
         assert_eq!(element(&fragment[1]).name, "table");
         assert_eq!(element(&fragment[2]).name, "i");
         assert_eq!(element(&fragment[2]).children, vec![Node::text("B")]);
@@ -40570,9 +40990,8 @@ mod tests {
     #[test]
     fn ruby_annotation_starts_preserve_pending_formatting_for_their_text() {
         for tag in ["rb", "rtc", "rp", "rt"] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<div><b class=carry>A</div><{tag} id=after>B"
-            );
+            let source =
+                format!("<!doctype html><!--é-->\r\n<div><b class=carry>A</div><{tag} id=after>B");
             let document = parse_html(&source).unwrap();
             let annotation = find_element_by_id(&document.children, "after").unwrap();
             assert_eq!(annotation.name, tag, "{tag}");
@@ -40583,11 +41002,8 @@ mod tests {
             assert!(source.len() > source.chars().count());
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><i>A</div><rt id=after>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><i>A</div><rt id=after>B", "body").unwrap();
         assert_eq!(element(&fragment[1]).name, "rt");
         assert_eq!(element(&element(&fragment[1]).children[0]).name, "i");
 
@@ -40617,7 +41033,10 @@ mod tests {
         ]);
         let annotation = find_first_element_in_nodes(&direct_document.children, "rp").unwrap();
         assert_eq!(element(&annotation.children[0]).name, "b");
-        assert_eq!(element(&annotation.children[0]).children, vec![Node::text("B")]);
+        assert_eq!(
+            element(&annotation.children[0]).children,
+            vec![Node::text("B")]
+        );
         assert!(direct
             .diagnostics()
             .iter()
@@ -40652,11 +41071,9 @@ mod tests {
             assert_eq!(reconstructed.children, vec![Node::text("B")], "{tag}");
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><b>A</div><textarea>X</textarea>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><b>A</div><textarea>X</textarea>B", "body")
+                .unwrap();
         assert_eq!(element(&fragment[1]).name, "textarea");
         assert_eq!(element(&fragment[2]).name, "b");
 
@@ -40712,9 +41129,8 @@ mod tests {
     #[test]
     fn marker_starts_reconstruct_pending_formatting_before_the_new_element() {
         for tag in ["button", "object"] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<div><i class=carry>A</div><{tag} id=after>B"
-            );
+            let source =
+                format!("<!doctype html><!--é-->\r\n<div><i class=carry>A</div><{tag} id=after>B");
             let document = parse_html(&source).unwrap();
             let body = body(&document);
             let reconstructed = element(&body.children[1]);
@@ -40728,15 +41144,14 @@ mod tests {
 
         let template = parse_html("<!doctype html><div><i>A</div><template id=after>B").unwrap();
         assert_eq!(
-            find_element_by_id(&template.children, "after").unwrap().children,
+            find_element_by_id(&template.children, "after")
+                .unwrap()
+                .children,
             vec![Node::text("B")]
         );
 
-        let fragment = parse_html_fragment_for_context(
-            "<div><b>A</div><button id=after>B",
-            "body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<div><b>A</div><button id=after>B", "body").unwrap();
         let reconstructed = element(&fragment[1]);
         assert_eq!(reconstructed.name, "b");
         assert_eq!(element(&reconstructed.children[0]).name, "button");
@@ -41117,7 +41532,8 @@ mod tests {
 
     #[test]
     fn table_form_recovery_ignores_an_outer_form_pointer_inside_template_content() {
-        let source = "<!doctype html><form id=outer><template><table><form id=inner></table></template>";
+        let source =
+            "<!doctype html><form id=outer><template><table><form id=inner></table></template>";
         let output = parse_html_with_diagnostics(source).unwrap();
         let outer = find_element_by_id(&output.document.children, "outer").unwrap();
         let inner = find_element_by_id(&outer.children, "inner")
@@ -41158,17 +41574,17 @@ mod tests {
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert!(
-                output.parser_diagnostics.iter().all(|diagnostic| {
-                    diagnostic.code != "unexpected-non-current-form-end-tag"
-                }),
+                output
+                    .parser_diagnostics
+                    .iter()
+                    .all(|diagnostic| { diagnostic.code != "unexpected-non-current-form-end-tag" }),
                 "source {source:?}: {:?}",
                 output.parser_diagnostics
             );
         }
 
         let fragment =
-            parse_html_fragment_for_context_with_diagnostics("<form><div></form>", "div")
-                .unwrap();
+            parse_html_fragment_for_context_with_diagnostics("<form><div></form>", "div").unwrap();
         assert_eq!(
             fragment
                 .parser_diagnostics
@@ -41189,9 +41605,10 @@ mod tests {
         assert!(unicode_source.len() > unicode_source.chars().count());
 
         let incomplete = parse_html_with_diagnostics("<!doctype html><form><div></form").unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-non-current-form-end-tag"
-        }));
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-non-current-form-end-tag" }));
 
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
@@ -41257,11 +41674,11 @@ mod tests {
         }));
         assert!(unicode_source.len() > unicode_source.chars().count());
 
-        let incomplete =
-            parse_html_with_diagnostics("<!doctype html><form><table></form").unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-form-end-tag-outside-scope"
-        }));
+        let incomplete = parse_html_with_diagnostics("<!doctype html><form><table></form").unwrap();
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-form-end-tag-outside-scope" }));
 
         let output = parse_html_with_diagnostics(
             "<!doctype html><form id=outer><table></form><form id=inner></table></form>",
@@ -41292,9 +41709,10 @@ mod tests {
 
         let fragment =
             parse_html_fragment_for_context_with_diagnostics("<table></form>", "form").unwrap();
-        assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-form-end-tag-outside-scope"
-        }));
+        assert!(fragment
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-form-end-tag-outside-scope" }));
 
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
@@ -41364,9 +41782,7 @@ mod tests {
             table_cell
                 .parser_diagnostics
                 .iter()
-                .filter(|diagnostic| {
-                    diagnostic.code == "unexpected-form-end-tag-outside-scope"
-                })
+                .filter(|diagnostic| { diagnostic.code == "unexpected-form-end-tag-outside-scope" })
                 .count(),
             1
         );
@@ -41555,10 +41971,7 @@ mod tests {
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-li-end-tag"));
         let description_list = element(&body(&foreign_select.document).children[0]);
-        assert_eq!(
-            description_list.children.last(),
-            Some(&Node::text("X"))
-        );
+        assert_eq!(description_list.children.last(), Some(&Node::text("X")));
 
         let no_html_list_item = parse_html_with_diagnostics(
             "<!doctype html><svg><foreignObject id=boundary></li>X</foreignObject></svg>",
@@ -41699,9 +42112,10 @@ mod tests {
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert!(
-                output.parser_diagnostics.iter().all(|diagnostic| {
-                    diagnostic.code != "unexpected-description-item-end-tag"
-                }),
+                output
+                    .parser_diagnostics
+                    .iter()
+                    .all(|diagnostic| { diagnostic.code != "unexpected-description-item-end-tag" }),
                 "source {source:?}: {:?}",
                 output.parser_diagnostics
             );
@@ -41796,11 +42210,7 @@ mod tests {
         let non_current = parse_html_with_diagnostics(non_current_source).unwrap();
         assert!(non_current.parser_diagnostics.iter().any(|diagnostic| {
             diagnostic
-                == &unexpected_non_current_description_item_end_tag(
-                    non_current_source,
-                    "dd",
-                    0,
-                )
+                == &unexpected_non_current_description_item_end_tag(non_current_source, "dd", 0)
         }));
 
         let cross_name_source = "<!doctype html><dl><dd id=item></dt>X</dd></dl>";
@@ -41819,8 +42229,7 @@ mod tests {
                 .parser_diagnostics
                 .iter()
                 .filter(|diagnostic| {
-                    *diagnostic
-                        == &unexpected_description_item_end_tag(fragment_source, "dt")
+                    *diagnostic == &unexpected_description_item_end_tag(fragment_source, "dt")
                 })
                 .count(),
             1
@@ -41857,8 +42266,7 @@ mod tests {
         );
         assert!(source.len() > source.chars().count());
 
-        let incomplete =
-            parse_html_with_diagnostics("<!doctype html><dl><dd><span></dd").unwrap();
+        let incomplete = parse_html_with_diagnostics("<!doctype html><dl><dd><span></dd").unwrap();
         assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
             diagnostic.code != "unexpected-non-current-description-item-end-tag"
         }));
@@ -41885,9 +42293,7 @@ mod tests {
         let diagnostic = unpositioned
             .diagnostics()
             .iter()
-            .find(|diagnostic| {
-                diagnostic.code == "unexpected-non-current-description-item-end-tag"
-            })
+            .find(|diagnostic| diagnostic.code == "unexpected-non-current-description-item-end-tag")
             .unwrap();
         assert_eq!(diagnostic.position, None);
     }
@@ -41909,23 +42315,22 @@ mod tests {
             );
             assert!(source.len() > source.chars().count());
 
-            let eof_source = format!(
-                "<!doctype html><dl><{item_name}><svg><foreignObject></{end_name}"
-            );
+            let eof_source =
+                format!("<!doctype html><dl><{item_name}><svg><foreignObject></{end_name}");
             let eof_output = parse_html_with_diagnostics(&eof_source).unwrap();
-            assert!(eof_output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-end-tag-in-foreign-content"
-            }));
+            assert!(eof_output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-end-tag-in-foreign-content" }));
             assert_eq!(
                 eof_output.parser_diagnostics.last(),
                 Some(&eof_with_unclosed_elements(&eof_source))
             );
         }
 
-        let nearer_foreign_match = parse_html_with_diagnostics(
-            "<!doctype html><dl><dd><svg><dd></dd>X</svg></dd></dl>",
-        )
-        .unwrap();
+        let nearer_foreign_match =
+            parse_html_with_diagnostics("<!doctype html><dl><dd><svg><dd></dd>X</svg></dd></dl>")
+                .unwrap();
         assert!(nearer_foreign_match
             .parser_diagnostics
             .iter()
@@ -42002,9 +42407,8 @@ mod tests {
     #[test]
     fn raw_text_starts_do_not_reconstruct_pending_anchors_at_body_scope() {
         for (container, raw_text) in [("p", "style"), ("div", "title")] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<{container}><a>A</{container}><{raw_text}>B"
-            );
+            let source =
+                format!("<!doctype html><!--é-->\r\n<{container}><a>A</{container}><{raw_text}>B");
             let document = parse_html(&source).unwrap();
             let document_body = body(&document);
             let raw_text_element = element(document_body.children.last().unwrap());
@@ -42013,11 +42417,7 @@ mod tests {
             assert!(source.len() > source.chars().count());
         }
 
-        let fragment = parse_html_fragment_for_context(
-            "<p><a>A</p><style>B",
-            "body",
-        )
-        .unwrap();
+        let fragment = parse_html_fragment_for_context("<p><a>A</p><style>B", "body").unwrap();
         let style = element(fragment.last().unwrap());
         assert_eq!(style.name, "style");
         assert_eq!(style.children, vec![Node::text("B")]);
@@ -42287,9 +42687,7 @@ mod tests {
             let output = parse_html_with_diagnostics(&source).unwrap();
             assert_eq!(
                 output.parser_diagnostics,
-                vec![unexpected_ruby_annotation_start_tag(
-                    &source, annotation, 0
-                )],
+                vec![unexpected_ruby_annotation_start_tag(&source, annotation, 0)],
                 "source {source:?}"
             );
 
@@ -42442,11 +42840,7 @@ mod tests {
             ("<!doctype html><h1><h2>", "h2", 0),
             ("<!doctype html><h1>one<h1>two", "h1", 1),
             ("<!doctype html><table><tr><td><h1><h2>", "h2", 0),
-            (
-                "<!doctype html><!--é-->\r\n<h1>one<h2>two",
-                "h2",
-                0,
-            ),
+            ("<!doctype html><!--é-->\r\n<h1>one<h2>two", "h2", 0),
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             let diagnostics = output
@@ -42734,7 +43128,11 @@ mod tests {
             assert_eq!(division.namespace, None, "context {context}");
             let tail = element(&nodes[1]);
             assert_eq!(tail.name, "circle", "context {context}");
-            assert_eq!(tail.namespace.as_deref(), Some(namespace), "context {context}");
+            assert_eq!(
+                tail.namespace.as_deref(),
+                Some(namespace),
+                "context {context}"
+            );
         }
     }
 
@@ -42774,7 +43172,11 @@ mod tests {
             assert_eq!(heading.namespace, None, "context {context}");
             let tail = element(&nodes[1]);
             assert_eq!(tail.name, "circle", "context {context}");
-            assert_eq!(tail.namespace.as_deref(), Some(namespace), "context {context}");
+            assert_eq!(
+                tail.namespace.as_deref(),
+                Some(namespace),
+                "context {context}"
+            );
         }
     }
 
@@ -42789,7 +43191,11 @@ mod tests {
             assert_eq!(division.namespace, None, "context {context}");
             let tail = element(&nodes[1]);
             assert_eq!(tail.name, "circle", "context {context}");
-            assert_eq!(tail.namespace.as_deref(), Some(namespace), "context {context}");
+            assert_eq!(
+                tail.namespace.as_deref(),
+                Some(namespace),
+                "context {context}"
+            );
         }
     }
 
@@ -42844,34 +43250,14 @@ mod tests {
             ("body", "<desc></body>x", "svg body[svg desc[\"x\"]]"),
             ("html", "<desc></html>x", "svg html[svg desc[\"x\"]]"),
             ("form", "<desc></form>x", "svg form[svg desc[\"x\"]]"),
-            (
-                "button",
-                "<desc></button>x",
-                "svg button[svg desc[\"x\"]]",
-            ),
+            ("button", "<desc></button>x", "svg button[svg desc[\"x\"]]"),
             ("div", "<desc></div>x", "svg div[svg desc[\"x\"]]"),
             ("li", "<desc></li>x", "svg li[svg desc[\"x\"]]"),
             ("h1", "<desc></h1>x", "svg h1[svg desc[\"x\"]]"),
-            (
-                "table",
-                "<desc></table>x",
-                "svg table[svg desc[\"x\"]]",
-            ),
-            (
-                "select",
-                "<desc></select>x",
-                "svg select[svg desc[\"x\"]]",
-            ),
-            (
-                "object",
-                "<desc></object>x",
-                "svg object[svg desc[\"x\"]]",
-            ),
-            (
-                "applet",
-                "<desc></applet>x",
-                "svg applet[svg desc[\"x\"]]",
-            ),
+            ("table", "<desc></table>x", "svg table[svg desc[\"x\"]]"),
+            ("select", "<desc></select>x", "svg select[svg desc[\"x\"]]"),
+            ("object", "<desc></object>x", "svg object[svg desc[\"x\"]]"),
+            ("applet", "<desc></applet>x", "svg applet[svg desc[\"x\"]]"),
             (
                 "marquee",
                 "<desc></marquee>x",
@@ -42882,7 +43268,11 @@ mod tests {
                 "<desc><p>a<div>b",
                 "svg noframes[svg desc[p[\"a\"],div[\"b\"]]]",
             ),
-            ("frameset", "<desc><frame>x", "svg frameset[svg desc[\"x\"]]"),
+            (
+                "frameset",
+                "<desc><frame>x",
+                "svg frameset[svg desc[\"x\"]]",
+            ),
             (
                 "frameset",
                 "<desc><div>x",
@@ -42893,11 +43283,7 @@ mod tests {
                 "<desc><div>x",
                 "svg noframes[svg desc[div[\"x\"]]]",
             ),
-            (
-                "body",
-                "<desc><frameset>x",
-                "svg body[svg desc[\"x\"]]",
-            ),
+            ("body", "<desc><frameset>x", "svg body[svg desc[\"x\"]]"),
             (
                 "html",
                 "<desc><head><title>x</title>",
@@ -42913,28 +43299,12 @@ mod tests {
                 "<desc><option>x",
                 "svg option[svg desc[option[\"x\"]]]",
             ),
-            (
-                "table",
-                "<desc><tr><td>x",
-                "svg table[svg desc[\"x\"]]",
-            ),
-            (
-                "colgroup",
-                "<desc><col>x",
-                "svg colgroup[svg desc[\"x\"]]",
-            ),
-            (
-                "tbody",
-                "<desc><tr><td>x",
-                "svg tbody[svg desc[\"x\"]]",
-            ),
+            ("table", "<desc><tr><td>x", "svg table[svg desc[\"x\"]]"),
+            ("colgroup", "<desc><col>x", "svg colgroup[svg desc[\"x\"]]"),
+            ("tbody", "<desc><tr><td>x", "svg tbody[svg desc[\"x\"]]"),
             ("tr", "<desc><td>x", "svg tr[svg desc[\"x\"]]"),
             ("p", "<desc><p>x", "svg p[svg desc[p[\"x\"]]]"),
-            (
-                "form",
-                "<desc><form>x",
-                "svg form[svg desc[form[\"x\"]]]",
-            ),
+            ("form", "<desc><form>x", "svg form[svg desc[form[\"x\"]]]"),
             (
                 "button",
                 "<desc><button>x",
@@ -42952,23 +43322,11 @@ mod tests {
             ("i", "<desc></i>x", "svg i[svg desc[\"x\"]]"),
             ("i", "<desc><i>x", "svg i[svg desc[i[\"x\"]]]"),
             ("nobr", "<desc></nobr>x", "svg nobr[svg desc[\"x\"]]"),
-            (
-                "nobr",
-                "<desc><nobr>x",
-                "svg nobr[svg desc[nobr[\"x\"]]]",
-            ),
+            ("nobr", "<desc><nobr>x", "svg nobr[svg desc[nobr[\"x\"]]]"),
             ("font", "<desc></font>x", "svg font[svg desc[\"x\"]]"),
-            (
-                "font",
-                "<desc><font>x",
-                "svg font[svg desc[font[\"x\"]]]",
-            ),
+            ("font", "<desc><font>x", "svg font[svg desc[font[\"x\"]]]"),
             ("ruby", "<desc></ruby>x", "svg ruby[svg desc[\"x\"]]"),
-            (
-                "ruby",
-                "<desc><ruby>x",
-                "svg ruby[svg desc[ruby[\"x\"]]]",
-            ),
+            ("ruby", "<desc><ruby>x", "svg ruby[svg desc[ruby[\"x\"]]]"),
             ("rt", "<desc></rt>x", "svg rt[svg desc[\"x\"]]"),
             ("rt", "<desc><rt>x", "svg rt[svg desc[rt[\"x\"]]]"),
             ("rp", "<desc></rp>x", "svg rp[svg desc[\"x\"]]"),
@@ -42988,16 +43346,8 @@ mod tests {
                 "svg menuitem[svg desc[menuitem[\"x\"]]]",
             ),
             ("span", "<desc></span>x", "svg span[svg desc[\"x\"]]"),
-            (
-                "span",
-                "<desc><span>x",
-                "svg span[svg desc[span[\"x\"]]]",
-            ),
-            (
-                "canvas",
-                "<desc></canvas>x",
-                "svg canvas[svg desc[\"x\"]]",
-            ),
+            ("span", "<desc><span>x", "svg span[svg desc[span[\"x\"]]]"),
+            ("canvas", "<desc></canvas>x", "svg canvas[svg desc[\"x\"]]"),
             (
                 "canvas",
                 "<desc><canvas>x",
@@ -43051,21 +43401,9 @@ mod tests {
                 "<desc><colgroup>x",
                 "svg colgroup[svg desc[\"x\"]]",
             ),
-            (
-                "tbody",
-                "<desc><tbody>x",
-                "svg tbody[svg desc[\"x\"]]",
-            ),
-            (
-                "thead",
-                "<desc><thead>x",
-                "svg thead[svg desc[\"x\"]]",
-            ),
-            (
-                "tfoot",
-                "<desc><tfoot>x",
-                "svg tfoot[svg desc[\"x\"]]",
-            ),
+            ("tbody", "<desc><tbody>x", "svg tbody[svg desc[\"x\"]]"),
+            ("thead", "<desc><thead>x", "svg thead[svg desc[\"x\"]]"),
+            ("tfoot", "<desc><tfoot>x", "svg tfoot[svg desc[\"x\"]]"),
             ("tr", "<desc><tr>x", "svg tr[svg desc[\"x\"]]"),
             ("td", "<desc><td>x", "svg td[svg desc[\"x\"]]"),
             ("th", "<desc><th>x", "svg th[svg desc[\"x\"]]"),
@@ -43180,11 +43518,9 @@ mod tests {
                 nodes.iter().map(shape).collect::<Vec<_>>().join(",")
             );
 
-            if actual != expected {
-                mismatches.push(format!(
-                    "context {name}, source {source}: expected {expected}, got {actual}"
-                ));
-            }
+            mismatches.extend((actual != expected).then(|| {
+                format!("context {name}, source {source}: expected {expected}, got {actual}")
+            }));
         }
         assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
     }
@@ -43307,9 +43643,17 @@ mod tests {
                 .expect("the nested SVG should remain under the MathML integration point");
             assert_eq!(svg.namespace.as_deref(), Some("svg"), "name {name}");
             let foreign_target = element(&svg.children[0]);
-            assert_eq!(foreign_target.namespace.as_deref(), Some("svg"), "name {name}");
+            assert_eq!(
+                foreign_target.namespace.as_deref(),
+                Some("svg"),
+                "name {name}"
+            );
             assert_eq!(foreign_target.name, name, "name {name}");
-            assert_eq!(element(&foreign_target.children[0]).name, "desc", "name {name}");
+            assert_eq!(
+                element(&foreign_target.children[0]).name,
+                "desc",
+                "name {name}"
+            );
             assert_eq!(svg.children[1], Node::text("X"), "name {name}");
         }
     }
@@ -43323,23 +43667,22 @@ mod tests {
             children: Vec::new(),
         };
 
-        let br_nodes = parse_html_fragment_for_element(
-            "<mtext><span>A<svg><g><desc></br>X",
-            &context,
-        )
-        .unwrap();
+        let br_nodes =
+            parse_html_fragment_for_element("<mtext><span>A<svg><g><desc></br>X", &context)
+                .unwrap();
         let mtext = element(&br_nodes[0]);
         let span = element(&mtext.children[0]);
         let svg = element(&span.children[1]);
         let group = element(&svg.children[0]);
         let desc = element(&group.children[0]);
-        assert_eq!(desc.children, vec![Node::element("br", Vec::new()), Node::text("X")]);
+        assert_eq!(
+            desc.children,
+            vec![Node::element("br", Vec::new()), Node::text("X")]
+        );
 
-        let area_nodes = parse_html_fragment_for_element(
-            "<mtext><span>A<svg><area><desc></area>X",
-            &context,
-        )
-        .unwrap();
+        let area_nodes =
+            parse_html_fragment_for_element("<mtext><span>A<svg><area><desc></area>X", &context)
+                .unwrap();
         let mtext = element(&area_nodes[0]);
         let span = element(&mtext.children[0]);
         let svg = element(&span.children[1]);
@@ -43357,11 +43700,9 @@ mod tests {
             attributes: Vec::new(),
             children: Vec::new(),
         };
-        let nodes = parse_html_fragment_for_element(
-            "<mtext><form>a<svg><button></form><p>x",
-            &context,
-        )
-        .unwrap();
+        let nodes =
+            parse_html_fragment_for_element("<mtext><form>a<svg><button></form><p>x", &context)
+                .unwrap();
 
         let mtext = element(&nodes[0]);
         assert_eq!(mtext.namespace.as_deref(), Some("math"));
@@ -43443,8 +43784,7 @@ mod tests {
             }));
         }
 
-        let repeated_source =
-            "<!doctype html><!--é-->\r\n<table><td></td></tr><td>";
+        let repeated_source = "<!doctype html><!--é-->\r\n<table><td></td></tr><td>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         assert_eq!(
             repeated
@@ -43462,9 +43802,10 @@ mod tests {
         assert!(repeated_source.len() > repeated_source.chars().count());
 
         let incomplete = parse_html_with_diagnostics("<!doctype html><table><td").unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-cell-start-tag-in-table-body"
-        }));
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-cell-start-tag-in-table-body" }));
 
         let mut unpositioned = HtmlParser::new();
         for token in [
@@ -43484,9 +43825,7 @@ mod tests {
         let diagnostics = unpositioned
             .diagnostics()
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-cell-start-tag-in-table-body"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-cell-start-tag-in-table-body")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].position, None);
@@ -43546,9 +43885,10 @@ mod tests {
             let output =
                 parse_html_fragment_for_context_with_diagnostics(fragment_source, context).unwrap();
             assert!(
-                output.parser_diagnostics.iter().all(|diagnostic| {
-                    diagnostic.code != "unexpected-table-start-tag-in-table"
-                }),
+                output
+                    .parser_diagnostics
+                    .iter()
+                    .all(|diagnostic| { diagnostic.code != "unexpected-table-start-tag-in-table" }),
                 "source {fragment_source:?} in {context:?}"
             );
             assert_eq!(
@@ -43572,11 +43912,11 @@ mod tests {
             ("<table>", "th"),
             ("<table>", "template"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-table-start-tag-in-table"
-            }));
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-table-start-tag-in-table" }));
         }
 
         for source in [
@@ -43589,15 +43929,15 @@ mod tests {
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert!(
-                output.parser_diagnostics.iter().all(|diagnostic| {
-                    diagnostic.code != "unexpected-table-start-tag-in-table"
-                }),
+                output
+                    .parser_diagnostics
+                    .iter()
+                    .all(|diagnostic| { diagnostic.code != "unexpected-table-start-tag-in-table" }),
                 "source {source:?}"
             );
         }
 
-        let positioned_source =
-            "<!doctype html><!--é-->\r\n<table><tbody><table data-name='é'>";
+        let positioned_source = "<!doctype html><!--é-->\r\n<table><tbody><table data-name='é'>";
         let positioned = parse_html_with_diagnostics(positioned_source).unwrap();
         assert!(positioned_source.len() > positioned_source.chars().count());
         assert!(positioned.parser_diagnostics.iter().any(|diagnostic| {
@@ -43613,16 +43953,11 @@ mod tests {
         assert_eq!(element_text_content(replacement), "X");
 
         let image = parse_html_with_diagnostics("<!doctype html><table><img>").unwrap();
-        assert!(image
-            .parser_diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic
-                == &img_start_tag_in_table_recovery("<!doctype html><table><img>")));
+        assert!(image.parser_diagnostics.iter().any(|diagnostic| diagnostic
+            == &img_start_tag_in_table_recovery("<!doctype html><table><img>")));
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "html body",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "html body");
         for _ in 0..2 {
             unpositioned.process_token(Token::StartTag {
                 name: "table".to_string(),
@@ -43716,8 +44051,7 @@ mod tests {
         assert_eq!(table.children.len(), 1);
         assert_eq!(element(&table.children[0]).attribute("id"), Some("first"));
 
-        let reset_source =
-            "<!doctype html><table><form id=first></form><form id=second></table>";
+        let reset_source = "<!doctype html><table><form id=first></form><form id=second></table>";
         let reset = parse_html_with_diagnostics(reset_source).unwrap();
         let diagnostics = reset
             .parser_diagnostics
@@ -43738,12 +44072,12 @@ mod tests {
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<form data-name='é'>";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic == &form_start_tag_in_table_recovery(source, 0)
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic == &form_start_tag_in_table_recovery(source, 0) }));
         }
 
         for (source, context) in [
@@ -43754,11 +44088,11 @@ mod tests {
             ("<form>", "template"),
             ("<form>", "form"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-form-start-tag-in-table"
-            }));
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-form-start-tag-in-table" }));
         }
 
         for source in [
@@ -43772,26 +44106,21 @@ mod tests {
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert!(
-                output.parser_diagnostics.iter().all(|diagnostic| {
-                    diagnostic.code != "unexpected-form-start-tag-in-table"
-                }),
+                output
+                    .parser_diagnostics
+                    .iter()
+                    .all(|diagnostic| { diagnostic.code != "unexpected-form-start-tag-in-table" }),
                 "source {source:?}"
             );
         }
 
         let generic = parse_html_with_diagnostics("<!doctype html><table><div>").unwrap();
         assert!(generic.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic
-                == &generic_start_tag_in_table_recovery(
-                    "<!doctype html><table><div>",
-                    "div",
-                )
+            diagnostic == &generic_start_tag_in_table_recovery("<!doctype html><table><div>", "div")
         }));
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "form".to_string(),
             attributes: Vec::new(),
@@ -44027,10 +44356,7 @@ mod tests {
             (
                 "<!doctype html><table><caption><i>Cap</table>",
                 "end tag `</table>`",
-                end_tag_position(
-                    "<!doctype html><table><caption><i>Cap</table>",
-                    "table",
-                ),
+                end_tag_position("<!doctype html><table><caption><i>Cap</table>", "table"),
             ),
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
@@ -44060,8 +44386,7 @@ mod tests {
             vec![Node::text("After")]
         );
 
-        let repeated_source =
-            "<!doctype html><table><caption><b>one<col><caption><i>two<col>";
+        let repeated_source = "<!doctype html><table><caption><b>one<col><caption><i>two<col>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         let repeated_diagnostics = repeated
             .parser_diagnostics
@@ -44082,8 +44407,7 @@ mod tests {
             ]
         );
 
-        let unicode_source =
-            "<!doctype html><!--é-->\r\n<table><caption><i>Cap</table>";
+        let unicode_source = "<!doctype html><!--é-->\r\n<table><caption><i>Cap</table>";
         let unicode = parse_html_with_diagnostics(unicode_source).unwrap();
         assert!(unicode_source.len() > unicode_source.chars().count());
         assert!(unicode.parser_diagnostics.iter().any(|diagnostic| {
@@ -44099,9 +44423,10 @@ mod tests {
             "<!doctype html><table><caption><i>Cap</table",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-token-in-caption"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-token-in-caption" }));
         }
 
         let mut unpositioned = HtmlParser::new();
@@ -44695,10 +45020,9 @@ mod tests {
             );
         }
 
-        let template = parse_html_with_diagnostics(
-            "<!doctype html><template><plaintext>a</template>b",
-        )
-        .unwrap();
+        let template =
+            parse_html_with_diagnostics("<!doctype html><template><plaintext>a</template>b")
+                .unwrap();
         assert!(template
             .parser_diagnostics
             .iter()
@@ -44849,8 +45173,7 @@ mod tests {
         assert!(fragment
             .parser_diagnostics
             .iter()
-            .any(|diagnostic| diagnostic
-                == &unexpected_void_end_tag(fragment_source, "hr", 0)));
+            .any(|diagnostic| diagnostic == &unexpected_void_end_tag(fragment_source, "hr", 0)));
 
         let incomplete = parse_html_with_diagnostics("<!doctype html></img").unwrap();
         assert!(incomplete
@@ -44894,8 +45217,7 @@ mod tests {
 
     #[test]
     fn foreign_frameset_names_do_not_switch_document_insertion_modes() {
-        let source =
-            "<!doctype html><!--é-->\r\n<svg><frameset></frameset></svg><p id=tail>A";
+        let source = "<!doctype html><!--é-->\r\n<svg><frameset></frameset></svg><p id=tail>A";
         let output = parse_html_with_diagnostics(source).unwrap();
         let foreign = find_first_element_in_nodes(&output.document.children, "frameset").unwrap();
         assert_eq!(foreign.namespace.as_deref(), Some("svg"));
@@ -44925,10 +45247,8 @@ mod tests {
             .all(|diagnostic| diagnostic.code != "eof-in-frameset"));
         assert!(unclosed_source.len() > unclosed_source.chars().count());
 
-        let nested_integration = parse_html(
-            "<!doctype html><svg><foreignObject><svg><frameset>foreign",
-        )
-        .unwrap();
+        let nested_integration =
+            parse_html("<!doctype html><svg><foreignObject><svg><frameset>foreign").unwrap();
         let nested_body = body(&nested_integration);
         let nested_frameset =
             find_first_element_in_nodes(&nested_body.children, "frameset").unwrap();
@@ -44966,8 +45286,8 @@ mod tests {
             "fragment"
         );
 
-        let ordinary = parse_html("<!doctype html><frameset><frame></frameset><p id=ignored>x")
-            .unwrap();
+        let ordinary =
+            parse_html("<!doctype html><frameset><frame></frameset><p id=ignored>x").unwrap();
         assert!(find_element_by_id(&ordinary.children, "ignored").is_none());
 
         let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
@@ -45036,8 +45356,7 @@ mod tests {
         let inner = find_element_by_id(&integration.children, "inner").unwrap();
         assert_eq!(inner.namespace.as_deref(), Some("math"));
 
-        let fragment =
-            parse_html_fragment_for_context("<math id=inner>D", "svg svg").unwrap();
+        let fragment = parse_html_fragment_for_context("<math id=inner>D", "svg svg").unwrap();
         let inner = find_element_by_id(&fragment, "inner").unwrap();
         assert_eq!(inner.namespace.as_deref(), Some("svg"));
         assert_eq!(element_text_content(inner), "D");
@@ -45121,14 +45440,17 @@ mod tests {
             "<!doctype html><!--é-->\r\n<aside id=target><math>A</aside><fieldset id=after>B</math>C";
         let output = parse_html_with_diagnostics(source).unwrap();
         let target = find_element_by_id(&output.document.children, "target").unwrap();
-        assert_eq!(element(&target.children[0]).namespace.as_deref(), Some("math"));
+        assert_eq!(
+            element(&target.children[0]).namespace.as_deref(),
+            Some("math")
+        );
         assert_eq!(element_text_content(target), "A");
         let after = find_element_by_id(&output.document.children, "after").unwrap();
         assert_eq!(element_text_content(after), "BC");
-        assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-end-tag-in-foreign-content"
-                && diagnostic.position == Some(end_tag_position_at(source, "aside", 0))
-        }));
+        assert!(output.parser_diagnostics.iter().any(|diagnostic| (
+            diagnostic.code == "unexpected-end-tag-in-foreign-content",
+            diagnostic.position == Some(end_tag_position_at(source, "aside", 0))
+        ) == (true, true)));
         assert!(source.len() > source.chars().count());
 
         let integration = parse_html(
@@ -45146,8 +45468,14 @@ mod tests {
             "body",
         )
         .unwrap();
-        assert_eq!(element_text_content(find_element_by_id(&fragment, "target").unwrap()), "A");
-        assert_eq!(element_text_content(find_element_by_id(&fragment, "after").unwrap()), "B");
+        assert_eq!(
+            element_text_content(find_element_by_id(&fragment, "target").unwrap()),
+            "A"
+        );
+        assert_eq!(
+            element_text_content(find_element_by_id(&fragment, "after").unwrap()),
+            "B"
+        );
 
         let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         let direct_document = direct.parse_tokens([
@@ -45294,10 +45622,8 @@ mod tests {
             "fragment"
         );
 
-        let ordinary = parse_html(
-            "<!doctype html><template><tr id=row><td>ordinary</template>",
-        )
-        .unwrap();
+        let ordinary =
+            parse_html("<!doctype html><template><tr id=row><td>ordinary</template>").unwrap();
         assert!(find_element_by_id(&ordinary.children, "row").is_some());
 
         let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
@@ -45350,12 +45676,21 @@ mod tests {
     fn foreign_template_names_do_not_block_document_shell_attribute_recovery() {
         let source = "<!doctype html><!--é-->\r\n<svg><template><foreignObject><html lang=from-foreign><body class=from-foreign><p>inside</foreignObject></template></svg>";
         let output = parse_html_with_diagnostics(source).unwrap();
-        assert_eq!(html(&output.document).attribute("lang"), Some("from-foreign"));
-        assert_eq!(body(&output.document).attribute("class"), Some("from-foreign"));
+        assert_eq!(
+            html(&output.document).attribute("lang"),
+            Some("from-foreign")
+        );
+        assert_eq!(
+            body(&output.document).attribute("class"),
+            Some("from-foreign")
+        );
         let integration =
             find_first_element_in_nodes(&output.document.children, "foreignObject").unwrap();
         assert_eq!(element(&integration.children[0]).name, "p");
-        assert_eq!(element_text_content(element(&integration.children[0])), "inside");
+        assert_eq!(
+            element_text_content(element(&integration.children[0])),
+            "inside"
+        );
         assert!(source.len() > source.chars().count());
 
         let ordinary = parse_html(
@@ -45372,7 +45707,10 @@ mod tests {
         .unwrap();
         let integration = find_first_element_in_nodes(&fragment, "foreignObject").unwrap();
         assert_eq!(element(&integration.children[0]).name, "p");
-        assert_eq!(element_text_content(element(&integration.children[0])), "fragment");
+        assert_eq!(
+            element_text_content(element(&integration.children[0])),
+            "fragment"
+        );
 
         let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         let direct_document = direct.parse_tokens([
@@ -45602,9 +45940,7 @@ mod tests {
 
         for (root, start, end) in boundaries {
             for descendant_name in ["b", "span"] {
-                let source = format!(
-                    "<{root}><{start}><{descendant_name}>A</{end}>B</{root}>C"
-                );
+                let source = format!("<{root}><{start}><{descendant_name}>A</{end}>B</{root}>C");
                 let fragment = parse_html_fragment_for_context(&source, "div").unwrap();
                 let boundary = find_first_element_in_nodes(&fragment, end).unwrap();
                 let descendant = element(&boundary.children[0]);
@@ -45615,7 +45951,10 @@ mod tests {
             let control = format!("<{root}><{start}>A</{end}>B</{root}>C");
             let fragment = parse_html_fragment_for_context(&control, "div").unwrap();
             let foreign_root = element(&fragment[0]);
-            assert_eq!(element_text_content(element(&foreign_root.children[0])), "A");
+            assert_eq!(
+                element_text_content(element(&foreign_root.children[0])),
+                "A"
+            );
             assert_eq!(foreign_root.children[1], Node::text("B"));
             assert_eq!(fragment[1], Node::text("C"));
         }
@@ -45783,9 +46122,7 @@ mod tests {
             Token::Eof,
         ]);
         assert_eq!(
-            element_text_content(
-                find_element_by_id(&direct_document.children, "target").unwrap()
-            ),
+            element_text_content(find_element_by_id(&direct_document.children, "target").unwrap()),
             "old"
         );
         assert!(direct
@@ -45796,7 +46133,8 @@ mod tests {
 
     #[test]
     fn select_in_table_recovery_respects_html_stack_order_and_namespace() {
-        let source = "<!doctype html><!--é-->\r\n<select id=select><table id=table><tr><td>A</table><p>B";
+        let source =
+            "<!doctype html><!--é-->\r\n<select id=select><table id=table><tr><td>A</table><p>B";
         let document = parse_html(source).unwrap();
         let select = find_element_by_id(&document.children, "select").unwrap();
         let table = find_element_by_id(&document.children, "table").unwrap();
@@ -45879,8 +46217,7 @@ mod tests {
     fn foreign_selects_do_not_force_html_input_or_select_start_recovery() {
         let source = "<!doctype html><!--é-->\r\n<svg><select><foreignObject><input id=input><p id=tail>A</foreignObject><circle id=circle></select></svg>";
         let document = parse_html(source).unwrap();
-        let integration =
-            find_first_element_in_nodes(&document.children, "foreignObject").unwrap();
+        let integration = find_first_element_in_nodes(&document.children, "foreignObject").unwrap();
         assert!(find_element_by_id(&integration.children, "input").is_some());
         assert!(find_element_by_id(&integration.children, "tail").is_some());
         assert!(find_element_by_id(&integration.children, "circle").is_some());
@@ -45890,8 +46227,7 @@ mod tests {
             "<!doctype html><svg><select><foreignObject><select id=nested><option>B</select><p id=tail>C</foreignObject></select></svg>",
         )
         .unwrap();
-        let integration =
-            find_first_element_in_nodes(&nested.children, "foreignObject").unwrap();
+        let integration = find_first_element_in_nodes(&nested.children, "foreignObject").unwrap();
         let nested_select = find_element_by_id(&integration.children, "nested").unwrap();
         assert_eq!(nested_select.namespace, None);
         assert_eq!(element_text_content(nested_select), "B");
@@ -45914,10 +46250,9 @@ mod tests {
         assert!(find_element_by_id(&integration.children, "input").is_some());
         assert!(find_element_by_id(&integration.children, "tail").is_some());
 
-        let ordinary = parse_html(
-            "<!doctype html><select id=select><div></div><input id=input><p id=tail>F",
-        )
-        .unwrap();
+        let ordinary =
+            parse_html("<!doctype html><select id=select><div></div><input id=input><p id=tail>F")
+                .unwrap();
         let select = find_element_by_id(&ordinary.children, "select").unwrap();
         assert!(find_element_by_id(&select.children, "input").is_none());
         assert!(find_element_by_id(&ordinary.children, "input").is_some());
@@ -46020,9 +46355,7 @@ mod tests {
     #[test]
     fn positions_after_frameset_start_tag_diagnostics_at_token_emission() {
         for target in ["frameset", "frame", "main"] {
-            let source = format!(
-                "<!doctype html><frameset></frameset><!--é-->\r\n<{target}>"
-            );
+            let source = format!("<!doctype html><frameset></frameset><!--é-->\r\n<{target}>");
             let output = parse_html_with_diagnostics(&source).unwrap();
             let diagnostics = output
                 .parser_diagnostics
@@ -46079,37 +46412,40 @@ mod tests {
             assert_eq!(diagnostics[0].position, None);
         }
 
-        let in_frameset = parse_html_with_diagnostics(
-            "<!doctype html><frameset><!--é-->\r\n<main>",
-        )
-        .unwrap();
-        assert!(in_frameset.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-start-tag-in-frameset"
-                && diagnostic.position.is_some()
-        }));
-        assert!(in_frameset.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-start-tag-after-frameset"
-        }));
+        let in_frameset =
+            parse_html_with_diagnostics("<!doctype html><frameset><!--é-->\r\n<main>").unwrap();
+        assert!(in_frameset.parser_diagnostics.iter().any(|diagnostic| (
+            diagnostic.code == "unexpected-start-tag-in-frameset",
+            diagnostic.position.is_some()
+        ) == (true, true)));
+        assert!(in_frameset
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-start-tag-after-frameset" }));
 
-        let after_after_frameset = parse_html_with_diagnostics(
-            "<!doctype html><frameset></frameset></html><frame>",
-        )
-        .unwrap();
-        assert!(after_after_frameset.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-token-after-after-frameset"
-                && diagnostic.position.is_some()
-        }));
-        assert!(after_after_frameset.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-start-tag-after-frameset"
-        }));
+        let after_after_frameset =
+            parse_html_with_diagnostics("<!doctype html><frameset></frameset></html><frame>")
+                .unwrap();
+        assert!(after_after_frameset
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| (
+                diagnostic.code == "unexpected-token-after-after-frameset",
+                diagnostic.position.is_some()
+            ) == (true, true)));
+        assert!(after_after_frameset
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-start-tag-after-frameset" }));
 
         let allowed = parse_html_with_diagnostics(
             "<!doctype html><frameset></frameset><html><noframes>x</noframes>",
         )
         .unwrap();
-        assert!(allowed.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-start-tag-after-frameset"
-        }));
+        assert!(allowed
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-start-tag-after-frameset" }));
     }
 
     #[test]
@@ -46174,9 +46510,10 @@ mod tests {
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert!(
-                output.parser_diagnostics.iter().all(|diagnostic| {
-                    diagnostic.code != "unexpected-start-tag-in-frameset"
-                }),
+                output
+                    .parser_diagnostics
+                    .iter()
+                    .all(|diagnostic| { diagnostic.code != "unexpected-start-tag-in-frameset" }),
                 "source {source:?}"
             );
         }
@@ -46306,7 +46643,7 @@ mod tests {
             assert!(body(&output.document)
                 .children
                 .iter()
-                .all(|node| !matches!(node, Node::Element(element) if element.name == "frameset")));
+                .all(|node| !is_element_named(node, "frameset")));
         }
     }
 
@@ -46511,8 +46848,7 @@ mod tests {
 
     #[test]
     fn non_ascii_whitespace_disables_frameset_replacement() {
-        let source =
-            "<!doctype html><!--é-->\r\n\u{a0}<frameset><!--x-->\r\n\u{2003}<frameset>";
+        let source = "<!doctype html><!--é-->\r\n\u{a0}<frameset><!--x-->\r\n\u{2003}<frameset>";
         let output = parse_html_with_diagnostics(source).unwrap();
         let body = body(&output.document);
         assert_eq!(
@@ -46528,7 +46864,7 @@ mod tests {
         assert!(body
             .children
             .iter()
-            .all(|node| !matches!(node, Node::Element(element) if element.name == "frameset")));
+            .all(|node| !is_element_named(node, "frameset")));
         assert_eq!(
             output
                 .parser_diagnostics
@@ -46546,7 +46882,7 @@ mod tests {
         assert!(fragment
             .nodes
             .iter()
-            .all(|node| !matches!(node, Node::Element(element) if element.name == "frameset")));
+            .all(|node| !is_element_named(node, "frameset")));
         assert!(fragment
             .parser_diagnostics
             .iter()
@@ -46564,7 +46900,7 @@ mod tests {
             assert!(html(&output.document)
                 .children
                 .iter()
-                .any(|node| matches!(node, Node::Element(element) if element.name == "frameset")));
+                .any(|node| is_element_named(node, "frameset")));
         }
 
         let incomplete = parse_html_with_diagnostics("<!doctype html>\u{a0}<frameset").unwrap();
@@ -46633,7 +46969,11 @@ mod tests {
             let source = format!("<!doctype html>{markup}<frameset><frame></frameset>");
             let document = parse_html(&source).unwrap();
             let document_html = html(&document);
-            assert_eq!(element(&document_html.children[1]).name, "frameset", "{markup}");
+            assert_eq!(
+                element(&document_html.children[1]).name,
+                "frameset",
+                "{markup}"
+            );
         }
 
         for markup in [
@@ -46677,7 +47017,11 @@ mod tests {
         ] {
             let source = format!("<!doctype html>{markup}<frameset><frame></frameset>");
             let document = scripted_parse_html(&source).unwrap();
-            assert_eq!(element(&html(&document).children[1]).name, "frameset", "{markup}");
+            assert_eq!(
+                element(&html(&document).children[1]).name,
+                "frameset",
+                "{markup}"
+            );
         }
 
         let disabled = parse_html_with_options(
@@ -46700,7 +47044,11 @@ mod tests {
         ] {
             let source = format!("<!doctype html>{markup}<frameset><frame></frameset>");
             let document = scripted_parse_html(&source).unwrap();
-            assert_eq!(element(&html(&document).children[1]).name, "body", "{markup}");
+            assert_eq!(
+                element(&html(&document).children[1]).name,
+                "body",
+                "{markup}"
+            );
         }
     }
 
@@ -46759,9 +47107,10 @@ mod tests {
             "<!doctype html><frameset><noframes>text</noframes>",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-char-in-frameset"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-char-in-frameset" }));
         }
 
         let source = "<!doctype html><frameset></frameset>x";
@@ -46801,11 +47150,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            element_text_content(find_first_element_in_nodes(
-                &noframes.document.children,
-                "noframes",
-            )
-            .unwrap()),
+            element_text_content(
+                find_first_element_in_nodes(&noframes.document.children, "noframes",).unwrap()
+            ),
             "\u{a0}\u{2003}"
         );
 
@@ -46843,8 +47190,7 @@ mod tests {
 
     #[test]
     fn positions_after_frameset_character_diagnostics_at_text_emission() {
-        let source =
-            "<!doctype html><frameset></frameset><!--é-->\r\n aβ <noframes>x</noframes>γ ";
+        let source = "<!doctype html><frameset></frameset><!--é-->\r\n aβ <noframes>x</noframes>γ ";
         let output = parse_html_with_diagnostics(source).unwrap();
         let diagnostics = output
             .parser_diagnostics
@@ -46894,26 +47240,29 @@ mod tests {
             .unwrap();
         assert_eq!(unpositioned.position, None);
 
-        let after_after_frameset = parse_html_with_diagnostics(
-            "<!doctype html><frameset></frameset></html>text",
-        )
-        .unwrap();
-        assert!(after_after_frameset.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-token-after-after-frameset"
-                && diagnostic.position.is_some()
-        }));
-        assert!(after_after_frameset.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-char-after-frameset"
-        }));
+        let after_after_frameset =
+            parse_html_with_diagnostics("<!doctype html><frameset></frameset></html>text").unwrap();
+        assert!(after_after_frameset
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| (
+                diagnostic.code == "unexpected-token-after-after-frameset",
+                diagnostic.position.is_some()
+            ) == (true, true)));
+        assert!(after_after_frameset
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-char-after-frameset" }));
 
         for source in [
             "<!doctype html><frameset></frameset> \r\n\t<!--tail--><?pi?>",
             "<!doctype html><frameset></frameset><noframes>text</noframes>",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-char-after-frameset"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-char-after-frameset" }));
         }
     }
 
@@ -46945,11 +47294,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            element_text_content(find_first_element_in_nodes(
-                &noframes.document.children,
-                "noframes",
-            )
-            .unwrap()),
+            element_text_content(
+                find_first_element_in_nodes(&noframes.document.children, "noframes",).unwrap()
+            ),
             "\u{a0}\u{2003}"
         );
 
@@ -47069,17 +47416,21 @@ mod tests {
         let noframes_source = "<!doctype html><frameset><noframes>text";
         let noframes = parse_html_with_diagnostics(noframes_source).unwrap();
         assert!(noframes.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "eof-in-frameset"
-                && diagnostic.position.is_some_and(|position| {
-                    position.byte_offset == noframes_source.len()
-                })
+            (
+                diagnostic.code == "eof-in-frameset",
+                diagnostic.position.map(|position| position.byte_offset),
+            ) == (true, Some(noframes_source.len()))
         }));
         assert!(noframes.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "eof-in-text-mode"
-                && diagnostic.position.is_some_and(|position| {
-                    position.byte_offset == noframes_source.len()
-                        && position.char_offset == noframes_source.chars().count()
-                })
+            (
+                diagnostic.code == "eof-in-text-mode",
+                diagnostic
+                    .position
+                    .map(|position| (position.byte_offset, position.char_offset)),
+            ) == (
+                true,
+                Some((noframes_source.len(), noframes_source.chars().count())),
+            )
         }));
 
         let fragment =
@@ -47195,18 +47546,20 @@ mod tests {
         let foreign_document =
             parse_html_with_diagnostics("<!doctype html><svg><frameset></frameset></svg></main>")
                 .unwrap();
-        assert!(foreign_document.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-end-tag-after-frameset"
-        }));
+        assert!(foreign_document
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-end-tag-after-frameset" }));
 
         let fragment = parse_html_fragment_for_context_with_diagnostics(
             "<frameset></frameset></frameset>",
             "html",
         )
         .unwrap();
-        assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-end-tag-after-frameset"
-        }));
+        assert!(fragment
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-end-tag-after-frameset" }));
     }
 
     #[test]
@@ -47410,10 +47763,7 @@ mod tests {
 
     #[test]
     fn self_closed_foreign_roots_fostered_from_a_table_do_not_capture_following_text() {
-        let output = parse_html_with_diagnostics(
-            "<!doctype html><table><svg/>X<math/>Y",
-        )
-        .unwrap();
+        let output = parse_html_with_diagnostics("<!doctype html><table><svg/>X<math/>Y").unwrap();
 
         let body = body(&output.document);
         assert_eq!(body.children.len(), 5);
@@ -47478,9 +47828,7 @@ mod tests {
             assert_eq!(
                 head.children
                     .iter()
-                    .filter(|node| {
-                        matches!(node, Node::Element(element) if element.name == "noscript")
-                    })
+                    .filter(|node| { is_element_named(node, "noscript") })
                     .count(),
                 1,
                 "source {source:?}"
@@ -47497,17 +47845,14 @@ mod tests {
         }
 
         for marker in ["", " \r\n\t"] {
-            let source = format!(
-                "<!doctype html><noscript><!--</noscript>{marker}<noscript>--></noscript>"
-            );
+            let source =
+                format!("<!doctype html><noscript><!--</noscript>{marker}<noscript>--></noscript>");
             let document = scripted_parse_html(&source).unwrap();
             assert_eq!(
                 head(&document)
                     .children
                     .iter()
-                    .filter(|node| {
-                        matches!(node, Node::Element(element) if element.name == "noscript")
-                    })
+                    .filter(|node| { is_element_named(node, "noscript") })
                     .count(),
                 2,
                 "source {source:?}"
@@ -47516,11 +47861,12 @@ mod tests {
         }
 
         let incomplete =
-            scripted_parse_html("<!doctype html><noscript><!--</noscript>\u{00A0}<noscript>tail").unwrap();
+            scripted_parse_html("<!doctype html><noscript><!--</noscript>\u{00A0}<noscript>tail")
+                .unwrap();
         assert!(body(&incomplete)
             .children
             .iter()
-            .any(|node| matches!(node, Node::Element(element) if element.name == "noscript")));
+            .any(|node| is_element_named(node, "noscript")));
 
         let disabled = parse_html_with_options(
             "<!doctype html><noscript><!--</noscript>\u{00A0}<noscript>--></noscript>",
@@ -47542,7 +47888,11 @@ mod tests {
         .unwrap();
         assert!(fragment
             .iter()
-            .any(|node| matches!(node, Node::Text(text) if text.data.contains('\u{00A0}'))));
+            .filter_map(|node| match node {
+                Node::Text(text) => Some(&text.data),
+                _ => None,
+            })
+            .any(|data| data.contains('\u{00A0}')));
 
         let mut direct = HtmlParser::new();
         for token in [
@@ -47619,10 +47969,11 @@ mod tests {
             let anchor = body
                 .children
                 .iter()
-                .find_map(|node| match node {
-                    Node::Element(element) if element.name == "a" => Some(element),
+                .filter_map(|node| match node {
+                    Node::Element(element) => Some(element),
                     _ => None,
                 })
+                .find(|element| element.name == "a")
                 .expect("source anchor should remain in the body");
             assert_eq!(anchor.children[0], Node::text(marker.to_string()));
             let paragraph = element(&anchor.children[1]);
@@ -47653,8 +48004,7 @@ mod tests {
         assert_eq!(fragment_anchor.name, "a");
         assert_eq!(element(&fragment_anchor.children[1]).name, "p");
 
-        let foreign =
-            parse_html("<!doctype html><svg><foreignObject><a>\u{00A0}<p>x").unwrap();
+        let foreign = parse_html("<!doctype html><svg><foreignObject><a>\u{00A0}<p>x").unwrap();
         let svg = element(&body(&foreign).children[0]);
         let foreign_object = element(&svg.children[0]);
         let foreign_anchor = element(&foreign_object.children[0]);
@@ -47734,12 +48084,17 @@ mod tests {
         assert_eq!(element(&body(&nested).children[1]).name, "span");
 
         for end_tag in ["body", "html", "head", "div"] {
-            let source = format!(
-                "<!doctype html><noscript></{end_tag}></noscript><span>z"
-            );
+            let source = format!("<!doctype html><noscript></{end_tag}></noscript><span>z");
             let document = parse_html_with_options(&source, options).unwrap();
-            assert!(element(&head(&document).children[0]).children.is_empty(), "{end_tag}");
-            assert_eq!(element(&body(&document).children[0]).name, "span", "{end_tag}");
+            assert!(
+                element(&head(&document).children[0]).children.is_empty(),
+                "{end_tag}"
+            );
+            assert_eq!(
+                element(&body(&document).children[0]).name,
+                "span",
+                "{end_tag}"
+            );
         }
 
         for (markup, expected) in [
@@ -47752,8 +48107,16 @@ mod tests {
             let document = parse_html_with_options(&source, options).unwrap();
             let document_head = head(&document);
             assert_eq!(document_head.children.len(), 2, "{markup}");
-            assert_eq!(element(&document_head.children[0]).name, "noscript", "{markup}");
-            assert_eq!(element(&document_head.children[1]).name, expected, "{markup}");
+            assert_eq!(
+                element(&document_head.children[0]).name,
+                "noscript",
+                "{markup}"
+            );
+            assert_eq!(
+                element(&document_head.children[1]).name,
+                expected,
+                "{markup}"
+            );
         }
 
         let noembed = parse_html_with_options(
@@ -47884,11 +48247,9 @@ mod tests {
             "math mtext",
             "math annotation-xml",
         ] {
-            let output = parse_html_fragment_for_context_with_diagnostics(
-                "x<![CDATA[y]]>",
-                context,
-            )
-            .unwrap();
+            let output =
+                parse_html_fragment_for_context_with_diagnostics("x<![CDATA[y]]>", context)
+                    .unwrap();
             assert!(
                 output
                     .lexer_diagnostics
@@ -47899,10 +48260,8 @@ mod tests {
             assert_eq!(output.nodes, vec![Node::text("xy")], "{context}");
         }
 
-        let html = parse_html_with_diagnostics(
-            "<!doctype html><div id=host><![CDATA[A<B]]>",
-        )
-        .unwrap();
+        let html =
+            parse_html_with_diagnostics("<!doctype html><div id=host><![CDATA[A<B]]>").unwrap();
         assert!(html
             .lexer_diagnostics
             .iter()
@@ -47951,10 +48310,8 @@ mod tests {
             }
         }
 
-        let foreign_eof = parse_html_with_diagnostics(
-            "<!doctype html><svg><g id=host><![CDATA[foreign",
-        )
-        .unwrap();
+        let foreign_eof =
+            parse_html_with_diagnostics("<!doctype html><svg><g id=host><![CDATA[foreign").unwrap();
         assert!(foreign_eof
             .lexer_diagnostics
             .iter()
@@ -48004,9 +48361,7 @@ mod tests {
         }
 
         for payload in ["x--!>y", "x<!--y>z", "x?>y"] {
-            let source = format!(
-                "<!doctype html><svg><g id=host><![CDATA[{payload}]]></g></svg>"
-            );
+            let source = format!("<!doctype html><svg><g id=host><![CDATA[{payload}]]></g></svg>");
             let output = parse_html_with_diagnostics(&source).unwrap();
             assert!(output.lexer_diagnostics.is_empty(), "{payload}");
             let host = find_element_by_id(&output.document.children, "host").unwrap();
@@ -49119,8 +49474,7 @@ mod tests {
 
         for fragment in [
             parse_html_fragment_with_diagnostics("<!doctype potato>").unwrap(),
-            parse_html_fragment_for_context_with_diagnostics("<!doctype potato>", "html")
-                .unwrap(),
+            parse_html_fragment_for_context_with_diagnostics("<!doctype potato>", "html").unwrap(),
         ] {
             assert!(fragment
                 .parser_diagnostics
@@ -49259,11 +49613,7 @@ mod tests {
             output.parser_diagnostics,
             vec![
                 unexpected_html_start_tag(source, 1),
-                unexpected_head_start_tag(
-                    source,
-                    1,
-                    "duplicate head start tag was ignored"
-                )
+                unexpected_head_start_tag(source, 1, "duplicate head start tag was ignored")
             ]
         );
     }
@@ -49349,10 +49699,7 @@ mod tests {
                 )
         }));
 
-        for source in [
-            "<!doctype html><head>",
-            "<!doctype html><head><head",
-        ] {
+        for source in ["<!doctype html><head>", "<!doctype html><head><head"] {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert!(
                 output
@@ -49417,10 +49764,7 @@ mod tests {
             ]
         );
 
-        for (source, occurrences) in [
-            ("<html><html>", vec![0, 1]),
-            ("<table><html>", vec![0]),
-        ] {
+        for (source, occurrences) in [("<html><html>", vec![0, 1]), ("<table><html>", vec![0])] {
             let output = parse_html_fragment_with_diagnostics(source).unwrap();
             let positions = output
                 .parser_diagnostics
@@ -49479,10 +49823,10 @@ mod tests {
             ("<!doctype html></head><bgsound>", "bgsound"),
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic.code == "unexpected-head-content-start-tag-after-head"
-                    && diagnostic.message.contains(tag_name)
-            }));
+            assert!(output.parser_diagnostics.iter().any(|diagnostic| (
+                diagnostic.code == "unexpected-head-content-start-tag-after-head",
+                diagnostic.message.contains(tag_name)
+            ) == (true, true)));
         }
 
         for source in [
@@ -49541,17 +49885,14 @@ mod tests {
         let diagnostic = unpositioned
             .diagnostics()
             .iter()
-            .find(|diagnostic| {
-                diagnostic.code == "unexpected-head-content-start-tag-after-head"
-            })
+            .find(|diagnostic| diagnostic.code == "unexpected-head-content-start-tag-after-head")
             .unwrap();
         assert_eq!(diagnostic.position, None);
     }
 
     #[test]
     fn reports_and_recovers_duplicate_body_start_tags() {
-        let source =
-            "<!doctype html><body class=first><body data-app=venture class=ignored><p>x";
+        let source = "<!doctype html><body class=first><body data-app=venture class=ignored><p>x";
         let output = parse_html_with_diagnostics(source).unwrap();
 
         assert_eq!(body(&output.document).attribute("class"), Some("first"));
@@ -49609,9 +49950,10 @@ mod tests {
 
         let foreign_source = "<!doctype html><body><svg><body>";
         let foreign = parse_html_with_diagnostics(foreign_source).unwrap();
-        assert!(foreign.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic == &unexpected_body_start_tag(foreign_source, 1)
-        }));
+        assert!(foreign
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic == &unexpected_body_start_tag(foreign_source, 1) }));
 
         let mut unpositioned = HtmlParser::new();
         for _ in 0..2 {
@@ -49662,16 +50004,13 @@ mod tests {
 
     #[test]
     fn positions_shell_end_tags_with_disallowed_open_elements_at_token_emission() {
-        let repeated_source =
-            "<!doctype html><object></body></object><menuitem></body>";
+        let repeated_source = "<!doctype html><object></body></object><menuitem></body>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         assert_eq!(
             repeated
                 .parser_diagnostics
                 .iter()
-                .filter(|diagnostic| {
-                    diagnostic.code == "shell-end-tag-with-unclosed-elements"
-                })
+                .filter(|diagnostic| { diagnostic.code == "shell-end-tag-with-unclosed-elements" })
                 .cloned()
                 .collect::<Vec<_>>(),
             vec![shell_end_tag_with_unclosed_elements(
@@ -49687,21 +50026,17 @@ mod tests {
             unicode
                 .parser_diagnostics
                 .iter()
-                .find(|diagnostic| {
-                    diagnostic.code == "shell-end-tag-with-unclosed-elements"
-                })
+                .find(|diagnostic| { diagnostic.code == "shell-end-tag-with-unclosed-elements" })
                 .unwrap(),
             &shell_end_tag_with_unclosed_elements(unicode_source, "body", 0)
         );
         assert!(unicode_source.len() > unicode_source.chars().count());
 
-        let incomplete = parse_html_with_diagnostics(
-            "<!doctype html><menuitem></body",
-        )
-        .unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "shell-end-tag-with-unclosed-elements"
-        }));
+        let incomplete = parse_html_with_diagnostics("<!doctype html><menuitem></body").unwrap();
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "shell-end-tag-with-unclosed-elements" }));
 
         let fragment_source = "<menuitem></body>";
         let fragment = parse_html_fragment_with_diagnostics(fragment_source).unwrap();
@@ -49709,20 +50044,16 @@ mod tests {
             fragment
                 .parser_diagnostics
                 .iter()
-                .find(|diagnostic| {
-                    diagnostic.code == "shell-end-tag-with-unclosed-elements"
-                })
+                .find(|diagnostic| { diagnostic.code == "shell-end-tag-with-unclosed-elements" })
                 .unwrap(),
             &shell_end_tag_with_unclosed_elements(fragment_source, "body", 0)
         );
-        let body_context = parse_html_fragment_for_context_with_diagnostics(
-            fragment_source,
-            "body",
-        )
-        .unwrap();
-        assert!(body_context.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "shell-end-tag-with-unclosed-elements"
-        }));
+        let body_context =
+            parse_html_fragment_for_context_with_diagnostics(fragment_source, "body").unwrap();
+        assert!(body_context
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "shell-end-tag-with-unclosed-elements" }));
 
         let mut unpositioned = HtmlParser::new();
         for token in [
@@ -49751,9 +50082,7 @@ mod tests {
             unpositioned
                 .diagnostics()
                 .iter()
-                .find(|diagnostic| {
-                    diagnostic.code == "shell-end-tag-with-unclosed-elements"
-                })
+                .find(|diagnostic| { diagnostic.code == "shell-end-tag-with-unclosed-elements" })
                 .unwrap()
                 .position,
             None
@@ -49765,21 +50094,15 @@ mod tests {
         for end_tag in ["body", "html"] {
             for (source, boundary_id) in [
                 (
-                    format!(
-                        "<!doctype html><object id=boundary></{end_tag}>X</object>Y"
-                    ),
+                    format!("<!doctype html><object id=boundary></{end_tag}>X</object>Y"),
                     "boundary",
                 ),
                 (
-                    format!(
-                        "<!doctype html><marquee id=boundary></{end_tag}>X</marquee>Y"
-                    ),
+                    format!("<!doctype html><marquee id=boundary></{end_tag}>X</marquee>Y"),
                     "boundary",
                 ),
                 (
-                    format!(
-                        "<!doctype html><select id=boundary></{end_tag}>X</select>Y"
-                    ),
+                    format!("<!doctype html><select id=boundary></{end_tag}>X</select>Y"),
                     "boundary",
                 ),
                 (
@@ -49816,7 +50139,10 @@ mod tests {
                 let boundary = find_element_by_id(&output.document.children, boundary_id)
                     .expect("the ordinary scope boundary should remain open");
                 assert_eq!(element_text(boundary), "X", "source {source:?}");
-                assert_eq!(body(&output.document).children.last(), Some(&Node::text("Y")));
+                assert_eq!(
+                    body(&output.document).children.last(),
+                    Some(&Node::text("Y"))
+                );
             }
         }
 
@@ -49825,12 +50151,14 @@ mod tests {
             "<!doctype html><div></html>",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic.code == "shell-end-tag-with-unclosed-elements"
-            }));
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-shell-end-tag-outside-scope"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic.code == "shell-end-tag-with-unclosed-elements" }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-shell-end-tag-outside-scope" }));
         }
 
         for source in [
@@ -49841,17 +50169,19 @@ mod tests {
             "<!doctype html><svg><html><g></html>X",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-shell-end-tag-outside-scope"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-shell-end-tag-outside-scope" }));
         }
 
         for context in ["body", "html", "svg path"] {
             let output =
                 parse_html_fragment_for_context_with_diagnostics("</body>X", context).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-shell-end-tag-outside-scope"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-shell-end-tag-outside-scope" }));
         }
     }
 
@@ -49897,7 +50227,10 @@ mod tests {
                 let boundary = find_element_by_id(&output.document.children, "boundary")
                     .expect("the integration boundary should remain open");
                 assert_eq!(boundary.children, vec![Node::text("X")]);
-                assert_eq!(body(&output.document).children.last(), Some(&Node::text("Y")));
+                assert_eq!(
+                    body(&output.document).children.last(),
+                    Some(&Node::text("Y"))
+                );
             }
         }
 
@@ -49908,9 +50241,10 @@ mod tests {
             "<!doctype html><svg><html><g></html>X",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-shell-end-tag-outside-scope"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-shell-end-tag-outside-scope" }));
         }
 
         for context in ["svg foreignObject", "math mtext"] {
@@ -49931,8 +50265,7 @@ mod tests {
     #[test]
     fn positions_shell_end_tags_outside_scope_at_token_emission() {
         for end_tag in ["body", "html"] {
-            let source =
-                format!("<!doctype html><!--é-->\r\n<svg><foreignObject></{end_tag}>");
+            let source = format!("<!doctype html><!--é-->\r\n<svg><foreignObject></{end_tag}>");
             let output = parse_html_with_diagnostics(&source).unwrap();
             assert_eq!(
                 output
@@ -49956,16 +50289,13 @@ mod tests {
 
             let eof_source = format!("<!doctype html><svg><foreignObject></{end_tag}");
             let eof_output = parse_html_with_diagnostics(&eof_source).unwrap();
-            assert!(eof_output
-                .parser_diagnostics
-                .iter()
-                .all(|diagnostic| {
-                    !matches!(
-                        diagnostic.code.as_str(),
-                        "unexpected-end-tag-in-foreign-content"
-                            | "unexpected-shell-end-tag-outside-scope"
-                    )
-                }));
+            assert!(eof_output.parser_diagnostics.iter().all(|diagnostic| {
+                !matches!(
+                    diagnostic.code.as_str(),
+                    "unexpected-end-tag-in-foreign-content"
+                        | "unexpected-shell-end-tag-outside-scope"
+                )
+            }));
 
             let mut unpositioned =
                 HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
@@ -50100,8 +50430,7 @@ mod tests {
             );
         }
 
-        let matching =
-            parse_html_with_diagnostics("<!doctype html><h3><li>abc</h3>foo").unwrap();
+        let matching = parse_html_with_diagnostics("<!doctype html><h3><li>abc</h3>foo").unwrap();
         assert!(matching.parser_diagnostics.is_empty());
     }
 
@@ -50221,7 +50550,11 @@ mod tests {
             );
             let outer = find_element_by_id(&output.document.children, "outer").unwrap();
             let boundary = find_element_by_id(&outer.children, "boundary").unwrap();
-            assert_eq!(boundary.children, vec![Node::text("X")], "source {source:?}");
+            assert_eq!(
+                boundary.children,
+                vec![Node::text("X")],
+                "source {source:?}"
+            );
         }
 
         let foreign_select = parse_html_with_diagnostics(
@@ -50252,8 +50585,7 @@ mod tests {
             parse_html_with_diagnostics("<!doctype html><h1><svg><g></g>X</svg></h1>").unwrap();
         assert!(matching_foreign.parser_diagnostics.is_empty());
 
-        let ordinary =
-            parse_html_with_diagnostics("<!doctype html><h1><span>X</h1>Y").unwrap();
+        let ordinary = parse_html_with_diagnostics("<!doctype html><h1><span>X</h1>Y").unwrap();
         assert_eq!(
             ordinary.parser_diagnostics,
             vec![heading_end_tag_mismatch(
@@ -50283,9 +50615,7 @@ mod tests {
             ("marquee", "h3"),
             ("applet", "h4"),
         ] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<h1><{boundary}></{end_tag}>"
-            );
+            let source = format!("<!doctype html><!--é-->\r\n<h1><{boundary}></{end_tag}>");
             let output = parse_html_with_diagnostics(&source).unwrap();
             let diagnostics = output
                 .parser_diagnostics
@@ -50326,15 +50656,12 @@ mod tests {
 
         let eof_source = "<!doctype html><h1><math><mi></h1";
         let eof_output = parse_html_with_diagnostics(eof_source).unwrap();
-        assert!(eof_output
-            .parser_diagnostics
-            .iter()
-            .all(|diagnostic| {
-                !matches!(
-                    diagnostic.code.as_str(),
-                    "unexpected-end-tag-in-foreign-content" | "unexpected-heading-end-tag"
-                )
-            }));
+        assert!(eof_output.parser_diagnostics.iter().all(|diagnostic| {
+            !matches!(
+                diagnostic.code.as_str(),
+                "unexpected-end-tag-in-foreign-content" | "unexpected-heading-end-tag"
+            )
+        }));
         assert_eq!(
             eof_output.parser_diagnostics.last(),
             Some(&eof_with_unclosed_elements(eof_source))
@@ -50539,16 +50866,12 @@ mod tests {
             ("article", "marquee"),
             ("nav", "select"),
         ] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<{name}><{boundary}></{name}>"
-            );
+            let source = format!("<!doctype html><!--é-->\r\n<{name}><{boundary}></{name}>");
             let output = parse_html_with_diagnostics(&source).unwrap();
             let diagnostics = output
                 .parser_diagnostics
                 .iter()
-                .filter(|diagnostic| {
-                    diagnostic.code == "unexpected-block-end-tag-outside-scope"
-                })
+                .filter(|diagnostic| diagnostic.code == "unexpected-block-end-tag-outside-scope")
                 .cloned()
                 .collect::<Vec<_>>();
             assert_eq!(
@@ -50562,9 +50885,10 @@ mod tests {
 
         let eof_source = "<!doctype html><div><object></div";
         let eof_output = parse_html_with_diagnostics(eof_source).unwrap();
-        assert!(eof_output.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-block-end-tag-outside-scope"
-        }));
+        assert!(eof_output
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-block-end-tag-outside-scope" }));
     }
 
     #[test]
@@ -50598,9 +50922,8 @@ mod tests {
             "summary",
             "ul",
         ] {
-            let source = format!(
-                "<!doctype html><!--é-->\r\n<{name}><svg><foreignObject></{name}>"
-            );
+            let source =
+                format!("<!doctype html><!--é-->\r\n<{name}><svg><foreignObject></{name}>");
             let output = parse_html_with_diagnostics(&source).unwrap();
             assert_eq!(
                 output.parser_diagnostics[0],
@@ -50617,16 +50940,12 @@ mod tests {
 
         let eof_source = "<!doctype html><div><svg><foreignObject></div";
         let eof_output = parse_html_with_diagnostics(eof_source).unwrap();
-        assert!(eof_output
-            .parser_diagnostics
-            .iter()
-            .all(|diagnostic| {
-                !matches!(
-                    diagnostic.code.as_str(),
-                    "unexpected-end-tag-in-foreign-content"
-                        | "unexpected-block-end-tag-outside-scope"
-                )
-            }));
+        assert!(eof_output.parser_diagnostics.iter().all(|diagnostic| {
+            !matches!(
+                diagnostic.code.as_str(),
+                "unexpected-end-tag-in-foreign-content" | "unexpected-block-end-tag-outside-scope"
+            )
+        }));
 
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
@@ -50751,9 +51070,10 @@ mod tests {
         }
 
         let incomplete = parse_html_with_diagnostics("<!doctype html><dt><div><dd").unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-description-list-item-start-tag"
-        }));
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-description-list-item-start-tag" }));
 
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
@@ -50779,9 +51099,7 @@ mod tests {
         let diagnostic = unpositioned
             .diagnostics()
             .iter()
-            .find(|diagnostic| {
-                diagnostic.code == "unexpected-description-list-item-start-tag"
-            })
+            .find(|diagnostic| diagnostic.code == "unexpected-description-list-item-start-tag")
             .unwrap();
         assert_eq!(diagnostic.position, None);
     }
@@ -50807,7 +51125,10 @@ mod tests {
         assert!(source.len() > source.chars().count());
         let outer = find_element_by_id(&output.document.children, "outer").unwrap();
         assert_eq!(element(&outer.children[0]).name, "math");
-        assert_eq!(body(&output.document).children.last(), Some(&Node::text("X")));
+        assert_eq!(
+            body(&output.document).children.last(),
+            Some(&Node::text("X"))
+        );
 
         for (source, expected_companion_count) in [
             (
@@ -50879,14 +51200,16 @@ mod tests {
 
         let matching_foreign =
             parse_html_fragment_for_context_with_diagnostics("</p>X", "math p").unwrap();
-        assert!(matching_foreign.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-p-end-tag-in-foreign-content"
-        }));
+        assert!(matching_foreign
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-p-end-tag-in-foreign-content" }));
         let nearer_foreign =
             parse_html_fragment_for_context_with_diagnostics("<mrow></p>X", "math p").unwrap();
-        assert!(nearer_foreign.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-p-end-tag-in-foreign-content"
-        }));
+        assert!(nearer_foreign
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-p-end-tag-in-foreign-content" }));
 
         let fragment_source = "<p><math><mrow></p>X";
         let fragment =
@@ -50897,22 +51220,31 @@ mod tests {
 
         let eof_source = "<!doctype html><p><math><mrow></p";
         let eof_output = parse_html_with_diagnostics(eof_source).unwrap();
-        assert!(eof_output.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-p-end-tag-in-foreign-content"
-        }));
+        assert!(eof_output
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-p-end-tag-in-foreign-content" }));
 
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
             Token::StartTag {
-                name: "p".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "p".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
             Token::StartTag {
-                name: "math".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "math".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
             Token::StartTag {
-                name: "mrow".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "mrow".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
-            Token::EndTag { name: "p".to_string() },
+            Token::EndTag {
+                name: "p".to_string(),
+            },
             Token::Eof,
         ] {
             unpositioned.process_token(token);
@@ -50924,8 +51256,7 @@ mod tests {
             .unwrap();
         assert_eq!(recovery.position, None);
 
-        let adjacent_source =
-            "<!doctype html><table><caption><math><mrow></table></caption>";
+        let adjacent_source = "<!doctype html><table><caption><math><mrow></table></caption>";
         let adjacent = parse_html_with_diagnostics(adjacent_source).unwrap();
         assert!(adjacent.parser_diagnostics.iter().any(|diagnostic| {
             diagnostic == &table_foreign_end_tag_recovery(adjacent_source, "table")
@@ -50952,15 +51283,17 @@ mod tests {
         assert!(source.len() > source.chars().count());
 
         let incomplete = parse_html_with_diagnostics("<!doctype html><font><table></font").unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-formatting-end-tag-in-table"
-        }));
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-formatting-end-tag-in-table" }));
 
         let matching =
             parse_html_with_diagnostics("<!doctype html><font><table></table></font>").unwrap();
-        assert!(matching.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-formatting-end-tag-in-table"
-        }));
+        assert!(matching
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-formatting-end-tag-in-table" }));
 
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
@@ -51027,15 +51360,12 @@ mod tests {
 
     #[test]
     fn positions_non_current_formatting_end_tags_at_token_emission() {
-        let source =
-            "<!doctype html><!--é-->\r\n<b>ok</b><b>1<i>2<p>3</b>4";
+        let source = "<!doctype html><!--é-->\r\n<b>ok</b><b>1<i>2<p>3</b>4";
         let output = parse_html_with_diagnostics(source).unwrap();
         let diagnostics = output
             .parser_diagnostics
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-non-current-formatting-end-tag"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-non-current-formatting-end-tag")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(
@@ -51044,14 +51374,13 @@ mod tests {
         );
         assert!(source.len() > source.chars().count());
 
-        let incomplete =
-            parse_html_with_diagnostics("<!doctype html><b><i><p></b").unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-non-current-formatting-end-tag"
-        }));
+        let incomplete = parse_html_with_diagnostics("<!doctype html><b><i><p></b").unwrap();
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-non-current-formatting-end-tag" }));
 
-        let mut unpositioned =
-            HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+        let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
             Token::StartTag {
                 name: "b".to_string(),
@@ -51075,9 +51404,10 @@ mod tests {
         ] {
             unpositioned.process_token(token);
         }
-        assert!(unpositioned.diagnostics().iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-non-current-formatting-end-tag"
-        }));
+        assert!(unpositioned
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| { diagnostic.code == "unexpected-non-current-formatting-end-tag" }));
         assert!(unpositioned
             .diagnostics()
             .iter()
@@ -51098,11 +51428,13 @@ mod tests {
                 .count(),
             2
         );
-        assert!(output.parser_diagnostics.iter().filter(|diagnostic| {
-            diagnostic.code == "unexpected-non-current-formatting-end-tag"
-        }).all(|diagnostic| {
-            diagnostic == &unexpected_non_current_formatting_end_tag(source, "a", 0)
-        }));
+        assert!(output
+            .parser_diagnostics
+            .iter()
+            .filter(|diagnostic| { diagnostic.code == "unexpected-non-current-formatting-end-tag" })
+            .all(|diagnostic| {
+                diagnostic == &unexpected_non_current_formatting_end_tag(source, "a", 0)
+            }));
 
         let document_body = body(&output.document);
         assert_eq!(document_body.children.len(), 2);
@@ -51140,12 +51472,13 @@ mod tests {
                 .count(),
             2
         );
-        assert!(fragment.parser_diagnostics.iter().filter(|diagnostic| {
-            diagnostic.code == "unexpected-non-current-formatting-end-tag"
-        }).all(|diagnostic| {
-            diagnostic
-                == &unexpected_non_current_formatting_end_tag(fragment_source, "a", 0)
-        }));
+        assert!(fragment
+            .parser_diagnostics
+            .iter()
+            .filter(|diagnostic| { diagnostic.code == "unexpected-non-current-formatting-end-tag" })
+            .all(|diagnostic| {
+                diagnostic == &unexpected_non_current_formatting_end_tag(fragment_source, "a", 0)
+            }));
 
         for (source, expected_count) in [
             ("<!doctype html><b>1<i>2<p>3</b>4", 1),
@@ -51173,9 +51506,7 @@ mod tests {
     #[test]
     fn keeps_marker_blocked_formatting_end_tags_on_generic_recovery() {
         for marker in ["applet", "marquee", "object"] {
-            let source = format!(
-                "<!doctype html><p><b><div><{marker}></p></b></div>X"
-            );
+            let source = format!("<!doctype html><p><b><div><{marker}></p></b></div>X");
             let output = parse_html_with_diagnostics(&source).unwrap();
             assert!(output.parser_diagnostics.iter().all(|diagnostic| {
                 diagnostic.code != "unexpected-non-current-formatting-end-tag"
@@ -51190,26 +51521,25 @@ mod tests {
             "div",
         )
         .unwrap();
-        assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-non-current-formatting-end-tag"
-        }));
+        assert!(fragment
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-non-current-formatting-end-tag" }));
         assert!(fragment.parser_diagnostics.iter().any(|diagnostic| {
             diagnostic
-                == &unexpected_non_current_end_tag(
-                    "<p><b><div><marquee></p></b></div>X",
-                    "b",
-                    0,
-                )
+                == &unexpected_non_current_end_tag("<p><b><div><marquee></p></b></div>X", "b", 0)
         }));
 
         let fostered =
             parse_html_with_diagnostics("<!doctype html><table><b><marquee></b>").unwrap();
-        assert!(fostered.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-non-current-formatting-end-tag"
-        }));
-        assert!(fostered.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-non-current-end-tag"
-        }));
+        assert!(fostered
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-non-current-formatting-end-tag" }));
+        assert!(fostered
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic.code == "unexpected-non-current-end-tag" }));
 
         for source in [
             "<!doctype html><marquee><b><div></b>",
@@ -51229,14 +51559,15 @@ mod tests {
             );
         }
 
-        let unmatched =
-            parse_html_with_diagnostics("<!doctype html><marquee><div></b>").unwrap();
-        assert!(unmatched.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-non-current-formatting-end-tag"
-        }));
-        assert!(unmatched.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-end-tag"
-        }));
+        let unmatched = parse_html_with_diagnostics("<!doctype html><marquee><div></b>").unwrap();
+        assert!(unmatched
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-non-current-formatting-end-tag" }));
+        assert!(unmatched
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic.code == "unexpected-end-tag" }));
     }
 
     #[test]
@@ -51401,7 +51732,7 @@ mod tests {
         assert_eq!(address.children.len(), 2);
         assert!(address.children.iter().all(|child| {
             let anchor = element(child);
-            anchor.name == "a" && anchor.children.is_empty()
+            (anchor.name.as_str(), anchor.children.len()) == ("a", 0)
         }));
 
         let adjacent = parse_html_with_diagnostics("<!doctype html><a></a><a>").unwrap();
@@ -51566,15 +51897,13 @@ mod tests {
 
     #[test]
     fn adoption_agency_end_tags_do_not_cross_foreign_integration_scope() {
-        for name in ["a", "b", "big", "code", "em", "font", "i", "s", "strong", "u"] {
+        for name in [
+            "a", "b", "big", "code", "em", "font", "i", "s", "strong", "u",
+        ] {
             let inner = if name == "i" { "b" } else { "i" };
-            for boundary in [
-                "<svg><g><foreignObject>",
-                "<math><mrow><mtext>",
-            ] {
-                let source = format!(
-                    "<{name} id=outer>A{boundary}<{inner} id=inner>B</{name}>C<span>D"
-                );
+            for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
+                let source =
+                    format!("<{name} id=outer>A{boundary}<{inner} id=inner>B</{name}>C<span>D");
                 let fragment =
                     parse_html_fragment_for_context_with_diagnostics(&source, "div").unwrap();
 
@@ -51588,11 +51917,7 @@ mod tests {
                 );
                 let outer = find_element_by_id(&fragment.nodes, "outer").unwrap();
                 let inner = find_element_by_id(&outer.children, "inner").unwrap();
-                assert_eq!(
-                    element_text_content(inner),
-                    "BCD",
-                    "source {source:?}"
-                );
+                assert_eq!(element_text_content(inner), "BCD", "source {source:?}");
                 assert_eq!(
                     element(&inner.children[1]).name,
                     "span",
@@ -51609,10 +51934,7 @@ mod tests {
 
     #[test]
     fn select_end_tags_do_not_cross_foreign_integration_scope() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
             for inner in ["b", "p", "form"] {
                 let source =
                     format!("<select id=outer>A{boundary}<{inner} id=inner>B</select>C<span>D");
@@ -51620,22 +51942,23 @@ mod tests {
                 let outer = find_element_by_id(&fragment, "outer").unwrap();
                 let inner = find_element_by_id(&outer.children, "inner").unwrap();
                 assert_eq!(element_text_content(inner), "BCD", "source {source:?}");
-                assert_eq!(element(&inner.children[1]).name, "span", "source {source:?}");
+                assert_eq!(
+                    element(&inner.children[1]).name,
+                    "span",
+                    "source {source:?}"
+                );
             }
         }
 
-        let same_scope = parse_html_fragment_for_context("<select><option>A</select>B", "div")
-            .unwrap();
+        let same_scope =
+            parse_html_fragment_for_context("<select><option>A</select>B", "div").unwrap();
         assert_eq!(element(&same_scope[0]).name, "select");
         assert_eq!(same_scope[1], Node::text("B"));
     }
 
     #[test]
     fn select_start_recovery_does_not_cross_foreign_integration_scope() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
             for incoming in ["select", "input"] {
                 let source = format!(
                     "<select id=outer>A{boundary}<b id=inner>B<{incoming} id=target>C<span>D"
@@ -51648,24 +51971,18 @@ mod tests {
             }
         }
 
-        let same_scope = parse_html_fragment_for_context(
-            "<select id=outer><option>A<select id=inner>B",
-            "div",
-        )
-        .unwrap();
+        let same_scope =
+            parse_html_fragment_for_context("<select id=outer><option>A<select id=inner>B", "div")
+                .unwrap();
         assert!(find_element_by_id(&same_scope, "outer").is_some());
         assert!(find_element_by_id(&same_scope, "inner").is_none());
     }
 
     #[test]
     fn table_starts_do_not_close_selects_across_foreign_integration_scope() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
-            let source = format!(
-                "<table><tr><td><select id=outer>A{boundary}<table id=inner>B<span>C"
-            );
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
+            let source =
+                format!("<table><tr><td><select id=outer>A{boundary}<table id=inner>B<span>C");
             let fragment = parse_html_fragment_for_context(&source, "div").unwrap();
             let outer = find_element_by_id(&fragment, "outer").unwrap();
             assert!(
@@ -51687,10 +52004,7 @@ mod tests {
 
     #[test]
     fn hr_start_recovery_does_not_cross_foreign_integration_scope() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
             let source = format!("<select id=outer>A{boundary}<b id=inner>B<hr id=target>C");
             let fragment = parse_html_fragment_for_context(&source, "div").unwrap();
             let outer = find_element_by_id(&fragment, "outer").unwrap();
@@ -51699,24 +52013,18 @@ mod tests {
             assert_eq!(element_text_content(inner), "BC", "source {source:?}");
         }
 
-        let same_scope = parse_html_fragment_for_context(
-            "<select id=outer><option>A<hr id=target>B",
-            "div",
-        )
-        .unwrap();
+        let same_scope =
+            parse_html_fragment_for_context("<select id=outer><option>A<hr id=target>B", "div")
+                .unwrap();
         let outer = find_element_by_id(&same_scope, "outer").unwrap();
         assert!(find_element_by_id(&outer.children, "target").is_some());
     }
 
     #[test]
     fn repeated_button_starts_do_not_cross_foreign_integration_scope() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
-            let source = format!(
-                "<button id=outer>A{boundary}<b id=inner>B<button id=target>C<span>D"
-            );
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
+            let source =
+                format!("<button id=outer>A{boundary}<b id=inner>B<button id=target>C<span>D");
             let fragment = parse_html_fragment_for_context(&source, "div").unwrap();
             let outer = find_element_by_id(&fragment, "outer").unwrap();
             let inner = find_element_by_id(&outer.children, "inner").unwrap();
@@ -51724,22 +52032,22 @@ mod tests {
             assert_eq!(element_text_content(inner), "BCD", "source {source:?}");
         }
 
-        let same_scope = parse_html_fragment_for_context(
-            "<button id=outer>A<b>B<button id=inner>C",
-            "div",
-        )
-        .unwrap();
-        assert_eq!(element_text_content(find_element_by_id(&same_scope, "outer").unwrap()), "AB");
-        assert_eq!(element_text_content(find_element_by_id(&same_scope, "inner").unwrap()), "C");
+        let same_scope =
+            parse_html_fragment_for_context("<button id=outer>A<b>B<button id=inner>C", "div")
+                .unwrap();
+        assert_eq!(
+            element_text_content(find_element_by_id(&same_scope, "outer").unwrap()),
+            "AB"
+        );
+        assert_eq!(
+            element_text_content(find_element_by_id(&same_scope, "inner").unwrap()),
+            "C"
+        );
     }
 
     #[test]
     fn buttons_do_not_suppress_in_scope_implied_start_recovery() {
-        for boundary in [
-            "",
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
+        for boundary in ["", "<svg><g><foreignObject>", "<math><mrow><mtext>"] {
             for content in [
                 "<p id=inner>A<div id=target>B",
                 "<ul><li id=inner>A<li id=target>B",
@@ -51761,32 +52069,28 @@ mod tests {
 
     #[test]
     fn table_end_tags_preserve_formatting_across_foreign_integration_content() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
             let source = format!("<table>{boundary}<b>B</table>C<span>D");
             let fragment = parse_html_fragment_for_context(&source, "div").unwrap();
             let formatting = element(&fragment[2]);
             assert_eq!(formatting.name, "b", "source {source:?}");
             assert_eq!(element_text_content(formatting), "CD", "source {source:?}");
-            assert_eq!(element(&formatting.children[1]).name, "span", "source {source:?}");
+            assert_eq!(
+                element(&formatting.children[1]).name,
+                "span",
+                "source {source:?}"
+            );
         }
 
-        let same_scope =
-            parse_html_fragment_for_context("<table><b>A</table>B", "div").unwrap();
+        let same_scope = parse_html_fragment_for_context("<table><b>A</table>B", "div").unwrap();
         assert_eq!(element(&same_scope[2]).name, "b");
         assert_eq!(element_text_content(element(&same_scope[2])), "B");
     }
 
     #[test]
     fn fostered_li_starts_do_not_cross_foreign_integration_scope() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
-            let source =
-                format!("<ul><li id=outer>A{boundary}<table><li id=inner>B<span>C");
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
+            let source = format!("<ul><li id=outer>A{boundary}<table><li id=inner>B<span>C");
             let fragment = parse_html_fragment_for_context(&source, "div").unwrap();
             let outer = find_element_by_id(&fragment, "outer").unwrap();
             assert!(
@@ -51795,11 +52099,9 @@ mod tests {
             );
         }
 
-        let same_scope = parse_html_fragment_for_context(
-            "<ul><li id=outer>A<table><li id=inner>B",
-            "div",
-        )
-        .unwrap();
+        let same_scope =
+            parse_html_fragment_for_context("<ul><li id=outer>A<table><li id=inner>B", "div")
+                .unwrap();
         let outer = find_element_by_id(&same_scope, "outer").unwrap();
         assert!(find_element_by_id(&outer.children, "inner").is_some());
         assert!(find_element_by_id(&same_scope, "inner").is_some());
@@ -51817,7 +52119,11 @@ mod tests {
                 let foreign = find_element_by_id(&fragment, "foreign").unwrap();
                 let target = find_element_by_id(&foreign.children, "target").unwrap();
                 assert_eq!(element_text_content(target), "XY", "source {source:?}");
-                assert_eq!(element(&target.children[1]).name, "span", "source {source:?}");
+                assert_eq!(
+                    element(&target.children[1]).name,
+                    "span",
+                    "source {source:?}"
+                );
             }
         }
 
@@ -51834,35 +52140,34 @@ mod tests {
 
     #[test]
     fn menuitem_end_tags_do_not_cross_foreign_integration_scope_from_html_content() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
-            let source =
-                format!("<menuitem id=outer>A{boundary}<b id=inner>B</menuitem>C<span>D");
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
+            let source = format!("<menuitem id=outer>A{boundary}<b id=inner>B</menuitem>C<span>D");
             let fragment = parse_html_fragment_for_context(&source, "div").unwrap();
             let outer = find_element_by_id(&fragment, "outer").unwrap();
             let inner = find_element_by_id(&outer.children, "inner").unwrap();
             assert_eq!(element_text_content(inner), "BCD", "source {source:?}");
-            assert_eq!(element(&inner.children[1]).name, "span", "source {source:?}");
+            assert_eq!(
+                element(&inner.children[1]).name,
+                "span",
+                "source {source:?}"
+            );
         }
 
         let same_scope =
             parse_html_fragment_for_context("<menuitem id=outer>A</menuitem>B", "div").unwrap();
-        assert_eq!(element_text_content(find_element_by_id(&same_scope, "outer").unwrap()), "A");
+        assert_eq!(
+            element_text_content(find_element_by_id(&same_scope, "outer").unwrap()),
+            "A"
+        );
         assert_eq!(same_scope[1], Node::text("B"));
     }
 
     #[test]
     fn paragraph_implying_starts_do_not_cross_foreign_integration_scope() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
             for incoming in ["p", "div", "li", "dd", "h1"] {
-                let source = format!(
-                    "<p id=outer>A{boundary}<b id=inner>B<{incoming} id=target>C<span>D"
-                );
+                let source =
+                    format!("<p id=outer>A{boundary}<b id=inner>B<{incoming} id=target>C<span>D");
                 let fragment = parse_html_fragment_for_context(&source, "div").unwrap();
                 let outer = find_element_by_id(&fragment, "outer").unwrap();
                 let inner = find_element_by_id(&outer.children, "inner").unwrap();
@@ -51871,21 +52176,22 @@ mod tests {
             }
         }
 
-        let same_scope = parse_html_fragment_for_context("<p id=outer>A<div id=inner>B", "div")
-            .unwrap();
-        assert_eq!(element_text_content(find_element_by_id(&same_scope, "outer").unwrap()), "A");
-        assert_eq!(element_text_content(find_element_by_id(&same_scope, "inner").unwrap()), "B");
+        let same_scope =
+            parse_html_fragment_for_context("<p id=outer>A<div id=inner>B", "div").unwrap();
+        assert_eq!(
+            element_text_content(find_element_by_id(&same_scope, "outer").unwrap()),
+            "A"
+        );
+        assert_eq!(
+            element_text_content(find_element_by_id(&same_scope, "inner").unwrap()),
+            "B"
+        );
     }
 
     #[test]
     fn description_item_starts_do_not_cross_foreign_integration_scope() {
-        for boundary in [
-            "<svg><g><foreignObject>",
-            "<math><mrow><mtext>",
-        ] {
-            for (outer_name, incoming) in
-                [("dt", "dt"), ("dt", "dd"), ("dd", "dt"), ("dd", "dd")]
-            {
+        for boundary in ["<svg><g><foreignObject>", "<math><mrow><mtext>"] {
+            for (outer_name, incoming) in [("dt", "dt"), ("dt", "dd"), ("dd", "dt"), ("dd", "dd")] {
                 let source = format!(
                     "<{outer_name} id=outer>A{boundary}<b id=inner>B<{incoming} id=target>C<span>D"
                 );
@@ -51897,10 +52203,16 @@ mod tests {
             }
         }
 
-        let same_scope = parse_html_fragment_for_context("<dt id=outer>A<dd id=inner>B", "div")
-            .unwrap();
-        assert_eq!(element_text_content(find_element_by_id(&same_scope, "outer").unwrap()), "A");
-        assert_eq!(element_text_content(find_element_by_id(&same_scope, "inner").unwrap()), "B");
+        let same_scope =
+            parse_html_fragment_for_context("<dt id=outer>A<dd id=inner>B", "div").unwrap();
+        assert_eq!(
+            element_text_content(find_element_by_id(&same_scope, "outer").unwrap()),
+            "A"
+        );
+        assert_eq!(
+            element_text_content(find_element_by_id(&same_scope, "inner").unwrap()),
+            "B"
+        );
     }
 
     #[test]
@@ -52057,14 +52369,15 @@ mod tests {
         let source = "<!doctype html></a><!--é-->\r\n</a></b></big></code></em></font></i></nobr></s></small></span></strike></strong></tt></u>";
         let output = parse_html_with_diagnostics(source).unwrap();
         let names = [
-            "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "span",
-            "strike", "strong", "tt", "u",
+            "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "span", "strike",
+            "strong", "tt", "u",
         ];
-        let expected = std::iter::once(unmatched_formatting_end_tag(source, "a", 0))
-            .chain(names.into_iter().map(|name| {
-                unmatched_formatting_end_tag(source, name, usize::from(name == "a"))
-            }))
-            .collect::<Vec<_>>();
+        let expected =
+            std::iter::once(unmatched_formatting_end_tag(source, "a", 0))
+                .chain(names.into_iter().map(|name| {
+                    unmatched_formatting_end_tag(source, name, usize::from(name == "a"))
+                }))
+                .collect::<Vec<_>>();
         assert!(source.len() > source.chars().count());
         assert_eq!(
             output
@@ -52102,9 +52415,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             if name == "span" {
                 assert_eq!(
@@ -52121,8 +52433,7 @@ mod tests {
                     .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
             }
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -52141,14 +52452,15 @@ mod tests {
 
     #[test]
     fn positions_unmatched_ruby_end_tags_at_token_emission() {
-        let source =
-            "<!doctype html></ruby><!--é-->\r\n</ruby></rb></rt></rtc></rp>";
+        let source = "<!doctype html></ruby><!--é-->\r\n</ruby></rb></rt></rtc></rp>";
         let output = parse_html_with_diagnostics(source).unwrap();
         let names = ["ruby", "rb", "rt", "rtc", "rp"];
         let expected = std::iter::once(unmatched_ruby_end_tag(source, "ruby", 0))
-            .chain(names.into_iter().map(|name| {
-                unmatched_ruby_end_tag(source, name, usize::from(name == "ruby"))
-            }))
+            .chain(
+                names
+                    .into_iter()
+                    .map(|name| unmatched_ruby_end_tag(source, name, usize::from(name == "ruby"))),
+            )
             .collect::<Vec<_>>();
         assert!(source.len() > source.chars().count());
         assert_eq!(
@@ -52190,9 +52502,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -52202,8 +52513,7 @@ mod tests {
                 ]
             );
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -52292,9 +52602,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -52304,8 +52613,7 @@ mod tests {
                 ]
             );
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -52352,8 +52660,8 @@ mod tests {
         let source = "<!doctype html></abbr><!--é-->\r\n</abbr></bdi></bdo></cite></data></del></dfn></ins></kbd></mark></q></samp></time></var>";
         let output = parse_html_with_diagnostics(source).unwrap();
         let names = [
-            "abbr", "bdi", "bdo", "cite", "data", "del", "dfn", "ins", "kbd", "mark",
-            "q", "samp", "time", "var",
+            "abbr", "bdi", "bdo", "cite", "data", "del", "dfn", "ins", "kbd", "mark", "q", "samp",
+            "time", "var",
         ];
         let expected = std::iter::once(unmatched_text_semantic_end_tag(source, "abbr", 0))
             .chain(names.into_iter().map(|name| {
@@ -52396,9 +52704,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -52408,8 +52715,7 @@ mod tests {
                 ]
             );
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -52496,9 +52802,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -52508,8 +52813,7 @@ mod tests {
                 ]
             );
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -52553,8 +52857,7 @@ mod tests {
 
     #[test]
     fn positions_unmatched_formatting_marker_end_tags_at_token_emission() {
-        let source =
-            "<!doctype html></applet><!--é-->\r\n</marquee></object></applet>";
+        let source = "<!doctype html></applet><!--é-->\r\n</marquee></object></applet>";
         let output = parse_html_with_diagnostics(source).unwrap();
         let names = ["applet", "marquee", "object"];
         assert!(source.len() > source.chars().count());
@@ -52598,9 +52901,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -52610,8 +52912,7 @@ mod tests {
                 ]
             );
 
-            let mut direct =
-                HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
+            let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
                 name: name.to_string(),
             });
@@ -52691,8 +52992,7 @@ mod tests {
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-        let foreign_source =
-            "<!doctype html><svg><foreignObject></canvas>X</foreignObject></svg>";
+        let foreign_source = "<!doctype html><svg><foreignObject></canvas>X</foreignObject></svg>";
         let foreign = parse_html_with_diagnostics(foreign_source).unwrap();
         assert_eq!(
             foreign.parser_diagnostics,
@@ -52781,8 +53081,7 @@ mod tests {
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-        let foreign_source =
-            "<!doctype html><svg><foreignObject></map>X</foreignObject></svg>";
+        let foreign_source = "<!doctype html><svg><foreignObject></map>X</foreignObject></svg>";
         let foreign = parse_html_with_diagnostics(foreign_source).unwrap();
         assert_eq!(
             foreign.parser_diagnostics,
@@ -52871,8 +53170,7 @@ mod tests {
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-        let foreign_source =
-            "<!doctype html><svg><foreignObject></picture>X</foreignObject></svg>";
+        let foreign_source = "<!doctype html><svg><foreignObject></picture>X</foreignObject></svg>";
         let foreign = parse_html_with_diagnostics(foreign_source).unwrap();
         assert_eq!(
             foreign.parser_diagnostics,
@@ -52964,9 +53262,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -53057,9 +53354,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -53165,9 +53461,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -53244,11 +53539,10 @@ mod tests {
         let fragment_source = "</selectedcontent>tail";
         for context in [None, Some("select"), Some("option")] {
             let fragment = match context {
-                Some(context) => parse_html_fragment_for_context_with_diagnostics(
-                    fragment_source,
-                    context,
-                )
-                .unwrap(),
+                Some(context) => {
+                    parse_html_fragment_for_context_with_diagnostics(fragment_source, context)
+                        .unwrap()
+                }
                 None => parse_html_fragment_with_diagnostics(fragment_source).unwrap(),
             };
             assert_eq!(fragment.nodes, vec![Node::text("tail")]);
@@ -53265,7 +53559,8 @@ mod tests {
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-        let foreign_source = "<!doctype html><svg><foreignObject></selectedcontent>tail</foreignObject></svg>";
+        let foreign_source =
+            "<!doctype html><svg><foreignObject></selectedcontent>tail</foreignObject></svg>";
         let foreign = parse_html_with_diagnostics(foreign_source).unwrap();
         assert_eq!(
             foreign.parser_diagnostics,
@@ -53441,8 +53736,7 @@ mod tests {
             "<!doctype html><select><svg><selectedcontent id=foreign>kept</selectedcontent></svg><option>new</option></select>",
         )
         .unwrap();
-        let foreign_selectedcontent =
-            find_element_by_id(&foreign.children, "foreign").unwrap();
+        let foreign_selectedcontent = find_element_by_id(&foreign.children, "foreign").unwrap();
         assert_eq!(foreign_selectedcontent.namespace.as_deref(), Some("svg"));
         assert_eq!(element_text_content(foreign_selectedcontent), "kept");
 
@@ -53727,11 +54021,15 @@ mod tests {
         let outer = find_element_by_id(&output.document.children, "outer").unwrap();
         let wrapper = element(&outer.children[0]);
         assert_eq!(wrapper.name, "div");
-        assert_eq!(element(&wrapper.children[0]).attribute("id"), Some("nested"));
+        assert_eq!(
+            element(&wrapper.children[0]).attribute("id"),
+            Some("nested")
+        );
         assert!(source.len() > source.chars().count());
-        assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-optgroup-start-tag-in-select"
-        }));
+        assert!(output
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-optgroup-start-tag-in-select" }));
 
         let fragment = parse_html_fragment_for_context(
             "<select><selectedcontent>old</selectedcontent><optgroup><div><optgroup><option selected>excluded</option></optgroup></div><option>fallback</option></optgroup></select>",
@@ -53808,9 +54106,10 @@ mod tests {
             ),
             "fallback"
         );
-        assert!(direct.diagnostics().iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-optgroup-start-tag-in-select"
-        }));
+        assert!(direct
+            .diagnostics()
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-optgroup-start-tag-in-select" }));
         assert!(direct
             .diagnostics()
             .iter()
@@ -54419,12 +54718,10 @@ mod tests {
             "body",
         )
         .unwrap();
-        assert!(
-            find_first_element_in_nodes(&fragment, "selectedcontent")
-                .unwrap()
-                .children
-                .is_empty()
-        );
+        assert!(find_first_element_in_nodes(&fragment, "selectedcontent")
+            .unwrap()
+            .children
+            .is_empty());
 
         let integration = parse_html(
             "<!doctype html><svg><foreignObject><select><button><selectedcontent>old</selectedcontent></button></select></foreignObject></svg>",
@@ -54501,11 +54798,10 @@ mod tests {
         let fragment_source = "</colgroup>tail";
         for context in [None, Some("table")] {
             let fragment = match context {
-                Some(context) => parse_html_fragment_for_context_with_diagnostics(
-                    fragment_source,
-                    context,
-                )
-                .unwrap(),
+                Some(context) => {
+                    parse_html_fragment_for_context_with_diagnostics(fragment_source, context)
+                        .unwrap()
+                }
                 None => parse_html_fragment_with_diagnostics(fragment_source).unwrap(),
             };
             assert_eq!(fragment.nodes, vec![Node::text("tail")]);
@@ -54525,16 +54821,16 @@ mod tests {
         assert!(seeded
             .parser_diagnostics
             .iter()
-            .any(|diagnostic| diagnostic == &fragment_context_end_tag(fragment_source, "colgroup", 0)));
+            .any(|diagnostic| diagnostic
+                == &fragment_context_end_tag(fragment_source, "colgroup", 0)));
         assert!(seeded
             .parser_diagnostics
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-        let matched = parse_html_with_diagnostics(
-            "<!doctype html><table><colgroup></colgroup></table>",
-        )
-        .unwrap();
+        let matched =
+            parse_html_with_diagnostics("<!doctype html><table><colgroup></colgroup></table>")
+                .unwrap();
         assert!(matched
             .parser_diagnostics
             .iter()
@@ -54570,8 +54866,7 @@ mod tests {
         ];
         let source = "<!doctype html></caption></table></tbody></td></tfoot></th></thead></tr><!--é-->\r\n</caption><p>tail</p>";
         let output = parse_html_with_diagnostics(source).unwrap();
-        let clean =
-            parse_html_with_diagnostics("<!doctype html><!--é-->\r\n<p>tail</p>").unwrap();
+        let clean = parse_html_with_diagnostics("<!doctype html><!--é-->\r\n<p>tail</p>").unwrap();
         assert!(source.len() > source.chars().count());
         assert_eq!(output.document, clean.document);
         assert_eq!(
@@ -54619,10 +54914,7 @@ mod tests {
                 "tbody",
                 ["caption", "td", "tfoot", "th", "thead", "tr"].as_slice(),
             ),
-            (
-                "tr",
-                ["caption", "td", "tfoot", "th", "thead"].as_slice(),
-            ),
+            ("tr", ["caption", "td", "tfoot", "th", "thead"].as_slice()),
         ] {
             let fragment_source = context_names
                 .iter()
@@ -54659,14 +54951,26 @@ mod tests {
         );
 
         for (name, matched_source) in [
-            ("caption", "<!doctype html><table><caption>X</caption></table>"),
+            (
+                "caption",
+                "<!doctype html><table><caption>X</caption></table>",
+            ),
             ("table", "<!doctype html><table></table>"),
             ("tbody", "<!doctype html><table><tbody></tbody></table>"),
-            ("td", "<!doctype html><table><tbody><tr><td></td></tr></tbody></table>"),
+            (
+                "td",
+                "<!doctype html><table><tbody><tr><td></td></tr></tbody></table>",
+            ),
             ("tfoot", "<!doctype html><table><tfoot></tfoot></table>"),
-            ("th", "<!doctype html><table><tbody><tr><th></th></tr></tbody></table>"),
+            (
+                "th",
+                "<!doctype html><table><tbody><tr><th></th></tr></tbody></table>",
+            ),
             ("thead", "<!doctype html><table><thead></thead></table>"),
-            ("tr", "<!doctype html><table><tbody><tr></tr></tbody></table>"),
+            (
+                "tr",
+                "<!doctype html><table><tbody><tr></tr></tbody></table>",
+            ),
         ] {
             let matched = parse_html_with_diagnostics(matched_source).unwrap();
             assert!(matched
@@ -54674,14 +54978,15 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
-            assert!(foreign.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-end-tag"
-                    && diagnostic.code != "unexpected-end-tag-in-foreign-content"
-            }));
+            assert!(foreign.parser_diagnostics.iter().all(|diagnostic| ![
+                "unexpected-end-tag",
+                "unexpected-end-tag-in-foreign-content"
+            ]
+            .iter()
+            .any(|code| diagnostic.code == *code)));
 
             let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
@@ -54705,11 +55010,9 @@ mod tests {
     #[test]
     fn positions_unmatched_state_boundary_end_tags_at_token_emission() {
         let names = ["frameset", "select"];
-        let source =
-            "<!doctype html></frameset></select><!--é-->\r\n</frameset><p>tail</p>";
+        let source = "<!doctype html></frameset></select><!--é-->\r\n</frameset><p>tail</p>";
         let output = parse_html_with_diagnostics(source).unwrap();
-        let clean =
-            parse_html_with_diagnostics("<!doctype html><!--é-->\r\n<p>tail</p>").unwrap();
+        let clean = parse_html_with_diagnostics("<!doctype html><!--é-->\r\n<p>tail</p>").unwrap();
         assert!(source.len() > source.chars().count());
         assert_eq!(output.document, clean.document);
         assert_eq!(
@@ -54750,17 +55053,14 @@ mod tests {
 
         let frameset_source = "</select>";
         let frameset =
-            parse_html_fragment_for_context_with_diagnostics(frameset_source, "frameset")
-                .unwrap();
+            parse_html_fragment_for_context_with_diagnostics(frameset_source, "frameset").unwrap();
         assert_eq!(
             frameset.parser_diagnostics,
-            vec![
-                ParserDiagnostic::new(
-                    "unexpected-end-tag-in-frameset",
-                    "end tag `</select>` in a frameset was ignored",
-                )
-                .at_emission(Some(end_tag_position_at(frameset_source, "select", 0)))
-            ]
+            vec![ParserDiagnostic::new(
+                "unexpected-end-tag-in-frameset",
+                "end tag `</select>` in a frameset was ignored",
+            )
+            .at_emission(Some(end_tag_position_at(frameset_source, "select", 0)))]
         );
 
         for (name, matched_source) in [
@@ -54776,14 +55076,15 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
-            assert!(foreign.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-end-tag"
-                    && diagnostic.code != "unexpected-end-tag-in-foreign-content"
-            }));
+            assert!(foreign.parser_diagnostics.iter().all(|diagnostic| ![
+                "unexpected-end-tag",
+                "unexpected-end-tag-in-foreign-content"
+            ]
+            .iter()
+            .any(|code| diagnostic.code == *code)));
 
             let mut direct = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
             direct.process_token(Token::EndTag {
@@ -54807,8 +55108,7 @@ mod tests {
     #[test]
     fn positions_unmatched_tokenizer_mode_end_tags_at_token_emission() {
         let names = ["noscript", "plaintext"];
-        let source =
-            "<!doctype html></noscript></plaintext><!--é-->\r\n</noscript><p>tail</p>";
+        let source = "<!doctype html></noscript></plaintext><!--é-->\r\n</noscript><p>tail</p>";
         let output = scripted_parse_html_with_diagnostics(source).unwrap();
         let clean =
             scripted_parse_html_with_diagnostics("<!doctype html><!--é-->\r\n<p>tail</p>").unwrap();
@@ -54863,9 +55163,8 @@ mod tests {
         );
 
         for name in names {
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = scripted_parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -54950,7 +55249,8 @@ mod tests {
         assert!(seeded_plaintext.parser_diagnostics.is_empty());
 
         let matched_noscript =
-            scripted_parse_html_with_diagnostics("<!doctype html><noscript>fallback</noscript>").unwrap();
+            scripted_parse_html_with_diagnostics("<!doctype html><noscript>fallback</noscript>")
+                .unwrap();
         assert!(matched_noscript
             .parser_diagnostics
             .iter()
@@ -55005,9 +55305,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -55060,10 +55359,7 @@ mod tests {
             .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
         for (context, seeded_source) in [
-            (
-                HtmlInitialTokenizerContext::RawtextEndTagOpen,
-                "style>tail",
-            ),
+            (HtmlInitialTokenizerContext::RawtextEndTagOpen, "style>tail"),
             (
                 HtmlInitialTokenizerContext::RawtextEndTagWhitespace,
                 ">tail",
@@ -55122,9 +55418,8 @@ mod tests {
                 .iter()
                 .all(|diagnostic| diagnostic.code != "unexpected-end-tag"));
 
-            let foreign_source = format!(
-                "<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>"
-            );
+            let foreign_source =
+                format!("<!doctype html><svg><foreignObject></{name}>X</foreignObject></svg>");
             let foreign = parse_html_with_diagnostics(&foreign_source).unwrap();
             assert_eq!(
                 foreign.parser_diagnostics,
@@ -55179,10 +55474,7 @@ mod tests {
 
         for (context, seeded_source) in [
             (HtmlInitialTokenizerContext::RcdataEndTagOpen, "title>tail"),
-            (
-                HtmlInitialTokenizerContext::RcdataEndTagWhitespace,
-                ">tail",
-            ),
+            (HtmlInitialTokenizerContext::RcdataEndTagWhitespace, ">tail"),
         ] {
             let seeded = parse_html_with_diagnostics_and_options(
                 seeded_source,
@@ -55339,17 +55631,15 @@ mod tests {
     #[test]
     fn positions_formatting_start_tags_fostered_from_tables_at_token_emission() {
         for name in [
-            "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "span",
-            "strike", "strong", "tt", "u",
+            "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "span", "strike",
+            "strong", "tt", "u",
         ] {
             let source = format!("<!doctype html><table><{name} data-name=x>");
             let output = parse_html_with_diagnostics(&source).unwrap();
             let diagnostics = output
                 .parser_diagnostics
                 .iter()
-                .filter(|diagnostic| {
-                    diagnostic.code == "unexpected-formatting-start-tag-in-table"
-                })
+                .filter(|diagnostic| diagnostic.code == "unexpected-formatting-start-tag-in-table")
                 .collect::<Vec<_>>();
             assert_eq!(
                 diagnostics,
@@ -55374,8 +55664,7 @@ mod tests {
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<strong data-name='é'>X";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
             assert!(output.parser_diagnostics.iter().any(|diagnostic| {
                 diagnostic == &formatting_start_tag_in_table_recovery(source, "strong")
@@ -55393,8 +55682,7 @@ mod tests {
             ("<nobr>", "template"),
             ("<a>", "html body"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(output.parser_diagnostics.iter().all(|diagnostic| {
                 diagnostic.code != "unexpected-formatting-start-tag-in-table"
             }));
@@ -55469,17 +55757,11 @@ mod tests {
 
         let adjacent = parse_html_with_diagnostics("<!doctype html><table><div>").unwrap();
         assert!(adjacent.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic
-                == &generic_start_tag_in_table_recovery(
-                    "<!doctype html><table><div>",
-                    "div",
-                )
+            diagnostic == &generic_start_tag_in_table_recovery("<!doctype html><table><div>", "div")
         }));
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "b".to_string(),
             attributes: Vec::new(),
@@ -55501,7 +55783,10 @@ mod tests {
     #[test]
     fn reconstructs_pending_formatting_chains_before_fostered_starts() {
         fn assert_bold_italic(nodes: &[Node]) {
-            assert!(nodes.len() >= 4, "unexpected reconstruction tree: {nodes:#?}");
+            assert!(
+                nodes.len() >= 4,
+                "unexpected reconstruction tree: {nodes:#?}"
+            );
             let paragraph = element(&nodes[0]);
             assert_eq!(paragraph.name, "p");
             assert_eq!(element(&paragraph.children[0]).name, "b");
@@ -55534,10 +55819,7 @@ mod tests {
         }));
         assert!(unicode_source.len() > unicode_source.chars().count());
 
-        let anchor = parse_html(
-            "<!doctype html><p><a><table><b><tr><td>A</table><a>B",
-        )
-        .unwrap();
+        let anchor = parse_html("<!doctype html><p><a><table><b><tr><td>A</table><a>B").unwrap();
         let nodes = &body(&anchor).children;
         assert_eq!(element(&element(&nodes[0]).children[0]).name, "a");
         let fostered_anchor = element(&nodes[1]);
@@ -55550,11 +55832,8 @@ mod tests {
         assert_eq!(continued_anchor.name, "a");
         assert_eq!(continued_anchor.children, vec![Node::text("B")]);
 
-        let fragment = parse_html_fragment_for_context(
-            "<p><b><table><i><tr><td>A</table>B",
-            "div",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context("<p><b><table><i><tr><td>A</table>B", "div").unwrap();
         let fragment_bold = element(&element(&fragment[0]).children[0]);
         assert_eq!(fragment_bold.name, "b");
         assert_eq!(element(&fragment_bold.children[0]).name, "i");
@@ -55625,14 +55904,17 @@ mod tests {
             "<!doctype html><template><A><table><a></template>",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.windows(3).any(|diagnostics| {
-                diagnostics
-                    == [
-                        formatting_start_tag_in_table_recovery(source, "a"),
-                        nested_anchor_start_tag(source, 0),
-                        formatting_element_not_in_table_scope(source, 0),
-                    ]
-            }), "source {source:?}");
+            assert!(
+                output.parser_diagnostics.windows(3).any(|diagnostics| {
+                    diagnostics
+                        == [
+                            formatting_start_tag_in_table_recovery(source, "a"),
+                            nested_anchor_start_tag(source, 0),
+                            formatting_element_not_in_table_scope(source, 0),
+                        ]
+                }),
+                "source {source:?}"
+            );
         }
 
         let document = parse_html("<a><table><a></table><p><a><div><a>").unwrap();
@@ -55650,27 +55932,29 @@ mod tests {
             )
         }));
 
-        let cell = parse_html_with_diagnostics(
-            "<!doctype html><table><tr><td><a>one<a>two</table>",
-        )
-        .unwrap();
+        let cell =
+            parse_html_with_diagnostics("<!doctype html><table><tr><td><a>one<a>two</table>")
+                .unwrap();
         assert!(cell
             .parser_diagnostics
             .iter()
             .any(|diagnostic| diagnostic.code == "nested-anchor-start-tag"));
-        assert!(cell.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "formatting-element-not-in-table-scope"
-                && diagnostic.code != "unexpected-formatting-start-tag-in-table"
-        }));
+        assert!(cell.parser_diagnostics.iter().all(|diagnostic| ![
+            "formatting-element-not-in-table-scope",
+            "unexpected-formatting-start-tag-in-table"
+        ]
+        .iter()
+        .any(|code| diagnostic.code == *code)));
     }
 
     #[test]
     fn positions_formatting_element_table_scope_diagnostics_at_token_emission() {
         let source = "<!doctype html><A><!--é-->\r\n<table><a>";
         let output = parse_html_with_diagnostics(source).unwrap();
-        assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic == &formatting_element_not_in_table_scope(source, 0)
-        }));
+        assert!(output
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic == &formatting_element_not_in_table_scope(source, 0) }));
         assert!(source.len() > source.chars().count());
 
         let incomplete = parse_html_with_diagnostics("<!doctype html><A><table><a").unwrap();
@@ -55743,8 +56027,7 @@ mod tests {
             parse_html_fragment_for_context("<div><a><b><div><div></a>X", "div").unwrap();
         assert_repaired_outer_div(element(&fragment[0]), false);
 
-        let table =
-            parse_html("<!doctype html><table><tr><td><div><a><b><div><div></a>X").unwrap();
+        let table = parse_html("<!doctype html><table><tr><td><div><a><b><div><div></a>X").unwrap();
         let cell = find_first_element_in_nodes(&table.children, "td").unwrap();
         assert_repaired_outer_div(element(&cell.children[0]), false);
 
@@ -55817,8 +56100,7 @@ mod tests {
         assert!(fragment
             .parser_diagnostics
             .iter()
-            .any(|diagnostic| diagnostic
-                == &unexpected_table_start_tag(fragment_source, "tr", 0)));
+            .any(|diagnostic| diagnostic == &unexpected_table_start_tag(fragment_source, "tr", 0)));
 
         for excluded in [
             "<!doctype html><table><tr>",
@@ -55894,10 +56176,8 @@ mod tests {
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-table-start-tag-in-fragment"));
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "table".to_string(),
             attributes: Vec::new(),
@@ -55998,10 +56278,8 @@ mod tests {
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-character-in-colgroup"));
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "colgroup",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "colgroup");
         unpositioned.process_token(Token::Text("x".to_string()));
         let diagnostic = unpositioned
             .diagnostics()
@@ -56022,9 +56300,10 @@ mod tests {
         ] {
             let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(
-                output.parser_diagnostics.iter().any(|diagnostic| {
-                    diagnostic == &fragment_context_end_tag(source, name, 0)
-                }),
+                output
+                    .parser_diagnostics
+                    .iter()
+                    .any(|diagnostic| { diagnostic == &fragment_context_end_tag(source, name, 0) }),
                 "source {source:?} in context {context:?}"
             );
         }
@@ -56048,10 +56327,8 @@ mod tests {
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-fragment-context-end-tag"));
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::EndTag {
             name: "table".to_string(),
         });
@@ -56074,19 +56351,13 @@ mod tests {
         for (source, occurrence) in [
             ("<!doctype html><div></template></div>", 0),
             ("<!doctype html><template></template></template>", 1),
-            (
-                "<!doctype html><svg></template><circle></circle></svg>",
-                0,
-            ),
+            ("<!doctype html><svg></template><circle></circle></svg>", 0),
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert!(
-                output
-                    .parser_diagnostics
-                    .iter()
-                    .any(|diagnostic| {
-                        diagnostic == &unexpected_template_end_tag(source, occurrence)
-                    }),
+                output.parser_diagnostics.iter().any(|diagnostic| {
+                    diagnostic == &unexpected_template_end_tag(source, occurrence)
+                }),
                 "source {source:?}: {:?}",
                 output.parser_diagnostics
             );
@@ -56096,10 +56367,8 @@ mod tests {
             "<!doctype html><div id=before></template><span id=after></span></div>",
         )
         .unwrap();
-        let control = parse_html(
-            "<!doctype html><div id=before><span id=after></span></div>",
-        )
-        .unwrap();
+        let control =
+            parse_html("<!doctype html><div id=before><span id=after></span></div>").unwrap();
         assert_eq!(ignored.document, control);
     }
 
@@ -56215,7 +56484,8 @@ mod tests {
 
     #[test]
     fn positions_mismatched_template_end_tags_at_token_emission() {
-        let source = "<!doctype html><!--é-->\r\n<template><div><template><span></template><b></template>";
+        let source =
+            "<!doctype html><!--é-->\r\n<template><div><template><span></template><b></template>";
         let output = parse_html_with_diagnostics(source).unwrap();
         assert_eq!(
             output.parser_diagnostics,
@@ -56287,9 +56557,7 @@ mod tests {
             let output = parse_html_with_diagnostics(&source).unwrap();
             assert_eq!(
                 output.parser_diagnostics,
-                vec![start_tag_in_template_column_group_recovery(
-                    &source, name,
-                )],
+                vec![start_tag_in_template_column_group_recovery(&source, name,)],
                 "source {source:?}"
             );
 
@@ -56316,8 +56584,7 @@ mod tests {
 
     #[test]
     fn positions_start_tags_rejected_at_template_column_group_at_token_emission() {
-        let unicode_source =
-            "<!doctype html><!--é-->\r\n<template><col><colgroup data-name='é'>";
+        let unicode_source = "<!doctype html><!--é-->\r\n<template><col><colgroup data-name='é'>";
         for (source, name) in [
             ("<!doctype html><template><col><div data-name=x>", "div"),
             (unicode_source, "colgroup"),
@@ -56363,9 +56630,7 @@ mod tests {
         let diagnostics = unpositioned
             .diagnostics()
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-start-tag-in-template-column-group"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-start-tag-in-template-column-group")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].position, None);
@@ -56374,8 +56639,7 @@ mod tests {
     #[test]
     fn positions_non_whitespace_text_rejected_at_a_template_column_group_boundary() {
         let source = "<!doctype html><template><col> \tHello\n</template>";
-        let unicode_source =
-            "<!doctype html><!--é-->\r\n<template><col> aβ </template>";
+        let unicode_source = "<!doctype html><!--é-->\r\n<template><col> aβ </template>";
         for source in [source, unicode_source] {
             let output = parse_html_with_diagnostics(source).unwrap();
             let diagnostics = output
@@ -56421,7 +56685,7 @@ mod tests {
         let fragment =
             parse_html_fragment_for_context_with_diagnostics("<col>Hello", "template").unwrap();
         assert_eq!(element(&fragment.nodes[0]).name, "col");
-        assert!(matches!(&fragment.nodes[1], Node::Text(text) if text.data == "Hello"));
+        assert_eq!(fragment.nodes[1], Node::text("Hello"));
         assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
             diagnostic.code != "unexpected-character-in-template-column-group"
         }));
@@ -56445,9 +56709,7 @@ mod tests {
         let diagnostics = unpositioned
             .diagnostics()
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-character-in-template-column-group"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-character-in-template-column-group")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].position, None);
@@ -56455,13 +56717,10 @@ mod tests {
 
     #[test]
     fn template_column_group_recovery_ignores_an_outer_table_scope() {
-        let source =
-            "<!doctype html><!--é-->\r\n<table><template><col><div>A</template>B";
+        let source = "<!doctype html><!--é-->\r\n<table><template><col><div>A</template>B";
         let output = parse_html_with_diagnostics(source).unwrap();
-        let control = parse_html(
-            "<!doctype html><!--é-->\r\n<table><template><col></template>B",
-        )
-        .unwrap();
+        let control =
+            parse_html("<!doctype html><!--é-->\r\n<table><template><col></template>B").unwrap();
         assert_eq!(output.document, control);
         assert_eq!(
             output
@@ -56483,11 +56742,8 @@ mod tests {
         assert!(source.len() > source.chars().count());
 
         let fragment_source = "<table><template><col><div>A</template>B";
-        let fragment = parse_html_fragment_for_context_with_diagnostics(
-            fragment_source,
-            "html body",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context_with_diagnostics(fragment_source, "html body").unwrap();
         let template = find_first_element_in_nodes(&fragment.nodes, "template").unwrap();
         assert_eq!(
             template.children,
@@ -56507,10 +56763,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![
                 &start_tag_in_template_column_group_recovery(fragment_source, "div"),
-                &character_in_template_column_group_recovery(
-                    fragment_source,
-                    "</template>"
-                ),
+                &character_in_template_column_group_recovery(fragment_source, "</template>"),
             ]
         );
 
@@ -56545,8 +56798,8 @@ mod tests {
         ] {
             unpositioned.process_token(token);
         }
-        let template = find_first_element_in_nodes(&unpositioned.document.children, "template")
-            .unwrap();
+        let template =
+            find_first_element_in_nodes(&unpositioned.document.children, "template").unwrap();
         assert_eq!(
             template.children,
             vec![Node::element("col".to_string(), Vec::new())]
@@ -56573,8 +56826,7 @@ mod tests {
 
     #[test]
     fn reports_end_tags_rejected_at_a_template_column_group_boundary() {
-        let unicode_source =
-            "<!doctype html><!--é-->\r\n<template><col></span></template>";
+        let unicode_source = "<!doctype html><!--é-->\r\n<template><col></span></template>";
         for (source, name) in [
             (
                 "<!doctype html><template><col></colgroup></template>",
@@ -56648,9 +56900,7 @@ mod tests {
         let diagnostics = unpositioned
             .diagnostics()
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-end-tag-in-template-column-group"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-end-tag-in-template-column-group")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].position, None);
@@ -56714,8 +56964,7 @@ mod tests {
 
     #[test]
     fn positions_start_tags_rejected_after_template_owned_rows_or_cells() {
-        let repeated_source =
-            "<!doctype html><template><tbody></tbody><tr></tr><tbody></template>";
+        let repeated_source = "<!doctype html><template><tbody></tbody><tr></tr><tbody></template>";
         let unicode_source =
             "<!doctype html><!--é-->\r\n<template><th></th><colgroup data-name='é'>";
         for (source, name, occurrence) in [
@@ -56780,9 +57029,7 @@ mod tests {
         let diagnostics = unpositioned
             .diagnostics()
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-start-tag-in-template-table-mode"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-start-tag-in-template-table-mode")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].position, None);
@@ -56833,8 +57080,7 @@ mod tests {
 
     #[test]
     fn positions_table_end_tags_rejected_after_template_owned_rows_or_cells() {
-        let repeated_source =
-            "<!doctype html><template><tr></tr></table></table></template>";
+        let repeated_source = "<!doctype html><template><tr></tr></table></table></template>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         assert_eq!(
             repeated
@@ -56938,8 +57184,7 @@ mod tests {
         }
 
         let fragment =
-            parse_html_fragment_for_context_with_diagnostics("<td></td></tr>", "template")
-                .unwrap();
+            parse_html_fragment_for_context_with_diagnostics("<td></td></tr>", "template").unwrap();
         assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
             diagnostic.code != "unexpected-row-end-tag-in-template-table-mode"
         }));
@@ -56947,8 +57192,7 @@ mod tests {
 
     #[test]
     fn positions_row_end_tags_rejected_after_template_owned_cells() {
-        let repeated_source =
-            "<!doctype html><template><td></td></tr></tr></template>";
+        let repeated_source = "<!doctype html><template><td></td></tr></tr></template>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         assert_eq!(
             repeated
@@ -56965,8 +57209,7 @@ mod tests {
             ]
         );
 
-        let unicode_source =
-            "<!doctype html>\r\n<p>雪</p>\r\n<template><th></th></tr></template>";
+        let unicode_source = "<!doctype html>\r\n<p>雪</p>\r\n<template><th></th></tr></template>";
         let unicode = parse_html_with_diagnostics(unicode_source).unwrap();
         assert_eq!(
             unicode
@@ -57013,9 +57256,7 @@ mod tests {
         let diagnostics = unpositioned
             .diagnostics()
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-row-end-tag-in-template-table-mode"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-row-end-tag-in-template-table-mode")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].position, None);
@@ -57083,8 +57324,7 @@ mod tests {
 
     #[test]
     fn positions_caption_end_tags_rejected_after_template_owned_cells() {
-        let repeated_source =
-            "<!doctype html><template><td></td></caption></caption></template>";
+        let repeated_source = "<!doctype html><template><td></td></caption></caption></template>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         assert_eq!(
             repeated
@@ -57113,17 +57353,15 @@ mod tests {
                 })
                 .cloned()
                 .collect::<Vec<_>>(),
-            vec![caption_end_tag_in_template_row_recovery(
-                unicode_source,
-                0,
-            )]
+            vec![caption_end_tag_in_template_row_recovery(unicode_source, 0,)]
         );
 
         let incomplete =
             parse_html_with_diagnostics("<!doctype html><template><td></td></caption").unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-caption-end-tag-in-template-row"
-        }));
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-caption-end-tag-in-template-row" }));
 
         let mut unpositioned = HtmlParser::new();
         for token in [
@@ -57149,9 +57387,7 @@ mod tests {
         let diagnostics = unpositioned
             .diagnostics()
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-caption-end-tag-in-template-row"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-caption-end-tag-in-template-row")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].position, None);
@@ -57212,8 +57448,7 @@ mod tests {
             diagnostic.code != "unexpected-cell-start-tag-in-template-table-body"
         }));
 
-        let repeated_source =
-            "<!doctype html><!--é-->\r\n<template><tr></tr><td></td></tr><td>";
+        let repeated_source = "<!doctype html><!--é-->\r\n<template><tr></tr><td></td></tr><td>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         assert_eq!(
             repeated
@@ -57282,15 +57517,11 @@ mod tests {
             parse_html("<!doctype html><template><div></div></template>").unwrap()
         );
 
-        let restored_source =
-            "<!doctype html><template><div></div><tr><span>x</span></template>";
+        let restored_source = "<!doctype html><template><div></div><tr><span>x</span></template>";
         let restored_template_current = parse_html_with_diagnostics(restored_source).unwrap();
         assert_eq!(
             restored_template_current.parser_diagnostics,
-            vec![row_start_tag_in_template_body_recovery(
-                restored_source,
-                0
-            )]
+            vec![row_start_tag_in_template_body_recovery(restored_source, 0)]
         );
         assert_eq!(
             restored_template_current.document,
@@ -57321,8 +57552,7 @@ mod tests {
 
     #[test]
     fn positions_row_start_tags_ignored_in_authored_template_body_content() {
-        let repeated_source =
-            "<!doctype html><template><div><tr><tr></div></template>";
+        let repeated_source = "<!doctype html><template><div><tr><tr></div></template>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         assert_eq!(
             repeated
@@ -57339,8 +57569,7 @@ mod tests {
             ]
         );
 
-        let unicode_source =
-            "<!doctype html><!--é-->\r\n<template><div></div><tr data-name='é'>";
+        let unicode_source = "<!doctype html><!--é-->\r\n<template><div></div><tr data-name='é'>";
         let unicode = parse_html_with_diagnostics(unicode_source).unwrap();
         assert_eq!(
             unicode
@@ -57351,19 +57580,16 @@ mod tests {
                 })
                 .cloned()
                 .collect::<Vec<_>>(),
-            vec![row_start_tag_in_template_body_recovery(
-                unicode_source,
-                0
-            )]
+            vec![row_start_tag_in_template_body_recovery(unicode_source, 0)]
         );
         assert!(unicode_source.len() > unicode_source.chars().count());
 
         let incomplete =
-            parse_html_with_diagnostics("<!doctype html><template><div><tr data-name=x")
-                .unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-row-start-tag-in-template-body"
-        }));
+            parse_html_with_diagnostics("<!doctype html><template><div><tr data-name=x").unwrap();
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-row-start-tag-in-template-body" }));
 
         let fragment =
             parse_html_fragment_for_context_with_diagnostics("<div><tr></div>", "template")
@@ -57404,12 +57630,12 @@ mod tests {
         let diagnostics = unpositioned
             .diagnostics()
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-row-start-tag-in-template-body"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-row-start-tag-in-template-body")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 2);
-        assert!(diagnostics.iter().all(|diagnostic| diagnostic.position.is_none()));
+        assert!(diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.position.is_none()));
     }
 
     #[test]
@@ -57434,9 +57660,7 @@ mod tests {
                 let output = parse_html_with_diagnostics(&source).unwrap();
                 assert_eq!(
                     output.parser_diagnostics,
-                    vec![table_start_tag_in_template_body_recovery(
-                        &source, name, 0,
-                    )],
+                    vec![table_start_tag_in_template_body_recovery(&source, name, 0,)],
                     "source {source:?}"
                 );
                 assert_eq!(
@@ -57548,12 +57772,12 @@ mod tests {
         let diagnostics = unpositioned
             .diagnostics()
             .iter()
-            .filter(|diagnostic| {
-                diagnostic.code == "unexpected-table-start-tag-in-template-body"
-            })
+            .filter(|diagnostic| diagnostic.code == "unexpected-table-start-tag-in-template-body")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 2);
-        assert!(diagnostics.iter().all(|diagnostic| diagnostic.position.is_none()));
+        assert!(diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.position.is_none()));
     }
 
     #[test]
@@ -57626,13 +57850,13 @@ mod tests {
             )]
         );
 
-        let incomplete = parse_html_with_diagnostics(
-            "<!doctype html><template><div><frameset data-name=x",
-        )
-        .unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-shell-start-tag-in-template"
-        }));
+        let incomplete =
+            parse_html_with_diagnostics("<!doctype html><template><div><frameset data-name=x")
+                .unwrap();
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-shell-start-tag-in-template" }));
 
         let mut unpositioned = HtmlParser::new();
         for name in ["template", "div", "html", "body", "frameset"] {
@@ -57648,7 +57872,9 @@ mod tests {
             .filter(|diagnostic| diagnostic.code == "unexpected-shell-start-tag-in-template")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 3);
-        assert!(diagnostics.iter().all(|diagnostic| diagnostic.position.is_none()));
+        assert!(diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.position.is_none()));
     }
 
     #[test]
@@ -57742,17 +57968,19 @@ mod tests {
             "<!doctype html><body></head><span>x</span></body>",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-shell-end-tag-in-template"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-shell-end-tag-in-template" }));
         }
 
         let fragment =
             parse_html_fragment_for_context_with_diagnostics("</head><span>x</span>", "template")
                 .unwrap();
-        assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-shell-end-tag-in-template"
-        }));
+        assert!(fragment
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-shell-end-tag-in-template" }));
     }
 
     #[test]
@@ -57764,9 +57992,7 @@ mod tests {
             repeated
                 .parser_diagnostics
                 .iter()
-                .filter(|diagnostic| {
-                    diagnostic.code == "unexpected-shell-end-tag-in-template"
-                })
+                .filter(|diagnostic| { diagnostic.code == "unexpected-shell-end-tag-in-template" })
                 .cloned()
                 .collect::<Vec<_>>(),
             vec![
@@ -57782,9 +58008,7 @@ mod tests {
             unicode
                 .parser_diagnostics
                 .iter()
-                .filter(|diagnostic| {
-                    diagnostic.code == "unexpected-shell-end-tag-in-template"
-                })
+                .filter(|diagnostic| { diagnostic.code == "unexpected-shell-end-tag-in-template" })
                 .cloned()
                 .collect::<Vec<_>>(),
             vec![shell_end_tag_in_template_recovery(
@@ -57796,9 +58020,10 @@ mod tests {
 
         let incomplete =
             parse_html_with_diagnostics("<!doctype html><template><div></head").unwrap();
-        assert!(incomplete.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-shell-end-tag-in-template"
-        }));
+        assert!(incomplete
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-shell-end-tag-in-template" }));
 
         let mut unpositioned = HtmlParser::new();
         unpositioned.process_token(Token::StartTag {
@@ -57822,7 +58047,9 @@ mod tests {
             .filter(|diagnostic| diagnostic.code == "unexpected-shell-end-tag-in-template")
             .collect::<Vec<_>>();
         assert_eq!(diagnostics.len(), 2);
-        assert!(diagnostics.iter().all(|diagnostic| diagnostic.position.is_none()));
+        assert!(diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.position.is_none()));
     }
 
     #[test]
@@ -57833,7 +58060,7 @@ mod tests {
         assert!(output.parser_diagnostics.is_empty());
         let template = find_first_element_in_nodes(&output.document.children, "template")
             .expect("source should contain a template");
-        assert!(matches!(&template.children[0], Node::Text(text) if text.data == "x"));
+        assert_eq!(template.children[0], Node::text("x"));
         let row = element(&template.children[1]);
         assert_eq!(row.name, "tr");
         let cell = element(&row.children[0]);
@@ -57849,7 +58076,7 @@ mod tests {
             .expect("source should contain an outer template");
         let inner = find_first_element_in_nodes(&outer.children, "template")
             .expect("source should contain an inner template");
-        assert!(matches!(&inner.children[0], Node::Text(text) if text.data == "z"));
+        assert_eq!(inner.children[0], Node::text("z"));
         assert_eq!(element(&inner.children[1]).name, "tr");
 
         let comment = parse_html_with_diagnostics(
@@ -57868,7 +58095,7 @@ mod tests {
         assert!(whitespace.parser_diagnostics.is_empty());
         let template = find_first_element_in_nodes(&whitespace.document.children, "template")
             .expect("source should contain a template");
-        assert!(matches!(&template.children[0], Node::Text(text) if text.data == " \n"));
+        assert_eq!(template.children[0], Node::text(" \n"));
         assert_eq!(element(&template.children[1]).name, "tr");
 
         let fragment =
@@ -57917,10 +58144,8 @@ mod tests {
 
     #[test]
     fn outer_tables_do_not_supply_template_body_table_scope() {
-        let document = parse_html(
-            "<!doctype html><table><template><div>X</div><tr><td>C</template>",
-        )
-        .unwrap();
+        let document =
+            parse_html("<!doctype html><table><template><div>X</div><tr><td>C</template>").unwrap();
         let template = find_first_element_in_nodes(&document.children, "template").unwrap();
         assert_eq!(template.children.len(), 2);
         assert_eq!(element(&template.children[0]).name, "div");
@@ -57949,8 +58174,7 @@ mod tests {
 
     #[test]
     fn keeps_template_rows_inside_an_outer_caption_scope() {
-        let source =
-            "<!doctype html><!--é-->\r\n<table><caption><template><tr><td>雪</template>尾";
+        let source = "<!doctype html><!--é-->\r\n<table><caption><template><tr><td>雪</template>尾";
         let output = parse_html(source).unwrap();
         let table = find_first_element_in_nodes(&output.children, "table")
             .expect("source should contain a table");
@@ -57974,7 +58198,10 @@ mod tests {
         let template = find_first_element_in_nodes(&fragment, "template")
             .expect("fragment should contain a template");
         assert_eq!(element(&template.children[0]).name, "tr");
-        assert_eq!(element(&element(&template.children[0]).children[0]).name, "td");
+        assert_eq!(
+            element(&element(&template.children[0]).children[0]).name,
+            "td"
+        );
 
         let ordinary_table = parse_html("<!doctype html><table><tr><td>A</table>").unwrap();
         let table = find_first_element_in_nodes(&ordinary_table.children, "table").unwrap();
@@ -58029,11 +58256,9 @@ mod tests {
 
     #[test]
     fn leaves_template_fragment_shell_and_ordinary_stray_end_diagnostics_distinct() {
-        let fragment = parse_html_fragment_for_context_with_diagnostics(
-            "</template><p>x",
-            "template",
-        )
-        .unwrap();
+        let fragment =
+            parse_html_fragment_for_context_with_diagnostics("</template><p>x", "template")
+                .unwrap();
         assert_eq!(
             fragment.parser_diagnostics,
             vec![fragment_context_end_tag("</template><p>x", "template", 0)]
@@ -58068,8 +58293,7 @@ mod tests {
 
     #[test]
     fn positions_menuitem_end_tag_diagnostics_at_token_emission() {
-        let source =
-            "<!doctype html><!--é-->\r\n<menuitem><span></menuitem></menuitem>";
+        let source = "<!doctype html><!--é-->\r\n<menuitem><span></menuitem></menuitem>";
         let output = parse_html_with_diagnostics(source).unwrap();
         assert_eq!(
             output.parser_diagnostics,
@@ -58094,8 +58318,7 @@ mod tests {
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-menuitem-end-tag"));
 
-        let matching =
-            parse_html_with_diagnostics("<!doctype html><menuitem></menuitem>").unwrap();
+        let matching = parse_html_with_diagnostics("<!doctype html><menuitem></menuitem>").unwrap();
         assert!(matching
             .parser_diagnostics
             .iter()
@@ -58140,14 +58363,16 @@ mod tests {
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             let occurrence = usize::from(name == "select");
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic == &start_tag_in_select_recovery(source, name, occurrence)
-            }), "source {source:?}");
+            assert!(
+                output.parser_diagnostics.iter().any(|diagnostic| {
+                    diagnostic == &start_tag_in_select_recovery(source, name, occurrence)
+                }),
+                "source {source:?}"
+            );
         }
 
         let fragment =
-            parse_html_fragment_for_context_with_diagnostics("<input><option>", "select")
-                .unwrap();
+            parse_html_fragment_for_context_with_diagnostics("<input><option>", "select").unwrap();
         assert_eq!(
             fragment.parser_diagnostics,
             vec![start_tag_in_select_recovery("<input><option>", "input", 0)]
@@ -58211,10 +58436,8 @@ mod tests {
             );
         }
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "select",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "select");
         unpositioned.process_token(Token::StartTag {
             name: "input".to_string(),
             attributes: Vec::new(),
@@ -58234,10 +58457,7 @@ mod tests {
         for (source, diagnostic) in [
             (
                 "<!doctype html><select><option><option>",
-                unexpected_option_start_tag(
-                    "<!doctype html><select><option><option>",
-                    1,
-                ),
+                unexpected_option_start_tag("<!doctype html><select><option><option>", 1),
             ),
             (
                 "<!doctype html><select><optgroup><option><optgroup>",
@@ -58248,10 +58468,7 @@ mod tests {
             ),
             (
                 "<!doctype html><select><optgroup><optgroup>",
-                unexpected_optgroup_start_tag(
-                    "<!doctype html><select><optgroup><optgroup>",
-                    1,
-                ),
+                unexpected_optgroup_start_tag("<!doctype html><select><optgroup><optgroup>", 1),
             ),
             (
                 "<!doctype html><!--é-->\r\n<select><option>A<option>B</select>",
@@ -58339,8 +58556,7 @@ mod tests {
         assert!(output.parser_diagnostics.iter().all(|diagnostic| {
             !matches!(
                 diagnostic.code.as_str(),
-                "unexpected-option-start-tag-in-select"
-                    | "unexpected-optgroup-start-tag-in-select"
+                "unexpected-option-start-tag-in-select" | "unexpected-optgroup-start-tag-in-select"
             )
         }));
         let integration =
@@ -58356,9 +58572,10 @@ mod tests {
             "body",
         )
         .unwrap();
-        assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-option-start-tag-in-select"
-        }));
+        assert!(fragment
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-option-start-tag-in-select" }));
 
         let ordinary =
             parse_html_with_diagnostics("<!doctype html><select><option>A<option>B").unwrap();
@@ -58411,8 +58628,7 @@ mod tests {
         assert!(direct.diagnostics().iter().all(|diagnostic| {
             !matches!(
                 diagnostic.code.as_str(),
-                "unexpected-option-start-tag-in-select"
-                    | "unexpected-optgroup-start-tag-in-select"
+                "unexpected-option-start-tag-in-select" | "unexpected-optgroup-start-tag-in-select"
             )
         }));
         assert!(direct
@@ -58437,11 +58653,11 @@ mod tests {
             let wrapper = find_first_element_in_nodes(&output.document.children, "span")
                 .or_else(|| find_first_element_in_nodes(&output.document.children, "div"))
                 .unwrap();
-            assert!(matches!(wrapper.children.last(), Some(Node::Text(text)) if text.data == "two"));
+            assert_eq!(wrapper.children.last(), Some(&Node::text("two")));
             assert!(wrapper
                 .children
                 .iter()
-                .any(|child| matches!(child, Node::Element(element) if element.name == "hr")));
+                .any(|child| is_element_named(child, "hr")));
         }
 
         let fragment =
@@ -58553,15 +58769,13 @@ mod tests {
         let fragment_source = "<template><tr><td>x</td></tr>y";
         let fragment =
             parse_html_fragment_for_context_with_diagnostics(fragment_source, "div").unwrap();
-        assert!(fragment
-            .parser_diagnostics
-            .contains(
-                &ParserDiagnostic::new(
-                    "unexpected-character-in-template-table-mode",
-                    "non-whitespace character data forced recovery from template table mode",
-                )
-                .at_emission(Some(eof_position(fragment_source))),
-            ));
+        assert!(fragment.parser_diagnostics.contains(
+            &ParserDiagnostic::new(
+                "unexpected-character-in-template-table-mode",
+                "non-whitespace character data forced recovery from template table mode",
+            )
+            .at_emission(Some(eof_position(fragment_source))),
+        ));
 
         for source in [
             "<!doctype html><template>text</template>",
@@ -58631,8 +58845,7 @@ mod tests {
             );
         }
 
-        let repeated_source =
-            "<!doctype html><!--é-->\r\n<table>a<!--split-->β</table>";
+        let repeated_source = "<!doctype html><!--é-->\r\n<table>a<!--split-->β</table>";
         let repeated = parse_html_with_diagnostics(repeated_source).unwrap();
         assert_eq!(
             repeated
@@ -58682,10 +58895,9 @@ mod tests {
         assert_eq!(colgroup_element.children[0], Node::text(" \n\t"));
         assert_eq!(element(&colgroup_element.children[1]).name, "col");
 
-        let formatted = parse_html_with_diagnostics(
-            "<!doctype html><table><b>\u{a0}\u{2003}</b></table>",
-        )
-        .unwrap();
+        let formatted =
+            parse_html_with_diagnostics("<!doctype html><table><b>\u{a0}\u{2003}</b></table>")
+                .unwrap();
         let body = find_first_element_in_nodes(&formatted.document.children, "body").unwrap();
         let bold = element(&body.children[0]);
         assert_eq!(bold.name, "b");
@@ -58782,15 +58994,15 @@ mod tests {
                 }),
                 "source {source:?}"
             );
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "non-void-html-element-self-closing"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "non-void-html-element-self-closing" }));
         }
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<input type=hidden data-name='é'>";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
             assert!(output.parser_diagnostics.iter().any(|diagnostic| {
                 diagnostic == &hidden_input_start_tag_in_table_recovery(source)
@@ -58808,8 +59020,7 @@ mod tests {
             ("<input type=hidden>", "template"),
             ("<input type=hidden>", "html body"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(output.parser_diagnostics.iter().all(|diagnostic| {
                 diagnostic.code != "unexpected-hidden-input-start-tag-in-table"
             }));
@@ -58868,10 +59079,8 @@ mod tests {
         assert_eq!(element(&table.children[1]).name, "tbody");
         assert_eq!(element_text_content(table), "X");
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "input".to_string(),
             attributes: vec![LexerAttribute {
@@ -58901,9 +59110,10 @@ mod tests {
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert!(
-                output.parser_diagnostics.iter().any(|diagnostic| {
-                    diagnostic == &input_start_tag_in_table_recovery(source)
-                }),
+                output
+                    .parser_diagnostics
+                    .iter()
+                    .any(|diagnostic| { diagnostic == &input_start_tag_in_table_recovery(source) }),
                 "source {source:?}"
             );
 
@@ -58957,23 +59167,26 @@ mod tests {
             "<!doctype html><table><input type=text />",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic == &input_start_tag_in_table_recovery(source)
-            }));
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-hidden-input-start-tag-in-table"
-                    && diagnostic.code != "non-void-html-element-self-closing"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic == &input_start_tag_in_table_recovery(source) }));
+            assert!(output.parser_diagnostics.iter().all(|diagnostic| ![
+                "unexpected-hidden-input-start-tag-in-table",
+                "non-void-html-element-self-closing"
+            ]
+            .iter()
+            .any(|code| diagnostic.code == *code)));
         }
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<input type=text data-name='é'>";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic == &input_start_tag_in_table_recovery(source)
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic == &input_start_tag_in_table_recovery(source) }));
             let input = find_first_element_in_nodes(&output.nodes, "input").unwrap();
             assert_eq!(input.attribute("type"), Some("text"));
             assert_eq!(input.attribute("data-name"), Some("é"));
@@ -58987,11 +59200,11 @@ mod tests {
             ("<input type=text>", "template"),
             ("<input type=text>", "html body"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-input-start-tag-in-table"
-            }));
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-input-start-tag-in-table" }));
         }
 
         for source in [
@@ -59005,9 +59218,10 @@ mod tests {
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert!(
-                output.parser_diagnostics.iter().all(|diagnostic| {
-                    diagnostic.code != "unexpected-input-start-tag-in-table"
-                }),
+                output
+                    .parser_diagnostics
+                    .iter()
+                    .all(|diagnostic| { diagnostic.code != "unexpected-input-start-tag-in-table" }),
                 "source {source:?}"
             );
         }
@@ -59019,9 +59233,10 @@ mod tests {
             "<!doctype html><table><input type=hidden type=text>",
         ] {
             let output = parse_html_with_diagnostics(source).unwrap();
-            assert!(output.parser_diagnostics.iter().all(|diagnostic| {
-                diagnostic.code != "unexpected-input-start-tag-in-table"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.code != "unexpected-input-start-tag-in-table" }));
             assert!(output.parser_diagnostics.iter().any(|diagnostic| {
                 diagnostic == &hidden_input_start_tag_in_table_recovery(source)
             }));
@@ -59038,10 +59253,8 @@ mod tests {
         assert_eq!(table.name, "table");
         assert_eq!(element_text_content(table), "X");
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "input".to_string(),
             attributes: vec![LexerAttribute {
@@ -59119,12 +59332,12 @@ mod tests {
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<select data-name='é'><option>A</select>";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic == &select_start_tag_in_table_recovery(source)
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic == &select_start_tag_in_table_recovery(source) }));
             let select = find_first_element_in_nodes(&output.nodes, "select").unwrap();
             assert_eq!(select.attribute("data-name"), Some("é"));
             assert_eq!(element_text_content(select), "A");
@@ -59138,8 +59351,7 @@ mod tests {
             ("<select>", "template"),
             ("<select>", "html body"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(output
                 .parser_diagnostics
                 .iter()
@@ -59199,17 +59411,11 @@ mod tests {
 
         let adjacent = parse_html_with_diagnostics("<!doctype html><table><div>").unwrap();
         assert!(adjacent.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic
-                == &generic_start_tag_in_table_recovery(
-                    "<!doctype html><table><div>",
-                    "div",
-                )
+            diagnostic == &generic_start_tag_in_table_recovery("<!doctype html><table><div>", "div")
         }));
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "select".to_string(),
             attributes: Vec::new(),
@@ -59333,8 +59539,7 @@ mod tests {
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<section data-name='é'>X";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
             assert!(output.parser_diagnostics.iter().any(|diagnostic| {
                 diagnostic == &generic_start_tag_in_table_recovery(source, "section")
@@ -59352,8 +59557,7 @@ mod tests {
             ("<main>", "template"),
             ("<nav>", "html body"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(output
                 .parser_diagnostics
                 .iter()
@@ -59392,10 +59596,7 @@ mod tests {
             )]
         );
 
-        for source in [
-            "<!doctype html><table><br/>",
-            "<!doctype html><table><p/>",
-        ] {
+        for source in ["<!doctype html><table><br/>", "<!doctype html><table><p/>"] {
             let output = parse_html_with_diagnostics(source).unwrap();
             let name = if source.contains("<br") { "br" } else { "p" };
             assert!(output.parser_diagnostics.iter().any(|diagnostic| {
@@ -59403,7 +59604,8 @@ mod tests {
             }));
         }
 
-        let state_source = "<!doctype html><main><table><p id=paragraph>X<tbody><tr><td>Y</table></main>";
+        let state_source =
+            "<!doctype html><main><table><p id=paragraph>X<tbody><tr><td>Y</table></main>";
         let state = parse_html_with_diagnostics(state_source).unwrap();
         let main = find_first_element_in_nodes(&state.document.children, "main").unwrap();
         let paragraph = element(&main.children[0]);
@@ -59423,8 +59625,7 @@ mod tests {
         assert!(line_break.children.is_empty());
         assert_eq!(element(&main.children[1]).name, "table");
 
-        let plaintext_source =
-            "<!doctype html><main><table><plaintext id=plain><b>&amp;</b>";
+        let plaintext_source = "<!doctype html><main><table><plaintext id=plain><b>&amp;</b>";
         let plaintext = parse_html_with_diagnostics(plaintext_source).unwrap();
         assert!(plaintext.parser_diagnostics.iter().any(|diagnostic| {
             diagnostic == &generic_start_tag_in_table_recovery(plaintext_source, "plaintext")
@@ -59436,18 +59637,17 @@ mod tests {
 
         let li_source = "<!doctype html><table><li>";
         let li = parse_html_with_diagnostics(li_source).unwrap();
-        assert!(li.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic == &li_start_tag_in_table_recovery(li_source, 0)
-        }));
+        assert!(li
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic == &li_start_tag_in_table_recovery(li_source, 0) }));
         assert!(li
             .parser_diagnostics
             .iter()
             .all(|diagnostic| diagnostic.code != "unexpected-start-tag-in-table"));
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "div".to_string(),
             attributes: Vec::new(),
@@ -59522,8 +59722,7 @@ mod tests {
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<li data-name='é'>X";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
             assert_eq!(
                 output
@@ -59551,10 +59750,8 @@ mod tests {
             );
         }
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "li".to_string(),
             attributes: Vec::new(),
@@ -59573,9 +59770,10 @@ mod tests {
     fn reports_img_start_tags_fostered_from_table_structure() {
         let source = "<!doctype html><table><img src=x></table>";
         let output = parse_html_with_diagnostics(source).unwrap();
-        assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic == &img_start_tag_in_table_recovery(source)
-        }));
+        assert!(output
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic == &img_start_tag_in_table_recovery(source) }));
         let children = &body(&output.document).children;
         assert_eq!(element(&children[0]).name, "img");
         assert_eq!(element(&children[1]).name, "table");
@@ -59633,12 +59831,12 @@ mod tests {
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<img data-name='é'>";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic == &img_start_tag_in_table_recovery(source)
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic == &img_start_tag_in_table_recovery(source) }));
             let image = find_first_element_in_nodes(&output.nodes, "img").unwrap();
             assert_eq!(image.attribute("data-name"), Some("é"));
             assert!(image.children.is_empty());
@@ -59652,8 +59850,7 @@ mod tests {
             ("<img>", "template"),
             ("<img>", "html body"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(output
                 .parser_diagnostics
                 .iter()
@@ -59679,14 +59876,17 @@ mod tests {
             );
         }
 
-        let ordinary_source = "<!doctype html><main><table><img id=ordinary src=x /><tbody><tr><td>X</table></main>";
+        let ordinary_source =
+            "<!doctype html><main><table><img id=ordinary src=x /><tbody><tr><td>X</table></main>";
         let ordinary = parse_html_with_diagnostics(ordinary_source).unwrap();
-        assert!(ordinary.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic == &img_start_tag_in_table_recovery(ordinary_source)
-        }));
-        assert!(ordinary.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "non-void-html-element-self-closing"
-        }));
+        assert!(ordinary
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic == &img_start_tag_in_table_recovery(ordinary_source) }));
+        assert!(ordinary
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "non-void-html-element-self-closing" }));
         let main = find_first_element_in_nodes(&ordinary.document.children, "main").unwrap();
         let image = element(&main.children[0]);
         assert_eq!(image.name, "img");
@@ -59716,17 +59916,11 @@ mod tests {
 
         let adjacent = parse_html_with_diagnostics("<!doctype html><table><div>").unwrap();
         assert!(adjacent.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic
-                == &generic_start_tag_in_table_recovery(
-                    "<!doctype html><table><div>",
-                    "div",
-                )
+            diagnostic == &generic_start_tag_in_table_recovery("<!doctype html><table><div>", "div")
         }));
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "img".to_string(),
             attributes: Vec::new(),
@@ -59745,10 +59939,9 @@ mod tests {
 
     #[test]
     fn reports_generic_end_tags_processed_in_table_foster_state() {
-        let output = parse_html_with_diagnostics(
-            "<!doctype html><table><div>x<div></div>x</span>x</table>",
-        )
-        .unwrap();
+        let output =
+            parse_html_with_diagnostics("<!doctype html><table><div>x<div></div>x</span>x</table>")
+                .unwrap();
         assert_eq!(
             output
                 .parser_diagnostics
@@ -59758,16 +59951,18 @@ mod tests {
             2
         );
         assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic == &end_tag_in_table_recovery(
-                "<!doctype html><table><div>x<div></div>x</span>x</table>",
-                "div",
-            )
+            diagnostic
+                == &end_tag_in_table_recovery(
+                    "<!doctype html><table><div>x<div></div>x</span>x</table>",
+                    "div",
+                )
         }));
         assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic == &end_tag_in_table_recovery(
-                "<!doctype html><table><div>x<div></div>x</span>x</table>",
-                "span",
-            )
+            diagnostic
+                == &end_tag_in_table_recovery(
+                    "<!doctype html><table><div>x<div></div>x</span>x</table>",
+                    "span",
+                )
         }));
 
         let center_source =
@@ -59846,10 +60041,8 @@ mod tests {
             );
         }
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::EndTag {
             name: "span".to_string(),
         });
@@ -59966,8 +60159,7 @@ mod tests {
             );
         }
 
-        let foreign =
-            parse_html_fragment_for_context_with_diagnostics("<g>", "svg table").unwrap();
+        let foreign = parse_html_fragment_for_context_with_diagnostics("<g>", "svg table").unwrap();
         assert!(foreign
             .parser_diagnostics
             .iter()
@@ -59979,11 +60171,9 @@ mod tests {
             .unwrap();
         assert_eq!(diagnostic.position, Some(eof_position("<g>")));
 
-        let closed_fragment = parse_html_fragment_for_context_with_diagnostics(
-            "<tr><td>x</td></tr>",
-            "table",
-        )
-        .unwrap();
+        let closed_fragment =
+            parse_html_fragment_for_context_with_diagnostics("<tr><td>x</td></tr>", "table")
+                .unwrap();
         assert!(closed_fragment
             .parser_diagnostics
             .iter()
@@ -60019,8 +60209,7 @@ mod tests {
             ("<thead><a>", "tbody"),
             ("</table><a>", "tbody"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             let diagnostics = output
                 .parser_diagnostics
                 .iter()
@@ -60047,8 +60236,7 @@ mod tests {
             ("<td><table><tbody><a><tr>", "tbody"),
             ("<td><table><a><tr></tr><tr>", "tr"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert_eq!(
                 output
                     .parser_diagnostics
@@ -60088,8 +60276,7 @@ mod tests {
             ("<a><template>", "table"),
             ("<g>", "svg table"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(
                 output
                     .parser_diagnostics
@@ -60099,10 +60286,8 @@ mod tests {
             );
         }
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "a".to_string(),
             attributes: Vec::new(),
@@ -60248,8 +60433,8 @@ mod tests {
                 .all(|diagnostic| diagnostic.code != "eof-in-template"));
         }
 
-        let fragment = parse_html_fragment_for_context_with_diagnostics("<div>", "template")
-            .unwrap();
+        let fragment =
+            parse_html_fragment_for_context_with_diagnostics("<div>", "template").unwrap();
         assert!(fragment
             .parser_diagnostics
             .iter()
@@ -60302,9 +60487,10 @@ mod tests {
             "<!doctype html><head><title>X</title><meta></head><body></body>",
         )
         .unwrap();
-        assert!(head.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-head-content-start-tag-in-table"
-        }));
+        assert!(head
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-head-content-start-tag-in-table" }));
     }
 
     #[test]
@@ -60321,9 +60507,8 @@ mod tests {
             ),
             ("noscript", "<noscript id=marker>X</noscript>", "ABXCDE"),
         ] {
-            let source = format!(
-                "<!doctype html><main>A<table>B{markup}C<tr><td>D</table>E</main>"
-            );
+            let source =
+                format!("<!doctype html><main>A<table>B{markup}C<tr><td>D</table>E</main>");
             let document = parse_html(&source).unwrap();
             let main = find_first_element_in_nodes(&document.children, "main").unwrap();
             assert_eq!(main.children.len(), 5, "element {name:?}");
@@ -60332,7 +60517,11 @@ mod tests {
             assert_eq!(main.children[2], Node::text("C"), "element {name:?}");
             assert_eq!(element(&main.children[3]).name, "table", "element {name:?}");
             assert_eq!(main.children[4], Node::text("E"), "element {name:?}");
-            assert_eq!(element_text_content(main), expected_text, "element {name:?}");
+            assert_eq!(
+                element_text_content(main),
+                expected_text,
+                "element {name:?}"
+            );
         }
     }
 
@@ -60364,12 +60553,12 @@ mod tests {
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<meta data-name='é'>";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic == &meta_start_tag_in_table_recovery(source)
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic == &meta_start_tag_in_table_recovery(source) }));
         }
 
         for (source, context) in [
@@ -60380,8 +60569,7 @@ mod tests {
             ("<meta>", "template"),
             ("<meta>", "html body"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(output.parser_diagnostics.iter().all(|diagnostic| {
                 diagnostic.code != "unexpected-head-content-start-tag-in-table"
             }));
@@ -60426,10 +60614,8 @@ mod tests {
             &img_start_tag_in_table_recovery("<!doctype html><table><img>")
         );
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "meta".to_string(),
             attributes: Vec::new(),
@@ -60474,12 +60660,12 @@ mod tests {
 
         for context in ["table", "tbody", "thead", "tfoot", "tr"] {
             let source = "<!--é-->\r\n<title data-name='é'>A &amp; B</title>";
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(source.len() > source.chars().count());
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic == &title_start_tag_in_table_recovery(source)
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic == &title_start_tag_in_table_recovery(source) }));
             let title = find_first_element_in_nodes(&output.nodes, "title").unwrap();
             assert_eq!(title.children, vec![Node::text("A & B")]);
             assert_eq!(title.attribute("data-name"), Some("é"));
@@ -60493,8 +60679,7 @@ mod tests {
             ("<title>A</title>", "template"),
             ("<title>A</title>", "html body"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(output.parser_diagnostics.iter().all(|diagnostic| {
                 diagnostic.code != "unexpected-head-content-start-tag-in-table"
             }));
@@ -60535,15 +60720,18 @@ mod tests {
         assert!(malformed_close.parser_diagnostics.iter().any(|diagnostic| {
             diagnostic == &title_start_tag_in_table_recovery(malformed_close_source)
         }));
-        let title = find_first_element_in_nodes(&malformed_close.document.children, "title")
-            .unwrap();
+        let title =
+            find_first_element_in_nodes(&malformed_close.document.children, "title").unwrap();
         assert_eq!(title.children, vec![Node::text("A")]);
 
         let incomplete_close_source = "<!doctype html><table><title>A &amp; B</title";
         let incomplete_close = parse_html_with_diagnostics(incomplete_close_source).unwrap();
-        assert!(incomplete_close.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic == &title_start_tag_in_table_recovery(incomplete_close_source)
-        }));
+        assert!(incomplete_close
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| {
+                diagnostic == &title_start_tag_in_table_recovery(incomplete_close_source)
+            }));
         let eof_diagnostic = incomplete_close
             .parser_diagnostics
             .iter()
@@ -60553,14 +60741,12 @@ mod tests {
             eof_diagnostic.position,
             Some(eof_position(incomplete_close_source))
         );
-        let title = find_first_element_in_nodes(&incomplete_close.document.children, "title")
-            .unwrap();
+        let title =
+            find_first_element_in_nodes(&incomplete_close.document.children, "title").unwrap();
         assert_eq!(title.children, vec![Node::text("A & B</title")]);
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "title".to_string(),
             attributes: Vec::new(),
@@ -60652,8 +60838,7 @@ mod tests {
             ("<math>", "template"),
             ("<svg>", "html body"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
             assert!(output
                 .parser_diagnostics
                 .iter()
@@ -60713,10 +60898,8 @@ mod tests {
             &table_start_tag_in_table_recovery(adjacent_source)
         );
 
-        let mut unpositioned = HtmlParser::with_fragment_context_options(
-            HtmlParseOptions::default(),
-            "table",
-        );
+        let mut unpositioned =
+            HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), "table");
         unpositioned.process_token(Token::StartTag {
             name: "svg".to_string(),
             attributes: Vec::new(),
@@ -60736,9 +60919,8 @@ mod tests {
     #[test]
     fn adjusts_xmlns_attributes_on_foreign_elements() {
         for (name, namespace) in [("svg", "svg"), ("math", "math")] {
-            let source = format!(
-                "<!doctype html><{name} id=foreign xmlns=default xmlns:xlink=prefixed>"
-            );
+            let source =
+                format!("<!doctype html><{name} id=foreign xmlns=default xmlns:xlink=prefixed>");
             let output = parse_html_with_diagnostics(&source).unwrap();
             let element = find_element_by_id(&output.document.children, "foreign").unwrap();
 
@@ -60751,29 +60933,30 @@ mod tests {
 
     #[test]
     fn preserves_fostered_order_in_table_family_fragments() {
-        let table = parse_html_fragment_for_context("<!--x-->A<script>B</script>C", "table")
-            .unwrap();
-        assert!(matches!(&table[0], Node::Comment(comment) if comment.data == "x"));
-        assert!(matches!(&table[1], Node::Text(text) if text.data == "A"));
+        let table =
+            parse_html_fragment_for_context("<!--x-->A<script>B</script>C", "table").unwrap();
+        assert_eq!(table[0], Node::comment("x"));
+        assert_eq!(table[1], Node::text("A"));
         assert_eq!(element(&table[2]).name, "script");
         assert_eq!(element_text_content(element(&table[2])), "B");
-        assert!(matches!(&table[3], Node::Text(text) if text.data == "C"));
+        assert_eq!(table[3], Node::text("C"));
 
         for context in ["tbody", "tr"] {
             let fragment = parse_html_fragment_for_context("<!--x-->A<form>B", context).unwrap();
-            assert!(matches!(&fragment[0], Node::Comment(comment) if comment.data == "x"));
-            assert!(matches!(&fragment[1], Node::Text(text) if text.data == "A"));
-            assert!(
-                matches!(&fragment[2], Node::Element(element) if element.name == "form"),
+            assert_eq!(fragment[0], Node::comment("x"));
+            assert_eq!(fragment[1], Node::text("A"));
+            assert_eq!(
+                element(&fragment[2]).name,
+                "form",
                 "context {context:?}: {fragment:?}"
             );
-            assert!(matches!(&fragment[3], Node::Text(text) if text.data == "B"));
+            assert_eq!(fragment[3], Node::text("B"));
         }
 
         let columns = parse_html_fragment_for_context("<col>A", "table").unwrap();
         assert_eq!(element(&columns[0]).name, "colgroup");
         assert_eq!(element(&element(&columns[0]).children[0]).name, "col");
-        assert!(matches!(&columns[1], Node::Text(text) if text.data == "A"));
+        assert_eq!(columns[1], Node::text("A"));
     }
 
     #[test]
@@ -60782,20 +60965,20 @@ mod tests {
             let output =
                 parse_html_fragment_for_context_with_diagnostics("<table>A", context).unwrap();
             assert_eq!(output.nodes, vec![Node::text("A")], "context {context:?}");
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic.code == "unexpected-table-start-tag-in-fragment"
-            }));
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic.code == "unexpected-table-start-tag-in-fragment" }));
         }
     }
 
     #[test]
     fn caption_fragments_allow_direct_table_starts() {
-        let fragment =
-            parse_html_fragment_for_context("<table>A<table>B", "caption").unwrap();
+        let fragment = parse_html_fragment_for_context("<table>A<table>B", "caption").unwrap();
         assert_eq!(fragment.len(), 4);
-        assert!(matches!(&fragment[0], Node::Text(text) if text.data == "A"));
+        assert_eq!(fragment[0], Node::text("A"));
         assert_eq!(element(&fragment[1]).name, "table");
-        assert!(matches!(&fragment[2], Node::Text(text) if text.data == "B"));
+        assert_eq!(fragment[2], Node::text("B"));
         assert_eq!(element(&fragment[3]).name, "table");
     }
 
@@ -60815,7 +60998,7 @@ mod tests {
         let anchor = element(&body(&document).children[0]);
         assert_eq!(anchor.name, "a");
         assert_eq!(anchor.children[0], Node::text("A"));
-        assert!(matches!(&anchor.children[1], Node::Comment(comment) if comment.data == "x"));
+        assert_eq!(anchor.children[1], Node::comment("x"));
 
         for (context, source) in [
             ("table", "<a>A<!--x--><tr>"),
@@ -60826,8 +61009,9 @@ mod tests {
             let anchor = element(&fragment[0]);
             assert_eq!(anchor.name, "a", "context {context:?}: {fragment:?}");
             assert_eq!(anchor.children[0], Node::text("A"));
-            assert!(
-                matches!(&anchor.children[1], Node::Comment(comment) if comment.data == "x"),
+            assert_eq!(
+                anchor.children[1],
+                Node::comment("x"),
                 "context {context:?}: {fragment:?}"
             );
         }
@@ -60844,7 +61028,7 @@ mod tests {
             let italic = element(&bold.children[0]);
             assert_eq!(italic.name, "i", "context {context:?}");
             assert_eq!(italic.children[0], Node::text("A"));
-            assert!(matches!(&italic.children[1], Node::Comment(comment) if comment.data == "x"));
+            assert_eq!(italic.children[1], Node::comment("x"));
             assert_eq!(element(&fragment[1]).name, row_name, "context {context:?}");
         }
     }
@@ -60867,8 +61051,7 @@ mod tests {
     #[test]
     fn template_start_resets_seeded_table_fragment_insertion_mode() {
         for context in ["colgroup", "tr"] {
-            let fragment =
-                parse_html_fragment_for_context("<template><tr><td>A", context).unwrap();
+            let fragment = parse_html_fragment_for_context("<template><tr><td>A", context).unwrap();
             assert_eq!(fragment.len(), 1, "context {context:?}: {fragment:?}");
             let template = element(&fragment[0]);
             assert_eq!(template.name, "template", "context {context:?}");
@@ -60923,14 +61106,13 @@ mod tests {
         assert_eq!(integration.children.len(), 2);
         assert_eq!(element(&integration.children[0]).name, "svg");
         assert_eq!(integration.children[1], Node::text("A"));
-        assert!(body_output.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-html-start-tag-in-foreign-content"
-                && diagnostic.position == Some(start_tag_position_at(body_source, "body", 1))
-        }));
+        assert!(body_output.parser_diagnostics.iter().any(|diagnostic| (
+            diagnostic.code == "unexpected-html-start-tag-in-foreign-content",
+            diagnostic.position == Some(start_tag_position_at(body_source, "body", 1))
+        ) == (true, true)));
         assert!(body_source.len() > body_source.chars().count());
 
-        let head_source =
-            "<!doctype html><svg><foreignObject><svg><head data-nested=yes>A";
+        let head_source = "<!doctype html><svg><foreignObject><svg><head data-nested=yes>A";
         let head_output = parse_html_with_diagnostics(head_source).unwrap();
         assert_eq!(head(&head_output.document).attribute("data-nested"), None);
         let integration =
@@ -60942,10 +61124,8 @@ mod tests {
             diagnostic == &html_foreign_start_tag_recovery(head_source, "head")
         }));
 
-        let ordinary = parse_html(
-            "<!doctype html><svg><foreignObject><svg><p id=content>A",
-        )
-        .unwrap();
+        let ordinary =
+            parse_html("<!doctype html><svg><foreignObject><svg><p id=content>A").unwrap();
         let paragraph = find_element_by_id(&ordinary.children, "content").unwrap();
         assert_eq!(paragraph.namespace, None);
         assert_eq!(paragraph.children, vec![Node::text("A")]);
@@ -61183,11 +61363,11 @@ mod tests {
             ("svg foreignObject", "<svg><g><p>"),
             ("math mtext", "<math><mrow><p>"),
         ] {
-            let output =
-                parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
-            assert!(output.parser_diagnostics.iter().any(|diagnostic| {
-                diagnostic == &html_foreign_start_tag_recovery(source, "p")
-            }));
+            let output = parse_html_fragment_for_context_with_diagnostics(source, context).unwrap();
+            assert!(output
+                .parser_diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic == &html_foreign_start_tag_recovery(source, "p") }));
         }
 
         for context in ["svg svg", "math math"] {
@@ -61214,10 +61394,8 @@ mod tests {
         }
 
         for (context, name) in [("svg svg", "br"), ("math math", "p")] {
-            let mut unpositioned = HtmlParser::with_fragment_context_options(
-                HtmlParseOptions::default(),
-                context,
-            );
+            let mut unpositioned =
+                HtmlParser::with_fragment_context_options(HtmlParseOptions::default(), context);
             unpositioned.process_token(Token::StartTag {
                 name: name.to_string(),
                 attributes: Vec::new(),
@@ -61347,9 +61525,12 @@ mod tests {
         let nearer_source =
             "<!doctype html><table><caption><svg><tbody><g></tbody></caption></table>";
         let nearer_foreign_name = parse_html_with_diagnostics(nearer_source).unwrap();
-        assert!(nearer_foreign_name.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic == &table_foreign_end_tag_recovery(nearer_source, "tbody")
-        }));
+        assert!(nearer_foreign_name
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| {
+                diagnostic == &table_foreign_end_tag_recovery(nearer_source, "tbody")
+            }));
 
         for source in [
             "<!doctype html><svg><tbody></tbody></svg>",
@@ -61364,8 +61545,7 @@ mod tests {
 
         let fragment_source = "<table><caption><svg><g></table>";
         let fragment =
-            parse_html_fragment_for_context_with_diagnostics(fragment_source, "html body")
-                .unwrap();
+            parse_html_fragment_for_context_with_diagnostics(fragment_source, "html body").unwrap();
         assert!(fragment.parser_diagnostics.iter().any(|diagnostic| {
             diagnostic == &table_foreign_end_tag_recovery(fragment_source, "table")
         }));
@@ -61379,18 +61559,28 @@ mod tests {
         let mut unpositioned = HtmlParser::with_body_fragment_options(HtmlParseOptions::default());
         for token in [
             Token::StartTag {
-                name: "table".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "table".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
             Token::StartTag {
-                name: "caption".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "caption".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
             Token::StartTag {
-                name: "svg".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "svg".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
             Token::StartTag {
-                name: "g".to_string(), attributes: Vec::new(), self_closing: false,
+                name: "g".to_string(),
+                attributes: Vec::new(),
+                self_closing: false,
             },
-            Token::EndTag { name: "table".to_string() },
+            Token::EndTag {
+                name: "table".to_string(),
+            },
             Token::Eof,
         ] {
             unpositioned.process_token(token);
@@ -61427,8 +61617,7 @@ mod tests {
             }
             expected.push(eof_with_unclosed_elements(source));
             assert_eq!(
-                output.parser_diagnostics,
-                expected,
+                output.parser_diagnostics, expected,
                 "context {context:?}, source {source:?}"
             );
         }
@@ -61554,11 +61743,7 @@ mod tests {
                 .iter()
                 .filter(|diagnostic| diagnostic.code == "eof-in-text-mode")
                 .collect::<Vec<_>>();
-            assert_eq!(
-                diagnostics.len(),
-                1,
-                "source {source:?}"
-            );
+            assert_eq!(diagnostics.len(), 1, "source {source:?}");
             assert_eq!(
                 diagnostics[0].position,
                 Some(SourcePosition {
@@ -61677,10 +61862,7 @@ mod tests {
     fn text_fragment_context_eof_does_not_diagnose_the_seeded_element() {
         for context in ["script", "style", "textarea", "title"] {
             let output = parse_html_fragment_for_context_with_diagnostics("", context).unwrap();
-            assert!(
-                output.parser_diagnostics.is_empty(),
-                "context {context:?}"
-            );
+            assert!(output.parser_diagnostics.is_empty(), "context {context:?}");
         }
     }
 
@@ -61752,9 +61934,10 @@ mod tests {
 
         let reprocessed_html_end =
             parse_html_with_diagnostics("<!doctype html><menuitem></html><p>x").unwrap();
-        assert!(reprocessed_html_end.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-token-after-html"
-        }));
+        assert!(reprocessed_html_end
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic.code == "unexpected-token-after-html" }));
     }
 
     #[test]
@@ -61866,11 +62049,9 @@ mod tests {
 
     #[test]
     fn keeps_seeded_html_fragments_in_after_body_after_an_html_end_tag() {
-        let output = parse_html_fragment_for_context_with_diagnostics(
-            "<body>X</body></html>Y",
-            "html",
-        )
-        .unwrap();
+        let output =
+            parse_html_fragment_for_context_with_diagnostics("<body>X</body></html>Y", "html")
+                .unwrap();
 
         assert_eq!(output.nodes.len(), 2);
         assert_eq!(element(&output.nodes[0]).name, "head");
@@ -61895,22 +62076,26 @@ mod tests {
 
         let document =
             parse_html_with_diagnostics("<!doctype html><body>X</body></html>Y").unwrap();
-        assert!(document.parser_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "unexpected-token-after-html"
-        }));
-        assert!(document.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-fragment-context-end-tag"
-        }));
+        assert!(document
+            .parser_diagnostics
+            .iter()
+            .any(|diagnostic| { diagnostic.code == "unexpected-token-after-html" }));
+        assert!(document
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-fragment-context-end-tag" }));
     }
 
     #[test]
     fn routes_tail_comments_and_processing_instructions_after_in_body_reentry() {
-        let after_body = parse_html_with_diagnostics(
-            "<!doctype html><body>A</body><!--tail--><?tail data?>",
-        )
-        .unwrap();
+        let after_body =
+            parse_html_with_diagnostics("<!doctype html><body>A</body><!--tail--><?tail data?>")
+                .unwrap();
         assert_eq!(body(&after_body.document).children, vec![Node::text("A")]);
-        assert!(matches!(html(&after_body.document).children[2], Node::Comment(_)));
+        assert!(matches!(
+            html(&after_body.document).children[2],
+            Node::Comment(_)
+        ));
         assert!(matches!(
             html(&after_body.document).children[3],
             Node::ProcessingInstruction(_)
@@ -61933,22 +62118,21 @@ mod tests {
                 column: 34,
             }))]
         );
-        assert_eq!(body(&reentered_after_body.document).children[0], Node::text("A"));
+        assert_eq!(
+            body(&reentered_after_body.document).children[0],
+            Node::text("A")
+        );
         let reentered_div = element(&body(&reentered_after_body.document).children[1]);
         assert_eq!(reentered_div.children[0], Node::text("B"));
-        assert!(matches!(
-            reentered_div.children[1],
-            Node::Comment(_)
-        ));
+        assert!(matches!(reentered_div.children[1], Node::Comment(_)));
         assert!(matches!(
             reentered_div.children[2],
             Node::ProcessingInstruction(_)
         ));
 
-        let returned_after_body = parse_html_with_diagnostics(
-            "<!doctype html><body>A</body><div>B</body><!--tail-->",
-        )
-        .unwrap();
+        let returned_after_body =
+            parse_html_with_diagnostics("<!doctype html><body>A</body><div>B</body><!--tail-->")
+                .unwrap();
         assert!(matches!(
             html(&returned_after_body.document).children[2],
             Node::Comment(_)
@@ -61976,7 +62160,10 @@ mod tests {
                 .count(),
             1
         );
-        assert_eq!(body(&reentered_after_html.document).children[0], Node::text("AB"));
+        assert_eq!(
+            body(&reentered_after_html.document).children[0],
+            Node::text("AB")
+        );
         assert!(matches!(
             body(&reentered_after_html.document).children[1],
             Node::Comment(_)
@@ -61989,10 +62176,9 @@ mod tests {
 
     #[test]
     fn restores_tail_mode_after_repeated_shell_end_tags() {
-        let repeated_body = parse_html_with_diagnostics(
-            "<!doctype html><body>A</body></html></body><!--tail-->",
-        )
-        .unwrap();
+        let repeated_body =
+            parse_html_with_diagnostics("<!doctype html><body>A</body></html></body><!--tail-->")
+                .unwrap();
         assert_eq!(
             repeated_body
                 .parser_diagnostics
@@ -62006,10 +62192,9 @@ mod tests {
             Node::Comment(_)
         ));
 
-        let repeated_html = parse_html_with_diagnostics(
-            "<!doctype html><body>A</body></html></html><!--tail-->",
-        )
-        .unwrap();
+        let repeated_html =
+            parse_html_with_diagnostics("<!doctype html><body>A</body></html></html><!--tail-->")
+                .unwrap();
         assert_eq!(
             repeated_html
                 .parser_diagnostics
@@ -62018,11 +62203,13 @@ mod tests {
                 .count(),
             1
         );
-        assert!(matches!(repeated_html.document.children[2], Node::Comment(_)));
+        assert!(matches!(
+            repeated_html.document.children[2],
+            Node::Comment(_)
+        ));
 
         let repeated_after_body =
-            parse_html_with_diagnostics("<!doctype html><body>A</body></body><!--tail-->")
-                .unwrap();
+            parse_html_with_diagnostics("<!doctype html><body>A</body></body><!--tail-->").unwrap();
         assert_eq!(
             repeated_after_body
                 .parser_diagnostics
@@ -62109,7 +62296,7 @@ mod tests {
         let fragment_body = fragment
             .nodes
             .iter()
-            .find(|node| matches!(node, Node::Element(element) if element.name == "body"))
+            .find(|node| is_element_named(node, "body"))
             .map(element)
             .unwrap();
         assert!(matches!(
@@ -62240,9 +62427,10 @@ mod tests {
             "<!doctype html><frameset></frameset></html> \n<!--tail--><?pi?><noframes>x</noframes>",
         )
         .unwrap();
-        assert!(allowed.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-token-after-after-frameset"
-        }));
+        assert!(allowed
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-token-after-after-frameset" }));
 
         for source in [
             "<!doctype html><frameset></frameset><frame>",
@@ -62251,8 +62439,7 @@ mod tests {
             let output = parse_html_with_diagnostics(source).unwrap();
             assert_eq!(output.parser_diagnostics.len(), 1, "source {source:?}");
             assert_ne!(
-                output.parser_diagnostics[0].code,
-                "unexpected-token-after-after-frameset",
+                output.parser_diagnostics[0].code, "unexpected-token-after-after-frameset",
                 "direct after-frameset recovery should retain its own diagnostic"
             );
         }
@@ -62262,9 +62449,10 @@ mod tests {
             "html",
         )
         .unwrap();
-        assert!(fragment.parser_diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != "unexpected-token-after-after-frameset"
-        }));
+        assert!(fragment
+            .parser_diagnostics
+            .iter()
+            .all(|diagnostic| { diagnostic.code != "unexpected-token-after-after-frameset" }));
     }
 
     #[test]
@@ -62718,11 +62906,9 @@ mod tests {
     #[test]
     fn head_fragments_retain_content_parsed_after_non_ascii_whitespace() {
         for marker in ["\u{a0}", " "] {
-            let title = parse_html_fragment_for_context(
-                &format!("{marker}<title id=x>T</title>Z"),
-                "head",
-            )
-            .unwrap();
+            let title =
+                parse_html_fragment_for_context(&format!("{marker}<title id=x>T</title>Z"), "head")
+                    .unwrap();
             assert_eq!(title.len(), 3, "marker {marker:?}");
             assert_eq!(title[0], Node::text(marker));
             assert_eq!(element(&title[1]).name, "title");
@@ -62740,7 +62926,6 @@ mod tests {
             assert_eq!(element(&meta[1]).name, "meta");
             assert_eq!(element(&meta[1]).attribute("id"), Some("x"));
             assert_eq!(meta[2], Node::text("Z"));
-
         }
     }
 
@@ -62754,8 +62939,7 @@ mod tests {
         let shell = parse_html_fragment_for_context("<html><body>X", "head").unwrap();
         assert_eq!(shell, vec![Node::text("X")]);
 
-        let frameset =
-            parse_html_fragment_for_context("<frameset><frame name=x>", "head").unwrap();
+        let frameset = parse_html_fragment_for_context("<frameset><frame name=x>", "head").unwrap();
         assert!(frameset.is_empty());
     }
 
@@ -62819,11 +63003,9 @@ mod tests {
         assert_eq!(reentered_body.children[1], Node::comment("b"));
         assert_eq!(reentered_body.children[2], Node::text("X"));
 
-        let frameset = parse_html_fragment_for_context(
-            "</html><frameset><frame name=x><!--b-->",
-            "html",
-        )
-        .unwrap();
+        let frameset =
+            parse_html_fragment_for_context("</html><frameset><frame name=x><!--b-->", "html")
+                .unwrap();
         assert_eq!(element(&frameset[0]).name, "head");
         assert_eq!(element(&frameset[1]).name, "frameset");
         assert_eq!(element(&frameset[1]).children[1], Node::comment("b"));
@@ -62850,5 +63032,4 @@ mod tests {
         assert_eq!(blank.download.as_deref(), Some("new.html"));
         assert_eq!(blank.rel_tokens, vec!["noreferrer"]);
     }
-
 }

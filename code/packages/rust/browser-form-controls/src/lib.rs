@@ -1,7 +1,10 @@
 //! Host-neutral browser form-control interaction semantics.
 
-use coding_adventures_html_parser::{BrowserDatalistOption, BrowserRenderNode, BrowserRenderTree};
+use coding_adventures_html_parser::{
+    BrowserDatalistOption, BrowserRenderNode, BrowserRenderTree, FORM_VALUE_UNAVAILABLE,
+};
 use layout_controls::{ControlAppearance, ControlKind, ControlState};
+use std::collections::{HashMap, HashSet};
 use text_flow::{first_strong_direction, graphemes, Direction};
 use url_parser::Url;
 
@@ -779,9 +782,16 @@ pub struct BrowserControlModel {
     initial_live_values: Vec<LiveValueState>,
     dirty_values: Vec<bool>,
     dirty_checkedness: Vec<bool>,
-    document_controls: Vec<DocumentControlBinding>,
+    /// Where each key is in `controls`, `bindings` and `editors`, which are
+    /// parallel and never change length. Callers ask for controls one key at
+    /// a time, so a scan per lookup would be quadratic over a form.
+    key_index: HashMap<String, usize>,
+    /// The first control with each authored id.
+    id_index: HashMap<String, usize>,
     custom_elements: CustomElementInternalsRegistry,
     focused_key: Option<String>,
+    /// The render tree left a form value empty rather than cut it short.
+    values_unavailable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -826,7 +836,7 @@ pub struct ControlBinding {
     pub step: Option<String>,
     pub inputmode: Option<String>,
     pub accept: Option<String>,
-    pub datalist_options: Vec<BrowserDatalistOption>,
+    pub datalist_options: std::sync::Arc<[BrowserDatalistOption]>,
     pub autocomplete: Option<String>,
     pub autocomplete_tokens: Vec<String>,
     pub form_autocomplete_enabled: bool,
@@ -834,31 +844,17 @@ pub struct ControlBinding {
     pub direction: ControlTextDirection,
     pub direction_auto: bool,
     pub document_order: usize,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct DocumentControlBinding {
-    id: Option<String>,
-    name: Option<String>,
-    control_type: String,
-    form_owner: Option<String>,
-    form_index: Option<usize>,
-    document_order: usize,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct FormAutocompleteBinding {
-    id: Option<String>,
-    form_index: usize,
-    enabled: bool,
+    /// The control's element, as `BrowserRenderNode::source_node`. A consumer
+    /// holding another projection of the same document pairs its records with
+    /// these by this number, never by anything the page wrote.
+    pub source_node: Option<usize>,
 }
 
 impl BrowserControlModel {
     pub fn from_render_tree(tree: &BrowserRenderTree) -> Self {
-        let form_autocomplete = collect_form_autocomplete_bindings(&tree.children);
+        let form_autocomplete = collect_form_autocomplete(&tree.children);
         let mut controls = Vec::new();
         let mut bindings = Vec::new();
-        let mut document_controls = Vec::new();
         let mut control_index = 0;
         let mut form_index = 0;
         let mut document_order = 0;
@@ -867,7 +863,6 @@ impl BrowserControlModel {
             &mut ModelCollection {
                 states: &mut controls,
                 bindings: &mut bindings,
-                document_controls: &mut document_controls,
                 control_index: &mut control_index,
                 next_form_index: &mut form_index,
                 document_order: &mut document_order,
@@ -911,6 +906,14 @@ impl BrowserControlModel {
             .collect();
         let dirty_values = vec![false; bindings.len()];
         let dirty_checkedness = vec![false; bindings.len()];
+        let mut bindings_by_key = HashMap::new();
+        let mut bindings_by_id = HashMap::new();
+        for (index, binding) in bindings.iter().enumerate() {
+            bindings_by_key.entry(binding.key.clone()).or_insert(index);
+            if let Some(id) = &binding.id {
+                bindings_by_id.entry(id.clone()).or_insert(index);
+            }
+        }
         let mut live_values = Vec::new();
         let mut live_index = 0;
         let mut live_form_index = 0;
@@ -935,10 +938,21 @@ impl BrowserControlModel {
             live_values,
             dirty_values,
             dirty_checkedness,
-            document_controls,
+            key_index: bindings_by_key,
+            id_index: bindings_by_id,
             custom_elements: CustomElementInternalsRegistry::from_render_tree(tree),
             focused_key,
+            values_unavailable: tree
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == FORM_VALUE_UNAVAILABLE),
         }
+    }
+
+    /// Whether some control here is empty because its value could not be given
+    /// whole. Nothing built from this model may be submitted then.
+    pub fn values_unavailable(&self) -> bool {
+        self.values_unavailable
     }
 
     pub fn controls(&self) -> &[ControlState] {
@@ -951,7 +965,9 @@ impl BrowserControlModel {
             .cloned()
             .map(|mut state| {
                 if state.kind == LiveValueKind::Output {
-                    state.dependencies = self.output_dependencies(&state.key);
+                    // From the state in hand: finding it again by key for
+                    // every output would be quadratic.
+                    state.dependencies = self.resolve_dependencies(&state);
                     if state
                         .dependencies
                         .iter()
@@ -1005,15 +1021,19 @@ impl BrowserControlModel {
         let Some(output) = self.live_values.iter().find(|state| state.key == key) else {
             return Vec::new();
         };
+        self.resolve_dependencies(output)
+    }
+
+    /// The current values of the controls `output` computes from.
+    fn resolve_dependencies(&self, output: &LiveValueState) -> Vec<OutputDependencyValue> {
         output
             .dependencies
             .iter()
             .map(|dependency| {
                 let control = self
-                    .bindings
-                    .iter()
-                    .position(|binding| binding.id.as_deref() == Some(&dependency.id))
-                    .and_then(|index| self.controls.get(index).map(|control| (index, control)));
+                    .id_index
+                    .get(&dependency.id)
+                    .and_then(|&index| self.controls.get(index).map(|control| (index, control)));
                 OutputDependencyValue {
                     id: dependency.id.clone(),
                     key: control.map(|(_, control)| control.key.clone()),
@@ -1069,12 +1089,17 @@ impl BrowserControlModel {
         Some(effect)
     }
 
+    /// The position of the control with `key`.
+    fn index_of(&self, key: &str) -> Option<usize> {
+        self.key_index.get(key).copied()
+    }
+
     pub fn bindings(&self) -> &[ControlBinding] {
         &self.bindings
     }
 
     pub fn binding(&self, key: &str) -> Option<&ControlBinding> {
-        self.bindings.iter().find(|binding| binding.key == key)
+        self.index_of(key).map(|index| &self.bindings[index])
     }
 
     pub fn form_associated_custom_elements(&self) -> &[FormAssociatedCustomElementState] {
@@ -1192,35 +1217,9 @@ impl BrowserControlModel {
         self.custom_elements.take_lifecycle_events()
     }
 
-    pub fn form_control_document_order(
-        &self,
-        form_id: Option<&str>,
-        form_index: usize,
-        id: Option<&str>,
-        name: Option<&str>,
-        control_type: &str,
-        used_orders: &[usize],
-    ) -> Option<usize> {
-        self.document_controls
-            .iter()
-            .filter(|binding| !used_orders.contains(&binding.document_order))
-            .filter(|binding| match binding.form_owner.as_deref() {
-                Some(owner) => form_id == Some(owner),
-                None => binding.form_index == Some(form_index),
-            })
-            .find(|binding| {
-                id.is_some_and(|id| binding.id.as_deref() == Some(id))
-                    || (binding.name.as_deref() == name && binding.control_type == control_type)
-            })
-            .map(|binding| binding.document_order)
-    }
-
     /// Resolve the live directionality used by HTML's `dirname` form entry.
     pub fn directionality(&self, key: &str) -> Option<ControlTextDirection> {
-        let index = self
-            .bindings
-            .iter()
-            .position(|binding| binding.key == key)?;
+        let index = self.index_of(key)?;
         let binding = &self.bindings[index];
         if binding.direction_auto {
             Some(control_text_direction(&self.controls[index].value).unwrap_or(binding.direction))
@@ -1230,18 +1229,15 @@ impl BrowserControlModel {
     }
 
     pub fn editor(&self, key: &str) -> Option<&ControlEditorState> {
-        self.editors.iter().find(|editor| editor.key == key)
+        self.index_of(key).map(|index| &self.editors[index])
     }
 
     pub fn control(&self, key: &str) -> Option<&ControlState> {
-        self.controls.iter().find(|control| control.key == key)
+        self.index_of(key).map(|index| &self.controls[index])
     }
 
     pub fn default_state(&self, key: &str) -> Option<ControlDefaultState> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         Some(ControlDefaultState {
             key: key.to_string(),
             default_value: self.initial_controls[index].value.clone(),
@@ -1336,9 +1332,10 @@ impl BrowserControlModel {
     pub fn restore_state(&mut self, snapshot: &ControlStateSnapshot) -> Vec<ControlEffect> {
         let mut effects = Vec::new();
         for entry in snapshot.controls.iter().take(FORM_STATE_CONTROL_LIMIT) {
-            let Some(index) = self.bindings.iter().position(|binding| {
-                binding.key == entry.key && binding.control_type == entry.control_type
-            }) else {
+            let Some(index) = self
+                .index_of(&entry.key)
+                .filter(|&index| self.bindings[index].control_type == entry.control_type)
+            else {
                 continue;
             };
             if matches!(
@@ -1410,11 +1407,7 @@ impl BrowserControlModel {
                 });
                 continue;
             }
-            let Some(index) = self
-                .controls
-                .iter()
-                .position(|control| control.key == descriptor.key)
-            else {
+            let Some(index) = self.index_of(&descriptor.key) else {
                 continue;
             };
             if !apply_autofill_value(
@@ -1454,10 +1447,7 @@ impl BrowserControlModel {
     }
 
     pub fn suggestion_state(&self, key: &str) -> Option<&ControlSuggestionState> {
-        let index = self
-            .bindings
-            .iter()
-            .position(|binding| binding.key == key)?;
+        let index = self.index_of(key)?;
         (!self.bindings[index].datalist_options.is_empty()).then_some(&self.suggestions[index])
     }
 
@@ -1474,10 +1464,7 @@ impl BrowserControlModel {
         query: &str,
         limit: usize,
     ) -> Option<ControlEffect> {
-        let index = self
-            .bindings
-            .iter()
-            .position(|binding| binding.key == key)?;
+        let index = self.index_of(key)?;
         if !suggestions_enabled(&self.controls[index], &self.bindings[index]) {
             return None;
         }
@@ -1491,10 +1478,7 @@ impl BrowserControlModel {
         key: &str,
         action: ControlSuggestionPickerAction,
     ) -> Option<ControlEffect> {
-        let index = self
-            .bindings
-            .iter()
-            .position(|binding| binding.key == key)?;
+        let index = self.index_of(key)?;
         match action {
             ControlSuggestionPickerAction::MovePrevious => self.move_suggestion_at(index, false),
             ControlSuggestionPickerAction::MoveNext => self.move_suggestion_at(index, true),
@@ -1568,19 +1552,13 @@ impl BrowserControlModel {
     }
 
     pub fn selected_files(&self, key: &str) -> Option<&[HostFileSelection]> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         (self.controls[index].kind == ControlKind::File)
             .then_some(self.file_selections[index].as_slice())
     }
 
     pub fn file_picker_request(&self, key: &str) -> Option<ControlFilePickerRequest> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         let control = &self.controls[index];
         if control.kind != ControlKind::File || control.disabled {
             return None;
@@ -1593,10 +1571,7 @@ impl BrowserControlModel {
     }
 
     pub fn file_state(&self, key: &str) -> Option<ControlFileState> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         let control = &self.controls[index];
         if control.kind != ControlKind::File {
             return None;
@@ -1626,10 +1601,7 @@ impl BrowserControlModel {
         key: &str,
         selections: Vec<HostFileSelection>,
     ) -> Option<ControlEffect> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         if self.controls[index].kind != ControlKind::File || self.controls[index].disabled {
             return None;
         }
@@ -1776,7 +1748,7 @@ impl BrowserControlModel {
 
     pub fn focused(&self) -> Option<&ControlState> {
         let key = self.focused_key.as_deref()?;
-        self.controls.iter().find(|control| control.key == key)
+        self.index_of(key).map(|index| &self.controls[index])
     }
 
     pub fn focus(&mut self, key: &str) -> Option<ControlEffect> {
@@ -1823,12 +1795,13 @@ impl BrowserControlModel {
 
     /// Move focus through a host-projected subset while preserving model order.
     pub fn focus_next_in(&mut self, keys: &[String], reverse: bool) -> Option<ControlEffect> {
+        let keys: HashSet<&str> = keys.iter().map(String::as_str).collect();
         let enabled = self
             .controls
             .iter()
             .enumerate()
             .filter_map(|(index, control)| {
-                (!control.disabled && keys.contains(&control.key)).then_some(index)
+                (!control.disabled && keys.contains(control.key.as_str())).then_some(index)
             })
             .collect::<Vec<_>>();
         if enabled.is_empty() {
@@ -1990,10 +1963,7 @@ impl BrowserControlModel {
         anchor: usize,
         focus: usize,
     ) -> Option<ControlEffect> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         if !self.controls[index].kind.supports_selection() {
             return None;
         }
@@ -2287,10 +2257,7 @@ impl BrowserControlModel {
     }
 
     pub fn value_state(&self, key: &str) -> Option<ControlValueState> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         Some(control_value_state(
             &self.controls[index],
             &self.bindings[index],
@@ -2298,10 +2265,7 @@ impl BrowserControlModel {
     }
 
     pub fn choice_state(&self, key: &str) -> Option<ControlChoiceState> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         choice_state(&self.controls[index], &self.bindings[index])
     }
 
@@ -2334,10 +2298,7 @@ impl BrowserControlModel {
         extend: bool,
         toggle: bool,
     ) -> Option<ControlEffect> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         let control = &self.controls[index];
         if control.disabled
             || control.kind != ControlKind::Select
@@ -2409,10 +2370,7 @@ impl BrowserControlModel {
         bounds: ControlRect,
         metrics: ControlTextMetrics,
     ) -> Option<ControlEditorPresentation> {
-        let index = self
-            .controls
-            .iter()
-            .position(|control| control.key == key)?;
+        let index = self.index_of(key)?;
         if !self.controls[index].kind.accepts_text() {
             return None;
         }
@@ -2429,7 +2387,7 @@ impl BrowserControlModel {
 
     fn focused_index(&self) -> Option<usize> {
         let key = self.focused_key.as_deref()?;
-        self.controls.iter().position(|control| control.key == key)
+        self.index_of(key)
     }
 
     fn replace_focused_selection(&mut self, text: &str) -> Option<ControlEffect> {
@@ -2570,6 +2528,11 @@ impl BrowserControlModel {
         if let Some(maximum) = constraints.maximum {
             next = next.min(maximum);
         }
+        // Adding a huge step to a huge value overflows to infinity, which is
+        // not a number the control can hold; leave the value as it is.
+        if !next.is_finite() {
+            return None;
+        }
         self.set_focused_value(&format_number(next))
     }
 
@@ -2665,10 +2628,11 @@ impl BrowserControlModel {
                     Some(owner) => binding.form_owner.as_deref() == Some(owner),
                     None => binding.form_owner.is_none() && binding.form_index == form_index,
                 };
-                (same_form
-                    && control.kind == ControlKind::Radio
-                    && control.name == name
-                    && !control.disabled)
+                // Radios without a name belong to no group but their own.
+                let grouped = candidate == index
+                    || (control.name == name
+                        && name.as_deref().is_some_and(|name| !name.is_empty()));
+                (same_form && control.kind == ControlKind::Radio && grouped && !control.disabled)
                     .then_some(candidate)
             })
             .collect::<Vec<_>>();
@@ -2883,7 +2847,12 @@ impl BrowserControlModel {
                         Some(owner) => binding.form_owner.as_deref() == Some(owner),
                         None => binding.form_owner.is_none() && binding.form_index == form_index,
                     };
-                    if same_form && control.kind == ControlKind::Radio && control.name == name {
+                    // Radios without a name belong to no group.
+                    if same_form
+                        && control.kind == ControlKind::Radio
+                        && control.name == name
+                        && name.as_deref().is_some_and(|name| !name.is_empty())
+                    {
                         control.checked = false;
                         self.dirty_checkedness[candidate] = true;
                     }
@@ -2970,6 +2939,13 @@ pub fn project_control(node: &BrowserRenderNode, key: impl Into<String>) -> Cont
         .enumerate()
         .filter_map(|(index, option)| option.selected.then_some(index))
         .collect();
+    // The selectedness setting algorithm: a select that takes one value keeps
+    // the last option marked `selected`.
+    if kind == ControlKind::Select && !state.multiple && state.selected_indices.len() > 1 {
+        state
+            .selected_indices
+            .drain(..state.selected_indices.len() - 1);
+    }
     state.selected_index = state
         .selected_indices
         .first()
@@ -2980,8 +2956,24 @@ pub fn project_control(node: &BrowserRenderNode, key: impl Into<String>) -> Cont
                 .and_then(|value| state.options.iter().position(|option| option == value))
         })
         .unwrap_or_else(|| enabled_boundary_option(&state, true).unwrap_or(0));
-    if kind == ControlKind::Select && state.selected_indices.is_empty() && !state.multiple {
+    // Only a drop-down (display size 1) picks an option when none is marked. A
+    // list box starts with nothing selected.
+    let list_box = node
+        .size
+        .as_deref()
+        .and_then(|size| size.trim().parse::<usize>().ok())
+        .is_some_and(|size| size > 1);
+    if kind == ControlKind::Select
+        && state.selected_indices.is_empty()
+        && !state.multiple
+        && !list_box
+    {
         state.selected_indices.push(state.selected_index);
+    }
+    // A select with nothing selected has the empty string as its value, not
+    // that of its first option.
+    if kind == ControlKind::Select && state.selected_indices.is_empty() {
+        state.value.clear();
     }
     state.columns = node
         .cols
@@ -2994,9 +2986,11 @@ pub fn project_control(node: &BrowserRenderNode, key: impl Into<String>) -> Cont
         .as_deref()
         .and_then(positive_count)
         .unwrap_or(if kind == ControlKind::TextArea { 2 } else { 1 });
-    state.disabled = node.disabled || node.aria_disabled.as_deref() == Some("true");
+    // ARIA describes a control to assistive technology and changes nothing
+    // about what it does: only the HTML attributes disable or require.
+    state.disabled = node.disabled;
     state.readonly = node.readonly;
-    state.required = node.required || node.aria_required.as_deref() == Some("true");
+    state.required = node.required;
     state.checked = node.checked;
     state.focused = node.control_focused;
     state.appearance = ControlAppearance::Auto;
@@ -3066,11 +3060,10 @@ fn disabled_fieldset_first_legend(node: &BrowserRenderNode) -> Option<usize> {
 struct ModelCollection<'a> {
     states: &'a mut Vec<ControlState>,
     bindings: &'a mut Vec<ControlBinding>,
-    document_controls: &'a mut Vec<DocumentControlBinding>,
     control_index: &'a mut usize,
     next_form_index: &'a mut usize,
     document_order: &'a mut usize,
-    form_autocomplete: &'a [FormAutocompleteBinding],
+    form_autocomplete: &'a FormAutocomplete,
 }
 
 fn collect_model_nodes(
@@ -3085,26 +3078,10 @@ fn collect_model_nodes(
         *collection.document_order += 1;
         let (node_direction, direction_auto) = node_direction(node, inherited_direction);
         let containing_form = if node.name.as_deref() == Some("form") {
-            let index = *collection.next_form_index;
-            *collection.next_form_index += 1;
-            Some(index)
+            Some(form_index_of(node, collection.next_form_index))
         } else {
             containing_form
         };
-        if node.role == "control" {
-            let control_type = node
-                .control_type
-                .clone()
-                .unwrap_or_else(|| node.name.clone().unwrap_or_else(|| "text".into()));
-            collection.document_controls.push(DocumentControlBinding {
-                id: node.id.clone(),
-                name: node.control_name.clone(),
-                control_type: control_type.clone(),
-                form_owner: node.form_owner.clone(),
-                form_index: containing_form,
-                document_order: node_order,
-            });
-        }
         if node.role == "control" && node.control_type.as_deref() != Some("hidden") && !node.hidden
         {
             let key = control_key(node, *collection.control_index);
@@ -3151,6 +3128,7 @@ fn collect_model_nodes(
                 },
                 direction_auto,
                 document_order: node_order,
+                source_node: node.source_node,
             });
         }
         let first_legend = disabled_fieldset_first_legend(node);
@@ -3423,44 +3401,58 @@ fn normalized_progress_state(base: &LiveValueState, value: Option<&str>) -> Live
     state
 }
 
-fn collect_form_autocomplete_bindings(nodes: &[BrowserRenderNode]) -> Vec<FormAutocompleteBinding> {
+/// Which forms turn autocomplete off, by form id and by form index. The first
+/// form with an id answers for it.
+#[derive(Default)]
+struct FormAutocomplete {
+    by_id: HashMap<String, bool>,
+    by_index: HashMap<usize, bool>,
+}
+
+fn collect_form_autocomplete(nodes: &[BrowserRenderNode]) -> FormAutocomplete {
     fn collect(
         nodes: &[BrowserRenderNode],
-        bindings: &mut Vec<FormAutocompleteBinding>,
+        forms: &mut FormAutocomplete,
         next_form_index: &mut usize,
     ) {
         for node in nodes {
             if node.name.as_deref() == Some("form") {
-                let form_index = *next_form_index;
-                *next_form_index += 1;
-                bindings.push(FormAutocompleteBinding {
-                    id: node.id.clone(),
-                    form_index,
-                    enabled: !autocomplete_is_off(node.autocomplete.as_deref()),
-                });
+                let form_index = form_index_of(node, next_form_index);
+                let enabled = !autocomplete_is_off(node.autocomplete.as_deref());
+                if let Some(id) = &node.id {
+                    forms.by_id.entry(id.clone()).or_insert(enabled);
+                }
+                forms.by_index.entry(form_index).or_insert(enabled);
             }
-            collect(&node.children, bindings, next_form_index);
+            collect(&node.children, forms, next_form_index);
         }
     }
 
-    let mut bindings = Vec::new();
+    let mut forms = FormAutocomplete::default();
     let mut next_form_index = 0;
-    collect(nodes, &mut bindings, &mut next_form_index);
-    bindings
+    collect(nodes, &mut forms, &mut next_form_index);
+    forms
+}
+
+/// The index of the form at `node`: its place in `BrowserDocument::forms`,
+/// which the projection records because it omits forms that are not rendered.
+/// A tree built by hand records none, and its forms are counted here.
+pub(crate) fn form_index_of(node: &BrowserRenderNode, counted: &mut usize) -> usize {
+    let index = node.form_index.unwrap_or(*counted);
+    *counted += 1;
+    index
 }
 
 fn effective_form_autocomplete(
-    forms: &[FormAutocompleteBinding],
+    forms: &FormAutocomplete,
     form_owner: Option<&str>,
     form_index: Option<usize>,
 ) -> bool {
-    forms
-        .iter()
-        .find(|form| match form_owner {
-            Some(owner) => form.id.as_deref() == Some(owner),
-            None => Some(form.form_index) == form_index,
-        })
-        .is_none_or(|form| form.enabled)
+    match form_owner {
+        Some(owner) => forms.by_id.get(owner),
+        None => form_index.and_then(|index| forms.by_index.get(&index)),
+    }
+    .is_none_or(|&enabled| enabled)
 }
 
 fn autocomplete_tokens(value: Option<&str>) -> Vec<String> {
@@ -3959,11 +3951,9 @@ fn sync_nodes(
                 node.control_focused = control.focused;
                 if control.kind == ControlKind::Select {
                     let mut option_index = 0;
-                    sync_choice_option_nodes(
-                        &mut node.children,
-                        &control.selected_indices,
-                        &mut option_index,
-                    );
+                    let selected: HashSet<usize> =
+                        control.selected_indices.iter().copied().collect();
+                    sync_choice_option_nodes(&mut node.children, &selected, &mut option_index);
                 }
                 if let Some(editor) = editors.get(*index) {
                     node.aria_invalid = editor.invalid_message.as_ref().map(|_| "true".into());
@@ -4103,7 +4093,7 @@ fn collect_choice_options(nodes: &[BrowserRenderNode]) -> Vec<ChoiceOption> {
 
 fn sync_choice_option_nodes(
     nodes: &mut [BrowserRenderNode],
-    selected_indices: &[usize],
+    selected_indices: &HashSet<usize>,
     option_index: &mut usize,
 ) {
     for node in nodes {
@@ -4292,9 +4282,14 @@ fn normalize_range_value(value: f64, constraints: NumericConstraints) -> f64 {
     let minimum = constraints.minimum.unwrap_or(0.0);
     let maximum = constraints.maximum.unwrap_or(100.0);
     let clamped = value.clamp(minimum, maximum);
-    if constraints.validates_step {
-        (minimum + ((clamped - minimum) / constraints.step).round() * constraints.step)
-            .clamp(minimum, maximum)
+    if !constraints.validates_step {
+        return clamped;
+    }
+    // A step too fine for the distance from the base makes the count of steps
+    // overflow. Every representable value is then as good as on a step.
+    let snapped = minimum + ((clamped - minimum) / constraints.step).round() * constraints.step;
+    if snapped.is_finite() {
+        snapped.clamp(minimum, maximum)
     } else {
         clamped
     }
@@ -5189,1024 +5184,4 @@ fn selection_rects(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use coding_adventures_html_parser::parse_browser_render_tree;
-
-    #[test]
-    fn keyboard_pointer_and_disabled_semantics_are_host_neutral() {
-        let mut tree = parse_browser_render_tree(
-            "<input id='q' value='go'><input id='off' disabled>\
-             <input id='check' type='checkbox'><button id='save'>Save</button>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-
-        assert_eq!(
-            model.focus_next(false),
-            Some(ControlEffect::Focused("control:0:id:q".into()))
-        );
-        assert!(matches!(
-            model.text_input("!"),
-            Some(ControlEffect::ValueChanged { value, .. }) if value == "go!"
-        ));
-        assert_eq!(model.focus("control:1:id:off"), None);
-        assert_eq!(
-            model.pointer_activate("control:2:id:check"),
-            Some(ControlEffect::CheckedChanged {
-                key: "control:2:id:check".into(),
-                checked: true,
-            })
-        );
-        model.sync_render_tree(&mut tree);
-        let states = control_states(&tree);
-        assert_eq!(states[0].value, "go!");
-        assert!(states[2].checked && states[2].focused);
-    }
-
-    #[test]
-    fn disabled_fieldsets_exempt_only_their_first_legend_subtree() {
-        let mut tree = parse_browser_render_tree(
-            "<form><fieldset disabled>\
-             <legend><input id='legend-control'></legend>\
-             <input id='blocked'>\
-             <legend><input id='second-legend-control'></legend>\
-             <fieldset><legend>Nested</legend><input id='nested-blocked'></fieldset>\
-             </fieldset><input id='outside'></form>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-
-        let disabled = |id: &str| {
-            model
-                .controls()
-                .iter()
-                .find(|control| control.key.ends_with(&format!("id:{id}")))
-                .map(|control| control.disabled)
-        };
-        assert_eq!(disabled("legend-control"), Some(false));
-        assert_eq!(disabled("blocked"), Some(true));
-        assert_eq!(disabled("second-legend-control"), Some(true));
-        assert_eq!(disabled("nested-blocked"), Some(true));
-        assert_eq!(disabled("outside"), Some(false));
-        assert_eq!(model.focus("control:1:id:blocked"), None);
-
-        model.sync_render_tree(&mut tree);
-        let states = control_states(&tree);
-        assert!(states[1].disabled);
-        assert!(states[2].disabled);
-        assert!(states[3].disabled);
-    }
-
-    #[test]
-    fn select_and_radio_transitions_are_deterministic() {
-        let tree = parse_browser_render_tree(
-            "<select id='choice'><option>One</option><option>Two</option></select>\
-             <input id='a' type='radio' name='group' checked>\
-             <input id='b' type='radio' name='group'>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        model.focus("control:0:id:choice");
-        assert!(matches!(
-            model.key_down(ControlKey::ArrowDown),
-            Some(ControlEffect::ValueChanged { value, .. }) if value == "Two"
-        ));
-        model.pointer_activate("control:2:id:b");
-        assert!(!model.controls()[1].checked);
-        assert!(model.controls()[2].checked);
-    }
-
-    #[test]
-    fn radio_groups_and_reset_baselines_are_scoped_to_their_form() {
-        let tree = parse_browser_render_tree(
-            "<form id='first'><input id='a' type='radio' name='scope' checked value='a'>\
-             <input id='b' type='radio' name='scope' value='b'><input id='q' value='initial'></form>\
-             <form id='second'><input id='c' type='radio' name='scope' checked value='c'></form>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-
-        model.pointer_activate("control:1:id:b");
-        model.focus("control:2:id:q");
-        model.text_input(" changed");
-        assert!(!model.controls()[0].checked);
-        assert!(model.controls()[1].checked);
-        assert!(model.controls()[3].checked);
-
-        model.reset_form(Some("first"), Some(0));
-        assert!(model.controls()[0].checked);
-        assert!(!model.controls()[1].checked);
-        assert_eq!(model.controls()[2].value, "initial");
-        assert!(model.controls()[3].checked);
-    }
-
-    #[test]
-    fn selection_replacement_and_deletion_are_utf8_safe() {
-        let tree = parse_browser_render_tree("<input id='q' value='café'>").unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let key = "control:0:id:q";
-        model.focus(key);
-
-        model.set_selection(key, 3, 4);
-        model.text_input("è");
-        assert_eq!(model.control(key).unwrap().value, "cafè");
-        assert_eq!(
-            model.editor(key).unwrap().selection,
-            ControlSelection::collapsed(4)
-        );
-
-        model.key_down(ControlKey::Backspace);
-        assert_eq!(model.control(key).unwrap().value, "caf");
-        model.set_selection(key, 2, 2);
-        model.key_down(ControlKey::Delete);
-        assert_eq!(model.control(key).unwrap().value, "ca");
-    }
-
-    #[test]
-    fn shifted_navigation_composition_and_multiline_boundaries_share_editor_state() {
-        let tree = parse_browser_render_tree("<textarea id='notes'>one\ntwo</textarea>").unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let key = "control:0:id:notes";
-        assert_eq!(model.control(key).unwrap().value, "one\ntwo");
-        model.focus(key);
-
-        model.key_down(ControlKey::Home);
-        assert_eq!(
-            model.editor(key).unwrap().selection,
-            ControlSelection::collapsed(4)
-        );
-        model.key_down_with_shift(ControlKey::ArrowRight, true);
-        model.key_down_with_shift(ControlKey::ArrowRight, true);
-        assert_eq!(
-            model.editor(key).unwrap().selection,
-            ControlSelection {
-                anchor: 4,
-                focus: 6
-            }
-        );
-
-        model.update_composition("三");
-        assert_eq!(model.control(key).unwrap().value, "one\ntwo");
-        model.commit_composition();
-        assert_eq!(model.control(key).unwrap().value, "one\n三o");
-        assert_eq!(model.editor(key).unwrap().composition, None);
-
-        model.key_down(ControlKey::End);
-        model.key_down(ControlKey::Enter);
-        assert_eq!(model.control(key).unwrap().value, "one\n三o\n");
-    }
-
-    #[test]
-    fn validation_metadata_focuses_first_invalid_and_syncs_without_duplication() {
-        let mut tree = parse_browser_render_tree(
-            "<input id='first' aria-description='Helpful'><input id='second'>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let first = "control:0:id:first";
-        model.set_invalid(first, "This field is required.");
-        model.focus_first_invalid();
-        model.sync_render_tree(&mut tree);
-        model.sync_render_tree(&mut tree);
-
-        let node = &tree.children[0];
-        assert_eq!(model.focused_key(), Some(first));
-        assert_eq!(node.aria_invalid.as_deref(), Some("true"));
-        assert_eq!(
-            node.accessible_description.as_deref(),
-            Some("Helpful. This field is required.")
-        );
-
-        model.clear_validation();
-        model.sync_render_tree(&mut tree);
-        assert_eq!(tree.children[0].aria_invalid, None);
-        assert_eq!(
-            tree.children[0].accessible_description.as_deref(),
-            Some("Helpful")
-        );
-    }
-
-    #[test]
-    fn password_editing_keeps_the_value_private_from_display_projection() {
-        let tree =
-            parse_browser_render_tree("<input id='password' type='password' value='secret'>")
-                .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let key = "control:0:id:password";
-        model.focus(key);
-        model.set_selection(key, 0, 6);
-        model.text_input("private");
-
-        let control = model.control(key).unwrap();
-        assert_eq!(control.value, "private");
-        assert_eq!(control.display_value(), "*******");
-    }
-
-    #[test]
-    fn clipboard_edits_unicode_ranges_without_disclosing_passwords() {
-        let tree = parse_browser_render_tree(
-            "<input id='plain' value='café'><input id='secret' type='password' value='hidden'>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let plain = "control:0:id:plain";
-        model.focus(plain);
-        model.set_selection(plain, 3, 4);
-        assert_eq!(model.copy_selection().as_deref(), Some("é"));
-        let cut = model.cut_selection().unwrap();
-        assert_eq!(cut.text, "é");
-        model.paste_text("è");
-        assert_eq!(model.control(plain).unwrap().value, "cafè");
-
-        let secret = "control:1:id:secret";
-        model.focus(secret);
-        model.set_selection(secret, 0, 6);
-        assert_eq!(model.copy_selection(), None);
-        assert_eq!(model.cut_selection(), None);
-        assert_eq!(model.control(secret).unwrap().value, "hidden");
-    }
-
-    #[test]
-    fn pointer_drag_viewport_blink_and_composition_geometry_are_deterministic() {
-        let tree =
-            parse_browser_render_tree("<textarea id='notes'>zero\none two three four</textarea>")
-                .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let key = "control:0:id:notes";
-        let metrics = ControlTextMetrics::default();
-        model.pointer_place(key, 8.0, 0.0, metrics);
-        model.pointer_drag(32.0, 18.0, metrics);
-        assert_eq!(
-            model.editor(key).unwrap().selection,
-            ControlSelection {
-                anchor: 1,
-                focus: 9
-            }
-        );
-        model.pointer_release();
-        model.set_selection(key, 23, 23);
-        model.update_composition("界");
-        let presentation = model
-            .editor_presentation(
-                key,
-                ControlRect {
-                    x: 10.0,
-                    y: 20.0,
-                    width: 64.0,
-                    height: 28.0,
-                },
-                metrics,
-            )
-            .unwrap();
-        assert!(presentation.scroll_x > 0.0);
-        assert!(presentation.scroll_y > 0.0);
-        assert_eq!(presentation.composition_underlines.len(), 1);
-        assert!(presentation.candidate_rect.is_some());
-        assert!(presentation.caret.is_some());
-        assert!(model.advance_caret_blink(500));
-        assert!(model
-            .editor_presentation(key, presentation.viewport, metrics)
-            .unwrap()
-            .caret
-            .is_none());
-    }
-
-    #[test]
-    fn grapheme_and_word_navigation_never_split_user_perceived_characters() {
-        let tree = parse_browser_render_tree("<input id='q' value='A👩‍🚀 café two'>").unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let key = "control:0:id:q";
-        model.focus(key);
-        model.set_selection(key, 4, 4);
-        model.key_down(ControlKey::ArrowLeft);
-        assert_eq!(
-            model.editor(key).unwrap().selection,
-            ControlSelection::collapsed(1)
-        );
-        model.set_selection(key, 4, 4);
-        model.key_down(ControlKey::Backspace);
-        assert_eq!(model.control(key).unwrap().value, "A café two");
-
-        model.key_down(ControlKey::End);
-        model.key_down(ControlKey::WordLeft);
-        assert_eq!(
-            model.editor(key).unwrap().selection,
-            ControlSelection::collapsed(7)
-        );
-        model.key_down(ControlKey::WordLeft);
-        assert_eq!(
-            model.editor(key).unwrap().selection,
-            ControlSelection::collapsed(2)
-        );
-        model.key_down_with_shift(ControlKey::WordRight, true);
-        assert_eq!(model.editor(key).unwrap().selection.ordered(), (2, 7));
-    }
-
-    #[test]
-    fn undo_redo_and_clipboard_flavors_are_shared_bounded_transactions() {
-        let tree = parse_browser_render_tree("<input id='q' value='one &lt; two'>").unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let key = "control:0:id:q";
-        model.focus(key);
-        model.set_selection(key, 0, 3);
-        let payload = model.copy_selection_payload().unwrap();
-        assert_eq!(payload.plain_text.as_deref(), Some("one"));
-        assert_eq!(payload.html.as_deref(), Some("<span>one</span>"));
-
-        model.paste_text("three");
-        assert_eq!(model.control(key).unwrap().value, "three < two");
-        model.key_down(ControlKey::Undo);
-        assert_eq!(model.control(key).unwrap().value, "one < two");
-        assert_eq!(model.editor(key).unwrap().selection.ordered(), (0, 3));
-        model.key_down(ControlKey::Redo);
-        assert_eq!(model.control(key).unwrap().value, "three < two");
-
-        model.set_selection(key, 0, 5);
-        model.paste_payload(&ControlClipboardPayload {
-            plain_text: None,
-            html: Some("<b>four &amp; five</b><br>six".into()),
-        });
-        assert_eq!(model.control(key).unwrap().value, "four & five\nsix < two");
-
-        for _ in 0..(EDIT_HISTORY_LIMIT + 25) {
-            model.text_input("!");
-        }
-        assert_eq!(model.histories[0].undo.len(), EDIT_HISTORY_LIMIT);
-    }
-
-    #[test]
-    fn click_count_autoscroll_and_accessibility_actions_share_selection_policy() {
-        let tree = parse_browser_render_tree(
-            "<textarea id='notes'>one two three four five\nsecond line</textarea>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let key = "control:0:id:notes";
-        let metrics = ControlTextMetrics::default();
-
-        model.pointer_select(key, 5.0 * metrics.advance, 0.0, metrics, 2);
-        assert_eq!(model.editor(key).unwrap().selection.ordered(), (4, 7));
-        model.pointer_select(key, 5.0 * metrics.advance, 0.0, metrics, 3);
-        assert_eq!(model.editor(key).unwrap().selection.ordered(), (0, 23));
-
-        model.pointer_select(key, 0.0, 0.0, metrics, 1);
-        model.pointer_drag_autoscroll(160.0, 80.0, 32.0, 18.0, metrics);
-        assert!(model.editor(key).unwrap().scroll_x > 0.0);
-        assert!(model.editor(key).unwrap().scroll_y > 0.0);
-
-        model.accessibility_action(ControlAccessibilityAction::SelectAll);
-        model.accessibility_action(ControlAccessibilityAction::ReplaceSelection(
-            "accessible".into(),
-        ));
-        assert_eq!(model.control(key).unwrap().value, "accessible");
-        model.accessibility_action(ControlAccessibilityAction::Undo);
-        assert_eq!(
-            model.control(key).unwrap().value,
-            "one two three four five\nsecond line"
-        );
-    }
-
-    #[test]
-    fn maxlength_is_live_unicode_aware_and_number_selection_is_restricted() {
-        let tree = parse_browser_render_tree(
-            "<input id='text' maxlength='4' value='é'>\
-             <input id='number' type='number' maxlength='1' inputmode='decimal' value='3'>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let text = "control:0:id:text";
-        let number = "control:1:id:number";
-
-        model.focus(text);
-        model.text_input("abcde");
-        assert_eq!(model.control(text).unwrap().value, "éabc");
-        model.set_selection(text, 1, 4);
-        model.text_input("xyzw");
-        assert_eq!(model.control(text).unwrap().value, "éxyz");
-
-        assert_eq!(model.set_selection(number, 0, 1), None);
-        let state = model.value_state(number).unwrap();
-        assert!(!state.selection_supported);
-        assert_eq!(state.input_mode.as_deref(), Some("decimal"));
-        assert_eq!(state.value, "3");
-    }
-
-    #[test]
-    fn typed_value_states_report_email_url_and_number_diagnostics() {
-        let tree = parse_browser_render_tree(
-            "<input id='mail' type='email' value='not mail'>\
-             <input id='site' type='url' value='http://['>\
-             <input id='count' type='number' value='3' min='0' max='10' step='2'>\
-             <input id='any' type='number' value='3.5' step='any'>",
-        )
-        .unwrap();
-        let model = BrowserControlModel::from_render_tree(&tree);
-
-        for key in ["control:0:id:mail", "control:1:id:site"] {
-            assert_eq!(
-                model.value_state(key).unwrap().diagnostics[0].code,
-                "type-mismatch"
-            );
-        }
-        let number = model.value_state("control:2:id:count").unwrap();
-        assert_eq!(number.numeric_value, Some(3.0));
-        assert_eq!(number.minimum, Some(0.0));
-        assert_eq!(number.maximum, Some(10.0));
-        assert_eq!(number.step, Some(2.0));
-        assert_eq!(number.diagnostics[0].code, "step-mismatch");
-        assert!(model.value_state("control:3:id:any").unwrap().is_valid());
-    }
-
-    #[test]
-    fn number_keyboard_and_accessibility_steps_align_clamp_and_undo() {
-        let tree = parse_browser_render_tree(
-            "<input id='count' type='number' value='3' min='0' max='6' step='2'>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let key = "control:0:id:count";
-        model.focus(key);
-
-        model.key_down(ControlKey::ArrowUp);
-        assert_eq!(model.control(key).unwrap().value, "4");
-        model.accessibility_action(ControlAccessibilityAction::Increment);
-        assert_eq!(model.control(key).unwrap().value, "6");
-        assert_eq!(
-            model.accessibility_action(ControlAccessibilityAction::Increment),
-            None
-        );
-        model.accessibility_action(ControlAccessibilityAction::Decrement);
-        assert_eq!(model.control(key).unwrap().value, "4");
-        model.accessibility_action(ControlAccessibilityAction::SetValue("invalid".into()));
-        assert_eq!(
-            model.value_state(key).unwrap().diagnostics[0].code,
-            "bad-input"
-        );
-        model.accessibility_action(ControlAccessibilityAction::Increment);
-        assert_eq!(model.control(key).unwrap().value, "0");
-        model.accessibility_action(ControlAccessibilityAction::Undo);
-        assert_eq!(model.control(key).unwrap().value, "invalid");
-    }
-
-    #[test]
-    fn multi_select_skips_disabled_options_and_exposes_accessible_choice_state() {
-        let tree = parse_browser_render_tree(
-            "<select id='tags' name='tag' multiple>\
-             <option value='a' selected>A</option>\
-             <optgroup label='locked' disabled><option value='b' selected>B</option></optgroup>\
-             <option value='c'>C</option><option value='d' disabled>D</option>\
-             </select>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let key = "control:0:id:tags";
-
-        let state = model.choice_state(key).unwrap();
-        assert_eq!(state.role, "listbox");
-        assert_eq!(state.options.len(), 4);
-        assert!(state.options[1].disabled);
-        assert!(state.options[3].disabled);
-        assert_eq!(model.selected_values(key).unwrap(), vec!["a"]);
-
-        model.focus(key);
-        model.key_down_with_shift(ControlKey::ArrowDown, true);
-        assert_eq!(model.control(key).unwrap().selected_indices, vec![0, 2]);
-        assert_eq!(model.selected_values(key).unwrap(), vec!["a", "c"]);
-        assert_eq!(
-            model.select_option(key, 3, false, true),
-            None,
-            "disabled options never enter the selection reducer"
-        );
-        model.accessibility_action(ControlAccessibilityAction::SelectOption {
-            index: 2,
-            extend: false,
-            toggle: true,
-        });
-        assert_eq!(model.selected_values(key).unwrap(), vec!["a"]);
-    }
-
-    #[test]
-    fn checkbox_radio_and_range_actions_share_one_non_text_reducer() {
-        let tree = parse_browser_render_tree(
-            "<input id='check' type='checkbox'>\
-             <input id='one' type='radio' name='mode' checked>\
-             <input id='two' type='radio' name='mode' disabled>\
-             <input id='three' type='radio' name='mode'>\
-             <input id='level' type='range' min='0' max='10' step='2' value='3'>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-
-        let checkbox = "control:0:id:check";
-        model.focus(checkbox);
-        model.accessibility_action(ControlAccessibilityAction::SetIndeterminate(true));
-        assert!(model.choice_state(checkbox).unwrap().indeterminate);
-        model.accessibility_action(ControlAccessibilityAction::Toggle);
-        let check_state = model.choice_state(checkbox).unwrap();
-        assert_eq!(check_state.checked, Some(true));
-        assert!(!check_state.indeterminate);
-
-        model.focus("control:1:id:one");
-        model.key_down(ControlKey::ArrowRight);
-        assert_eq!(model.focused_key(), Some("control:3:id:three"));
-        assert!(model.control("control:3:id:three").unwrap().checked);
-        assert!(!model.control("control:1:id:one").unwrap().checked);
-
-        let range = "control:4:id:level";
-        model.focus(range);
-        assert_eq!(model.control(range).unwrap().value, "4");
-        model.key_down(ControlKey::ArrowRight);
-        assert_eq!(model.control(range).unwrap().value, "6");
-        model.accessibility_action(ControlAccessibilityAction::SetValue("9".into()));
-        assert_eq!(model.control(range).unwrap().value, "10");
-        model.key_down(ControlKey::Home);
-        let range_state = model.choice_state(range).unwrap();
-        assert_eq!(range_state.role, "slider");
-        assert_eq!(range_state.value, Some(0.0));
-        assert_eq!(range_state.minimum, Some(0.0));
-        assert_eq!(range_state.maximum, Some(10.0));
-        assert_eq!(range_state.step, Some(2.0));
-    }
-
-    #[test]
-    fn temporal_and_color_values_share_normalization_diagnostics_and_actions() {
-        let tree = parse_browser_render_tree(
-            "<input id='day' type='date' value='2024-01-02' min='2024-01-01' max='2024-01-09' step='2'>\
-             <input id='month' type='month' value='2024-7'>\
-             <input id='week' type='week' value='2020-W53'>\
-             <input id='clock' type='time' value='09:30:05.120' step='0.5'>\
-             <input id='local' type='datetime-local' value='2024-02-29T09:30'>\
-             <input id='ink' type='color' value='#A0b1C2'>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-
-        let day = "control:0:id:day";
-        let day_state = model.value_state(day).unwrap();
-        assert!(!day_state.selection_supported);
-        assert_eq!(day_state.value_text.as_deref(), Some("2024-01-02"));
-        assert_eq!(day_state.diagnostics[0].code, "step-mismatch");
-        model.focus(day);
-        model.key_down(ControlKey::ArrowUp);
-        assert_eq!(model.control(day).unwrap().value, "2024-01-03");
-        model.accessibility_action(ControlAccessibilityAction::Increment);
-        assert_eq!(model.control(day).unwrap().value, "2024-01-05");
-        model.key_down(ControlKey::End);
-        assert_eq!(model.control(day).unwrap().value, "2024-01-09");
-
-        assert_eq!(model.control("control:1:id:month").unwrap().value, "");
-        assert_eq!(
-            model.control("control:2:id:week").unwrap().value,
-            "2020-W53"
-        );
-        assert_eq!(
-            model.control("control:3:id:clock").unwrap().value,
-            "09:30:05.12"
-        );
-        assert_eq!(
-            model.control("control:4:id:local").unwrap().value,
-            "2024-02-29T09:30"
-        );
-
-        let color = "control:5:id:ink";
-        assert_eq!(model.control(color).unwrap().value, "#a0b1c2");
-        model.focus(color);
-        model.accessibility_action(ControlAccessibilityAction::SetValue("#00FF7f".into()));
-        let color_state = model.value_state(color).unwrap();
-        assert_eq!(color_state.value_text.as_deref(), Some("#00ff7f"));
-        assert!(color_state.is_valid());
-        assert_eq!(
-            model.accessibility_action(ControlAccessibilityAction::SetValue("blue".into())),
-            None
-        );
-    }
-
-    #[test]
-    fn temporal_metadata_diagnostics_are_reusable() {
-        let tree = parse_browser_render_tree(
-            "<input id='day' type='date' value='2024-06-01' min='bad' max='2024-05-01' step='zero'>",
-        )
-        .unwrap();
-        let model = BrowserControlModel::from_render_tree(&tree);
-        let state = model.value_state("control:0:id:day").unwrap();
-        assert_eq!(
-            state
-                .diagnostics
-                .iter()
-                .map(|diagnostic| diagnostic.code)
-                .collect::<Vec<_>>(),
-            vec!["invalid-minimum", "invalid-step", "range-overflow"]
-        );
-    }
-
-    #[test]
-    fn file_picker_contract_filters_without_retaining_host_paths() {
-        let tree = coding_adventures_html_parser::parse_browser_render_tree(
-            "<form id='upload'><input id='asset' name='asset' type='file' accept='image/*,.txt' multiple></form>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let key = "control:0:id:asset";
-        assert_eq!(model.control(key).unwrap().kind, ControlKind::File);
-        assert_eq!(
-            model.pointer_activate(key),
-            Some(ControlEffect::FilePickerRequested(
-                ControlFilePickerRequest {
-                    key: key.into(),
-                    accept: vec![
-                        FileAcceptFilter::MediaRange("image".into()),
-                        FileAcceptFilter::Extension(".txt".into()),
-                    ],
-                    multiple: true,
-                }
-            ))
-        );
-
-        model.apply_file_selection(
-            key,
-            vec![
-                HostFileSelection::new(
-                    "host:1",
-                    "/private/user/photo.PNG",
-                    Some("IMAGE/PNG; charset=binary".into()),
-                    vec![1, 2, 3],
-                ),
-                HostFileSelection::new(
-                    "host:2",
-                    "notes.txt",
-                    Some("text/plain".into()),
-                    b"notes".to_vec(),
-                ),
-                HostFileSelection::new(
-                    "host:3",
-                    "program.exe",
-                    Some("application/octet-stream".into()),
-                    vec![0],
-                ),
-            ],
-        );
-        let state = model.file_state(key).unwrap();
-        assert_eq!(
-            state
-                .files
-                .iter()
-                .map(|file| file.name.as_str())
-                .collect::<Vec<_>>(),
-            vec!["photo.PNG", "notes.txt"]
-        );
-        assert_eq!(state.value_text, "2 files selected");
-        assert_eq!(state.diagnostics[0].code, "accept-mismatch");
-        assert!(!model.control(key).unwrap().value.contains("private"));
-
-        model.apply_file_selection(
-            key,
-            vec![
-                HostFileSelection::new(
-                    "host:large-1",
-                    "one.txt",
-                    Some("text/plain".into()),
-                    vec![0; 9 * 1024 * 1024],
-                ),
-                HostFileSelection::new(
-                    "host:large-2",
-                    "two.txt",
-                    Some("text/plain".into()),
-                    vec![0; 9 * 1024 * 1024],
-                ),
-            ],
-        );
-        let bounded = model.file_state(key).unwrap();
-        assert_eq!(bounded.files.len(), 1);
-        assert_eq!(bounded.diagnostics[0].code, "selection-too-large");
-
-        model.reset_form(Some("upload"), Some(0));
-        assert!(model.file_state(key).unwrap().files.is_empty());
-        assert_eq!(
-            model.file_state(key).unwrap().value_text,
-            "No file selected"
-        );
-    }
-
-    #[test]
-    fn dirty_default_state_survives_edits_and_clears_on_reset() {
-        let tree = parse_browser_render_tree(
-            "<form id='profile'><input id='name' name='name' value='Ada'>\
-             <input id='news' name='news' type='checkbox' checked></form>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let name = "control:0:id:name";
-        let news = "control:1:id:news";
-        assert!(!model.default_state(name).unwrap().dirty_value);
-
-        model.focus(name);
-        model.set_selection(name, 0, 3);
-        model.text_input("Grace");
-        model.pointer_activate(news);
-        assert!(model.default_state(name).unwrap().dirty_value);
-        assert!(model.default_state(news).unwrap().dirty_checkedness);
-        assert_eq!(model.default_state(name).unwrap().default_value, "Ada");
-
-        model.reset_form(Some("profile"), Some(0));
-        let name_state = model.default_state(name).unwrap();
-        assert_eq!(name_state.value, "Ada");
-        assert!(!name_state.dirty_value);
-        assert!(model.default_state(news).unwrap().checked);
-        assert!(!model.default_state(news).unwrap().dirty_checkedness);
-    }
-
-    #[test]
-    fn autofill_groups_fields_and_emits_input_before_change() {
-        let tree = parse_browser_render_tree(
-            "<form autocomplete='on'>\
-             <input id='given' name='given-name' autocomplete='section-contact shipping given-name'>\
-             <input id='password' type='password' autocomplete='current-password'>\
-             <select id='country' name='country' autocomplete='section-contact country-name'>\
-             <option>GB</option><option>US</option></select></form>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let descriptors = model.autofill_descriptors();
-        assert_eq!(descriptors[0].section.as_deref(), Some("section-contact"));
-        assert_eq!(descriptors[0].address_type.as_deref(), Some("shipping"));
-        assert_eq!(descriptors[0].purpose, "given-name");
-        assert!(descriptors[1].sensitive);
-
-        let outcome = model.apply_autofill(&ControlAutofillTransaction {
-            privacy: ControlStatePrivacy::Public,
-            values: vec![
-                ControlAutofillValue {
-                    section: Some("section-contact".into()),
-                    purpose: "given-name".into(),
-                    value: "Grace".into(),
-                },
-                ControlAutofillValue {
-                    section: None,
-                    purpose: "current-password".into(),
-                    value: "secret".into(),
-                },
-                ControlAutofillValue {
-                    section: Some("section-contact".into()),
-                    purpose: "country-name".into(),
-                    value: "US".into(),
-                },
-            ],
-        });
-        assert_eq!(model.control("control:0:id:given").unwrap().value, "Grace");
-        assert_eq!(model.control("control:1:id:password").unwrap().value, "");
-        assert_eq!(model.control("control:2:id:country").unwrap().value, "US");
-        assert_eq!(outcome.effects.len(), 2);
-        assert_eq!(
-            outcome
-                .events
-                .iter()
-                .map(|event| event.kind)
-                .collect::<Vec<_>>(),
-            vec![
-                ControlMutationEventKind::Input,
-                ControlMutationEventKind::Change,
-                ControlMutationEventKind::Input,
-                ControlMutationEventKind::Change,
-            ]
-        );
-    }
-
-    #[test]
-    fn history_snapshot_restores_native_state_and_custom_callbacks() {
-        let source = "<form><input id='query' name='search' value='before'>\
-                      <x-rating id='rating' name='rating'></x-rating></form>";
-        let tree = parse_browser_render_tree(source).unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let custom_key = model.form_associated_custom_elements()[0].key.clone();
-        model
-            .attach_form_associated_custom_element(&custom_key)
-            .unwrap();
-        model
-            .set_custom_element_form_value(
-                &custom_key,
-                Some(CustomElementFormValue::Text("4".into())),
-                Some(CustomElementFormValue::Text("restore:4".into())),
-            )
-            .unwrap();
-        model.take_custom_element_lifecycle_events();
-        model.focus("control:0:id:query");
-        model.set_selection("control:0:id:query", 0, 6);
-        model.text_input("saved");
-        let snapshot = model.capture_state(ControlStatePrivacy::Public);
-
-        model.set_selection("control:0:id:query", 0, 5);
-        model.text_input("later");
-        model.restore_state(&snapshot);
-        assert_eq!(model.control("control:0:id:query").unwrap().value, "saved");
-        assert!(matches!(
-            model.take_custom_element_lifecycle_events().as_slice(),
-            [CustomElementLifecycleEvent::FormStateRestore {
-                mode: CustomElementStateRestoreMode::Restore,
-                state: CustomElementFormValue::Text(state),
-                ..
-            }] if state == "restore:4"
-        ));
-    }
-
-    #[test]
-    fn history_snapshot_never_persists_custom_file_payloads() {
-        let tree = parse_browser_render_tree(
-            "<form><x-upload id='upload' name='upload'></x-upload></form>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let custom_key = model.form_associated_custom_elements()[0].key.clone();
-        model
-            .attach_form_associated_custom_element(&custom_key)
-            .unwrap();
-        model
-            .set_custom_element_form_value(
-                &custom_key,
-                None,
-                Some(CustomElementFormValue::File(HostFileSelection::new(
-                    "opaque-file",
-                    "secret.txt",
-                    Some("text/plain".into()),
-                    b"not history state".to_vec(),
-                ))),
-            )
-            .unwrap();
-
-        let snapshot = model.capture_state(ControlStatePrivacy::Credentials);
-
-        assert!(snapshot.custom_elements.is_empty());
-        assert_eq!(snapshot.diagnostics[0].code, "state-file-omitted");
-        assert_eq!(
-            snapshot.diagnostics[0].key.as_deref(),
-            Some(custom_key.as_str())
-        );
-    }
-
-    #[test]
-    fn datalist_queries_and_picker_transactions_share_typed_value_policy() {
-        let tree = parse_browser_render_tree(
-            "<input id='city' list='cities'><datalist id='cities'>\
-             <option value='SFO' label='San Francisco'>Bay Area</option>\
-             <option value='SEA'>Seattle</option><option value='SFO'>Duplicate</option>\
-             <option value='PDX' disabled>Portland</option></datalist>\
-             <input id='count' type='number' min='0' max='10' step='2' list='counts'>\
-             <datalist id='counts'><option value='4'><option value='3'><option value='many'></datalist>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let city = "control:0:id:city";
-        let count = "control:1:id:count";
-
-        model.open_suggestions(city, "bay", 8).unwrap();
-        let state = model.suggestion_state(city).unwrap();
-        assert_eq!(state.options.len(), 1);
-        assert_eq!(state.options[0].value, "SFO");
-        assert!(state.to_host_json().contains("\"sourceIndex\":0"));
-
-        model.open_suggestions(city, "", 1).unwrap();
-        assert_eq!(model.suggestion_state(city).unwrap().options.len(), 1);
-        assert_eq!(
-            model.suggestion_state(city).unwrap().diagnostics[0].code,
-            "result-limit"
-        );
-
-        model.open_suggestions(count, "", 8).unwrap();
-        assert_eq!(
-            model
-                .suggestion_state(count)
-                .unwrap()
-                .options
-                .iter()
-                .map(|option| option.value.as_str())
-                .collect::<Vec<_>>(),
-            vec!["4"]
-        );
-
-        model.focus(city).unwrap();
-        model
-            .apply_suggestion_picker_action(city, ControlSuggestionPickerAction::Cancel)
-            .unwrap();
-        model.key_down(ControlKey::ArrowDown).unwrap();
-        assert_eq!(
-            model.focused_suggestion_state().unwrap().active_index,
-            Some(0)
-        );
-        model
-            .accessibility_action(ControlAccessibilityAction::MoveSuggestion { forward: true })
-            .unwrap();
-        assert_eq!(
-            model.focused_suggestion_state().unwrap().active_index,
-            Some(1)
-        );
-        assert_eq!(
-            model.key_down(ControlKey::Enter),
-            Some(ControlEffect::SuggestionCommitted {
-                key: city.into(),
-                value: "SEA".into(),
-            })
-        );
-        assert_eq!(model.control(city).unwrap().value, "SEA");
-        assert!(model.default_state(city).unwrap().dirty_value);
-        assert!(!model.focused_suggestion_state().unwrap().open);
-    }
-
-    #[test]
-    fn constrained_focus_traversal_skips_controls_outside_the_projection() {
-        let tree = parse_browser_render_tree(
-            "<button id='before'>Before</button><button id='inside'>Inside</button>\
-             <button id='after'>After</button>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let projected = vec!["control:1:id:inside".to_string()];
-
-        assert_eq!(
-            model.focus_next_in(&projected, false),
-            Some(ControlEffect::Focused("control:1:id:inside".into()))
-        );
-        assert_eq!(
-            model.focus_next_in(&projected, true),
-            Some(ControlEffect::Focused("control:1:id:inside".into()))
-        );
-    }
-
-    #[test]
-    fn output_dependencies_recalculate_and_reset_transactionally() {
-        let mut tree = parse_browser_render_tree(
-            "<form id='calc'><input id='a' value='2'><input id='b' value='3'>\
-             <output id='sum' for='a b' value='ignored'>waiting</output></form>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        let output = "live:0:id:sum";
-        assert_eq!(model.live_value_state(output).unwrap().text, "waiting");
-        assert_eq!(
-            model
-                .output_dependencies(output)
-                .iter()
-                .map(|dependency| (dependency.id.as_str(), dependency.value.as_str()))
-                .collect::<Vec<_>>(),
-            vec![("a", "2"), ("b", "3")]
-        );
-
-        model.focus("control:0:id:a").unwrap();
-        model
-            .accessibility_action(ControlAccessibilityAction::SetValue("7".into()))
-            .unwrap();
-        assert_eq!(
-            model.recalculate_output(output, |values| {
-                values
-                    .iter()
-                    .filter_map(|value| value.value.parse::<i32>().ok())
-                    .sum::<i32>()
-                    .to_string()
-            }),
-            Some(ControlEffect::LiveValueChanged {
-                key: output.into(),
-                value: "10".into(),
-            })
-        );
-        model.sync_render_tree(&mut tree);
-        assert_eq!(model.live_value_state(output).unwrap().text, "10");
-
-        model.reset_form(Some("calc"), Some(0));
-        assert_eq!(model.live_value_state(output).unwrap().text, "waiting");
-    }
-
-    #[test]
-    fn meter_and_progress_publish_normalized_accessibility_state() {
-        let tree = parse_browser_render_tree(
-            "<meter id='health' min='0' max='10' low='3' high='7' optimum='9' value='2'>Low</meter>\
-             <progress id='download' max='20'>Loading</progress>",
-        )
-        .unwrap();
-        let mut model = BrowserControlModel::from_render_tree(&tree);
-        assert_eq!(
-            model.recalculate_output("live:0:id:health", |_| {
-                panic!("meter must not invoke an output calculator")
-            }),
-            None
-        );
-        let meter = model.live_value_state("live:0:id:health").unwrap();
-        assert_eq!(meter.value, Some(2.0));
-        assert_eq!(meter.position, Some(0.2));
-        assert_eq!(meter.meter_region, Some(MeterValueRegion::EvenLessGood));
-        assert_eq!(meter.value_text, "2 of 10");
-
-        let progress = model.live_value_state("live:1:id:download").unwrap();
-        assert!(progress.indeterminate);
-        assert_eq!(progress.position, None);
-        assert_eq!(progress.value_text, "indeterminate");
-
-        model
-            .set_live_value("live:1:id:download", Some("25"))
-            .unwrap();
-        let progress = model.live_value_state("live:1:id:download").unwrap();
-        assert_eq!(progress.value, Some(20.0));
-        assert_eq!(progress.position, Some(1.0));
-        assert!(model
-            .live_value_states_host_json()
-            .contains("\"kind\":\"progress\""));
-    }
-}
+mod tests;

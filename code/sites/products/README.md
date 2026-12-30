@@ -79,6 +79,23 @@ npx tsc --noEmit
 npm run deploy:dry-run   # needs GITHUB_TOKEN; lists writes, touches nothing
 ```
 
+CI publishes with `code/scripts/deploy_forme_pages.py`, not `forme deploy`, so
+no npm code runs beside the token that can write to the repository. It may only
+touch `products/`, `factory/` and `about/`; a new top-level output directory
+needs a matching `--allow` in `.github/workflows/deploy-products.yml`.
+
+Each publish also records the workflow file and run number in
+`.forme/publish-order/products.json` on `gh-pages`, so that a re-run of an older
+run is skipped with a warning instead of rolling the site back:
+
+- Every run therefore commits to `gh-pages` and triggers a Pages build.
+  This includes the daily scheduled run.
+- To roll the site back, revert on `main`.
+- Re-runs of runs created before the publisher was introduced use the old
+  workflow, which has no such guard.
+- After renaming the workflow file, or renaming or transferring the repository,
+  delete that record on `gh-pages`; until then the deploy fails.
+
 `npm run build` runs Forme with `--max-old-space-size=4096`. The site has about
 2,200 pages, all built in one process, and the peak is above V8's default heap
 on some runners (macOS). Raise the limit there rather than with an inline

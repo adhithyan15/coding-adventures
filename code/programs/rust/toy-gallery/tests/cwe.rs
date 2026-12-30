@@ -21,13 +21,13 @@
 
 mod support;
 
-use gallery_corpus::{ByteStore, StoreError};
-use image_oracle::{Decoded, Refusal};
+use gallery_corpus::{ByteStore, Format, StoreError};
+use image_oracle::{CodecUnderTest, Decoded, Refusal};
 use image_oracle_process::{ProcessOutput, ProcessRequest, ProcessRunner, RunError, Tool};
 use support::{corpus_dir, gif, picture, scratch, At, FakeHost, Fixed, Shelf};
 use toy_gallery::app::{ingest, thumbnail, GalleryLimits, GalleryStore, IngestError, Upload};
 use toy_gallery::cli::{run, ToolPaths};
-use toy_gallery::codecs::{Gif, Jpeg};
+use toy_gallery::codecs::{Gif, Jpeg, Png};
 use toy_gallery::host::{open_for_read, read_regular_with, DirStore, SystemRunner};
 use toy_gallery::probe::declared_pixels;
 
@@ -388,6 +388,7 @@ fn runner_for(djpeg: &str) -> SystemRunner {
         djpeg: Some(djpeg.to_string()),
         giftext: None,
         giftopnm: None,
+        pngtopam: None,
     })
 }
 
@@ -452,11 +453,19 @@ fn cwe_426_a_tool_named_by_a_relative_path_is_not_run() {
     assert!(!marker.exists());
 }
 
-/// A "decoder" that prints its environment: the program to run, the arguments
-/// to give it, and the variables that program creates for itself.
+/// A "decoder" that prints its environment: the program to run, and the
+/// variables its interpreter creates for itself.
+///
+/// The printer has to be a **program that ignores its arguments**, not a
+/// command line. The runner passes on only the tool's own constant argument
+/// list (CWE-88) and reports anything else as `RunError::Spawn` before it
+/// starts a child. This test once ran `cmd.exe /C set` on Windows; when that
+/// argument check arrived, the Windows half failed with `Spawn` while the Unix
+/// half, which already passed `Tool::Djpeg.args()`, stayed green. So each
+/// platform now writes a script holding the command and runs it with exactly
+/// the arguments `djpeg` would get.
 struct Printer {
     program: String,
-    args: &'static [&'static str],
     own: &'static [&'static str],
 }
 
@@ -465,20 +474,21 @@ struct Printer {
 fn environment_printer(dir: &std::path::Path) -> Printer {
     Printer {
         program: script(dir, "env", "exec /usr/bin/env"),
-        args: Tool::Djpeg.args(),
         own: &["PWD", "SHLVL", "_"],
     }
 }
 
-/// `cmd.exe /C set`, found through our own `SystemRoot` and named absolutely.
-/// Given an empty environment, `cmd` sets the three names itself.
+/// A batch file running `set`. Windows cannot execute a batch file directly:
+/// the standard library sees the `.cmd` suffix and starts `cmd.exe` from the
+/// system directory, without searching `PATH`, so the runner's empty
+/// environment is enough (not even `SystemRoot` is passed). Given an empty
+/// environment, `cmd` sets the three names itself.
 #[cfg(not(unix))]
-fn environment_printer(_: &std::path::Path) -> Printer {
-    let root = std::env::var_os("SystemRoot").unwrap();
-    let cmd = std::path::Path::new(&root).join("System32").join("cmd.exe");
+fn environment_printer(dir: &std::path::Path) -> Printer {
+    let path = dir.join("env.cmd");
+    std::fs::write(&path, "@echo off\r\nset\r\n").unwrap();
     Printer {
-        program: cmd.to_string_lossy().into_owned(),
-        args: &["/C", "set"],
+        program: path.to_string_lossy().into_owned(),
         own: &["COMSPEC", "PATHEXT", "PROMPT"],
     }
 }
@@ -492,21 +502,23 @@ fn cwe_426_a_tool_inherits_none_of_our_environment() {
         assert!(std::env::var_os(sentinel).is_some(), "{sentinel}");
     }
     let printer = environment_printer(&scratch("cwe426env"));
-    let asked = ProcessRequest {
-        args: printer.args,
-        ..request()
-    };
-    let output = run_retrying(&runner_for(&printer.program), &asked).unwrap();
-    // It ran to the end, so an empty list below means an empty environment.
+    let output = run_script(&runner_for(&printer.program)).unwrap();
     assert_eq!(output.status, Some(0));
     let text = String::from_utf8(output.stdout).unwrap();
-    let inherited: Vec<&str> = text
-        .lines()
-        .filter(|line| {
-            let name = line.split('=').next().unwrap_or_default();
-            !printer.own.iter().any(|own| name.eq_ignore_ascii_case(own))
-        })
-        .collect();
+    let name_of = |line: &str| line.split('=').next().unwrap_or_default().to_string();
+    let is_own = |line: &&str| {
+        let name = name_of(line);
+        printer.own.iter().any(|own| name.eq_ignore_ascii_case(own))
+    };
+    // Positive control: the interpreter's first own variable is in the output,
+    // so the printer really did list an environment. Without this, a printer
+    // that printed nothing would pass the check below.
+    assert!(
+        text.lines()
+            .any(|line| name_of(line).eq_ignore_ascii_case(printer.own[0])),
+        "{text:?}"
+    );
+    let inherited: Vec<&str> = text.lines().filter(|line| !is_own(line)).collect();
     assert!(inherited.is_empty(), "{inherited:?}");
 }
 
@@ -706,4 +718,39 @@ fn cwe_250_no_program_is_asked_for_unless_the_user_names_one() {
     assert_eq!(run(&args, &host, &mut out), 1, "{out:?}");
     assert!(host.tools.borrow().is_empty());
     assert!(host.shelf.calls.borrow().is_empty(), "check writes nothing");
+}
+
+/// The size guard must find `IHDR` even when it is not the first chunk: the
+/// decoder takes it wherever it is.
+#[test]
+fn cwe_789_a_png_size_behind_a_leading_chunk_is_still_guarded() {
+    let chunk = |name: &[u8], data: &[u8]| {
+        let length = u32::try_from(data.len()).unwrap().to_be_bytes();
+        let crc = zip::crc32(&[name, data].concat(), 0).to_be_bytes();
+        [&length[..], name, data, &crc].concat()
+    };
+    let header = [&[0, 1, 0, 0, 0, 1, 0, 0][..], &[8, 6, 0, 0, 0]].concat();
+    let text = chunk(b"tEXt", b"a\0b");
+    let file = [
+        b"\x89PNG\r\n\x1a\n".to_vec(),
+        text,
+        chunk(b"IHDR", &header),
+        chunk(b"IEND", b""),
+    ]
+    .concat();
+    assert_eq!(declared_pixels(Format::Png, &file), 1 << 32);
+    let codec = Png {
+        max_pixels: 1 << 24,
+    };
+    assert_eq!(
+        codec.decode(&file).unwrap_err().message(),
+        "declared size over the gallery limit"
+    );
+    // Every prefix, and a chunk length past the end, return.
+    for end in 0..file.len() {
+        let _ = declared_pixels(Format::Png, &file[..end]);
+    }
+    let mut huge = file.clone();
+    huge[8..12].copy_from_slice(&u32::MAX.to_be_bytes());
+    assert_eq!(declared_pixels(Format::Png, &huge), 0);
 }
