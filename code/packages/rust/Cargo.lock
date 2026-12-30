@@ -15372,6 +15372,7 @@ dependencies = [
 name = "stream-reactor"
 version = "0.1.0"
 dependencies = [
+ "socket2 0.5.10",
  "transport-platform",
 ]
 
