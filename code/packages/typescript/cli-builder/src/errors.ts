@@ -177,7 +177,10 @@ export interface ParseError {
   readonly message: string;
   /** Optional fuzzy-match suggestion or corrective hint. */
   readonly suggestion?: string;
-  /** What was typed, raw and unescaped. Never part of `message`. */
+  /**
+   * What was typed, raw and unescaped. Never part of `message`.
+   * Diagnostics in `ParseErrors` expose it only as a non-enumerable field.
+   */
   readonly value?: string;
   /** The command_path where this error was detected. */
   readonly context: string[];
@@ -230,7 +233,20 @@ export class ParseErrors extends CliBuilderError {
           (truncated ? "\n  (more errors are not shown)" : "");
     super(summary);
     this.name = "ParseErrors";
-    this.errors = errors;
+    this.errors = errors.map((error) => {
+      const { value } = error;
+      if (value === undefined) return error;
+      // Read the declared fields so accessor-backed diagnostics are preserved.
+      // Keep the raw input out of ordinary logs without modifying the caller.
+      const { errorType, message, context, suggestion } = error;
+      const diagnostic: ParseError = {
+        errorType,
+        message,
+        context,
+        ...(suggestion === undefined ? {} : { suggestion }),
+      };
+      return Object.defineProperty(diagnostic, "value", { value, enumerable: false });
+    });
     this.truncated = truncated;
     Object.setPrototypeOf(this, new.target.prototype);
   }

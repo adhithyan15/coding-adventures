@@ -7,6 +7,7 @@
  * 3. ParseErrors — collects multiple errors, combined message, single-error message
  */
 
+import { inspect } from "node:util";
 import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { CliBuilderError, SpecError, ParseErrors } from "@coding-adventures/cli-builder/src/errors.js";
 import type { ParseError } from "@coding-adventures/cli-builder/src/errors.js";
@@ -149,6 +150,39 @@ describe("ParseErrors", () => {
     const err = new ParseErrors(multipleErrors);
     expect(err.errors).toHaveLength(3);
     expect(err.errors[0].errorType).toBe("unknown_flag");
+  });
+
+  it("keeps raw values available explicitly and out of ordinary logs", () => {
+    const rawValue = "example-input-marker";
+    const diagnostic = Object.freeze({ ...singleError, value: rawValue });
+    const err = new ParseErrors([diagnostic, multipleErrors[1]]);
+
+    expect(err.errors[0].value).toBe(rawValue);
+    expect(err.errors[1]).toEqual(multipleErrors[1]);
+    expect(Object.keys(err.errors[0])).not.toContain("value");
+    expect(Object.keys(diagnostic)).toContain("value");
+    expect(inspect(err)).not.toContain(rawValue);
+    expect(JSON.stringify(err)).not.toContain(rawValue);
+    expect(JSON.stringify(err)).toContain(diagnostic.errorType);
+  });
+
+  it("preserves declared diagnostic fields exposed by accessors", () => {
+    class FieldDiagnostic implements ParseError {
+      readonly value = "example-accessor-value";
+      get errorType() { return singleError.errorType; }
+      get message() { return singleError.message; }
+      get context() { return singleError.context; }
+      get suggestion() { return "--example"; }
+    }
+
+    const diagnostic = new FieldDiagnostic();
+    const err = new ParseErrors([diagnostic]);
+    expect(err.errors[0].errorType).toBe(diagnostic.errorType);
+    expect(err.errors[0].message).toBe(diagnostic.message);
+    expect(err.errors[0].context).toEqual(diagnostic.context);
+    expect(err.errors[0].suggestion).toBe(diagnostic.suggestion);
+    expect(err.errors[0].value).toBe(diagnostic.value);
+    expect(JSON.stringify(err)).not.toContain(diagnostic.value);
   });
 
   it("single-error message is just the error message (no prefix)", () => {
