@@ -493,3 +493,6 @@ mod tests {
         }
     }
 }
+
+/// Bounded frozen motif CNN lowering to native MatrixIR.
+pub mod motif_cnn;
