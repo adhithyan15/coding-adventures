@@ -36,7 +36,13 @@ an encoded copy or walking its characters in Python. Check each string once
 before writing its canonical JSON token. Non-ASCII strings retain bounded
 UTF-8 byte counting and surrogate rejection. Escape expansion still counts
 toward the aggregate wire cap. The reader retains its lexical, canonical, and
-digest checks.
+digest checks. During lexical scanning, advance across each contiguous run
+of unescaped ASCII from 0x20 through 0x7F, excluding the quote and
+backslash, using its matched span as its UTF-8 byte count. The scanner
+does not copy the run or UTF-8 encode its individual characters. At
+non-ASCII characters, control characters, escapes and closing quotes, use
+the existing checks and refusal order. This does not relax the string or
+aggregate byte caps or change accepted wire bytes.
 
 The versioned schema binds, at minimum:
 
