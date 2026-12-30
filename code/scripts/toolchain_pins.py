@@ -32,8 +32,8 @@ workflow input                        action                 canonical name
 ``ruby-version``                      ruby/setup-ruby        ``ruby``
 ``ghc-version`` / ``cabal-version``   haskell-actions/setup  ``ghc`` / ``cabal``
 ``sdk``                               dart-lang/setup-dart   ``dart``
-``version``                           astral-sh/setup-uv     ``uv``
-``toolchain``                         dtolnay/rust-toolchain ``rust``
+``version``                           local setup-uv         ``uv``
+``toolchain``                         local rust-toolchain   ``rust``
 ``elixir-version`` / ``otp-version``  erlef/setup-beam       pins.json
 ``flutter-version``                   subosito/flutter-action pins.json
 ``dotnet-version``                    actions/setup-dotnet   pins.json
@@ -49,27 +49,50 @@ Shell steps are checked too. ``rustup run stable``, ``+stable``, an undated
 ``nightly`` and an unversioned ``gem install bundler`` all float, so they are
 rejected in workflows, in ``code/scripts/**/*.sh`` and in every BUILD file.
 
-The parser is a deliberately small line scanner rather than a YAML library:
-the contracts job runs with the standard library only, and line numbers are
-what a reviewer needs in the error.
+How workflows are read
+======================
+
+YAML has many ways to write one thing. ``uses : x``, ``"uses": x``,
+``- {uses: x}``, a block scalar, an anchor or a tag all run the same step, and
+a scanner that matches lines of text misses some of them without a word. So the
+workflow is parsed with a real YAML parser and the check walks what GitHub
+would see. It walks the parser's *nodes* rather than ``yaml.safe_load``'s
+objects because a node keeps two things the objects lose: its line number, for
+the error message, and the text as written (``3.10`` stays ``3.10`` instead of
+becoming the number 3.1).
+
+An input that belongs to one action (``toolchain``, uv's ``version``, Dart's
+``sdk``) is read only from that step's ``with:``; the same word under ``env:``
+reaches nothing.
+
+Dependency: this needs PyYAML, as ``check_release_workflow_actions.py`` does.
+Nothing in the repository installs it; the ``contracts`` CI job runs both with
+the runner image's system ``python3``, which ships it.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import re
 import subprocess
 import sys
-import tomllib
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+
+import tomllib
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MISE_TOML = Path("mise.toml")
 PINS_JSON = Path("code/specs/data/toolchain-pins.json")
 WORKFLOWS = Path(".github/workflows")
+
+# Our own composite actions, which replaced third-party Rust and uv setup actions.
+RUST_ACTION = "./.github/actions/rust-toolchain"
+UV_ACTION = "./.github/actions/setup-uv"
 
 # (workflow input key, action that owns it or None for "any") -> canonical name.
 # `None` covers inputs that also appear in a job's `strategy.matrix`, where the
@@ -86,14 +109,14 @@ INPUTS: dict[tuple[str, str | None], str] = {
     ("flutter-version", None): "flutter",
     ("dotnet-version", None): "dotnet",
     ("sdk", "dart-lang/setup-dart"): "dart",
-    ("version", "astral-sh/setup-uv"): "uv",
-    ("toolchain", "dtolnay/rust-toolchain"): "rust",
+    ("version", UV_ACTION): "uv",
+    ("toolchain", RUST_ACTION): "rust",
 }
 
 # Actions that install a toolchain and float unless given an explicit version.
 REQUIRED_INPUT = {
-    "dtolnay/rust-toolchain": "toolchain",
-    "astral-sh/setup-uv": "version",
+    RUST_ACTION: "toolchain",
+    UV_ACTION: "version",
 }
 
 # An exact version: dotted numbers (two or more parts), optionally a
@@ -118,12 +141,9 @@ FLOATING_SHELL = [
      "`gem install bundler` without `--version` floats"),
 ]
 
-KEY_VALUE = re.compile(
-    r"^(?P<indent>\s*)(?:-\s+)?(?P<key>[A-Za-z_][\w-]*):\s*"
-    r"(?P<quote>['\"]?)(?P<value>[^'\"#]*?)(?P=quote)\s*(?:#.*)?$"
-)
-USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(?P<action>[^@\s]+)@")
-LIST_ITEM = re.compile(r"^(?P<indent>\s*)-\s")
+# The one expression a Rust `toolchain:` input may use: the variable whose
+# literal values are checked below. Any other could resolve to any version.
+RUST_VERSION_EXPRESSION = re.compile(r"\$\{\{\s*env\.RUST_VERSION\s*\}\}")
 
 
 class PinError(Exception):
@@ -216,7 +236,7 @@ def canonical_for(name: str, value: str, pins: Pins) -> str | None:
     return wanted
 
 
-# ── Scanning workflows ───────────────────────────────────────────────
+# ── Reading workflows ────────────────────────────────────────────────
 
 
 @dataclass(frozen=True)
@@ -224,88 +244,145 @@ class Input:
     line: int
     key: str
     value: str
-    action: str | None
 
 
-@dataclass
-class Step:
-    action: str | None
-    line: int
-    inputs: list[Input]
+def parse_workflow(text: str) -> yaml.Node | None:
+    """The node tree of a workflow, refusing anything ``safe_load`` refuses.
 
-
-def scan_workflow(text: str) -> tuple[list[Input], list[Step]]:
-    """Return every key/value line with the action of its enclosing step.
-
-    A step is a YAML list item; ``uses:`` anywhere in it names its action. The
-    action is attached to every key in the item, which is what lets
-    ``version:`` mean "uv version" only inside ``astral-sh/setup-uv``.
+    Constructing the document is what rejects unknown tags and applies merge
+    keys (``<<: *name``) to the nodes we then walk.
     """
 
-    inputs: list[Input] = []
-    steps: list[Step] = []
-    stack: list[tuple[int, Step]] = []
-    for number, raw in enumerate(text.splitlines(), start=1):
-        if not raw.strip() or raw.lstrip().startswith("#"):
+    loader = yaml.SafeLoader(text)
+    try:
+        node = loader.get_single_node()
+        if node is not None:
+            loader.construct_document(node)
+        return node
+    finally:
+        loader.dispose()
+
+
+def mapping(node: yaml.Node | None) -> dict[str, yaml.Node]:
+    """``key -> value node`` of a mapping (the last duplicate wins)."""
+
+    if not isinstance(node, yaml.MappingNode):
+        return {}
+    return {k.value: v for k, v in node.value if isinstance(k, yaml.ScalarNode)}
+
+
+def items(node: yaml.Node | None) -> list[yaml.Node]:
+    return node.value if isinstance(node, yaml.SequenceNode) else []
+
+
+def text_of(node: yaml.Node | None) -> str:
+    """A scalar as written; empty for a missing, null or non-scalar node."""
+
+    if not isinstance(node, yaml.ScalarNode) or node.tag.endswith(":null"):
+        return ""
+    return node.value.strip()
+
+
+def scalar_inputs(root: yaml.Node | None) -> Iterator[Input]:
+    """Every ``key: scalar`` (or list of scalars) anywhere, in file order.
+
+    This is what reaches matrix cells, ``env:`` blocks and the inputs of
+    reusable workflows, none of which belong to a particular step. Each node is
+    visited once, so an alias (even a self-referencing one) cannot loop.
+    """
+
+    pending, seen = [root], set()
+    while pending:
+        node = pending.pop()
+        if node is None or id(node) in seen:
             continue
-        indent = len(raw) - len(raw.lstrip())
-        while stack and indent <= stack[-1][0]:
-            stack.pop()
-        item = LIST_ITEM.match(raw)
-        if item:
-            step = Step(None, number, [])
-            steps.append(step)
-            stack.append((len(item.group("indent")), step))
-        uses = USES.match(raw)
-        if uses and stack:
-            stack[-1][1].action = uses.group("action")
-        match = KEY_VALUE.match(raw)
-        if match and match.group("value"):
-            action = stack[-1][1].action if stack else None
-            entry = Input(number, match.group("key"), match.group("value").strip(), action)
-            inputs.append(entry)
-            if stack:
-                stack[-1][1].inputs.append(entry)
-    # The action of a step is known only once its `uses:` line is read, which
-    # may come after some of its keys; rebuild inputs with the final action.
-    resolved: list[Input] = []
-    owner = {id(i): s for s in steps for i in s.inputs}
-    for entry in inputs:
-        step = owner.get(id(entry))
-        resolved.append(Input(entry.line, entry.key, entry.value,
-                              step.action if step else entry.action))
-    return resolved, steps
+        seen.add(id(node))
+        if isinstance(node, yaml.SequenceNode):
+            pending.extend(reversed(node.value))
+        if not isinstance(node, yaml.MappingNode):
+            continue
+        for key, value in node.value:
+            for leaf in items(value) or [value]:
+                if isinstance(key, yaml.ScalarNode) and text_of(leaf):
+                    yield Input(leaf.start_mark.line + 1, key.value, text_of(leaf))
+        pending.extend(reversed([value for _, value in node.value]))
+
+
+def action_name(uses: str) -> str:
+    """One name for every way of writing the same action.
+
+    A local action is a path, so ``./a//b``, ``./a/./b`` and ``./a/x/../b`` are
+    all ``./a/b``. A remote one is ``owner/repo[/path]@ref``; GitHub ignores the
+    case of owner and repository.
+    """
+
+    name = uses.strip()
+    if name.startswith("./"):
+        return "./" + posixpath.normpath(name[2:].lstrip("/"))
+    return name.partition("@")[0].rstrip("/").lower()
 
 
 def check_workflow(path: str, text: str, pins: Pins,
                    seen_deviations: set[tuple[str, str, str]]) -> Iterator[Finding]:
-    inputs, steps = scan_workflow(text)
-    for entry in inputs:
-        name = INPUTS.get((entry.key, entry.action)) or INPUTS.get((entry.key, None))
-        if name is None:
-            continue
-        if entry.value.startswith("${{"):
-            # Resolved from a matrix or env value; those literals are checked
-            # where they are written (matrix keys share the input's name, and
-            # *_VERSION env values are checked below).
-            continue
-        if name == "rust" and entry.value.startswith("nightly"):
-            if entry.value != pins.nightly:
-                yield Finding(path, entry.line,
-                              f"rust nightly {entry.value!r} is not {pins.nightly!r}")
-            continue
-        yield from check_value(path, entry, name, pins, seen_deviations)
+    try:
+        root = parse_workflow(text)
+    except (yaml.YAMLError, ValueError) as error:
+        mark = getattr(error, "problem_mark", None)
+        yield Finding(path, mark.line + 1 if mark else 0,
+                      f"cannot parse this workflow: {' '.join(str(error).split())}")
+        return
 
-    for step in steps:
-        required = REQUIRED_INPUT.get(step.action or "")
-        if required and not any(i.key == required for i in step.inputs):
-            yield Finding(path, step.line,
-                          f"{step.action} without `{required}:` installs a floating version")
-
-    # Workflow-level env such as `RUST_VERSION: "1.97.0"` feeds `${{ env.* }}`.
-    for entry in inputs:
+    # Inputs that mean the same thing wherever they are written.
+    for entry in scalar_inputs(root):
+        # Workflow-level env such as `RUST_VERSION: "1.97.0"` feeds `${{ env.* }}`.
         if entry.key == "RUST_VERSION":
             yield from check_value(path, entry, "rust", pins, seen_deviations)
+        name = INPUTS.get((entry.key, None))
+        # An expression is resolved from a matrix or env value; those literals
+        # are checked where they are written (matrix keys share the input's name).
+        if name and not entry.value.startswith("${{"):
+            yield from check_value(path, entry, name, pins, seen_deviations)
+
+    # Inputs that belong to one action, read from that step's `with:`.
+    document = mapping(root)
+    for job_node in mapping(document.get("jobs")).values():
+        job = mapping(job_node)
+        for step_node in items(job.get("steps")):
+            step = mapping(step_node)
+            action = action_name(text_of(step.get("uses")))
+            options = mapping(step.get("with"))
+            required = REQUIRED_INPUT.get(action)
+            if required and not text_of(options.get(required)):
+                yield Finding(path, step_node.start_mark.line + 1,
+                              f"{action} without `{required}:` installs a floating version")
+            for (key, owner), name in INPUTS.items():
+                value = text_of(options.get(key))
+                if owner != action or not value:
+                    continue
+                entry = Input(options[key].start_mark.line + 1, key, value)
+                if name == "rust":
+                    scopes = (step.get("env"), job.get("env"), document.get("env"))
+                    yield from check_rust(path, entry, scopes, pins, seen_deviations)
+                elif not value.startswith("${{"):
+                    yield from check_value(path, entry, name, pins, seen_deviations)
+
+
+def check_rust(path: str, entry: Input, env_scopes: Iterable[yaml.Node | None],
+               pins: Pins, seen_deviations: set[tuple[str, str, str]]) -> Iterator[Finding]:
+    """The Rust action's `toolchain:`: the pin, the dated nightly or a deviation."""
+
+    if entry.value.startswith("${{"):
+        defined = any("RUST_VERSION" in mapping(scope) for scope in env_scopes)
+        if not (defined and RUST_VERSION_EXPRESSION.fullmatch(entry.value)):
+            yield Finding(path, entry.line,
+                          f"toolchain: {entry.value!r} cannot be checked; write the "
+                          "version, or `${{ env.RUST_VERSION }}` with RUST_VERSION in env")
+    elif entry.value.startswith("nightly"):
+        if entry.value != pins.nightly:
+            yield Finding(path, entry.line,
+                          f"rust nightly {entry.value!r} is not {pins.nightly!r}")
+    else:
+        yield from check_value(path, entry, "rust", pins, seen_deviations)
 
 
 def check_value(path: str, entry: Input, name: str, pins: Pins,

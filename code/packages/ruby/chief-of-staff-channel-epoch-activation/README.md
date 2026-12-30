@@ -60,6 +60,27 @@ activated = store.activate_prepared_epoch(definition, new_epoch)
 reservation = store.reserve_publish_using_active_epoch(definition, request, plaintext)
 ```
 
+## Recovering a publish reservation
+
+Keep the header that `reserve_publish_using_active_epoch` returns. To give that
+publish up, release exactly your own reservation:
+
+```ruby
+reservation = store.reserve_publish_using_active_epoch(definition, request, plaintext)
+# ... the publish fails ...
+abandoned = store.abandon_pending_at(reservation.header.sequence)
+```
+
+`false` means your reservation is no longer the pending one. It does not mean
+"not published". Check the message slot at your sequence before publishing
+again.
+
+The D18T profile also allows retrying a failed commit; this Ruby port has no
+commit step of its own, so there is nothing here to retry.
+
+The unconditional `abandon_pending` is unsafe for recovery: it can clear another
+writer's newer reservation.
+
 `.open` refuses custody whose `durable?` reports false. Use `.open_for_testing`
 with `InMemoryKeyCustody` in tests — that class honestly declares itself
 non-durable, so it cannot be wired into a real channel by accident.

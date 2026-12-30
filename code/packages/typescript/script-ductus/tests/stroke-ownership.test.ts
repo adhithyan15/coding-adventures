@@ -23,7 +23,7 @@
 // After a deliberate change to stroke data, rewrite the pins with
 //
 //     npm run generate:stroke-ownership
-//     (= vitest run tests/stroke-ownership.test.ts --mode write)
+//     (= node ... tests/stroke-ownership.test.ts --write)
 //
 // review the diff — it should touch ONLY the scripts you meant to change —
 // and say in your CHANGELOG.d fragment why each value moved. The write mode is
@@ -48,7 +48,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { describe, it } from "@coding-adventures/test-bootstrap";
+import { expect } from "./support/expect.ts";
 
 import { DUCTUS, type LetterDuctus } from "../src/strokes";
 import {
@@ -62,6 +63,9 @@ import {
 } from "./stroke-ownership-pins";
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// `npm run generate:stroke-ownership` runs this file directly with `--write`.
+const writeMode = process.argv.includes("--write");
+
 const pinDirectory = resolve(packageRoot, "tests/stroke-ownership");
 const ownerNames = [
   "arabic-family",
@@ -175,7 +179,7 @@ describe("stroke ownership migration baseline", () => {
     const measured = measureStrokeOwnershipPins(DUCTUS);
     const files = strokeOwnershipPinFiles(measured);
 
-    if (import.meta.env.MODE === "write") {
+    if (writeMode) {
       mkdirSync(pinDirectory, { recursive: true });
       // Never write through a symlink: not the directory, not a pin file.
       if (!lstatSync(pinDirectory).isDirectory()) throw new Error(`${pinDirectory} is not a real directory`);

@@ -111,8 +111,8 @@ never touches `innerHTML`. One description, two consumers.
 
 The app calls `ductusFilmstrip` and draws the `SvgNode` tree straight into the DOM.
 The book cannot: `human-language-data` is a plain Node CLI, this package needs a
-Vite process (`scriptdata.ts` reads the sharded inventories through a virtual
-module), and this package already depends on that one — so importing it back would
+bundler or the test preload (`scriptdata.ts` reads the sharded inventories
+through a virtual module), and this package already depends on that one — so importing it back would
 close a build-graph cycle.
 
 The two therefore meet on data. `filmstrip-ledger.ts` writes
@@ -205,8 +205,15 @@ book pipeline can take the serialised string instead."* Now it can.
 ## Tests
 
 ```bash
-npm install && npx vitest run
+(cd ../test-bootstrap && npm ci && npm run build)
+bash BUILD
 ```
+
+Node's test runner with `@coding-adventures/test-bootstrap`, no DOM. It needs
+Node 22.15 or newer. `tests/resolve-ts.mjs` supplies what a bundler would: the
+virtual inventory module, JSON imports and `.ts` resolution. `npm test` runs the
+suites; `npm run test:coverage` (what the BUILD runs) also enforces 95% lines,
+88% branches and 95% functions.
 
 Authored paths and their exact geometry/filmstrip evidence use the same owner
 name under `src/strokes/`, `tests/strokes/`, and `tests/ductusview/`. Tamil goes

@@ -17,3 +17,9 @@ shell execution when a later step depends on an earlier one succeeding.
 For repository helper commands, inspect the documented argument vocabulary
 instead of guessing it. For example, lessons use the full category
 `Repo policy / workflow reminders`; the shorthand `workflow` is rejected.
+
+The repository root is not the Rust workspace root. When a batch writes docs
+from the root and then invokes Cargo, either change its declared working
+directory to `code/packages/rust` or pass that workspace's `Cargo.toml` through
+`--manifest-path`. Keep fail-fast execution so a failed formatter cannot be
+mistaken for successful validation of later steps.

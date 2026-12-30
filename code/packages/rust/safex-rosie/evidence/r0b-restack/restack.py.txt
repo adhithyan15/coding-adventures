@@ -1,0 +1,189 @@
+"""Guarded Rosie R0b parent-first restack; default is read-only observation.
+
+Only --apply can mutate the owned R0b worktree, and only after exact PR merge
+and squash/ancestry proofs. --watch never merges, builds, pushes or opens a PR.
+R0c's local/remote branch and its worktree remain frozen. Never reset, amend,
+force-push, auto-resolve conflicts, or repeat a started apply operation.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import time
+
+REPO = Path('/workspace/coding-adventures')
+WT = REPO / '.codex/worktrees/safex-rosie-cpu'
+R0C_WT = REPO / '.codex/worktrees/safex-rosie-classes'
+OUT = Path(__file__).resolve().parent
+REPOSITORY = 'adhithyan15/coding-adventures'
+PR = 24005
+PARENT = '0e79365cd7cf6c5c00c6e61f6d59cf71b2ca0051'
+CHILD = '7c994006e9113356bec4e8f0f47dda12eb0a97b9'
+CHILD_BRANCH = 'warehouse/safex-rosie-cpu-dd33fb87-46e2-46bd-ae43-2e4700333dd6'
+INITIAL_BASE = '7fb488de1bc33a2b995ce683cc6c6d0633e506d7'
+IMPORTED_MAIN = '49609ddb118dcbf307b43a9433c5b88abe2f2fb7'
+R0C = '0c0cae58a035b0db6fb5bbad3f6deaee2877de2d'
+R0C_BRANCH = 'warehouse/safex-rosie-classes-57831667-ffdb-444f-a9b5-f38348945bbe'
+
+
+def output(*args, cwd=REPO):
+    return subprocess.check_output(args, cwd=cwd)
+
+
+def git(*args, cwd=REPO):
+    return output('git', *args, cwd=cwd).decode().strip()
+
+
+def api(endpoint):
+    return json.loads(output('gh', 'api', 'repos/' + REPOSITORY + '/' + endpoint))
+
+
+def parent_identity(info):
+    return {key: info[key] for key in ['state', 'merged', 'merged_at', 'head_sha', 'merge_commit_sha', 'base_ref']}
+
+
+def observe():
+    value = api('pulls/' + str(PR))
+    identity = dict(state=value['state'], merged=value['merged'], merged_at=value['merged_at'],
+                    head_sha=value['head']['sha'], merge_commit_sha=value['merge_commit_sha'],
+                    base_ref=value['base']['ref'])
+    assert identity['head_sha'] == PARENT, 'STOP: exact reviewed parent head changed'
+    assert identity['base_ref'] == 'main' and value['base']['repo']['full_name'] == REPOSITORY
+    assert value['head']['repo']['full_name'] == REPOSITORY
+    runs = api('actions/runs?head_sha=' + PARENT + '&event=pull_request&per_page=100')
+    record = {**identity, 'mergeable': value.get('mergeable'), 'mergeable_state': value.get('mergeable_state'),
+              'workflows': [{key: run.get(key) for key in ['id', 'name', 'head_sha', 'event', 'status', 'conclusion']} for run in runs['workflow_runs']],
+              'mode': 'read-only; no worktree/reference mutation or native work'}
+    assert all(run['head_sha'] == PARENT and run['event'] == 'pull_request' for run in record['workflows'])
+    OUT.mkdir(exist_ok=True)
+    (OUT / 'parent-latest.json').write_text(json.dumps(record, indent=2) + '\n')
+    with (OUT / 'parent-observations.jsonl').open('a') as stream:
+        stream.write(json.dumps(record, separators=(',', ':')) + '\n')
+    return record
+
+
+def ancestor(a, b):
+    subprocess.run(['git', 'merge-base', '--is-ancestor', a, b], cwd=REPO, check=True)
+
+
+def normalize(data):
+    return b''.join(re.sub(rb'^@@ -[0-9]+(?:,[0-9]+)? \+[0-9]+(?:,[0-9]+)? @@', b'@@ @@', line)
+                    for line in data.splitlines(keepends=True) if not line.startswith(b'index '))
+
+
+def patch(before, after, cwd=REPO):
+    return output('git', 'diff', '--text', '--no-ext-diff', '--no-renames', '--unified=0', before, after, cwd=cwd)
+
+
+def r0c_snapshot():
+    return dict(branch_ref=git('rev-parse', R0C_BRANCH), head=git('rev-parse', 'HEAD', cwd=R0C_WT),
+                branch=git('branch', '--show-current', cwd=R0C_WT), status=git('status', '--porcelain', cwd=R0C_WT))
+
+
+def remote_pins():
+    lines = git('ls-remote', '--heads', 'origin', CHILD_BRANCH, R0C_BRANCH).splitlines()
+    values = {line.split()[1]: line.split()[0] for line in lines}
+    assert values['refs/heads/' + CHILD_BRANCH] == CHILD
+    assert values['refs/heads/' + R0C_BRANCH] == R0C
+    return values
+
+
+def merge(*args):
+    # Every conflict remains visible for manual inspection; no autostash/rerere.
+    subprocess.run(['git', '-c', 'merge.autoStash=false', '-c', 'rerere.enabled=false',
+                    'merge', '--no-edit', '--no-stat', *args], cwd=WT, check=True)
+
+
+def apply():
+    state = observe()
+    if not (state['merged'] is True and state['state'] == 'closed' and state['merged_at']):
+        raise SystemExit('HOLD: exact parent is not verified MERGED; no worktree/reference mutation')
+    immutable = parent_identity(state)
+    squash = state['merge_commit_sha']
+    assert re.fullmatch('[0-9a-f]{40}', squash)
+    assert not (OUT / 'restack-started.json').exists(), 'STOP: a restack started before; inspect/resume manually without overwriting the original patch'
+    assert git('branch', '--show-current', cwd=WT) == CHILD_BRANCH
+    assert git('rev-parse', 'HEAD', cwd=WT) == CHILD and git('rev-parse', CHILD_BRANCH) == CHILD
+    assert git('status', '--porcelain', cwd=WT) == ''
+    frozen_r0c = r0c_snapshot()
+    assert frozen_r0c == dict(branch_ref=R0C, head=R0C, branch=R0C_BRANCH, status='')
+    remotes = remote_pins()
+    assert api('pulls?head=adhithyan15:' + CHILD_BRANCH + '&state=open') == [], 'STOP: child already has an open PR'
+    assert git('rev-list', '--parents', '-n', '1', INITIAL_BASE).split() == [INITIAL_BASE, PARENT, IMPORTED_MAIN]
+    ancestor(INITIAL_BASE, CHILD)
+    ancestor(PARENT, CHILD)
+    subprocess.run(['git', 'fetch', '--no-tags', 'origin',
+                    'refs/heads/main:refs/remotes/origin/main', 'refs/pull/' + str(PR) + '/head'], cwd=REPO, check=True)
+    main_head = git('rev-parse', 'origin/main')
+    assert len(git('rev-list', '--parents', '-n', '1', squash).split()) == 2
+    squash_parent = git('rev-parse', squash + '^')
+    squash_tree = git('rev-parse', squash + '^{tree}')
+    proof_tree = git('merge-tree', '--write-tree', squash_parent, PARENT).splitlines()[0]
+    assert proof_tree == squash_tree, 'STOP: squash differs from S^ + final parent; no bridge'
+    assert git('merge-tree', '--write-tree', PARENT, IMPORTED_MAIN).splitlines()[0] == git('rev-parse', INITIAL_BASE + '^{tree}'), 'STOP: initial inherited-main baseline differs'
+    ancestor(squash, main_head)
+    assert parent_identity(observe()) == immutable
+    before = patch(INITIAL_BASE, CHILD)
+    (OUT / 'child-own-before.diff').write_bytes(before)
+    (OUT / 'parent-to-child-context.diff').write_bytes(patch(PARENT, CHILD))
+    receipt = dict(parent_pr=PR, parent_head=PARENT, parent_verified_merged=immutable,
+                   squash=squash, squash_parent=squash_parent, squash_tree=squash_tree,
+                   pinned_main=main_head, initial_baseline=INITIAL_BASE, imported_main=IMPORTED_MAIN,
+                   original_child=CHILD, preserved_r0c=frozen_r0c, remote_pins=remotes,
+                   own_before_sha256=hashlib.sha256(before).hexdigest(),
+                   scope='Only local owned-child merges. No reset/rewrite/auto-resolution/push/PR/build. Independent review and queue gate remain required.')
+    (OUT / 'restack-started.json').write_text(json.dumps(receipt, indent=2) + '\n')
+    merge(PARENT)
+    ancestor(PARENT, git('rev-parse', 'HEAD', cwd=WT))
+    merge(squash_parent)
+    # Repeat all CI-S19 bridge predicates immediately before the bridge.
+    assert parent_identity(observe()) == immutable
+    assert git('merge-tree', '--write-tree', squash_parent, PARENT).splitlines()[0] == squash_tree
+    ancestor(squash, main_head)
+    ancestor(PARENT, git('rev-parse', 'HEAD', cwd=WT))
+    before_bridge = git('rev-parse', 'HEAD^{tree}', cwd=WT)
+    merge('-s', 'ours', '-m', 'Merge squash ' + squash + ', already contained via ' + PARENT, squash)
+    assert git('rev-parse', 'HEAD^{tree}', cwd=WT) == before_bridge
+    merge(main_head)
+    ancestor(main_head, git('rev-parse', 'HEAD', cwd=WT))
+    after = patch(main_head, 'HEAD', cwd=WT)
+    (OUT / 'child-own-after.diff').write_bytes(after)
+    receipt.update(restacked_head=git('rev-parse', 'HEAD', cwd=WT), restacked_tree=git('rev-parse', 'HEAD^{tree}', cwd=WT),
+                   own_after_sha256=hashlib.sha256(after).hexdigest(), normalized_own_patch_identical=normalize(before) == normalize(after),
+                   preserved_r0c_unchanged=r0c_snapshot() == frozen_r0c)
+    (OUT / 'restack-proof.json').write_text(json.dumps(receipt, indent=2) + '\n')
+    assert receipt['preserved_r0c_unchanged'], 'STOP: R0c changed unexpectedly'
+    assert receipt['normalized_own_patch_identical'], 'STOP: own patch differs; inspect manually, do not reset or push'
+    print(json.dumps(receipt, indent=2))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--apply', action='store_true')
+    mode.add_argument('--watch', action='store_true')
+    parser.add_argument('--interval', type=int, default=60)
+    parser.add_argument('--polls', type=int, default=60)
+    args = parser.parse_args()
+    if args.apply:
+        apply()
+        return
+    assert 10 <= args.interval <= 60 and 1 <= args.polls <= 240
+    for index in range(args.polls if args.watch else 1):
+        record = observe()
+        print(json.dumps(record, separators=(',', ':')), flush=True)
+        if record['merged'] is True:
+            print('MERGED observed; watcher exits without mutation. Coordinate quiet-window state, then invoke --apply.', flush=True)
+            return
+        if record['state'] == 'closed':
+            raise SystemExit('STOP: parent closed without merge; no mutation')
+        if args.watch and index + 1 < args.polls:
+            time.sleep(args.interval)
+    if args.watch:
+        print('Read-only watch interval completed; parent not yet merged. No worktree/reference mutation.', flush=True)
+
+
+if __name__ == '__main__':
+    main()

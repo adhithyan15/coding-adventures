@@ -169,6 +169,8 @@ jobs:
       needs_mosaic_qt_runtime: ${{ steps.mosaic-qt-runtime.outputs.required }}
       needs_mosaic_flutter_runtime: ${{ steps.mosaic-flutter-runtime.outputs.required }}
       needs_mosaic_compose_runtime: ${{ steps.mosaic-compose-runtime.outputs.required }}
+      mosaic_capability_mode: ${{ steps.mosaic-capability.outputs.mode }}
+      mosaic_capability_crates: ${{ steps.mosaic-capability.outputs.crates }}
       diff_base: ${{ steps.diff-base.outputs.base }}
       is_main: ${{ steps.detect-main.outputs.is_main }}
       full_build: ${{ steps.detect-main.outputs.full_build }}
@@ -202,6 +204,9 @@ jobs:
       run_unicode17_dart_conformance: ${{ steps.detect.outputs.run_unicode17_dart_conformance }}
       run_contracts_adj_stdlib: ${{ steps.detect.outputs.run_contracts_adj_stdlib }}
       run_contracts_build_tool_conformance: ${{ steps.detect.outputs.run_contracts_build_tool_conformance }}
+      run_contracts_build_tool_java_conformance: ${{ steps.detect.outputs.run_contracts_build_tool_java_conformance }}
+      run_contracts_build_tool_kotlin_conformance: ${{ steps.detect.outputs.run_contracts_build_tool_kotlin_conformance }}
+      run_contracts_build_tool_dart_conformance: ${{ steps.detect.outputs.run_contracts_build_tool_dart_conformance }}
       run_contracts_build_tool_source_registry: ${{ steps.detect.outputs.run_contracts_build_tool_source_registry }}
       run_contracts_capability_cage: ${{ steps.detect.outputs.run_contracts_capability_cage }}
       run_ocaml_capability_gate: ${{ steps.detect.outputs.run_ocaml_capability_gate }}
@@ -533,6 +538,9 @@ jobs:
           GO_BUILD_TOOL_NATIVE_RESOLVER_OUTPUT: ${{ steps.detect.outputs.run_go_build_tool_native_resolver }}
           TORCH_EMBEDDING_WARRANT_MODEL_OUTPUT: ${{ steps.detect.outputs.run_torch_embedding_warrant_model }}
           SAFEX_RUST_QUALIFICATION_OUTPUT: ${{ steps.detect.outputs.run_safex_rust_qualification }}
+          BUILD_TOOL_JAVA_OUTPUT: ${{ steps.detect.outputs.run_contracts_build_tool_java_conformance }}
+          BUILD_TOOL_KOTLIN_OUTPUT: ${{ steps.detect.outputs.run_contracts_build_tool_kotlin_conformance }}
+          BUILD_TOOL_DART_OUTPUT: ${{ steps.detect.outputs.run_contracts_build_tool_dart_conformance }}
         run: |
           python3 - <<'PY'
           import json
@@ -597,6 +605,17 @@ jobs:
             )
             sys.exit(1)
 
+          for gate, variable in (
+            ("contracts-build-tool-java-conformance", "BUILD_TOOL_JAVA_OUTPUT"),
+            ("contracts-build-tool-kotlin-conformance", "BUILD_TOOL_KOTLIN_OUTPUT"),
+            ("contracts-build-tool-dart-conformance", "BUILD_TOOL_DART_OUTPUT"),
+          ):
+            verdict = verdicts.get(gate)
+            emitted = os.environ.get(variable, "")
+            if type(verdict) is not bool or emitted != str(verdict).lower():
+              print(f"::error::build-tool port output {variable} does not match the validated {gate} verdict")
+              sys.exit(1)
+
           required = sorted(gate for gate, needed in verdicts.items() if needed)
           print(f"{len(required)}/{len(expected)} CI gates required by this change.")
           for gate in required:
@@ -658,6 +677,31 @@ jobs:
             build-plan.json \
             --repo-root . \
             --diff-base "${{ steps.diff-base.outputs.base }}" >> "$GITHUB_OUTPUT"
+
+      # CI-S18: which crates the capability gate must look at, taken from the
+      # changed files. A full build of main reconciles all of them. No cargo
+      # here.
+      - name: Select Mosaic capability checks
+        id: mosaic-capability
+        shell: bash
+        env:
+          DIFF_BASE: ${{ steps.diff-base.outputs.base }}
+          RECONCILE: ${{ steps.detect-main.outputs.full_build == 'true' && steps.detect-main.outputs.is_main == 'true' }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [ "$RECONCILE" = "true" ]; then extra=(--reconcile); fi
+          verdict="$(python3 -I code/scripts/mosaic_capability_policy.py select \
+            --diff-base="$DIFF_BASE" "${extra[@]}")"
+          # A missing verdict would skip the gate and read as green, and an
+          # extra line would override one already written. Exactly two lines.
+          mapfile -t lines <<< "$verdict"
+          mode_line='^mode=(none|crates|setcheck|full|reconcile)$'
+          crates_line='^crates=[A-Za-z0-9_./ -]*$'
+          test "${#lines[@]}" -eq 2
+          [[ "${lines[0]}" =~ $mode_line ]]
+          [[ "${lines[1]}" =~ $crates_line ]]
+          printf '%s\n' "${lines[@]}" >> "$GITHUB_OUTPUT"
 
       - name: Detect Mosaic Compose runtime acceptance
         id: mosaic-compose-runtime
@@ -1103,7 +1147,7 @@ jobs:
   consumer-validation:
     name: ADJ and build-tool consumers
     needs: detect
-    if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_build_tool_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_source_registry == 'true'
+    if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_build_tool_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_java_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_kotlin_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_dart_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_source_registry == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -1136,35 +1180,34 @@ jobs:
           package-manager-cache: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          enable-cache: false
 
       - name: Install Python contract dependencies
         run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0
 
       - name: Set up Rust for ADJ stdlib contracts
         if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_capability_cage == 'true'
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
       - name: Set up JDK 21 for build-tool conformance
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
+        if: needs.detect.outputs.run_contracts_build_tool_java_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_kotlin_conformance == 'true'
         uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: '21'
 
       - name: Set up Gradle for build-tool conformance
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
+        if: needs.detect.outputs.run_contracts_build_tool_java_conformance == 'true' || needs.detect.outputs.run_contracts_build_tool_kotlin_conformance == 'true'
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: true
 
       - name: Set up Dart for build-tool conformance
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
+        if: needs.detect.outputs.run_contracts_build_tool_dart_conformance == 'true'
         uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
@@ -1232,9 +1275,22 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_linux_oci.py'
           python3 code/scripts/build_tool_conformance.py validate-corpus
           python3 code/scripts/build_tool_conformance_execution.py validate-contract
-          gradle --no-daemon --no-build-cache --max-workers=1 -p code/programs/java/build-tool clean check
-          gradle --no-daemon --no-build-cache --max-workers=1 -Dkotlin.compiler.execution.strategy=in-process -Dkotlin.incremental=false -p code/programs/kotlin/build-tool clean check
-          (cd code/programs/dart/build-tool && dart pub get && dart analyze --fatal-infos && dart test)
+          python3 -m unittest discover -s code/scripts/tests -p 'test_build_tool_conformance_ci_selection.py' -v
+
+      - name: Verify Java build-tool port
+        id: build-tool-java-conformance
+        if: needs.detect.outputs.run_contracts_build_tool_java_conformance == 'true'
+        run: gradle --no-daemon --no-build-cache --max-workers=1 -p code/programs/java/build-tool clean check
+
+      - name: Verify Kotlin build-tool port
+        id: build-tool-kotlin-conformance
+        if: needs.detect.outputs.run_contracts_build_tool_kotlin_conformance == 'true'
+        run: gradle --no-daemon --no-build-cache --max-workers=1 -Dkotlin.compiler.execution.strategy=in-process -Dkotlin.incremental=false -p code/programs/kotlin/build-tool clean check
+
+      - name: Verify Dart build-tool port
+        id: build-tool-dart-conformance
+        if: needs.detect.outputs.run_contracts_build_tool_dart_conformance == 'true'
+        run: (cd code/programs/dart/build-tool && dart pub get && dart analyze --fatal-infos && dart test)
 
       # Content-only PRs (a blog post, a product page) never select the full
       # conformance step above, yet the registry enumerates those files one by
@@ -1262,6 +1318,12 @@ jobs:
           ADJ_RESULT: ${{ steps.adj-stdlib.outcome }}
           CONFORMANCE_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_conformance }}
           CONFORMANCE_RESULT: ${{ steps.build-tool-conformance.outcome }}
+          JAVA_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_java_conformance }}
+          JAVA_RESULT: ${{ steps.build-tool-java-conformance.outcome }}
+          KOTLIN_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_kotlin_conformance }}
+          KOTLIN_RESULT: ${{ steps.build-tool-kotlin-conformance.outcome }}
+          DART_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_dart_conformance }}
+          DART_RESULT: ${{ steps.build-tool-dart-conformance.outcome }}
           SOURCE_REGISTRY_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_source_registry }}
           SOURCE_REGISTRY_RESULT: ${{ steps.build-tool-source-registry.outcome }}
         run: |
@@ -1274,6 +1336,16 @@ jobs:
             true:success|false:skipped) ;;
             *) echo "::error::build-tool conformance outcome does not match its selector (required: $CONFORMANCE_REQUIRED, result: $CONFORMANCE_RESULT)"; exit 1 ;;
           esac
+          for lane in JAVA KOTLIN DART; do
+            required_var="${lane}_REQUIRED"
+            result_var="${lane}_RESULT"
+            required="${!required_var}"
+            result="${!result_var}"
+            case "$required:$result" in
+              true:success|false:skipped) ;;
+              *) echo "::error::${lane,,} build-tool port outcome does not match its selector (required: $required, result: $result)"; exit 1 ;;
+            esac
+          done
           # The registry-only step is skipped when the full conformance step
           # already covers it, so success is required only when it alone ran.
           case "$SOURCE_REGISTRY_REQUIRED:$CONFORMANCE_REQUIRED:$SOURCE_REGISTRY_RESULT" in
@@ -1334,28 +1406,9 @@ jobs:
           go-version: '1.26.1'
           cache-dependency-path: 'code/**/go.sum'
 
-      - name: Set up JDK 21 for native build-tool contract consumers
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        uses: actions/setup-java@v6
-        with:
-          distribution: 'temurin'
-          java-version: '21'
-
-      - name: Set up Gradle for native build-tool contract consumers
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-
-      - name: Set up Dart for native build-tool contract consumers
-        if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
-        with:
-          sdk: '3.12.2'
-
-      # Rust is needed only by the two gated cargo clusters below. Installing it
-      # unconditionally would re-add a chunk of what this split removed.
       - name: Set up Rust for ADJ and capability-cage contracts
         if: needs.detect.outputs.run_contracts_adj_stdlib == 'true' || needs.detect.outputs.run_contracts_capability_cage == 'true'
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -1427,7 +1480,7 @@ jobs:
           fi
       # `python_pins.py check` shells out to `uv pip compile`, so this job needs uv.
       - name: Install uv for the Python pin check
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
 
@@ -1453,6 +1506,35 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           TREE_REV: ${{ github.sha }}
         run: python3 code/scripts/vos_results_guard.py --base "$PR_BASE_SHA" --head "$PR_HEAD_SHA" --tree-rev "$TREE_REV"
+
+      # CI-S18 (#22274): runs only for affected Mosaic crates, or on a full
+      # build of main. Otherwise it shows as skipped, which is not a pass; the
+      # selector in `detect` prints why.
+      - name: Mosaic capability gate
+        if: needs.detect.outputs.mosaic_capability_mode != 'none'
+        env:
+          MODE: ${{ needs.detect.outputs.mosaic_capability_mode }}
+          CRATES: ${{ needs.detect.outputs.mosaic_capability_crates }}
+        run: |
+          set -euo pipefail
+          gate=code/scripts/mosaic_capability_policy.py
+          case "$MODE" in
+            crates)
+              # One argument: the gate splits it, so the shell never does.
+              python3 -I "$gate" check --crates="$CRATES" --base-ref origin/main ;;
+            setcheck)
+              # cargo recomputes the set; only what disagrees is analysed.
+              python3 -I "$gate" check --setcheck --crates="$CRATES" --base-ref origin/main ;;
+            full)
+              python3 -I "$gate" check --base-ref origin/main
+              python3 -I -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
+            reconcile)
+              python3 -I "$gate" check --reconcile
+              python3 -I -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
+            *)
+              echo "::error::the Mosaic capability selector gave no verdict ('$MODE')"
+              exit 1 ;;
+          esac
 
       - name: Verify repo-wide metadata contracts
         run: |
@@ -1595,6 +1677,10 @@ jobs:
           # the pre-disable base (54742e1e276) and justify each interim entry.
           # python3 code/scripts/monkey_patch_policy.py check --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_monkey_patch_policy.py'
+          # No app may ship the Lattice compiler to the browser; stylesheets are
+          # compiled at build time by vite-plugin-lattice.
+          python3 code/scripts/browser_lattice_policy.py --base-ref origin/main
+          python3 -m unittest discover -s code/scripts/tests -p 'test_browser_lattice_policy.py'
           # LANG106 phase 0: Route A (compiler-IR) is frozen. No package may
           # gain a dependency on compiler-ir, ir-optimizer, ir-to-* or a
           # Route-A *-ir-compiler; stale allowlist entries fail; and the
@@ -1695,6 +1781,8 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_setup_lua.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_verify_gradle_wrapper_jar.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_deploy_workflows_drop_checkout_credentials.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_deploy_gh_pages.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_deploy_forme_pages.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_vos_capacity_full_workflow.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_vos_results_guard.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_phy00_phy01_fixtures.py'
@@ -1955,10 +2043,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -1975,7 +2062,7 @@ jobs:
         run: npm install --global npm@11.13.0
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2021,10 +2108,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -2041,7 +2127,7 @@ jobs:
         run: npm install --global npm@11.13.0
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2087,10 +2173,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -2107,7 +2192,7 @@ jobs:
         run: npm install --global npm@11.13.0
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2160,10 +2245,9 @@ jobs:
           allow-prereleases: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -2180,7 +2264,7 @@ jobs:
         run: npm install --global npm@11.13.0
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2662,7 +2746,7 @@ jobs:
           sdk: '3.12.2'
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -2733,7 +2817,7 @@ jobs:
 
       - name: Set up Rust for the native macOS product
         if: runner.os == 'macOS'
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # rust-toolchain action
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: '1.95.0'
 
@@ -2742,20 +2826,14 @@ jobs:
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64
 
-      # setup-chrome's install-dependencies runs its own apt index update,
-      # outside apt-install.sh, so a preinstalled vendor source that 403s
-      # (packages.microsoft.com, 2026-12-16) failed this job although Chrome's
-      # libraries come from the Ubuntu archive. Prune the unused sources first
-      # with the same allowlist the wrapper uses; prune-only stops before apt.
-      - name: Prune unused apt sources before Chrome dependencies
-        if: runner.os == 'Linux'
-        timeout-minutes: 2
-        shell: bash
-        run: APT_PRUNE_ONLY=1 bash code/scripts/ci/apt-install.sh
-
+      # Chrome for Testing, downloaded by our own code and checked against a
+      # SHA-256 in .github/actions/setup-chrome/checksums.json. On Linux its
+      # shared libraries come through apt-install.sh, which prunes vendor apt
+      # sources first (a packages.microsoft.com 403 once failed this job).
       - name: Install reviewed Chrome for Testing
         id: chrome
-        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        timeout-minutes: 20  # apt can stall on a mirror; fail fast, not at 6h (#12163)
+        uses: ./.github/actions/setup-chrome
         with:
           chrome-version: 154.0.8037.92
           install-dependencies: true
@@ -3189,7 +3267,7 @@ jobs:
       # Every lane builds a Rust engine. cargo-ndk and the Android targets
       # are added by the Android steps themselves.
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -4752,6 +4830,54 @@ jobs:
           sparse-checkout-cone-mode: false
           filter: blob:none
 
+      - name: Download build plan
+        uses: actions/download-artifact@v8
+        with:
+          name: build-plan
+
+      - name: Select Forme host setup for this shard
+        id: forme-host-setup
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          PLATFORM: linux
+          SHARD_INDEX: ${{ matrix.shard_index }}
+          PR_SHARD: ${{ matrix.pr_shard }}
+          FULL_SHARD: ${{ matrix.sharded }}
+        run: |
+          set -euo pipefail
+          python3 -I code/scripts/forme_ci_setup_selector.py build-plan.json \
+            --platform "$PLATFORM" \
+            --shard-index "$SHARD_INDEX" \
+            --pr-shard "$PR_SHARD" \
+            --full-shard "$FULL_SHARD" >> "$GITHUB_OUTPUT"
+
+      - name: Delegate Forme sandbox cgroup v2 root
+        if: runner.os == 'Linux' && (needs.detect.outputs.run_build_linux_os_suites == 'true' || steps.forme-host-setup.outputs.linux_cgroup_required == 'true')
+        run: |
+          test -f /sys/fs/cgroup/cgroup.controllers
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          sudo mkdir -p \
+            /sys/fs/cgroup/forme-sandbox \
+            /sys/fs/cgroup/forme-sandbox/runner
+          sudo chown "$(id -u):$(id -g)" \
+            /sys/fs/cgroup/forme-sandbox \
+            /sys/fs/cgroup/forme-sandbox/cgroup.procs \
+            /sys/fs/cgroup/forme-sandbox/cgroup.threads \
+            /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control \
+            /sys/fs/cgroup/forme-sandbox/runner \
+            /sys/fs/cgroup/forme-sandbox/runner/cgroup.procs \
+            /sys/fs/cgroup/forme-sandbox/runner/cgroup.threads
+          test -w /sys/fs/cgroup/forme-sandbox
+          test -w /sys/fs/cgroup/forme-sandbox/cgroup.procs
+          test -w /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
+          for controller in cpu memory pids; do
+            grep -qw "$controller" /sys/fs/cgroup/forme-sandbox/cgroup.controllers
+            echo "+$controller" >> /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
+          done
+
       - name: Diagnose tracked root Cargo config after checkout (Windows)
         if: runner.os == 'Windows' && needs.detect.outputs.full_build != 'true' && (needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
         shell: pwsh
@@ -4877,6 +5003,22 @@ jobs:
           python-version: '3.13.17'
           allow-prereleases: true
 
+      - name: Select Forme MSVC setup for this worker
+        id: forme-windows-host-setup
+        if: runner.os == 'Windows' && (needs.detect.outputs.full_build == 'true' || needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
+        shell: bash
+        env:
+          SHARD_INDEX: ${{ matrix.shard_index }}
+          PR_SHARD: ${{ matrix.pr_shard }}
+          FULL_SHARD: ${{ matrix.sharded }}
+        run: |
+          set -euo pipefail
+          python -I code/scripts/forme_ci_setup_selector.py build-plan.json \
+            --platform windows \
+            --shard-index "$SHARD_INDEX" \
+            --pr-shard "$PR_SHARD" \
+            --full-shard "$FULL_SHARD" >> "$GITHUB_OUTPUT"
+
       - name: Verify Linux Swift symlink test actually runs
         if: runner.os == 'Linux' && needs.detect.outputs.needs_swift == 'true'
         shell: bash
@@ -4911,10 +5053,9 @@ jobs:
 
       - name: Install uv
         if: needs.detect.outputs.needs_python == 'true'
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
-          cache-dependency-glob: 'code/**/pyproject.toml'
 
       # ── Lua must be set up BEFORE Ruby on Windows ──────────────
       #
@@ -4932,7 +5073,7 @@ jobs:
         run: python -m unittest discover -s code/scripts/tests -p 'test_setup_msvc_dev_cmd.py'
 
       - name: Set up MSVC (Lua + C/C++ + Venture + LANG)
-        if: (needs.detect.outputs.needs_lua == 'true' || needs.detect.outputs.needs_cpp == 'true' || needs.detect.outputs.needs_venture_windows == 'true' || needs.detect.outputs.needs_lang_windows == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.needs_c_bounded_json_windows == 'true' || needs.detect.outputs.needs_c_neural_framework_windows == 'true' || needs.detect.outputs.needs_cpp_bounded_json_windows == 'true' || needs.detect.outputs.needs_cpp_neural_framework_windows == 'true') && runner.os == 'Windows'
+        if: (needs.detect.outputs.needs_lua == 'true' || needs.detect.outputs.needs_cpp == 'true' || needs.detect.outputs.needs_venture_windows == 'true' || needs.detect.outputs.needs_lang_windows == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.needs_c_bounded_json_windows == 'true' || needs.detect.outputs.needs_c_neural_framework_windows == 'true' || needs.detect.outputs.needs_cpp_bounded_json_windows == 'true' || needs.detect.outputs.needs_cpp_neural_framework_windows == 'true' || steps.forme-windows-host-setup.outputs.windows_msvc_required == 'true') && runner.os == 'Windows'
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64
 
@@ -5160,32 +5301,6 @@ jobs:
           npm install --global --prefix "$node_dir" npm@11.13.0
           test "$(node "$node_dir/node_modules/npm/bin/npm-cli.js" --version)" = 11.13.0
 
-      - name: Delegate Forme sandbox cgroup v2 root
-        if: runner.os == 'Linux' && needs.detect.outputs.run_build_linux_os_suites == 'true'
-        run: |
-          test -f /sys/fs/cgroup/cgroup.controllers
-          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-          sudo mkdir -p \
-            /sys/fs/cgroup/forme-sandbox \
-            /sys/fs/cgroup/forme-sandbox/runner
-          sudo chown "$(id -u):$(id -g)" \
-            /sys/fs/cgroup/forme-sandbox \
-            /sys/fs/cgroup/forme-sandbox/cgroup.procs \
-            /sys/fs/cgroup/forme-sandbox/cgroup.threads \
-            /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control \
-            /sys/fs/cgroup/forme-sandbox/runner \
-            /sys/fs/cgroup/forme-sandbox/runner/cgroup.procs \
-            /sys/fs/cgroup/forme-sandbox/runner/cgroup.threads
-          test -w /sys/fs/cgroup/forme-sandbox
-          test -w /sys/fs/cgroup/forme-sandbox/cgroup.procs
-          test -w /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
-          for controller in cpu memory pids; do
-            grep -qw "$controller" /sys/fs/cgroup/forme-sandbox/cgroup.controllers
-            echo "+$controller" >> /sys/fs/cgroup/forme-sandbox/cgroup.subtree_control
-          done
-
       # ── C/C++ compilers (pure-ISO multi-compiler lane) ──────────
       #
       # The goal is that every pure-ISO C/C++ package compiles under GCC, Clang
@@ -5219,10 +5334,10 @@ jobs:
         # BUILDs now call `cargo` directly, and toolchain_pins.py rejects
         # `rustup run stable` and `+stable` so the alias cannot creep back.
         # `rustup target add` adds the target to the active (pinned) toolchain.
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
-          # dtolnay/rust-toolchain installs the minimal profile, which omits
+          # Our rust-toolchain action installs the minimal profile, which omits
           # clippy; the -clippy gate needs it, so request it explicitly.
           #
           # llvm-tools is required for the same reason. The chief-of-staff
@@ -6089,12 +6204,6 @@ jobs:
           if [ "${{ needs.detect.outputs.needs_dotnet }}" = "true" ]; then
             echo ".NET: $(dotnet --version)"
           fi
-
-      # ── Download build plan (skip discovery in build job) ─────
-      - name: Download build plan
-        uses: actions/download-artifact@v8
-        with:
-          name: build-plan
 
       - name: Detect Board VM C# package SDK requirement
         id: board-vm-csharp-sdk
@@ -7670,6 +7779,19 @@ jobs:
           fi
           $BT -root . -plan-file build-plan.json -shard-index "${{ matrix.shard_index }}" -force -validate-build-files -clippy -prune-leaf-targets -language all
 
+      # UI95 section 7.2: the component-contract properties no single package
+      # can judge, and the exhaustive typo walk that the gate's own BUILD only
+      # samples. Full builds of main, one Linux shard; no job of its own. About
+      # 5 minutes from an empty target (release build 50 s, walk 4 minutes).
+      # !cancelled(): a red package elsewhere on this shard must not skip it.
+      - name: Reconcile component contracts
+        if: ${{ !cancelled() && needs.detect.outputs.full_build == 'true' && github.ref == 'refs/heads/main' && matrix.os == 'ubuntu-latest' && matrix.shard_index == 0 }}
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          cargo run --locked --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --reconcile .
+          cargo test --locked --release --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --ignored
+
       - name: Stage and validate BLE waiter receipts
         if: always() && runner.os == 'macOS'
         id: ble_receipt_stage
@@ -7866,7 +7988,7 @@ jobs:
           filter: blob:none
 
       - name: Set up pinned Rust 1.100.0
-        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        uses: ./.github/actions/rust-toolchain
         with:
           toolchain: "1.100.0"
 
@@ -7965,6 +8087,9 @@ jobs:
           CONTRACTS_RESULT: ${{ needs.contracts.result }}
           ADJ_CONSUMER_REQUIRED: ${{ needs.detect.outputs.run_contracts_adj_stdlib }}
           BUILD_TOOL_CONFORMANCE_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_conformance }}
+          BUILD_TOOL_JAVA_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_java_conformance }}
+          BUILD_TOOL_KOTLIN_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_kotlin_conformance }}
+          BUILD_TOOL_DART_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_dart_conformance }}
           BUILD_TOOL_SOURCE_REGISTRY_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_source_registry }}
           CONSUMER_VALIDATION_RESULT: ${{ needs['consumer-validation'].result }}
           NEURAL_FRAMEWORK_REQUIRED: ${{ needs.detect.outputs.run_neural_framework_conformance }}
@@ -8087,13 +8212,31 @@ jobs:
               fail=1
             fi
           fi
-          case "$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED" in
-            true|false) ;;
-            *) echo "::error::source-input registry selector is missing or malformed ($BUILD_TOOL_SOURCE_REGISTRY_REQUIRED)"; fail=1 ;;
-          esac
-          case "$ADJ_CONSUMER_REQUIRED:$BUILD_TOOL_CONFORMANCE_REQUIRED:$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED:$CONSUMER_VALIDATION_RESULT" in
-            true:true:*:success|true:false:*:success|false:true:*:success|false:false:true:success|false:false:false:skipped) ;;
-            *) echo "::error::metadata consumer validation did not match its selectors (ADJ: $ADJ_CONSUMER_REQUIRED, build-tool conformance: $BUILD_TOOL_CONFORMANCE_REQUIRED, source registry: $BUILD_TOOL_SOURCE_REGISTRY_REQUIRED, result: $CONSUMER_VALIDATION_RESULT)"; fail=1 ;;
+          for selector in \
+            "$ADJ_CONSUMER_REQUIRED" \
+            "$BUILD_TOOL_CONFORMANCE_REQUIRED" \
+            "$BUILD_TOOL_JAVA_REQUIRED" \
+            "$BUILD_TOOL_KOTLIN_REQUIRED" \
+            "$BUILD_TOOL_DART_REQUIRED" \
+            "$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED"; do
+            case "$selector" in
+              true|false) ;;
+              *) echo "::error::metadata consumer selector is missing or malformed ($selector)"; fail=1 ;;
+            esac
+          done
+          case "$ADJ_CONSUMER_REQUIRED:$BUILD_TOOL_CONFORMANCE_REQUIRED:$BUILD_TOOL_JAVA_REQUIRED:$BUILD_TOOL_KOTLIN_REQUIRED:$BUILD_TOOL_DART_REQUIRED:$BUILD_TOOL_SOURCE_REGISTRY_REQUIRED" in
+            *true*)
+              if [ "$CONSUMER_VALIDATION_RESULT" != success ]; then
+                echo "::error::metadata consumer validation was selected but did not succeed (result: $CONSUMER_VALIDATION_RESULT)"
+                fail=1
+              fi
+              ;;
+            *)
+              if [ "$CONSUMER_VALIDATION_RESULT" != skipped ]; then
+                echo "::error::metadata consumer validation ran without a selected consumer (result: $CONSUMER_VALIDATION_RESULT)"
+                fail=1
+              fi
+              ;;
           esac
           case "$GO_BUILD_TOOL_NATIVE_RESOLVER_REQUIRED:$GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT" in
             true:success|false:skipped) ;;

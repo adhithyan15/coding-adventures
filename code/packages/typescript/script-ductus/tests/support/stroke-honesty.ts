@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, it } from "@coding-adventures/test-bootstrap";
+import { expect } from "./expect.ts";
 import { SCRIPTS } from "../../src/scriptdata";
 import { ductusKey, joinGaps, penPath, type LetterDuctus } from "../../src/strokes";
 import { parsedFont } from "./font-fixtures";

@@ -1,9 +1,11 @@
 {
-  "description": "Publishing workflows use only first-party or explicitly reviewed third-party actions, publish releases with our own script, and keep build code out of the jobs that hold publishing credentials. Needs PyYAML, which only the runner system python3 provides.",
+  "description": "Publishing workflows use only first-party or explicitly reviewed third-party actions, publish releases with our own script, and keep build code out of the jobs that hold publishing credentials. Also runs the first-party Rust setup action against a fake rustup. Needs PyYAML, which only the runner system python3 provides.",
   "commands": [
     ["code/scripts/check_release_workflow_actions.py"],
     ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_release_workflow_actions.py"],
     ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_publish_github_release.py"],
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_rust_toolchain_action.py"],
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_deploy_gh_pages.py"],
     ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_publish_workflow_jobs.py"],
     ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_release_cargo_config.py"],
     ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_trusted_publishing.py"],

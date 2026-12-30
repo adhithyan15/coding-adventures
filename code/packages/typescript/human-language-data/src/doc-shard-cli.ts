@@ -123,12 +123,30 @@ export function defaultRepoRoot(): string {
  */
 export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
+    // Python storage-sqlite: one section per release, newest first. Sharded
+    // so concurrent fixes add files instead of sharing one append point.
+    path: "code/packages/python/storage-sqlite/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/board-vm-client/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
     path: "code/packages/rust/aarch64-backend/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
   },
   {
     path: "code/packages/rust/gc-core-capi/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/gc-core/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
   },
@@ -207,6 +225,23 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     // finding at the bottom of this file for the state they are in.
     path: "code/packages/typescript/human-language-data/CHANGELOG.md",
     headingLevel: 3,
+    newestFirst: true,
+  },
+  // Keep the TypeScript grammar front end's version histories in their
+  // existing order and give future changes independent changelog shards.
+  {
+    path: "code/packages/typescript/grammar-tools/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/typescript/lexer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/typescript/parser/CHANGELOG.md",
+    headingLevel: 2,
     newestFirst: true,
   },
   {
@@ -631,6 +666,29 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    // Sharded before an entry about ARIA and label lookups was added, as the
+    // package policy requires; not a contention-ranking claim.
+    path: "code/packages/rust/html-to-paint/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
+    // Sharded before an entry about form values was added, as the package
+    // policy requires; not a contention-ranking claim.
+    path: "code/packages/rust/browser-form-submission/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
+    // Sharded before an entry about launch diagnostics was added, as the
+    // package policy requires; not a contention-ranking claim.
+    path: "code/packages/rust/venture-browser-windows/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // 196 top-level bullets; the last 8 commits each insert one at line 8,
     // under `## Unreleased` and above the frozen `### Added` / `### Fixed`
     // groups. 15 touches.
@@ -638,6 +696,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
     entryShape: "bullet",
+  },
+  {
+    // Sharded so concurrent JPEG codec fixes add separate files (#23124).
+    path: "code/packages/rust/image-codec-jpeg/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
   },
   {
     // 2 bullet entries under 2 `##` version headings. Sharded before BR04
@@ -717,6 +781,17 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  // The LANG110 SM20a shared-table transcription tests add an entry to each.
+  {
+    path: "code/packages/rust/wasm-types/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/wasm-opcodes/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   // Each release or Unreleased section is one entry (#23619).
   {
     path: "code/packages/rust/html-lexer/CHANGELOG.md",
@@ -744,6 +819,34 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: false,
   },
 
+  // CSS pipeline changelogs, sharded with the #23118 fix (one section per
+  // `## ` heading, newest first).
+  {
+    path: "code/packages/ruby/css_lexer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/ruby/css_parser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/css-lexer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/css-parser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/html-to-layout/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+
   // Chief of Staff and Vault changelogs, migrated as one batch so parallel
   // Chief of Staff PRs add separate shard files instead of colliding on the one
   // "next bullet goes here" line under `## Unreleased`. Every document is a
@@ -769,6 +872,7 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/rust/capability-os-sandbox/CHANGELOG.md", true],
       ["code/packages/rust/capability-runtime-conformance/CHANGELOG.md", true],
       ["code/packages/rust/http1-client/CHANGELOG.md", true],
+      ["code/packages/wasm/css-parser/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.md", true],
@@ -856,6 +960,34 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   // the usual entry floor, see SMALL_DOCUMENT_FLOORS in the tests.
   {
     path: "code/programs/typescript/engram-electron/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  // The IIR work (LANG83 A3, the host byte ops, onwards) has many branches
+  // adding an entry to these Rust package changelogs, so they are sharded once
+  // here. Every one is newest-first `##` sections.
+  {
+    path: "code/packages/rust/aot-core/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/iir-to-jvm-class-file/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/iir-to-cil-bytecode/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/iir-to-beam/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/riscv-backend/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
   },

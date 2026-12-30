@@ -4,8 +4,9 @@
 
 The reference-only selection interface in §2.1, checked literal-plan preparation
 in §2.2 and bounded VM instruction inspection in §7.1 are implemented as initial
-M1 slices. The execution-plan
-optimizer, bulk executors and native compiler remain proposed; no new general
+M1 slices. The initial scalar K1 bulk executor and per-call reports in §3.1 are
+implemented; general optimization, vector execution and native compilation
+remain proposed. No new general
 safety or performance claim is live.
 It extends [SAFEX21](SAFEX21-pattern-vm.md), preserving its checked-construction
 boundary, matching policies, operations, and evidence distinctions. The
@@ -149,7 +150,7 @@ Typed failures use `SFX-PLAN-001` through `SFX-PLAN-007`, respectively for the
 instruction cap, unsupported shape, literal cap, declined builder, mismatched
 proposal, refused storage and invalid storage. Every refusal preserves any
 previous plan and execution selection. Success exposes only a `BulkPlanInfo`
-snapshot; `BulkRequired` remains unavailable until an executor is implemented.
+snapshot; §3.1 separately enables explicit bulk selection once its executor exists.
 Preparation does not change matching, captures, logical usage or budget failures.
 Tests must demonstrate shape/extent/Unicode/capture refusals, equivalent lowered
 forms, exact/one-under limits, malformed proposals, every storage fault, callback
@@ -176,6 +177,59 @@ scans, and mixed regions. Each requires a committed amendment establishing
 branch competition, entry/exit shape, nullable behavior, capture reads/writes,
 input direction, assertions, line semantics, and memo effects. Advancing one
 thread in bulk while another can win is not an admissible shortcut.
+
+### 3.1 First scalar bulk executor and per-call reports
+
+M2 first executes the prepared K1 plan with a portable scalar routine. This
+is opt-in: compilation and preparation retain reference execution. After
+successful preparation, an explicit `set_execution_mode(BulkRequired)` (or
+`Auto`) may select the implemented bulk backend. Support is derived from the
+owning plan; a selector cannot enable a missing profile. `NativeRequired`
+remains unavailable. Explicit Reference always runs the interpreter. Preparing
+or failing to prepare a plan still leaves selection unchanged.
+
+K1 permits only Boolean matching and find. Preserve existing input/operation
+admission and the shared output conversion/result-byte limit. Before scanning,
+enforce and report the reference workspace model; fewer actual allocations do
+not change that logical model. Removing allocation points can remove allocator
+failures: equivalence of logical budgets assumes required reference allocations
+succeed, and is not a claim of identical process/OOM behavior.
+
+The exact K1 event schedule is: one work charge for the start assertion,
+initial live-thread admission with peak one, then decode before work for every
+tested scalar. A matched final literal byte executes one end-assertion work
+charge; only an exact whole-text match executes the final Match work charge.
+Empty/short inputs do not execute the end assertion. Matching a proper input
+prefix fails the end assertion without decoding the trailing scalar. A
+non-ASCII mismatch consumes one scalar decode, not its UTF-8 byte length.
+
+For literal length n, completed usage is: short matching prefix k<n gives
+work1+k/decodek; first mismatch j gives work2+j/decode1+j; a proper input prefix
+gives workn+2/decoden; an exact match gives workn+3/decoden. These formulas do
+not replace ordered boundary checks. Retain the same counters after a refusal,
+including the first failing resource when several limits are exhausted.
+
+`find_reported` and `is_match_reported` return `ExecutionOutcome<T>` with the
+typed result, logical Usage even after failure, and an immutable per-call
+`ExecutionReport`. Report actual executor entry, not just selected configuration;
+pre-execution admission failure has no entered backend. Count scalar character
+tests made by the bulk literal routine separately from logical usage; zero
+does not mean the interpreter did no work. Reports contain no raw input/captures
+apart from the ordinary requested match result. They use no global counter,
+clock or host observer. They do not certify CPU instructions or optimality.
+
+The trace-only `visited` diagnostic explicitly runs the reference instruction
+program regardless of selected matching backend, and is documented as such.
+Ordinary BulkRequired matching cannot silently route to the interpreter.
+
+Evidence includes a finite semantic/event model, exhaustive small literals and
+inputs, work/decode cross-products, workspace/live-thread/input/result limits,
+Unicode mismatches, exact/proper-prefix outcomes, and receipt entry checks.
+Owned test-only rule parameters inject reversed charge order, omitted end
+assertion and omitted live-thread admission; controls must detect each fault.
+Complete BUILD/lint/frontend/policy/security qualification precedes release.
+This slice establishes no SIMD emission or performance improvement. Vector
+blocks are a separate M3 implementation under this same computation profile.
 
 ## 4. Three distinct execution implementations
 
