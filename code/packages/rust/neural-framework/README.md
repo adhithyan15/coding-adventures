@@ -24,6 +24,29 @@ resumed.train_step(&inputs, &targets, 0.1)?;
 # Ok::<(), neural_framework::Error>(())
 ```
 
+## Go vector Elman V1 checkpoints
+
+The [vector Elman reader](../../../specs/NN10-rust-vector-elman-checkpoint.md)
+restores the Go encoder's fixed shape, exact finite parameters and committed
+SGD step. Give it a byte slice or a caller-owned reader.
+
+```rust
+use neural_framework::vector_elman_checkpoint::{
+    VectorElmanCheckpoint, VectorElmanCheckpointError,
+};
+use std::io::Read;
+
+fn relay(source: &mut dyn Read) -> Result<(u64, Vec<u8>), VectorElmanCheckpointError> {
+    let trained = VectorElmanCheckpoint::read_from(source)?;
+    Ok((trained.step(), trained.encode()))
+}
+```
+
+Recurrent weights use source-by-destination row-major order.
+Re-encoding an admitted record preserves every byte.
+
+## Dense model ownership and training
+
 Layers/checkpoints/traces own their arrays. Private model fields prevent a
 caller from bypassing shape and finite-number checks. Updates are transactional:
 even post-update prediction or loss overflow leaves all parameters and the
