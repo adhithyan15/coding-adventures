@@ -194,6 +194,22 @@ def serialized_report_binds_every_schedule_and_named_witness(_ctx):
     changed["schedules"][0]["serial"]["accesses"][0]["value"] = "wrong"
     with raises(ValueError):
         render_from((json.dumps(changed, sort_keys=True, indent=2) + "\n").encode())
+    changed = json.loads(raw.decode("utf-8"))
+    changed["witnesses"]["always_reduces"]["semantic_truth"] = True
+    with raises(ValueError):
+        render_from((json.dumps(changed, sort_keys=True, indent=2) + "\n").encode())
+    duplicate_key = raw.replace(
+        b'  "format": "plan9-ordered-namespace-experiment/v1",',
+        b'  "format": "plan9-ordered-namespace-experiment/v1",\n  "format": "plan9-ordered-namespace-experiment/v1",',
+        1,
+    )
+    with raises(ValueError):
+        render_from(duplicate_key)
+    bool_for_int = raw.replace(
+        b'"serial_installations": 4', b'"serial_installations": true', 1
+    )
+    with raises(ValueError):
+        render_from(bool_for_int)
     with raises(ValueError):
         render_from(b'{"format":"x","format":"y"}')
     return PASS
