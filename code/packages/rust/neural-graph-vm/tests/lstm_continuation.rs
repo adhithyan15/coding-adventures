@@ -218,7 +218,7 @@ fn saturated_write_at_exact_cell_endpoint_remains_admissible() {
 }
 
 #[test]
-fn largest_descriptor_adds_only_two_state_inputs() {
+fn largest_descriptor_accounts_for_state_and_bounded_readout() {
     let p = from_words(&[0.0; 4 * 8 * 10], 8);
     let zero = build_lstm_forward_graph(256, 16, &p).unwrap();
     let continued = build_lstm_continuation_graph(256, 16, &p).unwrap();
@@ -230,16 +230,16 @@ fn largest_descriptor_adds_only_two_state_inputs() {
             .sum::<u64>()
     };
     assert_eq!(zero.graph.ops.len(), 708);
-    assert_eq!(continued.forward.graph.ops.len(), zero.graph.ops.len());
+    assert_eq!(continued.forward.graph.ops.len(), 744);
     assert_eq!(
         continued.forward.graph.outputs.len(),
         zero.graph.outputs.len()
     );
     assert_eq!(
         continued.forward.graph.tensors.len(),
-        zero.graph.tensors.len() + 2
+        zero.graph.tensors.len() + 40
     );
-    assert_eq!(bytes(&continued.forward.graph), 5_720_592);
+    assert_eq!(bytes(&continued.forward.graph), 5_999_136);
     assert!(zero
         .graph
         .constants

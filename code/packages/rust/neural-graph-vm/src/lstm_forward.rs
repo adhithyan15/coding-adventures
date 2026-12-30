@@ -7,6 +7,7 @@ const MAX_BATCH: u32 = 256;
 const MAX_STEPS: u32 = 16;
 const MAX_WIDTH: usize = 8;
 const MAX_MAGNITUDE: f32 = 2.0;
+const TANH_SATURATION: f32 = 10.0;
 
 /// Maximum initial raw cell magnitude for a continuation.
 ///
@@ -279,6 +280,12 @@ fn build_lstm_graph(
         gates.map(|gate| AffineGate::pack(&mut builder, width, &state_shape, gate));
     let zero = scalar(&mut builder, 0.0, &state_shape);
     let one = scalar(&mut builder, 1.0, &state_shape);
+    let tanh_limits = explicit_state.then(|| {
+        [
+            scalar(&mut builder, -TANH_SATURATION, &state_shape),
+            scalar(&mut builder, TANH_SATURATION, &state_shape),
+        ]
+    });
     let [mut cell, mut hidden] = initial.unwrap_or_else(|| [zero.clone(), zero.clone()]);
 
     let mut cells = Vec::with_capacity(samples.len());
@@ -297,7 +304,17 @@ fn build_lstm_graph(
         let retained = builder.mul(&retain, &cell);
         let written = builder.mul(&write, &content);
         cell = builder.add(&retained, &written);
-        let squashed = builder.tanh(&cell);
+        // At ±10, tanh already rounds to ±1 in F32. Bound the readout
+        // argument for backends whose tanh can overflow internally at large
+        // arguments, and preserve the separate unsquashed recurrence.
+        let squashed = match &tanh_limits {
+            Some([lower, upper]) => {
+                let floored = builder.max(&cell, lower);
+                let limited = builder.min(&floored, upper);
+                builder.tanh(&limited)
+            }
+            None => builder.tanh(&cell),
+        };
         hidden = builder.mul(&expose, &squashed);
 
         // Save the real memory before the readout squashing.
