@@ -2,8 +2,10 @@
 
 ## Scope and review state
 
-**Warehouse-only; independent staged-tree review PASS at `1e1c72dc`.
-Fresh-main merge review, CI-S19, remote and release preflight remain pending.**
+**Warehouse-only; independent staged-tree review PASS at `1e1c72dc` and
+renewed merged-tree receipt review PASS at `becd6363`. Fresh-main merge
+`54dcd449` has independent tree review PASS. CI-S19, remote and release
+preflight remain pending.**
 The branch starts at
 `main@6d70e0b51302712dac35dd299bb7c39e1af35771`, with priority commit
 `b6991f43`, lineage spec `eaf625a3`, and separately reviewed byte-exact
@@ -85,6 +87,29 @@ true (log/JSON `8ac8c666`/`1ed076dd`). Its combined plan against main
 adding only human-language-corpus (log/JSON `92510f7c`/`9a51af43`). Both use
 normal Git-diff mode with no fallback. Compiled global shards remain
 empty/PASS and CI-S20 again reports no new violations on the receipt tree.
+
+The separately reviewed late merge `54dcd449` incorporates current
+`main@f7627c1b` with exact tree `0fc88ca4`. Incoming main has 56 changed paths
+and no overlap with the branch's scoped paths. The Rust graph algorithm, test,
+rank-00090 shard, Graph API and package BUILD inputs retain their reviewed
+blobs; incoming `Cargo.lock` changes an unrelated stream-reactor dependency.
+On this exact merged tree, the official graph BUILD passes (log SHA-256
+`bc27bd23`), strict package Clippy passes (`fd36f970`), compiled scoped and
+global shard checks are empty/PASS, and CI-S20 reports no new violations
+among 671 shard directories (`556f548f`). The actual sync-boundary check
+passes (`7f18a34b`). The depth probe, copied-crate consumer, independent model
+and P0 corpus integration results above remain source-bound evidence, because
+their graph and corpus-detector input blobs did not change in this merge; they
+are not presented as newly executed on the merged commit.
+
+The normal Git-diff plan against `main@f7627c1b` on the merged tree validates
+6,539 packages, 2 changed/1,056 affected, orphan OK and no fallback
+(log/JSON SHA-256 `2b5e5757`/`1305bf66`). Twelve of 33 special jobs are
+selected: the prior 11 feature selections plus human-language-corpus. This is
+a selection, not evidence that those jobs ran. Fresh read-only merge-tree
+checks with queued Rust bridges and corpus heads succeed (trees `2734482b`
+and `b0c98c51`). The exact-stack corpus failure and corpus prerequisite
+remain as stated above.
 
 A formal queue request must name the corpus prerequisite. The coordinator may
 sequence this item after a separately reviewed, queue-ready current-main NN49
