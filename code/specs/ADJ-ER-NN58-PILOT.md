@@ -8,6 +8,8 @@ Compare conditional reader paging with four always-on readers on one synthetic e
 
 Each finding has one of ten field names, a normalized value and a half-open byte interval into the selected source. Serialize facts, the frozen rulebook and the queries as a standalone ADJ program. Keep the original UTF-8 source bytes, SHA-256 digests and exact span references beside the program. A saved program replays with the native interpreter and no model files. Sensitivity trials mark a hypothetical replacement as a separate source and leave the original program intact.
 
+Use distinct local source names within each case, with case-insensitive uniqueness and reserved output-name checks. Preserve each accepted source spelling in the evidence and proof. Add counterfactual and amendment filenames to the reserved names of the operations that create them. Reject case-insensitive duplicate episode IDs before creating case directories. In the standalone export, validate that the input, output report and generated evidence paths are distinct before opening the report, including existing aliases of the same file.
+
 ## Benchmark contract
 
 Generate disjoint TRAIN, DEV and TEST wording catalogs of 48,000, 4,000 and 8,000 records. Fit byte n-gram statistics on TRAIN and use the pinned NN58 scalar interpreter for every affine gradient and optimizer update. Select routing and reader thresholds on DEV. Report expert calls, finding recall, exact value-and-span sets, and exact hypothesis, uncertainty and follow-up sets. Evaluate ADJ outputs against the frozen rules supplied with gold findings. Keep source-level citation checks separate from memoized comparisons of semantic label sets.
