@@ -175,6 +175,22 @@ class CallSiteOutcome {
 // ---------------------------------------------------------------------------
 
 /// Aggregate outcome of checking a function body at module scope.
+///
+/// ## Interpretation (mirrors the reference)
+///
+/// | Condition | Meaning |
+/// |-----------|---------|
+/// | `allProvenSafe()` | Every obligation is discharged; no runtime checks needed anywhere in this function. |
+/// | `hasViolation()` | At least one definite bug (counter-example available). |
+/// | `runtimeCheckCount() > 0` | Some obligations are `Unknown`; emit that many runtime checks in lenient mode. |
+/// | `isVacuous()` | No obligations at all (diverging function, or no annotated calls/returns). |
+///
+/// The depth/call-site/return-site caps truncate the walk *without* a
+/// sentinel (a sentinel would accumulate past the bounds). A truncated
+/// walk is caller-observable: compare the collected site counts against
+/// the expected path counts, or treat `isVacuous()` on a non-diverging
+/// function as truncation. Callers must bound depth and breadth at the
+/// boundary; see `trust_boundary_test.dart`.
 class FunctionBodyCheckResult {
   FunctionBodyCheckResult(
       {required List<ReturnSiteOutcome> returnSites,
