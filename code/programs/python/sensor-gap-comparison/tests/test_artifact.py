@@ -277,6 +277,81 @@ def test_canonical_emission_matches_json_for_escapes_unicode_and_numbers():
     )
 
 
+def _observe_artifact_utf8_checks(operation, *args, **kwargs):
+    from sensor_gap_comparison.artifact import _bounded_utf8_size
+
+    code = _bounded_utf8_size.__code__
+    counted = []
+    ordinal_visits = 0
+
+    def observe(frame, event, argument):
+        nonlocal ordinal_visits
+        if frame.f_code is code:
+            if event == "call":
+                counted.append(frame.f_locals["value"])
+            elif event == "c_call" and argument is ord:
+                ordinal_visits += 1
+
+    saved = sys.getprofile()
+    sys.setprofile(observe)
+    try:
+        output = operation(*args, **kwargs)
+    finally:
+        sys.setprofile(saved)
+    return output, counted, ordinal_visits
+
+
+@pytest.mark.parametrize("operation", ["encode", "read"])
+def test_ascii_codec_does_not_walk_string_codepoints(operation):
+    # Include the whole ASCII range so control escapes still count on the wire.
+    document = {"owned-\x00-key": "".join(map(chr, range(128))), "empty": ""}
+    canonical = json.dumps(
+        document, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    if operation == "encode":
+        output, counted, ordinal_visits = _observe_artifact_utf8_checks(
+            encode_artifact, document
+        )
+        assert output == canonical
+    else:
+        output, counted, ordinal_visits = _observe_artifact_utf8_checks(
+            read_artifact,
+            canonical,
+            expected_sha256=hashlib.sha256(canonical).hexdigest(),
+        )
+        assert output == document
+    assert set(counted) == {*document, *document.values()}
+    assert ordinal_visits == 0
+
+
+def test_encoding_checks_each_string_token_once():
+    # A multibyte token still needs the bounded UTF-8 walk before it is written.
+    document = {"α": "🌱"}
+    encoded, counted, ordinal_visits = _observe_artifact_utf8_checks(
+        encode_artifact, document
+    )
+    assert encoded == '{"α":"🌱"}'.encode()
+    assert ordinal_visits > 0
+    assert counted == ["α", "🌱"]
+
+
+def test_string_byte_bounds_keep_escape_expansion_and_surrogate_precedence():
+    # With the 8-byte wrapper and one escaped NUL, the body fits exactly.
+    payload = "x" * (MAX_ARTIFACT_BYTES - len(rb'{"k":"\u0000"}')) + "\x00"
+    exact = encode_artifact({"k": payload})
+    assert len(exact) == MAX_ARTIFACT_BYTES
+    assert exact == json.dumps({"k": payload}, separators=(",", ":")).encode()
+    with pytest.raises(ValueError, match="artifact exceeds the 32 KiB byte limit"):
+        encode_artifact({"k": payload + "x"})
+    with pytest.raises(ValueError, match="artifact string exceeds the byte limit"):
+        encode_artifact({"k": "x" * (MAX_ARTIFACT_BYTES + 1)})
+
+    with pytest.raises(ValueError, match="valid Unicode"):
+        encode_artifact({"k": "x" * MAX_ARTIFACT_BYTES + "\ud800"})
+    with pytest.raises(ValueError, match="artifact string exceeds the byte limit"):
+        encode_artifact({"k": "x" * (MAX_ARTIFACT_BYTES + 1) + "\ud800"})
+
+
 def test_readback_rejects_digest_mismatch_and_noncanonical_bytes():
     encoded = encode_artifact(_owned_document())
     with pytest.raises(ValueError, match="digest"):
