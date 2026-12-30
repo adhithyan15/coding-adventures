@@ -53,7 +53,9 @@ impl FakeBackend {
         self.trace.push(TracedOp { op, width, a, b });
         // Interpret the *recorded* entry, not the arguments: the trace is
         // what the target would see, so a lowering bug shows up here.
-        let t = self.trace.last().copied().unwrap();
+        // The entry was pushed two lines up; `expect` states the invariant
+        // instead of hiding it behind an `unwrap`.
+        let t = self.trace.last().copied().expect("trace entry just pushed");
         eval(t.op, t.a, t.b, t.width)
     }
 
