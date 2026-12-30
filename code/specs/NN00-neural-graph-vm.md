@@ -454,6 +454,12 @@ Examples:
 - Missing required input port.
 - Training requested for an op without a gradient rule.
 
+Swift scalar VM execution reports absent named inputs and absent registers as
+recoverable `NeuralGraphVMError.missingValue` errors. Malformed bytecode with
+duplicate edge IDs reports `duplicateEdge`. Each execution owns its register
+and output maps, so a failed execution discards intermediate values. The caller
+may retry the same module with complete input data.
+
 ## Minimal End-to-End Milestone
 
 The first useful implementation should support:
