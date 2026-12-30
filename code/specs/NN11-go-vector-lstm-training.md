@@ -32,8 +32,7 @@ h[t] = o[t] * tanh(c[t])
 
 Products on the last two lines are componentwise. The hidden readout
 uses a squashed view of the unsquashed persistent cell. No gate
-directly reads the cell. The parameters match the corresponding
-[typed native F32 forward layout](NN-native-vector-lstm.md) after
+directly reads the cell. Native consumers can use the same explicit parameter order after
 rounding values to binary32.
 
 ## Loss and reverse pass
