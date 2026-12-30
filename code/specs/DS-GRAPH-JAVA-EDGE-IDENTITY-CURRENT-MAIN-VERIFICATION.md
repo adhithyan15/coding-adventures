@@ -91,12 +91,27 @@ and remote-reviewed corpus fix `62a4ae10` is clean. Its merge commit
 keeps the Java Graph/test blobs exact, and passes the corpus guard 6/6 (log
 SHA-256 `8d743309039e230454a38dd82ce3a172cbb500fd631509de7951d5c67d1bbfd1`).
 This is integration evidence only, not an exact-stack corpus pass or merge.
-CI-S19 exact-history review, warehouse upload, PR, hosted CI and merge are
-pending. The old Java queue request was withdrawn while the P0 corpus fix
+CI-S19 exact-history review and warehouse upload passed for implementation
+`9dfb1dee55a4174b5d81f77bcd054da4ea207e48`; an independent fresh
+fetch verified the exact reviewed tree `cd17d6df2bda5b5c80cb294474b08e26bbd09a98`.
+PR, hosted CI and merge remain pending. The old Java queue request was withdrawn while the P0 corpus fix
 waits in the queue; this branch makes no Java request.
 Independent correctness/security review passed the exact staged feature tree
 `ebdb9f83dcbc739060009afb264aeb08aac3a9da` for warehouse-only delivery.
-CI-S19 exact-history review and remote verification remain pending.
+A separate docs-only backlog pin is undergoing normal plan and review; its
+CI-S19 exact-history and remote verification are pending.
+The docs-only plan simulation `504f6fd5f31a2189f3d7f5c930ebe87a076178b6`
+has actual implementation parent `9dfb1dee` and tree
+`f83c65cc53cf84db80b06ec46cae1a0740bea7a7`. Its normal validated plan
+found 6,538 packages, no changed or affected package files, all 33 special
+jobs false and orphan checks OK (log/JSON SHA-256
+`0f0f3bfa6d4c67e8813a66e8fbdad86ebf6d5c113d926a58edcc3061064f53be` /
+`d088db96278c735770803d588218377364a64aaefdb10d141c08ac7cac380b82`).
+The staged DS row is byte-identical to this simulation; only the receipt's
+plan account differs.
+Independent review passed the exact docs-only metadata tree
+`fbd5d3f5e901d7bcff94c245e3d5e8f2aa100afe`; metadata CI-S19 and remote
+verification remain pending.
 No native Windows recipe ran. Finite model/replay evidence is bounded; no
 SAT/SMT or concurrency proof is claimed. Mutable property values remain
 shallow-copied, with owner freezing/concurrent wrapper work separate.
