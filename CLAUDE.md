@@ -105,6 +105,19 @@
     enforces this with a shrink-only count ratchet: a fix lowers its entry
     in the same change. See
     [CI-S16](code/specs/CI-S16-no-monkey-patching.md).
+21. **No globals bag — everything behind an interface, injected by the
+    composer.** Reusable code never reaches outside itself: no stdin/stdout/
+    stderr, filesystem, env, network, clock, randomness, processes, FFI,
+    statics, singletons, or direct calls into a stdlib facility or concrete
+    library that provides any of those. Declare each need as a narrow
+    interface owned by the core crate, keep test doubles (fake/spy/fault)
+    next to it, put concrete implementations in crates only the composer
+    knows, and pass them in at construction — never a global registry or
+    ambient default the core reaches for. Defaults assume absence (null).
+    This is what makes unit, property, fuzz, fault-injection, chaos, and
+    SAT-level validation possible instead of environment-bound testing.
+    Full rule, porting inventory, and anti-patterns:
+    [NO-GLOBALS-BAG](code/specs/NO-GLOBALS-BAG.md).
 
 ## Workflow
 
