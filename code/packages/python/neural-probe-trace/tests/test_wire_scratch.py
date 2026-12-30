@@ -197,6 +197,58 @@ class WireScratchTests(unittest.TestCase):
             exported, reference_encode(limit, 9, RESTART, RESTART_PROBES, [])
         )
 
+    def test_reset_scrubs_only_occupied_slot_chunks(self) -> None:
+        code = ProbeRing.reset.__code__
+        slice_stores = {
+            instruction.offset
+            for instruction in dis.get_instructions(code)
+            if instruction.opname in ("STORE_SLICE", "STORE_SUBSCR")
+        }
+        limit = budget(4096, 256)
+        empty_wire = reference_encode(limit, 256, RESTART, RESTART_PROBES, [])
+        for count in (0, 3, 27):
+            with self.subTest(count=count):
+                entries = [(step, (1 << 256) - 1) for step in range(count)]
+                ring = decode(reference_encode(limit, 256, RUN, PROBES, entries))
+                writes = 0
+                observed_opcodes = 0
+
+                def trace_reset(frame: FrameType, event: str, argument: object):
+                    nonlocal writes, observed_opcodes
+                    if frame.f_code is not code:
+                        return None
+                    if event == "call":
+                        frame.f_trace_lines = False
+                        frame.f_trace_opcodes = True
+                    elif event == "opcode":
+                        observed_opcodes += 1
+                        if frame.f_lasti in slice_stores:
+                            writes += 1
+                    return trace_reset
+
+                current_frame = sys._getframe()
+                previous_opcodes = current_frame.f_trace_opcodes
+                previous_trace = sys.gettrace()
+                # CPython 3.12 requires a frame with opcode tracing enabled
+                # before installing the trace function.
+                current_frame.f_trace_opcodes = True
+                try:
+                    sys.settrace(trace_reset)
+                    result = ring.reset(RESTART, RESTART_PROBES)
+                finally:
+                    sys.settrace(previous_trace)
+                    current_frame.f_trace_opcodes = previous_opcodes
+
+                self.assertIsNone(result)
+                exported = bytearray(len(empty_wire))
+                ring.encode_into(exported)
+                self.assertEqual(exported, empty_wire)
+                self.assertEqual(list(ring.iter_entries()), [])
+                self.assertGreater(observed_opcodes, 0)
+                # An occupied slot takes 40 bytes at 256 probes, and each
+                # clearing chunk spans at most 1,024 bytes.
+                self.assertEqual(writes, (count * 40 + 1023) // 1024)
+
     def test_reset_peak_does_not_grow_with_wire_size(self) -> None:
         peaks = []
         for capacity in (64, 65_535):
