@@ -733,6 +733,30 @@ _TS_DECLARATION_CONTENT = {
 }
 
 
+def _lcov_includes_missed_shebang(source: Path, detail: list[str], lines: int, covered: int) -> bool:
+    """Node can report a shebang as DA:1,0 even though it cannot execute."""
+    if lines < 2 or len(detail) != lines or detail[0] != "1,0":
+        return False
+    previous = 0
+    counted_hits = 0
+    for row in detail:
+        match = re.fullmatch(r"([1-9][0-9]{0,8}),([0-9]{1,9})", row)
+        if match is None:
+            return False
+        number, hits = map(int, match.groups())
+        if number <= previous:
+            return False
+        previous = number
+        counted_hits += hits > 0
+    if counted_hits != covered:
+        return False
+    try:
+        with source.open("rb") as handle:
+            return handle.read(2) == b"#!"
+    except OSError:
+        return False
+
+
 def typescript_coverage_floor(repo: Path, pkg_rel: str, lcov_text: str) -> dict:
     """Judge every tracked executable source independently of total coverage."""
     source_prefix = f"{pkg_rel}/src/"
@@ -750,6 +774,7 @@ def typescript_coverage_floor(repo: Path, pkg_rel: str, lcov_text: str) -> dict:
     measured: set[str] = set()
     active: str | None = None
     counts: dict[str, int] = {}
+    line_details: list[str] = []
 
     for line in lcov_text.splitlines():
         if line.startswith("SF:"):
@@ -762,6 +787,7 @@ def typescript_coverage_floor(repo: Path, pkg_rel: str, lcov_text: str) -> dict:
                 reported = f"{pkg_rel}/{reported}"
             active = reported if reported in expected else None
             counts = {}
+            line_details = []
             if active is not None and active in measured:
                 problems.setdefault(active, "duplicate LCOV record")
         elif active is not None and line == "end_of_record":
@@ -770,6 +796,9 @@ def typescript_coverage_floor(repo: Path, pkg_rel: str, lcov_text: str) -> dict:
                 problems.setdefault(active, "missing line or branch totals")
             else:
                 lines, covered_lines, branches, covered_branches = (counts[field] for field in _TS_COVERAGE_FIELDS)
+                if (active not in problems and covered_lines < lines
+                        and _lcov_includes_missed_shebang(repo / active, line_details, lines, covered_lines)):
+                    lines -= 1
                 if lines == 0 or covered_lines > lines or covered_branches > branches:
                     problems.setdefault(active, "invalid line or branch totals")
                 elif (100 * covered_lines < _TS_COVERAGE_MINIMUM * lines
@@ -778,7 +807,9 @@ def typescript_coverage_floor(repo: Path, pkg_rel: str, lcov_text: str) -> dict:
             active = None
         elif active is not None:
             field, _, value = line.partition(":")
-            if field in _TS_COVERAGE_FIELDS:
+            if field == "DA":
+                line_details.append(value)
+            elif field in _TS_COVERAGE_FIELDS:
                 if field in counts or re.fullmatch(r"[0-9]{1,9}", value) is None:
                     problems.setdefault(active, "malformed line or branch total")
                 else:

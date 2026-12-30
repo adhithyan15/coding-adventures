@@ -1250,6 +1250,31 @@ class TypeScriptCoverageTests(unittest.TestCase):
                 self.assertEqual(check["status"], "fail")
                 self.assertEqual(check["detail"], f"a.ts ({reason})")
 
+    def test_uncovered_shebang_does_not_count_as_an_executable_line(self) -> None:
+        script = self.repo / self.PKG / "src" / "a.ts"
+        script.write_text("#!/usr/bin/env node\n" + "console.log(1);\n" * 5, encoding="utf-8")
+        covered = self.record("src/nested/b.mts")
+        detail = "DA:1,0\n" + "".join(f"DA:{number},1\n" for number in range(2, 7))
+        a = self.record("src/a.ts", lines=(6, 5)).replace("end_of_record", detail + "end_of_record")
+        self.assertEqual(rg.typescript_coverage_floor(self.repo, self.PKG, covered + a)["status"], "pass")
+        uncovered = a.replace("DA:6,1", "DA:6,0").replace("LH:5", "LH:4")
+        result = rg.typescript_coverage_floor(self.repo, self.PKG, covered + uncovered)
+        self.assertEqual(result["detail"], "a.ts (4/5 lines, 19/20 branches)")
+        branch_miss = a.replace("BRH:19", "BRH:18")
+        result = rg.typescript_coverage_floor(self.repo, self.PKG, covered + branch_miss)
+        self.assertEqual(result["detail"], "a.ts (5/5 lines, 18/20 branches)")
+
+    def test_shebang_adjustment_needs_consistent_line_records_and_source(self) -> None:
+        script = self.repo / self.PKG / "src" / "a.ts"
+        covered = self.record("src/nested/b.mts")
+        detail = "DA:1,0\n" + "".join(f"DA:{number},1\n" for number in range(2, 7))
+        summary = self.record("src/a.ts", lines=(6, 5))
+        full = summary.replace("end_of_record", detail + "end_of_record")
+        self.assertEqual(rg.typescript_coverage_floor(self.repo, self.PKG, covered + full)["status"], "fail")
+        script.write_text("#!/usr/bin/env node\n" + "console.log(1);\n" * 5, encoding="utf-8")
+        for record in (summary, full.replace("DA:6,1", "DA:5,1"), full.replace("DA:6,1", "DA:6,0")):
+            self.assertEqual(rg.typescript_coverage_floor(self.repo, self.PKG, covered + record)["status"], "fail")
+
     def test_legacy_declaration_exclusion_is_bound_to_reviewed_bytes(self) -> None:
         rel = f"{self.PKG}/src/types.ts"
         types = b"export type Input = string;\n"
