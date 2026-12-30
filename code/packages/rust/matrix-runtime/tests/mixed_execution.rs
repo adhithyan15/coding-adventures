@@ -270,3 +270,137 @@ fn malformed_inputs_and_job_range_make_no_endpoint_request() {
         ))
         .is_err());
 }
+
+#[test]
+fn allocation_budget_admits_exact_limit_and_rejects_the_next_word() {
+    const MIB: usize = 1024 * 1024;
+    let mut builder = GraphBuilder::new();
+    let shape = Shape::from(&[(4 * MIB) as u32]);
+    let first = builder.input(DType::F32, shape.clone());
+    for _ in 0..3 {
+        builder.input(DType::F32, shape.clone());
+    }
+    let runtime = Runtime::new(profile(u32::MAX));
+    builder.output(&first);
+    let graph = builder.build().unwrap();
+    let input = vec![0; 16 * MIB];
+    let mut seen = Exchange::default();
+    let accepted = runtime
+        .run_local_mixed_graph(&graph, &[&input; 4], 0, |id, req| seen.reply(id, req))
+        .unwrap();
+    assert_eq!(accepted.outputs, [input.clone()]);
+    assert!(seen.buffers.is_empty());
+
+    let mut over = graph.clone();
+    let extra = matrix_ir::Tensor::new(matrix_ir::TensorId(4), DType::F32, Shape::from(&[1]));
+    over.inputs.push(extra.clone());
+    over.tensors.push(extra);
+    let err = runtime
+        .run_local_mixed_graph(
+            &over,
+            &[&input, &input, &input, &input, &[0; 4]],
+            0,
+            |_, _| panic!("allocation beyond the limit reached an endpoint"),
+        )
+        .unwrap_err();
+    assert!(matches!(
+        err.failure,
+        Some(matrix_runtime::MixedRunFailure::Admission(
+            matrix_runtime::LocalRunFailure::GraphLimit
+        ))
+    ));
+}
+
+#[test]
+fn malformed_acknowledgments_report_the_original_endpoint_and_stop_dispatching() {
+    use matrix_runtime::{MixedIoStage, MixedRunFailure};
+    let (graph, runtime, device) = fixture();
+    for stage in [
+        MixedIoStage::TransferUpload,
+        MixedIoStage::Dispatch,
+        MixedIoStage::TransferDownload,
+    ] {
+        let mut exchange = Exchange::default();
+        let mut hit = false;
+        let err = runtime
+            .run_local_mixed_graph(&graph, &[&input()], 7, |id, request| {
+                if hit {
+                    assert!(matches!(request, Request::FreeBuffer { .. }));
+                }
+                let actual = exchange.reply(id, request);
+                if id != device || hit {
+                    return actual;
+                }
+                match (stage, actual) {
+                    (MixedIoStage::TransferUpload, Reply::BufferUploaded { buffer }) => {
+                        hit = true;
+                        Reply::BufferUploaded {
+                            buffer: BufferId(buffer.0 + 80),
+                        }
+                    }
+                    (MixedIoStage::Dispatch, Reply::DispatchDone { job_id, timings }) => {
+                        hit = true;
+                        Reply::DispatchDone {
+                            job_id: job_id + 1,
+                            timings,
+                        }
+                    }
+                    (MixedIoStage::TransferDownload, Reply::BufferData { buffer, mut data }) => {
+                        hit = true;
+                        data.pop().unwrap();
+                        Reply::BufferData { buffer, data }
+                    }
+                    (_, response) => response,
+                }
+            })
+            .unwrap_err();
+        assert!(hit);
+        assert!(matches!(err.failure,
+            Some(MixedRunFailure::Exchange { executor, stage: actual }) if executor == device && actual == stage));
+        assert!(err.unreleased.is_empty());
+        assert!(exchange.buffers.is_empty());
+    }
+}
+
+#[test]
+fn a_duplicate_live_allocator_reply_does_not_free_the_same_handle_twice() {
+    use matrix_runtime::{MixedIoStage, MixedRunFailure};
+    let (graph, runtime, _) = fixture();
+    let mut exchange = Exchange::default();
+    let mut hit = false;
+    let result = runtime
+        .run_local_mixed_graph(&graph, &[&input()], 7, |executor, request| {
+            if !hit && executor == CPU_EXECUTOR && matches!(request, Request::AllocBuffer { .. }) {
+                if let Some(known) = exchange
+                    .buffers
+                    .keys()
+                    .find(|slot| slot.executor == executor)
+                {
+                    hit = true;
+                    return Reply::BufferAllocated {
+                        buffer: known.buffer,
+                    };
+                }
+            }
+            exchange.reply(executor, request)
+        })
+        .unwrap_err();
+    assert!(hit);
+    assert!(matches!(
+        result.failure,
+        Some(MixedRunFailure::Exchange {
+            executor: CPU_EXECUTOR,
+            stage: MixedIoStage::Allocate
+        })
+    ));
+    assert!(result.unreleased.is_empty());
+    assert!(exchange.buffers.is_empty());
+    assert_eq!(
+        exchange
+            .calls
+            .iter()
+            .filter(|(_, call)| matches!(call, Call::Free(_)))
+            .count(),
+        1
+    );
+}
