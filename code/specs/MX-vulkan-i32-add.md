@@ -12,7 +12,8 @@ publishes the result after its fence signals.
 
 `I32AddPlan::from_graph` admits exactly two distinct graph inputs,
 one I32 Add with those operands, one matching result, and three
-consistent tensor-table entries. The declared input order controls
+consistent tensor-table entries. Tensor IDs 0 and 1 are the inputs in
+declaration order, and ID 2 is the result. The declared input order controls
 the byte payload order. The plan records the word count, and
 `I32AddExecutor::submit` checks both payload sizes before calling the
 driver. A zero-length vector, unsupported graph, mismatched tensor or
@@ -40,8 +41,10 @@ accommodate driver alignment. The three job buffers use at most
 
 ## Ownership and completion
 
-An executor owns at most one submitted command. Preparation creates
-its input and output storage, descriptor set, command pool and fence.
+An executor owns at most one submitted command. The native device
+also reserves one slot from preparation through command destruction,
+including for direct `AddDriver` calls. Preparation creates the
+command's input and output storage, descriptor set, command pool and fence.
 The driver retains command resources until completion. After a
 successful submit, a bounded wait can report pending. Pending work
 retains its resources and admits no second submit. A wait error whose
@@ -55,9 +58,11 @@ published. A terminal device loss ends the current attempt and retires
 the executor. No bytes are published for failed readback or device
 loss. The native adapter releases a finished command in dependency
 order. The native destructor drains pending commands before releasing
-their resources. If a lost or failed driver cannot establish terminal
-ownership, the bounded submission is retained and its device is
-retired rather than destroying resources that may be in use.
+their resources. If the drain returns an indeterminate error, the
+adapter retires the device and checks the command's own fence. The
+adapter releases the command if completion is confirmed. Otherwise it
+keeps the bounded submission and its device and loader alive for the
+rest of the process.
 
 This slice consumes a logical graph directly. Graph placement,
 executor registration, inter-device transfers, and fallback are

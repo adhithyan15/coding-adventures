@@ -3,7 +3,7 @@
 use matrix_ir::{DType, Graph, GraphBuilder, Shape};
 use matrix_vulkan::{
     native::{DeviceSelection, NativeDevice, VulkanEntry},
-    DriverError, I32AddExecutor, I32AddPlan, Readback,
+    AddDriver, DriverError, FenceState, I32AddExecutor, I32AddPlan, Readback,
 };
 
 fn add_graph(words: u32) -> Graph {
@@ -42,10 +42,11 @@ fn selected_vulkan_device_adds_i32_words_offscreen() {
         )
     };
     assert!(matches!(invalid, Err(DriverError::Unavailable(_))));
-    let device =
+    let mut device =
         unsafe { NativeDevice::from_entry(VulkanEntry::load_from(&path).unwrap(), settings) }
             .unwrap();
     let info = device.device_info().clone();
+    direct_driver_preserves_one_owned_slot(&mut device);
     let mut executor = I32AddExecutor::new(device);
     let mut words_checked = 0;
     for count in [1, 2, 63, 64, 65, 4096, 65_536] {
@@ -80,4 +81,30 @@ fn selected_vulkan_device_adds_i32_words_offscreen() {
         words_checked += count;
     }
     println!("Vulkan {info:?}: {words_checked} I32 words bit-identical to native CPU");
+}
+
+fn direct_driver_preserves_one_owned_slot(device: &mut NativeDevice) {
+    let plan = I32AddPlan::from_graph(&add_graph(1)).unwrap();
+    let inputs: [&[u8]; 2] = [&i32::MIN.to_le_bytes(), &(-1_i32).to_le_bytes()];
+    let prepared = device.prepare(plan, inputs).unwrap();
+    assert!(device.prepare(plan, inputs).is_err(), "one prepared slot");
+    drop(prepared);
+
+    let mut pending = device.prepare(plan, inputs).unwrap();
+    device.submit(&mut pending).unwrap();
+    assert!(device.prepare(plan, inputs).is_err(), "one pending slot");
+    drop(pending);
+
+    let mut complete = device.prepare(plan, inputs).unwrap();
+    device.submit(&mut complete).unwrap();
+    assert_eq!(
+        device.wait(&mut complete, 10_000_000_000),
+        Ok(FenceState::Complete)
+    );
+    assert!(device.prepare(plan, inputs).is_err(), "one completed slot");
+    let mut output = [0; 4];
+    assert_eq!(device.readback(&mut complete, &mut output), Ok(4));
+    assert_eq!(output, i32::MAX.to_le_bytes());
+    drop(complete);
+    drop(device.prepare(plan, inputs).unwrap());
 }
