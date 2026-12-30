@@ -585,55 +585,6 @@ Warehouse pushes are never gated. CI refusing to start jobs is backpressure on
 release only. The owner: "In that case, keep working locally and warehousing
 changes until CI is ready."
 
-### Release planning
-
-`python3 -I code/scripts/warehouse_release_queue.py` reads the live owner queue,
-remote branch heads, open PRs and Actions capacity. Without `--after-merge`, it
-is a read-only preview and leaves `next` unset. The output names the issue
-comment and reviewed SHA that the coordinator must recheck before opening a PR.
-`--preview` calculates eligibility during a closed gate and leaves the next
-release unset.
-
-Before a request can use a slot, its reviewed SHA must still be the remote
-branch tip, the branch must have no open PR, and the declared dependencies must
-have merged into `main`. Check the recorded `Warehouse-Parent` and its Git
-history for tips of other queued or open branches, including older reviewed
-tips. If it carries a squashed parent, the
-parent's merged PR must contain the recorded parent commit. Its squash must be
-in both current `main` and the child's history. Check the merge against current
-`main`. Requests with shared unpublished history or Git conflicts with a
-coordinator PR already in CI, or another candidate in the plan, wait for that
-work. This checks declared dependencies and Git merge behavior. Authors still
-record dependencies that Git cannot see.
-
-For actionable merge-mode planning, pass `--after-merge PR@FULL_MERGE_SHA`.
-The planner verifies the exact GitHub PR merge into `main`, its full merge SHA
-and ancestry in current `main`, and the owner-recorded activation baseline.
-Each verified merge supplies one admission credit, with no timer. An exact
-`Merge-trigger: #PR@FULL_MERGE_SHA` marker in a canonical owner release or
-update receipt spends that event. A later untagged release or update receipt
-also spends any older eligible event conservatively. The receipt must include
-one action, one trigger marker and one `reviewed head FULL_SHA` description.
-
-A PR waiting for CI results can coexist with independently eligible releases
-when it has no queued checks. A caller can put a verified repair first with
-`--main-fix BRANCH@SHA`. The planner must confirm a CI failure for the current
-`main` commit and apply the same head, dependency, conflict and capacity checks
-to the repair. Before returning a release, read the selected merge event, owner
-queue, open PR heads and capacity again. Immediately before opening the PR, the
-coordinator must recheck the merge credit, gate, main SHA and reviewed branch
-head. A read failure leaves the gate closed. The planner performs no GitHub
-writes and runs no branch code.
-
-For a diagnosed CI failure on a reviewed candidate, pass one or more
-`--hold BRANCH@FULL_SHA=REASON` options. The planner reports an exact matching
-request in `blocked` with the supplied reason and head, and never offers that
-head as a release. A hold does not remove the request from waiting totals or
-requester fairness and oldest-wait calculations. It applies only to that exact
-branch and SHA: a later reviewed SHA on the same branch is not held. Holds do
-not close the gate or stop independent candidates from being planned, and
-`--preview` reports them while preserving its no-release behavior.
-
 ### Before enqueueing
 
 A branch that sat in the warehouse is stale. On it:

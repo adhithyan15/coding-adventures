@@ -246,6 +246,22 @@ class Parsing(unittest.TestCase):
         with self.assertRaisesRegex(queue.QueueError, "conflicting Merge-trigger SHAs"):
             queue.read_queue([comments[0], tagged, conflicting], NOW)
 
+    def test_one_merge_trigger_cannot_fund_two_distinct_receipts(self):
+        event_number, event_sha = queue.ACTIVATION_MERGE
+        marker = f"Merge-trigger: #{event_number}@{event_sha}"
+        first = comment(
+            1,
+            f"coordinator-note v1\n\nReleased: work/alpha is now #24317\n"
+            f"Reviewed head {SHA}\n{marker}",
+        )
+        second = comment(
+            2,
+            f"coordinator-note v1\n\nUpdate-push slot granted for #24318\n"
+            f"Reviewed head {'2' * 40}\n{marker}",
+        )
+        with self.assertRaisesRegex(queue.QueueError, "cannot fund different receipt actions"):
+            queue.read_queue([first, second], NOW)
+
     def test_cli_holds_require_an_exact_head_and_unambiguous_reason(self):
         for value in (
             "work/alpha=missing SHA",
@@ -748,6 +764,18 @@ class LivePlan(unittest.TestCase):
         ))
         self.assertIsNone(self.ready(after_merge=event)["next"])
 
+    def test_single_wrong_sha_receipt_for_requested_event_fails_closed(self):
+        event = (24316, self.merge_events[24316]["merge_commit_sha"])
+        wrong_receipt = comment(
+            1,
+            "coordinator-note v1\n\nUpdate-push slot granted for #24318\n"
+            f"Reviewed head {SHA}\nMerge-trigger: #24316@{'0' * 40}",
+            when="2026-12-29T02:43:00Z",
+        )
+        self.comments.append(wrong_receipt)
+        with self.assertRaisesRegex(queue.QueueError, "conflicts with the verified GitHub merge"):
+            self.ready(after_merge=event)
+
     def test_claim_receipt_race_aborts_the_fresh_plan(self):
         head = self.branch("work/candidate", {"candidate": "ready"})
         self.comments.append(request(1, "work/candidate", head))
@@ -764,6 +792,24 @@ class LivePlan(unittest.TestCase):
 
         with self.assertRaisesRegex(queue.QueueError, "queue or open PRs changed"):
             queue.plan(queue.Reader(race), NOW, after_merge=queue.ACTIVATION_MERGE)
+
+    def test_wrong_sha_claim_race_aborts_the_fresh_plan(self):
+        head = self.branch("work/candidate", {"candidate": "ready"})
+        self.comments.append(request(1, "work/candidate", head))
+        event = (24316, self.merge_events[24316]["merge_commit_sha"])
+
+        def race(command):
+            if command[0] == "gh" and command[-1].endswith("git/ref/heads/work/candidate"):
+                self.comments.append(comment(
+                    2,
+                    "coordinator-note v1\n\nUpdate-push slot granted for #24320\n"
+                    f"Reviewed head {head}\nMerge-trigger: #24316@{'0' * 40}",
+                    when="2026-12-29T02:51:00Z",
+                ))
+            return self.run_command(command)
+
+        with self.assertRaisesRegex(queue.QueueError, "conflicts with the verified GitHub merge"):
+            queue.plan(queue.Reader(race), NOW, after_merge=event)
 
     def test_merge_event_change_during_freshness_check_aborts_the_plan(self):
         head = self.branch("work/candidate", {"candidate": "ready"})

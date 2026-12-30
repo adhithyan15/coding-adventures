@@ -68,6 +68,7 @@ class Queue:
     slot_receipts: list[tuple[datetime, tuple[int, str] | None]]
     merge_triggers: set[tuple[int, str]]
     merge_triggers_by_pr: dict[int, str]
+    merge_trigger_actions: dict[tuple[int, str], tuple[str, int]]
 
 
 @dataclass(frozen=True)
@@ -120,7 +121,7 @@ def release_tick(moment: datetime) -> datetime:
 
 def read_queue(comments: list[dict], now: datetime, *, tick_based: bool = True) -> Queue:
     """Interpret owner comments in creation order. A change of head keeps a turn."""
-    queue = Queue({}, defaultdict(set), {}, set(), False, [], set(), {})
+    queue = Queue({}, defaultdict(set), {}, set(), False, [], set(), {}, {})
     current_tick = release_tick(now) if tick_based else None
     for row in sorted(comments, key=lambda row: (row["created_at"], row["id"])):
         if row["author_association"] != "OWNER":
@@ -160,6 +161,11 @@ def read_queue(comments: list[dict], now: datetime, *, tick_based: bool = True) 
                     raise QueueError("Merge-trigger receipt must name one reviewed head")
                 if len(releases) + len(slot_numbers) != 1:
                     raise QueueError("Merge-trigger receipt must contain one release or update action")
+                action = ("release", releases[0][1]) if releases else ("update", slot_numbers[0])
+                previous_action = queue.merge_trigger_actions.get((number, sha))
+                if previous_action is not None and previous_action != action:
+                    raise QueueError("one merge credit cannot fund different receipt actions")
+                queue.merge_trigger_actions[(number, sha)] = action
                 if any(event_number == number and event_sha != sha for event_number, event_sha in queue.merge_triggers):
                     raise QueueError("conflicting Merge-trigger SHAs for one PR")
             queue.releases.update(releases)
@@ -440,7 +446,10 @@ def capacity_for_slot(
 
 def merge_event_spent(queue: Queue, event: MergeEvent) -> bool:
     """Tagged receipts spend one event; untagged later receipts spend it conservatively."""
-    return (event.number, event.sha) in queue.merge_triggers or any(
+    ledger_sha = queue.merge_triggers_by_pr.get(event.number)
+    if ledger_sha is not None and ledger_sha != event.sha:
+        raise QueueError("Merge-trigger SHA conflicts with the verified GitHub merge")
+    return ledger_sha is not None or (event.number, event.sha) in queue.merge_triggers or any(
         receipt >= event.merged_at and trigger is None
         for receipt, trigger in queue.slot_receipts
     )
@@ -587,15 +596,18 @@ def plan(
             raise QueueError("the release tick changed during planning")
         fresh_queue = read_queue(reader.comments(), current_time, tick_based=after_merge is None)
         fresh_pulls = reader.open_pulls()
+        fresh_event = None
+        spent = False
+        if after_merge is not None:
+            fresh_event = verify_admission_event(reader, main, after_merge)
+            if fresh_event != event:
+                raise QueueError("the admission merge changed during planning")
+            spent = merge_event_spent(fresh_queue, fresh_event)
         if fresh_queue != queue or pull_heads(fresh_pulls) != pull_heads(pulls):
             raise QueueError("the queue or open PRs changed during planning")
         if after_merge is None:
             gate = capacity(reader, current_time, fresh_queue, fresh_pulls)
         else:
-            fresh_event = verify_admission_event(reader, main, after_merge)
-            if fresh_event != event:
-                raise QueueError("the admission merge changed during planning")
-            spent = merge_event_spent(fresh_queue, fresh_event)
             gate = capacity_for_slot(reader, current_time, fresh_queue, fresh_pulls, spent)
             if spent:
                 gate["reasons"][-1] = f"verified merge #{fresh_event.number} has already funded a release"
