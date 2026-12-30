@@ -204,6 +204,40 @@ entry point reaches the generated scanner and parser. A scratch bundle with
 a generated module missing must fail the integration check. Retain the
 current front ends as the differential references during this validation.
 
+### 5.2 TypeScript byte-pattern compilation
+
+The build-time token compiler lowers the literal and regular-expression
+definitions in `warrant.tokens` to an ordered graph. Each operation consumes
+one byte from a set, tries two successors in order without consuming a byte,
+or accepts. The graph is input to TypeScript code emission. There is no
+executable regular expression or grammar file in the generated scanner.
+
+Literal definitions are nonempty ASCII strings. Regular expressions use
+ASCII literals, ASCII ranges and negated byte classes, noncapturing groups,
+concatenation, ordered `|`, greedy `?`, `*`, and `+`, and exact `{n}` repeats.
+Escaping permits `\n`, `\r`, `\t`, and regular-expression punctuation. A
+negated class is the complement over bytes 0–255. Unescaped class punctuation
+is interpreted in its class context. A choice tries its leftmost alternative
+first, and a greedy repetition tries another iteration before exiting. No
+captures, assertions, flags, wildcard dots, arbitrary escape classes, lazy
+quantifiers, or variable-count braces are admitted.
+
+The build-time limits are 512 characters per pattern, 32 nested groups,
+32 copies in an exact repeat, and 2,048 graph operations. A pattern that can
+accept without consuming a byte, or that repeats a nullable operand, is
+refused. Refusals identify a closed kind and the pattern offset without
+echoing the pattern. Emission is deterministic and uses only admitted byte
+ranges and numeric graph edges.
+
+The whole-scanner backend still has to prove an input-linear work bound
+across ordered token definitions. For example, `LONG = /a+b/` followed by
+`SHORT = "a"` cannot restart `LONG` at every offset of an all-`a` input. The
+backend must bound that work or refuse the combination at build time. The
+backend also owns UTF-8 boundary preservation, the admission and layout
+budgets, and the authored token-stream comparisons. The byte-pattern
+compiler is tested against the sticky reference matcher for the canonical
+definitions, including overlapping alternatives and malformed suffixes.
+
 ## 6. Acceptance
 
 - **Same verdicts.** Compare every `.warrant` file in the repository and every
