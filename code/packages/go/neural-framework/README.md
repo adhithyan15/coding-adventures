@@ -8,6 +8,8 @@ with `Predict(sequence)`, and obtain all gate adjoints with
 `next, trace, err := model.SGD(sequence, target, rate)` returns a new model.
 The reset gates act on recurrent sources and update gates write the candidate.
 Each gate takes H input weights, H biases and H×H source-major recurrent weights.
+Use `model.MarshalBinary()` and `ParseGRUCheckpoint(data)` to save and restore
+the immutable weights and dimensions via the [binary V1 record](../../../specs/NN11-go-gru-checkpoint.md).
 
 NN41 independently implements NN37 dense training using the existing native
 Go matrix package. It is not a binding or a teaching-only warm start. Layers

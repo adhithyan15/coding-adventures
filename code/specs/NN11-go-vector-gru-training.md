@@ -55,8 +55,8 @@ Constructor inputs, prediction results, parameters returned by
 return no model or partial result and leave the receiver unchanged.
 A nil or zero-value receiver rejects inference, gradients and training.
 `Parameters()` on such a receiver yields the zero parameter struct.
-Errors use the package's `ErrInvalid`. There is no checkpoint wire
-format or optimizer counter in this increment.
+Errors use the package's `ErrInvalid`. SGD has no optimizer counter.
+The [binary checkpoint](NN11-go-gru-checkpoint.md) specifies portable snapshots separately.
 
 Fixed shape bounds limit one tape to 16 steps × 8 state components × 6
 vectors (768 binary64 values), with 240 parameter values at maximum.
