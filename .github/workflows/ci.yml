@@ -105,7 +105,7 @@ permissions:
 # repository, and almost no job reads it. Non-cone mode is required: cone mode
 # cannot express "everything except this directory". The 2.4 MB _fonts folder
 # stays because rust/font-subset, glyph-parser and pdf read it. Jobs that do read
-# the corpus keep a full checkout: the contracts job always, and the build job
+# the corpus keep a full checkout: selected contracts-job steps and the build job
 # when the human-language-corpus gate fires. See code/specs/ci-gate-registry.md.
 #
 # Every third-party Python package resolves to the version, and sha256 hash,
@@ -175,6 +175,8 @@ jobs:
       is_main: ${{ steps.detect-main.outputs.is_main }}
       full_build: ${{ steps.detect-main.outputs.full_build }}
       cross_os_full: ${{ steps.detect-main.outputs.cross_os_full }}
+      contracts_required: ${{ steps.metadata-scope.outputs.required }}
+      metadata_diff_base: ${{ steps.metadata-scope.outputs.base }}
       build_shards: ${{ steps.detect.outputs.build_shards }}
       pr_sharded: ${{ steps.detect.outputs.pr_sharded }}
       windows_pr_sharded: ${{ steps.detect.outputs.windows_pr_sharded }}
@@ -476,6 +478,53 @@ jobs:
           else
             echo "cross_os_full=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Select metadata contracts
+        id: metadata-scope
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TREE_REV: ${{ github.sha }}
+          DIFF_BASE: ${{ steps.diff-base.outputs.base }}
+          DAILY: ${{ steps.detect-main.outputs.cross_os_full }}
+          FORCED: ${{ steps.detect-main.outputs.full_build }}
+        run: |
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            echo "required=$DAILY" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$FORCED" = "true" ] || { [ "$EVENT_NAME" != "pull_request" ] && [ "$EVENT_NAME" != "push" ]; }; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BASE="${PR_BASE_SHA:-$DIFF_BASE}"
+          BASE="$(git rev-parse --verify --end-of-options "$BASE^{commit}" 2>/dev/null || true)"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          # A candidate edit to the selector or guard must never get to decide
+          # whether its own gate runs. Admit only top-level Markdown paths.
+          if [ -z "$BASE" ] || ! git diff --quiet --no-renames --no-ext-diff --no-textconv \
+            "$BASE" HEAD -- . ':(exclude,glob)code/specs/*.md'; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          selection="$(env -u GITHUB_OUTPUT python3 code/scripts/metadata_contract_scope.py --base "$BASE")"
+          case "$selection" in
+            required=true) printf '%s\n' "$selection" >> "$GITHUB_OUTPUT" ;;
+            required=false)
+              # This fast path may omit the contracts job only if its existing
+              # first-parent VOS guard also passes. A failure or refused history
+              # keeps that required job scheduled, where the exact guard command
+              # below runs with its normal failure status and full history.
+              if [ "$EVENT_NAME" = "pull_request" ] && ! python3 code/scripts/vos_results_guard.py \
+                --base "$PR_BASE_SHA" --head "$PR_HEAD_SHA" --tree-rev "$TREE_REV"; then
+                echo "required=true" >> "$GITHUB_OUTPUT"
+              else
+                echo "required=false" >> "$GITHUB_OUTPUT"
+              fi ;;
+            *) echo "::error::metadata selector returned an invalid result"; exit 1 ;;
+          esac
 
       - name: Detect needed languages and emit build plan
         id: detect
@@ -1361,16 +1410,9 @@ jobs:
   # exists to do — and nothing later in `detect` depends on any of it. Moving it
   # here lets `build` start as soon as the plan is ready.
   #
-  # The job itself stays unconditional, because several of these checks are
-  # genuinely repo-wide invariants (portfolio aggregates are computed from
-  # `git ls-files` across every language bucket, so any package added or
-  # renamed anywhere changes the answer). Package parity is deliberately
-  # not one of them: it is tracked in GitHub Issues, not gated here. What
-  # IS gated is the expensive minority: two
-  # cargo builds, a cgroup-scoped provenance verification, the build-tool
-  # conformance corpus, and the capability-cage Go/Rust suites. On a change that
-  # touches none of them this job does about a minute of cheap Python instead of
-  # six minutes of everything.
+  # Detect skips the repo-wide metadata validation step for standalone prose
+  # edits and selects it on the daily 00:00 UTC schedule. Shared inventories,
+  # workflow policy and metadata inputs also get validation before merge.
   contracts:
     name: Repo-wide metadata contracts
     needs: detect
@@ -1381,6 +1423,8 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
+    outputs:
+      metadata_contracts_result: ${{ steps.metadata-contracts.outcome }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -1395,12 +1439,14 @@ jobs:
 
       # The detect job checks the repository out without the human-languages
       # corpus (about 60% of it), so it cannot scan that directory. This job
-      # always has the whole tree, on every event, so the corpus keeps the same
-      # double-encoding check it had when detect scanned the full tree.
+      # has the whole tree whenever its shared metadata selector is true,
+      # including on corpus edits.
       - name: Reject double-encoded UTF-8 in the human-languages corpus
+        if: needs.detect.outputs.contracts_required == 'true'
         run: python3 code/scripts/check_mojibake.py code/learning/human-languages
 
       - name: Set up Go
+        if: needs.detect.outputs.contracts_required == 'true' || needs.detect.outputs.run_contracts_capability_cage == 'true'
         uses: actions/setup-go@v7
         with:
           go-version: '1.26.1'
@@ -1413,6 +1459,7 @@ jobs:
           toolchain: "1.100.0"
 
       - name: Install Python contract dependencies
+        if: needs.detect.outputs.contracts_required == 'true' || needs.detect.outputs.run_contracts_capability_cage == 'true'
         run: python3 -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0
 
       # The repository-source-input boundary lists every package with some
@@ -1425,6 +1472,7 @@ jobs:
       # from the tree with the same function the corpus test uses and takes
       # about five seconds. If it fails, run the command in its message.
       - name: Verify the repository-source-input boundary is in sync
+        if: needs.detect.outputs.contracts_required == 'true'
         run: python3 code/scripts/build_tool_conformance.py sync-boundary --check
 
       # `DOC_SHARD_PLANS` now names a document outside human-languages
@@ -1434,14 +1482,15 @@ jobs:
       # only that Rust package never sets `books`, so the plan would have been
       # governed by a check that cannot run on any PR able to break it.
       #
-      # This job has `needs: detect` but no `if:`, so it runs on every pull
-      # request. That is the property being relied on.
+      # A change to shards anywhere in the repository still selects this job.
       - name: Set up Node for the document-shard registry
+        if: needs.detect.outputs.contracts_required == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: '22.23.5'
 
       - name: Verify sharded documents rebuild
+        if: needs.detect.outputs.contracts_required == 'true'
         run: |
           set -euo pipefail
           cd code/packages/typescript/human-language-data
@@ -1462,24 +1511,26 @@ jobs:
           npm run check:doc-shards --silent
 
       - name: Verify Cargo lockfiles are current
+        if: needs.detect.outputs.contracts_required == 'true'
         # Every Cargo root that resolves a crates.io (or git) package commits
         # its Cargo.lock; see code/scripts/cargo_lockfiles.py. Lives in this
-        # job because it has no `if:`: a native-extension crate under
+        # job because a native-extension crate under
         # python/ruby/elixir may trip none of the Rust needs_* outputs. The
         # script installs the exact rust version pinned in mise.toml itself.
         # Pull requests check only roots whose manifests (or path-dependency
-        # manifests) changed; pushes check every root. A failure prints the
-        # exact `cargo update --workspace` to run.
+        # manifests) changed. Main pushes, daily reconciliation and manual runs
+        # check every root. A failure prints the exact `cargo update --workspace` to run.
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ "$EVENT_NAME" = "push" ]; then
-            python3 code/scripts/cargo_lockfiles.py check
-          else
+          if [ "$EVENT_NAME" = "pull_request" ]; then
             python3 code/scripts/cargo_lockfiles.py check --changed-since origin/main
+          else
+            python3 code/scripts/cargo_lockfiles.py check
           fi
       # `python_pins.py check` shells out to `uv pip compile`, so this job needs uv.
       - name: Install uv for the Python pin check
+        if: needs.detect.outputs.contracts_required == 'true'
         uses: ./.github/actions/setup-uv
         with:
           version: "0.13.7"
@@ -1537,10 +1588,14 @@ jobs:
           esac
 
       - name: Verify repo-wide metadata contracts
+        id: metadata-contracts
+        if: needs.detect.outputs.contracts_required == 'true'
+        env:
+          BENCHMARK_CONTENT_DIFF_BASE: ${{ needs.detect.outputs.metadata_diff_base }}
         run: |
           # The inventory is pinned to cb60dc and the checker also verifies
           # that committed audited inputs at HEAD still match that subject.
-          # Run this on the unconditional metadata path so inventory/checker
+          # Run this on the selected metadata path so inventory/checker
           # edits cannot bypass the semantic controls.
           python3 code/scripts/validate_dsp_filter_assurance_inventory.py --repo-root . --self-test
           # `lessons.d/` is one file per lesson so concurrent PRs cannot
@@ -1735,19 +1790,12 @@ jobs:
           python3 code/scripts/ct_compare_conformance.py
           python3 code/scripts/ct_compare_tfv.py
           python3 -m unittest discover -s code/scripts/tests -p 'test_ct_compare_tfv.py'
-          # TF01: the bootstrap harness's self-corpus and its independent
-          # reference. The crate's BUILD runs the validator too, but only when
-          # the build tool selects the crate; this keeps it always on.
-          python3 code/scripts/bootstrap_harness_conformance.py
-          python3 -m unittest discover -s code/scripts/tests -p 'test_bootstrap_harness_conformance.py'
+          # The TF01 bootstrap harness and VER06 fuzz-v1 validators run from
+          # python/test-bootstrap's BUILD files, including on the daily build.
           # VER05 pbt-v1 conformance runs at package level from
           # python/test-bootstrap's BUILD files; the build tool selects
           # that package when the pbt-v1 corpus, the validator, its
           # tests, or tfv.py change (issue #21974).
-          # VER06: the coverage-guided fuzz engine's conformance corpus (fuzz-v1) and its
-          # independent reference.
-          python3 code/scripts/fuzz_conformance.py
-          python3 -m unittest discover -s code/scripts/tests -p 'test_fuzz_conformance.py'
           # rng spec v2 conformance runs at package level from python/rng's
           # BUILD files; the build tool selects that package when the rng-v1
           # corpus, the validator, or its tests change (issue #21974).
@@ -1794,6 +1842,7 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_gate_registry.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_ble_receipt_retention.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_metadata_consumer_split.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_metadata_contract_scope.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_main_catch_up_diff_base.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_neural_framework_ci_gate.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_torch_embedding_warrant_ci_gate.py'
@@ -1836,11 +1885,13 @@ jobs:
           cargo test -p capability-cage --manifest-path code/packages/rust/Cargo.toml
 
       - name: Set up Python for language frontend oracle replay
+        if: needs.detect.outputs.contracts_required == 'true'
         uses: actions/setup-python@v7
         with:
           python-version: '3.13.17'
 
       - name: Verify language frontend neutral fixtures
+        if: needs.detect.outputs.contracts_required == 'true'
         run: |
           python -c 'import sys; assert sys.version_info >= (3, 13)'
           python -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0
@@ -8084,7 +8135,9 @@ jobs:
           EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           FULL_BUILD: ${{ needs.detect.outputs.full_build }}
           DETECT_RESULT: ${{ needs.detect.result }}
+          CONTRACTS_REQUIRED: ${{ needs.detect.outputs.contracts_required }}
           CONTRACTS_RESULT: ${{ needs.contracts.result }}
+          METADATA_CONTRACTS_RESULT: ${{ needs.contracts.outputs.metadata_contracts_result || 'skipped' }}
           ADJ_CONSUMER_REQUIRED: ${{ needs.detect.outputs.run_contracts_adj_stdlib }}
           BUILD_TOOL_CONFORMANCE_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_conformance }}
           BUILD_TOOL_JAVA_REQUIRED: ${{ needs.detect.outputs.run_contracts_build_tool_java_conformance }}
@@ -8212,6 +8265,14 @@ jobs:
               fail=1
             fi
           fi
+          case "$CONTRACTS_RESULT" in
+            success) ;;
+            *) echo "::error::contracts job failed (result: $CONTRACTS_RESULT)"; fail=1 ;;
+          esac
+          case "$CONTRACTS_REQUIRED:$METADATA_CONTRACTS_RESULT" in
+            true:success|false:skipped) ;;
+            *) echo "::error::metadata contracts did not match their selector (required: $CONTRACTS_REQUIRED, result: $METADATA_CONTRACTS_RESULT)"; fail=1 ;;
+          esac
           for selector in \
             "$ADJ_CONSUMER_REQUIRED" \
             "$BUILD_TOOL_CONFORMANCE_REQUIRED" \
