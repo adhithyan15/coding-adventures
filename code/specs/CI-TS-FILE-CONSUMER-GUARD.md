@@ -73,9 +73,19 @@ against the exact queued owner head; release restack must recompute against
 the later trusted main squash.
 
 Register the checker plus tests through `portfolio_checks.d` so the existing
-metadata-contracts job executes them. Its selector must require that job for
-any changed `package.json`, BUILD/BUILD_windows, checker or registry, while
-top-level prose-only edits retain the existing fast path. Run the normal
+metadata-contracts job executes them. The queued owner branch's CI has an
+unconditional contracts job; current main has a metadata selector, which
+must require that job for any changed `package.json`, BUILD/BUILD_windows,
+checker or registry while top-level prose-only edits retain the fast path.
+The portfolio runner does not pass a diff-base environment variable on the
+queued owner branch. For a hosted pull request, derive the base from the
+GitHub event's `pull_request.base.sha` and require it to equal the checkout
+merge commit's first parent. For a push on main, use the event's `before`
+commit; for a main schedule or manual run, use `HEAD^1`. Reject missing,
+malformed, nonancestor or candidate-selected event bases. An explicit
+`--base` is for local exact-tree checks and temporary Git test fixtures;
+the registered CI command must not supply it. Test PR, push, schedule and
+missing-event cases. Run the normal
 validated planner and report actual optional build-tool port flags; do not
 edit `ci.yml` or trigger unrelated ports to run this check.
 
