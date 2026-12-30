@@ -14,6 +14,8 @@
 
 #![cfg(target_vendor = "apple")]
 
+mod layout;
+
 use crate::buffers::BufferStore;
 use crate::command_batch::{Batch, Submissions};
 use compute_ir::{ComputeGraph, PlacedOp, Residency, CPU_EXECUTOR};
@@ -197,7 +199,10 @@ fn execute(ctx: &mut GraphDispatch<'_, '_>, graph: &ComputeGraph) -> Result<Vec<
                 let _ = ctx.context.our_id;
                 let output = op.output();
                 let birth = output_location(graph, output)?;
-                exec_compute(ctx, graph, op)?;
+                match op {
+                    Op::Slice { .. } | Op::Concat { .. } => layout::dispatch(ctx, graph, op, *executor)?,
+                    _ => exec_compute(ctx, graph, op)?,
+                }
                 ctx.live.insert(output, birth);
                 timings.push(OpTiming {
                     op_index: op_idx as u32,

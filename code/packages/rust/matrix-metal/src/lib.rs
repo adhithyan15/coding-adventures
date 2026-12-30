@@ -126,6 +126,8 @@ fn supported_ops_bitset() -> u32 {
     mask |= 1u32 << 0x15;
     mask |= 1u32 << 0x1A;
     mask |= 1u32 << 0x1B;
+    mask |= 1u32 << 0x1C; // Slice
+    mask |= 1u32 << 0x1D; // Concat
     mask
 }
 

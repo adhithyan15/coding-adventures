@@ -241,7 +241,8 @@ mod apple {
                 let buf = f(
                     self.device,
                     sel("newBufferWithLength:options:"),
-                    len,
+                    // Metal refuses zero hardware bytes. Our views retain the logical length.
+                    len.max(1),
                     MTL_RESOURCE_OPTIONS_DEFAULT as usize,
                 );
                 if buf.is_null() {
@@ -256,6 +257,9 @@ mod apple {
         /// Equivalent to `alloc(data.len())` followed by writing to `as_slice_mut()`,
         /// but uses `newBufferWithBytes:length:options:` directly for efficiency.
         pub fn alloc_with_bytes(&self, data: &[u8]) -> Result<MetalBuffer, MetalError> {
+            if data.is_empty() {
+                return self.alloc(0);
+            }
             unsafe {
                 let f: unsafe extern "C" fn(Id, objc_bridge::Sel, *const c_void, usize, usize) -> Id =
                     ::std::mem::transmute(objc_bridge::objc_msgSend as *const ());
@@ -977,6 +981,17 @@ mod tests {
         let lib = d.compile(MSL_IDENTITY).unwrap();
         let res = lib.function("nonexistent_kernel");
         assert!(matches!(res, Err(MetalError::FunctionNotFound(_))));
+    }
+
+    #[test]
+    fn empty_allocations_preserve_the_logical_extent() {
+        let device = MetalDevice::new().unwrap();
+        let mut allocated = device.alloc(0).unwrap();
+        assert!(allocated.is_empty());
+        assert!(allocated.as_slice_mut().is_empty());
+        assert!(allocated.as_slice().is_empty());
+        let copied = device.alloc_with_bytes(&[]).unwrap();
+        assert!(copied.to_vec().is_empty());
     }
 
     #[test]

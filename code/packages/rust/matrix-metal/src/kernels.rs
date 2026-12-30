@@ -124,6 +124,29 @@ struct TransposeArgs {
     uint out_dims[4];
 };
 
+// A Slice changes the source start and stride. A Concat changes the
+// output start. The host checks all bounds before recording a copy.
+struct AxisCopyArgs {
+    uint inner, source_axis, output_axis, source_start;
+    uint output_start, count, step, words;
+};
+
+kernel void copy_axis_words(
+    device const uint* source [[buffer(0)]],
+    device uint* output [[buffer(1)]],
+    constant AxisCopyArgs& args [[buffer(2)]],
+    uint index [[thread_position_in_grid]]
+) {
+    if (index >= args.words) return;
+    const uint lane = index % args.inner;
+    const uint row = index / args.inner;
+    const uint outer = row / args.count;
+    const uint ordinal = row % args.count;
+    const uint from_axis = outer * args.source_axis + args.source_start + ordinal * args.step;
+    const uint to_axis = outer * args.output_axis + args.output_start + ordinal;
+    output[to_axis * args.inner + lane] = source[from_axis * args.inner + lane];
+}
+
 kernel void transpose_f32(
     device const float* in [[buffer(0)]],
     device float* out [[buffer(1)]],
@@ -418,6 +441,7 @@ pub const KERNEL_ENTRY_POINTS: &[&str] = &[
     "matmul_f32",
     // transpose
     "transpose_f32",
+    "copy_axis_words",
     // broadcast
     "broadcast_f32",
     // cast (F32 output paths only — see KERNELS_MSL comment)
