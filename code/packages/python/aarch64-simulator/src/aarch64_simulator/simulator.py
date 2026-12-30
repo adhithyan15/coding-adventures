@@ -127,21 +127,19 @@ def dp_imm(sf: int, op: int, S: int, imm12: int, sh: int, Rn: int, Rd: int) -> b
     """
     Encode a Data Processing Immediate (ADD/SUB family) instruction.
 
-    Encoding: sf | op | S | 100000 | sh | imm12 | Rn | Rd
-    sf=1→64-bit, sf=0→32-bit.  sh=1 shifts imm12 left by 12.
+    Encoding: sf | op | S | 10001 | 00 | imm12 | Rn | Rd
+    sf=1→64-bit, sf=0→32-bit.  sh selects LSL #0 (0); LSL #12 needs bit 22.
     op=0→ADD, op=1→SUB.  S=1 sets NZCV.
 
     Examples::
         dp_imm(1, 0, 0, 5, 0, 0, 0)   # ADD X0, X0, #5
         dp_imm(1, 1, 1, 0, 0, 1, 31)  # CMP X1, #0  (SUBS XZR, X1, #0)
     """
-    # bits[28:23] = 10000x where x=sh, bits[22]=sh, bits[21:10]=imm12,
-    # bits[9:5]=Rn, bits[4:0]=Rd
-    # Full encoding: [sf:1][op:1][S:1][100000:6][sh:1][imm12:12][Rn:5][Rd:5]
-    # = bits 31..29 = sf,op,S; bits 28..23 = 100000; bit 22 = sh;
+    # Full encoding: [sf:1][op:1][S:1][10001:5][sh:2][imm12:12][Rn:5][Rd:5]
+    # = bits 31..29 = sf,op,S; bits 28..24 = 10001; bits 23..22 = sh (00);
     #   bits 21..10 = imm12; bits 9..5 = Rn; bits 4..0 = Rd
     v = ((sf & 1) << 31) | ((op & 1) << 30) | ((S & 1) << 29)
-    v |= (0b100000 << 23)
+    v |= (0b10001 << 24)
     v |= ((sh & 1) << 22)
     v |= ((imm12 & 0xFFF) << 10)
     v |= ((Rn & 0x1F) << 5)
@@ -175,22 +173,14 @@ def logic_imm(sf: int, opc: int, N: int, immr: int, imms: int, Rn: int, Rd: int)
     """
     Encode a Logical Immediate instruction (AND/ORR/EOR/ANDS with bitmask immediate).
 
-    Encoding: sf | opc | 0 | 100100 | N | immr | imms | Rn | Rd
+    Encoding: sf | opc | 100100[28:23] | N[22] | immr[21:16] | imms[15:10] | Rn[9:5] | Rd[4:0]
     opc: 00=AND, 01=ORR, 10=EOR, 11=ANDS.
 
     Examples::
         logic_imm(1, 0b01, 1, 0, 62, 0, 1)  # ORR X1, X0, #-1  (MOV X1, #-1)
         logic_imm(1, 0b11, 1, 0, 62, 1, 31) # TST X1, #-1 (all bits)
     """
-    v = ((sf & 1) << 31) | ((opc & 3) << 29)
-    v |= (0b0100100 << 22)   # bits[28:22] = 0100100 → includes the fixed 0 and 100100
-    v |= ((N & 1) << 22)
-    v |= ((immr & 0x3F) << 16)
-    v |= ((imms & 0x3F) << 10)
-    v |= ((Rn & 0x1F) << 5)
-    v |= (Rd & 0x1F)
-    # Re-encode cleanly: sf[31] opc[30:29] 0[28] 100100[27:22] N[22] immr[21:16] imms[15:10] Rn[9:5] Rd[4:0]
-    v = ((sf & 1) << 31) | ((opc & 3) << 29) | (0 << 28) | (0b100100 << 22)
+    v = ((sf & 1) << 31) | ((opc & 3) << 29) | (0b100100 << 23)
     v |= ((N & 1) << 22)
     v |= ((immr & 0x3F) << 16)
     v |= ((imms & 0x3F) << 10)
@@ -940,9 +930,12 @@ class AArch64Simulator(Simulator[AArch64State]):
             return StepTrace(pc_before=pc, pc_after=new_pc, mnemonic=mnem, description=f"{mnem} @ 0x{pc:04X}")
 
         # ── Data Processing Immediate: ADD/SUB (immediate) ────────────────────
-        # Encoding: sf[31] | op[30] | S[29] | 100000[28:23] | sh[22] | imm12[21:10] | Rn[9:5] | Rd[4:0]
-        # Also catches 100001 (the shifted variant uses bit[22] for shift)
-        if bits(28, 23) in (0b100000, 0b100001):
+        # Encoding: sf[31] | op[30] | S[29] | 10001[28:24] | sh[23:22] | imm12[21:10] | Rn[9:5] | Rd[4:0]
+        # sh must be 00 (LSL #0) or 01 (LSL #12); bit 23 set means a reserved
+        # shift. Hardware proof: `mov x29, sp` assembles to 0x910003FD, whose
+        # bits[28:24] are 10001 — the old 100000 mask rejected every real
+        # add-immediate while accepting pair-space words.
+        if bits(28, 24) == 0b10001 and bits(23, 23) == 0:
             op = bits(30, 30)     # 0=ADD, 1=SUB
             S = bits(29, 29)
             sh = bits(22, 22)
@@ -1002,9 +995,11 @@ class AArch64Simulator(Simulator[AArch64State]):
             return StepTrace(pc_before=pc, pc_after=next_pc, mnemonic=mnem, description=f"{mnem} @ 0x{pc:04X}")
 
         # ── Logical Immediate: AND / ORR / EOR / ANDS ─────────────────────────
-        # Encoding: sf[31] | opc[30:29] | 0[28] | 10010[27:23] | N[22] | immr[21:16] | imms[15:10] | Rn[9:5] | Rd[4:0]
-        # bits[28:23] = 0b010010 = 18 (bit28=0 fixed, bits27:23=10010 fixed; N is at bit22)
-        if bits(28, 23) == 0b010010:
+        # Encoding: sf[31] | opc[30:29] | 100100[28:23] | N[22] | immr[21:16] | imms[15:10] | Rn[9:5] | Rd[4:0]
+        # Hardware proof: `stp x1, x2, [x3]` assembles to 0xA9000861, whose
+        # bits[28:23] are 010010 — the old mask decoded pair-space words as
+        # logical immediates.
+        if bits(28, 23) == 0b100100:
             opc = bits(30, 29)
             N = bits(22, 22)
             immr = bits(21, 16)

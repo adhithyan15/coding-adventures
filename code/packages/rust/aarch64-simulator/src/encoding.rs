@@ -1,6 +1,7 @@
 //! Structured big-endian encoders for the documented AArch64 teaching surface.
 
-/// Assemble fixed-width words into the simulator's big-endian transport.
+/// Assemble fixed-width words into the simulator's big-endian transport,
+/// shared with the Python twin for the differential corpus.
 #[must_use]
 pub fn program(words: &[u32]) -> Vec<u8> {
     words.iter().flat_map(|word| word.to_be_bytes()).collect()
@@ -29,7 +30,7 @@ pub const fn add_sub_immediate(
     ((sf & 1) << 31)
         | ((op & 1) << 30)
         | ((set_flags & 1) << 29)
-        | (0b100000 << 23)
+        | (0b10001 << 24)
         | ((shift & 1) << 22)
         | ((immediate & 0xfff) << 10)
         | ((rn & 0x1f) << 5)
@@ -69,7 +70,7 @@ pub const fn logical_immediate(
 ) -> u32 {
     ((sf & 1) << 31)
         | ((opcode & 3) << 29)
-        | (0b100100 << 22)
+        | (0b100100 << 23)
         | ((n & 1) << 22)
         | ((rotation & 0x3f) << 16)
         | ((size & 0x3f) << 10)

@@ -377,6 +377,12 @@ impl AArch64Simulator {
             return Err(AArch64Error::FetchOutsideProgram { pc });
         }
         let start = pc as usize;
+        // Big-endian transport, matching the Python twin
+        // (`code/packages/python/aarch64-simulator`) and the 836-vector
+        // differential corpus: program bytes are word-swapped on load, so the
+        // decoded `u32` values — and every test vector — stay identical across
+        // both simulators. Runners feeding little-endian backend output swap
+        // each word before loading; see the backend's `SimRunner`.
         Ok(u32::from_be_bytes(
             self.state.memory[start..start + 4]
                 .try_into()
@@ -505,7 +511,12 @@ impl AArch64Simulator {
                 }
                 _ => return Err(AArch64Error::UnknownInstruction { raw, pc }),
             }
-        } else if bits(raw, 28, 23) == 0b100000 {
+        } else if bits(raw, 28, 24) == 0b10001 && bits(raw, 23, 23) == 0 {
+            // Add/subtract immediate (hardware bits 28-24 are 10001; bit 23
+            // is the high shift bit and must be 0, since only LSL #0/#12
+            // exist). The old 0b100000 mask pinned the fixed pattern bit 24
+            // to 0, rejecting every real add-immediate including `mov x29,
+            // sp` (0x910003FD, proven by assembling it).
             let subtract = bits(raw, 30, 30) != 0;
             let set_flags = bits(raw, 29, 29) != 0;
             let immediate = u64::from(bits(raw, 21, 10)) << (12 * bits(raw, 22, 22));
