@@ -213,6 +213,12 @@ state FsModel of FileSystem                         -- VER04m mode P: abstract s
 `async` marks an operation whose TypeScript form returns a `Promise`. Types, `example` and `claim`
 keep their VER04 and VER04j meanings.
 
+An interface can place `example Name:` and `claim Name:` among its
+left-margin declarations. Each declaration takes one indented expression
+using the existing Warrant expression grammar. W1 recognises the declarations
+and their bodies. The interface checker and generated test kit establish
+their meaning and evidence in the later verification stages.
+
 ### 3.3 Promises: silence means UNSPECIFIED
 
 A promise is a closed keyword row on a port or operation, such as `order: ordered_by <key>` or

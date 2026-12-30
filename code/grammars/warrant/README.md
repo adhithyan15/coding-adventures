@@ -211,3 +211,25 @@ The scanner keeps the spelling of a quoted token, including its delimiters
 and escapes. A quote must close before the physical line ends. See the
 [refinement rules](../../specs/VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md#34-refinements-twig-style)
 for the permitted model functions and how runtime guards use predicates.
+
+### Examples and claims
+
+Place named evidence at the left margin between other interface
+declarations. Each body is one indented Warrant expression.
+
+```text
+warrant reachability v2 profile interface
+
+port Search
+  op reachable(start: Nat) -> List<Nat>
+
+example one_node:
+  reaches(0, [0]) == true
+
+claim includes_start:
+  forall node: Nat . reaches(node, [node]) == true
+```
+
+The grammar recognises the existing example and claim bodies. Resolution
+and verification of their names and properties belong to the interface
+checker and test kit.
