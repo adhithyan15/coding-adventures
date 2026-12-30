@@ -19,7 +19,10 @@ extent and stride to find its word. Concat maps each source to a
 separate section of the output axis. Empty axes cannot reach a
 division in a kernel. The native allocation uses one backing byte for
 a logical zero-byte buffer. Readback and writes use the logical extent.
-Each nonempty destination region is written exactly once.
+Each nonempty destination region is written exactly once. Each section
+counts as one retained Metal compute pass. The executor first validates
+the full operation, then streams the admitted sections into the existing
+command batch limit.
 
 These operations use the normal Metal queue and executor protocol.
 The runtime can combine Slice, Concat, and MatMul to lower a causal
