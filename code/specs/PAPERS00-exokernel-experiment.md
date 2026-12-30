@@ -55,6 +55,11 @@ policy misses 9 times: stale hints add four misses. The positive saving is not
 universal evidence that the policy never harms reuse; the separate harmful
 trace refutes that claim. ADJ replay status is recorded separately from the
 truth of the claim.
+Across all 12 configurations per policy (102 accesses apiece), the fixed
+matrix has 85 LRU misses, fills 85 pages and evicts 50; the hinted policy has
+91 misses, fills 61 pages, evicts 28 and bypasses 30 tagged misses. In the
+capacity-2 scan tie, both policies miss 10 times, while the hinted policy uses
+four fewer fills and evictions. These are totals for these four traces only.
 
 Two controls exercise the byte and recency oracles. First, in the capacity-3
 scan, drop only the bytes returned for its first hinted `D` miss while
