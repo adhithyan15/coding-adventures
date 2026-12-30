@@ -2677,15 +2677,25 @@ fn emit_method(
                         let _ = writeln!(il, "    ceq");
                         store_var_from(il, &regs, dest, "int32")?;
                     }
-                    // `getchar` — Brainfuck's `,`. Read one character from stdin.
-                    // `Console.Read()` returns the next char as an `int32`, or `-1` at
-                    // EOF; the result is stored raw (a later `store_byte` truncates it
-                    // to the 8-bit cell — EOF lands as `0xFF`, the conventional BF
-                    // behaviour). The CLR analogue of libc `getchar` / wasm `env.getchar`.
+                    // `getchar` — Brainfuck's `,`. Read one raw byte from stdin.
+                    // `Console.Read()` is a text read through `Console.In`: it
+                    // decodes with `Console.InputEncoding` (UTF-8 on CI), so
+                    // the bytes `C3 A9 FF` come back as U+00E9 U+FFFD instead
+                    // of 195 169 255 (#23323). The byte stream needs no
+                    // decoding at all: `OpenStandardInput().ReadByte()`
+                    // returns the next byte as an `int32`, or `-1` at EOF —
+                    // the same contract, without an encoding. The result is
+                    // stored raw (a later `store_byte` truncates it to the
+                    // 8-bit cell — EOF lands as `0xFF`, the conventional BF
+                    // behaviour). The CLR analogue of libc `getchar`.
                     "getchar" => {
                         let _ = writeln!(
                             il,
-                            "    call int32 [System.Console]System.Console::Read()"
+                            "    call class [System.Runtime]System.IO.Stream [System.Console]System.Console::OpenStandardInput()"
+                        );
+                        let _ = writeln!(
+                            il,
+                            "    callvirt instance int32 [System.Runtime]System.IO.Stream::ReadByte()"
                         );
                         store_var_from(il, &regs, dest, "int32")?;
                     }
@@ -4516,9 +4526,10 @@ mod tests {
         );
     }
 
-    /// `getchar` reads a character via `Console::Read()`.
+    /// `getchar` reads a raw byte via `OpenStandardInput().ReadByte()`,
+    /// never a text decode (#23323).
     #[test]
-    fn getchar_reads_via_console_read() {
+    fn getchar_reads_a_raw_byte() {
         let instrs = vec![
             IIRInstr::new("call_builtin", Some("c".into()), vec![Operand::Var("getchar".into())], "i32"),
             IIRInstr::new("ret", None, vec![Operand::Var("c".into())], "i32"),
@@ -4528,8 +4539,16 @@ mod tests {
         m.entry_point = Some("main".into());
         let il = emit_il(&m, &IIRClrConfig::new("Main")).unwrap();
         assert!(
-            il.contains("call int32 [System.Console]System.Console::Read()"),
-            "getchar → Console.Read(); got:\n{il}"
+            il.contains("[System.Console]System.Console::OpenStandardInput()"),
+            "getchar → the raw byte stream; got:\n{il}"
+        );
+        assert!(
+            il.contains("[System.Runtime]System.IO.Stream::ReadByte()"),
+            "getchar → ReadByte (byte or -1 at EOF); got:\n{il}"
+        );
+        assert!(
+            !il.contains("System.Console::Read()"),
+            "getchar must not go through the text decoder; got:\n{il}"
         );
     }
 
