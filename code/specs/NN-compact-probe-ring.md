@@ -69,7 +69,7 @@ occupied bit count, without constructing a power-of-two threshold on append.
 The exact-width byte path still checks unused bits. Step IDs strictly
 increase within a run and cannot
 wrap. Appending overwrites the oldest slot at capacity; head always identifies
-the next slot to write, and head is zero in an empty ring. `reset(run_id, probe_set_id)` requires objects of exact type `bytes`, each
+the next slot to write, and head is zero in an empty ring. On an accepted append, the next head advances by one physical slot and wraps to zero only when it reaches capacity; valid count increases only while below capacity. This keeps append cursor advancement bounded to one step without general modulo or minimum operations for valid state. `reset(run_id, probe_set_id)` requires objects of exact type `bytes`, each
 exactly 16 bytes; it validates both before mutation, keeps the same `K`, `B`,
 and capacity, clears every slot and the last-step monotonic cursor by reusing
 the existing buffer, and returns `None`. Identities are opaque labels; the
