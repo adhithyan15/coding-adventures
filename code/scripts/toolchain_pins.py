@@ -217,7 +217,8 @@ RUSTUP_ASSIGNMENT = re.compile(
     r"""RUSTUP_TOOLCHAIN["'}]?[ \t]*=(?!=)[ \t]*["']?([^\s"';&|)]*)""", re.IGNORECASE)
 # Every way of naming the file that carries variables to later steps.
 GITHUB_ENV_REFERENCE = re.compile(
-    r"GITHUB_ENV|github\s*(?:\.\s*env\b|\[\s*[\"']?env)|::set-env", re.IGNORECASE)
+    r"GITHUB_ENV|github\s*(?:\.\s*env\b|\[\s*[\"']?env)|::set-env|exportVariable",
+    re.IGNORECASE)
 COMPILER_VARIABLE = re.compile(r"RUST_VERSION|RUSTUP_TOOLCHAIN", re.IGNORECASE)
 # The same names where a script does something other than read them. A read is
 # `$X`, `$env:X`, `%X%` or an expression's `env.X`, none followed by `=`; and
@@ -457,7 +458,12 @@ def action_name(uses: str) -> str:
 
     name = uses.strip()
     if name.replace("\\", "/").startswith("./"):
-        return "./" + local_path(name.replace("\\", "/")[2:])
+        local = "./" + local_path(name.replace("\\", "/")[2:])
+        # A checkout into a subdirectory puts our actions one level down.
+        for ours in (RUST_ACTION, UV_ACTION):
+            if local.endswith(ours[1:]):
+                return ours
+        return local
     name = name.replace("\\", "/").partition("@")[0].rstrip("/").lower()
     owner, repo, *rest = [*name.split("/"), "", ""]
     if f"{owner}/{repo}" == REPOSITORY and any(rest):
@@ -471,7 +477,9 @@ def check_workflow(path: str, text: str, pins: Pins,
 
     try:
         root = parse_workflow(text)
-    except (yaml.YAMLError, ValueError, RecursionError) as error:
+    # PyYAML raises the last three for a malformed `!!bool` or `!!timestamp`.
+    except (yaml.YAMLError, ValueError, RecursionError,
+            KeyError, AttributeError, TypeError) as error:
         mark = getattr(error, "problem_mark", None)
         yield Finding(path, mark.line + 1 if mark else 0,
                       f"cannot parse this workflow: {' '.join(str(error).split())}")
@@ -572,9 +580,10 @@ def normalise(line: str) -> str:
                   lambda m: "\u00a7" + "".join(m[1].split()) + "\u00a7", line)
     line = re.sub(r"\$\{([^{}]*)\}", lambda m: "$" + "".join(m[1].split()), line)
     line = re.sub(r"(?<!\d)\d*>&\d*|&?(?<!\d)\d*>>?\s*[^\s;|&()<>`]+", " ", line)
-    # A backquote or `(` that starts a word substitutes output we cannot know:
-    # leave a `$` where the word was, so `rustup default `cmd`` is not "bare".
-    return re.sub(r"(?<=\s)[(`]", " $( ", line)
+    # A backquote, `(` or `{` that starts a word substitutes or expands to
+    # something we cannot know: leave a `$` where the word was, so that
+    # `rustup default `cmd`` and `rustup default {a,b}` are not "bare".
+    return re.sub(r"(?<=\s)[(`{]", " $( ", line)
 
 
 def logical_lines(script: str) -> Iterator[tuple[int, str]]:
@@ -729,10 +738,12 @@ def check_run(path: str, node: yaml.Node, version_defined: bool, pins: Pins,
                 written = written or bool(VARIABLE_WRITE.search(form))
                 names.extend(match[1] for match in RUSTUP_ASSIGNMENT.finditer(form))
             # The installer's flag must be in its own command; a pipeline is one
-            # (`curl ... | sh -s -- --default-toolchain X`). A trailing comment
-            # does not count.
-            for pipeline in re.split(r";|&&|\|\|", re.sub(r"\s#.*", "", line)):
-                if INSTALLER.search(pipeline) and "--default-toolchain" not in pipeline:
+            # (`curl ... | sh -s -- --default-toolchain X`). A flag after `#`
+            # does not count, but a `#` may be inside quotes, so the installer
+            # itself is looked for in the whole text.
+            for pipeline in re.split(r";|&&|\|\|", line):
+                flags = re.sub(r"(^|\s)#.*", "", pipeline)
+                if INSTALLER.search(pipeline) and "--default-toolchain" not in flags:
                     names.append("")
             # Commands are split first, then quotes removed: `"rustup" default`
             # and `ru""stup default` are both `rustup default`.
@@ -791,7 +802,7 @@ def check_environment_writes(path: str, steps: list[yaml.Node],
                 yield Finding(path, writer, "this job selects its compiler from RUST_VERSION, "
                               "so what an earlier step writes to GITHUB_ENV cannot be checked")
             writers = []
-        if run and GITHUB_ENV_REFERENCE.search("\n".join([script, *values])):
+        if GITHUB_ENV_REFERENCE.search("\n".join([script, *values])):
             if COMPILER_VARIABLE.search("\n".join([script, *values, *inherited])):
                 yield Finding(path, line, "writing RUST_VERSION or RUSTUP_TOOLCHAIN to "
                               "GITHUB_ENV overrides the checked pin")

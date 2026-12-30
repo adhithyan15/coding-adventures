@@ -664,6 +664,8 @@ class GapTests(RepoCase):
             ":: || rustup default stable",
             "ru\\stup default stable",
             "rustup def\\ault stable",
+            'echo "Step #1"; curl https://sh.rustup.rs -sSf | sh -s -- -y',
+            "rustup default {stable,}",
         ):
             with self.subTest(script=script):
                 self.assert_reports(self.run_step(script), "rustup: toolchain")
@@ -741,6 +743,22 @@ class GapTests(RepoCase):
         subprocess.run(["git", "add", "action.yml"], cwd=self.root, check=True)
         (message,) = self.messages()
         self.assertIn("cannot read this file", message)
+
+    def test_gap_2_our_action_checked_out_into_a_subdirectory(self) -> None:
+        uses = "./sub/.github/actions/rust-toolchain"
+        self.assert_reports(self.workflow(self.action_step(uses)), "differs from rust")
+
+    def test_gap_4_github_script_exports(self) -> None:
+        step = ("- uses: actions/github-script@abc\n  with:\n"
+                "    script: core.exportVariable('RUST_VERSION', 'stable')")
+        self.assert_reports(self.workflow(step), "overrides the checked pin")
+
+    def test_a_malformed_tag_is_a_finding_not_a_crash(self) -> None:
+        for text in ("a: !!bool maybe\n", "a: !!timestamp nope\n"):
+            with self.subTest(text=text):
+                self.write(".github/workflows/a.yml", text)
+                (message,) = self.messages()
+                self.assertIn("cannot parse this workflow", message)
 
     def test_composite_actions_anywhere_and_unparseable_ones(self) -> None:
         for rel in ("action.yml", "tools/x/action.yaml"):
