@@ -1,0 +1,18 @@
+# <tier>/<claim-or-example> <fault> [attack=<op>]
+# Each control targets the result or successor state asserted by the named claim.
+example/put_then_drain_roundtrips drop-state-update attack=put
+example/overrun_sticks drop-state-update attack=on_rx
+exhaustive/safety_init field-flip attack=init
+exhaustive/safety_init field-flip attack=alpha_w
+exhaustive/safety_put drop-state-update attack=put
+exhaustive/safety_tx_ready drop-state-update attack=on_tx_ready
+exhaustive/safety_rx drop-state-update attack=on_rx
+exhaustive/safety_get drop-state-update attack=get
+exhaustive/safety_alpha_build field-flip attack=alpha_w
+exhaustive/canon_init field-flip attack=init
+exhaustive/canon_put_post drop-state-update attack=put
+exhaustive/canon_tx_ready_post drop-state-update attack=on_tx_ready
+exhaustive/canon_rx_post drop-state-update attack=on_rx
+exhaustive/canon_get_post drop-state-update attack=get
+exhaustive/canon_put_post field-flip attack=alpha_w
+exhaustive/safety_alpha_build field-zero

@@ -1,0 +1,6 @@
+class = "K"
+kind = "production"
+contract = "vos-uart-contract"
+obligations = ["canonical", "safety"]
+evidence-features = ["ghost"]
+coverage-floor = 95

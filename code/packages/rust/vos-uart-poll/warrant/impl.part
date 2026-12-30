@@ -1,0 +1,67 @@
+  -- The poll driver represents each FIFO directly: a full flag plus the
+  -- whole byte. Values stay full U8; `inv_impl` keeps them in the X1
+  -- alphabet, and the operations refuse out-of-alphabet bytes.
+  record Impl(txf: Bool, txv: U8, rxf: Bool, rxv: U8, overrun: Bool)
+  record AbsW(txf: Bool, txv: U8, rxf: Bool, rxv: U8, overrun: Bool)
+  model dec(x: AbsW) -> Uart = (
+    Uart(x.txf,
+         bit_and(x.txv, 1u8) == 1u8, bit_and(x.txv, 2u8) == 2u8,
+         x.rxf,
+         bit_and(x.rxv, 1u8) == 1u8, bit_and(x.rxv, 2u8) == 2u8,
+         x.overrun))
+
+  op init() -> Impl
+  op put(s: Impl, b: U8) -> (PutReply, Impl)
+  op on_tx_ready(s: Impl) -> (UartCmd, Impl)
+  op on_rx(s: Impl, b: U8) -> (RxReply, Impl)
+  op get(s: Impl) -> (GetReply, Impl)
+  op alpha_w(s: Impl) -> AbsW
+
+  model build(m: Uart) -> Impl = (
+    Impl(m.txf, byte_of(m.txa, m.txb),
+         m.rxf, byte_of(m.rxa, m.rxb),
+         m.overrun))
+  model inv_impl(s: Impl) -> Bool = in_alphabet(s.txv) and in_alphabet(s.rxv)
+
+  -- A worked step on the empty state: put then drain preserves the byte,
+  -- and draining twice observes the successor (the second drain is empty).
+  example put_then_drain_roundtrips:
+    (put(build(empty()), 2u8).0 == Accepted and
+     on_tx_ready(put(build(empty()), 2u8).1).0 == Emit(2u8) and
+     on_tx_ready(on_tx_ready(put(build(empty()), 2u8).1).1).0 == NoEmit)
+  -- A worked overrun: the second byte is refused and the flag sticks.
+  example overrun_sticks:
+    (on_rx(build(Uart(false, false, false, true, false, false, false)), 1u8).0 == RxOverrun and
+     on_rx(build(Uart(false, false, false, true, false, false, false)), 1u8).1.overrun)
+
+  labels put:
+    s public
+    b public
+  labels on_tx_ready:
+    s public
+  labels on_rx:
+    s public
+    b public
+  labels get:
+    s public
+  labels alpha_w:
+    s public
+
+  bound init:
+    steps <= 80
+    heap <= 0
+  bound put:
+    steps <= 160
+    heap <= 0
+  bound on_tx_ready:
+    steps <= 160
+    heap <= 0
+  bound on_rx:
+    steps <= 160
+    heap <= 0
+  bound get:
+    steps <= 160
+    heap <= 0
+  bound alpha_w:
+    steps <= 80
+    heap <= 0

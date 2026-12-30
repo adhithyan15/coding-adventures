@@ -1,0 +1,30 @@
+[package]
+name = "vos-uart-poll"
+version = "0.1.0"
+edition = "2021"
+description = "Poll-mode direct-FIFO UART driver implementing vos-uart-contract"
+license = "MIT"
+
+[lib]
+name = "vos_uart_poll"
+path = "src/lib.rs"
+
+[features]
+ghost = []
+
+[dependencies]
+vos-uart-contract = { path = "../vos-uart-contract" }
+
+[dev-dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+
+[[test]]
+name = "warrant_evidence"
+path = "tests/warrant_evidence.rs"
+harness = false
+required-features = ["ghost"]
+
+[[test]]
+name = "behaviour"
+path = "tests/behaviour.rs"

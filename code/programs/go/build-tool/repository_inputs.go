@@ -400,6 +400,7 @@ var (
 		"vos-sched-any":       true,
 		"vos-sched-fp-bitmap": true,
 		"vos-sched-rr":        true,
+		"vos-uart-poll":       true,
 	}
 	// vosContractSatPaths are what a contract crate's BUILD runs ONLY when its vos.toml says
 	// `sat = "model"` (VOS-040c, VOS31 10.1 and 10.4): the host model-SAT lane,
@@ -2063,6 +2064,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	vosImplementationRow("vos-sched-any"),
 	vosImplementationRow("vos-sched-rr"),
 	vosImplementationRow("vos-probe-ready"),
+	vosImplementationRow("vos-uart-poll"),
 	// CV2-F13: the non-VOS Rust crates whose BUILD runs `gen_evidence -- --check <crate>`.
 	// TestWarrantEvidenceRowsCoverEveryEvidenceCrate pins this list to the checkout.
 	warrantEvidenceRow("adj-lang"),

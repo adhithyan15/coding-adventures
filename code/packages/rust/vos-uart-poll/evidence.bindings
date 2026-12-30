@@ -1,0 +1,25 @@
+# Warrant bindings for the poll-mode UART driver. The generated harness uses the
+# public-field ghost image while every state transition reaches the production trait.
+package vos_uart_poll
+revision 0.1.0
+spec code/specs/vos-uart-poll.warrant
+output code/packages/rust/vos-uart-poll/tests/generated/warrant_evidence.rs
+seed 0x564f_5332_315f_5550
+property_cases 4096
+fuzz_iterations 5000
+negctl_fuzz_iterations 1000
+exhaustive_budget 400000
+
+struct Impl path=vos_uart_poll::ghost::Image fields=txf:bool,txv:u8,rxf:bool,rxv:u8,overrun:bool
+struct AbsW path=vos_uart_poll::ghost::AbsW fields=txf:bool,txv:u8,rxf:bool,rxv:u8,overrun:bool
+enum PutReply path=vos_uart_contract::PutReply ctors=Accepted,TxFull,OutOfRange
+enum RxReply path=vos_uart_contract::RxReply ctors=RxAccepted,RxOverrun,RxOutOfRange
+enum GetReply path=vos_uart_contract::GetReply ctors=Got(0:u8),RxEmpty
+enum UartCmd path=vos_uart_contract::UartCmd ctors=Emit(0:u8),NoEmit
+
+op init export=vos_ghost_init ret=Impl faults=field-flip
+op put export=vos_ghost_put args=Impl,u8 ret=(PutReply,Impl) faults=drop-state-update
+op on_tx_ready export=vos_ghost_on_tx_ready args=Impl ret=(UartCmd,Impl) faults=drop-state-update
+op on_rx export=vos_ghost_on_rx args=Impl,u8 ret=(RxReply,Impl) faults=drop-state-update
+op get export=vos_ghost_get args=Impl ret=(GetReply,Impl) faults=drop-state-update
+op alpha_w export=vos_ghost_alpha_w args=Impl ret=AbsW faults=field-zero,field-flip
