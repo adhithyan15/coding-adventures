@@ -1,5 +1,28 @@
 # Native Go Neural Framework
 
+## Global max pooling
+
+`GlobalMaxPool1D` reduces one finite feature map and retains the first index
+when values tie. `GlobalMaxPool1DBackward` routes a scalar derivative to that
+index in a fresh gradient. Pass the returned forward result into backward.
+
+```go
+result, err := neuralframework.GlobalMaxPool1D([]float64{-2, 4, 4, 1})
+if err != nil {
+    return err
+}
+gradient, err := neuralframework.GlobalMaxPool1DBackward(result, -0.5)
+if err != nil {
+    return err
+}
+fmt.Println(result.Value(), result.Index(), gradient) // 4 1 [0 -0.5 0 0]
+```
+
+The [Go pooling spec](../../../specs/NN06-go-global-max-pool1d.md) covers
+finite inputs, signed zero, and the feature-map limit.
+
+## Dense training
+
 NN41 independently implements NN37 dense training using the existing native
 Go matrix package. It is not a binding or a teaching-only warm start. Layers
 support different widths and linear, sigmoid, tanh and ReLU activations.
