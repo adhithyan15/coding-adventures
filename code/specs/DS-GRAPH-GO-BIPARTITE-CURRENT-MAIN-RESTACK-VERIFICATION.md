@@ -1,9 +1,15 @@
 # Go Graph bipartite current-main restack verification
 
 Status: renewed local verification and independent final staged-tree review
-passed at `ff3df2a1ec644384fd62f797f556c365176969c7`. CI-S19, warehouse
-upload and preflight remain pending. This receipt does not establish a PR,
-hosted CI pass, merge, or release.
+passed at `ff3df2a1ec644384fd62f797f556c365176969c7`. The reviewed
+implementation was committed, passed exact-SHA CI-S19/security review and
+was independently fetched from
+`warehouse/go-graph-bipartite-current-main-restack@e7e37cad5bc1de5b84a240cea03158f566b7b5f7`
+(tree `603e32f5cf7a894d897498d803ab0c232daffbf5`). The docs-only
+release repair passed independent exact staged-tree review at
+`aa5b5b40e2c4a6e5f560004136caf133e7deb0b2`; its separate CI-S19/security,
+warehouse upload and final remote check were pending at this receipt stage.
+This receipt does not establish a PR, hosted CI pass, merge, or release.
 
 ## Exact lineage and changed surface
 
@@ -49,7 +55,10 @@ the local Linux toolchain and do not assert native Windows execution.
 ## Repository gates and release boundary
 
 The Go graph already has `_meta.md` and `bridges.md` in `CHANGELOG.d` on
-current main. The bipartite entry is additive. A clean complete-tree
+current main. The bipartite entry is additive, and the docs-only successor
+gives it the CI-S19 queue rule's ranked filename
+`00190-GO-BIPARTITE-PREDICATE-932a5b57.md` without changing its bytes.
+A clean complete-tree
 disposable commit `b39903488768982e5fa23364f2b5bde51d15b2aa` has the
 exact staged tree `f7b0804a22597fcbf58a02a9cf4770bf2714fd3e`.
 Repository-wide CI-S20 passed with 664 shard directories and inherited stale
@@ -82,6 +91,45 @@ has the same package counts and selects `build-windows-recipes` plus
 `contracts-adj-stdlib`; the `human-language-corpus` selector remains false
 for this comment-only detector fix. Both completed without fallback or orphan
 validation errors. Windows recipe selection is not native Windows execution.
+
+## Ranked-shard release repair
+
+The implementation remote was independently fetched at the exact reviewed
+SHA above. CI-S19's queue preparation rule calls for ranked new shard names;
+the docs-only successor renames the old unranked bipartite entry with 100%
+content similarity, without touching source, tests or BUILD. The `00190`
+rank is absent from current main, the 15 open PR file lists, and the 26
+remote `warehouse/go-graph-*` branches inspected (81 ranked shard listings,
+whose ranks span `00010` through `00180`). The slug and `932a5b57` digest
+come from the heading `Go bipartite predicate`.
+
+A disposable exact-parent metadata commit
+`684d6dc2884327d3fa8b1079143752a7236dc2d3` has the precursor staged
+tree `18f906f2310d0fed4269b01658d54a4dcc75b844` and reviewed
+implementation parent `e7e37cad5bc1de5b84a240cea03158f566b7b5f7`.
+CI-S20 again passed (log SHA `59ca9a416381d1dad21e3f97a56821c29f00bea2da214b7c651b74862ea844aa`);
+the compiled global doc-shard check was empty. The normal release-from-main
+plan (log/JSON `1545f0c78080c74ae2a806e69c3b71fac87448695be7f3771c8c9ebf7ccc5c8b`/
+`17b547b785e6bda636600360415361331c18ed4a559822a75cf639666696c075`)
+selected 6,538 packages, one changed and 65 affected, with only Windows
+recipes true among 33 special jobs. The incremental metadata-only plan
+against the implementation parent (log/JSON
+`0f97eb0d3f6cfcd41deae4506ace9c76b39a825a97c03b3c683fe7effdf0d4da`/
+`e0a6f3211ef6dd2c161038b074bc3e6d21d57de5211b5d0a5bcf14c7188b53a2`)
+found one changed and three affected packages, with all 33 special jobs false.
+Both plans used validated normal Git-diff mode with no fallback or orphan error.
+
+The ranked metadata tree merge-trees cleanly with the reviewed P0 fix. Its
+disposable two-parent integration `ac27921701bbe200cebcb4c9e46b75ca674f69f4`
+has tree `33d7462dab987559fc66cc43abc97134ce29ba8d`, unchanged reviewed
+graph and P0 detector blobs, and 6/6 passing corpus tests (log
+`399098dd1492e1ac4ab2aabb01a348ec67bb564e8b9dc4bb5753b3aa84946c94`).
+The combined normal release-from-main plan (log/JSON
+`33398e07bcfeb92974e9ac913cf8ab7f65403c6ad31c2ed3a7f3ba8008865639`/
+`17c9369a9c52519c4b7aaf8df37fd35ae7c53679c394594b83458649abd1b90e`)
+selected Windows recipes and ADJ stdlib only; package counts stayed 6,538,
+one changed and 65 affected. This remains simulation evidence, not an
+exact-branch corpus pass.
 
 The inherited exact-branch corpus failure holds release until the P0 fix
 lands. Native Windows BUILD, SAT solver, hosted CI and PR outcomes are
