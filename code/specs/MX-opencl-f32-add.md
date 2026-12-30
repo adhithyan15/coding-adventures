@@ -70,3 +70,37 @@ bytes, and the typed ordered names used by the caller. As with other
 executors, a separate caller chooses the backend and supplies its data.
 A real-device conformance test uses identical named inputs, literal
 bias, and output aliases on CPU and the selected OpenCL GPU.
+
+## Opt-in resident affine vectors
+
+`ResidentAffinePlan` borrows three equal-length, little-endian F32
+vectors for the input, scale and bias. Their length must be an exact
+multiple of four bytes and at most 16 MiB per vector. An empty plan
+returns empty output without a driver call. The plan describes flat
+lanes and introduces no MatrixIR operation or wire-format change.
+
+`OpenClExecutor::run_resident_affine` requires an `AffineDevice`. It
+charges all four temporary buffers against the executor's existing
+resident-byte and handle limits before making a driver call. It uploads
+only the three inputs, launches one kernel, and downloads only the
+result. Each lane rounds the product to binary32 using the existing Mul
+kernel arithmetic, then adds the bias using the existing Add arithmetic.
+The operation has distinct rounding steps and preserves the underlying
+binary32 signed-zero, subnormal, infinity and NaN-class semantics.
+
+The executor's ordinary Add/Mul registration, profile and dispatch
+remain available with their original behavior. The native affine
+constructor is explicit and requires successful affine compilation.
+Native affine commands use the existing synchronous event wait with
+checked event release. The caller supplies a trusted OpenCL driver
+whose event identifies the corresponding enqueue.
+
+The temporary buffers do not enter the executor's public buffer map.
+On any failure the runner attempts each known temporary release once in
+reverse order, continuing after a failed release. It discards staged
+output until the readback and all releases succeed. The error preserves
+the execution failure and the first buffer-cleanup failure when both
+occur. An unconfirmed temporary-buffer release disables later affine
+calls on that executor. Native affine completion or release uncertainty
+also disables the affected native queue. The native driver never retries
+an unconfirmed release by dropping a potentially released handle.
