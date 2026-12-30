@@ -118,7 +118,14 @@ impl AffineDevice for Driver {
         let fault = self.0.lock().unwrap().call("affine");
         if fault != Some(false) {
             let [input, scale, bias] = [input, scale, bias].map(|buffer| buffer.bytes.borrow());
-            for (index, dst) in output.bytes.borrow_mut().chunks_exact_mut(4).enumerate() {
+            for (index, dst) in output
+                .bytes
+                .borrow_mut()
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .enumerate()
+            {
                 let lane = |data: &[u8]| {
                     f32::from_le_bytes(data[4 * index..4 * index + 4].try_into().unwrap())
                 };
@@ -330,4 +337,36 @@ fn exact_word_extents_empty_calls_and_shared_capacity() {
         })
     ));
     assert_eq!(witness.lock().unwrap().calls, ["allocate"]);
+}
+
+#[test]
+fn private_affine_handles_share_the_ordinary_handle_limit() {
+    let (executor, witness) = executor();
+    let mut buffers = Vec::new();
+    for _ in 0..252 {
+        let Reply::BufferAllocated { buffer } = executor.handle(Request::AllocBuffer { bytes: 1 })
+        else {
+            panic!("ordinary handle allocation");
+        };
+        buffers.push(buffer);
+    }
+    assert_eq!(run(&executor).unwrap(), 11.0_f32.to_le_bytes());
+    let Reply::BufferAllocated { buffer } = executor.handle(Request::AllocBuffer { bytes: 1 })
+    else {
+        panic!("remaining ordinary handle allocation");
+    };
+    buffers.push(buffer);
+    let calls = witness.lock().unwrap().calls.len();
+    assert!(matches!(
+        run(&executor),
+        Err(ResidentAffineError::ResourceLimit)
+    ));
+    assert_eq!(witness.lock().unwrap().calls.len(), calls);
+    for buffer in buffers {
+        assert_eq!(
+            executor.handle(Request::FreeBuffer { buffer }),
+            Reply::BufferFreed
+        );
+    }
+    assert!(witness.lock().unwrap().retained.is_empty());
 }
