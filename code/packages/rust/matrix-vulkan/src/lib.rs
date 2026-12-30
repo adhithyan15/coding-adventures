@@ -4,10 +4,12 @@ use std::fmt;
 
 use matrix_ir::{DType, Graph, Op, TensorId};
 
+mod affine;
 mod command;
 mod float_add;
 mod multiply;
 
+pub use affine::{F32AffineDriver, F32AffineError, F32AffineExecutor, F32AffinePlan};
 pub use command::CommandError;
 use command::CommandExecutor;
 pub use float_add::{F32AddDriver, F32AddError, F32AddExecutor, F32AddPlan};
@@ -109,7 +111,10 @@ impl BinaryLayout {
         self.words as usize * WORD_BYTES
     }
 
-    fn validate_inputs(self, inputs: [&[u8]; 2]) -> Result<(), CommandError> {
+    fn validate_inputs<const INPUTS: usize>(
+        self,
+        inputs: [&[u8]; INPUTS],
+    ) -> Result<(), CommandError> {
         for (input, bytes) in inputs.into_iter().enumerate() {
             if bytes.len() != self.byte_len() {
                 return Err(CommandError::InputLength {

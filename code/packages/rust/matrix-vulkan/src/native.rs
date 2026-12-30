@@ -11,10 +11,12 @@ use crate::{
     MAX_WORDS, WORD_BYTES, WORKGROUP_WORDS,
 };
 
+mod affine;
 mod f32_add;
 mod job;
 mod storage;
 
+use affine::AffineJob;
 pub use f32_add::NativeF32AddDevice;
 use job::{create_command, CommandResources};
 use storage::Buffer;
@@ -59,6 +61,7 @@ struct Device {
     family: u32,
     info: DeviceInfo,
     memory: vk::PhysicalDeviceMemoryProperties,
+    storage_alignment: u64,
     descriptor_layout: vk::DescriptorSetLayout,
     layout: vk::PipelineLayout,
     add_pipeline: vk::Pipeline,
@@ -201,6 +204,7 @@ impl NativeDevice {
                 driver_version: props.driver_version,
             },
             memory,
+            storage_alignment: props.limits.min_storage_buffer_offset_alignment,
             descriptor_layout: vk::DescriptorSetLayout::null(),
             layout: vk::PipelineLayout::null(),
             add_pipeline: vk::Pipeline::null(),
@@ -239,14 +243,14 @@ impl NativeDevice {
             self.device.usable.set(false);
         }
         Ok(NativeCommand {
-            resources: Some(result?),
+            resources: Some(NativeRecording::Single(result?)),
             state: CommandState::Prepared,
             _slot: slot,
         })
     }
 
     fn check_command(&self, command: &NativeCommand) -> Result<(), DriverError> {
-        if !Rc::ptr_eq(&self.device, &command.resources().device) {
+        if !Rc::ptr_eq(&self.device, command.resources().handles().device) {
             return Err(DriverError::Unavailable(
                 "command belongs to another Vulkan device",
             ));
@@ -477,9 +481,57 @@ fn compile_shader(kernel: Kernel) -> Result<Vec<u32>, DriverError> {
 
 /// Owns the allocations referenced by one command buffer.
 pub struct NativeCommand {
-    resources: Option<CommandResources>,
+    resources: Option<NativeRecording>,
     state: CommandState,
     _slot: CommandSlot,
+}
+
+enum NativeRecording {
+    Single(CommandResources),
+    Affine(AffineJob),
+}
+
+struct CommandHandles<'a> {
+    device: &'a Rc<Device>,
+    command: vk::CommandBuffer,
+    fence: vk::Fence,
+}
+
+impl NativeRecording {
+    fn handles(&self) -> CommandHandles<'_> {
+        match self {
+            Self::Single(job) => CommandHandles {
+                device: &job.device,
+                command: job.command,
+                fence: job.fence,
+            },
+            Self::Affine(job) => CommandHandles {
+                device: &job.device,
+                command: job.command,
+                fence: job.fence,
+            },
+        }
+    }
+
+    fn label(
+        &self,
+        i32_add: &'static str,
+        f32_mul: &'static str,
+        f32_add: &'static str,
+        affine: &'static str,
+    ) -> &'static str {
+        match self {
+            Self::Single(job) => job.kernel.label(i32_add, f32_mul, f32_add),
+            Self::Affine(_) => affine,
+        }
+    }
+
+    fn readback(&mut self, output: &mut [u8]) -> Result<usize, DriverError> {
+        match self {
+            Self::Single(job) => job.output.read(output),
+            Self::Affine(job) => job.readback(output),
+        }
+    }
 }
 
 struct CommandSlot(Rc<Device>);
@@ -508,9 +560,15 @@ enum CommandState {
 }
 
 impl NativeCommand {
-    fn resources(&self) -> &CommandResources {
+    fn resources(&self) -> &NativeRecording {
         self.resources
             .as_ref()
+            .expect("a live command owns its resources")
+    }
+
+    fn resources_mut(&mut self) -> &mut NativeRecording {
+        self.resources
+            .as_mut()
             .expect("a live command owns its resources")
     }
 }
@@ -523,12 +581,13 @@ impl Drop for NativeCommand {
         if self.state == CommandState::Pending {
             // Device idle drains every submission even when an earlier wait
             // returned an indeterminate status or the caller stopped polling.
-            match unsafe { resources.device.raw.device_wait_idle() } {
+            let handles = resources.handles();
+            match unsafe { handles.device.raw.device_wait_idle() } {
                 Ok(()) => {}
-                Err(vk::Result::ERROR_DEVICE_LOST) => resources.device.usable.set(false),
+                Err(vk::Result::ERROR_DEVICE_LOST) => handles.device.usable.set(false),
                 Err(_) => {
-                    resources.device.usable.set(false);
-                    let fence = unsafe { resources.device.raw.get_fence_status(resources.fence) };
+                    handles.device.usable.set(false);
+                    let fence = unsafe { handles.device.raw.get_fence_status(handles.fence) };
                     if !fence_confirms_release(fence) {
                         // Keep the possibly live resources and loader alive.
                         std::mem::forget(resources);
@@ -562,13 +621,13 @@ impl AddDriver for NativeDevice {
             return Err(DriverError::Unavailable("command was already submitted"));
         }
         let result = {
-            let resources = command.resources();
-            let commands = [resources.command];
+            let handles = command.resources().handles();
+            let commands = [handles.command];
             let submission = vk::SubmitInfo::builder().command_buffers(&commands).build();
             unsafe {
                 self.device
                     .raw
-                    .queue_submit(self.device.queue, &[submission], resources.fence)
+                    .queue_submit(self.device.queue, &[submission], handles.fence)
             }
         };
         match result {
@@ -582,10 +641,12 @@ impl AddDriver for NativeDevice {
                 Err(DriverError::DeviceLost)
             }
             Err(error) => Err(driver_error(
-                command
-                    .resources()
-                    .kernel
-                    .label("submit Add", "submit Mul", "submit F32 Add"),
+                command.resources().label(
+                    "submit Add",
+                    "submit Mul",
+                    "submit F32 Add",
+                    "submit F32 affine",
+                ),
                 error,
             )),
         }
@@ -602,7 +663,7 @@ impl AddDriver for NativeDevice {
                 "command has no submission to wait for",
             ));
         }
-        let fence = command.resources().fence;
+        let fence = command.resources().handles().fence;
         match unsafe { self.device.raw.wait_for_fences(&[fence], true, timeout_ns) } {
             Ok(()) => {
                 command.state = CommandState::Complete;
@@ -617,10 +678,11 @@ impl AddDriver for NativeDevice {
                 Err(DriverError::DeviceLost)
             }
             Err(error) => Err(driver_error(
-                command.resources().kernel.label(
+                command.resources().label(
                     "wait for Add",
                     "wait for Mul",
                     "wait for F32 Add",
+                    "wait for F32 affine",
                 ),
                 error,
             )),
@@ -636,7 +698,7 @@ impl AddDriver for NativeDevice {
         if command.state != CommandState::Complete {
             return Err(DriverError::Unavailable("command has no completed output"));
         }
-        let readback = command.resources().output.read(output);
+        let readback = command.resources_mut().readback(output);
         if matches!(&readback, Err(DriverError::DeviceLost)) {
             self.device.usable.set(false);
         }

@@ -8,7 +8,7 @@ use crate::{
 use super::{DeviceInfo, DeviceSelection, KernelSet, NativeCommand, NativeDevice, VulkanEntry};
 
 /// Three fixed kernels sharing one in-process queue and one command slot.
-pub struct NativeF32AddDevice(NativeDevice);
+pub struct NativeF32AddDevice(pub(super) NativeDevice);
 
 impl NativeF32AddDevice {
     /// Compile all three fixed kernels on the explicitly selected device.

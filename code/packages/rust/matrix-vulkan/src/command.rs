@@ -53,11 +53,11 @@ impl<D: AddDriver> CommandExecutor<D> {
         }
     }
 
-    pub(super) fn submit(
+    pub(super) fn submit<const INPUTS: usize>(
         &mut self,
         layout: BinaryLayout,
-        inputs: [&[u8]; 2],
-        prepare: impl FnOnce(&mut D, [&[u8]; 2]) -> Result<D::Command, DriverError>,
+        inputs: [&[u8]; INPUTS],
+        prepare: impl FnOnce(&mut D, [&[u8]; INPUTS]) -> Result<D::Command, DriverError>,
     ) -> Result<(), CommandError> {
         if self.retired {
             return Err(CommandError::Retired);

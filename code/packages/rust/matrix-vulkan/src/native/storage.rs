@@ -13,6 +13,7 @@ pub(super) struct Buffer {
     pub(super) buffer: vk::Buffer,
     memory: vk::DeviceMemory,
     length: usize,
+    backing_bytes: usize,
 }
 
 impl Buffer {
@@ -22,6 +23,7 @@ impl Buffer {
             buffer: vk::Buffer::null(),
             memory: vk::DeviceMemory::null(),
             length,
+            backing_bytes: 0,
         };
         let native = &owner.device.raw;
         let configuration = vk::BufferCreateInfo::builder()
@@ -37,6 +39,7 @@ impl Buffer {
                 "Vulkan buffer needs too much backing memory",
             ));
         }
+        owner.backing_bytes = requirements.size as usize;
         let index = memory_type(&owner.device.memory, requirements.memory_type_bits).ok_or(
             DriverError::Unavailable("Vulkan buffer needs host-visible coherent memory"),
         )?;
@@ -65,17 +68,44 @@ impl Buffer {
         Ok(output.len())
     }
 
+    pub(super) fn backing_bytes(&self) -> usize {
+        self.backing_bytes
+    }
+
+    pub(super) fn read_span(&self, offset: usize, output: &mut [u8]) -> Result<usize, DriverError> {
+        self.map_region(offset, output.len(), |mapped| unsafe {
+            ptr::copy_nonoverlapping(mapped, output.as_mut_ptr(), output.len());
+        })?;
+        Ok(output.len())
+    }
+
     fn map(&self, bytes: usize, copy: impl FnOnce(*mut u8)) -> Result<(), DriverError> {
         if bytes != self.length {
             return Err(DriverError::Unavailable(
                 "Vulkan transfer size differs from buffer",
             ));
         }
+        self.map_region(0, bytes, copy)
+    }
+
+    fn map_region(
+        &self,
+        offset: usize,
+        bytes: usize,
+        copy: impl FnOnce(*mut u8),
+    ) -> Result<(), DriverError> {
+        if bytes == 0
+            || offset
+                .checked_add(bytes)
+                .is_none_or(|end| end > self.length)
+        {
+            return Err(DriverError::Unavailable("Vulkan map exceeds buffer extent"));
+        }
         let native = &self.device.raw;
         let mapping = vk_call("map coherent storage memory", unsafe {
             native.map_memory(
                 self.memory,
-                0,
+                offset as vk::DeviceSize,
                 bytes as vk::DeviceSize,
                 vk::MemoryMapFlags::empty(),
             )
