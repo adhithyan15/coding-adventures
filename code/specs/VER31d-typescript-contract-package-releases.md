@@ -157,9 +157,14 @@ reach at most `tested`, `bounded(N)` or `exhaustive`, never `checked` or `proved
 
 For a TypeScript package, F2 and F5 become:
 
+F2 uses the matching external test program's BUILD when present. Otherwise,
+an in-package `test:coverage` script that runs Node's test runner with coverage
+supplies the native LCOV report. Vitest supplies LCOV for the other packages.
+The judge uses the package's source records in each lane.
+
 | Id | Check |
 |---|---|
-| F2 | Every source file of the released package reaches **at least 95 % of lines and 95 % of branches**, enforced per file by the test program's coverage guard; a source file missing from the coverage report fails. |
+| F2 | Every source file of the released package reaches **at least 95 % of lines and 95 % of branches**, enforced per file by the release judge. A source file missing from the coverage report fails. |
 | F5a | **Property tests** for every claim of the contract, with fixed seeds, run by F1. |
 | F5b | **Fuzz tests** for every public operation that accepts data, with a fixed corpus and budget, run by F1. Nothing may crash, hang past its budget or leak input into an error message. |
 | F5c | **Injected-fault tests** for every injected port: each failure the port can report is injected, and the package must refuse or recover as its contract says. A package with no ports states "none" and the gate checks that it declares no capabilities. |

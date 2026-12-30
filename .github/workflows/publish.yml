@@ -407,7 +407,8 @@ jobs:
             # A TypeScript package whose tests live outside it has them in the
             # program named exactly <name>-test-cli (VER31 F2). Its BUILD runs
             # them with a 95/95 line and branch gate and writes lcov.info; a
-            # failing line stops this step. Every other package uses vitest.
+            # failing line stops this step. An in-package native test:coverage
+            # script produces LCOV through Node. Other packages use Vitest.
             # PKG_DIR was validated by parse-tag; the path is built, never
             # searched for, so no other program can stand in.
             PKG_NAME="${PKG_DIR#code/packages/typescript/}"
@@ -436,6 +437,26 @@ jobs:
                   /^end_of_record/ { keep = 0 }
                 ' > "$RUNNER_TEMP/cov/lcov.info"
               grep -q '^SF:' "$RUNNER_TEMP/cov/lcov.info"
+            elif node - "$PKG_DIR/package.json" <<'JS'
+          const { readFileSync } = require("node:fs");
+          const { scripts } = JSON.parse(readFileSync(process.argv[2], "utf8"));
+          const coverage = scripts?.["test:coverage"];
+          const native = typeof coverage === "string" && coverage.split(/&&|\|\||;/).some((command) => {
+            const [executable, ...args] = command.trim().split(/\s+/);
+            return executable === "node" && args.includes("--test") &&
+              args.includes("--experimental-test-coverage");
+          });
+          process.exitCode = native ? 0 : 1;
+          JS
+            then
+              LCOV="$RUNNER_TEMP/cov/lcov.info"
+              rm -f "$LCOV"
+              # Node reads test reporter options before the script's test paths.
+              # Appending them to npm's argv leaves them after those paths.
+              (cd "$PKG_DIR" &&
+                NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=\"$LCOV\"" \
+                npm run test:coverage)
+              test -s "$LCOV"
             else
               (cd "$PKG_DIR" && npx --no-install vitest run --coverage --coverage.reporter=lcov \
                 --coverage.reportsDirectory="$RUNNER_TEMP/cov")
