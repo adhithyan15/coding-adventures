@@ -21,6 +21,12 @@ model state; invalid updates commit neither parameters nor optimizer step.
 `Fit` returns initial plus post-update losses, including one loss for zero
 epochs. Networks require external synchronization for concurrent mutation.
 
+`ResidualLayerNormRow` adds the residual and branch features of one token,
+normalizes with population variance, and applies gamma and beta.
+`ResidualLayerNormRowBackward` uses the owned forward result to produce four
+independent gradient rows. See the
+[residual LayerNorm contract](../../../specs/NN14-go-residual-layer-norm.md).
+
 JSON readers reject missing/unknown fields, null/boolean numeric cells,
 malformed shapes and unsafe step counts. Text loading is bounded to 4 MiB;
 the owned record API operates on already-allocated typed data. Checkpoints
