@@ -1,0 +1,1 @@
+Select the ADJ stdlib contract job for its four named test modules, four ADJ scripts, data inputs, and affected Rust packages. An unrelated `code/scripts/tests/` change no longer selects the ADJ job; registry self-changes and forced builds still select it.

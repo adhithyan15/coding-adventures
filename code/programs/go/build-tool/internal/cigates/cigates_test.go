@@ -1412,6 +1412,67 @@ func TestADJStdlibNearMissDoesNotFire(t *testing.T) {
 	}
 }
 
+func TestADJStdlibTestSelectionUsesDirectInputs(t *testing.T) {
+	reg := loadRealRegistry(t)
+	const gate = "contracts-adj-stdlib"
+	for _, path := range []string{
+		"code/scripts/tests/test_adj_stdlib_report.py",
+		"code/scripts/tests/test_adj_stdlib_manifest.py",
+		"code/scripts/tests/test_adj_stdlib_provenance.py",
+		"code/scripts/tests/test_adj_stdlib_contiguity_screen.py",
+		"code/scripts/adj_stdlib_report.py",
+		"code/scripts/adj_stdlib_manifest.py",
+		"code/scripts/adj_stdlib_provenance.py",
+		"code/scripts/adj_stdlib_contiguity_screen.py",
+		"code/specs/data/adj-facts-stdlib/example.json",
+		"code/specs/data/adj-formula-stdlib/example.json",
+		"code/specs/data/adj-stdlib-coverage/manifest.json",
+		"code/specs/data/adj-stdlib-provenance/cas/index.json",
+		"code/specs/data/mycin-2026/example.json",
+	} {
+		t.Run(path, func(t *testing.T) {
+			if !mustEvaluate(t, reg, map[string]bool{}, []string{path}, false)[gate] {
+				t.Fatal("direct ADJ input omitted its contract gate")
+			}
+		})
+	}
+	for _, path := range []string{
+		"code/scripts/tests/test_ts_file_consumer_guard.py",
+		"code/scripts/tests/test_changelog_shard_policy.py",
+		"code/scripts/tests/test_adj_stdlib_report.py.bak",
+	} {
+		t.Run("unrelated/"+path, func(t *testing.T) {
+			if mustEvaluate(t, reg, map[string]bool{}, []string{path}, false)[gate] {
+				t.Fatal("unrelated test selected ADJ contract gate")
+			}
+		})
+	}
+	for _, pkg := range []string{
+		"rust/adj-lang-cli", "rust/adj-lang", "rust/logic-engine", "rust/adj-constraint-solver",
+	} {
+		if !mustEvaluate(t, reg, map[string]bool{pkg: true}, []string{}, false)[gate] {
+			t.Errorf("affected package %s omitted ADJ contract gate", pkg)
+		}
+	}
+	for _, tc := range []struct {
+		name     string
+		affected map[string]bool
+		changed  []string
+		force    bool
+	}{
+		{name: "registry self-change", affected: map[string]bool{}, changed: []string{DefaultRegistryPath}},
+		{name: "force", affected: map[string]bool{}, changed: []string{}, force: true},
+		{name: "unavailable affected", changed: []string{}},
+		{name: "unavailable paths", affected: map[string]bool{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !mustEvaluate(t, reg, tc.affected, tc.changed, tc.force)[gate] {
+				t.Fatal("fail-open ADJ contract gate was omitted")
+			}
+		})
+	}
+}
+
 func TestRealRegistryDeclaresBothClausesForEveryJobGate(t *testing.T) {
 	// A job gate with no path clause cannot see fixture, grammar, spec or script
 	// edits, because those map to zero packages. Enforce the invariant rather
