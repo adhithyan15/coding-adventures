@@ -71,10 +71,11 @@ before copying the results to the caller. The direct Go methods use
 binary64 arithmetic. A selected provider can impose narrower numeric or
 geometry limits and return an error for inputs it cannot run.
 
-A missing context or executor is a configuration error. Cancellation
-before dispatch prevents invocation. Cancellation before an otherwise
-valid result is accepted discards that result. The provider receives
-the same context and owns resource cleanup. A provider error propagates
+A missing context or executor is a configuration error. The wrapper
+checks for cancellation before request preparation, immediately before
+invoking the provider and before returning a valid result. A provider
+receives the same context and owns cancellation handling during its
+work and resource cleanup. A provider error propagates
 with its identity intact. A malformed result returns
 `ErrConv2DExecutorResult`. A failure publishes no output, preserves
 the immutable layer and permits another call.

@@ -243,3 +243,44 @@ func FuzzConv2DExecutorAdmission(f *testing.F) {
 		}
 	})
 }
+
+// The first check admits preparation. The second check observes cancellation
+// before the provider can be called, independent of scheduler timing.
+type conv2DPreparationCancellation struct {
+	context.Context
+	cancel context.CancelFunc
+	checks int
+}
+
+func (c *conv2DPreparationCancellation) Err() error {
+	c.checks++
+	if c.checks == 2 {
+		c.cancel()
+	}
+	return c.Context.Err()
+}
+
+func TestConv2DExecutorCancellationDuringPreparation(t *testing.T) {
+	conv, _, input, upstream := executorConv2DFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	beforeForward := &conv2DPreparationCancellation{Context: ctx, cancel: cancel}
+	f := forwardConv2DFunc(func(context.Context, Conv2DForwardRequest) ([]float64, error) {
+		t.Fatal("canceled forward reached provider")
+		return nil, nil
+	})
+	if got, err := conv.ForwardWithExecutor(beforeForward, f, input); got != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("forward preparation cancellation = %v, %v", got, err)
+	}
+
+	ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
+	beforeBackward := &conv2DPreparationCancellation{Context: ctx, cancel: cancel}
+	b := backwardConv2DFunc(func(context.Context, Conv2DBackwardRequest) (Conv2DGradients, error) {
+		t.Fatal("canceled backward reached provider")
+		return Conv2DGradients{}, nil
+	})
+	if got, err := conv.BackwardWithExecutor(beforeBackward, b, input, upstream); !reflect.DeepEqual(got, Conv2DGradients{}) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("backward preparation cancellation = %+v, %v", got, err)
+	}
+}

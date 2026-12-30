@@ -52,9 +52,13 @@ func (conv *Conv2D) ForwardWithExecutor(ctx context.Context, executor Conv2DForw
 	}
 
 	kernel, bias := conv.Parameters()
-	result, err := executor.ForwardConv2D(ctx, Conv2DForwardRequest{
+	request := Conv2DForwardRequest{
 		Shape: conv.shape, Input: append([]float64(nil), input...), Kernel: kernel, Bias: bias,
-	})
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	result, err := executor.ForwardConv2D(ctx, request)
 	if err != nil {
 		return nil, err
 	}
@@ -83,12 +87,16 @@ func (conv *Conv2D) BackwardWithExecutor(ctx context.Context, executor Conv2DBac
 		return Conv2DGradients{}, ErrConv2D
 	}
 
-	result, err := executor.BackwardConv2D(ctx, Conv2DBackwardRequest{
+	request := Conv2DBackwardRequest{
 		Shape:    conv.shape,
 		Input:    append([]float64(nil), input...),
 		Kernel:   append([]float64(nil), conv.kernel...),
 		Upstream: append([]float64(nil), upstream...),
-	})
+	}
+	if err := ctx.Err(); err != nil {
+		return Conv2DGradients{}, err
+	}
+	result, err := executor.BackwardConv2D(ctx, request)
 	if err != nil {
 		return Conv2DGradients{}, err
 	}
