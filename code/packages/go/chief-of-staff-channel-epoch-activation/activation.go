@@ -496,6 +496,15 @@ func (s *Store) ActivatePreparedEpoch(definition channelstore.ChannelDefinition,
 // ReservePublishUsingActiveEpoch builds a D18H reservation bound to the current
 // active epoch and its resolved key handle.
 //
+// The channel holds at most one pending reservation. Keep the returned header:
+// if this publish is given up, or fails part way, release it with
+// AbandonPendingAt(reservation.Header.Sequence()). Never recover with the
+// unconditional AbandonPending. This Go port has no commit step of its own, so
+// whoever writes the message does so at the header's sequence; before
+// publishing a payload again, check the message slot at that sequence.
+// After a successful write, release it with AbandonPendingAt too: the store is
+// not told about the write, so it keeps reporting pending_append until then.
+//
 // This is the publication half of the shared CAS. If activation wins the race,
 // this loop's Put conflicts, reloads, and rebuilds against E+1. If this wins,
 // activation observes the pending header and reports pending_append. Encryption
@@ -563,10 +572,43 @@ func (s *Store) ReservePublishUsingActiveEpoch(definition channelstore.ChannelDe
 	return EpochReservation{}, fail(ErrConcurrentUpdate)
 }
 
-// AbandonPending clears an in-flight reservation without publishing, releasing
-// the CAS so a blocked activation can proceed. The sequence is not rewound --
-// D18P sequences are append-only, so the abandoned slot simply stays empty.
+// AbandonPending clears whatever reservation is pending, releasing the CAS so
+// a blocked activation can proceed. The sequence is not rewound -- D18P
+// sequences are append-only, so the abandoned sequence stays consumed. It
+// returns the abandoned header, or nil when nothing was pending.
+//
+// Unsafe for recovery: it cannot tell whose reservation it clears. A caller
+// cleaning up after its own failed publish can, by the time this runs, clear
+// another writer's newer reservation, which that writer then loses. Use
+// AbandonPendingAt for recovery, and this only when no other writer can exist.
 func (s *Store) AbandonPending() (*channelstore.MessageHeader, error) {
+	return s.abandonPendingIf(func(channelstore.MessageHeader) bool { return true })
+}
+
+// AbandonPendingAt clears the pending reservation only if it is at sequence,
+// and reports whether it did.
+//
+// This is the recovery path for a caller that holds the header it reserved.
+// Sequences are never reused, so the sequence names exactly one reservation:
+//
+//	pending reservation    effect      returns
+//	at sequence            cleared     true
+//	at another sequence    untouched   false
+//	none                   untouched   false
+//
+// NextSequence is preserved. A false result does not mean "not published":
+// check the message slot at your sequence before publishing again.
+func (s *Store) AbandonPendingAt(sequence uint64) (bool, error) {
+	header, err := s.abandonPendingIf(func(pending channelstore.MessageHeader) bool {
+		return pending.Sequence() == sequence
+	})
+	return header != nil, err
+}
+
+// abandonPendingIf is the one bounded CAS loop behind both abandon operations.
+// matches is asked again on every attempt: losing the CAS means the state
+// changed, possibly to hold a different reservation.
+func (s *Store) abandonPendingIf(matches func(channelstore.MessageHeader) bool) (*channelstore.MessageHeader, error) {
 	for attempt := 0; attempt < MaxEpochCASAttempts; attempt++ {
 		record, err := s.stateRecord()
 		if err != nil {
@@ -580,7 +622,7 @@ func (s *Store) AbandonPending() (*channelstore.MessageHeader, error) {
 			return nil, err
 		}
 		pending := state.PendingHeader()
-		if pending == nil {
+		if pending == nil || !matches(*pending) {
 			return nil, nil
 		}
 		updated, err := state.WithPending(s.channelID, state.NextSequence(), nil)

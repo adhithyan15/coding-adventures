@@ -28,7 +28,12 @@ pub(crate) fn positive_clamped(token: &str, maximum: usize) -> Option<usize> {
     (value > 0).then_some(value.min(maximum))
 }
 
-pub(crate) fn apply_grid_line(item: &mut GridItemStyle, column: bool, start: bool, value: &[String]) {
+pub(crate) fn apply_grid_line(
+    item: &mut GridItemStyle,
+    column: bool,
+    start: bool,
+    value: &[String],
+) {
     if value.first().is_some_and(|token| token == "auto") {
         set_grid_line(item, column, start, None);
         return;
@@ -139,7 +144,8 @@ fn split_top_level(source: &str, separator: char) -> Vec<&str> {
                 ')' => depth = depth.saturating_sub(1),
                 _ => {}
             }
-            depth == 0 && (character == separator || (separator == ' ' && character.is_whitespace()))
+            depth == 0
+                && (character == separator || (separator == ' ' && character.is_whitespace()))
         })
         .filter(|part| !part.is_empty())
         .collect()

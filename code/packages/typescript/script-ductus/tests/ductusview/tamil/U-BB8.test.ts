@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { DUCTUS, penPathD } from "../../../src/strokes";
 import { ductusFor, ductusFilmstrip, ductusSteps } from "../../../src/ductusview";
 import { tamilOutline } from "../../support/font-fixtures";

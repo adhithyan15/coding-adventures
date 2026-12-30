@@ -129,6 +129,7 @@ interface Token {
   value: string;   // e.g., "x", "42", "+", "if"
   line: number;    // 1-based line number
   column: number;  // 1-based column number
+  flags?: number;  // Token metadata bitmask
   // Optional in rich source mode:
   startOffset?: number;
   endOffset?: number;
@@ -142,6 +143,11 @@ interface Token {
 When `preserveSourceInfo` is enabled on `GrammarLexer` or `grammarTokenize()`,
 the lexer also preserves named skip matches as `Trivia` values attached to the
 next emitted token.
+
+Pass `{ preserveTokenGaps: true }` to record gaps for grammar token-adjacency
+predicates. The lexer sets `TOKEN_PRECEDED_BY_SPACE` on a matched token when
+skipped trivia precedes it. `TOKEN_PRECEDED_BY_NEWLINE` marks a line terminator
+in that gap. Snapshot restoration preserves pending gaps in incremental lexing.
 
 ## How It Fits in the Stack
 

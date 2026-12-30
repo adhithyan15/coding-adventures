@@ -111,6 +111,21 @@ describe("relex on mismatch", () => {
 });
 
 describe("undo on backtrack", () => {
+  it("restores a memoized gap predicate after an alternative re-reads a token", () => {
+    const grammar = parseParserGrammar([
+      "relex:",
+      "  SLASH from REGEX in mode div",
+      "program = NAME ( trial | accepted ) ;",
+      'trial = gap SLASH NAME SLASH NAME "(" ;',
+      "accepted = gap REGEX NAME SEMI ;",
+      "gap = @space_after_next ;",
+    ].join("\n"));
+    const lexer = new GrammarLexer("a /x/ b;", TOKENS, { preserveTokenGaps: true });
+    expect(leaves(GrammarParser.withLexer(lexer, grammar).parse())).toEqual([
+      "NAME:a", "REGEX:/x/", "NAME:b", "SEMI:;",
+    ]);
+  });
+
   it("restores the original tokens for the next alternative", () => {
     // Alternative 1 re-reads `/b/` as SLASH NAME SLASH, then fails at `;`.
     // Alternative 2 needs the original REGEX; without undo it would see a

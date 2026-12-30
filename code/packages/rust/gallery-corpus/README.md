@@ -8,6 +8,10 @@ the manifest, the 72-cell JPEG matrix, the GIF cases, the source pictures, a
 GIF assembler for hostile-input tests, and `ByteStore`, the narrow trait all
 reads go through. The library touches no file system.
 
+It also serves the nightly lane's real files: `structure::inspect` says what a
+JPEG, GIF or PNG is made of from its headers, and `archive` reads zip files and
+byte ranges of large zips within limits.
+
 ## Usage
 
 ```rust

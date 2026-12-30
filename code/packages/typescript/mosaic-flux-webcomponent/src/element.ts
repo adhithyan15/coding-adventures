@@ -34,6 +34,22 @@ import type { MosaicAction } from "./action.js";
 export type Unsubscribe = () => void;
 
 /**
+ * `class X extends HTMLElement` is evaluated when the module loads, so a
+ * host without a DOM (server rendering, tests) could not even import the
+ * package. There the base is an empty class; the lifecycle logic below
+ * does not depend on anything HTMLElement provides except shadowRoot and
+ * attachShadow, which a non-browser subclass supplies itself. In a browser
+ * the base is the real HTMLElement, as before.
+ */
+const HostElementBase: typeof HTMLElement =
+  typeof HTMLElement === "undefined"
+    ? (class {} as unknown as typeof HTMLElement)
+    : HTMLElement;
+
+/** The two registry calls defineMosaicElement makes. */
+export type ElementRegistry = Pick<CustomElementRegistry, "get" | "define">;
+
+/**
  * Base class for Mosaic-aware custom elements.
  *
  * Lifecycle:
@@ -53,7 +69,7 @@ export type Unsubscribe = () => void;
  * Use this.track(unsubscribe) for each binding so it's cleaned up
  * automatically when the element disconnects.
  */
-export abstract class MosaicHostElement<State> extends HTMLElement {
+export abstract class MosaicHostElement<State> extends HostElementBase {
   #store: MosaicStore<State> | null = null;
   #unsubscribes: Unsubscribe[] = [];
   #connected = false;
@@ -179,24 +195,29 @@ export abstract class MosaicHostElement<State> extends HTMLElement {
  * @param tagName - The custom element tag (must contain a hyphen)
  * @param elementClass - The class extending MosaicHostElement
  * @param options - Optional ElementDefinitionOptions (e.g., extends)
+ * @param registry - Where to register; the browser's `customElements`
+ *   unless the caller supplies another (a scoped registry, or a fake)
  */
 export function defineMosaicElement(
   tagName: string,
   elementClass: CustomElementConstructor,
   options?: ElementDefinitionOptions,
+  registry: ElementRegistry | undefined = typeof customElements === "undefined"
+    ? undefined
+    : customElements,
 ): void {
-  // customElements.get returns the existing constructor if any.
+  // registry.get returns the existing constructor if any.
   // We don't overwrite — the first definition wins. This matches
   // the browser's behaviour (a second define() throws), but we
   // swallow the duplicate-registration to keep idempotent dev-time
   // builds working under HMR/module re-execution.
-  if (typeof customElements === "undefined") {
+  if (registry === undefined) {
     throw new Error(
       "defineMosaicElement: customElements is not available in this environment.",
     );
   }
-  if (customElements.get(tagName) !== undefined) {
+  if (registry.get(tagName) !== undefined) {
     return;
   }
-  customElements.define(tagName, elementClass, options);
+  registry.define(tagName, elementClass, options);
 }

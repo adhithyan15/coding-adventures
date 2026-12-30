@@ -402,8 +402,19 @@ used for recovery, because it can clear another writer's newer reservation,
 consume that writer's sequence, and make its commit fail. It is only safe when
 no other writer can exist.
 
-The Rust implementation provides `abandon_pending_at`. The TypeScript, Python,
-Go, Ruby, and Elixir ports do not yet; that work is tracked in issue #22754.
+The Rust and Go ports provide the sequence-scoped abandon: Rust
+`abandon_pending_at` and Go `AbandonPendingAt`. The TypeScript, Python, Ruby, and
+Elixir ports of it are tracked in #22754. Until they land, those four ports offer
+only the unconditional abandon. A caller MUST NOT use it to recover from a failed
+publish or commit while another writer may hold a newer reservation.
+
+The Rust, TypeScript, and Python epoch-activation stores also have a
+`commit_reserved` step that publishes with the reservation. The Go, Ruby, and
+Elixir stores have only reserve and abandon, with no commit step. In Go the
+sequence-scoped abandon is therefore the only safe recovery operation. A `false`
+result still does not mean "not published", so the publisher MUST check the slot
+at its sequence before publishing the payload again. Ruby and Elixir have no
+safe recovery operation while other writers may exist.
 
 ---
 

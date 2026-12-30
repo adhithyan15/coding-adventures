@@ -56,11 +56,15 @@ fn healthy(tool: Tool) -> Result<ProcessOutput, RunError> {
         Tool::Djpeg | Tool::GifImage => exit(0, b"P5 1 1 255 \x80"),
         Tool::GifText => exit(0, &text((1, 1), (0, 0))),
         Tool::GifAlpha => exit(0, OPAQUE),
+        Tool::PngImage => exit(
+            0,
+            b"P7\nWIDTH 1\nHEIGHT 1\nDEPTH 2\nMAXVAL 255\nTUPLTYPE GRAYSCALE_ALPHA\nENDHDR\n\x80\xff",
+        ),
     }
 }
 
 fn is_control(input: &[u8]) -> bool {
-    input.starts_with(b"\xff\xd8") || input.starts_with(b"GIF89a")
+    input.starts_with(b"\xff\xd8") || input.starts_with(b"GIF89a") || input.starts_with(b"\x89PNG")
 }
 
 impl Fake {
@@ -107,6 +111,7 @@ fn case(format: Format, width: u32, height: u32) -> Case {
         height,
         supported: true,
         twin: None,
+        validity: gallery_corpus::Validity::Known,
     }
 }
 
@@ -277,7 +282,21 @@ fn an_image_that_does_not_fit_its_screen_is_left_unjudged() {
 #[test]
 fn statuses_mean_what_the_table_says() {
     assert_eq!(jpeg(exit(1, b"")), Ok(Reference::Damaged));
-    assert_eq!(jpeg(exit(2, PPM)), Ok(Reference::Damaged));
+    // Warnings and a whole picture: the picture is kept.
+    assert!(matches!(
+        jpeg(exit(2, PPM)),
+        Ok(Reference::DamagedImage(image)) if image.data == [1, 2, 3, 255]
+    ));
+    // A cut-off or wrongly sized one is no picture, and nor is any output of a
+    // run that gave up.
+    for partial in [
+        &PPM[..PPM.len() - 1],
+        b"P6\n2 1\n255\n\x01\x02\x03\x04\x05\x06",
+        b"",
+    ] {
+        assert_eq!(jpeg(exit(2, partial)), Ok(Reference::Damaged));
+    }
+    assert_eq!(jpeg(exit(1, PPM)), Ok(Reference::Damaged));
     // Any of the three GIF programs may call the file damaged.
     assert_eq!(gif(exit(1, b"")), Ok(Reference::Damaged));
     let damaged = || exit(1, b"");
@@ -626,4 +645,173 @@ fn a_warning_with_a_good_exit_status_is_not_believed() {
         oracle.reference(&case(Format::Jpeg, 1, 1), b"INPUT"),
         Err(ReferenceError::Unavailable)
     );
+}
+
+#[test]
+fn a_png_is_read_with_its_alpha_from_pngtopam() {
+    let pam =
+        b"P7\nWIDTH 1\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n\x01\x02\x03\x04";
+    let (result, seen) = ask(Format::Png, 1, 1, ToolLimits::default(), exit(0, pam));
+    let expected = pixel_container::PixelContainer {
+        width: 1,
+        height: 1,
+        data: vec![1, 2, 3, 4],
+    };
+    assert_eq!(result, Ok(Reference::Image(expected)));
+    assert_eq!((seen.len(), seen[0].tool), (1, Tool::PngImage));
+    assert_eq!(seen[0].args, ["-alphapam"]);
+    // Room for eight bytes a pixel and the longer header.
+    assert_eq!(seen[0].max_stdout, 136);
+    let png = |answer| ask(Format::Png, 1, 1, ToolLimits::default(), answer).0;
+    assert_eq!(png(exit(1, b"")), Ok(Reference::Damaged));
+    assert_eq!(png(exit(2, pam)), Err(ReferenceError::Unavailable));
+    assert_eq!(
+        png(exit(0, b"nope")),
+        Err(ReferenceError::Pnm(PnmError::Magic))
+    );
+    assert_eq!(
+        png(Err(RunError::Timeout)),
+        Err(ReferenceError::Unavailable)
+    );
+}
+
+/// `giftext` 5.2.2 loses its place after a comment with no data, so it alone is
+/// given the file without one. The other tools get the file as it is.
+#[test]
+fn giftext_empty_comment_is_removed_for_giftext_only() {
+    const EMPTY: &[u8] = &[0x21, 0xFE, 0];
+    // Screen with a two-colour table.
+    let head: &[u8] = b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff";
+    // One image whose data holds the same three bytes, which must stay.
+    let image: &[u8] = &[
+        0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0x80, 0, 0, 0, 9, 9, 9, 2, 3, 0x21, 0xFE, 0, 0,
+    ];
+    let full: &[u8] = &[0x21, 0xFE, 1, b'x', 0];
+    let other: &[u8] = &[0x21, 0x01, 0];
+    let file = |parts: &[&[u8]]| parts.concat();
+    let seen_by_each = |input: &[u8]| {
+        let oracle = OracleReference::new(
+            three(whole(), exit(0, PPM), exit(0, OPAQUE)),
+            ToolLimits::default(),
+        );
+        oracle.reference(&case(Format::Gif, 1, 1), input).unwrap();
+        let seen = oracle.runner().seen.borrow();
+        assert_eq!(seen[1].stdin, input);
+        assert_eq!(seen[2].stdin, input);
+        seen[0].stdin.clone()
+    };
+    let with = file(&[head, EMPTY, full, other, EMPTY, image, EMPTY, b";"]);
+    let without = file(&[head, full, other, image, b";"]);
+    assert_eq!(seen_by_each(&with), without);
+    for same in [&without[..], b"", b"GIF89a", head] {
+        assert_eq!(seen_by_each(same), same);
+    }
+    // Damage is kept: whatever follows the point where the walk stops stays.
+    let broken = file(&[head, EMPTY, &[0x99], EMPTY]);
+    assert_eq!(seen_by_each(&broken), file(&[head, &[0x99], EMPTY]));
+    // Every prefix, and every byte changed, comes back no longer than it was.
+    for end in 0..with.len() {
+        assert!(seen_by_each(&with[..end]).len() <= end);
+        for value in [0, 0x21, 0x2C, 0xFE, 0xFF] {
+            let mut changed = with.clone();
+            changed[end] = value;
+            assert!(seen_by_each(&changed).len() <= changed.len());
+        }
+    }
+}
+
+/// `pngtopam` rescales to the `sBIT` depth and warns, so it alone is given the
+/// file without that chunk (CWE-125, CWE-190, CWE-400: hostile lengths).
+#[test]
+fn png_sbit_is_removed_for_pngtopam_only() {
+    let chunk = |name: &[u8], data: &[u8]| {
+        let length = u32::try_from(data.len()).unwrap().to_be_bytes();
+        let crc = zip::crc32(&[name, data].concat(), 0).to_be_bytes();
+        [&length[..], name, data, &crc].concat()
+    };
+    let signature = b"\x89PNG\r\n\x1a\n".to_vec();
+    let sbit = chunk(b"sBIT", &[2, 2, 2]);
+    // The same letters as data of another chunk stay.
+    let text = chunk(b"tEXt", b"sBIT");
+    let end = chunk(b"IEND", b"");
+    let seen = |input: &[u8]| {
+        let (_, seen) = ask(Format::Png, 1, 1, ToolLimits::default(), exit(0, b""));
+        assert_eq!(seen[0].stdin, b"INPUT");
+        let oracle = OracleReference::new(Fake::new(|_| exit(0, b"")), ToolLimits::default());
+        let _ = oracle.reference(&case(Format::Png, 1, 1), input);
+        let stdin = oracle.runner().seen.borrow()[0].stdin.clone();
+        stdin
+    };
+    let with = [&signature[..], &sbit, &text, &sbit, &end].concat();
+    let without = [&signature[..], &text, &end].concat();
+    assert_eq!(seen(&with), without);
+    // A length past the end: the walk stops and keeps the rest.
+    let huge = [&signature[..], &sbit, b"\xff\xff\xff\xffsBIT"].concat();
+    assert_eq!(
+        seen(&huge),
+        [&signature[..], b"\xff\xff\xff\xffsBIT"].concat()
+    );
+    // A wrong CRC, in the CRC or in the data, is damage: the chunk stays.
+    for at in [sbit.len() - 1, 8] {
+        let mut broken = sbit.clone();
+        broken[at] ^= 1;
+        let damaged = [&signature[..], &broken, &end].concat();
+        assert_eq!(seen(&damaged), damaged, "{at}");
+    }
+    for same in [&without[..], b"", b"\x89PNG", &signature] {
+        assert_eq!(seen(same), same);
+    }
+    for end in 0..with.len() {
+        assert!(seen(&with[..end]).len() <= end);
+        for value in [0, 0x73, 0xFF] {
+            let mut changed = with.clone();
+            changed[end] = value;
+            assert!(seen(&changed).len() <= changed.len());
+        }
+    }
+}
+
+/// One libpng warning about colour metadata is excused, for `pngtopam` only and
+/// only as the whole of standard error.
+#[test]
+fn only_the_exact_srgb_profile_warning_from_pngtopam_is_excused() {
+    const LINE: &str = "libpng warning: iCCP: known incorrect sRGB profile";
+    let pam =
+        b"P7\nWIDTH 1\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n\x01\x02\x03\x04";
+    let said = |stdout: &[u8], stderr: &str| {
+        Ok(ProcessOutput {
+            status: Some(0),
+            stdout: stdout.to_vec(),
+            stderr: stderr.as_bytes().to_vec(),
+        })
+    };
+    let png = |stderr: &str| {
+        let answer = said(pam, stderr);
+        ask(Format::Png, 1, 1, ToolLimits::default(), answer).0
+    };
+    assert!(matches!(png(&format!("{LINE}\n")), Ok(Reference::Image(_))));
+    for other in [
+        LINE.to_string(),
+        format!("x{LINE}\n"),
+        format!("pngtopam: {LINE}\n"),
+        format!(" {LINE}\n"),
+        format!("{LINE}.\n"),
+        format!("{LINE} \n"),
+        format!("{LINE}\r\n"),
+        format!("{}\n", LINE.to_uppercase()),
+        format!("{}\n", LINE.replace("sRGB", "srgb")),
+        format!("{}\n", &LINE[..LINE.len() - 1]),
+        "iCCP: known incorrect sRGB profile\n".to_string(),
+        format!("{LINE}\n{LINE}\n"),
+        format!("{LINE}\nlibpng warning: bKGD: invalid\n"),
+        format!("libpng warning: bKGD: invalid\n{LINE}\n"),
+        format!("{LINE}\n\n"),
+    ] {
+        assert_eq!(png(&other), Err(ReferenceError::Warned), "{other:?}");
+    }
+    // The same line from any other tool is a warning like any other.
+    let line = format!("{LINE}\n");
+    assert_eq!(jpeg(said(PPM, &line)), Err(ReferenceError::Warned));
+    let (result, _) = gif_of((1, 1), whole(), said(PPM, &line), exit(0, OPAQUE));
+    assert_eq!(result, Err(ReferenceError::Warned));
 }

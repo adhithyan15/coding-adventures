@@ -6,7 +6,7 @@
   "grammars": [
     {
       "path": "code/grammars/pomsky/pomsky-choice.tokens",
-      "sha256": "ecf117e1f2c7d9f7018000cbf686eb9f236976702a3b8ba113be0a1aabcada71"
+      "sha256": "dfb3443caaf18b400c39abeb29bb83081ab1a2072a23addf81c9de63ae99a65f"
     },
     {
       "path": "code/grammars/pomsky/pomsky-choice.grammar",

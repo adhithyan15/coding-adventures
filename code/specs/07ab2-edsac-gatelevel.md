@@ -168,3 +168,49 @@ physical hardware or arbitrary host-adapter fault coverage.
 
 Debug and release tests, Clippy and rustdoc with warnings denied, the package
 BUILD recipe, and at least 80% line coverage must pass.
+
+## Paired full-step T/U store frames
+
+Add a bounded acceptance test for the T and U store orders in both the
+functional and gate-level simulators. Cross opcode T/U, F/D length, encoded
+addresses 0, 1, 510, 511, 1022, and 1023, and four unsigned 71-bit
+accumulator values: 1, 2^53, 2^70 + 2^36 + 1, and 2^71 - 1. This is exactly
+96 paired cases (24 for each opcode/length pair), each restoring a literal
+full frame with a two-word loaded extent at origin 17 and stepping once.
+Place each literal raw order `4096*opcode +
+2*address + length_bit` at memory[17]. Fill all 1024 memory cells with
+distinct legal sentinels before replacing memory[17] with that order. Seed
+nonzero multiplier and order tank, a padded multiplicand, the opposite old
+multiplicand length, a partially consumed input tape, and output with a
+matching last-output value.
+
+The independent oracle must construct the complete expected initial and
+post-step `EdsacState` frames from literals, not by calling an instruction
+encoder or by treating simulator agreement as the expected result. Represent
+the accumulator as five big-endian 15-bit digits of `A << 4`. The operand
+loaded before a store is derived from the old memory: F/short uses the
+addressed cell's low 17 bits shifted left 18; D/long reads the aligned even
+cell as junior and its odd neighbor as senior, then forms `(senior << 18) +
+junior`. The shared numeric value is shifted left 10 to form the expected
+three-digit multiplicand with the instruction's new length. T clears all five
+accumulator digits after storing; U preserves all five.
+
+F writes the high 17 bits of A (`A >> 54`) to the entire addressed cell,
+including clearing the even cell's former bit 17. D writes the low 18 bits
+of `A >> 36` to the aligned even/junior cell and `A >> 54` to its odd/senior
+neighbor, including when the encoded address is odd. The full expected frame
+must account for all memory cells and registers, SCR 18, the raw order tank,
+halted state, loaded extent, input and cursor, output, and last-output. Check
+all nine trace fields literally: PC 17 to 18, raw order, opcode, encoded
+address, length, mnemonic, description (for example `U 1023D`), and no I/O.
+
+Include three independent negative controls with named case diagnostics. For
+U 1023D with A=2^53, the correct even/odd pair is `(0x20000, 0)`; retaining
+the prior even value must be rejected specifically at memory[1022], even
+when both implementations agree and traces are correct. Replacing the
+pre-write multiplicand with one derived from post-write memory must fail at
+`multiplicand`. Clearing U's discarded low accumulator tail for A=1 must fail
+at `accumulator`. These controls establish oracle sensitivity, not additional
+simulator features. The matrix is exhaustive only for the stated cross
+product and one-step state contract; it makes no claim about arbitrary
+programs or physical hardware.

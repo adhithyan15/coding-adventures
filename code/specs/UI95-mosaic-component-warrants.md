@@ -271,6 +271,7 @@ stand-ins into `n"…"` and `t"…"`; the `--|` lines and the twins disappear.
 
 | Code | Meaning |
 |---|---|
+| `MOS-C100` | a file is missing, unreadable, too large, not UTF-8 or does not parse; never "conforms" (added by brick W1) |
 | `MOS-C101` | unknown name: in the contract, not in the component |
 | `MOS-C102` | uncovered name: in the component, not in the contract |
 | `MOS-C103` | uncovered roster |
@@ -286,6 +287,52 @@ stand-ins into `n"…"` and `t"…"`; the `--|` lines and the twins disappear.
 After VER04aa, `MOS-C101` to `C104` become Warrant's own `W0902`, `W0903`,
 `W0907`, `W0908`, raised by the generic engine with the Mosaic extractor as
 its roster source. `C105` and `C106` cease to exist.
+
+### 4.5 What brick W1 built, and where it differs from the text above
+
+The tool is `code/packages/rust/mosaic-warrant-gate`. It takes names from
+`mosmodel-compiler`, `moslayout-compiler`, `mosstyle-compiler` and
+`warrant-grammar`. Four readings of this document were fixed by building it.
+
+**Claim groups per shape** (section 3.3 left the table to W1):
+
+| Group | Required when the component has |
+|---|---|
+| `render_`, `a11y_`, `hostile_` | always |
+| `event_` | an event |
+| `state_` | an event, or a part with a `state` block |
+| `paint_` | a theme |
+| `bound_` | a list slot |
+| `fault_` | two or more list slots |
+
+**Subject examples (C11).** The gate requires at least one per operation other
+than `paint`, not one per story and fixture: the pilots do not meet the larger
+count, and W2's generator produces it (section 5.2). `paint` is excused
+because a contract never states a colour, so it has no expected value to
+write; `paint_` claims cover it.
+
+**Hostile fixtures (C8)** are judged by what they evaluate to, not by name.
+Required, as the slot types allow: empty text, U+202E, markup-like text, a
+control byte, scalar text at and over 16,384 bytes, an empty list, a list over
+1,024, and with a list and a number slot an index below zero and one past the
+end. The zero-width joiner and the combining-mark stack of section 3.4 are
+**not yet required**, because no pilot has them; that is open.
+
+**Stories** are checked from the JSON to the contract. A `story_*` model that
+the JSON does not hold is allowed until W3 generates the JSON (finding A-F4).
+
+**Known gap, truncation (W2 follow-up).** A contract cut off after its last
+required claim group, or one whose `claim render_x` says nothing, satisfies the
+checklist: the format has no end marker and claim bodies are not judged.
+Proposed for W2: a required trailer line stating the number of claims, checked
+against the parsed file. The format is unchanged until then.
+
+**References in layouts.** `moslayout-compiler` does not check names inside an
+expression (`( bodies[i] )`, `slot: lab.el`), so the gate checks them itself:
+each must be a slot, an event or a `For` binding, and no expression may read a
+member (`bodies[i].length`, or spelt as an index, `bodies[i]["length"]`), since
+no admitted slot shape has one. Property names are not a
+roster (section 4.2) and remain unchecked here.
 
 ## 5. How the file drives stories and tests on every backend
 
@@ -483,7 +530,23 @@ For every package with a `mosaic-package.toml`:
 5. A package published as `stable` (publishing-v1) has an empty `missing`.
 
 It is a small tool with shrink-only data, and a negative control proves the
-gate fails when a name is added to `missing`.
+gate fails when a name is added to `missing`. The first adoption may list only
+exports the package had at the merge base; a new package lists none; and
+`[contracts]`, once adopted, may not be removed.
+
+**The tool** is `mosaic-warrant-gate`:
+
+```text
+mosaic-warrant-gate --package . --base origin/main --require-base   # a package's own BUILD
+mosaic-warrant-gate --pilots <repo-root>             # the pilots, until C3/C5/C6
+mosaic-warrant-gate --reconcile <repo-root>          # the full build of main
+```
+
+A package adopts it by adding `mosaic-warrant-gate` as a dev-dependency (so the
+build tool sees the edge) and the first line to its `BUILD`. No package has yet.
+A package `BUILD` that adopts `[contracts]` (brick W2) **must** pass
+`--require-base`, which makes a run without `--base` a usage error (exit 2):
+with no merge base a removed `[contracts]` would go unseen.
 
 **It is not a global check** (owner rule, 2026-12-25: global checks consume
 runners and stall the queue). It runs as part of a Mosaic package's own build,
@@ -499,6 +562,34 @@ everywhere, and no drift between two PRs that each passed alone. These are
 checked by a **reconciliation pass on the full build of `main`**, not on each
 PR. A reconciliation failure on `main` is fixed by the next PR touching the
 packages it names.
+
+**Wired** in `ci.yml` as the step "Reconcile component contracts", in the
+existing build job after "Full build on main merge", with no new job:
+
+```yaml
+- name: Reconcile component contracts
+  if: ${{ !cancelled() && needs.detect.outputs.full_build == 'true' && github.ref == 'refs/heads/main' && matrix.os == 'ubuntu-latest' && matrix.shard_index == 0 }}
+  timeout-minutes: 20
+  shell: bash
+  run: |
+    cargo run --locked --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --reconcile .
+    cargo test --locked --release --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --ignored
+```
+
+The second line is the exhaustive typo walk (about 240,000 edits). The crate's
+own `BUILD` runs only a bounded slice, so that a PR build stays short (about
+one minute); the build tool gives a `BUILD` no signal that it is in a full
+build, so it cannot choose by itself. From an empty target the step takes about
+5 minutes on 4 cores. A failure fails the job. It runs even when an earlier
+step of the job failed, so an unrelated red package does not silently skip it. A build-tool test pins
+the step, its condition and both commands.
+
+**Accepted limit: the step's pin test.** A test in `go/programs/build-tool`
+pins this step, but `ci.yml` is not an input of that package: every PR touching
+only `ci.yml` would then pay a full build-tool test run to guard one step. The
+test runs whenever build-tool is rebuilt and on every forced full build, so a
+weakened step is caught by the next full build of `main` at the latest, and the
+change is visible in the `ci.yml` diff.
 
 ### 7.3 Versioning: when a contract change forces a major
 
