@@ -290,6 +290,13 @@ Query parameters:
   fixture editor, §6.3).
 - `width`, `height` — viewport hint for native backends (default: `400×300`).
 
+Interactive compiler-backed previews run with the HTTP request context and a
+15-second compile budget. A canceled request cancels that compiler invocation.
+A preview that reaches its deadline shows an HTML diagnostic in the iframe,
+including when the requested backend ordinarily serves PNG bytes. Other story
+requests have independent compile contexts. The catalogue check keeps its own
+overall deadline.
+
 #### `POST /api/render`
 
 For Tier 2/3 backends — explicitly request a render to PNG.
