@@ -29,7 +29,6 @@
 //!
 //! | Field | Default | Effect |
 //! |-------|---------|--------|
-//! | `u8_wrap` | `false` | Mask arithmetic results with `& 0xFF` (Tetrad mode) |
 //! | `profiler_enabled` | `true` | Enable inline type profiling |
 //! | `max_frames` | 512 | Maximum call-stack depth |
 //! | `max_register_slots` | 2²² | Register slots (capacity) all live frames may hold together (96 MiB of `Value`s) |
@@ -86,12 +85,6 @@ pub struct VMCore {
     // ------------------------------------------------------------------
     // Configuration (set at construction, usually not changed after)
     // ------------------------------------------------------------------
-
-    /// When `true`, all arithmetic results are masked with `& 0xFF`.
-    ///
-    /// Required for Tetrad compatibility (8-bit register semantics).
-    /// Disabled by default so other languages get full 64-bit precision.
-    pub u8_wrap: bool,
 
     /// Toggle the inline type profiler.
     ///
@@ -331,7 +324,6 @@ impl VMCore {
         // value — never that tag — for a `Value::Int`) before storing.
         let pair_kind = unsafe { heap.register_tagged_kind(&[0, 8]) };
         VMCore {
-            u8_wrap: false,
             profiler_enabled: true,
             max_frames: 512,
             max_register_slots: VMCore::DEFAULT_MAX_REGISTER_SLOTS,
@@ -355,13 +347,6 @@ impl VMCore {
             branch_stats: HashMap::new(),
             loop_back_edge_counts: HashMap::new(),
         }
-    }
-
-    /// Create a `VMCore` with `u8_wrap = true` (Tetrad 8-bit mode).
-    pub fn with_u8_wrap() -> Self {
-        let mut vm = VMCore::new();
-        vm.u8_wrap = true;
-        vm
     }
 
     // ------------------------------------------------------------------
@@ -516,7 +501,6 @@ impl VMCore {
             heap: &mut self.heap,
             pair_kind: self.pair_kind,
             gc_object_count: &mut self.gc_object_count,
-            u8_wrap: self.u8_wrap,
             max_frames: self.max_frames,
             max_register_slots: self.max_register_slots,
             max_memory_entries: self.max_memory_entries,
@@ -600,7 +584,6 @@ impl VMCore {
             heap: &mut self.heap,
             pair_kind: self.pair_kind,
             gc_object_count: &mut self.gc_object_count,
-            u8_wrap: self.u8_wrap,
             max_frames: self.max_frames,
             max_register_slots: self.max_register_slots,
             max_memory_entries: self.max_memory_entries,
@@ -750,7 +733,6 @@ impl Default for VMCore {
 impl std::fmt::Debug for VMCore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("VMCore")
-            .field("u8_wrap", &self.u8_wrap)
             .field("profiler_enabled", &self.profiler_enabled)
             .field("max_frames", &self.max_frames)
             .field("max_register_slots", &self.max_register_slots)
@@ -1232,9 +1214,10 @@ mod tests {
     }
 
     #[test]
-    fn u8_wrap_mode_masks_result() {
-        let mut vm = VMCore::with_u8_wrap();
-        // 200 + 100 = 300, wraps to 300 & 0xFF = 44
+    fn narrow_hint_masks_result_without_flag() {
+        // The flag is gone: 200 + 100 = 300 wraps to 300 & 0xFF = 44 by
+        // the `u8` hint alone, on a plain VM.
+        let mut vm = VMCore::new();
         let fn_ = IIRFunction::new(
             "main", vec![], "u8",
             vec![
@@ -1251,10 +1234,10 @@ mod tests {
         assert_eq!(result, Some(Value::Int(44))); // 300 & 0xFF = 44
     }
 
-    /// Run one wrap op over constant operands. `flag` selects the legacy
-    /// `u8_wrap` VM the wrap family must ignore.
-    fn run_wrap(op: &str, hint: &str, consts: &[i64], flag: bool) -> Result<Option<Value>, VMError> {
-        let mut vm = if flag { VMCore::with_u8_wrap() } else { VMCore::new() };
+    /// Run one wrap op over constant operands on a plain VM: the wrap
+    /// family never depended on the removed flag.
+    fn run_wrap(op: &str, hint: &str, consts: &[i64]) -> Result<Option<Value>, VMError> {
+        let mut vm = VMCore::new();
         let mut instrs = Vec::new();
         for (i, c) in consts.iter().enumerate() {
             instrs.push(IIRInstr::new(
@@ -1276,7 +1259,7 @@ mod tests {
     }
 
     fn wrap_ok(op: &str, hint: &str, consts: &[i64]) -> i64 {
-        match run_wrap(op, hint, consts, false).unwrap() {
+        match run_wrap(op, hint, consts).unwrap() {
             Some(Value::Int(v)) => v,
             other => panic!("expected an int for {op} over {consts:?}, got {other:?}"),
         }
@@ -1306,9 +1289,9 @@ mod tests {
         // The migration's key property: with the flag on, a wrap op with
         // a wide hint keeps full width (a legacy `add` would mask 300
         // to 44 here), and a u8 wrap op agrees with the flag off.
-        assert_eq!(run_wrap("int_add_wrap", "i64", &[300, 0], true).unwrap(), Some(Value::Int(300)));
-        assert_eq!(run_wrap("int_add_wrap", "u8", &[200, 100], true).unwrap(), Some(Value::Int(44)));
-        assert_eq!(run_wrap("int_sub_wrap", "u8", &[0, 1], true).unwrap(), Some(Value::Int(255)));
+        assert_eq!(run_wrap("int_add_wrap", "i64", &[300, 0]).unwrap(), Some(Value::Int(300)));
+        assert_eq!(run_wrap("int_add_wrap", "u8", &[200, 100]).unwrap(), Some(Value::Int(44)));
+        assert_eq!(run_wrap("int_sub_wrap", "u8", &[0, 1]).unwrap(), Some(Value::Int(255)));
     }
 
     #[test]
@@ -1358,12 +1341,12 @@ mod tests {
     #[test]
     fn shl_wrap_traps_amounts_outside_the_hint_range() {
         // u8 amounts live in 0..=7: 8 and -1 trap, 7 computes.
-        let trapped = run_wrap("int_shl_wrap", "u8", &[1, 8], false);
+        let trapped = run_wrap("int_shl_wrap", "u8", &[1, 8]);
         assert!(matches!(trapped, Err(VMError::Trap { .. })), "got {trapped:?}");
-        let trapped = run_wrap("int_shl_wrap", "u8", &[1, -1], false);
+        let trapped = run_wrap("int_shl_wrap", "u8", &[1, -1]);
         assert!(matches!(trapped, Err(VMError::Trap { .. })), "got {trapped:?}");
         // i64 amounts live in 0..=63.
-        let trapped = run_wrap("int_shl_wrap", "i64", &[1, 64], false);
+        let trapped = run_wrap("int_shl_wrap", "i64", &[1, 64]);
         assert!(matches!(trapped, Err(VMError::Trap { .. })), "got {trapped:?}");
         assert_eq!(wrap_ok("int_shl_wrap", "i64", &[1, 63]), i64::MIN);
     }

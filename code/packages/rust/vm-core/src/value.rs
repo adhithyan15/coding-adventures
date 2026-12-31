@@ -98,9 +98,6 @@
 #[derive(Default)]
 pub enum Value {
     /// A signed integer covering all of u8 / u16 / u32 / u64 / i8..i64.
-    ///
-    /// The VM's `u8_wrap` flag masks the result with `& 0xFF` after every
-    /// arithmetic operation when Tetrad 8-bit semantics are required.
     Int(i64),
     /// An IEEE 754 double-precision float.
     Float(f64),

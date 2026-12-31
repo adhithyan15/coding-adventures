@@ -26,11 +26,10 @@
 //! table at `-O2`).  Language-specific opcodes go into the `extra_opcodes`
 //! parameter, which shadows the standard table.
 //!
-//! # u8_wrap
-//!
-//! When `ctx.u8_wrap` is `true` (Tetrad 8-bit mode), every arithmetic result
-//! is masked with `& 0xFF`.  The mask is applied inside each arithmetic handler,
-//! not in the dispatch loop.
+//! Widths come from each instruction's `type_hint` (and from the
+//! `int_*_wrap` opcode for explicit wrap); no VM-wide mode flag exists.
+//! The mask is applied inside each arithmetic handler, not in the
+//! dispatch loop.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -66,14 +65,13 @@ pub struct DispatchCtx<'a> {
     pub heap: &'a mut gc_core::FlatHeap,
     /// **(AOT00-T10)** The tagged kind id `handle_gc_alloc` allocates its default
     /// 16-byte shape under. See [`crate::core::VMCore`]'s `pair_kind` field for the
-    /// full soundness argument. Plain `Copy`, like `u8_wrap`/`max_frames` below.
+    /// full soundness argument. Plain `Copy`, like `max_frames` below.
     pub pair_kind: u16,
     /// Live count of `gc_alloc`'d objects — the aggregate-cap input
     /// `handle_gc_alloc` enforces against `max_memory_entries`. See
     /// [`crate::core::VMCore`]'s `gc_object_count` field for why this exists.
     pub gc_object_count: &'a mut usize,
     pub builtins: &'a crate::builtins::BuiltinRegistry,
-    pub u8_wrap: bool,
     pub max_frames: usize,
     /// VM-wide register-slot budget, summed over every live frame
     /// (`VMCore::max_register_slots`).  `handle_call` hands each callee
@@ -191,8 +189,7 @@ fn resolve_src(frame: &VMFrame, srcs: &[Operand], idx: usize) -> Result<Value, V
 // Arithmetic helpers
 // ---------------------------------------------------------------------------
 
-/// Mask an integer result to the width named by an instruction's `type_hint`,
-/// then apply the legacy whole-module `u8_wrap` flag.
+/// Mask an integer result to the width named by an instruction's `type_hint`.
 ///
 /// This is the register-arithmetic analogue of the byte-tape wrap (`store_byte`
 /// masks `& 0xFF`): a `u8`-typed `add` of `200 + 100` yields `44`, a `u4` op
@@ -203,23 +200,17 @@ fn resolve_src(frame: &VMFrame, srcs: &[Operand], idx: usize) -> Result<Value, V
 /// masked here — correct two's-complement wrap needs sign-extension, which the
 /// `cast` op provides; the LANG-FULL frontends use the unsigned widths.
 ///
-/// `u8_wrap` is the existing Brainfuck cell flag (the BF frontend widens its
-/// cell hint to `i64`, so its wrap comes from the flag, not the hint); applying
-/// it last keeps that behaviour intact while the hint mask handles typed
-/// register arithmetic.
+/// There is no VM-wide wrap flag: a module's meaning comes from its hints
+/// (and the `int_*_wrap` opcode family) alone.
 #[inline]
-fn mask_result(v: i64, type_hint: &str, u8_wrap: bool) -> Value {
-    Value::Int(if u8_wrap {
-        mask_by_hint(v, type_hint) & 0xFF
-    } else {
-        mask_by_hint(v, type_hint)
-    })
+fn mask_result(v: i64, type_hint: &str) -> Value {
+    Value::Int(mask_by_hint(v, type_hint))
 }
 
-/// Reduce an integer result modulo 2^N of the hint's width, ignoring the
-/// legacy `u8_wrap` flag: the `int_*_wrap` family (LANG83 A1) carries its
-/// width in the hint, so a module's meaning never depends on VM
-/// configuration. Same table as [`mask_result`].
+/// Reduce an integer result modulo 2^N of the hint's width: the
+/// `int_*_wrap` family (LANG83 A1) carries its width in the hint, so a
+/// module's meaning never depends on VM configuration. Same table as
+/// [`mask_result`].
 #[inline]
 fn mask_by_hint(v: i64, type_hint: &str) -> i64 {
     match type_hint {
@@ -324,7 +315,7 @@ macro_rules! binary_arith_handler {
                     Value::Float(a $op b)
                 } else {
                     let (a, b) = int_srcs(frame, &instr.srcs)?;
-                    mask_result(a $op b, &instr.type_hint, ctx.u8_wrap)
+                    mask_result(a $op b, &instr.type_hint)
                 }
             };
             if let Some(dest) = &instr.dest {
@@ -357,7 +348,7 @@ fn handle_div(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
             // the VM picks the JVM / generic-JIT answer — two's-complement wrap
             // (`MIN`) — rather than inventing a trap. `i64_div_floor` is the op
             // with a *defined* trap.
-            mask_result(a.wrapping_div(b), &instr.type_hint, ctx.u8_wrap)
+            mask_result(a.wrapping_div(b), &instr.type_hint)
         }
     };
     if let Some(dest) = &instr.dest {
@@ -374,7 +365,7 @@ fn handle_mod(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
     if b == 0 { return Err(VMError::DivisionByZero); }
     // `i64::MIN % -1` is mathematically 0 but panics with Rust's `%`;
     // `wrapping_rem` returns the 0.
-    let result = mask_result(a.wrapping_rem(b), &instr.type_hint, ctx.u8_wrap);
+    let result = mask_result(a.wrapping_rem(b), &instr.type_hint);
     if let Some(dest) = &instr.dest {
         ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
     }
@@ -536,10 +527,9 @@ fn handle_i64_neg_ovf(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<
 // Wrap family (LANG83 A1) -------------------------------------------------
 //
 // `int_add_wrap` and friends reduce the exact result modulo 2^N of the
-// type hint and never trap (except the `shl` amount rule below). The
-// legacy `u8_wrap` flag is deliberately unread here: a wrapping module
-// says so per operation, so the flag's removal changes nothing for
-// these ops. Integer track only: a float operand or hint is a malformed
+// type hint and never trap (except the `shl` amount rule below): a
+// wrapping module says so per operation. Integer track only: a float
+// operand or hint is a malformed
 // program and fails closed. `wrapping_*` (not plain arithmetic) because
 // wrap-around is the common case, and plain ops panic in debug builds.
 
@@ -613,7 +603,7 @@ fn handle_neg(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
         } else {
             let a = v.as_i64()
                 .ok_or_else(|| VMError::Custom("neg on non-integer".into()))?;
-            mask_result(-a, &instr.type_hint, ctx.u8_wrap)
+            mask_result(-a, &instr.type_hint)
         }
     };
     if let Some(dest) = &instr.dest {
@@ -634,7 +624,7 @@ macro_rules! binary_bitwise_handler {
             // Mask to the result width so a narrow-typed bitwise op stays in
             // range (`&`/`|`/`^` of in-range operands can't grow, but a typed
             // result is kept canonical for downstream width-sensitive ops).
-            let result = mask_result(a $op b, &instr.type_hint, ctx.u8_wrap);
+            let result = mask_result(a $op b, &instr.type_hint);
             if let Some(dest) = &instr.dest {
                 ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
             }
@@ -656,7 +646,7 @@ fn handle_not(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
     };
     // Bitwise NOT is the op that most needs the width mask: `~x` on a `u8`
     // must flip exactly 8 bits (`~0 == 255`, not `-1`).
-    let result = mask_result(!a, &instr.type_hint, ctx.u8_wrap);
+    let result = mask_result(!a, &instr.type_hint);
     if let Some(dest) = &instr.dest {
         ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
     }
@@ -674,7 +664,7 @@ fn handle_shl(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
     let shift = n.clamp(0, 63) as u32;
     // A left shift can push bits past the result width — mask them off so
     // `1u8 << 7` stays `128` and `1u8 << 8` wraps to `0`.
-    let result = mask_result(a << shift, &instr.type_hint, ctx.u8_wrap);
+    let result = mask_result(a << shift, &instr.type_hint);
     if let Some(dest) = &instr.dest {
         ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
     }
@@ -691,7 +681,7 @@ fn handle_shr(ctx: &mut DispatchCtx, instr: &IIRInstr) -> Result<Option<Value>, 
     let shift = n.clamp(0, 63) as u32;
     // A right shift never grows the value, but mask for consistency so the
     // result stays canonical for its width.
-    let result = mask_result(a >> shift, &instr.type_hint, ctx.u8_wrap);
+    let result = mask_result(a >> shift, &instr.type_hint);
     if let Some(dest) = &instr.dest {
         ctx.frames.last_mut().unwrap().assign(dest, result.clone())?;
     }
