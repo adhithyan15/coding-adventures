@@ -64,6 +64,7 @@ class NpmBinTests(unittest.TestCase):
             "/dist/cli.js",
             "../dist/cli.js",
             "node_modules/example.js",
+            "dist/Node_Modules/example.js",
             "file:/dist/cli.js",
             "dist//cli.js",
             "dist/./cli.js",

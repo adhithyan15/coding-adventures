@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from collections.abc import Set as AbstractSet
 
 COMMAND_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 WINDOWS_DEVICE = re.compile(
-    r"(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9]|LPT[1-9])", re.IGNORECASE
+    r"(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])", re.IGNORECASE
 )
 NODE_SHEBANG = b"#!/usr/bin/env node"
 # npm's Windows command shims interpolate the target into shell strings.
@@ -29,30 +29,37 @@ def _valid_bin_segment(segment: str) -> bool:
     return WINDOWS_DEVICE.fullmatch(segment.split(".", 1)[0].rstrip(" ")) is None
 
 
-def _check_bin_path_aliases(
-    commands: Mapping[str, str], packed_files: Mapping[str, bytes]
+def _extraction_key(part: str) -> str:
+    return unicodedata.normalize("NFC", part.casefold()).lstrip(" ").rstrip(" .")
+
+
+def _check_entry_path_aliases(
+    targets: Iterable[str], packed_files: Mapping[str, bytes]
 ) -> None:
     # Archive names remain exact. Compare extraction aliases against each
-    # expected bin path and its ancestor directories without rewriting paths.
+    # expected entry path and its ancestor directories without rewriting paths.
     prefixes = {}
-    for target in commands.values():
+    for target in targets:
         parts = tuple(target.split("/"))
-        key = tuple(part.lower() for part in parts)
+        key = tuple(_extraction_key(part) for part in parts)
         for end in range(1, len(parts) + 1):
             prefixes[key[:end]] = parts[:end]
 
     for member in packed_files:
         parts = tuple(member.split("/"))
-        key = tuple(
-            unicodedata.normalize("NFC", part.casefold()).lstrip(" ").rstrip(" .")
-            for part in parts
-        )
+        key = tuple(_extraction_key(part) for part in parts)
         for end in range(1, len(parts) + 1):
             expected = prefixes.get(key[:end])
             if expected is not None and expected != parts[:end]:
                 raise InlineManifestError(
-                    "F8b: packed path aliases a bin target or directory"
+                    "F8b: packed path aliases an entry target or directory"
                 )
+
+
+def _within_packed_dist(relative: str) -> bool:
+    return relative.startswith("dist/") and all(
+        _extraction_key(part) != "node_modules" for part in relative.split("/")
+    )
 
 
 def checked_npm_bin(
@@ -88,7 +95,7 @@ def checked_npm_bin(
 
         relative = target.removeprefix("./")
         if (
-            not relative.startswith("dist/")
+            not _within_packed_dist(relative)
             or not relative.endswith((".js", ".mjs"))
             or not all(_valid_bin_segment(segment) for segment in relative.split("/"))
         ):
@@ -110,5 +117,100 @@ def checked_npm_bin(
             raise InlineManifestError("F8b: bin target requires the exact Node shebang")
         checked[command] = relative
     if checked:
-        _check_bin_path_aliases(checked, packed_files)
+        _check_entry_path_aliases(checked.values(), packed_files)
     return checked
+
+
+ENTRY_SUFFIXES = {
+    "main": (".js", ".mjs"),
+    "import": (".js", ".mjs"),
+    "types": (".d.ts", ".d.mts"),
+}
+EXPORT_CONDITIONS = ("types", "import")
+
+
+def _canonical_module_path(path: str) -> bool:
+    return all(
+        part
+        and not part.startswith(" ")
+        and not part.endswith((".", " "))
+        and WINDOWS_DEVICE.fullmatch(part.split(".", 1)[0].rstrip(" ")) is None
+        and not any(
+            ord(char) < 32 or 127 <= ord(char) < 160 or char in '\\:<>"|?*%#'
+            for char in part
+        )
+        for part in path.split("/")
+    )
+
+
+def checked_npm_entry_points(
+    manifest: Mapping[str, object], packed_files: Mapping[str, bytes]
+) -> dict[str, object]:
+    """Check built ESM entry points and return their canonical manifest fields.
+
+    The pack step supplies reviewed manifest fields and the admitted regular
+    files, with package-relative keys. Explicit null subpath entries preserve
+    an existing denial and do not name a file.
+    """
+    if manifest.get("type") != "module":
+        raise InlineManifestError("F8b: package type must be module")
+    entries: dict[str, object] = {}
+    targets: set[str] = set()
+
+    def compiled_target(field: str, value: object, *, export: bool = False) -> str:
+        if not isinstance(value, str) or (export and not value.startswith("./")):
+            raise InlineManifestError(f"F8b: invalid {field} target")
+        relative = value.removeprefix("./")
+        if (
+            not _within_packed_dist(relative)
+            or not relative.endswith(ENTRY_SUFFIXES[field])
+            or not _canonical_module_path(relative)
+            or relative not in packed_files
+        ):
+            raise InlineManifestError(
+                f"F8b: {field} must reference a canonical packed dist file"
+            )
+        targets.add(relative)
+        return "./" + relative
+
+    def export_target(value: object) -> str | dict[str, str]:
+        if isinstance(value, str):
+            return compiled_target("import", value, export=True)
+        if (
+            not isinstance(value, dict)
+            or not value
+            or not value.keys() <= set(EXPORT_CONDITIONS)
+        ):
+            raise InlineManifestError(
+                "F8b: exports require literal import and types targets"
+            )
+        return {
+            condition: compiled_target(condition, value[condition], export=True)
+            for condition in EXPORT_CONDITIONS
+            if condition in value
+        }
+
+    for field in ("main", "types"):
+        if field in manifest:
+            entries[field] = compiled_target(field, manifest[field])
+    if "exports" in manifest:
+        exports = manifest["exports"]
+        if isinstance(exports, dict) and not exports.keys() <= set(EXPORT_CONDITIONS):
+            for key in exports:
+                if key != "." and (
+                    not isinstance(key, str)
+                    or not key.startswith("./")
+                    or not _canonical_module_path(key[2:])
+                ):
+                    raise InlineManifestError(
+                        "F8b: exports subpaths must be literal and canonical"
+                    )
+            entries["exports"] = {
+                key: None if target is None else export_target(target)
+                for key, target in sorted(exports.items())
+            }
+        else:
+            entries["exports"] = {} if exports == {} else export_target(exports)
+    if targets:
+        _check_entry_path_aliases(sorted(targets), packed_files)
+    return entries
