@@ -1,0 +1,22 @@
+# Elixir undirected graph bipartite query
+
+Issue: #24446. Base: `main@a4bf613229d17f8040e8b6126cfe3910286f5a10`.
+Source pins: `code/packages/elixir/graph/lib/graph/graph.ex@f9c340162e8bc0aae9e3eb1e7aaa284e14affd63`, public facade `lib/graph.ex@61fe4d7d4c2f5e9cda068ae46be85b1b7092465d`, existing tests `test/graph_test.exs@0acd41b056446a9ea25e4bc87f793a223ac147ee`, BUILD `7d4884c1c895e59095434325e34b9776d715a16a`, and `mix.exs@01d5a4801f6e779b62344ec371e3fda94dffbb80`.
+
+## Contract
+
+Add `is_bipartite?/1` to `CodingAdventures.Graph.Graph` and delegate it from the public `CodingAdventures.Graph` facade. The query accepts a valid immutable undirected weighted graph in either `:adjacency_list` or `:adjacency_matrix` representation and returns a boolean. It assigns one of two colors to every connected component. Empty and isolated graphs, zero-weight paths, and even cycles return true; a self-loop or odd cycle in any component returns false. Disconnected graphs are bipartite exactly when every component is. String node keys follow the graph's existing exact map-key identity and traversal API; no display-string ordering or label rewriting defines identity. The query must not mutate the graph or its property bags.
+
+Use an iterative FIFO frontier (Erlang `:queue`) with a color map updated when a node is enqueued. Traverse `nodes/1` and `neighbors/2`; their existing sorted-accessor behavior defines the order, not the truth value. An error from `neighbors/2` for a node returned by `nodes/1` violates the graph invariant and must not be silently treated as an empty list. The list representation costs O(V + E + sum of neighbor sort costs) after obtaining nodes; the matrix representation costs O(V^2 + sum of neighbor sort costs) through public neighbors, with O(V) color/frontier storage. Claims exclude the cost of constructing test graphs and do not claim constant-time matrix access.
+
+## Independent verification
+
+1. A separate test model enumerates all undirected edge subsets, including loops, on up to four vertices and finds a satisfying color assignment by brute force over 2^V assignments. The model must not call or copy the production traversal. Test both graph representations with zero and positive weights, disconnected components, and exact string labels.
+2. Seeded, replayable add/remove sequences maintain a separate canonical node/edge model. Compare each query result with the independent assignment oracle after every mutation; print seed, operation history, and step on failure. Feed a fabricated wrong result through the same acceptance predicate and show rejection. Check original graph snapshots before and after queries.
+3. Exercise a deep adjacency-list path whose node count and edge depth are explicit, plus an added odd edge, without a recursive query stack. Exercise public facade use in a clean consumer of the built package. Run the package's `mix deps.get && mix test --cover` with a pinned, task-owned Elixir/OTP toolchain and inspect coverage for the new branch rather than claiming the package percentage alone proves it.
+
+## Documentation and release gates
+
+The package has no README or changelog today. Add a package README, a new `CHANGELOG.d/_meta.md`, and one correctly ranked heading-digest shard under rule 12. Register the new changelog in `DOC_SHARD_PLANS` so the compiled `--check` gate validates it, then prove the exact compiled render, shard shape, and rank. Insert the registry entry away from queued edits and independently prove clean peer merges retaining both entries. Do not introduce a monolithic `CHANGELOG.md`. Audit rank against main, open PRs, and relevant warehouse refs. Keep the registry-self global cost separate from the graph-only normal plan.
+
+Run full-tree doc-shard/CI-S20, source-boundary, corpus, selected package and validated normal plans. Inspect optional build-tool port flags and distinguish functional closure from false selection before claiming CI efficiency. Check a current-main and P0 corpus-fix integration tree, exact staged source/security review, CI-S19 history scan, private/trigger/open-PR guards, a fresh remote fetch, and exact-head preflight before a single `queue-request v1`. The parent agent is the sole queue comment poster. Queue after real prerequisites with truthful `after:` branches and keep hosted CI pending until observed. No SAT proof is claimed unless an independent solver is run; finite enumeration is model evidence, not SAT.
