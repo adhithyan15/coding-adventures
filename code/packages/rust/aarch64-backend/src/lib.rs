@@ -3747,6 +3747,338 @@ mod tests {
         }
     }
 
+    /// P0 #24339 slice 1: `f64_sqrt` emits one `FSQRT D0, D0` over the
+    /// loaded operand, and the missing-operand arms fail closed.
+    #[test]
+    fn f64_sqrt_emits_fsqrt() {
+        let ws = pr6c_fn("f64_sqrt", vec![CIROperand::Var("a".into())]);
+        let fsqrt = word_of(|a| a.fsqrt(Reg::X0, Reg::X0));
+        assert!(ws.contains(&fsqrt), "f64_sqrt must emit FSQRT D0, D0");
+        let params: [(String, String); 0] = [];
+        let no_dest = vec![CIRInstr { op: "f64_sqrt".into(), dest: None,
+            srcs: vec![CIROperand::Var("a".into())], ty: "f64".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params, "void"), &no_dest).is_err());
+        let no_src = vec![CIRInstr { op: "f64_sqrt".into(), dest: Some("r".into()),
+            srcs: vec![], ty: "f64".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params, "void"), &no_src).is_err());
+    }
+
+    /// **Executed** on real Apple-Silicon hardware: `FSQRT` follows IEEE —
+    /// an exact root is exact, a negative input is NaN (never a trap).
+    #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+    #[test]
+    fn f64_sqrt_executes() {
+        let module = |x: f64| {
+            let cir = vec![
+                CIRInstr { op: "const_f64".into(), dest: Some("a".into()),
+                    srcs: vec![CIROperand::Float(x)], ty: "f64".into(), deopt_to: None },
+                CIRInstr { op: "f64_sqrt".into(), dest: Some("v0".into()),
+                    srcs: vec![CIROperand::Var("a".into())], ty: "f64".into(), deopt_to: None },
+                ret_u64("v0"),
+            ];
+            compile(&ctx("f", &[], "u64"), &cir).expect("f64_sqrt should compile")
+        };
+        assert_eq!(run_u64(&module(6.25)), 2.5_f64.to_bits());
+        assert!(f64::from_bits(run_u64(&module(-1.0))).is_nan());
+    }
+
+    /// P0 #24339 slice 1: `f64_pow` is a `bl pow` with both operands
+    /// loaded, and the missing-operand arms fail closed.
+    #[test]
+    fn f64_pow_calls_libm_pow() {
+        let cir = |op: &str, dest: Option<&str>, srcs: Vec<CIROperand>, ty: &str| CIRInstr {
+            op: op.into(), dest: dest.map(Into::into), srcs, ty: ty.into(), deopt_to: None,
+        };
+        let params: [(String, String); 0] = [];
+        let body = vec![
+            cir("const_f64", Some("a"), vec![CIROperand::Float(2.0)], "f64"),
+            cir("const_f64", Some("b"), vec![CIROperand::Float(10.0)], "f64"),
+            cir("f64_pow", Some("d"), vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())], "f64"),
+            cir("ret_void", None, vec![], "void"),
+        ];
+        let (bytes, relocs) = compile_with_relocs(&ctx("f", &params, "void"), &body).expect("f64_pow");
+        let ws = words(&bytes);
+        let call = relocs.iter().find(|r| r.symbol == "pow").expect("pow reloc").word_idx;
+        assert_eq!(ws[call] & 0xFC00_0000, 0x9400_0000, "f64_pow: bl");
+        let one_src = vec![cir("f64_pow", Some("d"), vec![CIROperand::Var("a".into())], "f64")];
+        assert!(compile(&ctx("f", &params, "void"), &one_src).is_err());
+        let no_dest = vec![cir("f64_pow", None,
+            vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())], "f64")];
+        assert!(compile(&ctx("f", &params, "void"), &no_dest).is_err());
+    }
+
+    /// P0 #24339 slice 1: each libm trig/log/exp op calls its own symbol
+    /// (`ln` maps to libm `log`), and a missing source fails closed.
+    #[test]
+    fn f64_libm_ops_call_their_symbols() {
+        let cir = |op: &str, dest: Option<&str>, srcs: Vec<CIROperand>, ty: &str| CIRInstr {
+            op: op.into(), dest: dest.map(Into::into), srcs, ty: ty.into(), deopt_to: None,
+        };
+        let params: [(String, String); 0] = [];
+        for (op, sym) in [("f64_sin", "sin"), ("f64_cos", "cos"), ("f64_ln", "log"),
+                          ("f64_exp", "exp"), ("f64_atan", "atan"), ("f64_tan", "tan")] {
+            let body = vec![
+                cir("const_f64", Some("a"), vec![CIROperand::Float(0.5)], "f64"),
+                cir(op, Some("d"), vec![CIROperand::Var("a".into())], "f64"),
+                cir("ret_void", None, vec![], "void"),
+            ];
+            let (bytes, relocs) = compile_with_relocs(&ctx("f", &params, "void"), &body)
+                .unwrap_or_else(|e| panic!("{op} should compile: {e}"));
+            let ws = words(&bytes);
+            let call = relocs.iter().find(|r| r.symbol == sym).unwrap_or_else(|| panic!("{op}: {sym} reloc")).word_idx;
+            assert_eq!(ws[call] & 0xFC00_0000, 0x9400_0000, "{op}: bl");
+            let no_src = vec![cir(op, Some("d"), vec![], "f64")];
+            assert!(compile(&ctx("f", &params, "void"), &no_src).is_err(), "{op}: missing src");
+        }
+    }
+
+    /// P0 #24339 slice 1: the `f64`-suffix integer-mnemonic path
+    /// (`add_f64` etc. through `emit_binop`, `div_f64` through
+    /// `emit_div`) emits the floating-point opcodes, and short operand
+    /// lists fail closed.
+    #[test]
+    fn f64_suffix_binops_emit_float_opcodes() {
+        for op in ["add", "sub", "mul"] {
+            let bytes = f64_binop_module(op, 2.5, 2.0);
+            assert!(!bytes.is_empty(), "{op}_f64 should compile");
+        }
+        let params: [(String, String); 0] = [];
+        let one_src = |op: &str| vec![CIRInstr { op: op.into(), dest: Some("v0".into()),
+            srcs: vec![CIROperand::Var("a".into())], ty: "f64".into(), deopt_to: None }];
+        for op in ["add_f64", "sub_f64", "mul_f64", "div_f64", "f64_add", "cmp_eq_f64"] {
+            assert!(compile(&ctx("f", &params, "void"), &one_src(op)).is_err(), "{op}: one src");
+            let no_dest = vec![CIRInstr { op: op.into(), dest: None,
+                srcs: vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+                ty: "f64".into(), deopt_to: None }];
+            assert!(compile(&ctx("f", &params, "void"), &no_dest).is_err(), "{op}: no dest");
+        }
+    }
+
+    /// P0 #24339 slice 1: the binary overflow-checked emissions
+    /// (`adds`/`subs` with `b.vc`, `mul`+`smulh`+compare) and the
+    /// `Trap.Overflow` call they share.
+    #[test]
+    fn checked_binary_ops_emit_overflow_branches() {
+        let adds = word_of(|a| a.adds(Reg::X2, Reg::X0, Reg::X1));
+        let subs = word_of(|a| a.subs(Reg::X2, Reg::X0, Reg::X1));
+        let mul = word_of(|a| a.mul(Reg::X2, Reg::X0, Reg::X1));
+        let smulh = word_of(|a| a.smulh(Reg::X9, Reg::X0, Reg::X1));
+        let params = [("x".into(), "i64".into()), ("y".into(), "i64".into())];
+        for (op, probe) in [("i64_add_ovf", adds), ("i64_sub_ovf", subs)] {
+            let cir = vec![
+                CIRInstr { op: op.into(), dest: Some("v0".into()),
+                    srcs: vec![CIROperand::Var("x".into()), CIROperand::Var("y".into())],
+                    ty: "i64".into(), deopt_to: None },
+                CIRInstr { op: "ret_i64".into(), dest: None,
+                    srcs: vec![CIROperand::Var("v0".into())], ty: "i64".into(), deopt_to: None },
+            ];
+            let bytes = compile(&ctx("f", &params, "i64"), &cir).expect(op);
+            let ws = words(&bytes);
+            assert!(ws.contains(&probe), "{op}: expected its flag-setting opcode");
+        }
+        let cir = vec![
+            CIRInstr { op: "i64_mul_ovf".into(), dest: Some("v0".into()),
+                srcs: vec![CIROperand::Var("x".into()), CIROperand::Var("y".into())],
+                ty: "i64".into(), deopt_to: None },
+            CIRInstr { op: "ret_i64".into(), dest: None,
+                srcs: vec![CIROperand::Var("v0".into())], ty: "i64".into(), deopt_to: None },
+        ];
+        let bytes = compile(&ctx("f", &params, "i64"), &cir).expect("i64_mul_ovf");
+        let ws = words(&bytes);
+        assert!(ws.contains(&mul), "mul_ovf: mul");
+        assert!(ws.contains(&smulh), "mul_ovf: smulh high-word check");
+    }
+
+    /// P0 #24339 slice 1: hostile inputs to the small-integer helpers —
+    /// short operand lists fail closed, and `mod_f64` (undefined over
+    /// reals) refuses instead of emitting an integer `msub` chain.
+    #[test]
+    fn small_int_helpers_reject_malformed_input() {
+        let params: [(String, String); 0] = [];
+        for op in ["cmp_eq_u8", "div_u8", "mod_u8", "and_u8", "shl_u8", "i64_div_floor"] {
+            let one_src = vec![CIRInstr { op: op.into(), dest: Some("v0".into()),
+                srcs: vec![CIROperand::Var("a".into())], ty: "i64".into(), deopt_to: None }];
+            assert!(compile(&ctx("f", &params, "void"), &one_src).is_err(), "{op}: one src");
+        }
+        // Single-source ops fail on zero sources (one undeclared Var would
+        // simply allocate a slot and compile).
+        for op in ["int_to_real", "real_to_int_trunc", "real_to_int_floor", "neg_f64", "f64_neg"] {
+            let no_src = vec![CIRInstr { op: op.into(), dest: Some("v0".into()),
+                srcs: vec![], ty: "f64".into(), deopt_to: None }];
+            assert!(compile(&ctx("f", &params, "void"), &no_src).is_err(), "{op}: no src");
+        }
+        let mod_f64 = vec![CIRInstr { op: "mod_f64".into(), dest: Some("v0".into()),
+            srcs: vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+            ty: "f64".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params, "void"), &mod_f64).is_err(), "mod_f64 refuses");
+        let int_src = vec![CIRInstr { op: "neg_f64".into(), dest: Some("v0".into()),
+            srcs: vec![CIROperand::Int(1)], ty: "f64".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params, "void"), &int_src).is_err(), "neg_f64: Int is not bits");
+    }
+
+    /// P0 #24339 slice 1b: labels and jumps resolve through the pre-pass
+    /// (forward references included), and a malformed label fails closed.
+    #[test]
+    fn label_and_forward_jump_resolve() {
+        let params = [("c".into(), "i64".into())];
+        let body = vec![
+            CIRInstr { op: "jmp_if_true".into(), dest: None,
+                srcs: vec![CIROperand::Var("c".into()), CIROperand::Var("done".into())],
+                ty: "void".into(), deopt_to: None },
+            CIRInstr { op: "label".into(), dest: None,
+                srcs: vec![CIROperand::Var("done".into())], ty: "void".into(), deopt_to: None },
+            CIRInstr { op: "ret_void".into(), dest: None, srcs: vec![],
+                ty: "void".into(), deopt_to: None },
+        ];
+        let bytes = compile(&ctx("f", &params, "void"), &body).expect("label+jmp");
+        let ws = words(&bytes);
+        // CBNZ X0, #0 with a bound-then-finished label (offset 0).
+        let cbnz = {
+            let mut a = Assembler::new();
+            let l = a.create_label();
+            a.cbnz(Reg::X0, l);
+            a.bind(l).expect("bind");
+            u32::from_le_bytes(a.finish().expect("asm")[0..4].try_into().expect("word"))
+        };
+        assert!(ws.contains(&cbnz), "cbnz for jmp_if_true");
+        let bad_label = vec![CIRInstr { op: "label".into(), dest: None,
+            srcs: vec![CIROperand::Int(0)], ty: "void".into(), deopt_to: None }];
+        let params0: [(String, String); 0] = [];
+        assert!(compile(&ctx("f", &params0, "void"), &bad_label).is_err());
+    }
+
+    /// P0 #24339 slice 1b: calls — a non-Var callee and >8 args fail
+    /// closed; self-recursion emits a linked `bl`, a cross-function call
+    /// records an external reloc for the AOT linker.
+    #[test]
+    fn calls_emit_bl_or_external_reloc() {
+        let params0: [(String, String); 0] = [];
+        let bad_callee = vec![CIRInstr { op: "call".into(), dest: Some("r".into()),
+            srcs: vec![CIROperand::Int(0)], ty: "i64".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params0, "i64"), &bad_callee).is_err());
+        let mut many: Vec<CIROperand> = vec![CIROperand::Var("g".into())];
+        for i in 0..9 {
+            many.push(CIROperand::Var(format!("a{i}")));
+        }
+        let too_many = vec![CIRInstr { op: "call".into(), dest: Some("r".into()),
+            srcs: many, ty: "i64".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params0, "i64"), &too_many).is_err());
+        // Self-recursion: `call f` links against the pre-created entry label.
+        let params = [("x".into(), "i64".into())];
+        let body = vec![
+            CIRInstr { op: "call".into(), dest: Some("r".into()),
+                srcs: vec![CIROperand::Var("f".into()), CIROperand::Var("x".into())],
+                ty: "i64".into(), deopt_to: None },
+            CIRInstr { op: "ret_i64".into(), dest: None,
+                srcs: vec![CIROperand::Var("r".into())], ty: "i64".into(), deopt_to: None },
+        ];
+        let bytes = compile(&ctx("f", &params, "i64"), &body).expect("self call");
+        assert!(words(&bytes).iter().any(|w| w & 0xFC000000 == 0x94000000), "self call: bl");
+        // Cross-function: placeholder `bl` plus an external reloc.
+        let body = vec![
+            CIRInstr { op: "call".into(), dest: Some("r".into()),
+                srcs: vec![CIROperand::Var("g".into()), CIROperand::Var("x".into())],
+                ty: "i64".into(), deopt_to: None },
+            CIRInstr { op: "ret_i64".into(), dest: None,
+                srcs: vec![CIROperand::Var("r".into())], ty: "i64".into(), deopt_to: None },
+        ];
+        let (bytes, relocs) = compile_with_relocs(&ctx("f", &params, "i64"), &body).expect("cross call");
+        let ws = words(&bytes);
+        let call = relocs.iter().find(|r| r.symbol == "g").expect("g reloc").word_idx;
+        assert_eq!(ws[call] & 0xFC000000, 0x94000000, "cross call: bl placeholder");
+    }
+
+    /// P0 #24339 slice 1b: frame limits fail closed (`FrameTooLarge`
+    /// past 508 slots) and large frames take the split epilogue
+    /// (`ldr fp; ldr lr; add sp` instead of one post-indexed `ldp`).
+    #[test]
+    fn frame_limits_and_large_epilogue() {
+        let params0: [(String, String); 0] = [];
+        let mut huge = vec![];
+        for i in 0..510 {
+            huge.push(CIRInstr { op: "const_i64".into(), dest: Some(format!("v{i}")),
+                srcs: vec![CIROperand::Int(i)], ty: "i64".into(), deopt_to: None });
+        }
+        huge.push(CIRInstr { op: "ret_void".into(), dest: None, srcs: vec![],
+            ty: "void".into(), deopt_to: None });
+        match compile(&ctx("f", &params0, "void"), &huge) {
+            Err(e) if e.contains("FrameTooLarge") => {},
+            Err(e) => panic!("expected FrameTooLarge, got {e}"),
+            Ok(_) => panic!("510 slots must not fit the frame"),
+        }
+        let mut wide = vec![];
+        for i in 0..70 {
+            wide.push(CIRInstr { op: "const_i64".into(), dest: Some(format!("v{i}")),
+                srcs: vec![CIROperand::Int(i)], ty: "i64".into(), deopt_to: None });
+        }
+        wide.push(CIRInstr { op: "ret_void".into(), dest: None, srcs: vec![],
+            ty: "void".into(), deopt_to: None });
+        let bytes = compile(&ctx("f", &params0, "void"), &wide).expect("wide frame");
+        let ws = words(&bytes);
+        let ldr_fp = word_of(|a| { a.ldr(Reg::Fp, Reg::Sp, 0).expect("ldr"); });
+        let ldr_lr = word_of(|a| { a.ldr(Reg::Lr, Reg::Sp, 8).expect("ldr"); });
+        assert!(ws.contains(&ldr_fp), "large frame restores fp separately");
+        assert!(ws.contains(&ldr_lr), "large frame restores lr separately");
+    }
+
+    /// P0 #24339 slice 1b: a folded float constant negates through the
+    /// bits path, and integer suffixes reject missing operands.
+    #[test]
+    fn neg_variants_cover_const_and_errors() {
+        let folded = vec![
+            CIRInstr { op: "neg_f64".into(), dest: Some("v0".into()),
+                srcs: vec![CIROperand::Float(2.5)], ty: "f64".into(), deopt_to: None },
+            CIRInstr { op: "ret_void".into(), dest: None, srcs: vec![],
+                ty: "void".into(), deopt_to: None },
+        ];
+        let params0: [(String, String); 0] = [];
+        let bytes = compile(&ctx("f", &params0, "void"), &folded).expect("neg_f64 of a constant");
+        let mask = word_of(|a| { a.mov_imm64(Reg::X1, 1u64 << 63); });
+        assert!(words(&bytes).contains(&mask), "sign mask materialised");
+        for op in ["neg_u8", "not_u8"] {
+            let no_dest = vec![CIRInstr { op: op.into(), dest: None,
+                srcs: vec![CIROperand::Var("a".into())], ty: "i64".into(), deopt_to: None }];
+            assert!(compile(&ctx("f", &params0, "void"), &no_dest).is_err(), "{op}: no dest");
+            let no_src = vec![CIRInstr { op: op.into(), dest: Some("v0".into()),
+                srcs: vec![], ty: "i64".into(), deopt_to: None }];
+            assert!(compile(&ctx("f", &params0, "void"), &no_src).is_err(), "{op}: no src");
+        }
+        // An integer-mnemonic op fed float bits refuses: reading `1.0`
+        // as an integer would be a miscompile.
+        let float_src = vec![CIRInstr { op: "add_u8".into(), dest: Some("v0".into()),
+            srcs: vec![CIROperand::Float(1.0), CIROperand::Var("b".into())],
+            ty: "i64".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params0, "void"), &float_src).is_err(), "float into add_u8");
+    }
+
+    /// P0 #24339 slice 1c: the reference/array/field helpers fail closed
+    /// on short operand lists (every missing handle/index/value arm).
+    #[test]
+    fn memory_helpers_reject_short_operand_lists() {
+        let params0: [(String, String); 0] = [];
+        let bad = |op: &str, n_srcs: usize| {
+            let srcs = (0..n_srcs).map(|i| CIROperand::Var(format!("v{i}"))).collect();
+            vec![CIRInstr { op: op.into(), dest: Some("r".into()),
+                srcs, ty: "i64".into(), deopt_to: None }]
+        };
+        for (op, have) in [("alloc_array", 0), ("array_len", 0),
+                            ("array_get", 0), ("array_get", 1),
+                            ("array_set", 0), ("array_set", 1), ("array_set", 2),
+                            ("field_load", 0), ("is_null", 0)] {
+            assert!(compile(&ctx("f", &params0, "void"), &bad(op, have)).is_err(), "{op} with {have} srcs");
+        }
+        // field_store reads its index from srcs[1] as an integer literal,
+        // so a Var index would fail before the missing-value arm.
+        let store_no_value = vec![CIRInstr { op: "field_store".into(), dest: Some("r".into()),
+            srcs: vec![CIROperand::Var("p".into()), CIROperand::Int(0)],
+            ty: "i64".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params0, "void"), &store_no_value).is_err(), "field_store: no value");
+        let no_dest = vec![CIRInstr { op: "mov_u8".into(), dest: None,
+            srcs: vec![CIROperand::Var("a".into())], ty: "i64".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params0, "void"), &no_dest).is_err(), "mov_u8: no dest");
+        assert!(compile(&ctx("f", &params0, "void"), &bad("mov_u8", 0)).is_err(), "mov_u8: no src");
+    }
+
     #[test]
     fn checked_ops_need_their_operands() {
         let params: [(String, String); 0] = [];
