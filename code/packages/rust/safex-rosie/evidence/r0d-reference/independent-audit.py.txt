@@ -1,0 +1,363 @@
+"""Offline independent reconstruction of all frozen choice reference frames."""
+
+import hashlib
+import json
+import struct
+from pathlib import Path
+
+ROOT = Path("/workspace/safex-research/fixed-width-choice-parity")
+OUT = Path(__file__).resolve().parent
+SCOPES = ("at_start", "whole_text", "search")
+PINS = {
+    "rosie": "d6ad3b739bfd7fa7871638604bd43902cb135e2bb28539ab8166acdc6f88fad4",
+    "pomsky": "c2fcbd02af668decc738229ed22de9f87ea7b1743b29f1c68d8917cc0895a472",
+}
+sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def load(data):
+    return json.loads(data, object_pairs_hook=unique)
+
+
+class Cursor:
+    def __init__(self, data):
+        self.data, self.offset = data, 0
+
+    def read(self, length):
+        if length < 0 or length > len(self.data) - self.offset:
+            raise ValueError("truncated frame")
+        value = self.data[self.offset : self.offset + length]
+        self.offset += length
+        return value
+
+    def u32(self):
+        return struct.unpack("<I", self.read(4))[0]
+
+    def string(self):
+        return self.read(self.u32())
+
+    def done(self):
+        if self.offset != len(self.data):
+            raise ValueError("trailing frame data")
+
+
+def boundaries(text):
+    result = [0]
+    for char in text:
+        result.append(result[-1] + len(char.encode("utf8")))
+    return result
+
+
+def rosie_decode(case, payload, reply):
+    inp = Cursor(payload)
+    assert inp.string() == case["source"].encode()
+    count = inp.u32()
+    queries = []
+    intervals = []
+    for cell in case["texts"]:
+        begin = len(queries)
+        for start in boundaries(cell["text"]):
+            text = inp.string()
+            offset = inp.u32() - 1
+            assert text == cell["text"].encode() and offset == start
+            queries.append((text, start))
+        intervals.append((begin, len(queries)))
+    assert len(queries) == count <= 2048
+    inp.done()
+    result = Cursor(reply)
+    if result.read(4) != b"ROS1":
+        raise ValueError("bad Rosie magic")
+    api, handle, messages = result.u32(), result.u32(), result.string()
+    assert api == 0 and 0 < handle < 2**31 and (not messages or load(messages) == [])
+    assert result.u32() == count
+    observed = []
+    for text, start in queries:
+        api, leftover, abend, has, size = [result.u32() for _ in range(5)]
+        assert api == 0 and abend == 0 and has in (0, 1)
+        span = encoded = None
+        if has:
+            raw = result.read(size)
+            capture = load(raw)
+            assert (
+                type(capture) is dict and {"type", "s", "e", "data"} <= capture.keys()
+            )
+            assert capture.keys() <= {"type", "s", "e", "data", "subs"}
+            a, b = capture["s"], capture["e"]
+            assert type(a) is int and type(b) is int and 1 <= a <= b <= len(text) + 1
+            span = [a - 1, b - 1]
+            assert span[0] == start
+            assert span[1] - span[0] == case["positive_byte_width"]
+            assert capture["data"].encode() == text[span[0] : span[1]]
+            text[: span[0]].decode()
+            text[: span[1]].decode()
+            assert leftover == len(text) - span[1]
+            encoded = raw.decode()
+        else:
+            assert size == 0 and leftover == len(text) - start
+        observed.append(
+            {
+                "span": span,
+                "api_status": api,
+                "abend": abend,
+                "leftover": leftover,
+                "raw_json": encoded,
+            }
+        )
+    result.done()
+    cells = []
+    for cell, (a, b) in zip(case["texts"], intervals, strict=True):
+        matches = observed[a:b]
+        prefix = matches[0]["span"]
+        data = cell["text"].encode()
+        search = next(
+            (item["span"] for item in matches if item["span"] is not None), None
+        )
+        spans = {
+            "at_start": prefix,
+            "whole_text": prefix if prefix and prefix[1] == len(data) else None,
+            "search": search,
+        }
+        assert spans == cell["expected_spans"]
+        cells.append(
+            {
+                "text": cell["text"],
+                "observed_spans": spans,
+                "prefix_query_range": [a, b],
+            }
+        )
+    return api, handle, messages.decode(), observed, cells
+
+
+def pomsky_decode(case, compiler_reply, payload, reply):
+    compiled = load(compiler_reply)
+    assert (
+        type(compiled) is dict
+        and compiled["version"] == "1"
+        and compiled["success"] is True
+    )
+    assert compiled["diagnostics"] == [] and type(compiled["output"]) is str
+    inp = Cursor(payload)
+    assert inp.string() == compiled["output"].encode()
+    assert inp.u32() == len(case["texts"])
+    for cell in case["texts"]:
+        assert inp.string() == cell["text"].encode()
+    inp.done()
+    result = Cursor(reply)
+    if result.read(4) != b"PRX1":
+        raise ValueError("bad matcher magic")
+    assert result.u32() == 0 and result.u32() == len(case["texts"])
+    cells = []
+    for cell in case["texts"]:
+        spans = {}
+        text = cell["text"].encode()
+        for scope in SCOPES:
+            flag = result.u32()
+            assert flag in (0, 1)
+            if flag:
+                a, b = result.u32(), result.u32()
+                assert 0 <= a < b <= len(text)
+                assert b - a == case["positive_byte_width"]
+                text[:a].decode()
+                text[:b].decode()
+                spans[scope] = [a, b]
+            else:
+                spans[scope] = None
+        assert spans == cell["expected_spans"]
+        cells.append({"text": cell["text"], "observed_spans": spans})
+    result.done()
+    return compiled, cells
+
+
+files = {}
+
+
+def raw(frontend, identity, stage, record):
+    assert record["process_status"] == 0
+    results = []
+    for stream in ("input", "stdout", "stderr"):
+        path = ROOT / "raw" / frontend / (identity + "." + stage + "." + stream)
+        value = path.read_bytes()
+        digest = sha(path)
+        assert digest == record[stream + "_sha256"]
+        files[str(path.relative_to(ROOT))] = digest
+        results.append(value)
+    assert results[2] == b""
+    return results[0], results[1]
+
+
+post = load((ROOT / "postflight.json").read_bytes())
+assert post["status"] == "COMPLETE_INPUT_SOURCE_TOOL_IDENTITIES_UNCHANGED"
+assert post["inputs"] == PINS
+counts = {}
+snapshots = {}
+first = None
+for frontend, input_sha in PINS.items():
+    initial_path = ROOT / (frontend + "-independent-cases.json")
+    assert sha(initial_path) == input_sha
+    expected = load(initial_path.read_bytes())
+    observed_path = ROOT / (frontend + "-observations.json")
+    assert sha(observed_path) == post["observations_sha256"][frontend]
+    observed = load(observed_path.read_bytes())
+    assert observed["provenance"]["initial_cases_sha256"] == input_sha
+    assert (
+        observed["attempted_scope_cells"]
+        == observed["scope_cells"]
+        == expected["scope_cells"]
+        == 9546
+    )
+    assert observed["pattern_count"] == expected["pattern_count"] == 21
+    assert observed["discrepancy_count"] == 0 and observed["discrepancies"] == []
+    count = prefix_queries = 0
+    for case, record in zip(expected["patterns"], observed["patterns"], strict=True):
+        assert case["id"] == record["id"] and case["source"] == record["source"]
+        assert record["observation"] == "matched"
+        if frontend == "rosie":
+            payload, reply = raw(frontend, case["id"], "native", record["raw"])
+            api, handle, messages, queries, cells = rosie_decode(case, payload, reply)
+            assert (api, handle, messages) == (
+                record["api_status"],
+                record["pattern_handle"],
+                record["messages_utf8"],
+            )
+            assert queries == record["prefix_queries"] and cells == record["texts"]
+            prefix_queries += len(queries)
+            if first is None:
+                first = (case, payload, reply)
+        else:
+            source, compiler_reply = raw(
+                frontend, case["id"], "compiler", record["compiler_raw"]
+            )
+            assert source == case["source"].encode()
+            payload, reply = raw(frontend, case["id"], "matcher", record["matcher_raw"])
+            compiled, cells = pomsky_decode(case, compiler_reply, payload, reply)
+            assert compiled == record["response"] and cells == record["texts"]
+        count += len(cells) * 3
+    assert count == 9546 and prefix_queries == observed["native_prefix_queries"]
+    counts[frontend] = {
+        "patterns": 21,
+        "scope_cells": count,
+        "native_prefix_queries": prefix_queries,
+    }
+    snapshots[frontend] = sha(observed_path)
+assert len(files) == 189
+assert {
+    str(p.relative_to(ROOT)) for p in (ROOT / "raw").rglob("*") if p.is_file()
+} == set(files)
+# Owned raw-byte corruptions must be rejected without running/injecting a provider.
+case, payload, reply = first
+controls = 0
+for data in [b"", b"BAD!" + reply[4:], reply[:-1], reply + b"x"]:
+    try:
+        rosie_decode(case, payload, data)
+    except (ValueError, AssertionError, UnicodeError, struct.error):
+        controls += 1
+    else:
+        raise AssertionError("bad frame accepted")
+try:
+    load('{"x":1,"x":2}')
+except ValueError:
+    controls += 1
+else:
+    raise AssertionError("duplicate JSON accepted")
+
+# The compact frontend fixtures must be a lossless projection of these audited
+# frozen models and observations, including every raw archive member.
+import base64
+import gzip
+
+projection_stats = {}
+for frontend, input_sha in PINS.items():
+    manifest = load((ROOT / (frontend + "-projection-manifest.json")).read_bytes())
+    path = ROOT / manifest["path"]
+    assert sha(path) == manifest["sha256"]
+    projected = load(path.read_bytes())
+    initial = load((ROOT / (frontend + "-independent-cases.json")).read_bytes())
+    observed = load((ROOT / (frontend + "-observations.json")).read_bytes())
+    assert projected["pattern_count"] == 21 and projected["scope_cells"] == 9546
+    assert (
+        projected["native_prefix_queries"] == counts[frontend]["native_prefix_queries"]
+    )
+    for candidate, expected_case, observation in zip(
+        projected["patterns"], initial["patterns"], observed["patterns"], strict=True
+    ):
+        for field in ["id", "source", "model", "positive_byte_width"]:
+            assert candidate[field] == expected_case[field]
+        assert candidate["texts"] == [
+            {"text": cell["text"], "observed_spans": cell["observed_spans"]}
+            for cell in observation["texts"]
+        ]
+    for label, record in manifest["originals"].items():
+        compressed = ROOT / record["path"]
+        assert sha(compressed) == record["compressed_sha256"]
+        expanded = gzip.decompress(compressed.read_bytes())
+        assert len(expanded) == record["expanded_bytes"]
+        assert hashlib.sha256(expanded).hexdigest() == record["original_sha256"]
+        expected_sha = input_sha if label == "initial" else snapshots[frontend]
+        assert record["original_sha256"] == expected_sha
+    raw_record = manifest["raw_frames"]
+    raw_path = ROOT / raw_record["path"]
+    assert sha(raw_path) == raw_record["sha256"]
+    expanded = gzip.decompress(raw_path.read_bytes())
+    assert len(expanded) == raw_record["expanded_bytes"]
+    bundle = load(expanded)
+    assert bundle["schema_version"] == 1 and bundle["encoding"] == "base64"
+    assert len(bundle["files"]) == raw_record["files"]
+    seen = set()
+    for member in bundle["files"]:
+        assert Path(member["path"]).name == member["path"]
+        assert member["path"] not in seen
+        seen.add(member["path"])
+        data = base64.b64decode(member["base64"], validate=True)
+        assert len(data) == member["bytes"]
+        digest = hashlib.sha256(data).hexdigest()
+        assert (
+            digest
+            == member["sha256"]
+            == files["raw/" + frontend + "/" + member["path"]]
+        )
+    expected_members = {
+        Path(name).name for name in files if name.startswith("raw/" + frontend + "/")
+    }
+    assert seen == expected_members
+    projection_stats[frontend] = {
+        "sha256": manifest["sha256"],
+        "patterns": 21,
+        "scope_cells": 9546,
+        "raw_archive_members": len(seen),
+    }
+
+result = {
+    "status": "PASS",
+    "inputs": PINS,
+    "observations": snapshots,
+    "counts": counts,
+    "raw_files": len(files),
+    "projection_stats": projection_stats,
+    "raw_sha256": files,
+    "owned_protocol_controls_rejected": controls,
+    "audit_script_sha256": sha(Path(__file__)),
+    "scope": "Independent offline decoding of every request/compiler/matcher/native prefix frame and selected span against pre-frozen inputs; no producer import or native rerun. Fixed-width scope adapters only. No general dialect compatibility, usage percentage, performance result, loader authenticity or safety proof.",
+}
+(OUT / "raw-audit.json").write_text(json.dumps(result, indent=2) + "\n")
+print(
+    json.dumps(
+        {
+            k: result[k]
+            for k in [
+                "status",
+                "counts",
+                "raw_files",
+                "owned_protocol_controls_rejected",
+            ]
+        }
+    )
+)

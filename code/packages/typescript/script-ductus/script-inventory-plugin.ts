@@ -7,7 +7,6 @@ import {
   relative,
   resolve,
 } from "node:path";
-import type { Plugin } from "vite";
 import {
   mergeScriptInventoryShards,
   readShards,
@@ -30,6 +29,34 @@ export interface ScriptInventoryPluginOptions {
 }
 
 type WatchFile = (path: string) => void;
+
+/** The part of Vite's dev server this plugin touches. */
+interface DevServer<Module> {
+  readonly watcher: {
+    add(path: string): unknown;
+    on(
+      event: "all",
+      listener: (event: string, changedPath: string) => void,
+    ): unknown;
+  };
+  readonly moduleGraph: {
+    getModuleById(id: string): Module | undefined;
+    invalidateModule(module: Module): unknown;
+  };
+  readonly ws: { send(payload: { type: "full-reload"; path: string }): void };
+}
+
+/**
+ * The part of a Vite plugin this one implements. Declared here, so that this
+ * package needs no Vite of its own; the consuming app's `defineConfig` checks
+ * it against the real `Plugin` type.
+ */
+export interface ScriptInventoryPlugin {
+  readonly name: string;
+  configureServer<Module>(server: DevServer<Module>): void;
+  resolveId(id: string): string | null;
+  load(this: { addWatchFile(path: string): void }, id: string): string | null;
+}
 
 /** Keep even fixed build-time paths inside the configured curriculum root. */
 function safeInventoryPath(curriculumRoot: string, inventory: string): string {
@@ -119,7 +146,7 @@ export function scriptInventoryModuleIdsForShardPath(
 /** Vite/Vitest adapter around the pure fixed-id shard boundary above. */
 export function scriptInventoryPlugin(
   options: ScriptInventoryPluginOptions,
-): Plugin {
+): ScriptInventoryPlugin {
   return {
     name: "script-ductus-inventories",
     configureServer(server) {

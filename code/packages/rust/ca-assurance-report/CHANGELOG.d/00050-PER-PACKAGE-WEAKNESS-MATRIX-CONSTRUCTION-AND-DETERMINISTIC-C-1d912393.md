@@ -1,0 +1,1 @@
+- Per-package weakness matrix construction and deterministic closure validation.

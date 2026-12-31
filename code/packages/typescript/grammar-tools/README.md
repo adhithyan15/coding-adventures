@@ -89,6 +89,24 @@ const crossIssues = crossValidate(tokenGrammar, parserGrammar);
 
 - `crossValidate(tokenGrammar, parserGrammar): string[]` -- Check consistency between grammars
 
+### Warrant byte patterns
+
+`compileByteTokenPattern` is a build-time input to Warrant scanner generation.
+It lowers a parsed definition to ordered byte operations using the bounded
+dialect in [VER04za §5.2](../../../specs/VER04za-warrant-generated-parsers.md#52-typescript-byte-pattern-compilation).
+
+```typescript
+import { compileByteTokenPattern, parseTokenGrammar } from "@coding-adventures/grammar-tools";
+
+const grammar = parseTokenGrammar('NAME = /[A-Za-z_][A-Za-z_0-9]*/');
+const program = compileByteTokenPattern(grammar.definitions[0]);
+```
+
+`program.entry` identifies the first operation. A split tries `first` before
+`second`. The emitter uses this ordering to retain leftmost alternatives and
+greedy repetitions. The scanner backend accounts for work across definitions
+and preserves UTF-8 byte boundaries.
+
 ### Program
 
 The package also ships a CLI-builder-backed `grammar-tools` program for
@@ -139,6 +157,16 @@ The parser grammar AST uses TypeScript discriminated unions. Each node has a `ty
 | `repetition` | Zero-or-more: `{ x }` |
 | `optional` | Optional: `[ x ]` |
 | `group` | Explicit grouping: `( x )` |
+| `adjacency_predicate` | Check the gap at or after the next token without consuming tokens |
+
+### Token adjacency (F11)
+
+Write `@space_before`, `@newline_before`, or `@space_after_next`
+to test a token gap. Each has a `no_` form. The compiled grammar retains
+the predicate as an element, so grammar-driven parsers can use it directly.
+Validation rejects a repetition that contains a predicate and can succeed
+repeatedly without consuming input.
+[Token-adjacency specification](../../../specs/F11-grammar-token-adjacency-predicates.md)
 
 ## Development
 

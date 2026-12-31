@@ -1,0 +1,30 @@
+import "plan9-1995.dictionary.adj"
+formulabook plan9_installation_formula {
+    formula abab_savings(serial_abab_installs, retained_abab_installs) = serial_abab_installs - retained_abab_installs
+        source "Synthetic Plan 9 report sha256:f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533" trust empirical
+        quote "    \"abab_positive\": {\n      \"installations_saved\": 2,\n      \"retained_installations\": 2,\n      \"schedule\": \"ABAB\",\n      \"serial_installations\": 4,\n      \"source_label\": \"Synthetic namespace fixture: BENIGN_PLAN9_NAMESPACE_SENTINEL\"\n    }" at 184844 snapshot "f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533"
+    formula aabb_savings(serial_aabb_installs, retained_aabb_installs) = serial_aabb_installs - retained_aabb_installs
+        source "Synthetic Plan 9 report sha256:f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533" trust empirical
+        quote "    \"aabb_tie\": {\n      \"installations_saved\": 0,\n      \"retained_installations\": 2,\n      \"retained_peak_mappings\": 2,\n      \"schedule\": \"AABB\",\n      \"serial_installations\": 2,\n      \"serial_peak_mappings\": 1,\n      \"source_label\": \"Synthetic namespace fixture: BENIGN_PLAN9_NAMESPACE_SENTINEL\"\n    }" at 184540 snapshot "f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533"
+}
+rulebook plan9_namespace_claims {
+    use plan9_namespace_vocab
+    prior 0.5 for retained_saves_on_abab
+        source "Synthetic Plan 9 report sha256:f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533" trust empirical
+        quote "    \"abab_positive\": {\n      \"installations_saved\": 2,\n      \"retained_installations\": 2,\n      \"schedule\": \"ABAB\",\n      \"serial_installations\": 4,\n      \"source_label\": \"Synthetic namespace fixture: BENIGN_PLAN9_NAMESPACE_SENTINEL\"\n    }" at 184844 snapshot "f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533"
+    contributes 1000000 from abab_savings(serial_abab_installs, retained_abab_installs) == 2 to retained_saves_on_abab
+        source "Synthetic Plan 9 report sha256:f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533" trust empirical
+        quote "    \"abab_positive\": {\n      \"installations_saved\": 2,\n      \"retained_installations\": 2,\n      \"schedule\": \"ABAB\",\n      \"serial_installations\": 4,\n      \"source_label\": \"Synthetic namespace fixture: BENIGN_PLAN9_NAMESPACE_SENTINEL\"\n    }" at 184844 snapshot "f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533"
+    prior 0.5 for retained_always_saves
+        source "Synthetic Plan 9 report sha256:f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533" trust empirical
+        quote "    \"abab_positive\": {\n      \"installations_saved\": 2,\n      \"retained_installations\": 2,\n      \"schedule\": \"ABAB\",\n      \"serial_installations\": 4,\n      \"source_label\": \"Synthetic namespace fixture: BENIGN_PLAN9_NAMESPACE_SENTINEL\"\n    }" at 184844 snapshot "f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533"
+    contributes 1000000 from abab_savings(serial_abab_installs, retained_abab_installs) == 2 to retained_always_saves
+        source "Synthetic Plan 9 report sha256:f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533" trust empirical
+        quote "    \"abab_positive\": {\n      \"installations_saved\": 2,\n      \"retained_installations\": 2,\n      \"schedule\": \"ABAB\",\n      \"serial_installations\": 4,\n      \"source_label\": \"Synthetic namespace fixture: BENIGN_PLAN9_NAMESPACE_SENTINEL\"\n    }" at 184844 snapshot "f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533"
+    prior 0.5 for aabb_is_installation_tie
+        source "Synthetic Plan 9 report sha256:f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533" trust empirical
+        quote "    \"aabb_tie\": {\n      \"installations_saved\": 0,\n      \"retained_installations\": 2,\n      \"retained_peak_mappings\": 2,\n      \"schedule\": \"AABB\",\n      \"serial_installations\": 2,\n      \"serial_peak_mappings\": 1,\n      \"source_label\": \"Synthetic namespace fixture: BENIGN_PLAN9_NAMESPACE_SENTINEL\"\n    }" at 184540 snapshot "f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533"
+    contributes 1000000 from aabb_savings(serial_aabb_installs, retained_aabb_installs) == 0 to aabb_is_installation_tie
+        source "Synthetic Plan 9 report sha256:f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533" trust empirical
+        quote "    \"aabb_tie\": {\n      \"installations_saved\": 0,\n      \"retained_installations\": 2,\n      \"retained_peak_mappings\": 2,\n      \"schedule\": \"AABB\",\n      \"serial_installations\": 2,\n      \"serial_peak_mappings\": 1,\n      \"source_label\": \"Synthetic namespace fixture: BENIGN_PLAN9_NAMESPACE_SENTINEL\"\n    }" at 184540 snapshot "f072fe889469f56714af06a27dd5571a9d1f64eecaa2b01c5d666754ac223533"
+}

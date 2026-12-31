@@ -1,0 +1,5 @@
+- Round-2 security fixes:
+  - N1: `has_unsafe_token` is a stricter lexer (char/byte literals are exactly `'` + escape-or-char + `'`, lifetimes/labels distinguished, `b""`/`c""`/raw strings with any `#` count, nested comments) and fails closed: an untokenisable file counts as containing `unsafe`.
+  - N2: `source_sha256` binds every `src/**/*.rs` (shared `test_bootstrap::manifest` framing); editing any source file makes `--check` fail as stale.
+  - N3: manifest counts must be integers in `0..=2^53` (no clamping) and per-operation totals use checked addition.
+  - `--allow-unverified` prints each accepted id and states the flag is temporary (WD-008).

@@ -179,7 +179,12 @@ fn electron_lock_matches_the_emitted_project_plus_packaging_tools() {
 /// `npm ci --ignore-scripts`, so none of these run; the list exists so that a
 /// regenerated lock which brings in a NEW install-script package is reviewed
 /// rather than slipping in -- the shape most npm supply-chain attacks take.
-const INSTALL_SCRIPT_PACKAGES: &[&str] = &["@swc/core", "esbuild", "fsevents"];
+///
+/// `electron-winstaller` is an optional peer of electron-builder 26's Squirrel
+/// target, which Engram does not build (Windows uses `portable`). Its script
+/// only copies the host architecture's bundled 7-Zip over `vendor/7z.exe`.
+const INSTALL_SCRIPT_PACKAGES: &[&str] =
+    &["@swc/core", "electron-winstaller", "esbuild", "fsevents"];
 
 fn lock_packages(lock: &str) -> serde_json::Map<String, Value> {
     let path = package_root()
@@ -429,4 +434,90 @@ fn electron_lock_excludes_vulnerable_glob_ranges() {
         (major == 14 && (minor, patch) >= (0, 6)) || major >= 15,
         "expected top-level glob >=14.0.6, got {top_glob}"
     );
+}
+
+/// The electron-builder 26 tree only stays clear of its advisories while these
+/// overrides are written: without them a regenerated lock can take tar 6 or 7
+/// back (GHSA-23hp-3jrh-7fpw, GHSA-34x7-hfp2-rc4v), cross-spawn below 7.1.2
+/// (GHSA-ghv9-86vm-4v8m), or the minimatch and semver releases named in
+/// build-electron.sh.
+#[test]
+fn electron_lock_excludes_vulnerable_packaging_dependencies() {
+    let overrides = electron_script_overrides();
+    for (name, spec) in [
+        ("tar", ">=8.0.0"),
+        ("cross-spawn@>=7.0.0 <7.1.2", "^7.1.2"),
+        ("minimatch@>=7.0.0 <11.0.10", "^11.0.10"),
+        ("semver@~7.7.3", "^7.8.6"),
+    ] {
+        assert_eq!(
+            overrides.get(name).map(String::as_str),
+            Some(spec),
+            "build-electron.sh should override {name} with {spec}"
+        );
+    }
+
+    // The nested override is not a `name = "spec"` line, so read its text.
+    let script = fs::read_to_string(package_root().join("scripts").join("build-electron.sh"))
+        .expect("read build-electron.sh");
+    assert!(
+        script.contains(concat!(
+            "pkg.setdefault(\"overrides\", {})[\"@electron/universal\"] = {\n",
+            "    \"minimatch\": \"^11.0.10\",\n",
+            "    \"@electron/asar\": {\"minimatch\": \"^3.1.5\"},\n",
+            "    \"dir-compare\": {\"minimatch\": \"^3.1.5\"},\n",
+            "}\n",
+        )),
+        "build-electron.sh should carry the nested @electron/universal override"
+    );
+
+    let mut checked = std::collections::BTreeSet::new();
+    for (key, entry) in lock_packages("electron") {
+        if key.is_empty() {
+            continue;
+        }
+        let name = package_name(&key, &entry);
+        let version = entry["version"].as_str().unwrap_or_default();
+        let Some(floor) = patched_floor(name, version) else {
+            continue;
+        };
+        assert!(
+            parse_semver_tuple(version) >= floor,
+            "npm/electron: {key} resolved vulnerable {name}@{version}"
+        );
+        checked.insert(name.to_string());
+    }
+    // A renamed or vanished package must not turn the loop into a no-op.
+    for name in ["cross-spawn", "minimatch", "semver", "tar"] {
+        assert!(checked.contains(name), "no {name} entry was checked");
+    }
+}
+
+/// The lowest version of `name` that carries no known advisory on the line
+/// `version` belongs to, or `None` for a package this test does not cover.
+/// minimatch is fixed per major, and old globbing tools still pull in old
+/// lines:
+///
+/// ```text
+///   minimatch major   up to 3   4, 5    6 and later
+///   floor             3.1.5     5.1.9   11.0.10
+/// ```
+///
+/// GHSA-c859-jr93-m5j4 covers `>=7.4.0 <=11.0.7`, so 9.x and 10.x have no
+/// patched release of their own: every version on those lines fails.
+/// GHSA-3924-r96c-gp9w raises the 11.x floor to 11.0.10.
+fn patched_floor(name: &str, version: &str) -> Option<(u64, u64, u64)> {
+    // Match the name before parsing: other packages may carry prerelease
+    // versions, which `parse_semver_tuple` rejects.
+    match name {
+        "tar" => Some((8, 0, 0)),
+        "cross-spawn" => Some((7, 1, 2)),
+        "semver" if parse_semver_tuple(version).0 == 7 => Some((7, 8, 6)),
+        "minimatch" => Some(match parse_semver_tuple(version).0 {
+            0..=3 => (3, 1, 5),
+            4 | 5 => (5, 1, 9),
+            _ => (11, 0, 10),
+        }),
+        _ => None,
+    }
 }

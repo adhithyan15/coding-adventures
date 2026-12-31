@@ -37,7 +37,7 @@ WX-G, WX-S1, WX-SV, WX-O0/O1 and LP-012.
 
 Marks are those of VOS01 section 0: **today** means it exists on this branch in
 the spec or code cited; **NEW(row)** means a row of the [VOS
-backlog](VOS-BACKLOG.md) or the [VER backlog](VER-BACKLOG.md) closes it. A rule
+backlog](https://github.com/adhithyan15/coding-adventures/issues/23434) or the [VER backlog](VER-BACKLOG.md) closes it. A rule
 is stated once, with its reason, and every later section refers to it by number
 (`R1` to `R9`, `AM1` to `AM5`, `SH16` to `SH18`).
 
@@ -147,8 +147,8 @@ WX-SV (section 9.3).
 VOS00 section 4.7 stated option 1 as the program's direction. This document
 reverses that. The reasons are the table of section 1.3; the consequences are the
 rewrites of section 14 (VOS00 sections 4.5, 4.7 and 14.3; VOS01 sections 2.10, 5.3-5.6
-and Q9), made in the same PR, and a decision-log entry in the
-[backlog](VOS-BACKLOG.md).
+and Q9), made in the same PR, and a recorded decision on the
+[VOS epic](https://github.com/adhithyan15/coding-adventures/issues/23434).
 
 ---
 ## 2. Document layout: one generated document per implementation
@@ -2104,7 +2104,7 @@ section 2.4 and the bindings are those of section 4.5.
 ## 14. What changes elsewhere in the same PR
 
 The reversal of section 1.5 is applied, not left as a follow-up (the rule of
-[the backlog](VOS-BACKLOG.md), "Discovered work").
+[the backlog](https://github.com/adhithyan15/coding-adventures/blob/5af50bbc46eaa021112e2e1fcdb692915d5af04b/code/specs/VOS-BACKLOG.md), "Discovered work").
 
 | Document | Change |
 |---|---|
@@ -2113,7 +2113,7 @@ The reversal of section 1.5 is applied, not left as a follow-up (the rule of
 | VOS01 sections 5.3-5.6 | the `lin_` and `any_` prefixes and per-implementation record names become the fixed vocabulary of R3, with a note that the listings are the natural form and today's generator needs the interim form of section 4.4 |
 | VER29 | a dated pointer paragraph at the top announcing slice 7 and AM1-AM5; no other section edited |
 | [VER backlog](VER-BACKLOG.md) | rows LV-008, WX-SV and AS-008; a pointer sentence on LV-005 |
-| [VOS backlog](VOS-BACKLOG.md) | VOS-003 done, VOS-004 in review; D003, D006 and D009 resolved here with implementation rows; new rows VOS-033 and VOS-034 for `vos-link` and discovered work VOS-D021 to VOS-D025; D002 extended (SH17, SH18, class tags); the accepted ordering and the decision of this document in the decision log |
+| [VOS backlog](https://github.com/adhithyan15/coding-adventures/blob/5af50bbc46eaa021112e2e1fcdb692915d5af04b/code/specs/VOS-BACKLOG.md) | VOS-003 done, VOS-004 in review; D003, D006 and D009 resolved here with implementation rows; new rows VOS-033 and VOS-034 for `vos-link` and discovered work VOS-D021 to VOS-D025; D002 extended (SH17, SH18, class tags); the accepted ordering and the decision of this document in the decision log |
 
 ### Sources
 

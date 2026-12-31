@@ -1,0 +1,1 @@
+- The hardware evidence reader checks input directories below the pinned roots and opens leaf files without following links on Unix and Windows. The gate requires a stable, trusted checkout.

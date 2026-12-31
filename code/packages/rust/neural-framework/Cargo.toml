@@ -9,3 +9,4 @@ readme = "README.md"
 [dependencies]
 matrix = { path = "../matrix", version = "0.3.0" }
 coding_adventures_bounded_json = { path = "../bounded-json", version = "0.1.0" }
+coding_adventures_sha256 = { path = "../sha256", version = "0.1.0" }

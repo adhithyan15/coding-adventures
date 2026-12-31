@@ -1,0 +1,10 @@
+% Synthetic four-process evidence; citation metadata is not claim evidence.
+dictionary fidge_mattern_vector_vocab {
+    define early_ab_full_probes : finding
+    define early_ab_short_probes : finding
+    define late_cd_full_probes : finding
+    define late_cd_short_probes : finding
+    define early_pair_saves_probes : hypothesis
+    define late_pair_is_counterexample : hypothesis
+    define short_circuit_saves_for_every_concurrent_pair : hypothesis
+}

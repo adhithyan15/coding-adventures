@@ -21,6 +21,7 @@
 | CLI and development server | Headless v0 implemented | [FM07](FM07-forme-cli-dev-server.md) |
 | Deploy runner | Headless v0 implemented | [FM08](FM08-forme-deploy-runner.md) |
 | Authoring shell | Authoring v1 implemented: first-run desktop product, multi-backend proof, and supported-platform release contract | [FM09](FM09-forme-authoring-shell.md) |
+| Interactive demos | Draft: milestone 1 not implemented; outside the completed v1 backlog below | [FM10](FM10-forme-interactive-demos.md) |
 
 ## What “complete” means
 

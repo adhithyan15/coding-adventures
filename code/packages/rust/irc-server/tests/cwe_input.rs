@@ -1,0 +1,426 @@
+//! # CWE suite for `irc-server` (issue #22884)
+//!
+//! Every test drives the state machine as a hostile client or a bad
+//! configuration would, then checks that **everything** the server produced can
+//! be written to the wire and that nothing unsafe was relayed.
+
+use irc_proto::{serialize, Message, MAX_LINE_BYTES};
+use irc_server::*;
+
+fn msg(command: &str, params: &[&str]) -> Message {
+    Message {
+        prefix: None,
+        command: command.to_string(),
+        params: params.iter().map(|p| p.to_string()).collect(),
+    }
+}
+
+/// Send one message and return `(connection, wire line)` for every response,
+/// failing if any response could not be written.
+fn say(server: &mut IRCServer, id: u64, command: &str, params: &[&str]) -> Vec<(u64, String)> {
+    server
+        .on_message(ConnId(id), &msg(command, params))
+        .into_iter()
+        .map(|r| {
+            let wire = serialize(&r.msg).unwrap_or_else(|e| panic!("{e}: {:?}", r.msg));
+            assert!(wire.len() <= MAX_LINE_BYTES);
+            (r.conn_id.0, String::from_utf8(wire).unwrap())
+        })
+        .collect()
+}
+
+fn server() -> IRCServer {
+    IRCServer::new("irc.test", vec!["hello".into()], "secret")
+}
+
+fn join(server: &mut IRCServer, id: u64, nick: &str) {
+    server.on_connect(ConnId(id), "10.0.0.1");
+    say(server, id, "NICK", &[nick]);
+    say(server, id, "USER", &[nick, "0", "*", "Real Name"]);
+}
+
+/// Alice (1) and Bob (2), both in `#c`; Alice is the operator.
+fn two_in_a_channel() -> IRCServer {
+    let mut s = server();
+    join(&mut s, 1, "alice");
+    join(&mut s, 2, "bob");
+    say(&mut s, 1, "JOIN", &["#c"]);
+    say(&mut s, 2, "JOIN", &["#c"]);
+    s
+}
+
+fn has(lines: &[(u64, String)], conn: u64, needle: &str) -> bool {
+    lines.iter().any(|(c, l)| *c == conn && l.contains(needle))
+}
+
+#[test]
+fn cwe93_injected_bytes_in_client_input_are_refused_and_never_relayed() {
+    for bad in ["a\rERROR :injected", "a\nb", "a\r\nb", "a\0b"] {
+        for (command, params) in [
+            ("PRIVMSG", vec!["#c", bad]),
+            ("NOTICE", vec!["bob", bad]),
+            ("TOPIC", vec!["#c", bad]),
+            ("PART", vec!["#c", bad]),
+            ("KICK", vec!["#c", "bob", bad]),
+            ("QUIT", vec![bad]),
+            ("AWAY", vec![bad]),
+            ("PING", vec![bad]),
+            ("MODE", vec!["#c", bad]),
+            ("JOIN", vec![bad]),
+            ("PRIVMSG", vec![bad, "x"]),
+            (bad, vec![]),
+        ] {
+            let mut s = two_in_a_channel();
+            let out = say(&mut s, 1, command, &params);
+            assert_eq!(out.len(), 1, "{command:?} {params:?}");
+            assert_eq!(out[0].0, 1, "nothing may reach another client");
+            assert!(out[0].1.contains("NOTICE alice :Message refused"));
+            // Nothing changed: the channel still has both members and no topic.
+            let names = say(&mut s, 1, "NAMES", &["#c"]);
+            assert!(names.iter().any(|(_, l)| l.contains("alice") && l.contains("bob")));
+            assert!(has(&say(&mut s, 1, "TOPIC", &["#c"]), 1, " 331 "));
+        }
+    }
+}
+
+#[test]
+fn cwe93_unicode_line_separators_are_ordinary_text() {
+    let mut s = two_in_a_channel();
+    for sep in ["\u{2028}", "\u{85}"] {
+        let text = format!("a{sep}b");
+        assert!(has(&say(&mut s, 1, "PRIVMSG", &["#c", &text]), 2, &text));
+    }
+}
+
+#[test]
+fn cwe93_configuration_with_injected_bytes_is_refused() {
+    let ok = |s: &str, m: &[&str], p: &str| {
+        let motd: Vec<String> = m.iter().map(|l| l.to_string()).collect();
+        validate_settings(s, &motd, p)
+    };
+    assert_eq!(ok("irc.local", &["Welcome.", ""], ""), Ok(()));
+    for bad in ["\r", "\n", "\r\n", "\0"] {
+        let text = format!("hi{bad}ERROR :injected");
+        assert_eq!(ok(&text, &[], ""), Err(ConfigError::ServerName));
+        assert_eq!(ok("s", &["fine", &text], ""), Err(ConfigError::MotdLine(1)));
+        assert_eq!(ok("s", &[], &text), Err(ConfigError::OperPassword));
+    }
+    // Allowed: these are not IRC line breaks.
+    assert_eq!(ok("s", &["a\u{2028}b\u{85}c"], ""), Ok(()));
+}
+
+#[test]
+fn cwe20_cwe400_configuration_limits() {
+    let none: [String; 0] = [];
+    let long = "s".repeat(MAX_SERVER_NAME_BYTES);
+    assert_eq!(validate_settings(&long, &none, ""), Ok(()));
+    for name in ["", "a b", ":x", &format!("{long}s")] {
+        assert_eq!(validate_settings(name, &none, ""), Err(ConfigError::ServerName));
+    }
+    let lines = vec![String::new(); MAX_MOTD_LINES];
+    assert_eq!(validate_settings("s", &lines, ""), Ok(()));
+    let lines = vec![String::new(); MAX_MOTD_LINES + 1];
+    assert_eq!(validate_settings("s", &lines, ""), Err(ConfigError::MotdTooManyLines));
+    // ":s 372 nnnnnnnnn :- L -\r\n" is 23 bytes around the server name and line.
+    let fit = vec!["m".repeat(MAX_LINE_BYTES - 23 - 1)];
+    assert_eq!(validate_settings("s", &fit, ""), Ok(()));
+    let over = vec![format!("{}m", fit[0])];
+    assert_eq!(validate_settings("s", &over, ""), Err(ConfigError::MotdLine(0)));
+    let password = "p".repeat(MAX_OPER_PASSWORD_BYTES);
+    assert_eq!(validate_settings("s", &none, &password), Ok(()));
+    assert_eq!(
+        validate_settings("s", &none, &format!("{password}p")),
+        Err(ConfigError::OperPassword)
+    );
+    for error in [
+        ConfigError::ServerName,
+        ConfigError::MotdTooManyLines,
+        ConfigError::MotdLine(3),
+        ConfigError::OperPassword,
+    ] {
+        let error: Box<dyn std::error::Error> = Box::new(error);
+        assert!(!error.to_string().is_empty());
+    }
+}
+
+#[test]
+fn cwe400_over_long_relays_get_417_and_change_nothing() {
+    let long = "x".repeat(490);
+    let text = "t".repeat(MAX_TEXT_BYTES + 1);
+    let target = "n".repeat(600);
+    let cases: Vec<(&str, Vec<&str>)> = vec![
+        ("PRIVMSG", vec!["#c", &long]),
+        ("PRIVMSG", vec!["bob", &long]),
+        ("NOTICE", vec!["#c", &long]),
+        ("TOPIC", vec!["#c", &text]),
+        ("PART", vec!["#c", &text]),
+        ("KICK", vec!["#c", "bob", &text]),
+        ("QUIT", vec![&text]),
+        ("AWAY", vec![&text]),
+        ("PING", vec![&target]),
+        ("MODE", vec!["#c", &long]),
+        ("MODE", vec!["alice", &long]),
+    ];
+    for (command, params) in cases {
+        let mut s = two_in_a_channel();
+        let out = say(&mut s, 1, command, &params);
+        assert_eq!(out.len(), 1, "{command} {}", out.len());
+        assert!(out[0].1.contains(" 417 alice "), "{command}: {}", out[0].1);
+        let names = say(&mut s, 1, "NAMES", &["#c"]);
+        assert!(names.iter().any(|(_, l)| l.contains("alice") && l.contains("bob")));
+    }
+}
+
+#[test]
+fn cwe400_text_at_the_limit_is_accepted_and_every_reply_still_fits() {
+    let mut s = two_in_a_channel();
+    let text = "t".repeat(MAX_TEXT_BYTES);
+    assert!(has(&say(&mut s, 1, "TOPIC", &["#c", &text]), 2, &text));
+    say(&mut s, 2, "AWAY", &[&text]);
+    assert!(has(&say(&mut s, 1, "TOPIC", &["#c"]), 1, &text));
+    assert!(has(&say(&mut s, 1, "LIST", &[]), 1, &text));
+    assert!(has(&say(&mut s, 1, "WHOIS", &["bob"]), 1, &text));
+    assert!(has(&say(&mut s, 1, "PRIVMSG", &["bob", "hi"]), 1, &text));
+    assert!(has(&say(&mut s, 2, "PART", &["#c", &text]), 1, &text));
+    assert!(has(&say(&mut s, 1, "QUIT", &[&text]), 1, "Closing Link"));
+
+    worst_case_replies_fit();
+}
+
+/// Every limit at once: the longest server name, host, nick, username, real
+/// name, channel name and free text.  `say` panics if any reply is refused.
+fn worst_case_replies_fit() {
+    let server_name = "s".repeat(MAX_SERVER_NAME_BYTES);
+    let channel = format!("#{}", "c".repeat(MAX_CHANNEL_NAME_BYTES - 1));
+    let text = "t".repeat(MAX_TEXT_BYTES);
+    let user = "u".repeat(64);
+    let real = "r".repeat(MAX_REALNAME_BYTES);
+    // A full IPv6 address, and the longest host name a transport could pass.
+    for host in ["ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff".to_string(), "h".repeat(63)] {
+        let mut s = IRCServer::new(&server_name, vec![], "");
+        // `k` nicks: U+212A KELVIN SIGN lower-cases to `k`, so a lookup by it
+        // succeeds although it is three bytes long.
+        for (id, nick) in [(1, "aaaaaaaaa"), (2, "kkkkkkkkk")] {
+            s.on_connect(ConnId(id), &host);
+            say(&mut s, id, "NICK", &[nick]);
+            assert!(has(&say(&mut s, id, "USER", &[&user, "0", "*", &real]), id, " 001 "));
+            say(&mut s, id, "JOIN", &[&channel]);
+        }
+        say(&mut s, 1, "TOPIC", &[&channel, &text]);
+        say(&mut s, 2, "AWAY", &[&text]);
+        for (command, params, numeric) in [
+            ("WHO", vec![channel.as_str()], " 352 "),
+            ("WHO", vec![], " 352 "),
+            ("WHOIS", vec!["kkkkkkkkk"], " 311 "),
+            ("LIST", vec![], " 322 "),
+            ("TOPIC", vec![channel.as_str()], " 332 "),
+            ("NAMES", vec![channel.as_str()], " 353 "),
+            ("PRIVMSG", vec!["kkkkkkkkk", "hi"], " 301 "),
+        ] {
+            let out = say(&mut s, 1, command, &params);
+            assert!(has(&out, 1, numeric), "{command}: {out:?}");
+        }
+        let kelvin = "\u{212A}".repeat(9);
+        assert!(has(&say(&mut s, 1, "KICK", &[&channel, &kelvin, &text]), 2, " KICK "));
+        say(&mut s, 2, "JOIN", &[&channel]);
+        assert!(has(&say(&mut s, 2, "PART", &[&channel, &text]), 1, " PART "));
+        say(&mut s, 2, "JOIN", &[&channel]);
+        assert!(has(&say(&mut s, 2, "QUIT", &[&text]), 1, " QUIT "));
+    }
+}
+
+/// One `JOIN` line cannot be turned into hundreds of replies.
+#[test]
+fn cwe400_join_replies_are_bounded() {
+    let commas = ",".repeat(500);
+    let invalid = vec!["a b"; 120].join(",");
+    let many: Vec<String> = (0..120).map(|i| format!("#{i}")).collect();
+    let many = many.join(",");
+    let mut s = two_in_a_channel();
+    for (list, most) in [(&commas, 1), (&invalid, 11), (&many, 41)] {
+        let out = say(&mut s, 1, "JOIN", &[list]);
+        assert!(!out.is_empty() && out.len() <= most, "{} replies", out.len());
+    }
+    // The first ten were joined, the rest refused with one `407`.
+    assert!(has(&say(&mut s, 1, "NAMES", &["#9"]), 1, " 353 "));
+    assert!(!has(&say(&mut s, 1, "NAMES", &["#10"]), 1, " 353 "));
+    // Empty names are skipped, not answered.
+    let out = say(&mut s, 2, "JOIN", &[",,#solo,,"]);
+    assert!(out.iter().all(|(_, l)| !l.contains(" 403 ")), "{out:?}");
+}
+
+/// `INVITE` of a registered nick produces two lines: `341 RPL_INVITING` to
+/// the inviter and the `INVITE` itself to the target, and nothing to anyone
+/// else.  Both names are matched case-insensitively; the channel is relayed
+/// lower-cased and the nick as the inviter typed it.
+///
+/// This pins what the engine does today.  It does **not** check that the
+/// inviter is in the channel or is its operator, although `irc-server.md`
+/// says `INVITE` requires operator status.
+#[test]
+fn cwe20_invite_of_a_registered_nick_reaches_only_the_two_parties() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    let out = say(&mut s, 1, "INVITE", &["CAROL", "#C"]);
+    assert_eq!(
+        out,
+        vec![
+            (1, ":irc.test 341 alice #c CAROL\r\n".to_string()),
+            (3, ":alice!alice@10.0.0.1 INVITE CAROL #c\r\n".to_string()),
+        ]
+    );
+    // An invitation is only a notification: carol has not joined.
+    let names = say(&mut s, 1, "NAMES", &["#c"]);
+    assert!(names.iter().all(|(_, l)| !l.contains("carol")), "{names:?}");
+}
+
+/// A leading colon is part of the value, not something to strip.
+#[test]
+fn cwe20_leading_colons_in_trailing_text_are_preserved() {
+    let mut s = two_in_a_channel();
+    say(&mut s, 1, "TOPIC", &["#c", ":smile:"]);
+    assert!(has(&say(&mut s, 2, "TOPIC", &["#c"]), 2, " #c ::smile:"));
+}
+
+#[test]
+fn cwe20_invalid_names_get_an_error_numeric_that_can_be_written() {
+    let long = "z".repeat(600);
+    for bad in ["two words", ":colon", "", long.as_str()] {
+        let mut s = two_in_a_channel();
+        for (command, params, numeric) in [
+            ("NICK", vec![bad], " 432 "),
+            ("JOIN", vec![bad], " 403 "),
+            ("INVITE", vec!["bob", bad], " 403 "),
+            ("INVITE", vec![bad, "#c"], " 401 "),
+            ("WHOIS", vec![bad], " 401 "),
+            ("PRIVMSG", vec![bad, "x"], " 401 "),
+            ("PART", vec![bad], " 442 "),
+            ("TOPIC", vec![bad], " 403 "),
+            ("KICK", vec![bad, "bob"], " 403 "),
+            ("KICK", vec!["#c", bad], " 441 "),
+            ("NAMES", vec![bad], " 366 "),
+            ("WHO", vec![bad], " 315 "),
+        ] {
+            let out = say(&mut s, 1, command, &params);
+            assert!(
+                out.iter().any(|(c, l)| *c == 1 && l.contains(numeric)),
+                "{command} {bad:?}: {out:?}"
+            );
+        }
+        say(&mut s, 1, bad, &[]);
+        say(&mut s, 1, "MODE", &[bad, "+i"]);
+    }
+    let mut s = two_in_a_channel();
+    assert!(has(&say(&mut s, 1, "PRIVMSG", &["#none", "x"]), 1, " 403 "));
+    assert!(has(&say(&mut s, 1, "MODE", &["a b", "+i"]), 1, " 401 "));
+}
+
+#[test]
+fn cwe20_username_and_realname_limits() {
+    for username in ["", "a b", ":x", &"u".repeat(MAX_USERNAME_BYTES + 1)] {
+        let mut s = server();
+        s.on_connect(ConnId(1), "h");
+        say(&mut s, 1, "NICK", &["alice"]);
+        let out = say(&mut s, 1, "USER", &[username, "0", "*", "r"]);
+        assert!(out[0].1.contains("Registration refused"), "{out:?}");
+        assert!(has(&say(&mut s, 1, "JOIN", &["#c"]), 1, " 451 "));
+    }
+    let mut s = server();
+    s.on_connect(ConnId(1), "h");
+    say(&mut s, 1, "NICK", &["alice"]);
+    let real = "r".repeat(MAX_REALNAME_BYTES + 1);
+    assert!(has(&say(&mut s, 1, "USER", &["u", "0", "*", &real]), 1, " 417 "));
+    let welcome = say(&mut s, 1, "USER", &["u", "0", "*", &real[1..]]);
+    assert!(has(&welcome, 1, " 001 "));
+}
+
+#[test]
+fn cwe20_ipv6_hosts_do_not_break_replies() {
+    let mut s = server();
+    s.on_connect(ConnId(1), "::1");
+    say(&mut s, 1, "NICK", &["alice"]);
+    say(&mut s, 1, "USER", &["a", "0", "*", "A"]);
+    assert!(has(&say(&mut s, 1, "WHOIS", &["alice"]), 1, " 0::1 "));
+    assert!(has(&say(&mut s, 1, "WHO", &[]), 1, " 0::1 "));
+}
+
+#[test]
+fn cwe20_a_host_that_cannot_be_written_is_recorded_as_unknown() {
+    for host in ["", "a b", "a\r\nb", &"h".repeat(MAX_HOST_BYTES + 1)] {
+        let mut s = server();
+        s.on_connect(ConnId(1), host);
+        say(&mut s, 1, "NICK", &["alice"]);
+        say(&mut s, 1, "USER", &["a", "0", "*", "A"]);
+        assert!(has(&say(&mut s, 1, "WHOIS", &["alice"]), 1, " unknown "), "{host:?}");
+    }
+}
+
+#[test]
+fn cwe400_long_member_and_channel_lists_are_split_not_dropped() {
+    let mut s = server();
+    let nicks: Vec<String> = (0..80).map(|i| format!("user{i:05}")).collect();
+    for (i, nick) in nicks.iter().enumerate() {
+        join(&mut s, i as u64 + 1, nick);
+        say(&mut s, i as u64 + 1, "JOIN", &["#big"]);
+    }
+    let names = say(&mut s, 1, "NAMES", &["#big"]);
+    let listed: String = names.iter().filter(|(_, l)| l.contains(" 353 ")).map(|(_, l)| l.as_str()).collect();
+    assert!(names.len() > 2);
+    assert!(nicks.iter().all(|n| listed.contains(n.as_str())));
+
+    let channels: Vec<String> = (0..30).map(|i| format!("#{i:040}")).collect();
+    for channel in &channels {
+        say(&mut s, 1, "JOIN", &[channel]);
+    }
+    let whois = say(&mut s, 2, "WHOIS", &[&nicks[0]]);
+    let listed: String = whois.iter().filter(|(_, l)| l.contains(" 319 ")).map(|(_, l)| l.as_str()).collect();
+    assert!(channels.iter().all(|c| listed.contains(c.as_str())));
+}
+
+#[test]
+fn cwe400_mode_letters_stay_bounded() {
+    let mut s = two_in_a_channel();
+    say(&mut s, 1, "MODE", &["#c", "+nt \u{e9}1!"]);
+    assert!(has(&say(&mut s, 1, "MODE", &["#c"]), 1, "+nt\r\n"));
+}
+
+// ── Fuzz-style property ──────────────────────────────────────────────────────
+
+/// Random hostile traffic: whatever arrives, every response can be written.
+#[test]
+fn cwe93_property_every_response_to_random_input_is_writable() {
+    let long = "L".repeat(480);
+    let atoms = [
+        "alice", "bob", "#c", "#d,#e", "a b", ":x", "", "a\rb", "x\0", "+nt", "-n", "\u{2028}",
+        long.as_str(), "secret",
+    ];
+    let commands = [
+        "NICK", "USER", "CAP", "PASS", "JOIN", "PART", "PRIVMSG", "NOTICE", "NAMES", "LIST",
+        "TOPIC", "KICK", "INVITE", "MODE", "PING", "PONG", "AWAY", "WHOIS", "WHO", "OPER",
+        "BOGUS", "QUIT",
+    ];
+    let mut seed = 0x22884_u64;
+    let mut next = move |bound: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % bound as u64) as usize
+    };
+    let mut s = two_in_a_channel();
+    for _ in 0..40_000 {
+        let id = 1 + next(3) as u64;
+        // QUIT and disconnects are rare so that state accumulates.
+        let rare = usize::from(next(20) != 0);
+        let command = commands[next(commands.len() - rare)];
+        let params: Vec<&str> = (0..next(5)).map(|_| atoms[next(atoms.len())]).collect();
+        say(&mut s, id, command, &params);
+        if next(200) == 0 {
+            for response in s.on_disconnect(ConnId(id)) {
+                assert!(serialize(&response.msg).is_ok());
+            }
+        }
+        if next(50) == 0 {
+            join(&mut s, id, ["alice", "bob", "carol"][id as usize - 1]);
+        }
+    }
+}

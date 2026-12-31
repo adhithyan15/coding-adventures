@@ -1,0 +1,1 @@
+- Implementation of weakness registry parsing (`weakness-registry-v1.json`).

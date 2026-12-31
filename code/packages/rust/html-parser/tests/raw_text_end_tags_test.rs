@@ -8,7 +8,10 @@ use coding_adventures_html_parser::parse_html;
 fn assert_no_img(source: &str) {
     let document = parse_html(source).expect("parses");
     let tree = format!("{document:?}");
-    assert!(!tree.contains("\"img\""), "{source:?} produced an img: {tree}");
+    assert!(
+        !tree.contains("\"img\""),
+        "{source:?} produced an img: {tree}"
+    );
 }
 
 #[test]
@@ -23,8 +26,12 @@ fn raw_text_payloads_produce_no_img() {
         assert_no_img(&format!(
             "<{element}></</{element}><p title=\"</{element}><img src=x onerror=alert(1)>\">"
         ));
-        assert_no_img(&format!("<{element}></{element} a=\"><img src=x onerror=alert(1)>\">"));
-        assert_no_img(&format!("<{element}></{element} a='><img src=x onerror=alert(1)>'>"));
+        assert_no_img(&format!(
+            "<{element}></{element} a=\"><img src=x onerror=alert(1)>\">"
+        ));
+        assert_no_img(&format!(
+            "<{element}></{element} a='><img src=x onerror=alert(1)>'>"
+        ));
     }
     assert_no_img("<script></script a\"b=\"><img src=x onerror=alert(1)>\">");
     assert_no_img("<p></p a=\"><img src=x onerror=alert(1)>\">");

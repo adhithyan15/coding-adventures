@@ -45,7 +45,7 @@ use std::sync::{Arc, Mutex};
 use irc_framing::Framer;
 use irc_net_stdlib::{ConnId, EventLoop, Handler};
 use irc_proto::{parse, serialize, ParseError};
-use irc_server::IRCServer;
+use irc_server::{IRCServer, validate_settings};
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Config — command-line configuration
@@ -327,8 +327,11 @@ impl DriverHandler {
     /// only needs to *construct* `Message` objects, not wire-encode them.
     fn send_responses(&self, responses: Vec<irc_server::Response>) {
         for response in responses {
-            let wire = serialize(&response.msg);
-            self.event_loop.send_to(ConnId(response.conn_id.0), &wire);
+            // A message `serialize` refuses is reported, never sent in part.
+            match serialize(&response.msg) {
+                Ok(wire) => self.event_loop.send_to(ConnId(response.conn_id.0), &wire),
+                Err(error) => eprintln!("ircd: dropped a response: {error}"),
+            }
         }
     }
 }
@@ -351,6 +354,13 @@ fn main() {
         "ircd starting on {}:{} (server name: {})",
         config.host, config.port, config.server_name
     );
+
+    // A CRLF in --motd or --server-name would forge protocol lines (CWE-93):
+    // refuse to start instead.
+    if let Err(error) = validate_settings(&config.server_name, &config.motd, &config.oper_password) {
+        eprintln!("ircd: error: {error}");
+        std::process::exit(1);
+    }
 
     // 3. Create the IRC state machine.
     //    This is pure Rust — no I/O, no threads.

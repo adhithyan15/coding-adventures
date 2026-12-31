@@ -1,0 +1,1 @@
+- `DECODER_CELLS` (= 39) replaces an over-reserved budget of 160; the boundary is tested.

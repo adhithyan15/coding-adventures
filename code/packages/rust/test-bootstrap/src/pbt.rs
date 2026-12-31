@@ -4,8 +4,10 @@
 //! shrinking, deterministic PRNG replay with isolated sub-seeds, step budgets,
 //! closed failure vocabulary, and privacy-preserving failure reporting.
 
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
+use crate::budget::{run_guarded, ExecBudget, Guarded, Limits};
+use crate::capture::drop_contained;
 use crate::prng::{fnv1a64, SplitMix64};
 use crate::tfv::Value;
 use crate::verdict::Verdict;
@@ -537,6 +539,11 @@ impl Default for PbtOptions {
 }
 
 /// Execute a property test over `options.num_tests` random evaluations.
+///
+/// Every field of `options` is honoured: this is [`check_property_with`] with
+/// no step or time limit, for a property that needs no [`ExecBudget`]. There
+/// is deliberately no entry point that reads only some of the options, because
+/// a setting that is silently ignored looks exactly like one that is enforced.
 pub fn check_property<T, G, P, S>(
     seed: u64,
     options: &PbtOptions,
@@ -550,6 +557,58 @@ where
     P: Fn(&T) -> bool + std::panic::RefUnwindSafe,
     S: Fn(T, &dyn Fn(&T) -> bool) -> (T, usize),
 {
+    check_property_with(
+        seed,
+        options,
+        Limits::default(),
+        gen,
+        |value, _| prop(value),
+        shrink,
+    )
+}
+
+/// [`check_property`] with per-evaluation limits as well (VER05 §5.3).
+///
+/// - A case whose generator reports `property-exhausted` is redrawn up to
+///   `options.max_retries` times.
+/// - The shrinker gets at most `options.max_shrink_steps` accepted candidates.
+/// - The property receives an [`ExecBudget`] and calls [`ExecBudget::tick`] in
+///   its loops. An evaluation that exceeds `limits` fails with
+///   `property-timeout`, and the input is shrunk while it still times out.
+///
+/// ```
+/// use coding_adventures_test_bootstrap::pbt::*;
+/// use coding_adventures_test_bootstrap::Limits;
+///
+/// let verdict = check_property_with(
+///     1,
+///     &PbtOptions::default(),
+///     Limits::default().max_steps(100),
+///     |rng| Ok(gen_u8(rng)),
+///     |&n, budget| {
+///         for _ in 0..n {
+///             budget.tick(); // an input above 100 exceeds the budget
+///         }
+///         true
+///     },
+///     |n, holds| (if holds(&101) { n } else { 101 }, 1),
+/// );
+/// assert_ne!(verdict, coding_adventures_test_bootstrap::Verdict::Pass);
+/// ```
+pub fn check_property_with<T, G, P, S>(
+    seed: u64,
+    options: &PbtOptions,
+    limits: Limits<'_>,
+    gen: G,
+    prop: P,
+    shrink: S,
+) -> Verdict
+where
+    T: std::fmt::Debug + Clone + 'static,
+    G: Fn(&mut SplitMix64) -> Result<T, String>,
+    P: Fn(&T, &ExecBudget<'_>) -> bool,
+    S: Fn(T, &dyn Fn(&T) -> bool) -> (T, usize),
+{
     // A property that was never evaluated has proved nothing: reporting
     // Pass for `num_tests == 0` would be a vacuous pass.
     if options.num_tests == 0 {
@@ -558,83 +617,244 @@ where
             "no cases were evaluated (num_tests is 0); a property that never ran is not a pass",
         );
     }
+    let evaluate = |value: &T| {
+        let guarded = run_guarded(limits, |budget| prop(value, budget));
+        match guarded {
+            Guarded::Completed(true) => Evaluation::Holds,
+            Guarded::Completed(false) => Evaluation::Falsified,
+            Guarded::Panicked => Evaluation::Panicked,
+            Guarded::Tripped(_) => Evaluation::TimedOut,
+        }
+    };
     let mut rng = SplitMix64::new(seed);
     for iteration in 1..=options.num_tests {
-        let candidate = match gen(&mut rng) {
-            Ok(c) => c,
-            Err(err) if err == FID_EXHAUSTED => {
-                return Verdict::fail(
-                    FID_EXHAUSTED,
-                    format!("filter precondition rejected all candidates at iteration {iteration}"),
-                );
-            }
-            Err(err) => {
-                return Verdict::fail(
-                    FID_EXHAUSTED,
-                    format!("generator error at iteration {iteration}: {err}"),
-                );
+        let mut retries = 0;
+        let candidate = loop {
+            match gen(&mut rng) {
+                Ok(c) => break c,
+                Err(err) if err == FID_EXHAUSTED => {
+                    if retries == options.max_retries {
+                        return Verdict::fail(
+                            FID_EXHAUSTED,
+                            format!(
+                                "filter precondition rejected all candidates at iteration {iteration}"
+                            ),
+                        );
+                    }
+                    retries += 1;
+                }
+                Err(err) => {
+                    return Verdict::fail(
+                        FID_EXHAUSTED,
+                        format!("generator error at iteration {iteration}: {err}"),
+                    );
+                }
             }
         };
 
-        let prop_ref = &prop;
-        let cand_ref = &candidate;
-        let outcome = catch_unwind(AssertUnwindSafe(|| prop_ref(cand_ref)));
-        match outcome {
-            Err(_) => {
+        let failure = match evaluate(&candidate) {
+            Evaluation::Holds => continue,
+            Evaluation::Panicked => {
                 return Verdict::fail(
                     FID_PANIC,
                     format!("property evaluation panicked at iteration {iteration}"),
                 );
             }
-            Ok(false) => {
-                // Property falsified: execute integrated shrinking. The
-                // shrinker is caller-supplied and untrusted: it may panic (the
-                // property can panic on a smaller input) or return a value
-                // that no longer falsifies. The witness we report must be a
-                // real counterexample, so verify it and fall back to the
-                // original candidate (unshrunk, zero steps) otherwise.
-                let shrink_pred = |val: &T| prop_ref(val);
-                let shrunk_result =
-                    catch_unwind(AssertUnwindSafe(|| shrink(candidate.clone(), &shrink_pred)));
-                let (shrunk, steps) = match shrunk_result {
-                    Ok((value, steps)) => {
-                        let still_fails = matches!(
-                            catch_unwind(AssertUnwindSafe(|| prop_ref(&value))),
-                            Ok(false)
-                        );
-                        if still_fails {
-                            (value, steps)
-                        } else {
-                            (candidate.clone(), 0)
-                        }
-                    }
-                    Err(_) => (candidate.clone(), 0),
-                };
+            failure => failure,
+        };
 
-                if options.is_ci {
-                    // Privacy-preserving mode: redact raw values, emit digest (VER05 §5.2)
-                    let repro_str = format!("iter:{iteration};steps:{steps};shrunk:{shrunk:?}");
-                    let digest = fnv1a64(repro_str.as_bytes());
-                    return Verdict::fail(
-                        FID_COUNTEREXAMPLE,
-                        format!(
-                            "property falsified after {iteration} iterations (shrunk in {steps} steps, repro-fnv: {digest:016x})"
-                        ),
-                    );
-                } else {
-                    return Verdict::fail(
-                        FID_COUNTEREXAMPLE,
-                        format!(
-                            "property falsified at iteration {iteration}: initial={candidate:?}, minimal={shrunk:?} after {steps} shrink steps"
-                        ),
-                    );
-                }
-            }
-            Ok(true) => {}
-        }
+        // The property failed: execute integrated shrinking. Only the same
+        // kind of failure counts, so a counterexample is never traded for a
+        // timeout or the reverse.
+        let Shrunk {
+            value: shrunk,
+            steps,
+            end,
+        } = shrink_bounded(
+            &candidate,
+            options.max_shrink_steps,
+            &|value| evaluate(value),
+            failure,
+            &shrink,
+        );
+        let (failure_id, what) = if failure == Evaluation::TimedOut {
+            (FID_TIMEOUT, "property timed out")
+        } else {
+            (FID_COUNTEREXAMPLE, "property falsified")
+        };
+        return if options.is_ci {
+            // Privacy-preserving mode: redact raw values, emit digest (VER05 §5.2)
+            let repro_str = format!("iter:{iteration};steps:{steps};shrunk:{shrunk:?}");
+            let digest = fnv1a64(repro_str.as_bytes());
+            let note = match end {
+                ShrinkEnd::Stopped => "",
+                ShrinkEnd::Budget => ", shrinking cut at the budget",
+                ShrinkEnd::Aborted => ", shrinking aborted",
+            };
+            Verdict::fail(
+                failure_id,
+                format!(
+                    "{what} after {iteration} iterations (shrunk in {steps} steps{note}, repro-fnv: {digest:016x})"
+                ),
+            )
+        } else {
+            // `minimal=` means the shrinker stopped by itself. A witness it
+            // was stopped at is only the best so far, and calling that minimal
+            // would send its reader after the wrong input.
+            let (label, note) = match end {
+                ShrinkEnd::Stopped => ("minimal", ""),
+                ShrinkEnd::Budget => (
+                    "best",
+                    " (shrinking was cut at the max_shrink_steps budget, so a smaller input may fail)",
+                ),
+                ShrinkEnd::Aborted => (
+                    "best",
+                    " (shrinking aborted: the shrinker panicked or returned a passing value, so a smaller input may fail)",
+                ),
+            };
+            Verdict::fail(
+                failure_id,
+                format!(
+                    "{what} at iteration {iteration}: initial={candidate:?}, {label}={shrunk:?} after {steps} shrink steps{note}"
+                ),
+            )
+        };
     }
 
     Verdict::Pass
+}
+
+/// How one evaluation of a property ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Evaluation {
+    Holds,
+    Falsified,
+    Panicked,
+    TimedOut,
+}
+
+/// Why shrinking ended.
+#[derive(Clone, Copy)]
+enum ShrinkEnd {
+    /// The shrinker returned a failing value with budget to spare.
+    Stopped,
+    /// `max_shrink_steps` was spent.
+    Budget,
+    /// The shrinker panicked, or returned a value that no longer fails.
+    Aborted,
+}
+
+/// What shrinking arrived at.
+struct Shrunk<T> {
+    /// The smallest verified counterexample found.
+    value: T,
+    /// Accepted candidates that led to it, at most the budget.
+    steps: usize,
+    /// Why the search stopped there.
+    end: ShrinkEnd,
+}
+
+/// Run a caller's shrinker inside `max_steps`.
+///
+/// The shrinker is caller-supplied and untrusted: it may ignore any budget,
+/// panic (the property can panic on a smaller input) or return a value that no
+/// longer fails. So the budget is enforced on the one thing it cannot bypass,
+/// the predicate: once `max_steps` candidates have been accepted, the rest are
+/// answered "passes". The result is then verified. A shrinker that panicked,
+/// or returned a value that no longer fails, gives way to the last candidate
+/// the engine accepted (verified again), and failing that to the original
+/// (unshrunk, zero steps).
+///
+/// Cost when the failure is a `property-timeout`: every candidate that still
+/// times out spends a whole evaluation budget, so shrinking one can cost up to
+/// about `2 * max_steps + 2` evaluation budgets (the accepted candidates, the
+/// free re-asks about the witness, and the verification).
+fn shrink_bounded<T: Clone + std::fmt::Debug, S>(
+    candidate: &T,
+    max_steps: usize,
+    evaluate: &dyn Fn(&T) -> Evaluation,
+    failure: Evaluation,
+    shrink: &S,
+) -> Shrunk<T>
+where
+    S: Fn(T, &dyn Fn(&T) -> bool) -> (T, usize),
+{
+    let unshrunk = |end| Shrunk {
+        value: candidate.clone(),
+        steps: 0,
+        end,
+    };
+    if max_steps == 0 {
+        return unshrunk(ShrinkEnd::Budget);
+    }
+    let accepted = std::cell::Cell::new(0usize);
+    // The witness is the last candidate accepted, starting with the original.
+    // Shrinkers ask about it again: `shrink_int` asserts that its starting
+    // point fails, and a shrinker for a pair restarts it on each half. Such a
+    // re-ask is answered truthfully and is not a step, even with the budget
+    // spent; answering "holds" would trip the assertion and throw away every
+    // step already taken. `T` need not be comparable, so the witness is
+    // recognised by its `Debug` form. That form need not be injective, so the
+    // free answers are themselves capped:
+    //
+    //   "still fails" answers <= max_steps (accepted) + max_steps + 1 (free)
+    let witness = std::cell::RefCell::new(format!("{candidate:?}"));
+    let reasks = std::cell::Cell::new(0usize);
+    let max_reasks = max_steps.saturating_add(1);
+    // The witness itself, kept in case the shrinker does not hand one back.
+    let last = std::cell::RefCell::new(candidate.clone());
+    let still_fails = |value: &T| evaluate(value) == failure;
+    // A property that panics on a smaller input ends shrinking and the
+    // original is reported (VER05 §7.1). `resume_unwind` does not run the
+    // panic hook a second time. Only the predicate unwinds, inside the guard
+    // below; the final verification must not.
+    let checked = |value: &T| match evaluate(value) {
+        Evaluation::Panicked => resume_unwind(Box::new(())),
+        evaluation => evaluation == failure,
+    };
+    // The shrinker's predicate answers "does the property hold?".
+    let holds = |value: &T| {
+        let text = format!("{value:?}");
+        if reasks.get() < max_reasks && text == *witness.borrow() {
+            let fails = checked(value);
+            if fails {
+                reasks.set(reasks.get() + 1);
+            }
+            return !fails;
+        }
+        if accepted.get() >= max_steps || !checked(value) {
+            return true;
+        }
+        accepted.set(accepted.get() + 1);
+        witness.replace(text);
+        last.replace(value.clone());
+        false
+    };
+    let returned = catch_unwind(AssertUnwindSafe(|| shrink(candidate.clone(), &holds)));
+    // A spent budget explains the end however the shrinker then behaved.
+    let spent = accepted.get() >= max_steps;
+    let end = |otherwise| if spent { ShrinkEnd::Budget } else { otherwise };
+    match returned {
+        Ok((value, steps)) if still_fails(&value) => {
+            return Shrunk {
+                value,
+                steps: steps.min(max_steps),
+                end: end(ShrinkEnd::Stopped),
+            };
+        }
+        Ok(_) => {}
+        Err(payload) => drop_contained(payload),
+    }
+    let value = last.borrow().clone();
+    if accepted.get() > 0 && still_fails(&value) {
+        Shrunk {
+            value,
+            steps: accepted.get(),
+            end: end(ShrinkEnd::Aborted),
+        }
+    } else {
+        unshrunk(end(ShrinkEnd::Aborted))
+    }
 }
 
 #[cfg(test)]
