@@ -11,8 +11,9 @@
 
 use emu_core::{Device, UnitReq, Width};
 use emu_dev_card::{
-    CardReader, CardReaderState, CARD_BAD_COLUMN, CARD_COLS_PER_CARD, CARD_COL_MAX,
-    CARD_END_OF_DATA, CARD_READER_EMPTY, CARD_READER_FULL, CARD_READ_ONLY, CARD_WINDOW_BYTES,
+    CardPunch, CardPunchState, CardReader, CardReaderState, CARD_BAD_COLUMN, CARD_COLS_PER_CARD,
+    CARD_COL_MAX, CARD_END_OF_DATA, CARD_PUNCH_FULL, CARD_READER_EMPTY, CARD_READER_FULL,
+    CARD_READ_ONLY, CARD_WINDOW_BYTES, CARD_WRITE_ONLY,
 };
 
 fn reader_load(state: CardReaderState) -> (u8, Option<u8>, CardReaderState) {
@@ -168,4 +169,116 @@ fn traffic_past_the_fold_stays_in_order() {
     assert_eq!(CardReader::columns_waiting(state), 0);
     // The window holds exactly two full cards of low-first pairs.
     assert_eq!(CARD_WINDOW_BYTES, 2 * CARD_COLS_PER_CARD * 2);
+}
+
+fn punch_store(state: CardPunchState, byte: u8) -> (u8, Option<u8>, CardPunchState) {
+    let (reply, next) = CardPunch::access(state, UnitReq::new(0, Some(byte)), 0);
+    assert!(!reply.skip());
+    (reply.data(), reply.refused(), next)
+}
+
+#[test]
+fn punch_lands_writes_for_drain_oldest_first() {
+    let mut state = CardPunch::init();
+    for b in [0xBC, 0x0A, 0xFF, 0x00] {
+        let (echo, refused, next) = punch_store(state, b);
+        assert_eq!((echo, refused), (b, None));
+        state = next;
+    }
+    assert_eq!(CardPunch::window_len(state), 4);
+    for want in [0xBC, 0x0A, 0xFF, 0x00] {
+        let (got, next) = CardPunch::drain(state);
+        assert_eq!(got, Some(want));
+        state = next;
+    }
+    assert_eq!(CardPunch::window_len(state), 0);
+    // An empty window drains to `None`: the host polls, emptiness is
+    // not an error.
+    let (got, _) = CardPunch::drain(state);
+    assert_eq!(got, None);
+}
+
+#[test]
+fn write_past_capacity_refuses_full_unchanged() {
+    let mut state = CardPunch::init();
+    for _ in 0..CARD_WINDOW_BYTES {
+        let (_, refused, next) = punch_store(state, 0x55);
+        assert_eq!(refused, None);
+        state = next;
+    }
+    let before = CardPunch::window_len(state);
+    let (_, refused, next) = punch_store(state, 0x55);
+    assert_eq!(refused, Some(CARD_PUNCH_FULL));
+    // The shared value is deliberate: one window-full signal, the
+    // operation (store vs feed) disambiguates.
+    assert_eq!(CARD_PUNCH_FULL, CARD_READER_FULL);
+    assert_eq!(next, state);
+    assert_eq!(CardPunch::window_len(state), before);
+}
+
+#[test]
+fn guest_load_from_punch_refuses_write_only() {
+    let (reply, _) = CardPunch::access(CardPunch::init(), UnitReq::new(0, None), 0);
+    assert_eq!(reply.refused(), Some(CARD_WRITE_ONLY));
+    // The shared value is deliberate: one wrong-direction signal, the
+    // device address (punch load vs reader store) disambiguates.
+    assert_eq!(CARD_WRITE_ONLY, CARD_READ_ONLY);
+}
+
+#[test]
+fn punch_boilerplate_reports_single_byte_port() {
+    assert_eq!(CardPunch::size(), 1);
+    assert_eq!(Width::new(1).map(CardPunch::supports_width), Some(true));
+    assert_eq!(Width::new(2).map(CardPunch::supports_width), Some(false));
+}
+
+#[test]
+fn punch_nonzero_offset_refuses_like_ram() {
+    let (reply, _) = CardPunch::access(CardPunch::init(), UnitReq::new(1, Some(0)), 0);
+    assert_eq!(reply.refused(), Some(0xF0));
+}
+
+#[test]
+#[allow(clippy::needless_range_loop)]
+fn punch_traffic_past_the_fold_stays_in_order() {
+    // Fill the window with a wrapping byte run, drain half, store half
+    // more: the fold moves but the surviving order never changes.
+    // SH6/SH8 require index loops; clippy's iterator suggestion is banned.
+    let mut state = CardPunch::init();
+    let mut byte: u8 = 0;
+    let mut first: [u8; CARD_WINDOW_BYTES] = [0; CARD_WINDOW_BYTES];
+    for i in 0..CARD_WINDOW_BYTES {
+        first[i] = byte;
+        let (_, refused, next) = punch_store(state, byte);
+        assert_eq!(refused, None);
+        state = next;
+        byte = if byte == 255 {
+            0
+        } else {
+            byte.saturating_add(1)
+        };
+    }
+    for i in 0..160 {
+        let (got, next) = CardPunch::drain(state);
+        assert_eq!(got, Some(first[i]));
+        state = next;
+    }
+    let mut second: [u8; 160] = [0; 160];
+    for i in 0..160 {
+        second[i] = (i as u8).saturating_add(100);
+        let (_, refused, next) = punch_store(state, second[i]);
+        assert_eq!(refused, None);
+        state = next;
+    }
+    for i in 160..CARD_WINDOW_BYTES {
+        let (got, next) = CardPunch::drain(state);
+        assert_eq!(got, Some(first[i]));
+        state = next;
+    }
+    for i in 0..160 {
+        let (got, next) = CardPunch::drain(state);
+        assert_eq!(got, Some(second[i]));
+        state = next;
+    }
+    assert_eq!(CardPunch::window_len(state), 0);
 }
