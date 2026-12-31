@@ -89,6 +89,33 @@ source temp `adce5dfa5a4745091e120c94ffdc589e0814d6ce` (log SHA-256
 `b149c0c47e0880fe1c4de94346644dfd490854f1ba1fc1509784c2317c53a678`).
 The earlier full Go run failed only because `pwsh` was absent; this passing
 run used a task-owned PowerShell 7.7.1 archive verified against its official
-SHA-256 manifest. Final current-main gates, CI-S19, remote preflight, hosted
-CI, and release queue handoff remain pending at this stage. No SAT proof is
+SHA-256 manifest. At that stage, final current-main gates, CI-S19, remote
+preflight, hosted CI, and release queue handoff remained pending. No SAT proof is
 claimed for the selector.
+
+## Current-main release addendum
+
+The independently reviewed source commit is `7b8a48e6b25b6f76f00e67866eda9bb61bcff95f`
+(tree `a9f18451cee58a17f9e54acd29e20f0ff25d8ab3`). A conflict-free
+merge of main `93f9c13cabd66738db85707ae8a2428e0b1cad52` produced
+`b93e21af0085837ec8f4f9e788aaa5490d634d51` (tree
+`24f53a6150d179c03554eb715466744f6e757666`). Main's intervening
+papers, Rust matrix, and queue-lesson changes do not alter the reviewed
+registry, selector test, workflow, CI-S19, or this receipt. Those blobs are
+byte-identical across the feature and merge commits. The source-bound full
+Go result above therefore applies to the merged source.
+
+On the exact merged tree, CI-S20 reports no new violations (log SHA-256
+`bd2cf611ec1d6b137f89a515aa7b987f37aeceaec0f9c905b6578ce78ce26955`),
+the focused selector suite passes 9/9 (log SHA-256
+`d137c8be3ffe1381a1661848d19be04dffac7d6ec8dff7739d4c2d4e292e02b7`),
+the source boundary is in sync (log SHA-256
+`7f18a34b5c9d08e960c83ae7549337658462b4f76bb466d8da2390c37988a734`),
+and the corpus validator passes 210 cases/328 files (log SHA-256
+`bd4534c6d6cea990ca4c14baa80021b6b582b7725ed21d9ecd94bab44706a979`).
+The validated current-main normal plan SHA-256
+`7e7fd715aba526f61ce2e4e3a6026160a05d20e41330e1e294e8ea9492c26f2a`
+reports zero affected packages and all 33 special jobs true because this
+branch changes the registry itself; that is the expected fail-closed
+self-change control, not an OCaml graph-only plan. CI-S19 exact-head scan,
+remote preflight, hosted CI, and queue handoff remain pending.
