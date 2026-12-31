@@ -178,6 +178,7 @@ export type WarrantExpr =
   | { kind: "ident"; name: string }
   | { kind: "unary"; op: "not" | "-"; expr: WarrantExpr }
   | { kind: "binary"; op: string; left: WarrantExpr; right: WarrantExpr }
+  | { kind: "all"; guards: WarrantExpr[] }
   | { kind: "conditional"; condition: WarrantExpr; thenBranch: WarrantExpr; elseBranch: WarrantExpr }
   | { kind: "match"; expr: WarrantExpr; arms: WarrantMatchArm[] }
   | { kind: "quantified"; quantifier: "forall" | "exists"; binders: WarrantParam[]; body: WarrantExpr }
@@ -766,16 +767,11 @@ export class WarrantParser {
       quantifier = expr.quantifier;
       binders = expr.binders;
       body = expr.body;
-      const refParams = binders.filter((b) => b.refinement);
-      if (refParams.length > 0) {
-        refinement = refParams
-          .map((p) => p.refinement!)
-          .reduce((acc, curr) => ({
-            kind: "binary",
-            op: "and",
-            left: acc,
-            right: curr,
-          }));
+      const guards = binders.flatMap((binder) => binder.refinement === undefined ? [] : [binder.refinement]);
+      [refinement] = guards;
+      if (guards.length > 1) {
+        this.countNode();
+        refinement = { kind: "all", guards };
       }
     }
 
@@ -1209,6 +1205,16 @@ export function evaluateWarrantExpr(expr: WarrantExpr, ctx: EvaluatorContext): u
       return expr.value;
     case "list":
       return expr.items.map((item) => evaluateWarrantExpr(item, childCtx));
+    case "all": {
+      // Claim guards are siblings. Preserve eager evaluation in binder order
+      // and share the work budget without adding a frame to each predicate.
+      let admitted = true;
+      for (const guard of expr.guards) {
+        const guardCtx = guard.kind === "all" ? childCtx : ctx;
+        if (!evaluateWarrantExpr(guard, guardCtx)) admitted = false;
+      }
+      return admitted;
+    }
     case "ident": {
       if (!ctx.env.has(expr.name)) {
         throw new Error(`Unbound identifier '${expr.name}' in model evaluation`);

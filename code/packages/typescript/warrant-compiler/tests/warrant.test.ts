@@ -7,6 +7,7 @@ import {
   tokenizeWarrant,
   parseWarrant,
   evaluateWarrantExpr,
+  type WarrantExpr,
   executeWarrantModule,
   areWarrantValuesEqual,
 } from "../dist/index.js";
@@ -381,6 +382,52 @@ describe("Security, Bounds, and Host Operation Hardening", () => {
     expect(results.length).toBe(1);
     expect(results[0].passed).toBe(true);
     expect(results[0].verdict.status).toBe("pass");
+  });
+
+  it("evaluates wide binder refinements without spending depth on siblings", () => {
+    const guards = Array.from({ length: 66 }, (_, index) => `x${index}: Bool | true`);
+    const mod = parseWarrant(`warrant many_guards
+  claim admit_every_tuple:
+    forall ${guards.join(", ")} . true
+`);
+    const results = executeWarrantModule(mod, {}, { claimSamples: 1 });
+    expect(results[0].passed).toBe(true);
+  });
+
+  it("charges nesting depth for caller-built groups of refinements", () => {
+    let refinement: WarrantExpr = { kind: "bool", value: true };
+    for (let depth = 0; depth < 70; depth++) {
+      refinement = { kind: "all", guards: [refinement] };
+    }
+    const ctx = {
+      models: new Map(),
+      hostOps: {},
+      env: new Map(),
+      depth: 0,
+      budget: { count: 0, limit: 100 },
+    };
+    expect(() => evaluateWarrantExpr(refinement, ctx)).toThrow();
+    expect(ctx.budget.count).toBe(65);
+  });
+
+  it("charges all binder refinements to one work budget", () => {
+    const mod = parseWarrant(`warrant bounded_guards
+  claim reject_tuple:
+    forall a: Bool | false, b: Bool | true . true
+`);
+    const refinement = mod.claims[0].refinement!;
+    const ctx = {
+      models: mod.models,
+      hostOps: {},
+      env: new Map(),
+      depth: 64,
+      budget: { count: 0, limit: 3 },
+    };
+    expect(evaluateWarrantExpr(refinement, ctx)).toBe(false);
+    expect(ctx.budget.count).toBe(3);
+    ctx.budget = { count: 0, limit: 2 };
+    expect(() => evaluateWarrantExpr(refinement, ctx)).toThrow();
+    expect(ctx.budget.count).toBe(3);
   });
 
   it("enforces recursion depth limits on unary expressions and nested types", () => {

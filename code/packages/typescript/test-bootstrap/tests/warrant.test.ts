@@ -7,6 +7,7 @@ import {
   tokenizeWarrant,
   parseWarrant,
   evaluateWarrantExpr,
+  type WarrantExpr,
   executeWarrantModule,
   areWarrantValuesEqual,
 } from "../dist/warrant.js";
@@ -244,6 +245,67 @@ describe("Warrant Evaluator, Pattern Matching, and Resource Limits", () => {
     const results = executeWarrantModule(mod, {});
     expect(results[0].passed).toBe(false);
     expect(results[0].verdict.status).toBe("fail");
+  });
+
+  it("evaluates wide binder refinements without spending depth on siblings", () => {
+    const guards = Array.from({ length: 66 }, (_, index) => `x${index}: Bool | true`);
+    const mod = parseWarrant(`warrant many_guards
+  claim admit_every_tuple:
+    forall ${guards.join(", ")} . true
+`);
+    const results = executeWarrantModule(mod, {}, { claimSamples: 1 });
+    expect(results[0].passed).toBe(true);
+  });
+
+  it("charges nesting depth for caller-built groups of refinements", () => {
+    let refinement: WarrantExpr = { kind: "bool", value: true };
+    for (let depth = 0; depth < 70; depth++) {
+      refinement = { kind: "all", guards: [refinement] };
+    }
+    const ctx = {
+      models: new Map(),
+      hostOps: {},
+      env: new Map(),
+      depth: 0,
+      budget: { count: 0, limit: 100 },
+    };
+    expect(() => evaluateWarrantExpr(refinement, ctx)).toThrow();
+    expect(ctx.budget.count).toBe(65);
+  });
+
+  it("charges all binder refinements to one work budget", () => {
+    const mod = parseWarrant(`warrant bounded_guards
+  claim reject_tuple:
+    forall a: Bool | false, b: Bool | true . true
+`);
+    const refinement = mod.claims[0].refinement!;
+    const ctx = {
+      models: mod.models,
+      hostOps: {},
+      env: new Map(),
+      depth: 64,
+      budget: { count: 0, limit: 3 },
+    };
+    expect(evaluateWarrantExpr(refinement, ctx)).toBe(false);
+    expect(ctx.budget.count).toBe(3);
+    ctx.budget = { count: 0, limit: 2 };
+    expect(() => evaluateWarrantExpr(refinement, ctx)).toThrow();
+    expect(ctx.budget.count).toBe(3);
+  });
+
+  it("enforces a later binder refinement before accepting a sample", () => {
+    const mod = parseWarrant(`warrant claims
+  claim no_candidate:
+    forall a: U8 | a >= 0, unused: Bool, b: U8 | b < 0. a == a
+`);
+    const results = executeWarrantModule(mod, {}, { claimSamples: 1 });
+    expect(results[0].passed).toBe(false);
+    expect(results[0].verdict.status).toBe("fail");
+    const claim = mod.claims[0];
+    expect(claim.refinement).toEqual({
+      kind: "all",
+      guards: [claim.binders[0].refinement, claim.binders[2].refinement],
+    });
   });
 
   it("compares warrant values with areWarrantValuesEqual", () => {
