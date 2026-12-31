@@ -270,6 +270,7 @@ const IF_ICMPLE: u8 = 0xA4; // branch if int1 <= int2
 const GOTO: u8 = 0xA7;      // unconditional branch (2-byte offset)
 
 // ── Misc ───────────────────────────────────────────────────────────────────
+const NOP: u8 = 0x00; // do nothing (1 byte; closes a trailing label target)
 const WIDE: u8 = 0xC4; // prefix for wide-index variants of load/store
 
 // ── Heap / reference ops (Phase 2 — Object[] cons cells) ──────────────────
@@ -2547,6 +2548,14 @@ fn lower_function(
     let mut code: Vec<u8> = Vec::new();
     let mut label_map: HashMap<String, u32> = HashMap::new(); // label → PC
     let mut fixups: Vec<Fixup> = Vec::new();
+    // P0 #24486: whether the next instruction is reachable. A `ret`,
+    // `ret_void`, `trap` (`athrow`), or unconditional `jmp` ends the
+    // block; a `label` reopens it (labels are jump targets). A `jmp`
+    // emitted while unreachable is dead — and when its target is the
+    // trailing merge label it points past the last instruction, which
+    // the verifier rejects (`VerifyError: illegal jump target`). The
+    // dead jump is skipped exactly the way iir-to-llvm skips it.
+    let mut reachable = true;
 
     // Lookup a variable's slot + type, returning an error if not found.
     let lookup_var = |name: &str| -> Result<(u16, JvmType), IIRJvmError> {
@@ -3019,6 +3028,8 @@ fn lower_function(
                 if let Some(Operand::Var(name)) = instr.srcs.first() {
                     label_map.insert(name.clone(), code.len() as u32);
                 }
+                // Labels are jump targets: control resumes here.
+                reachable = true;
                 // No bytes emitted for label
             }
 
@@ -3696,10 +3707,23 @@ fn lower_function(
                         })
                     }
                 };
+                // A `jmp` after a terminator is dead: the block is
+                // already closed, and emitting it risks a branch past
+                // the last instruction. Skipping is semantics-preserving
+                // — unreachable stays unreachable. (The loop increments
+                // `i` at the bottom, so a `continue` must advance it.)
+                if !reachable {
+                    i += 1;
+                    continue;
+                }
                 let opcode_pos = code.len();
                 code.push(GOTO);
                 code.extend_from_slice(&0i16.to_be_bytes()); // placeholder
-                fixups.push(Fixup { opcode_pos, target: label });
+                fixups.push(Fixup {
+                    opcode_pos,
+                    target: label,
+                });
+                reachable = false;
             }
 
             // ── jmp_if_true ───────────────────────────────────────────────────
@@ -3819,6 +3843,9 @@ fn lower_function(
                         });
                     }
                 }
+                // A return terminates the block: anything after it runs
+                // only via a label jump.
+                reachable = false;
             }
 
             // ── ret_void ─────────────────────────────────────────────────────
@@ -3826,6 +3853,7 @@ fn lower_function(
             // Return from a void function.  JVM opcode `return` (0xB1).
             "ret_void" => {
                 code.push(RETURN);
+                reachable = false;
             }
 
             // ── call ──────────────────────────────────────────────────────────
@@ -5525,6 +5553,11 @@ fn lower_function(
                     }
                 };
                 code.extend_from_slice(&lang83_trap_bytes(cp, &kind));
+                // `athrow` terminates the block like a return. Dead code
+                // after it still verifies (no StackMapTable on v49), but
+                // a dead `goto` past the end would not — the `jmp` arm
+                // skips those now that reachability is tracked.
+                reachable = false;
             }
 
             // ── Unknown op ───────────────────────────────────────────────────
@@ -5539,6 +5572,16 @@ fn lower_function(
             }
         }
         i += 1;
+    }
+
+    // P0 #24486: a trailing `label` maps to the end of the code with no
+    // instruction after it — a branch targeting it points past the last
+    // instruction, which the verifier rejects. Close it the way
+    // iir-to-llvm closes its trailing block: one `nop` gives every such
+    // target a real instruction. Unreachable in the
+    // both-branches-return shape, harmless fall-through anywhere else.
+    if func.instructions.last().is_some_and(|i| i.op == "label") {
+        code.push(NOP);
     }
 
     // ── Apply backpatch fixups ─────────────────────────────────────────────
@@ -5588,8 +5631,10 @@ fn lower_function(
     //
     // A JVM method with zero bytecode bytes is invalid.  If the instruction
     // list produced no bytes (e.g. only `label` and `type_assert` instructions),
-    // emit a `return` to be safe.
-    if code.is_empty() {
+    // emit a `return` to be safe. A trailing-`nop` close on a `label`-only
+    // function leaves the same hole (P0 #24486 review), so all-`nop` code
+    // takes the net too.
+    if code.is_empty() || code.iter().all(|&b| b == NOP) {
         code.push(RETURN);
     }
 
