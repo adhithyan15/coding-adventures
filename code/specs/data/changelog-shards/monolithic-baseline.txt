@@ -2492,7 +2492,6 @@ code/packages/mosaic/mosaic-std-controls
 code/packages/mosaic/mosaic-std-foundation
 code/packages/ocaml/ca-capability-analyzer
 code/packages/ocaml/directed-graph
-code/packages/ocaml/graph
 code/packages/ocaml/hamurabi
 code/packages/ocaml/microbenchmark
 code/packages/ocaml/rank-statistics

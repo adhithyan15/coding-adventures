@@ -977,6 +977,11 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    path: "code/packages/ocaml/graph/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     path: "code/packages/rust/iir-to-cil-bytecode/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
