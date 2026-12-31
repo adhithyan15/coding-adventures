@@ -462,6 +462,67 @@ class TestExecuteArithmetic:
 
 
 # ---------------------------------------------------------------------------
+# TestExplicitWrapOps (P0 #24466 slice 1)
+# ---------------------------------------------------------------------------
+
+class TestExplicitWrapOps:
+    """*_wrap ops mask to 8 bits unconditionally — no u8_wrap flag."""
+
+    def test_add_wrap(self):
+        fn = _simple_fn("main",
+            _const("a", 250), _const("b", 10),
+            _i("add_wrap", "c", ["a", "b"]), _ret("c"))
+        assert run(fn) == 4  # 260 & 0xFF, flag off
+
+    def test_sub_wrap(self):
+        fn = _simple_fn("main",
+            _const("a", 0), _const("b", 1),
+            _i("sub_wrap", "c", ["a", "b"]), _ret("c"))
+        assert run(fn) == 255  # -1 & 0xFF, flag off
+
+    def test_mul_wrap(self):
+        fn = _simple_fn("main",
+            _const("a", 16), _const("b", 16),
+            _i("mul_wrap", "c", ["a", "b"]), _ret("c"))
+        assert run(fn) == 0  # 256 & 0xFF, flag off
+
+    def test_div_wrap(self):
+        fn = _simple_fn("main",
+            _const("a", 10), _const("b", 3),
+            _i("div_wrap", "c", ["a", "b"]), _ret("c"))
+        assert run(fn) == 3
+
+    def test_mod_wrap(self):
+        fn = _simple_fn("main",
+            _const("a", 10), _const("b", 3),
+            _i("mod_wrap", "c", ["a", "b"]), _ret("c"))
+        assert run(fn) == 1
+
+    def test_neg_wrap(self):
+        fn = _simple_fn("main",
+            _const("a", 1),
+            _i("neg_wrap", "b", ["a"]), _ret("b"))
+        assert run(fn) == 255
+
+    def test_wrap_matches_flagged_plain_ops(self):
+        # The explicit ops agree with the legacy flag path, so the
+        # compilers can switch emitters without changing semantics.
+        cases = [
+            ("add", "add_wrap", 250, 10),
+            ("sub", "sub_wrap", 0, 1),
+            ("mul", "mul_wrap", 16, 16),
+        ]
+        for plain, wrap, a, b in cases:
+            legacy = _simple_fn("main",
+                _const("x", a), _const("y", b),
+                _i(plain, "c", ["x", "y"]), _ret("c"))
+            explicit = _simple_fn("main",
+                _const("x", a), _const("y", b),
+                _i(wrap, "c", ["x", "y"]), _ret("c"))
+            assert run(explicit) == run(legacy, u8_wrap=True)
+
+
+# ---------------------------------------------------------------------------
 # TestExecuteBitwise
 # ---------------------------------------------------------------------------
 

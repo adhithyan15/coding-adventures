@@ -358,6 +358,49 @@ def handle_neg(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
     return result
 
 
+# --- Explicit 8-bit wrapping arithmetic (P0 #24466 slice 1) ---
+#
+# These mask unconditionally — unlike add/sub/..., which only mask when
+# the VM was built with ``u8_wrap=True``.  Compilers for 8-bit cells
+# (Tetrad registers, Brainfuck cells) must emit these so the flag can
+# be removed; the plain ops then mean unbounded integers everywhere.
+
+
+def _store(vm: VMCore, frame: VMFrame, instr: IIRInstr, result: int) -> int:
+    if instr.dest:
+        frame.assign(instr.dest, result)
+    return result
+
+
+def handle_add_wrap(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
+    return _store(vm, frame, instr,
+                  (frame.resolve(instr.srcs[0]) + frame.resolve(instr.srcs[1])) & 0xFF)
+
+
+def handle_sub_wrap(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
+    return _store(vm, frame, instr,
+                  (frame.resolve(instr.srcs[0]) - frame.resolve(instr.srcs[1])) & 0xFF)
+
+
+def handle_mul_wrap(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
+    return _store(vm, frame, instr,
+                  (frame.resolve(instr.srcs[0]) * frame.resolve(instr.srcs[1])) & 0xFF)
+
+
+def handle_div_wrap(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
+    return _store(vm, frame, instr,
+                  (frame.resolve(instr.srcs[0]) // frame.resolve(instr.srcs[1])) & 0xFF)
+
+
+def handle_mod_wrap(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
+    return _store(vm, frame, instr,
+                  (frame.resolve(instr.srcs[0]) % frame.resolve(instr.srcs[1])) & 0xFF)
+
+
+def handle_neg_wrap(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
+    return _store(vm, frame, instr, (-frame.resolve(instr.srcs[0])) & 0xFF)
+
+
 # --- Bitwise ---
 
 def handle_and(vm: VMCore, frame: VMFrame, instr: IIRInstr) -> Any:
@@ -1629,6 +1672,12 @@ STANDARD_OPCODES: dict[str, Any] = {
     "div": handle_div,
     "mod": handle_mod,
     "neg": handle_neg,
+    "add_wrap": handle_add_wrap,
+    "sub_wrap": handle_sub_wrap,
+    "mul_wrap": handle_mul_wrap,
+    "div_wrap": handle_div_wrap,
+    "mod_wrap": handle_mod_wrap,
+    "neg_wrap": handle_neg_wrap,
     "and": handle_and,
     "or": handle_or,
     "xor": handle_xor,
