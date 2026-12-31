@@ -60,6 +60,122 @@ pub(crate) fn has_canonical_zero_addend(
         && is_zero(c)
 }
 
+// Separate whole subnormal quanta from the exact tail. Comparing the tail
+// with one half is sufficient for a single RNE after signed addition.
+fn split_quantum(value: u64, exponent: i32) -> (u64, std::cmp::Ordering, bool) {
+    use std::cmp::Ordering::Less;
+    if exponent >= 0 {
+        return (value << exponent as u32, Less, false);
+    }
+    let shift = exponent.unsigned_abs();
+    if shift > 64 {
+        return (0, Less, value != 0);
+    }
+    let half = 1u64 << (shift - 1);
+    let tail = value & (half | (half - 1));
+    (
+        value.checked_shr(shift).unwrap_or(0),
+        tail.cmp(&half),
+        tail != 0,
+    )
+}
+
+/// One unsigned significand with a sign and a bit position measured in
+/// least-subnormal units. Each input here came from a finite canonical word.
+#[derive(Clone, Copy)]
+pub(crate) struct TinyTerm {
+    pub significand: u64,
+    pub lsb: i32,
+    pub sign: u8,
+}
+
+impl TinyTerm {
+    fn top(self) -> i32 {
+        self.lsb + bit_length(self.significand) as i32 - 1
+    }
+
+    fn signed(self, value: u64) -> i64 {
+        if self.sign == 0 {
+            value as i64
+        } else {
+            -(value as i64)
+        }
+    }
+}
+
+pub(crate) fn tiny_nonzero_sum(p: TinyTerm, c: TinyTerm, fmt: FloatFormat) -> Option<FloatBits> {
+    use std::cmp::Ordering::{Equal, Greater};
+    let m = fmt.mantissa_bits as i32;
+    let normal = 1u64 << m;
+    let product_top = p.top();
+    let addend_top = c.top();
+    let (whole, comparison, fractional, tail_sign) = if product_top.max(addend_top) > m {
+        // A term >= 2*min_normal requires close, opposite-sign cancellation.
+        if p.sign == c.sign || (product_top - addend_top).abs() > 1 {
+            return None;
+        }
+        // Align without losing low bits. Near-leading alignment fits 49 bits.
+        let lsb = p.lsb.min(c.lsb);
+        let difference =
+            p.signed(p.significand << (p.lsb - lsb)) + c.signed(c.significand << (c.lsb - lsb));
+        if difference == 0 {
+            return Some(make_zero(0, fmt));
+        }
+        let magnitude = difference.unsigned_abs();
+        if lsb + bit_length(magnitude) as i32 - 1 >= m {
+            return None;
+        }
+        let sign = u8::from(difference < 0);
+        let (whole, tail, fractional) = split_quantum(magnitude, lsb);
+        (
+            if sign == 0 {
+                whole as i64
+            } else {
+                -(whole as i64)
+            },
+            tail,
+            fractional,
+            sign,
+        )
+    } else {
+        // Both whole terms are bounded. The addend has no fractional tail.
+        let (whole, comparison, fractional) = split_quantum(p.significand, p.lsb);
+        let sum = p.signed(whole) + c.signed(c.significand << c.lsb);
+        let magnitude = sum.unsigned_abs();
+        if magnitude > normal
+            || (magnitude == normal && (!fractional || (sum < 0) == (p.sign != 0)))
+        {
+            return None;
+        }
+        (sum, comparison, fractional, p.sign)
+    };
+
+    // When an opposite-signed fraction pulls past half a unit, the nearest
+    // integer lies toward the tail. Zero keeps the exact result's sign.
+    let negative = whole < 0 || (whole == 0 && fractional && tail_sign != 0);
+    let away = comparison == Greater || (comparison == Equal && whole & 1 != 0);
+    let rounded = if away {
+        whole + if tail_sign == 0 { 1 } else { -1 }
+    } else {
+        whole
+    };
+    let magnitude = rounded.unsigned_abs();
+    Some(FloatBits {
+        sign: u8::from(negative),
+        exponent: int_to_bits_msb(u64::from(magnitude == normal), fmt.exponent_bits),
+        mantissa: int_to_bits_msb(magnitude & (normal - 1), fmt.mantissa_bits),
+        fmt,
+    })
+}
+
+pub(crate) fn same_canonical_fma_format(
+    a: &FloatBits,
+    b: &FloatBits,
+    c: &FloatBits,
+    format: FloatFormat,
+) -> bool {
+    matches!(format, FP32 | FP16 | BF16) && [a, b, c].iter().all(|value| value.fmt == format)
+}
 /// Computes `a * b + c` with a single rounding step (fused multiply-add).
 ///
 /// # Worked example: FMA(1.5, 2.0, 0.25) in FP32
@@ -196,6 +312,22 @@ pub fn fp_fma(a: &FloatBits, b: &FloatBits, c: &FloatBits) -> FloatBits {
         mant_c |= 1u64 << fmt.mantissa_bits;
     } else {
         exp_c = 1;
+    }
+
+    if mant_c != 0 && same_canonical_fma_format(a, b, c, fmt) {
+        let p = TinyTerm {
+            significand: product,
+            lsb: product_exp - product_leading as i32 + fmt.mantissa_bits as i32 - 1,
+            sign: product_sign,
+        };
+        let c = TinyTerm {
+            significand: mant_c,
+            lsb: exp_c - 1,
+            sign: c.sign,
+        };
+        if let Some(tiny) = tiny_nonzero_sum(p, c, fmt) {
+            return tiny;
+        }
     }
 
     let exp_diff = product_exp - exp_c;

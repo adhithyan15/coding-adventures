@@ -57,7 +57,7 @@
 //! clock edge.
 
 use crate::formats::{FloatFormat, FloatBits, make_nan, make_inf, make_zero};
-use crate::fma::has_canonical_zero_addend;
+use crate::fma::{has_canonical_zero_addend, same_canonical_fma_format, tiny_nonzero_sum, TinyTerm};
 use crate::fp_adder::align_significand;
 use crate::fp_multiplier::pack_subnormal_product;
 use crate::ieee754::{bits_msb_to_int, int_to_bits_msb, is_nan, is_inf, is_zero, bit_length};
@@ -101,6 +101,7 @@ struct StageData {
     product_exp: i32,
     c_aligned: u64,
     canonical_zero_addend: bool,
+    canonical_nonzero_addend: bool,
 }
 
 
@@ -713,6 +714,7 @@ impl PipelinedFMA {
             exp_a, exp_b, mant_a, mant_b,
             exp_c, mant_c,
             canonical_zero_addend: has_canonical_zero_addend(a, b, c, f),
+            canonical_nonzero_addend: mant_c != 0 && same_canonical_fma_format(a, b, c, f),
             ..Default::default()
         }
     }
@@ -751,6 +753,7 @@ impl PipelinedFMA {
         StageData {
             product_sign: data.product_sign, c_sign: data.c_sign,
             product, product_exp, product_leading,
+            canonical_nonzero_addend: data.canonical_nonzero_addend,
             exp_c: data.exp_c, mant_c: data.mant_c,
             ..Default::default()
         }
@@ -765,6 +768,24 @@ impl PipelinedFMA {
         let product_exp = data.product_exp;
         let product_leading = data.product_leading;
         let mant_c = data.mant_c;
+
+        if data.canonical_nonzero_addend {
+            let p = TinyTerm {
+                significand: product,
+                lsb: product_exp - product_leading as i32 + f.mantissa_bits as i32 - 1,
+                sign: data.product_sign,
+            };
+            let c = TinyTerm {
+                significand: mant_c,
+                lsb: data.exp_c - 1,
+                sign: data.c_sign,
+            };
+            if let Some(tiny) = tiny_nonzero_sum(p, c, f) {
+                // Select the existing bypass register. It retires at the
+                // normal stage and cannot change stream order or latency.
+                return StageData { special: Some(tiny), ..Default::default() };
+            }
+        }
 
         let exp_diff = product_exp - data.exp_c;
 
