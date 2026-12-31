@@ -25,6 +25,11 @@ pub const HOST_ECALL_WRITE_I64: u32 = 2;
 pub const HOST_ECALL_WRITE_BYTE: u32 = 3;
 /// Read one host input byte into `a1:a0`, or return `-1` on end of input.
 pub const HOST_ECALL_READ_BYTE: u32 = 4;
+/// Trap the guest with the LANG83 kind id in `a0`, halting like `EXIT`.
+/// Backends lower checked operations to this service so an overflow (or
+/// any defined trap) terminates the program observably instead of
+/// wrapping silently.
+pub const HOST_ECALL_TRAP: u32 = 14;
 /// Add f64 bit pairs in `a1:a0` and `a3:a2`, returning bits in `a1:a0`.
 pub const HOST_ECALL_F64_ADD: u32 = 5;
 /// Subtract f64 bit pairs in `a1:a0` and `a3:a2`, returning bits in `a1:a0`.
@@ -57,6 +62,9 @@ pub enum HostEvent {
     WriteByte(u8),
     ReadByte(i32),
     Exit(i32),
+    /// A checked operation trapped: the LANG83 kind id from `a0`
+    /// (`twig_runtime.c` `TWIG_TRAP_KINDS`, 1-based).
+    Trap(u32),
 }
 
 /// Complete RISC-V simulator with registers, memory, CSR file, and PC.
@@ -162,6 +170,13 @@ impl RiscVSimulator {
                     let code = self.regs.read(HOST_ECALL_ARGUMENT_LOW_REGISTER) as i32;
                     self.host_events.push(HostEvent::Exit(code));
                     self.exit_code = Some(code);
+                    self.halted = true;
+                    return mnemonic;
+                }
+                HOST_ECALL_TRAP => {
+                    let kind = self.regs.read(HOST_ECALL_ARGUMENT_LOW_REGISTER);
+                    self.host_events.push(HostEvent::Trap(kind));
+                    self.exit_code = Some(kind as i32);
                     self.halted = true;
                     return mnemonic;
                 }

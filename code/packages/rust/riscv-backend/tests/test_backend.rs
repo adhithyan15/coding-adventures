@@ -2811,3 +2811,100 @@ fn compares_two_spilled_wide_pairs_under_mixed_width_pressure() {
     ];
     assert_eq!(compile_and_run(&cir), 1);
 }
+
+fn ovf_case(op: &str, a: i64, b: i64) -> Vec<CIRInstr> {
+    vec![
+        ci(
+            "const_i64",
+            Some("a"),
+            vec![CIROperand::Int(a)],
+            "i64",
+        ),
+        ci(
+            "const_i64",
+            Some("b"),
+            vec![CIROperand::Int(b)],
+            "i64",
+        ),
+        ci(
+            op,
+            Some("r"),
+            vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+            "i64",
+        ),
+        ci("ret_i64", None, vec![CIROperand::Var("r".into())], "i64"),
+    ]
+}
+
+fn neg_case(a: i64) -> Vec<CIRInstr> {
+    vec![
+        ci("const_i64", Some("a"), vec![CIROperand::Int(a)], "i64"),
+        ci(
+            "i64_neg_ovf",
+            Some("r"),
+            vec![CIROperand::Var("a".into())],
+            "i64",
+        ),
+        ci("ret_i64", None, vec![CIROperand::Var("r".into())], "i64"),
+    ]
+}
+
+fn compile_and_trap(cir: &[CIRInstr]) -> String {
+    let binary = compile(&ctx("main", &[], "i32"), cir).expect("lowering");
+    match run_binary(&binary, &[]) {
+        Ok(run) => panic!("expected a trap, ran to {run:?}"),
+        Err(BackendError::Trap { kind }) => kind,
+        Err(other) => panic!("expected a trap, got {other:?}"),
+    }
+}
+
+#[test]
+fn checked_add_traps_on_overflow() {
+    assert_eq!(
+        compile_and_trap(&ovf_case("i64_add_ovf", i64::MAX, 1)),
+        "Trap.Overflow"
+    );
+    assert_eq!(
+        compile_and_trap(&ovf_case("i64_add_ovf", i64::MIN, -1)),
+        "Trap.Overflow"
+    );
+}
+
+#[test]
+fn checked_add_computes_otherwise() {
+    assert_eq!(compile_and_run(&ovf_case("i64_add_ovf", 3, 4)), 7);
+    assert_eq!(compile_and_run(&ovf_case("i64_add_ovf", 1, 1)), 2);
+    assert_eq!(compile_and_run(&ovf_case("i64_add_ovf", -5, 5)), 0);
+    assert_eq!(compile_and_run(&ovf_case("i64_add_ovf", i64::MAX, 0)), -1);
+}
+
+#[test]
+fn checked_sub_traps_on_overflow() {
+    assert_eq!(
+        compile_and_trap(&ovf_case("i64_sub_ovf", i64::MIN, 1)),
+        "Trap.Overflow"
+    );
+    assert_eq!(
+        compile_and_trap(&ovf_case("i64_sub_ovf", i64::MAX, -1)),
+        "Trap.Overflow"
+    );
+}
+
+#[test]
+fn checked_sub_computes_otherwise() {
+    assert_eq!(compile_and_run(&ovf_case("i64_sub_ovf", 5, 3)), 2);
+    assert_eq!(compile_and_run(&ovf_case("i64_sub_ovf", 3, 5)), -2);
+    assert_eq!(compile_and_run(&ovf_case("i64_sub_ovf", i64::MIN, 0)), 0);
+}
+
+#[test]
+fn checked_neg_traps_only_on_min() {
+    assert_eq!(compile_and_trap(&neg_case(i64::MIN)), "Trap.Overflow");
+}
+
+#[test]
+fn checked_neg_computes_otherwise() {
+    assert_eq!(compile_and_run(&neg_case(5)), -5);
+    assert_eq!(compile_and_run(&neg_case(0)), 0);
+    assert_eq!(compile_and_run(&neg_case(-7)), 7);
+}

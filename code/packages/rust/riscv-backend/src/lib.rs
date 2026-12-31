@@ -23,7 +23,7 @@ use riscv_simulator::{
     HostEvent, RiscVSimulator, HOST_ECALL_EXIT, HOST_ECALL_F64_ADD, HOST_ECALL_F64_CMP,
     HOST_ECALL_F64_DIV, HOST_ECALL_F64_FLOOR, HOST_ECALL_F64_MUL, HOST_ECALL_F64_SUB,
     HOST_ECALL_F64_TO_I64_TRUNC, HOST_ECALL_I64_TO_F64, HOST_ECALL_READ_BYTE,
-    HOST_ECALL_SERVICE_REGISTER, HOST_ECALL_WRITE_BYTE, HOST_ECALL_WRITE_F64,
+    HOST_ECALL_SERVICE_REGISTER, HOST_ECALL_TRAP, HOST_ECALL_WRITE_BYTE, HOST_ECALL_WRITE_F64,
     HOST_ECALL_WRITE_I64,
 };
 use vm_core::value::Value;
@@ -119,7 +119,30 @@ pub enum BackendError {
     BranchOutOfRange { label: String, offset: i64 },
     CallOutOfRange { function: String, offset: i64 },
     ExecutionDidNotHalt { steps: usize },
+    /// The guest trapped through `HOST_ECALL_TRAP`: checked arithmetic
+    /// (or another defined trap) fired. `kind` is the LANG83 trap name
+    /// (`"Trap.Overflow"`), resolved from the kind id at trap time.
+    Trap { kind: String },
 }
+
+/// The LANG83 trap names by kind id (1-based), mirroring
+/// `TWIG_TRAP_KINDS` in `twig-aot/runtime/twig_runtime.c`. The backend
+/// passes ids to the `HOST_ECALL_TRAP` service and resolves names here,
+/// so every engine spells the same trap the same way.
+const TRAP_KIND_NAMES: [&str; 8] = [
+    "Trap.Bounds",
+    "Trap.Null",
+    "Trap.DivZero",
+    "Trap.ConvRange",
+    "Trap.Overflow",
+    "Trap.User",
+    "Trap.Unbound",
+    "Trap.Type",
+];
+
+/// The LANG83 kind id for `Trap.Overflow`, the only trap checked
+/// integer arithmetic raises.
+const TRAP_OVERFLOW_ID: u32 = 5;
 
 impl fmt::Display for BackendError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -169,6 +192,7 @@ impl fmt::Display for BackendError {
                 f,
                 "riscv-backend: simulator did not halt within {steps} steps"
             ),
+            Self::Trap { kind } => write!(f, "riscv-backend: guest trapped: {kind}"),
         }
     }
 }
@@ -377,6 +401,19 @@ pub fn run_binary_with_input(
             steps: result.steps,
         });
     }
+    if let Some(kind) = simulator.host_events.iter().find_map(|event| match event {
+        HostEvent::Trap(id) => Some(
+            TRAP_KIND_NAMES
+                .get(id.saturating_sub(1) as usize)
+                .unwrap_or(&"Trap.Unknown")
+                .to_string(),
+        ),
+        HostEvent::WriteI64(_) | HostEvent::WriteByte(_) | HostEvent::ReadByte(_) | HostEvent::Exit(_) => {
+            None
+        }
+    }) {
+        return Err(BackendError::Trap { kind });
+    }
     Ok(RunResult {
         return_value: simulator.regs.read(A0 as usize) as i32,
         return_value_high: simulator.regs.read(A1 as usize),
@@ -387,7 +424,10 @@ pub fn run_binary_with_input(
             .iter()
             .filter_map(|event| match event {
                 HostEvent::WriteI64(value) => Some(*value),
-                HostEvent::WriteByte(_) | HostEvent::ReadByte(_) | HostEvent::Exit(_) => None,
+                HostEvent::WriteByte(_)
+                | HostEvent::ReadByte(_)
+                | HostEvent::Exit(_)
+                | HostEvent::Trap(_) => None,
             })
             .collect(),
         byte_output: simulator
@@ -395,7 +435,10 @@ pub fn run_binary_with_input(
             .iter()
             .filter_map(|event| match event {
                 HostEvent::WriteByte(value) => Some(*value),
-                HostEvent::WriteI64(_) | HostEvent::ReadByte(_) | HostEvent::Exit(_) => None,
+                HostEvent::WriteI64(_)
+                | HostEvent::ReadByte(_)
+                | HostEvent::Exit(_)
+                | HostEvent::Trap(_) => None,
             })
             .collect(),
         exit_code: simulator.exit_code,
@@ -995,6 +1038,16 @@ impl Lowerer {
         if let Some(ty) = op.strip_prefix("mov_") {
             self.require_scalar_type(ty, op)?;
             return self.lower_move(instr, ty, op);
+        }
+
+        // Checked integer ops trap `Trap.Overflow` instead of wrapping.
+        // `i64_mul_ovf` is not here yet: it needs a 64-bit multiply
+        // overflow check, a separate design (see #24454).
+        match op {
+            "i64_add_ovf" => return self.lower_checked_add(instr, op),
+            "i64_sub_ovf" => return self.lower_checked_sub(instr, op),
+            "i64_neg_ovf" => return self.lower_checked_neg(instr, op),
+            _ => {}
         }
 
         for family in ["add", "sub", "mul", "div", "mod", "and", "or", "xor", "shl", "shr"] {
@@ -2474,6 +2527,142 @@ impl Lowerer {
         self.sub_or_extend_high(hi, rhs, signed);
         self.words
             .push(encode_sltu(SCRATCH_REGISTER, lhs_lo, rhs.low()));
+        self.words.push(encode_sub(hi, hi, SCRATCH_REGISTER));
+        Ok(())
+    }
+
+    /// Emit the `HOST_ECALL_TRAP` sequence: `a0` carries the LANG83 kind
+    /// id, `a7` the service, and the simulator halts the guest.
+    fn emit_trap(&mut self, kind_id: u32) {
+        self.load_constant(A0, kind_id);
+        self.load_constant(HOST_ECALL_SERVICE_REGISTER as u32, HOST_ECALL_TRAP);
+        self.words.push(encode_ecall());
+    }
+
+    /// The true high word of a signed source in a register: the pair's
+    /// `hi`, or the sign extension of a word-sized value materialized
+    /// into an env-tracked temporary (never a scratch register: the
+    /// overflow check below reads both highs while writing scratch).
+    fn signed_high_word(
+        &mut self,
+        location: ValueLocation,
+        tag: &str,
+    ) -> Result<u32, BackendError> {
+        match location {
+            ValueLocation::Pair { hi, .. } => Ok(hi),
+            ValueLocation::Word(register) => {
+                let name = self.internal_label(&format!("ovf_high_{tag}"));
+                let tmp = self.allocate(&name)?;
+                self.words.push(encode_srai(tmp, register, 31));
+                Ok(tmp)
+            }
+            ValueLocation::Spill { .. } | ValueLocation::PairSpill { .. } => {
+                unreachable!("wide lowering must materialize a spill slot")
+            }
+        }
+    }
+
+    /// The shared overflow check for `add`/`sub` over signed pairs: with
+    /// the sum (or difference) in `(lo, hi)`, trap unless the check
+    /// passes. For addition the operand signs must differ to rule out
+    /// overflow (`ok_when_differ`); for subtraction equal signs rule
+    /// it out. Either way, a surviving candidate must then keep the
+    /// first operand's sign.
+    fn emit_signed_overflow_check(
+        &mut self,
+        a_hi: u32,
+        b_hi: u32,
+        sum_hi: u32,
+        ok_when_differ: bool,
+    ) {
+        let ok = self.internal_label("no_overflow");
+        self.words.push(encode_xor(SCRATCH_REGISTER, a_hi, b_hi));
+        self.words
+            .push(encode_slt(SCRATCH_REGISTER, SCRATCH_REGISTER, X0_ZERO));
+        let first = if ok_when_differ {
+            BranchKind::NeZero { rs1: SCRATCH_REGISTER }
+        } else {
+            BranchKind::EqZero { rs1: SCRATCH_REGISTER }
+        };
+        self.record_named_branch(ok.clone(), first);
+        // Same signs: the result must keep the first operand's sign.
+        self.words.push(encode_xor(
+            SECOND_SCRATCH_REGISTER,
+            sum_hi,
+            a_hi,
+        ));
+        self.words.push(encode_slt(
+            SECOND_SCRATCH_REGISTER,
+            SECOND_SCRATCH_REGISTER,
+            X0_ZERO,
+        ));
+        self.record_named_branch(ok.clone(), BranchKind::EqZero { rs1: SECOND_SCRATCH_REGISTER });
+        self.emit_trap(TRAP_OVERFLOW_ID);
+        self.mark_label(ok);
+    }
+
+    /// `i64_add_ovf`: the `lower_wide_add` sum, then the overflow check.
+    /// The sum sequence is duplicated (not shared) so the check reads
+    /// the exact words the addition leaves behind.
+    fn lower_checked_add(&mut self, instr: &CIRInstr, op: &str) -> Result<(), BackendError> {
+        let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, op)? else {
+            unreachable!("dest_pair always returns a pair")
+        };
+        let lhs = self.wide_var_location(instr, 0, op)?;
+        let rhs = self.wide_var_location(instr, 1, op)?;
+        let lhs_lo = lhs.low();
+        self.words.push(encode_add(lo, lhs_lo, rhs.low()));
+        self.words.push(encode_sltu(SCRATCH_REGISTER, lo, lhs_lo));
+        self.copy_or_extend_high(hi, lhs, true);
+        self.words.push(encode_add(hi, hi, SCRATCH_REGISTER));
+        self.add_or_extend_high(hi, rhs, true);
+        let a_hi = self.signed_high_word(lhs, "add_a")?;
+        let b_hi = self.signed_high_word(rhs, "add_b")?;
+        self.emit_signed_overflow_check(a_hi, b_hi, hi, true);
+        Ok(())
+    }
+
+    /// `i64_sub_ovf`: the `lower_wide_sub` difference, then the check.
+    fn lower_checked_sub(&mut self, instr: &CIRInstr, op: &str) -> Result<(), BackendError> {
+        let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, op)? else {
+            unreachable!("dest_pair always returns a pair")
+        };
+        let lhs = self.wide_var_location(instr, 0, op)?;
+        let rhs = self.wide_var_location(instr, 1, op)?;
+        let lhs_lo = lhs.low();
+        self.words.push(encode_sub(lo, lhs_lo, rhs.low()));
+        self.copy_or_extend_high(hi, lhs, true);
+        self.sub_or_extend_high(hi, rhs, true);
+        self.words
+            .push(encode_sltu(SCRATCH_REGISTER, lhs_lo, rhs.low()));
+        self.words.push(encode_sub(hi, hi, SCRATCH_REGISTER));
+        let a_hi = self.signed_high_word(lhs, "sub_a")?;
+        let b_hi = self.signed_high_word(rhs, "sub_b")?;
+        self.emit_signed_overflow_check(a_hi, b_hi, hi, false);
+        Ok(())
+    }
+
+    /// `i64_neg_ovf`: only `MIN` overflows. `lo != 0` or `hi != MIN_HI`
+    /// reaches the plain two-word negation; otherwise the guest traps.
+    fn lower_checked_neg(&mut self, instr: &CIRInstr, op: &str) -> Result<(), BackendError> {
+        let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, op)? else {
+            unreachable!("dest_pair always returns a pair")
+        };
+        let value = self.wide_var_location(instr, 0, op)?;
+        let value_lo = value.low();
+        let ok = self.internal_label("neg_no_overflow");
+        self.record_named_branch(ok.clone(), BranchKind::NeZero { rs1: value_lo });
+        let value_hi = self.signed_high_word(value, "neg")?;
+        self.load_constant(SCRATCH_REGISTER, 0x8000_0000);
+        self.words
+            .push(encode_xor(SCRATCH_REGISTER, value_hi, SCRATCH_REGISTER));
+        self.record_named_branch(ok.clone(), BranchKind::NeZero { rs1: SCRATCH_REGISTER });
+        self.emit_trap(TRAP_OVERFLOW_ID);
+        self.mark_label(ok);
+        self.words.push(encode_sub(lo, X0_ZERO, value_lo));
+        self.words
+            .push(encode_sltu(SCRATCH_REGISTER, X0_ZERO, value_lo));
+        self.words.push(encode_sub(hi, X0_ZERO, value_hi));
         self.words.push(encode_sub(hi, hi, SCRATCH_REGISTER));
         Ok(())
     }
