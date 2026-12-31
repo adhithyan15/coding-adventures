@@ -16,7 +16,7 @@ const BYTE_VALUES = 256;
 const NO_MATCH = -1;
 
 type Pattern = Pick<TokenDefinition, "pattern" | "isRegex">;
-type Limit = "definitions" | "operations" | "states" | "work";
+type Limit = "definitions" | "operations" | "states" | "work" | "replay";
 
 export class ByteTokenMachineError extends Error {
   constructor(readonly kind: Limit) {
@@ -172,15 +172,51 @@ class Determinizer {
 }
 
 /**
+ * Only non-accepting states reachable after a checkpoint can be replayed.
+ * A later accepting state resets the distance. A cycle in this subgraph
+ * would let a failing token inspect arbitrarily far beyond its checkpoint.
+ */
+function maximumReplay(states: readonly ClosedState[]): number {
+  const depths = new Int32Array(states.length);
+  function depth(index: number): number {
+    const state = states[index];
+    if (state.accepted !== NO_MATCH) return 0;
+    const cached = depths[index];
+    if (cached === -1) throw new ByteTokenMachineError("replay");
+    if (cached > 0) return cached;
+    depths[index] = -1;
+    let bound = 1;
+    for (const { target } of state.transitions) {
+      bound = Math.max(bound, 1 + depth(target));
+    }
+    depths[index] = bound;
+    return bound;
+  }
+
+  let bound = 0;
+  for (const state of states) {
+    if (state.accepted === NO_MATCH) continue;
+    for (const { target } of state.transitions) {
+      bound = Math.max(bound, depth(target));
+    }
+  }
+  return bound;
+}
+
+/**
  * Emit executable TypeScript for one ordered token decision. The generated
  * functions contain numeric state cases and byte comparisons, with no
  * imports or runtime pattern parsing.
  */
-export function compileByteTokenMachineSource(definitions: readonly Pattern[]): string {
+export function compileByteTokenMachineSource(
+  definitions: readonly Pattern[],
+  { requireBoundedReplay = false }: { readonly requireBoundedReplay?: boolean } = {},
+): string {
   const states = new Determinizer(joinPatterns(definitions)).build();
   const lines = [
     "// AUTO-GENERATED FILE - DO NOT EDIT",
     "export const BYTE_TOKEN_START = 0;",
+    ...(requireBoundedReplay ? ["export const BYTE_TOKEN_MAX_REPLAY = " + maximumReplay(states) + ";"] : []),
     "",
     "export function acceptedByteToken(state: number): number {",
     "  switch (state) {",

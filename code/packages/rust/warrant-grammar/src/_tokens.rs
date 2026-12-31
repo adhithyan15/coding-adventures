@@ -309,7 +309,77 @@ pub fn token_grammar() -> TokenGrammar {
         reserved_keywords: vec![],
         escapes: None,
         error_definitions: vec![],
-        groups: HashMap::new(),
+        groups: {
+            let mut __map: HashMap<String, PatternGroup> = HashMap::new();
+            let mut __g_layout_capture = PatternGroup { name: r#"layout_capture"#.to_string(), definitions: vec![
+                    TokenDefinition {
+                        name: r#"LAYOUT_BYTES"#.to_string(),
+                        pattern: r#"b"[^"\r\n]*"?"#.to_string(),
+                        is_regex: true,
+                        line_number: 83,
+                        alias: None,
+                        guard: Default::default(),
+                    },
+                    TokenDefinition {
+                        name: r#"LAYOUT_CLOSED_TEXT"#.to_string(),
+                        pattern: r#""(?:[^"\\\r\n]|\\[^\r\n])*""#.to_string(),
+                        is_regex: true,
+                        line_number: 84,
+                        alias: None,
+                        guard: Default::default(),
+                    },
+                    TokenDefinition {
+                        name: r#"LAYOUT_OPEN_TEXT"#.to_string(),
+                        pattern: r#""(?:[^"\\\r\n]|\\[^\r\n])*\\?"#.to_string(),
+                        is_regex: true,
+                        line_number: 85,
+                        alias: None,
+                        guard: Default::default(),
+                    },
+                    TokenDefinition {
+                        name: r#"LAYOUT_HEX"#.to_string(),
+                        pattern: r#"0x[A-Za-z0-9]*"#.to_string(),
+                        is_regex: true,
+                        line_number: 86,
+                        alias: None,
+                        guard: Default::default(),
+                    },
+                    TokenDefinition {
+                        name: r#"LAYOUT_NUMBER"#.to_string(),
+                        pattern: r#"[0-9]+(?:u64|u32|u16|i64|i32|i16|u8|i8)?"#.to_string(),
+                        is_regex: true,
+                        line_number: 87,
+                        alias: None,
+                        guard: Default::default(),
+                    },
+                    TokenDefinition {
+                        name: r#"LAYOUT_WORD"#.to_string(),
+                        pattern: r#"[A-Za-z_][A-Za-z0-9_]*"#.to_string(),
+                        is_regex: true,
+                        line_number: 88,
+                        alias: None,
+                        guard: Default::default(),
+                    },
+                    TokenDefinition {
+                        name: r#"LAYOUT_DOT_DOT"#.to_string(),
+                        pattern: r#".."#.to_string(),
+                        is_regex: false,
+                        line_number: 89,
+                        alias: None,
+                        guard: Default::default(),
+                    },
+                    TokenDefinition {
+                        name: r#"LAYOUT_COLON_COLON"#.to_string(),
+                        pattern: r#"::"#.to_string(),
+                        is_regex: false,
+                        line_number: 90,
+                        alias: None,
+                        guard: Default::default(),
+                    },
+                ] };
+            __map.insert(r#"layout_capture"#.to_string(), __g_layout_capture);
+            __map
+        },
         case_sensitive: true,
         version: 0,
         case_insensitive: false,

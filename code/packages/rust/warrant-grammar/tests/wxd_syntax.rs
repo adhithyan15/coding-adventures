@@ -198,7 +198,7 @@ fn the_canonical_token_and_grammar_files_match_the_reviewed_revision() {
     let grammar = include_str!("../../../../grammars/warrant/warrant.grammar");
     assert_eq!(
         sha256_hex(tokens.as_bytes()),
-        "a80a9e344476113bcf8249ec777047335b4eb2b5ca36f7e08d56c60da95e36c9"
+        "70417e8b13311ff75a4daafeb8413c7e370361cba22b02c373da3cdc7ce25af6"
     );
     assert_eq!(
         sha256_hex(grammar.as_bytes()),

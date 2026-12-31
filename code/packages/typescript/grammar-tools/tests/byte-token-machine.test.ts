@@ -131,3 +131,16 @@ test("catalogue, graph, state and construction-work limits fail closed", () => {
   const manyRanges = Array.from({ length: 128 }, () => regex("[ACEGIKMOQSUWYacegikmoqsuwy]{32}"));
   assert.throws(() => compileByteTokenMachineSource(manyRanges), { kind: "work" });
 });
+
+test("layout compilation proves a finite checkpoint replay bound", async () => {
+  const options = { requireBoundedReplay: true };
+  const bounded = await load(compileByteTokenMachineSource([regex("[0-9]+(?:u64)?"), regex("[a-z]+")], options));
+  assert.equal(Reflect.get(bounded, "BYTE_TOKEN_MAX_REPLAY"), 2);
+  assert.throws(
+    () => compileByteTokenMachineSource([regex("a+b"), literal("a")], options),
+    { kind: "replay" },
+  );
+  // A long path before any checkpoint can stop with no match and no replay.
+  const first = await load(compileByteTokenMachineSource([regex("a+b")], options));
+  assert.equal(Reflect.get(first, "BYTE_TOKEN_MAX_REPLAY"), 0);
+});

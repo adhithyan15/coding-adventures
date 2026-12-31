@@ -76,3 +76,15 @@ keywords:
   or
   true
   false
+
+# Private raw capture catalogue for the generated VER04b layout reader.
+# The default syntax rules above still determine which literals can parse.
+group layout_capture:
+  LAYOUT_BYTES = /b"[^"\r\n]*"?/
+  LAYOUT_CLOSED_TEXT = /"(?:[^"\\\r\n]|\\[^\r\n])*"/
+  LAYOUT_OPEN_TEXT = /"(?:[^"\\\r\n]|\\[^\r\n])*\\?/
+  LAYOUT_HEX = /0x[A-Za-z0-9]*/
+  LAYOUT_NUMBER = /[0-9]+(?:u64|u32|u16|i64|i32|i16|u8|i8)?/
+  LAYOUT_WORD = /[A-Za-z_][A-Za-z0-9_]*/
+  LAYOUT_DOT_DOT = ".."
+  LAYOUT_COLON_COLON = "::"
