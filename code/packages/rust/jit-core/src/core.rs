@@ -516,6 +516,7 @@ mod tests {
     use super::*;
     use interpreter_ir::{IIRInstr, IIRFunction, IIRModule, Operand};
     use crate::backend::NullBackend;
+    use crate::generic_jit::GenericCirJit;
 
     fn simple_module() -> IIRModule {
         let fn_ = IIRFunction::new(
@@ -574,6 +575,75 @@ mod tests {
         let module = simple_module();
         let ok = jit.compile(&mut vm, &module, "nonexistent").unwrap();
         assert!(!ok);
+    }
+
+    /// P0 #21482: every fallback-family shape the GenericCirJit backend
+    /// learned compiles and reports `is_compiled` — except user-function
+    /// `call`, which still falls back (pinned here until calls are
+    /// supported; the interpreter tier runs them).
+    fn bitwise_module() -> IIRModule {
+        let mut m = IIRModule::new("test", "test");
+        for (name, op, hint) in [
+            ("band", "and", "u8"),
+            ("bor", "or", "u8"),
+            ("bxor", "xor", "u8"),
+            ("bnot", "not", "u8"),
+            ("bshl", "shl", "u8"),
+            ("bshr", "shr", "u8"),
+        ] {
+            // `not` is unary; every other family here is binary.
+            let srcs = if op == "not" {
+                vec![Operand::Var("a".into())]
+            } else {
+                vec![Operand::Var("a".into()), Operand::Var("b".into())]
+            };
+            m.add_or_replace(IIRFunction::new(
+                name,
+                vec![("a".into(), "u8".into()), ("b".into(), "u8".into())],
+                "u8",
+                vec![
+                    IIRInstr::new(op, Some("r".into()), srcs, hint),
+                    IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "u8"),
+                ],
+            ));
+        }
+        m.add_or_replace(IIRFunction::new(
+            "caller",
+            vec![],
+            "u8",
+            vec![
+                IIRInstr::new(
+                    "call",
+                    Some("r".into()),
+                    vec![Operand::Var("band".into())],
+                    "u8",
+                ),
+                IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "u8"),
+            ],
+        ));
+        m
+    }
+
+    #[test]
+    fn fallback_families_report_is_compiled() {
+        let mut vm = VMCore::new();
+        let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
+        let module = bitwise_module();
+        for name in ["band", "bor", "bxor", "bnot", "bshl", "bshr"] {
+            let ok = jit.compile(&mut vm, &module, name).unwrap();
+            assert!(ok, "{name} compiles");
+            assert!(jit.is_compiled(name), "{name} reports compiled");
+        }
+    }
+
+    #[test]
+    fn user_call_still_falls_back() {
+        let mut vm = VMCore::new();
+        let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
+        let module = bitwise_module();
+        let ok = jit.compile(&mut vm, &module, "caller").unwrap();
+        assert!(!ok, "user-function call falls back");
+        assert!(!jit.is_compiled("caller"));
     }
 
     #[test]
