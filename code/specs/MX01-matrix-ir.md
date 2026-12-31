@@ -104,8 +104,8 @@ Recip(Tensor) -> Tensor     // 1 / x
 The native Metal F32 `Tanh` path returns its input exactly through magnitude
 2^-13, including signed zero and subnormals. It returns signed one beginning at
 magnitude 10, including infinities, and returns NaN for NaN inputs. It uses
-precise Metal tanh between the two intervals. These bounds apply to the result
-of this operation and allow callers to retain the raw recurrent cell separately.
+precise Metal tanh between the two intervals, bounded to the mathematical
+range [-1, 1]. Callers can retain the raw recurrent cell separately.
 
 Output shape and dtype match input.  `Sqrt`, `Log`, `Recip` produce
 implementation-defined results on out-of-domain inputs (NaN / Inf for

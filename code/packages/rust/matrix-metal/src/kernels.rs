@@ -66,7 +66,8 @@ kernel void tanh_f32(
     } else if (magnitude >= 0x41200000u) {
         out[gid] = (bits & 0x80000000u) | 0x3f800000u;
     } else {
-        out[gid] = as_type<uint>(precise::tanh(as_type<float>(bits)));
+        float value = precise::tanh(as_type<float>(bits));
+        out[gid] = as_type<uint>(clamp(value, -1.0f, 1.0f));
     }
 }
 

@@ -240,16 +240,21 @@ fn tanh_f32_preserves_tiny_values_and_saturates_large_values_on_gpu() {
     };
     assert_eq!(data.len() as u64, byte_len);
     for (&input, actual) in samples.iter().zip(from_f32(&data)) {
-        let expected = f64::from(input).tanh() as f32;
+        let reference = f64::from(input).tanh();
+        let expected = reference as f32;
         let close = if input.is_nan() {
             actual.is_nan()
         } else if input.abs() <= 2.0_f32.powi(-13) || input.abs() >= 10.0 {
             actual.to_bits() == expected.to_bits()
         } else {
+            // The middle interval contains only normal F32 values. Use the
+            // reference binade's spacing to apply Metal's five-ULP bound.
+            let exponent = ((reference.to_bits() >> 52) & 0x7ff) as i32 - 1023;
+            let tolerance = 5.0 * 2.0_f64.powi(exponent - 23);
             actual.is_finite()
                 && actual.abs() <= 1.0
                 && actual.is_sign_negative() == expected.is_sign_negative()
-                && actual.to_bits().abs_diff(expected.to_bits()) <= 4
+                && (f64::from(actual) - reference).abs() <= tolerance
         };
         assert!(
             close,
