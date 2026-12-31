@@ -2,7 +2,7 @@
   "evidence_seed": "6219281085463745872",
   "module": "vos_uart_poll",
   "schema": "warrant-test-evidence-v1",
-  "source_sha256": "fb9e2ba7ef6ef6b9ed606afbf9b1ef3b3cb60a0849811d95cfad8ca5ef39e136",
+  "source_sha256": "0a322d8df290f1078547d2d52c435e6ebafc5855558e1ab3c2391a3a89a23d22",
   "spec": "code/specs/vos-uart-poll.warrant",
   "spec_sha256": "28515aca10c36465a05b7a02116ec465bec1271721d33ba927572f566f4b3cd7",
   "tests": [

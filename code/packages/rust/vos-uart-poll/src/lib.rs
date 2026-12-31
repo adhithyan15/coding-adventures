@@ -170,17 +170,6 @@ pub mod ghost {
         }
     }
 
-    /// Build the image the abstract state denotes.
-    pub fn vos_ghost_build(txf: bool, txv: u8, rxf: bool, rxv: u8, overrun: bool) -> Image {
-        Image {
-            txf,
-            txv,
-            rxf,
-            rxv,
-            overrun,
-        }
-    }
-
     /// Project the image to its abstraction wrapper.
     pub fn vos_ghost_alpha_w(s: Image) -> AbsW {
         AbsW {
@@ -224,6 +213,6 @@ pub mod ghost {
 
 #[cfg(feature = "ghost")]
 pub use ghost::{
-    vos_ghost_alpha_w, vos_ghost_build, vos_ghost_get, vos_ghost_init, vos_ghost_on_rx,
-    vos_ghost_on_tx_ready, vos_ghost_put,
+    vos_ghost_alpha_w, vos_ghost_get, vos_ghost_init, vos_ghost_on_rx, vos_ghost_on_tx_ready,
+    vos_ghost_put,
 };
