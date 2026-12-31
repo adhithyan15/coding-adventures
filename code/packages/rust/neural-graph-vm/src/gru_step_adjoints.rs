@@ -1,4 +1,4 @@
-//! Bounded F32 GRU step and its caller-seeded vector–Jacobian product.
+//! Bounded F32 GRU forward step and caller-seeded adjoint graphs.
 
 use super::gru_forward::{f32_bytes, scalar, sigmoid};
 use matrix_ir::{DType, Graph, GraphBuilder, IrError, Shape, Tensor, TensorId};
@@ -18,6 +18,19 @@ const INPUT_NAMES: [&str; 12] = [
     "candidate_input_weights",
     "candidate_recurrent_weights",
     "candidate_bias",
+];
+const FORWARD_INPUT_NAMES: [&str; 11] = [
+    INPUT_NAMES[0],
+    INPUT_NAMES[1],
+    INPUT_NAMES[3],
+    INPUT_NAMES[4],
+    INPUT_NAMES[5],
+    INPUT_NAMES[6],
+    INPUT_NAMES[7],
+    INPUT_NAMES[8],
+    INPUT_NAMES[9],
+    INPUT_NAMES[10],
+    INPUT_NAMES[11],
 ];
 const OUTPUT_NAMES: [&str; 12] = [
     "next_state",
@@ -43,6 +56,18 @@ pub struct GruStepGateInputs<'a> {
     pub recurrent_weights: &'a [f32],
     /// One coefficient per destination, shape [1,H].
     pub biases: &'a [f32],
+}
+
+/// Per-call inputs for the explicit-state GRU forward step.
+#[derive(Clone, Copy, Debug)]
+pub struct GruStepForwardInputs<'a> {
+    /// Sample rows with input features, shape [B,I].
+    pub samples: &'a [f32],
+    /// Caller-provided preceding hidden state, shape [B,H].
+    pub previous_state: &'a [f32],
+    pub reset: GruStepGateInputs<'a>,
+    pub update: GruStepGateInputs<'a>,
+    pub candidate: GruStepGateInputs<'a>,
 }
 
 /// Per-call inputs for a one-step GRU forward and adjoint evaluation.
@@ -105,6 +130,53 @@ impl fmt::Display for GruStepAdjointsError {
 
 impl std::error::Error for GruStepAdjointsError {}
 
+/// Immutable forward-only lowering with eleven inputs and a next-state output.
+#[derive(Clone, Debug)]
+pub struct GruStepForwardGraph {
+    graph: Graph,
+}
+
+impl GruStepForwardGraph {
+    pub fn graph(&self) -> &Graph {
+        &self.graph
+    }
+
+    pub fn input_bindings(&self) -> [GruStepTensorBinding; 11] {
+        input_bindings(&self.graph, FORWARD_INPUT_NAMES)
+    }
+
+    pub fn output_binding(&self) -> GruStepTensorBinding {
+        GruStepTensorBinding {
+            name: OUTPUT_NAMES[0],
+            tensor: self.graph.outputs[0],
+        }
+    }
+
+    /// Validates the whole call before allocating the positional payloads.
+    pub fn encode_inputs(
+        &self,
+        inputs: &GruStepForwardInputs<'_>,
+    ) -> Result<[Vec<u8>; 11], GruStepAdjointsError> {
+        encode_payloads(
+            &self.graph,
+            FORWARD_INPUT_NAMES,
+            [
+                inputs.samples,
+                inputs.previous_state,
+                inputs.reset.input_weights,
+                inputs.reset.recurrent_weights,
+                inputs.reset.biases,
+                inputs.update.input_weights,
+                inputs.update.recurrent_weights,
+                inputs.update.biases,
+                inputs.candidate.input_weights,
+                inputs.candidate.recurrent_weights,
+                inputs.candidate.biases,
+            ],
+        )
+    }
+}
+
 /// Immutable lowering with an ordered input and output binding contract.
 #[derive(Clone, Debug)]
 pub struct GruStepAdjointsGraph {
@@ -117,10 +189,7 @@ impl GruStepAdjointsGraph {
     }
 
     pub fn input_bindings(&self) -> [GruStepTensorBinding; 12] {
-        std::array::from_fn(|index| GruStepTensorBinding {
-            name: INPUT_NAMES[index],
-            tensor: self.graph.inputs[index].id,
-        })
+        input_bindings(&self.graph, INPUT_NAMES)
     }
 
     pub fn output_bindings(&self) -> [GruStepTensorBinding; 12] {
@@ -149,23 +218,39 @@ impl GruStepAdjointsGraph {
             inputs.candidate.recurrent_weights,
             inputs.candidate.biases,
         ];
-        for ((binding, block), tensor) in
-            INPUT_NAMES.into_iter().zip(blocks).zip(&self.graph.inputs)
-        {
-            let expected = tensor.shape.numel().expect("bounded GRU step input") as usize;
-            if block.len() != expected {
-                return Err(GruStepAdjointsError::InputLength {
-                    binding,
-                    expected,
-                    actual: block.len(),
-                });
-            }
-            if let Some(index) = block.iter().position(|value| !(-2.0..=2.0).contains(value)) {
-                return Err(GruStepAdjointsError::InputValue { binding, index });
-            }
-        }
-        Ok(blocks.map(f32_bytes))
+        encode_payloads(&self.graph, INPUT_NAMES, blocks)
     }
+}
+
+fn input_bindings<const N: usize>(
+    graph: &Graph,
+    names: [&'static str; N],
+) -> [GruStepTensorBinding; N] {
+    std::array::from_fn(|index| GruStepTensorBinding {
+        name: names[index],
+        tensor: graph.inputs[index].id,
+    })
+}
+
+fn encode_payloads<const N: usize>(
+    graph: &Graph,
+    names: [&'static str; N],
+    blocks: [&[f32]; N],
+) -> Result<[Vec<u8>; N], GruStepAdjointsError> {
+    for ((binding, block), tensor) in names.into_iter().zip(blocks).zip(&graph.inputs) {
+        let expected = tensor.shape.numel().expect("bounded GRU step input") as usize;
+        if block.len() != expected {
+            return Err(GruStepAdjointsError::InputLength {
+                binding,
+                expected,
+                actual: block.len(),
+            });
+        }
+        if let Some(index) = block.iter().position(|value| !(-2.0..=2.0).contains(value)) {
+            return Err(GruStepAdjointsError::InputValue { binding, index });
+        }
+    }
+    Ok(blocks.map(f32_bytes))
 }
 
 struct Gate {
@@ -210,6 +295,93 @@ struct GateAdjoints {
     parameters: [Tensor; 3],
 }
 
+fn begin_step(
+    batch: u32,
+    input_width: u32,
+    hidden_width: u32,
+) -> Result<(GraphBuilder, Tensor, Tensor), GruStepAdjointsError> {
+    if ![batch, input_width, hidden_width]
+        .into_iter()
+        .all(|axis| (1..=MAX_AXIS).contains(&axis))
+    {
+        return Err(GruStepAdjointsError::InvalidShape);
+    }
+    let mut builder = GraphBuilder::new();
+    let sample = builder.input(DType::F32, Shape::from(&[batch, input_width]));
+    let previous = builder.input(DType::F32, Shape::from(&[batch, hidden_width]));
+    Ok((builder, sample, previous))
+}
+
+fn declare_gates(builder: &mut GraphBuilder, input_width: u32, hidden_width: u32) -> [Gate; 3] {
+    std::array::from_fn(|_| Gate {
+        input_weights: builder.input(DType::F32, Shape::from(&[input_width, hidden_width])),
+        recurrent_weights: builder.input(DType::F32, Shape::from(&[hidden_width, hidden_width])),
+        bias: builder.input(DType::F32, Shape::from(&[1, hidden_width])),
+    })
+}
+
+struct ForwardStep {
+    next: Tensor,
+    one: Tensor,
+    reset_gate: Tensor,
+    write_gate: Tensor,
+    retained: Tensor,
+    reset_state: Tensor,
+    new_state: Tensor,
+}
+
+fn emit_forward_step(
+    builder: &mut GraphBuilder,
+    sample: &Tensor,
+    previous: &Tensor,
+    [reset, update, candidate]: [&Gate; 3],
+) -> ForwardStep {
+    let zero = scalar(builder, 0.0, &previous.shape);
+    let one = scalar(builder, 1.0, &previous.shape);
+    let reset_logits = reset.affine(builder, sample, previous);
+    let reset_gate = sigmoid(builder, &reset_logits, &zero, &one);
+    let update_logits = update.affine(builder, sample, previous);
+    let write_gate = sigmoid(builder, &update_logits, &zero, &one);
+    let retained = builder.sub(&one, &write_gate);
+    let reset_state = builder.mul(&reset_gate, previous);
+    let candidate_logits = candidate.affine(builder, sample, &reset_state);
+    let new_state = builder.tanh(&candidate_logits);
+    let old_part = builder.mul(&retained, previous);
+    let new_part = builder.mul(&write_gate, &new_state);
+    let next = builder.add(&old_part, &new_part);
+    ForwardStep {
+        next,
+        one,
+        reset_gate,
+        write_gate,
+        retained,
+        reset_state,
+        new_state,
+    }
+}
+
+/// Lowers one reset-before, update-as-write GRU forward step with an
+/// explicit preceding hidden state. The graph returns only the next state.
+pub fn build_gru_step_forward(
+    batch: u32,
+    input_width: u32,
+    hidden_width: u32,
+) -> Result<GruStepForwardGraph, GruStepAdjointsError> {
+    let (mut builder, sample, previous) = begin_step(batch, input_width, hidden_width)?;
+    let [reset, update, candidate] = declare_gates(&mut builder, input_width, hidden_width);
+    let forward = emit_forward_step(
+        &mut builder,
+        &sample,
+        &previous,
+        [&reset, &update, &candidate],
+    );
+    builder.output(&forward.next);
+    let graph = builder
+        .build()
+        .map_err(GruStepAdjointsError::InvalidGraph)?;
+    Ok(GruStepForwardGraph { graph })
+}
+
 /// Lowers a reset-before, update-as-write GRU step with a caller-owned
 /// upstream adjoint. Each batch row has its own prior state and input
 /// adjoints. Weight and bias adjoints sum the rows.
@@ -218,36 +390,23 @@ pub fn build_gru_step_adjoints(
     input_width: u32,
     hidden_width: u32,
 ) -> Result<GruStepAdjointsGraph, GruStepAdjointsError> {
-    if ![batch, input_width, hidden_width]
-        .into_iter()
-        .all(|axis| (1..=MAX_AXIS).contains(&axis))
-    {
-        return Err(GruStepAdjointsError::InvalidShape);
-    }
-    let mut builder = GraphBuilder::new();
-    let state_shape = Shape::from(&[batch, hidden_width]);
-    let sample = builder.input(DType::F32, Shape::from(&[batch, input_width]));
-    let previous = builder.input(DType::F32, state_shape.clone());
-    let upstream = builder.input(DType::F32, state_shape.clone());
-    let [reset, update, candidate] = std::array::from_fn(|_| Gate {
-        input_weights: builder.input(DType::F32, Shape::from(&[input_width, hidden_width])),
-        recurrent_weights: builder.input(DType::F32, Shape::from(&[hidden_width, hidden_width])),
-        bias: builder.input(DType::F32, Shape::from(&[1, hidden_width])),
-    });
-    let zero = scalar(&mut builder, 0.0, &state_shape);
-    let one = scalar(&mut builder, 1.0, &state_shape);
-
-    let reset_logits = reset.affine(&mut builder, &sample, &previous);
-    let reset_gate = sigmoid(&mut builder, &reset_logits, &zero, &one);
-    let update_logits = update.affine(&mut builder, &sample, &previous);
-    let write_gate = sigmoid(&mut builder, &update_logits, &zero, &one);
-    let retained = builder.sub(&one, &write_gate);
-    let reset_state = builder.mul(&reset_gate, &previous);
-    let candidate_logits = candidate.affine(&mut builder, &sample, &reset_state);
-    let new_state = builder.tanh(&candidate_logits);
-    let old_part = builder.mul(&retained, &previous);
-    let new_part = builder.mul(&write_gate, &new_state);
-    let next = builder.add(&old_part, &new_part);
+    let (mut builder, sample, previous) = begin_step(batch, input_width, hidden_width)?;
+    let upstream = builder.input(DType::F32, previous.shape.clone());
+    let [reset, update, candidate] = declare_gates(&mut builder, input_width, hidden_width);
+    let ForwardStep {
+        next,
+        one,
+        reset_gate,
+        write_gate,
+        retained,
+        reset_state,
+        new_state,
+    } = emit_forward_step(
+        &mut builder,
+        &sample,
+        &previous,
+        [&reset, &update, &candidate],
+    );
 
     let sample_transposed = builder.transpose(&sample, vec![1, 0]);
     let previous_transposed = builder.transpose(&previous, vec![1, 0]);
