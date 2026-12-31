@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/spatial2d-bvh",
-  "source_digest": "8305136894b54fcd314a9c3bf261d1daea55d2486c3287d1d9519f54a15f2f50",
+  "source_digest": "3a1647044e173ed60a53347b27b5da384b4d9b14a911d965a2a54c8b033fd2e9",
   "manifest_digest": "5c0ce28060b02cca5bf0b1aa9eca975421d3ffabd23a44499d4943b24e9750b3",
   "declared_effects": [],
   "entry_points": [

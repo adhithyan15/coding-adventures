@@ -216,4 +216,40 @@ fn gsp1_snapshot_roundtrip_and_digest() {
     assert_eq!(restored.len(), idx.len());
     assert_eq!(restored.spatial_digest(), idx.spatial_digest());
     assert_eq!(restored.bodies(), idx.bodies());
+    assert_eq!(restored, idx);
+}
+
+#[test]
+fn stale_slot_equality_after_clear_remove_and_shrinking_decode() {
+    let e1 = BodyEntry::new(1, 1, 1, Aabb2I::new(0, 0, 10, 10).unwrap()).unwrap();
+    let e2 = BodyEntry::new(2, 1, 1, Aabb2I::new(20, 20, 30, 30).unwrap()).unwrap();
+
+    // 1. clear() vs fresh SpatialIndex2D::new()
+    let mut cleared = SpatialIndex2D::new();
+    cleared.insert_or_update(e1).unwrap();
+    cleared.clear();
+    assert_eq!(cleared, SpatialIndex2D::new());
+
+    // 2. insert(e1, e2) -> remove(e2) vs fresh with only e1
+    let mut removed = SpatialIndex2D::new();
+    removed.insert_or_update(e1).unwrap();
+    removed.insert_or_update(e2).unwrap();
+    removed.remove(e2.id).unwrap();
+
+    let mut only_e1 = SpatialIndex2D::new();
+    only_e1.insert_or_update(e1).unwrap();
+    assert_eq!(removed, only_e1);
+
+    // 3. shrinking decode_snapshot() into a larger index vs from_snapshot()
+    let mut one_snap = [0u8; MAX_SNAPSHOT_BYTES];
+    let one_len = only_e1.encode_snapshot(&mut one_snap).unwrap();
+
+    let mut two_idx = SpatialIndex2D::new();
+    two_idx.insert_or_update(e1).unwrap();
+    two_idx.insert_or_update(e2).unwrap();
+    two_idx.decode_snapshot(&one_snap[..one_len]).unwrap();
+    assert_eq!(
+        two_idx,
+        SpatialIndex2D::from_snapshot(&one_snap[..one_len]).unwrap()
+    );
 }

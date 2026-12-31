@@ -603,7 +603,7 @@ impl BvhNode {
 /// a balanced top-down median-split binary BVH (`<= 511` nodes) stored inline.
 /// Zero heap allocations occur in any constructor, mutation, query, raycast,
 /// snapshot codec, or digest method.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct SpatialIndex2D {
     bodies: [BodyEntry; MAX_BODIES],
     len: usize,
@@ -611,6 +611,15 @@ pub struct SpatialIndex2D {
     bvh_len: usize,
     bvh_order: [u16; MAX_BODIES],
 }
+
+impl PartialEq for SpatialIndex2D {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.bodies() == other.bodies()
+    }
+}
+
+impl Eq for SpatialIndex2D {}
 
 impl fmt::Debug for SpatialIndex2D {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
