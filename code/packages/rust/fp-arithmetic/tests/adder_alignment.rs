@@ -93,3 +93,60 @@ fn bf16_wide_alignment_and_fp16_rounding_boundaries() {
     assert_adders(FP16, 0x1000, 0x3c01, 0x3c02);
     assert_adders(FP16, 0x0001, 0x7bff, 0x7bff);
 }
+
+#[test]
+fn fp32_gradual_underflow_and_normal_transition() {
+    assert_adders(FP32, 0x80000001, 0x00800000, 0x007fffff);
+    assert_adders(FP32, 0x807fffff, 0x00800000, 0x00000001);
+    assert_adders(FP32, 0x007fffff, 0x80800000, 0x80000001);
+    assert_adders(FP32, 0x00000001, 0x00000001, 0x00000002);
+    assert_adders(FP32, 0x80000001, 0x80000001, 0x80000002);
+    assert_adders(FP32, 0x007fffff, 0x00000001, 0x00800000);
+    assert_adders(FP32, 0x807fffff, 0x80000001, 0x80800000);
+    assert_adders(FP32, 0x80000001, 0x00000001, 0x00000000);
+}
+
+#[test]
+fn every_reduced_format_subnormal_magnitude_is_preserved() {
+    for format in [FP16, BF16] {
+        let normal = 1 << format.mantissa_bits;
+        let sign = 1 << (format.total_bits - 1);
+        for units in 1..normal {
+            // Effective exponent 1 on both sides: the raw magnitudes are
+            // integer multiples of the same least-subnormal quantum.
+            assert_adders(format, normal, sign | (normal - units), units);
+            assert_adders(format, sign | normal, normal - units, sign | units);
+            assert_adders(format, 1, units - 1, units);
+
+            // First value at effective exponent 2; the other uses exponent 1.
+            // The second operand is still in one-quantum units, and its
+            // distance to the first value is exactly the expected result.
+            let next_exponent = 2 * normal;
+            assert_adders(format, next_exponent, sign | (next_exponent - units), units);
+        }
+        assert_adders(format, normal - 1, 1, normal);
+        assert_adders(format, sign | (normal - 1), sign | 1, sign | normal);
+    }
+}
+
+#[test]
+fn cancellation_into_subnormals_from_each_reachable_binade() {
+    for format in [FP32, FP16, BF16] {
+        let sign = 1 << (format.total_bits - 1);
+        for exponent in 2..=format.mantissa_bits + 2 {
+            let low_edge = exponent << format.mantissa_bits;
+
+            // The distance from the preceding float is half the quantum
+            // above the exponent boundary. The final case is smallest normal.
+            let below_units = 1 << (exponent - 2);
+            assert_adders(format, low_edge, sign | (low_edge - 1), below_units);
+            assert_adders(format, sign | low_edge, low_edge - 1, sign | below_units);
+
+            // Inside the binade the adjacent spacing is twice as large.
+            // The upper-end result is still in the preceding effective binade
+            // of the *result*, below the raw field-2 encoding.
+            let above_units = 2 * below_units;
+            assert_adders(format, low_edge + 1, sign | low_edge, above_units);
+        }
+    }
+}
