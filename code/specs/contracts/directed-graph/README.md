@@ -60,8 +60,9 @@ generated test kit and bootstrap on the test side of the graph.
 
 ## Divergences in `typescript/directed-graph`
 
-Read from `origin/main` at `dd583163548`. "Probe" means the behaviour was reproduced by running
-the built package (Node 22.23.5).
+The original inventory used `origin/main` at `dd583163548`. The renderer rows below also
+include [#24436](https://github.com/adhithyan15/coding-adventures/pull/24436), which added
+UTF-8 byte budgets for DOT and Mermaid. A probe runs the built package on Node 22.23.5.
 
 ### Defects (all fixed, issue #22602)
 
@@ -88,7 +89,7 @@ fix, in `typescript/directed-graph-test-cli` (`tests/hardening.test.ts` and
 
 | # | Current behaviour | Where (`src/`) | Contract |
 |---|---|---|---|
-| S1 | No limit on nodes, edges, name, label or property size, and **no output size limit on DOT or Mermaid** (`dot_over_budget` fails). The ASCII table alone has `maxOutputBytes` (default 16 MiB, hard maximum 256 MiB) | whole package | section 4 limits, chosen at construction |
+| S1 | No construction limits on nodes, edges, names, labels or properties. DOT and Mermaid enforce `maxOutputBytes` when supplied. ASCII tables default to 16 MiB. All three cap a supplied budget at 256 MiB | whole package | section 4 construction limits and a resolved byte budget for every render call |
 | S2 | Any string is a name or label, empty and control characters included; a lone surrogate is accepted. Renderers escape controls, and `toDot` refuses `initial` on a graph with a node `""` (the start marker's id) | `addNode`; labeled `addEdge` | `INVALID_NAME`, `INVALID_LABEL` |
 | S3 | An infinite weight is accepted | `graph.ts` | `INVALID_WEIGHT` |
 | S4 | Errors interpolate names and the whole cycle path, and carry them as fields (CWE-209) | `graph.ts` | bare codes; `find_cycle` returns the path as data |
@@ -101,7 +102,7 @@ fix, in `typescript/directed-graph-test-cli` (`tests/hardening.test.ts` and
 | S11 | There is no way to ask for a cycle except by catching the sort's error | `graph.ts` | `find_cycle` |
 | S12 | Labeled `removeEdge` reports `NodeNotFoundError`; plain `removeEdge` reports `EdgeNotFoundError` for the same case | `labeled-graph.ts` | `EDGE_NOT_FOUND` for both |
 | S13 | `nodeAttrs` for an unknown node is ignored. Attribute keys are now a closed set, and `initial` must name a node in both DOT and Mermaid | `visualization.ts` | `NODE_NOT_FOUND` |
-| S14 | DOT and Mermaid output now follows section 7 for the contract's rendering examples, except the one under S1 | `visualization.ts` | section 7 |
+| S14 | The baseline tests cover rendered output and enforcement of supplied byte budgets. DOT and Mermaid callers must supply a limit to use the bounded path | `visualization.ts` | section 7 and the required section 4 render budget |
 | S15 | Column widths count UTF-16 units | `visualization.ts` | code points |
 
 ## Running the examples against TypeScript
@@ -120,11 +121,14 @@ models and were evaluated by the checker (13 true, 0 false).
 | rendering | 2 | 13 |
 | **total** | **46** | **39** |
 
-This run predates the fixes above. Every failure corresponded to a row above. The 15 rendering
-examples were run again after the fixes: 14 pass, and the one that does not is
-`dot_over_budget` (S1). The adapter is not checked in, so **this is not
-evidence for any rung**. There is also no strict reference implementation yet, so the expected
-values of the failing examples have not been confirmed by running code.
+This run predates the fixes above. A second run passed 14 of the 15 rendering examples.
+`dot_over_budget` was still open at that point. The merged renderer tests now cover byte-exact
+limits, one byte below the limit, multibyte names, and invalid supplied budgets. The v2
+composer must pass its contract budget through to the baseline renderer.
+
+These results record the baseline renderer behaviour. Qualification still requires the
+selected implementation and composer to run the generated test kit with its protected
+release evidence.
 
 ## Evidence to carry into the v2 interface
 
@@ -177,7 +181,7 @@ control the pilot should add.
 | CWE-74 / 94 DOT and Mermaid injection | closed attribute keys; synthetic Mermaid ids | none | parse the output and compare the node and edge set; fuzz names and labels. Plant: drop one escape | a renderer's own HTML handling; Mermaid must run with `securityLevel: strict` | open: defects fixed (B4, B5); no parse-back or fuzz evidence |
 | CWE-79 / 116 output encoding | as above | none | as above | the consumer embedding the text in HTML must still encode it | open: see CWE-74 row |
 | CWE-674 recursion | required: none | none | chain of `max_nodes`. Plant: recursive search | mutual recursion is not detected by the analyzer | open: fixed (B2), tested at 10^5 nodes |
-| CWE-400 / 770 exhaustion | limits admitted before storing | none | each limit at, and one past; refused input allocates nothing | a caller may raise a limit to the hard maximum | **open, broken** (S1); B8 fixed |
+| CWE-400 / 770 exhaustion | limits admitted before storing | none | each construction limit at, and one past; qualify the composer with its render budget | a caller may raise a limit to the hard maximum | open: supplied render budgets are tested; construction limits and qualified composer evidence remain (S1) |
 | CWE-407 complexity | binary-searchable or indexed adjacency | none | step counter on adversarial shapes. Plant: per-node search | counter is blind to uncounted work | open: fixed (B11, B12); no step counter |
 | CWE-835 infinite loop | every node enqueued once | none | cyclic inputs on every algorithm | engine defects | open |
 | CWE-1321 prototype pollution | `Map` only, or `Object.create(null)` with own keys | none | reserved names and keys round-trip. Plant: a plain-object bag | analyzer rule not live | open: fixed (B10), tested |
