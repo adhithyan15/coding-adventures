@@ -6891,6 +6891,13 @@ name = "emu-core"
 version = "0.1.0"
 
 [[package]]
+name = "emu-dev-console"
+version = "0.1.0"
+dependencies = [
+ "emu-core",
+]
+
+[[package]]
 name = "engineering-core"
 version = "0.1.0"
 dependencies = [
