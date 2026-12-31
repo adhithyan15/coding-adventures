@@ -1,0 +1,313 @@
+-- AUD01 / VER04h / VER04r -- Non-destructive audio clip editor core:
+-- checked frame range validation, crossfade window bounds, piece-table budget,
+-- bounded undo depth eviction, piece split bounds, cut/paste length accounting,
+-- and zero-crossing snap search window bounds.
+--
+-- Warrant v1 specification for rust/audio-edit-core, bound to the real public
+-- crate exports via evidence.bindings and verified against both the generated
+-- Rust evidence harness and the independent Warrant oracle.
+
+warrant audio_edit_core v1
+  error EditError = INVALID_PARAMETER | ARITHMETIC_OVERFLOW | LIMIT_EXCEEDED | OUT_OF_BOUNDS | NOT_FOUND | EMPTY_UNDO_STACK | EMPTY_REDO_STACK | PCM_EXPORT_ERROR
+
+  record FrameCount(frames: U64)
+  record PieceCount(pieces: U64)
+  record UndoStep(depth_after: U64, evicted: U64)
+
+  -- ---- domain constants ----------------------------------------------------
+  model u64_max_int() -> Int = to_nat(18446744073709551615u64)
+  model max_total_frames() -> U64 = 268435456u64
+  model max_xfade_frames() -> U64 = 1048576u64
+  model max_pieces() -> U64 = 65536u64
+  model max_undo_depth() -> U64 = 256u64
+  model max_snap_window() -> U64 = 16384u64
+
+  -- ---- 1. validate_range_u64 -----------------------------------------------
+  model range_end_int(start: U64, span_len: U64) -> Int = to_nat(start) + to_nat(span_len)
+  model validate_range_model(start: U64, span_len: U64, total_frames: U64) -> Result<(U64, U64), EditError> = if span_len == 0u64 then Err(EditError.INVALID_PARAMETER) else (if total_frames > max_total_frames() then Err(EditError.LIMIT_EXCEEDED) else (if range_end_int(start, span_len) > u64_max_int() then Err(EditError.ARITHMETIC_OVERFLOW) else (if range_end_int(start, span_len) > to_nat(total_frames) then Err(EditError.OUT_OF_BOUNDS) else Ok((start, wrap<U64>(range_end_int(start, span_len)))))))
+
+  -- ---- 2. validate_xfade_u64 -----------------------------------------------
+  model validate_xfade_model(len_frames: U64) -> Result<FrameCount, EditError> = if len_frames == 0u64 then Err(EditError.INVALID_PARAMETER) else (if len_frames > max_xfade_frames() then Err(EditError.LIMIT_EXCEEDED) else Ok(FrameCount(len_frames)))
+
+  -- ---- 3. validate_piece_budget_u64 ----------------------------------------
+  model pieces_sum_int(current_pieces: U64, delta_pieces: U64) -> Int = to_nat(current_pieces) + to_nat(delta_pieces)
+  model validate_piece_budget_model(current_pieces: U64, delta_pieces: U64) -> Result<PieceCount, EditError> = if pieces_sum_int(current_pieces, delta_pieces) > u64_max_int() then Err(EditError.ARITHMETIC_OVERFLOW) else (if pieces_sum_int(current_pieces, delta_pieces) > to_nat(max_pieces()) then Err(EditError.LIMIT_EXCEEDED) else Ok(PieceCount(wrap<U64>(pieces_sum_int(current_pieces, delta_pieces)))))
+
+  -- ---- 4. validate_undo_depth_u64 ------------------------------------------
+  model validate_undo_depth_model(current_depth: U64) -> Result<UndoStep, EditError> = if current_depth > max_undo_depth() then Err(EditError.LIMIT_EXCEEDED) else (if current_depth == max_undo_depth() then Ok(UndoStep(max_undo_depth(), 1u64)) else Ok(UndoStep(wrap<U64>(to_nat(current_depth) + 1), 0u64)))
+
+  -- ---- 5. split_piece_bounds -----------------------------------------------
+  model split_end_int(piece_start: U64, piece_len: U64) -> Int = to_nat(piece_start) + to_nat(piece_len)
+  model split_left_int(piece_start: U64, split_at: U64) -> Int = to_nat(split_at) - to_nat(piece_start)
+  model split_right_int(piece_start: U64, piece_len: U64, split_at: U64) -> Int = split_end_int(piece_start, piece_len) - to_nat(split_at)
+  model split_piece_model(piece_start: U64, piece_len: U64, split_at: U64) -> Result<(U64, U64), EditError> = if piece_len == 0u64 then Err(EditError.INVALID_PARAMETER) else (if split_end_int(piece_start, piece_len) > u64_max_int() then Err(EditError.ARITHMETIC_OVERFLOW) else (if split_at <= piece_start or to_nat(split_at) >= split_end_int(piece_start, piece_len) then Err(EditError.INVALID_PARAMETER) else Ok((wrap<U64>(split_left_int(piece_start, split_at)), wrap<U64>(split_right_int(piece_start, piece_len, split_at))))))
+
+  -- ---- 6. cut_length_after -------------------------------------------------
+  model cut_length_model(total_frames: U64, start: U64, span_len: U64) -> Result<FrameCount, EditError> = if span_len == 0u64 then Err(EditError.INVALID_PARAMETER) else (if total_frames > max_total_frames() then Err(EditError.LIMIT_EXCEEDED) else (if range_end_int(start, span_len) > u64_max_int() then Err(EditError.ARITHMETIC_OVERFLOW) else (if range_end_int(start, span_len) > to_nat(total_frames) then Err(EditError.OUT_OF_BOUNDS) else Ok(FrameCount(wrap<U64>(to_nat(total_frames) - to_nat(span_len)))))))
+
+  -- ---- 7. paste_length_after -----------------------------------------------
+  model paste_total_int(total_frames: U64, clip_len: U64) -> Int = to_nat(total_frames) + to_nat(clip_len)
+  model paste_length_model(total_frames: U64, paste_at: U64, clip_len: U64) -> Result<FrameCount, EditError> = if clip_len == 0u64 then Err(EditError.INVALID_PARAMETER) else (if total_frames > max_total_frames() then Err(EditError.LIMIT_EXCEEDED) else (if paste_at > total_frames then Err(EditError.OUT_OF_BOUNDS) else (if paste_total_int(total_frames, clip_len) > u64_max_int() then Err(EditError.ARITHMETIC_OVERFLOW) else (if paste_total_int(total_frames, clip_len) > to_nat(max_total_frames()) then Err(EditError.LIMIT_EXCEEDED) else Ok(FrameCount(wrap<U64>(paste_total_int(total_frames, clip_len))))))))
+
+  -- ---- 8. snap_window_bounds -----------------------------------------------
+  model snap_lo_int(frame: U64, max_search_frames: U64) -> Int = if frame >= max_search_frames then to_nat(frame) - to_nat(max_search_frames) else 0
+  model snap_hi_raw(frame: U64, max_search_frames: U64) -> Int = to_nat(frame) + to_nat(max_search_frames)
+  model snap_hi_int(frame: U64, max_search_frames: U64, total_frames: U64) -> Int = if snap_hi_raw(frame, max_search_frames) < to_nat(total_frames) - 1 then snap_hi_raw(frame, max_search_frames) else to_nat(total_frames) - 1
+  model snap_window_model(frame: U64, max_search_frames: U64, total_frames: U64) -> Result<(U64, U64), EditError> = if total_frames > max_total_frames() or max_search_frames > max_snap_window() then Err(EditError.LIMIT_EXCEEDED) else (if total_frames == 0u64 or frame >= total_frames then Err(EditError.OUT_OF_BOUNDS) else Ok((wrap<U64>(snap_lo_int(frame, max_search_frames)), wrap<U64>(snap_hi_int(frame, max_search_frames, total_frames)))))
+
+  -- ---- Operations ----------------------------------------------------------
+  op validate_range_u64(start: U64, span_len: U64, total_frames: U64) -> Result<(U64, U64), EditError>
+  op validate_xfade_u64(len_frames: U64) -> Result<FrameCount, EditError>
+  op validate_piece_budget_u64(current_pieces: U64, delta_pieces: U64) -> Result<PieceCount, EditError>
+  op validate_undo_depth_u64(current_depth: U64) -> Result<UndoStep, EditError>
+  op split_piece_bounds(piece_start: U64, piece_len: U64, split_at: U64) -> Result<(U64, U64), EditError>
+  op cut_length_after(total_frames: U64, start: U64, span_len: U64) -> Result<FrameCount, EditError>
+  op paste_length_after(total_frames: U64, paste_at: U64, clip_len: U64) -> Result<FrameCount, EditError>
+  op snap_window_bounds(frame: U64, max_search_frames: U64, total_frames: U64) -> Result<(U64, U64), EditError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_range_u64:
+    start public
+    span_len public
+    total_frames public
+  labels validate_xfade_u64:
+    len_frames public
+  labels validate_piece_budget_u64:
+    current_pieces public
+    delta_pieces public
+  labels validate_undo_depth_u64:
+    current_depth public
+  labels split_piece_bounds:
+    piece_start public
+    piece_len public
+    split_at public
+  labels cut_length_after:
+    total_frames public
+    start public
+    span_len public
+  labels paste_length_after:
+    total_frames public
+    paste_at public
+    clip_len public
+  labels snap_window_bounds:
+    frame public
+    max_search_frames public
+    total_frames public
+
+  input validate_range_u64.start:
+    hostile
+    ensures no_panic, terminates
+  input validate_range_u64.span_len:
+    hostile
+    rejects span_len == 0u64 with EditError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input validate_range_u64.total_frames:
+    hostile
+    rejects total_frames > 268435456u64 with EditError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_xfade_u64.len_frames:
+    hostile
+    rejects len_frames == 0u64 with EditError.INVALID_PARAMETER
+    rejects len_frames > 1048576u64 with EditError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_piece_budget_u64.current_pieces:
+    hostile
+    ensures no_panic, terminates
+  input validate_piece_budget_u64.delta_pieces:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_undo_depth_u64.current_depth:
+    hostile
+    rejects current_depth > 256u64 with EditError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input split_piece_bounds.piece_start:
+    hostile
+    ensures no_panic, terminates
+  input split_piece_bounds.piece_len:
+    hostile
+    rejects piece_len == 0u64 with EditError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input split_piece_bounds.split_at:
+    hostile
+    ensures no_panic, terminates
+
+  input cut_length_after.total_frames:
+    hostile
+    rejects total_frames > 268435456u64 with EditError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input cut_length_after.start:
+    hostile
+    ensures no_panic, terminates
+  input cut_length_after.span_len:
+    hostile
+    rejects span_len == 0u64 with EditError.INVALID_PARAMETER
+    ensures no_panic, terminates
+
+  input paste_length_after.total_frames:
+    hostile
+    rejects total_frames > 268435456u64 with EditError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input paste_length_after.paste_at:
+    hostile
+    ensures no_panic, terminates
+  input paste_length_after.clip_len:
+    hostile
+    rejects clip_len == 0u64 with EditError.INVALID_PARAMETER
+    ensures no_panic, terminates
+
+  input snap_window_bounds.frame:
+    hostile
+    ensures no_panic, terminates
+  input snap_window_bounds.max_search_frames:
+    hostile
+    rejects max_search_frames > 16384u64 with EditError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input snap_window_bounds.total_frames:
+    hostile
+    rejects total_frames > 268435456u64 with EditError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  bound validate_range_u64:
+    steps <= 64
+    depth <= 4
+  bound validate_xfade_u64:
+    steps <= 64
+    depth <= 4
+  bound validate_piece_budget_u64:
+    steps <= 64
+    depth <= 4
+  bound validate_undo_depth_u64:
+    steps <= 64
+    depth <= 4
+  bound split_piece_bounds:
+    steps <= 64
+    depth <= 4
+  bound cut_length_after:
+    steps <= 64
+    depth <= 4
+  bound paste_length_after:
+    steps <= 64
+    depth <= 4
+  bound snap_window_bounds:
+    steps <= 64
+    depth <= 4
+
+  -- ---- Known examples -----------------------------------------------------
+  example range_valid:
+    validate_range_u64(100u64, 250u64, 1000u64) == Ok((100u64, 350u64))
+  example range_zero_len_rejected:
+    validate_range_u64(100u64, 0u64, 1000u64) == Err(EditError.INVALID_PARAMETER)
+  example range_overflow_rejected:
+    validate_range_u64(18446744073709551615u64, 1u64, 1000u64) == Err(EditError.ARITHMETIC_OVERFLOW)
+  example range_oob_rejected:
+    validate_range_u64(900u64, 101u64, 1000u64) == Err(EditError.OUT_OF_BOUNDS)
+  example range_limit_rejected:
+    validate_range_u64(0u64, 1u64, 268435457u64) == Err(EditError.LIMIT_EXCEEDED)
+
+  example xfade_valid:
+    validate_xfade_u64(4800u64) == Ok(FrameCount(4800u64))
+  example xfade_zero_rejected:
+    validate_xfade_u64(0u64) == Err(EditError.INVALID_PARAMETER)
+  example xfade_over_limit_rejected:
+    validate_xfade_u64(1048577u64) == Err(EditError.LIMIT_EXCEEDED)
+
+  example piece_budget_valid:
+    validate_piece_budget_u64(100u64, 3u64) == Ok(PieceCount(103u64))
+  example piece_budget_at_cap:
+    validate_piece_budget_u64(65535u64, 1u64) == Ok(PieceCount(65536u64))
+  example piece_budget_over_cap_rejected:
+    validate_piece_budget_u64(65536u64, 1u64) == Err(EditError.LIMIT_EXCEEDED)
+  example piece_budget_overflow_rejected:
+    validate_piece_budget_u64(18446744073709551615u64, 1u64) == Err(EditError.ARITHMETIC_OVERFLOW)
+
+  example undo_depth_normal:
+    validate_undo_depth_u64(0u64) == Ok(UndoStep(1u64, 0u64))
+  example undo_depth_evicts_at_cap:
+    validate_undo_depth_u64(256u64) == Ok(UndoStep(256u64, 1u64))
+  example undo_depth_over_cap_rejected:
+    validate_undo_depth_u64(257u64) == Err(EditError.LIMIT_EXCEEDED)
+
+  example split_piece_valid:
+    split_piece_bounds(100u64, 500u64, 250u64) == Ok((150u64, 350u64))
+  example split_piece_at_start_rejected:
+    split_piece_bounds(100u64, 500u64, 100u64) == Err(EditError.INVALID_PARAMETER)
+  example split_piece_at_end_rejected:
+    split_piece_bounds(100u64, 500u64, 600u64) == Err(EditError.INVALID_PARAMETER)
+  example split_piece_overflow_rejected:
+    split_piece_bounds(18446744073709551610u64, 10u64, 18446744073709551612u64) == Err(EditError.ARITHMETIC_OVERFLOW)
+
+  example cut_length_valid:
+    cut_length_after(1000u64, 200u64, 300u64) == Ok(FrameCount(700u64))
+  example cut_length_entire_doc:
+    cut_length_after(1000u64, 0u64, 1000u64) == Ok(FrameCount(0u64))
+  example cut_length_oob_rejected:
+    cut_length_after(1000u64, 800u64, 201u64) == Err(EditError.OUT_OF_BOUNDS)
+
+  example paste_length_valid:
+    paste_length_after(1000u64, 500u64, 250u64) == Ok(FrameCount(1250u64))
+  example paste_length_at_end:
+    paste_length_after(1000u64, 1000u64, 250u64) == Ok(FrameCount(1250u64))
+  example paste_length_oob_rejected:
+    paste_length_after(1000u64, 1001u64, 250u64) == Err(EditError.OUT_OF_BOUNDS)
+  example paste_length_limit_rejected:
+    paste_length_after(268435456u64, 0u64, 1u64) == Err(EditError.LIMIT_EXCEEDED)
+
+  example snap_window_interior:
+    snap_window_bounds(500u64, 64u64, 1000u64) == Ok((436u64, 564u64))
+  example snap_window_clamped_edges:
+    snap_window_bounds(10u64, 64u64, 50u64) == Ok((0u64, 49u64))
+  example snap_window_empty_doc_rejected:
+    snap_window_bounds(0u64, 64u64, 0u64) == Err(EditError.OUT_OF_BOUNDS)
+  example snap_window_over_cap_rejected:
+    snap_window_bounds(10u64, 16385u64, 1000u64) == Err(EditError.LIMIT_EXCEEDED)
+
+  -- ---- Claims --------------------------------------------------------------
+  claim validate_range_matches_model:
+    forall start: U64, span_len: U64. validate_range_u64(start, span_len, 1000000u64) == validate_range_model(start, span_len, 1000000u64)
+  claim validate_range_rejects_zero_len:
+    forall start: U64, total: U64. validate_range_u64(start, 0u64, total) == Err(EditError.INVALID_PARAMETER)
+  claim validate_range_rejects_over_cap:
+    forall start: U64, span_len: U64 | span_len >= 1u64. validate_range_u64(start, span_len, 268435457u64) == Err(EditError.LIMIT_EXCEEDED)
+
+  claim validate_xfade_matches_model:
+    forall xlen: U64. validate_xfade_u64(xlen) == validate_xfade_model(xlen)
+  claim validate_xfade_bounded_when_ok:
+    forall n: Nat | n <= 1048576. match validate_xfade_u64(wrap<U64>(n)) with Ok(fc) -> fc.frames >= 1u64 and fc.frames <= 1048576u64 | Err(e) -> n == 0
+
+  claim validate_piece_budget_matches_model:
+    forall cur: U64, delta: U64. validate_piece_budget_u64(cur, delta) == validate_piece_budget_model(cur, delta)
+  claim validate_piece_budget_bounded_when_ok:
+    forall cur: Nat, delta: Nat | cur <= 65536 and delta <= 64. match validate_piece_budget_u64(wrap<U64>(cur), wrap<U64>(delta)) with Ok(pc) -> pc.pieces <= 65536u64 | Err(_) -> cur + delta > 65536
+
+  claim validate_undo_depth_matches_model:
+    forall d: U64. validate_undo_depth_u64(d) == validate_undo_depth_model(d)
+  claim validate_undo_depth_eviction_invariant:
+    forall d: Nat | d <= 256. match validate_undo_depth_u64(wrap<U64>(d)) with Ok(step) -> step.depth_after >= 1u64 and step.depth_after <= 256u64 and (if d == 256 then step.evicted == 1u64 else step.evicted == 0u64) | Err(_) -> false
+
+  claim split_piece_matches_model:
+    forall piece_n: Nat, split_off: Nat | piece_n <= 128 and split_off <= 128. split_piece_bounds(100u64, wrap<U64>(piece_n), 100u64 + wrap<U64>(split_off)) == split_piece_model(100u64, wrap<U64>(piece_n), 100u64 + wrap<U64>(split_off))
+  claim split_piece_rejects_zero_len:
+    forall start: U64, split_at: U64. split_piece_bounds(start, 0u64, split_at) == Err(EditError.INVALID_PARAMETER)
+
+  claim cut_length_matches_model:
+    forall start: U64, span_len: U64. cut_length_after(1000000u64, start, span_len) == cut_length_model(1000000u64, start, span_len)
+  claim cut_length_rejects_zero_len:
+    forall total: U64, start: U64. cut_length_after(total, start, 0u64) == Err(EditError.INVALID_PARAMETER)
+
+  claim paste_length_matches_model:
+    forall paste_at: U64, clip_len: U64. paste_length_after(1000000u64, paste_at, clip_len) == paste_length_model(1000000u64, paste_at, clip_len)
+  claim paste_length_rejects_zero_clip:
+    forall total: U64, paste_at: U64. paste_length_after(total, paste_at, 0u64) == Err(EditError.INVALID_PARAMETER)
+
+  claim snap_window_matches_model:
+    forall frame: U64, win: U64. snap_window_bounds(frame, win, 100000u64) == snap_window_model(frame, win, 100000u64)
+  claim snap_window_bounds_ordered:
+    forall frame: Nat, win: Nat | frame <= 200 and win <= 200. match snap_window_bounds(wrap<U64>(frame), wrap<U64>(win), 201u64) with Ok((lo, hi)) -> lo <= wrap<U64>(frame) and wrap<U64>(frame) <= hi and hi < 201u64 | Err(_) -> false
