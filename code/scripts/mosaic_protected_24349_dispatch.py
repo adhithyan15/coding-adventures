@@ -35,8 +35,12 @@ PROGRAMS = tuple(f"code/programs/rust/{name}" for name in (
 ))
 LOCKS = ("code/packages/rust/Cargo.lock", *(f"{program}/Cargo.lock" for program in PROGRAMS))
 MAX_INPUT = 2 * 1024 * 1024
-APPROVED_INPUT_COUNT = 2105
-APPROVED_INPUT_SHA256 = "3498041245485886421a040e73fafcaae956ba19089b42d8a3ef2d78505f1bf1"
+# Reviewed Cargo census before and after the audio-time-pitch workspace member.
+# Both profiles select the same five locks and exact crates.io archive inventory.
+APPROVED_INPUT_PROFILES = frozenset({
+    (2105, "3498041245485886421a040e73fafcaae956ba19089b42d8a3ef2d78505f1bf1"),
+    (2106, "9597e1f9d4ce611d73c771a213df4f0f1f497a2317f8933388e10a28d0a292f3"),
+})
 
 
 class EvidenceError(Exception):
@@ -157,7 +161,7 @@ def approved_inputs(issuer, subject, snapshot):
     approved, approved_extra = cargo_input_map(git(issuer, *options, snapshot["base"], timeout=60))
     candidate, candidate_extra = cargo_input_map(git(subject, *options, snapshot["merge"], timeout=60))
     digest = hashlib.sha256(b"".join(row + b"\0" for row in approved)).hexdigest()
-    if (len(approved) != APPROVED_INPUT_COUNT or digest != APPROVED_INPUT_SHA256
+    if ((len(approved), digest) not in APPROVED_INPUT_PROFILES
             or approved != candidate or approved_extra != candidate_extra):
         raise EvidenceError("the complete Cargo input map differs from approved main")
     return digest

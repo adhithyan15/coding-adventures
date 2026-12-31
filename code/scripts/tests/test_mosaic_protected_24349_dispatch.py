@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 source = Path(__file__).with_name("mosaic_protected_24349_dispatch.py")
 if not source.is_file():
@@ -83,6 +84,29 @@ class ProtectedDispatchTest(unittest.TestCase):
         for mode in (b"120000", b"160000", b"100755"):
             with self.assertRaises(dispatch.EvidenceError):
                 dispatch.cargo_input_map(mode + records[0][6:])
+
+    def test_approved_cargo_profiles_still_require_exact_subject_rows(self):
+        manifest = f"100644 blob {BASE}".encode() + b"\tCargo.toml\0"
+        lock = f"100644 blob {HEAD}".encode() + b"\tCargo.lock\0"
+        extra = f"100644 blob {TREE}".encode() + b"\trust-toolchain.toml\0"
+        profiles = [(1, hashlib.sha256(manifest).hexdigest()), (2, hashlib.sha256(lock + manifest).hexdigest())]
+        snapshot = {"base": BASE, "merge": MERGE}
+
+        with patch.object(dispatch, "APPROVED_INPUT_PROFILES", frozenset(profiles)):
+            for inventory, (_, expected) in zip((manifest, lock + manifest), profiles, strict=True):
+                with patch.object(dispatch, "git", side_effect=(inventory + extra, inventory + extra)):
+                    self.assertEqual(dispatch.approved_inputs(Path("/issuer"), Path("/subject"), snapshot), expected)
+            for issuer, subject in (
+                (lock, lock),
+                (manifest, lock + manifest),
+                (lock + manifest, manifest),
+                (manifest + extra, manifest),
+                (manifest, manifest + extra),
+            ):
+                with self.subTest(issuer=issuer, subject=subject):
+                    with patch.object(dispatch, "git", side_effect=(issuer, subject)):
+                        with self.assertRaises(dispatch.EvidenceError):
+                            dispatch.approved_inputs(Path("/issuer"), Path("/subject"), snapshot)
 
     def test_validates_exact_requested_context_set(self):
         snapshot = {"merge": MERGE}
