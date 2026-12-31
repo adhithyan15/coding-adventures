@@ -204,6 +204,39 @@ impl IBM704Simulator {
         *self = Self::with_memory_words(words).expect("existing memory size is valid");
     }
 
+    /// Restore a validated complete machine state atomically.
+    /// D011: the adapter/snapshot entry point. The memory size is
+    /// checked first (nothing is touched on error); every other field
+    /// is stored as-is so `restore(get_state())` round-trips exactly.
+    /// Two notes: the derived snapshot fields (`accumulator_qp`,
+    /// `mq_sign`, `mq_magnitude`) are recomputed by the next
+    /// `get_state`, and `mq_overflow` has no snapshot field yet (see
+    /// the fidelity note below), so it restarts cleared.
+    pub fn restore(&mut self, state: &IBM704State) -> Result<(), IBM704Error> {
+        let words = state.memory.len();
+        if words == 0 || words > MEMORY_WORDS {
+            return Err(IBM704Error::InvalidMemorySize { words });
+        }
+        self.ac_sign = state.accumulator_sign;
+        self.ac_p = state.accumulator_p;
+        self.ac_q = state.accumulator_q;
+        self.ac_magnitude = state.accumulator_magnitude;
+        self.mq = state.mq;
+        self.index_a = state.index_a;
+        self.index_b = state.index_b;
+        self.index_c = state.index_c;
+        self.pc = state.pc;
+        self.halted = state.halted;
+        self.overflow_trigger = state.overflow_trigger;
+        self.divide_check_trigger = state.divide_check_trigger;
+        // No snapshot field (IBM704State predates the flag): a restored
+        // machine restarts with it cleared. Filed as a snapshot-format
+        // follow-up; get_state round-trips everything else exactly.
+        self.mq_overflow = false;
+        self.memory = state.memory.clone();
+        Ok(())
+    }
+
     pub fn load(&mut self, program: &[u8], origin: usize) -> Result<usize, IBM704Error> {
         if !program.len().is_multiple_of(BYTES_PER_WORD) {
             return Err(DecodeError::InvalidLength(program.len()).into());

@@ -438,3 +438,56 @@ fn mq_transfers_cover_plus_and_clear_overflow_path() {
     simulator.step().unwrap();
     assert_eq!(simulator.get_state().pc, 4);
 }
+
+#[test]
+fn restore_round_trips_and_resumes() {
+    // D011: snapshot mid-run, restore into a fresh machine, resume to
+    // the same halt.
+    let mut first = IBM704Simulator::with_memory_words(8).unwrap();
+    first
+        .load_words(
+            &[
+                instruction(OP_NOP, 0, 0),
+                instruction(OP_NOP, 0, 0),
+                instruction(OP_HTR, 0, 3),
+            ],
+            0,
+        )
+        .unwrap();
+    first.step().unwrap();
+    let snapshot = first.get_state();
+    assert_eq!(snapshot.pc, 1);
+    assert!(!snapshot.halted);
+
+    let mut second = IBM704Simulator::with_memory_words(8).unwrap();
+    second.restore(&snapshot).unwrap();
+    assert_eq!(second.get_state(), snapshot);
+
+    let resumed = second.run(10).unwrap();
+    let direct = first.run(10).unwrap();
+    assert!(resumed.halted);
+    assert_eq!(resumed.final_state, direct.final_state);
+}
+
+#[test]
+fn restore_rejects_a_bad_size_without_touching_the_machine() {
+    let mut simulator = IBM704Simulator::with_memory_words(8).unwrap();
+    simulator.write_word(3, 0x12345).unwrap();
+    let mut bad = simulator.get_state();
+    bad.memory = Vec::new();
+    assert_eq!(
+        simulator.restore(&bad),
+        Err(IBM704Error::InvalidMemorySize { words: 0 })
+    );
+    // Atomicity: the failed restore changed nothing.
+    assert_eq!(simulator.read_word(3).unwrap(), 0x12345);
+    assert_eq!(simulator.get_state().pc, 0);
+
+    let mut huge = simulator.get_state();
+    huge.memory = vec![0; 32_768 + 1];
+    assert!(matches!(
+        simulator.restore(&huge),
+        Err(IBM704Error::InvalidMemorySize { .. })
+    ));
+    assert_eq!(simulator.read_word(3).unwrap(), 0x12345);
+}
