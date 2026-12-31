@@ -87,6 +87,16 @@ impl Runtime {
         Ok(plan(graph, &self.registry)?)
     }
 
+    /// Search bounded CPU and accelerator assignments against logical byte caps.
+    pub fn plan_split(
+        &self,
+        graph: &Graph,
+        accelerator: ExecutorId,
+        available_bytes: &HashMap<ExecutorId, u64>,
+    ) -> Result<crate::SplitPlacement, crate::SplitPlanError> {
+        crate::plan_split(graph, self.registry(), accelerator, available_bytes)
+    }
+
     /// Borrow the underlying registry for advanced inspection.
     pub fn registry(&self) -> &Registry {
         &self.registry

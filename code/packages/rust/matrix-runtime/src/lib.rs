@@ -41,11 +41,13 @@
 
 mod memory_budget;
 
+mod split_plan;
 mod cost;
 mod planner;
 mod registry;
 mod runtime;
 
+pub use split_plan::{plan_split, SplitPlacement, SplitPlanError};
 pub use cost::{compute_cost, estimate_flops, transfer_cost_ns};
 pub use planner::{plan, PlanError};
 pub use registry::{RegisteredExecutor, Registry};

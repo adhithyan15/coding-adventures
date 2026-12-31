@@ -30,6 +30,13 @@ use compute_ir::{
 use matrix_ir::{Graph, Op, TensorId};
 use std::collections::{HashMap, HashSet};
 
+fn next_buf(executor: ExecutorId, counters: &mut HashMap<ExecutorId, u64>) -> BufferId {
+    let next = counters.entry(executor).or_insert(0);
+    let id = BufferId(*next);
+    *next += 1;
+    id
+}
+
 /// Errors produced by [`plan`].
 #[derive(Clone, Debug)]
 pub enum PlanError {
@@ -99,14 +106,6 @@ pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanErro
     //   - Constants are on CPU as well.
     let mut residency: HashMap<TensorId, Residency> = HashMap::new();
     let mut next_buffer_id_per_executor: HashMap<ExecutorId, u64> = HashMap::new();
-    let next_buf = |exec: ExecutorId,
-                        m: &mut HashMap<ExecutorId, u64>|
-     -> BufferId {
-        let next = m.entry(exec).or_insert(0);
-        let id = BufferId(*next);
-        *next += 1;
-        id
-    };
 
     // Place inputs and constants on CPU at sequentially-assigned buffer ids.
     for inp in &graph.inputs {
@@ -254,6 +253,50 @@ pub fn plan(graph: &Graph, registry: &Registry) -> Result<ComputeGraph, PlanErro
         }
     }
 
+    emit_placement(
+        graph,
+        registry,
+        &placement,
+        &residency,
+        next_buffer_id_per_executor,
+    )
+}
+
+/// Emit explicitly assigned compute ops with host input ingress. The split
+/// planner has already checked the graph and every assignment.
+pub(crate) fn emit_fixed_placement(
+    graph: &Graph,
+    registry: &Registry,
+    placement: &[ExecutorId],
+) -> Result<ComputeGraph, PlanError> {
+    let mut residency = HashMap::new();
+    let mut next_buffer_id_per_executor = HashMap::new();
+    let inputs = graph.inputs.iter().map(|input| (input.id, CPU_EXECUTOR));
+    let results = graph
+        .ops
+        .iter()
+        .zip(placement)
+        .map(|(op, &executor)| (op.output(), executor));
+    for (tensor, executor) in inputs.chain(results) {
+        let buffer = next_buf(executor, &mut next_buffer_id_per_executor);
+        residency.insert(tensor, Residency { executor, buffer });
+    }
+    emit_placement(
+        graph,
+        registry,
+        placement,
+        &residency,
+        next_buffer_id_per_executor,
+    )
+}
+
+fn emit_placement(
+    graph: &Graph,
+    registry: &Registry,
+    placement: &[ExecutorId],
+    residency: &HashMap<TensorId, Residency>,
+    mut next_buffer_id_per_executor: HashMap<ExecutorId, u64>,
+) -> Result<ComputeGraph, PlanError> {
     // ──────── Pass 3: transfer insertion + Pass 4: lifetime annotation ────────
     //
     // Walk ops in order, emitting:

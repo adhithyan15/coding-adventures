@@ -143,3 +143,78 @@ fn rejects_a_ninth_flexible_operator() {
         })
     ));
 }
+
+#[test]
+fn shape_eligibility_and_malformed_ingress_are_checked() {
+    let graph = fork_join();
+    let mut rt = runtime(700, 20);
+    let mut tight = rt.executors()[1].profile.clone();
+    tight.max_dim = 63;
+    rt.update_profile(GPU, tight);
+    let cpu = rt.plan_split(&graph, GPU, &HashMap::new()).unwrap();
+    assert!(cpu.plan().ops.iter().all(|event| !matches!(
+        event, PlacedOp::Compute { executor, .. } if *executor != CPU_EXECUTOR
+    )));
+
+    let mut invalid = graph;
+    invalid.inputs[0].shape = Shape::from(&[1]);
+    assert!(matches!(
+        rt.plan_split(&invalid, GPU, &HashMap::new()),
+        Err(SplitPlanError::InvalidInput { .. })
+    ));
+    rt.set_healthy(GPU, false);
+    assert!(matches!(
+        rt.plan_split(&fork_join(), GPU, &HashMap::new()),
+        Err(SplitPlanError::UnavailableExecutor { executor: GPU })
+    ));
+}
+
+#[test]
+fn forwarded_outputs_and_zero_extent_keep_exact_identities() {
+    let rt = runtime(700, 20);
+    let mut g = GraphBuilder::new();
+    let x = g.input(DType::F32, Shape::from(&[0]));
+    g.output(&x);
+    g.output(&x);
+    let graph = g.build().unwrap();
+    let result = rt
+        .plan_split(&graph, GPU, &HashMap::from([(CPU_EXECUTOR, 0), (GPU, 0)]))
+        .unwrap();
+    assert!(result.uses_ordinary_plan());
+    assert_eq!(
+        result.plan().outputs,
+        [
+            result.plan().inputs[0].clone(),
+            result.plan().inputs[0].clone()
+        ]
+    );
+    assert_eq!(result.score().executors[&CPU_EXECUTOR].peak_live_bytes, 0);
+    assert_eq!(result.score().serial_estimated_ns, None);
+}
+
+#[test]
+fn refuses_outside_pair_caps_and_unsupported_workload() {
+    let mut rt = runtime(700, 20);
+    let third = rt.register("third", profile("third", 10, 0, 20));
+    assert!(
+        matches!(rt.plan_split(&fork_join(), GPU, &HashMap::from([(third, 0)])),
+        Err(SplitPlanError::BudgetOutsidePair { executor }) if executor == third)
+    );
+
+    let mut g = GraphBuilder::new();
+    let x = g.input(DType::F32, Shape::from(&[65_535, 65_535, 65_535, 65_535]));
+    g.output(&x);
+    assert!(
+        matches!(rt.plan_split(&g.build().unwrap(), GPU, &HashMap::new()),
+        Err(SplitPlanError::UnsupportedTensor { tensor }) if tensor == x.id)
+    );
+
+    let mut g = GraphBuilder::new();
+    let x = g.input(DType::F32, Shape::from(&[1]));
+    let y = g.abs(&x);
+    g.output(&y);
+    assert!(matches!(
+        rt.plan_split(&g.build().unwrap(), GPU, &HashMap::new()),
+        Err(SplitPlanError::UnsupportedOperation { op_index: 0 })
+    ));
+}

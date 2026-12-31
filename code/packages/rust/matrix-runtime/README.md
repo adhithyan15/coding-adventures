@@ -30,6 +30,20 @@ The planner is a four-pass algorithm:
 4. **Lifetime annotation** — `Alloc` before first use, `Free` after
    last use.
 
+## Bounded split planning
+
+`Runtime::plan_split(&graph, accelerator, &available_bytes)` searches
+CPU and accelerator assignments for small F32 Add, Neg and MatMul
+graphs. Up to eight operators may qualify for both executors. Each
+assignment goes through the ordinary emitter, so the estimates and
+logical byte caps cover the transfers and buffers that the plan uses.
+
+The result exposes its exact placed graph and score. Outputs keep their
+final residency. If an eligible ordinary plan ties the best estimate,
+the result retains that exact plan. See the
+[bounded split planning spec](../../../specs/MX04-bounded-split-planning.md)
+for workload, device, and search limits.
+
 ## Worked example
 
 ```rust
