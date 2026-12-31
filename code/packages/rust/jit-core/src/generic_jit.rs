@@ -646,20 +646,32 @@ impl Backend for GenericCirJit {
                     let a = regs[code[pc + 1] as usize];
                     let b = regs[code[pc + 2] as usize];
                     pc += 3;
+                    // Full-width legacy ops follow the exact-or-trap rule
+                    // (like vm-core and the `_OVF_I64` family): overflow and
+                    // `MIN / -1` trap `Trap.Overflow`. Narrow widths keep
+                    // their wrap-and-mask semantics downstream of `MASK_WIDTH`.
                     let r = match op {
-                        opcode::ADD_I64 => a.wrapping_add(b),
-                        opcode::SUB_I64 => a.wrapping_sub(b),
-                        opcode::MUL_I64 => a.wrapping_mul(b),
+                        opcode::ADD_I64 => a.checked_add(b),
+                        opcode::SUB_I64 => a.checked_sub(b),
+                        opcode::MUL_I64 => a.checked_mul(b),
                         opcode::DIV_I64 => {
                             if b == 0 {
                                 self.set_error(DIV_BY_ZERO_MESSAGE);
                                 return Value::Null;
                             }
-                            a.wrapping_div(b)
+                            a.checked_div(b)
                         }
                         _ => unreachable!(),
                     };
-                    regs[dst] = r;
+                    match r {
+                        Some(v) => regs[dst] = v,
+                        None => {
+                            self.set_error(trap_message(
+                                interpreter_ir::exception_kind::TRAP_OVERFLOW,
+                            ));
+                            return Value::Null;
+                        }
+                    }
                 }
                 opcode::DIV_FLOOR_I64 | opcode::MOD_FLOOR_I64 => {
                     if pc + 3 > code.len() {
@@ -828,7 +840,15 @@ impl Backend for GenericCirJit {
                         self.set_error("malformed bytecode: truncated NEG_I64");
                         return Value::Null;
                     }
-                    regs[code[pc] as usize] = regs[code[pc + 1] as usize].wrapping_neg();
+                    match regs[code[pc + 1] as usize].checked_neg() {
+                        Some(v) => regs[code[pc] as usize] = v,
+                        None => {
+                            self.set_error(trap_message(
+                                interpreter_ir::exception_kind::TRAP_OVERFLOW,
+                            ));
+                            return Value::Null;
+                        }
+                    }
                     pc += 2;
                 }
                 opcode::MASK_WIDTH => {
@@ -2314,6 +2334,81 @@ mod tests {
         let e = j.error_handle().lock().unwrap().clone();
         assert!(e.as_deref().map(|s| s.contains("division by zero")).unwrap_or(false),
             "expected division-by-zero error, got: {e:?}");
+    }
+
+    /// Full-width legacy arithmetic traps `Trap.Overflow` exactly where
+    /// vm-core does (#24322): every boundary cell must agree with the
+    /// oracle, and non-overflowing values must be unchanged.
+    #[test]
+    fn legacy_arithmetic_traps_overflow_like_vm_core() {
+        fn trap_of(op: &str, a: i64, b: i64) -> Option<VMError> {
+            let cir = vec![
+                CIRInstr::new("const_i64", Some("a"), vec![CIROperand::Int(a)], "i64"),
+                CIRInstr::new("const_i64", Some("b"), vec![CIROperand::Int(b)], "i64"),
+                CIRInstr::new(op, Some("c"),
+                    vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())], "i64"),
+                CIRInstr::new("ret_void", None::<&str>, vec![], "void"),
+            ];
+            let j = jit_no_builtins();
+            let bin = j.compile(&cir).unwrap();
+            j.run(&bin, &[]);
+            j.take_error()
+        }
+        fn trap_of_neg(a: i64) -> Option<VMError> {
+            let cir = vec![
+                CIRInstr::new("const_i64", Some("a"), vec![CIROperand::Int(a)], "i64"),
+                CIRInstr::new("neg_i64", Some("c"),
+                    vec![CIROperand::Var("a".into())], "i64"),
+                CIRInstr::new("ret_void", None::<&str>, vec![], "void"),
+            ];
+            let j = jit_no_builtins();
+            let bin = j.compile(&cir).unwrap();
+            j.run(&bin, &[]);
+            j.take_error()
+        }
+        for (op, a, b) in [
+            ("add_i64", i64::MAX, 1),
+            ("add_i64", i64::MIN, -1),
+            ("sub_i64", i64::MIN, 1),
+            ("sub_i64", i64::MAX, -1),
+            ("mul_i64", i64::MAX, 2),
+            ("mul_i64", i64::MIN, -1),
+            ("div_i64", i64::MIN, -1),
+        ] {
+            assert!(
+                matches!(trap_of(op, a, b), Some(VMError::Trap { kind }) if kind == "Trap.Overflow"),
+                "{op}({a}, {b}) must trap Trap.Overflow",
+            );
+        }
+        assert!(
+            matches!(trap_of_neg(i64::MIN), Some(VMError::Trap { kind }) if kind == "Trap.Overflow"),
+            "neg(MIN) must trap Trap.Overflow",
+        );
+        // Division by zero keeps its own error, not the overflow trap.
+        assert!(
+            matches!(trap_of("div_i64", 1, 0), Some(VMError::DivisionByZero)),
+            "div by zero must stay DivisionByZero",
+        );
+    }
+
+    /// Non-overflowing full-width arithmetic is unchanged by the
+    /// exact-or-trap rule (values flow through; the error slot stays empty).
+    #[test]
+    fn legacy_arithmetic_without_overflow_is_unchanged() {
+        let cir = vec![
+            CIRInstr::new("const_i64", Some("a"), vec![CIROperand::Int(6)], "i64"),
+            CIRInstr::new("const_i64", Some("b"), vec![CIROperand::Int(7)], "i64"),
+            CIRInstr::new("mul_i64", Some("c"),
+                vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())], "i64"),
+            CIRInstr::new("neg_i64", Some("d"),
+                vec![CIROperand::Var("c".into())], "i64"),
+            CIRInstr::new("ret_i64", None::<&str>,
+                vec![CIROperand::Var("d".into())], "i64"),
+        ];
+        let j = jit_no_builtins();
+        let bin = j.compile(&cir).unwrap();
+        assert_eq!(j.run(&bin, &[]).as_i64(), Some(-42));
+        assert!(j.take_error().is_none());
     }
 
     /// `take_error` maps the slot back to the interpreter's `VMError`s and
