@@ -21,9 +21,18 @@ an independent implementation of the narrow buffer and Add interface.
 
 ## Admission and placement
 
-Each tensor is F32 with rank at most four, dimensions up to 65,535,
-and at most 16 MiB of declared bytes. One graph may provide at most
-256 tensors and 768 placed operations. Resident and newly staged
+Each tensor referenced by a packet's input or output bindings, inline
+constants, or binary operands and results must reside on the selected
+OpenCL executor. It must be F32 with rank at most four, dimensions up to
+65,535, and at most 16 MiB of declared bytes. The executor checks these
+bounds before validating the packet's placed lifetimes and before any
+driver work.
+
+A packet from a mixed execution plan can retain unreferenced tensor table
+entries for other executors or formats. The table includes those entries
+in its 256-entry limit and still requires their IDs to match their slots.
+The input, output and constant lists each have a 256-entry limit, and the
+operation list has a 768-entry limit. Resident and newly staged
 allocations together are bounded by 64 MiB and 256 buffers. A
 zero-element Add requires no device dispatch.
 
