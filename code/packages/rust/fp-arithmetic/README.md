@@ -54,6 +54,11 @@ below half a least-subnormal unit in each supported format. The direct and
 pipelined FMA preserve a nonzero finite addend's bits. A zero addend yields
 signed zero with the product's sign.
 
+When the addend is signed zero and the exact product is below the smallest
+normal, both FMA paths round the full product in least-subnormal units.
+A halfway value rounds to even, and a nonzero product that rounds to zero
+retains its sign.
+
 ## Supported formats
 
 | Format | Bits | Exponent | Mantissa | Bias | Used by |

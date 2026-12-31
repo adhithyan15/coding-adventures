@@ -99,6 +99,7 @@ struct StageData {
     mant_c: u64,
     product_exp: i32,
     c_aligned: u64,
+    same_format_zero_addend: bool,
 }
 
 
@@ -710,6 +711,7 @@ impl PipelinedFMA {
             product_sign, c_sign: c.sign,
             exp_a, exp_b, mant_a, mant_b,
             exp_c, mant_c,
+            same_format_zero_addend: is_zero(c) && [a, b, c].iter().all(|operand| operand.fmt == f),
             ..Default::default()
         }
     }
@@ -729,6 +731,20 @@ impl PipelinedFMA {
             product_exp += (product_leading - normal_product_pos) as i32;
         } else if product_leading < normal_product_pos {
             product_exp -= (normal_product_pos - product_leading) as i32;
+        }
+
+        // The zero addend cannot change the exact product's rounding.
+        if product_exp <= 0 && data.same_format_zero_addend {
+            return StageData {
+                special: Some(pack_subnormal_product(
+                    product,
+                    product_leading,
+                    product_exp,
+                    data.product_sign,
+                    f,
+                )),
+                ..Default::default()
+            };
         }
 
         StageData {

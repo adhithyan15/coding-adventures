@@ -39,6 +39,7 @@
 //! Step 4: Normalize and round ONCE
 //! ```
 
+use crate::fp_multiplier::pack_subnormal_product;
 use crate::formats::{FloatFormat, FloatBits, make_nan, make_inf, make_zero};
 use crate::ieee754::{
     bits_msb_to_int, int_to_bits_msb, is_nan, is_inf, is_zero, bit_length,
@@ -163,6 +164,12 @@ pub fn fp_fma(a: &FloatBits, b: &FloatBits, c: &FloatBits) -> FloatBits {
         product_exp += (product_leading - normal_product_pos) as i32;
     } else if product_leading < normal_product_pos {
         product_exp -= (normal_product_pos - product_leading) as i32;
+    }
+
+    // A signed zero addend has no magnitude. Round the full tiny product
+    // directly on the subnormal grid before alignment can discard its bits.
+    if product_exp <= 0 && b.fmt == fmt && c.fmt == fmt && is_zero(c) {
+        return pack_subnormal_product(product, product_leading, product_exp, product_sign, fmt);
     }
 
     // ===================================================================
