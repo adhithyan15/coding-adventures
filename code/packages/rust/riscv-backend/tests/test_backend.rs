@@ -2876,6 +2876,22 @@ fn checked_add_computes_otherwise() {
     assert_eq!(compile_and_run(&ovf_case("i64_add_ovf", 1, 1)), 2);
     assert_eq!(compile_and_run(&ovf_case("i64_add_ovf", -5, 5)), 0);
     assert_eq!(compile_and_run(&ovf_case("i64_add_ovf", i64::MAX, 0)), -1);
+    // Word-word with differing signs: the old allocator-based check read
+    // both highs from one aliased temporary and trapped these.
+    assert_eq!(compile_and_run(&ovf_case("i64_add_ovf", -5, 3)), -2);
+    assert_eq!(
+        compile_and_run(&ovf_case("i64_add_ovf", 0x7FFF_FFFF, -1)),
+        0x7FFF_FFFE
+    );
+}
+
+#[test]
+fn checked_add_traps_regardless_of_operand_order() {
+    // Word first, pair second: the sign check must read each operand.
+    assert_eq!(
+        compile_and_trap(&ovf_case("i64_add_ovf", 1, i64::MAX)),
+        "Trap.Overflow"
+    );
 }
 
 #[test]
@@ -2895,6 +2911,13 @@ fn checked_sub_computes_otherwise() {
     assert_eq!(compile_and_run(&ovf_case("i64_sub_ovf", 5, 3)), 2);
     assert_eq!(compile_and_run(&ovf_case("i64_sub_ovf", 3, 5)), -2);
     assert_eq!(compile_and_run(&ovf_case("i64_sub_ovf", i64::MIN, 0)), 0);
+    assert_eq!(compile_and_run(&ovf_case("i64_sub_ovf", -5, -3)), -2);
+}
+
+fn compile_and_run_i64(cir: &[CIRInstr]) -> i64 {
+    let binary = compile(&ctx("main", &[], "i32"), cir).expect("lowering");
+    let run = run_binary(&binary, &[]).expect("simulator execution");
+    ((run.return_value_high as i64) << 32) | (run.return_value as u32 as i64)
 }
 
 #[test]
@@ -2907,4 +2930,9 @@ fn checked_neg_computes_otherwise() {
     assert_eq!(compile_and_run(&neg_case(5)), -5);
     assert_eq!(compile_and_run(&neg_case(0)), 0);
     assert_eq!(compile_and_run(&neg_case(-7)), 7);
+    // A word-sized MIN32 is not the i64 MIN: it negates without trapping.
+    assert_eq!(
+        compile_and_run_i64(&neg_case(i64::from(i32::MIN))),
+        1 << 31
+    );
 }

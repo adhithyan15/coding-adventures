@@ -2539,23 +2539,13 @@ impl Lowerer {
         self.words.push(encode_ecall());
     }
 
-    /// The true high word of a signed source in a register: the pair's
-    /// `hi`, or the sign extension of a word-sized value materialized
-    /// into an env-tracked temporary (never a scratch register: the
-    /// overflow check below reads both highs while writing scratch).
-    fn signed_high_word(
-        &mut self,
-        location: ValueLocation,
-        tag: &str,
-    ) -> Result<u32, BackendError> {
+    /// The word holding a signed value's sign bit: the pair's `hi`, or
+    /// the only word of a word-sized value (an `i64` word always fits
+    /// `i32`, so its bit 31 is the sign).
+    fn sign_word(location: ValueLocation) -> u32 {
         match location {
-            ValueLocation::Pair { hi, .. } => Ok(hi),
-            ValueLocation::Word(register) => {
-                let name = self.internal_label(&format!("ovf_high_{tag}"));
-                let tmp = self.allocate(&name)?;
-                self.words.push(encode_srai(tmp, register, 31));
-                Ok(tmp)
-            }
+            ValueLocation::Pair { hi, .. } => hi,
+            ValueLocation::Word(register) => register,
             ValueLocation::Spill { .. } | ValueLocation::PairSpill { .. } => {
                 unreachable!("wide lowering must materialize a spill slot")
             }
@@ -2563,40 +2553,63 @@ impl Lowerer {
     }
 
     /// The shared overflow check for `add`/`sub` over signed pairs: with
-    /// the sum (or difference) in `(lo, hi)`, trap unless the check
+    /// the sum (or difference) in `sum_hi`, trap unless the check
     /// passes. For addition the operand signs must differ to rule out
     /// overflow (`ok_when_differ`); for subtraction equal signs rule
     /// it out. Either way, a surviving candidate must then keep the
     /// first operand's sign.
+    ///
+    /// Signs are single bits (`srli` by 31): the whole check runs in the
+    /// two scratch registers and never allocates, so it cannot alias an
+    /// operand the way a materialized high word could.
     fn emit_signed_overflow_check(
         &mut self,
-        a_hi: u32,
-        b_hi: u32,
+        lhs: ValueLocation,
+        rhs: ValueLocation,
         sum_hi: u32,
         ok_when_differ: bool,
     ) {
         let ok = self.internal_label("no_overflow");
-        self.words.push(encode_xor(SCRATCH_REGISTER, a_hi, b_hi));
-        self.words
-            .push(encode_slt(SCRATCH_REGISTER, SCRATCH_REGISTER, X0_ZERO));
+        // sa in SECOND, sb in SCRATCH, then sa^sb in SCRATCH.
+        self.words.push(encode_srli(
+            SECOND_SCRATCH_REGISTER,
+            Self::sign_word(lhs),
+            31,
+        ));
+        self.words.push(encode_srli(
+            SCRATCH_REGISTER,
+            Self::sign_word(rhs),
+            31,
+        ));
+        self.words.push(encode_xor(
+            SCRATCH_REGISTER,
+            SECOND_SCRATCH_REGISTER,
+            SCRATCH_REGISTER,
+        ));
         let first = if ok_when_differ {
-            BranchKind::NeZero { rs1: SCRATCH_REGISTER }
+            BranchKind::NeZero {
+                rs1: SCRATCH_REGISTER,
+            }
         } else {
-            BranchKind::EqZero { rs1: SCRATCH_REGISTER }
+            BranchKind::EqZero {
+                rs1: SCRATCH_REGISTER,
+            }
         };
         self.record_named_branch(ok.clone(), first);
-        // Same signs: the result must keep the first operand's sign.
+        // ssum into SCRATCH (sa is still in SECOND), then ssum^sa.
+        // Zero means the result kept the first operand's sign.
+        self.words.push(encode_srli(SCRATCH_REGISTER, sum_hi, 31));
         self.words.push(encode_xor(
+            SCRATCH_REGISTER,
+            SCRATCH_REGISTER,
             SECOND_SCRATCH_REGISTER,
-            sum_hi,
-            a_hi,
         ));
-        self.words.push(encode_slt(
-            SECOND_SCRATCH_REGISTER,
-            SECOND_SCRATCH_REGISTER,
-            X0_ZERO,
-        ));
-        self.record_named_branch(ok.clone(), BranchKind::EqZero { rs1: SECOND_SCRATCH_REGISTER });
+        self.record_named_branch(
+            ok.clone(),
+            BranchKind::EqZero {
+                rs1: SCRATCH_REGISTER,
+            },
+        );
         self.emit_trap(TRAP_OVERFLOW_ID);
         self.mark_label(ok);
     }
@@ -2616,9 +2629,7 @@ impl Lowerer {
         self.copy_or_extend_high(hi, lhs, true);
         self.words.push(encode_add(hi, hi, SCRATCH_REGISTER));
         self.add_or_extend_high(hi, rhs, true);
-        let a_hi = self.signed_high_word(lhs, "add_a")?;
-        let b_hi = self.signed_high_word(rhs, "add_b")?;
-        self.emit_signed_overflow_check(a_hi, b_hi, hi, true);
+        self.emit_signed_overflow_check(lhs, rhs, hi, true);
         Ok(())
     }
 
@@ -2636,29 +2647,43 @@ impl Lowerer {
         self.words
             .push(encode_sltu(SCRATCH_REGISTER, lhs_lo, rhs.low()));
         self.words.push(encode_sub(hi, hi, SCRATCH_REGISTER));
-        let a_hi = self.signed_high_word(lhs, "sub_a")?;
-        let b_hi = self.signed_high_word(rhs, "sub_b")?;
-        self.emit_signed_overflow_check(a_hi, b_hi, hi, false);
+        self.emit_signed_overflow_check(lhs, rhs, hi, false);
         Ok(())
     }
 
-    /// `i64_neg_ovf`: only `MIN` overflows. `lo != 0` or `hi != MIN_HI`
-    /// reaches the plain two-word negation; otherwise the guest traps.
+    /// `i64_neg_ovf`: only `MIN` overflows. A word-sized value fits
+    /// `i32`, so it can never be `MIN` and skips the trap path; a pair
+    /// with `lo != 0` or `hi != MIN_HI` reaches the plain two-word
+    /// negation, otherwise the guest traps. The negation itself needs no
+    /// allocation either: a word's high half is its sign extension.
     fn lower_checked_neg(&mut self, instr: &CIRInstr, op: &str) -> Result<(), BackendError> {
         let ValueLocation::Pair { lo, hi } = self.dest_pair(instr, op)? else {
             unreachable!("dest_pair always returns a pair")
         };
         let value = self.wide_var_location(instr, 0, op)?;
-        let value_lo = value.low();
-        let ok = self.internal_label("neg_no_overflow");
-        self.record_named_branch(ok.clone(), BranchKind::NeZero { rs1: value_lo });
-        let value_hi = self.signed_high_word(value, "neg")?;
-        self.load_constant(SCRATCH_REGISTER, 0x8000_0000);
-        self.words
-            .push(encode_xor(SCRATCH_REGISTER, value_hi, SCRATCH_REGISTER));
-        self.record_named_branch(ok.clone(), BranchKind::NeZero { rs1: SCRATCH_REGISTER });
-        self.emit_trap(TRAP_OVERFLOW_ID);
-        self.mark_label(ok);
+        let (value_lo, value_hi) = match value {
+            ValueLocation::Pair { lo, hi } => (lo, hi),
+            ValueLocation::Word(register) => {
+                // Sign-extend into SECOND, then negate. No trap path: a
+                // word cannot be MIN.
+                self.words
+                    .push(encode_srai(SECOND_SCRATCH_REGISTER, register, 31));
+                (register, SECOND_SCRATCH_REGISTER)
+            }
+            ValueLocation::Spill { .. } | ValueLocation::PairSpill { .. } => {
+                unreachable!("wide lowering must materialize a spill slot")
+            }
+        };
+        if matches!(value, ValueLocation::Pair { .. }) {
+            let ok = self.internal_label("neg_no_overflow");
+            self.record_named_branch(ok.clone(), BranchKind::NeZero { rs1: value_lo });
+            self.load_constant(SCRATCH_REGISTER, 0x8000_0000);
+            self.words
+                .push(encode_xor(SCRATCH_REGISTER, value_hi, SCRATCH_REGISTER));
+            self.record_named_branch(ok.clone(), BranchKind::NeZero { rs1: SCRATCH_REGISTER });
+            self.emit_trap(TRAP_OVERFLOW_ID);
+            self.mark_label(ok);
+        }
         self.words.push(encode_sub(lo, X0_ZERO, value_lo));
         self.words
             .push(encode_sltu(SCRATCH_REGISTER, X0_ZERO, value_lo));
