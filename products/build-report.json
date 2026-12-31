@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "pipeline": "coding-adventures-products",
   "reproducible": true,
-  "contentId": "sha256:afed827df21d6b1ddb740acac60edb551721e853779fd8d06f6c6fafc2ab3da0",
+  "contentId": "sha256:47fe6e949416cab22ad3f5d95527a24d0adb0a6410fb46acc41d74c2f51c3522",
   "stages": [
     {
       "id": "source",
@@ -41,8 +41,8 @@
     },
     {
       "path": "factory/index.html",
-      "bytes": 53875,
-      "sha256": "879cc11b9a998cb1a44111c6f739e1e57a8fa1943b7bde25754dd768a299345e"
+      "bytes": 53825,
+      "sha256": "e10c96237ff25928082929bea00c9aa5e4fcc82189ad3d4e52d065bfbe6c7522"
     },
     {
       "path": "factory/lessons/index.html",
@@ -51,8 +51,8 @@
     },
     {
       "path": "factory/now-building/index.html",
-      "bytes": 39687,
-      "sha256": "d8014bdbf8e3eb08025301884841d49cd633e76355388439116f56b7ca0012cd"
+      "bytes": 40052,
+      "sha256": "9f928b7308ff1ca2d274de4afa07057bd413b88a7826aaeff8073366fc4415f7"
     },
     {
       "path": "factory/playbook/index.html",
@@ -106,8 +106,8 @@
     },
     {
       "path": "products/cas02-object-store/index.html",
-      "bytes": 32145,
-      "sha256": "c6294ed349c10cc5f402a23d8d99a1a1da2e20b2181235413beda44f344a7ef9"
+      "bytes": 31385,
+      "sha256": "17fd0d7bb6cefc31724ffbeac5e844bcd0a594209586bbb405943174a769eacd"
     },
     {
       "path": "products/chief-of-staff/index.html",
@@ -156,8 +156,8 @@
     },
     {
       "path": "products/cli-builder/index.html",
-      "bytes": 26207,
-      "sha256": "d1b1d884dc415b790f09b1606ba23784085df12e0446fa0c11d11df082c8ef92"
+      "bytes": 25786,
+      "sha256": "daa3d2eca935e8ea2470e3d2276a3682e7be04e53222eefceb94af7e69a35b3b"
     },
     {
       "path": "products/closurec/index.html",
@@ -11696,8 +11696,8 @@
     },
     {
       "path": "products/vintage-cpus/index.html",
-      "bytes": 31174,
-      "sha256": "16cbe182dcb824f59f54255780bde8c1d175c27af767e8f3c6b8a7f8048ca325"
+      "bytes": 31201,
+      "sha256": "a686091dcfc57ca00dfdbe448f041a91e62771c0cd7de8fcf73948150bd578e3"
     },
     {
       "path": "products/visicalc/index.html",
