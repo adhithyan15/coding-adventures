@@ -159,3 +159,66 @@ fn custom_format_keeps_its_existing_zero_addend_path() {
     };
     assert_paths(custom, 1, 1, 0, 0);
 }
+
+#[test]
+fn nonzero_addends_keep_the_fractional_product_until_the_quantum_round() {
+    for format in [FP32, FP16, BF16] {
+        let half = ((format.bias - 1) as u32) << format.mantissa_bits;
+        let sign = 1 << (format.total_bits - 1);
+        let min_normal = 1 << format.mantissa_bits;
+        assert_paths(format, half - 1, 1, 1, 1);
+        assert_paths(format, half, 1, 1, 2);
+        assert_paths(format, half + 1, 1, 1, 2);
+        assert_paths(format, half, 1, 2, 2);
+        assert_paths(format, half | sign, 1, min_normal, min_normal);
+        assert_paths(format, half, 1, min_normal - 1, min_normal);
+        assert_paths(format, half | sign, 1, 1 | sign, 2 | sign);
+    }
+}
+
+#[test]
+fn tiny_high_cancellation_keeps_exact_alignment_and_the_result_sign() {
+    assert_paths(FP32, 0xa0c2_ff71, 0x2233_43f9, 0x0388_8c65, 0x9e);
+    assert_paths(FP16, 0xa01f, 0x2a7f, 0x0eb3, 0x0007);
+    assert_paths(BF16, 0xa07a, 0x2187, 0x0284, 0x0003);
+    // The old alignment produced exact-looking zero while the true residual
+    // was negative and had magnitude less than half a subnormal quantum.
+    assert_paths(FP16, 0xa9d2, 0x002c, 0x0002, 0x8000);
+    for format in [FP32, FP16, BF16] {
+        let one = (format.bias as u32) << format.mantissa_bits;
+        let sign = 1 << (format.total_bits - 1);
+        assert_paths(format, one, one, one | sign, 0);
+    }
+}
+
+#[test]
+fn nonzero_tiny_route_preserves_noncanonical_formats_and_pipeline_cadence() {
+    let custom = FloatFormat {
+        name: "custom",
+        ..FP32
+    };
+    assert_paths(custom, 0x3f00_0001, 1, 1, 1);
+    for format in [FP32, FP16, BF16] {
+        let half = ((format.bias - 1) as u32) << format.mantissa_bits;
+        let one = (format.bias as u32) << format.mantissa_bits;
+        let infinity = ((1 << format.exponent_bits) - 1) << format.mantissa_bits;
+        let largest_subnormal = (1 << format.mantissa_bits) - 1;
+        let sequence = [
+            [half + 1, 1, 1],
+            [one, one, one],
+            [infinity, 0, one],
+            [half, 1, largest_subnormal],
+        ];
+        let mut pipeline = PipelinedFMA::new(format);
+        let mut direct = Vec::new();
+        for tick in 1u32..=9 {
+            if let Some(words) = sequence.get((tick - 1) as usize) {
+                let [a, b, c] = words.map(|word| unpack(word, format));
+                direct.push(fp_fma(&a, &b, &c));
+                pipeline.submit(a, b, c);
+            }
+            pipeline.tick();
+            assert_eq!(pipeline.results, direct[..tick.saturating_sub(5) as usize]);
+        }
+    }
+}
