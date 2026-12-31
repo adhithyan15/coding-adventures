@@ -1,16 +1,51 @@
-use super::{Error, PageAddress, Profile, Request, MAX_PAGES};
+use super::{Error, GroupRequest, PageAddress, Profile, Request, MAX_PAGES};
 use coding_adventures_sha256::sha256;
 
-const VERSION: u16 = 1;
+const PAGE_VERSION: u16 = 1;
 const PAGE_MAGIC: &[u8; 8] = b"NVPAGE01";
 const MANIFEST_MAGIC: &[u8; 8] = b"NVSTATE1";
 const NO_REQUEST: u16 = u16::MAX;
+const GROUP_REQUEST: u16 = u16::MAX - 1;
 pub(super) const HEADER_BYTES: usize = 24;
 const MANIFEST_HEADER: usize = 122;
 const PAGE_RECORD_BYTES: usize = 72;
 const DIGEST_BYTES: usize = 32;
 pub(super) const MANIFEST_MAX_BYTES: usize =
     MANIFEST_HEADER + PAGE_RECORD_BYTES * MAX_PAGES as usize + DIGEST_BYTES;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u16)]
+pub(super) enum ManifestFormat {
+    Selected = 1,
+    Grouped = 2,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct CommitIdentity {
+    sequence: u64,
+    selector: u16,
+    fingerprint: [u8; 32],
+}
+
+impl From<Request> for CommitIdentity {
+    fn from(request: Request) -> Self {
+        Self {
+            sequence: request.sequence,
+            selector: request.page,
+            fingerprint: request.fingerprint,
+        }
+    }
+}
+
+impl From<GroupRequest> for CommitIdentity {
+    fn from(request: GroupRequest) -> Self {
+        Self {
+            sequence: request.sequence,
+            selector: GROUP_REQUEST,
+            fingerprint: request.fingerprint,
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct PageRecord {
@@ -22,14 +57,16 @@ pub(super) struct PageRecord {
 #[derive(Clone)]
 pub(super) struct Manifest {
     pub profile: Profile,
-    pub last: Option<Request>,
+    pub format: ManifestFormat,
+    pub last: Option<CommitIdentity>,
     pub pages: Vec<PageRecord>,
 }
 
 impl Manifest {
-    pub fn empty(profile: Profile) -> Self {
+    pub fn empty(profile: Profile, format: ManifestFormat) -> Self {
         Self {
             profile,
+            format,
             last: None,
             pages: Vec::with_capacity(usize::from(profile.pages)),
         }
@@ -42,7 +79,7 @@ impl Manifest {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(manifest_length(self.profile.pages));
         out.extend(MANIFEST_MAGIC);
-        out.extend(VERSION.to_le_bytes());
+        out.extend((self.format as u16).to_le_bytes());
         out.extend(self.profile.pages.to_le_bytes());
         out.extend(self.profile.width.to_le_bytes());
         out.extend(self.sequence().to_le_bytes());
@@ -50,7 +87,7 @@ impl Manifest {
         out.extend(self.profile.dataset_id);
         out.extend(
             self.last
-                .map_or(NO_REQUEST, |request| request.page)
+                .map_or(NO_REQUEST, |request| request.selector)
                 .to_le_bytes(),
         );
         out.extend(self.last.map_or([0; 32], |request| request.fingerprint));
@@ -63,7 +100,7 @@ impl Manifest {
         out
     }
 
-    pub fn decode(encoded: &[u8]) -> Result<Self, Error> {
+    pub fn decode(encoded: &[u8], format: ManifestFormat) -> Result<Self, Error> {
         let (body, digest) = encoded
             .split_last_chunk::<DIGEST_BYTES>()
             .ok_or(Error::InvalidManifest)?;
@@ -72,7 +109,7 @@ impl Manifest {
         }
         let mut input = body;
         if take::<8>(&mut input)? != *MANIFEST_MAGIC
-            || u16::from_le_bytes(take(&mut input)?) != VERSION
+            || u16::from_le_bytes(take(&mut input)?) != format as u16
         {
             return Err(Error::InvalidManifest);
         }
@@ -81,7 +118,7 @@ impl Manifest {
         let sequence = u64::from_le_bytes(take(&mut input)?);
         let training_id = take(&mut input)?;
         let dataset_id = take(&mut input)?;
-        let last_page = u16::from_le_bytes(take(&mut input)?);
+        let selector = u16::from_le_bytes(take(&mut input)?);
         let fingerprint = take(&mut input)?;
         let profile = Profile {
             pages,
@@ -93,13 +130,20 @@ impl Manifest {
         if encoded.len() != manifest_length(pages) {
             return Err(Error::InvalidManifest);
         }
-        let last = match (sequence, last_page) {
+        let last = match (sequence, selector) {
             (0, NO_REQUEST) if fingerprint == [0; 32] => None,
-            (1.., page) if page < pages => Some(Request {
-                sequence,
-                page,
-                fingerprint,
-            }),
+            (1.., selector)
+                if match format {
+                    ManifestFormat::Selected => selector < pages,
+                    ManifestFormat::Grouped => selector == GROUP_REQUEST,
+                } =>
+            {
+                Some(CommitIdentity {
+                    sequence,
+                    selector,
+                    fingerprint,
+                })
+            }
             _ => return Err(Error::InvalidManifest),
         };
         let mut page_records = Vec::with_capacity(usize::from(pages));
@@ -108,20 +152,32 @@ impl Manifest {
             let revision = u64::from_le_bytes(take(&mut input)?);
             let weights_digest = take(&mut input)?;
             let page_digest = take(&mut input)?;
-            total = total.checked_add(revision).ok_or(Error::InvalidManifest)?;
+            match format {
+                ManifestFormat::Selected => {
+                    total = total.checked_add(revision).ok_or(Error::InvalidManifest)?;
+                }
+                ManifestFormat::Grouped if revision != sequence => {
+                    return Err(Error::InvalidManifest)
+                }
+                ManifestFormat::Grouped => {}
+            }
             page_records.push(PageRecord {
                 revision,
                 weights_digest,
                 page_digest,
             });
         }
-        if total != sequence
-            || last.is_some_and(|request| page_records[usize::from(request.page)].revision == 0)
+        if format == ManifestFormat::Selected
+            && (total != sequence
+                || last.is_some_and(|request| {
+                    page_records[usize::from(request.selector)].revision == 0
+                }))
         {
             return Err(Error::InvalidManifest);
         }
         Ok(Self {
             profile,
+            format,
             last,
             pages: page_records,
         })
@@ -143,7 +199,7 @@ fn take<const N: usize>(input: &mut &[u8]) -> Result<[u8; N], Error> {
 fn header(address: PageAddress, width: usize) -> [u8; HEADER_BYTES] {
     let mut header = [0; HEADER_BYTES];
     header[..8].copy_from_slice(PAGE_MAGIC);
-    header[8..10].copy_from_slice(&VERSION.to_le_bytes());
+    header[8..10].copy_from_slice(&PAGE_VERSION.to_le_bytes());
     header[10..12].copy_from_slice(&address.page.to_le_bytes());
     header[12..16].copy_from_slice(&(width as u32).to_le_bytes());
     header[16..].copy_from_slice(&address.revision.to_le_bytes());
