@@ -17336,8 +17336,9 @@ fn feature_coverage_doc_counts_match_programs_source() {
         // #21477 adds seven `<<` / `>>` rows on all eight columns (56 cells),
         // now that the LLVM column lowers `shl` / `lshr`; #21478 adds six
         // `bool` return / static / argument / `&&` rows on all eight columns
-        // (48 cells).
-        (Language::Nib, 85, 676),
+        // (48 cells); #21475 adds two both-branches-return `if`/`else` rows
+        // on all eight columns (16 cells).
+        (Language::Nib, 87, 692),
         (Language::Brainfuck, 6, 48),
         (Language::DartmouthBasic, 52, 416),
         (Language::Oct, 12, 96),
@@ -30916,7 +30917,7 @@ fn portable_text_stdout_nib_beam_corpus() {
         assert_cell(Beam, program, result);
         executed += 1;
     }
-    assert_eq!(executed, 85);
+    assert_eq!(executed, 87);
     eprintln!("Nib BEAM corpus: {executed} programs executed");
 }
 
