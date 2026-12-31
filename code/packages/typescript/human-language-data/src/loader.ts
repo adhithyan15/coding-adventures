@@ -52,7 +52,7 @@ import {
   narrationLessonIdentityIndexBatch,
 } from "./generated-hash-shards.js";
 import { buildCurriculumGapReport, type CurriculumGapReportInput } from "./report.js";
-import { buildDataset, parseLesson, type ParsedLesson } from "./parse.js";
+import { buildDataset, parseLesson, readLessonSource, type LessonSourceBody, type ParsedLesson } from "./parse.js";
 import { lessonCacheFor, type LessonCache } from "./lesson-cache.js";
 import {
   EXAM_CONTENT_DIMENSIONS,
@@ -948,6 +948,20 @@ export async function forEachTrackLessonsAsync(
   for (const language of lessonTrackNames(root)) {
     visit(language, await loadTrackLessonsAsync(language, root, onCacheKey));
   }
+}
+
+/** Read the exact bodies and ids needed by source-only checks without building lesson ASTs. */
+export async function loadLessonBodiesAsync(root = defaultCurriculumRoot()): Promise<LessonSourceBody[]> {
+  const lessons: LessonSourceBody[] = [];
+  for (const language of lessonTrackNames(root)) {
+    const input = trackLessonInputs(language, root);
+    if (input === undefined) continue;
+    for (const { bytes } of await readLessonSourcesBounded(input.lessonsDir, input.files)) {
+      const { body, lessonId } = readLessonSource(bytes.toString("utf8"));
+      lessons.push({ language, body, realization: { lessonId } });
+    }
+  }
+  return lessons;
 }
 
 /** One guarded, lazy track walk shared by both loaders. */

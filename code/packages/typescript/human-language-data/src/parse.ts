@@ -326,6 +326,35 @@ function deriveGender(fm: Frontmatter, gloss: string): Gender {
   return null;
 }
 
+/** The exact lesson text and id shared by AST and source-only checks. */
+export function readLessonSource(source: string): {
+  frontmatter: Frontmatter;
+  body: string;
+  lessonId: string;
+} {
+  const { frontmatter: authored, body } = splitFrontmatter(source);
+  const frontmatter = authored ?? {};
+  // A lesson id is interpolated RAW into `\label{lesson:<id>}` and into the
+  // `% canonical-lessons:` header of every generated .tex. It is the sibling of
+  // the `chapters.json` label hole closed in HL-C209, found by the review of the
+  // very next tranche: an id of `X}\write18{...}{` closes the brace and emits a
+  // live control sequence into a file XeLaTeX compiles in CI. Builds run without
+  // `--shell-escape` so `\write18` is refused, but `\input` and `\openout` are
+  // not -- an arbitrary local file read into a published PDF.
+  //
+  // Same shape as `ACTIVITY_ID` in `activity.ts`, which has always been guarded.
+  // Every id in the corpus already matches; this refuses the one that would not.
+  const lessonId = str(frontmatter.id);
+  if (lessonId !== "" && !/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/.test(lessonId)) {
+    throw new Error(`lesson id must be a stable hyphenated token, got '${lessonId}'`);
+  }
+  return { frontmatter, body, lessonId };
+}
+
+export type LessonSourceBody = Pick<ParsedLesson, "language" | "body"> & {
+  realization: Pick<Realization, "lessonId">;
+};
+
 /**
  * Parse one lesson file's text into a ParsedLesson. `language` is the track slug
  * (the lessons/ directory's parent). `script` may be passed in (the loader
@@ -338,8 +367,7 @@ export function parseLesson(
   language: string,
   script?: Script,
 ): ParsedLesson {
-  const { frontmatter, body } = splitFrontmatter(source);
-  const fm = frontmatter ?? {};
+  const { frontmatter: fm, body, lessonId } = readLessonSource(source);
   const resolvedScript: Script =
     script ?? (hasOwn(LANGUAGE_SCRIPT, language) ? LANGUAGE_SCRIPT[language] : "latin");
   const headword = str(fm.headword);
@@ -347,21 +375,6 @@ export function parseLesson(
   const chapterRaw = str(fm.chapter);
   const romanization =
     str(fm.romanization) || (resolvedScript === "latin" ? headword : "");
-
-  // A lesson id is interpolated RAW into `\label{lesson:<id>}` and into the
-  // `% canonical-lessons:` header of every generated .tex. It is the sibling of
-  // the `chapters.json` label hole closed in HL-C209, found by the review of the
-  // very next tranche: an id of `X}\write18{...}{` closes the brace and emits a
-  // live control sequence into a file XeLaTeX compiles in CI. Builds run without
-  // `--shell-escape` so `\write18` is refused, but `\input` and `\openout` are
-  // not -- an arbitrary local file read into a published PDF.
-  //
-  // Same shape as `ACTIVITY_ID` in `activity.ts`, which has always been guarded.
-  // Every id in the corpus already matches; this refuses the one that would not.
-  const lessonId = str(fm.id);
-  if (lessonId !== "" && !/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/.test(lessonId)) {
-    throw new Error(`lesson id must be a stable hyphenated token, got '${lessonId}'`);
-  }
 
   const realization: Realization = {
     concept: str(fm.concept_tag),
