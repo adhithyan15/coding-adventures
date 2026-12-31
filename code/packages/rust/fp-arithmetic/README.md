@@ -59,6 +59,15 @@ normal, both FMA paths round the full product in least-subnormal units.
 A halfway value rounds to even, and a nonzero product that rounds to zero
 retains its sign.
 
+## Tiny fused results with a nonzero addend
+
+For homogeneous FP32, FP16, and BF16, the direct and staged FMA keep a
+signed product tail or align nearby canceling operands exactly. An exact
+result below the normal range rounds once on the subnormal grid. This
+preserves signed zero and handles carry into the smallest normal. The
+staged FMA retains its six-tick retirement schedule. See the
+[tiny FMA contract](../../../specs/FP-FMA-tiny-nonzero-addend.md).
+
 ## Supported formats
 
 | Format | Bits | Exponent | Mantissa | Bias | Used by |
