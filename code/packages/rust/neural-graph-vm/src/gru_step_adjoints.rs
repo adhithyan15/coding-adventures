@@ -5,10 +5,17 @@ use matrix_ir::{DType, Graph, GraphBuilder, IrError, Shape, Tensor, TensorId};
 use std::fmt;
 
 const MAX_AXIS: u32 = 4;
+const PRIMAL_INPUT_LIMIT: f32 = 2.0;
+const UPSTREAM_SLOT: usize = 2;
+const UPSTREAM_NAME: &str = "upstream_hidden";
+
+/// Maximum absolute F32 upstream cotangent admitted by the opt-in encoder.
+pub const GRU_STEP_WIDE_COTANGENT_LIMIT: f32 = 67_108_864.0;
+
 const INPUT_NAMES: [&str; 12] = [
     "samples",
     "previous_state",
-    "upstream_hidden",
+    UPSTREAM_NAME,
     "reset_input_weights",
     "reset_recurrent_weights",
     "reset_bias",
@@ -84,6 +91,25 @@ pub struct GruStepInputs<'a> {
     pub candidate: GruStepGateInputs<'a>,
 }
 
+impl<'a> GruStepInputs<'a> {
+    fn blocks(&self) -> [&'a [f32]; 12] {
+        [
+            self.samples,
+            self.previous_state,
+            self.upstream_hidden,
+            self.reset.input_weights,
+            self.reset.recurrent_weights,
+            self.reset.biases,
+            self.update.input_weights,
+            self.update.recurrent_weights,
+            self.update.biases,
+            self.candidate.input_weights,
+            self.candidate.recurrent_weights,
+            self.candidate.biases,
+        ]
+    }
+}
+
 /// A caller-visible name and the corresponding MatrixIR tensor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GruStepTensorBinding {
@@ -130,6 +156,38 @@ impl fmt::Display for GruStepAdjointsError {
 
 impl std::error::Error for GruStepAdjointsError {}
 
+/// An input rejected by the opt-in wide cotangent encoder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GruStepWideCotangentError {
+    /// The existing extent or primal-domain contract was violated.
+    Input(GruStepAdjointsError),
+    /// This flattened upstream element exceeds the wide finite domain.
+    UpstreamValue { index: usize },
+}
+
+impl fmt::Display for GruStepWideCotangentError {
+    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Input(error) => error.fmt(output),
+            Self::UpstreamValue { index } => {
+                write!(
+                    output,
+                    "{UPSTREAM_NAME}[{index}] must be finite with magnitude at most 2^26"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for GruStepWideCotangentError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Input(error) => Some(error),
+            Self::UpstreamValue { .. } => None,
+        }
+    }
+}
+
 /// Immutable forward-only lowering with eleven inputs and a next-state output.
 #[derive(Clone, Debug)]
 pub struct GruStepForwardGraph {
@@ -173,6 +231,7 @@ impl GruStepForwardGraph {
                 inputs.candidate.recurrent_weights,
                 inputs.candidate.biases,
             ],
+            [PRIMAL_INPUT_LIMIT; 11],
         )
     }
 }
@@ -204,21 +263,31 @@ impl GruStepAdjointsGraph {
         &self,
         inputs: &GruStepInputs<'_>,
     ) -> Result<[Vec<u8>; 12], GruStepAdjointsError> {
-        let blocks = [
-            inputs.samples,
-            inputs.previous_state,
-            inputs.upstream_hidden,
-            inputs.reset.input_weights,
-            inputs.reset.recurrent_weights,
-            inputs.reset.biases,
-            inputs.update.input_weights,
-            inputs.update.recurrent_weights,
-            inputs.update.biases,
-            inputs.candidate.input_weights,
-            inputs.candidate.recurrent_weights,
-            inputs.candidate.biases,
-        ];
-        encode_payloads(&self.graph, INPUT_NAMES, blocks)
+        encode_payloads(
+            &self.graph,
+            INPUT_NAMES,
+            inputs.blocks(),
+            [PRIMAL_INPUT_LIMIT; 12],
+        )
+    }
+
+    /// Encodes a finite upstream cotangent through magnitude 2^26.
+    /// Primal inputs retain the same extents and finite [-2, 2] domain.
+    pub fn encode_inputs_with_wide_cotangent(
+        &self,
+        inputs: &GruStepInputs<'_>,
+    ) -> Result<[Vec<u8>; 12], GruStepWideCotangentError> {
+        let mut limits = [PRIMAL_INPUT_LIMIT; 12];
+        limits[UPSTREAM_SLOT] = GRU_STEP_WIDE_COTANGENT_LIMIT;
+        encode_payloads(&self.graph, INPUT_NAMES, inputs.blocks(), limits).map_err(|error| {
+            match error {
+                GruStepAdjointsError::InputValue {
+                    binding: UPSTREAM_NAME,
+                    index,
+                } => GruStepWideCotangentError::UpstreamValue { index },
+                other => GruStepWideCotangentError::Input(other),
+            }
+        })
     }
 }
 
@@ -236,8 +305,11 @@ fn encode_payloads<const N: usize>(
     graph: &Graph,
     names: [&'static str; N],
     blocks: [&[f32]; N],
+    limits: [f32; N],
 ) -> Result<[Vec<u8>; N], GruStepAdjointsError> {
-    for ((binding, block), tensor) in names.into_iter().zip(blocks).zip(&graph.inputs) {
+    for (((binding, block), tensor), limit) in
+        names.into_iter().zip(blocks).zip(&graph.inputs).zip(limits)
+    {
         let expected = tensor.shape.numel().expect("bounded GRU step input") as usize;
         if block.len() != expected {
             return Err(GruStepAdjointsError::InputLength {
@@ -246,7 +318,10 @@ fn encode_payloads<const N: usize>(
                 actual: block.len(),
             });
         }
-        if let Some(index) = block.iter().position(|value| !(-2.0..=2.0).contains(value)) {
+        if let Some(index) = block
+            .iter()
+            .position(|value| !(-limit..=limit).contains(value))
+        {
             return Err(GruStepAdjointsError::InputValue { binding, index });
         }
     }
