@@ -57,17 +57,24 @@ for that slot has a different generation. An allocation whose outcome is
 A client that abandons a ticket can leave the pool full until the owner
 settles it or destroys the entire pool.
 
-A trusted allocator reports a synchronous allocation failure without
-transferring any live resource and owns any vendor-specific error
-recovery. Its allocation object is responsible for authoritative
-release settlement, including any native operation identity, and
-destruction must safely terminate or reclaim the owned resource even
-after an unresolved attempt. The built-in CPU allocation is
-synchronous. A Metal adapter that owns an unaliased CPU-visible
-`MetalBuffer` and never submits it can use the same synchronous drop
-semantics. Pending queue work needs backend-specific settlement before
-it can participate. Ordinary byte probes and legacy transport replies
-do not certify a terminal disposition.
+The trusted factory and allocation methods are synchronous, return
+without unwinding, and cannot reenter the pool. A factory reports
+allocation failure without transferring any live resource. The
+allocation object owns authoritative release settlement and any native
+operation identity. Its destructor must synchronously reclaim any
+remaining owned resources and return without unwinding, including if
+the entire pool is dropped during an unresolved attempt.
+
+An allocation may use the default `Released` result and complete
+release in its destructor, as the built-in CPU allocation does. An
+adapter can also complete the native release before returning
+`Released` and let the destructor reclaim the remaining wrapper
+resources. In both cases destruction finishes before the terminal
+receipt becomes available and the charge is returned. A Metal adapter
+that owns an unaliased CPU-visible `MetalBuffer` and never submits it can
+use synchronous drop. Pending queue work needs backend-specific
+settlement before it can participate. Ordinary byte probes and legacy
+transport replies do not certify a terminal disposition.
 
 ## Compatibility and checks
 

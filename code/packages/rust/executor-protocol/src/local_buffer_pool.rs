@@ -56,14 +56,18 @@ impl std::error::Error for LocalBufferError {}
 /// Bytes must have the admitted length whenever they are live or release was
 /// definitively refused. Methods run synchronously without panicking or
 /// reentering the pool. The object owns native completion identity if needed.
-/// Its destructor must safely reclaim the resource even if the pool is dropped
-/// during unresolved settlement.
+/// Its destructor must synchronously reclaim all remaining owned resources and
+/// return without unwinding, including when the pool is dropped during
+/// unresolved settlement. A release that has already completed in the backend
+/// leaves only the remaining wrapper resources for the destructor to reclaim.
 pub trait LocalAllocation {
     fn bytes(&self) -> &[u8];
     fn bytes_mut(&mut self) -> &mut [u8];
 
-    /// Begin a release. The pool drops the object after terminal confirmation.
-    /// By default, drop itself completes release for synchronous allocations.
+    /// Begin a release. Return `Released` when the backend has completed it
+    /// or when the destructor can synchronously complete it. The pool drops
+    /// the allocation before returning the terminal receipt and returning
+    /// its quota. The default delegates synchronous release to the destructor.
     fn release(&mut self) -> LocalRelease {
         LocalRelease::Released
     }
@@ -129,8 +133,9 @@ impl LocalBufferPool {
     }
 
     /// Create a dedicated pool backed by a trusted native allocation factory.
-    /// The factory transfers exclusive ownership on success and leaves no
-    /// allocation outstanding on failure. The pool grants no access to the
+    /// The factory runs synchronously without panicking or reentering the pool.
+    /// It transfers exclusive ownership on success and leaves no allocation
+    /// outstanding on failure. The pool grants no access to the
     /// factory or the owned backing objects.
     pub fn with_allocator(
         slots: usize,
