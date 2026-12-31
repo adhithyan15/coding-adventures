@@ -70,15 +70,17 @@ Use `LocalBufferPool` for allocation, checked byte copies, and release
 settlement within one process. All tickets share the pool's byte cap.
 
 ```rust
-use executor_protocol::{LocalBufferPool, LocalRelease};
+use executor_protocol::{LocalBufferError, LocalBufferPool, LocalRelease};
 
-let mut pool = LocalBufferPool::cpu(4, 4096)?;
-let ticket = pool.allocate(4)?;
-pool.write(&ticket, 0, &1.5f32.to_le_bytes())?;
-let _lost_reply = pool.release(&ticket);
-assert_eq!(pool.release_status(&ticket)?, Some(LocalRelease::Released));
-pool.acknowledge_released(&ticket)?;
-# Ok::<(), executor_protocol::LocalBufferError>(())
+fn main() -> Result<(), LocalBufferError> {
+    let mut pool = LocalBufferPool::cpu(4, 4096)?;
+    let ticket = pool.allocate(4)?;
+    pool.write(&ticket, 0, &1.5f32.to_le_bytes())?;
+    let _lost_reply = pool.release(&ticket);
+    assert_eq!(pool.release_status(&ticket)?, Some(LocalRelease::Released));
+    pool.acknowledge_released(&ticket)?;
+    Ok(())
+}
 ```
 
 Use `retry_refused` after a definitive refusal and `settle_release` when
