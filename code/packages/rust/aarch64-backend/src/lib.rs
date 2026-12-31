@@ -4063,13 +4063,20 @@ mod tests {
         };
         for (op, have) in [("alloc_array", 0), ("array_len", 0),
                             ("array_get", 0), ("array_get", 1),
-                            ("array_set", 0), ("array_set", 1), ("array_set", 2),
                             ("field_load", 0), ("is_null", 0)] {
             assert!(compile(&ctx("f", &params0, "void"), &bad(op, have)).is_err(), "{op} with {have} srcs");
         }
+        // array_set and field_store carry no dest; a dest fails before
+        // any operand arm, so destless shapes pin the operand arms.
+        for (op, have) in [("array_set", 0), ("array_set", 1), ("array_set", 2)] {
+            let srcs = (0..have).map(|i| CIROperand::Var(format!("v{i}"))).collect();
+            let body = vec![CIRInstr { op: (*op).into(), dest: None,
+                srcs, ty: "i64".into(), deopt_to: None }];
+            assert!(compile(&ctx("f", &params0, "void"), &body).is_err(), "{op} with {have} srcs");
+        }
         // field_store reads its index from srcs[1] as an integer literal,
         // so a Var index would fail before the missing-value arm.
-        let store_no_value = vec![CIRInstr { op: "field_store".into(), dest: Some("r".into()),
+        let store_no_value = vec![CIRInstr { op: "field_store".into(), dest: None,
             srcs: vec![CIROperand::Var("p".into()), CIROperand::Int(0)],
             ty: "i64".into(), deopt_to: None }];
         assert!(compile(&ctx("f", &params0, "void"), &store_no_value).is_err(), "field_store: no value");
@@ -4077,6 +4084,75 @@ mod tests {
             srcs: vec![CIROperand::Var("a".into())], ty: "i64".into(), deopt_to: None }];
         assert!(compile(&ctx("f", &params0, "void"), &no_dest).is_err(), "mov_u8: no dest");
         assert!(compile(&ctx("f", &params0, "void"), &bad("mov_u8", 0)).is_err(), "mov_u8: no src");
+        // A bare `ret` with no source fails closed instead of loading garbage.
+        let bare_ret = vec![CIRInstr { op: "ret_i64".into(), dest: None,
+            srcs: vec![], ty: "i64".into(), deopt_to: None }];
+        assert!(compile(&ctx("f", &params0, "void"), &bare_ret).is_err(), "ret_i64: no src");
+        // The happy paths: a typed move and an `i64` modulo reach the epilogue.
+        let params = [("a".into(), "i64".into()), ("b".into(), "i64".into())];
+        let body = vec![
+            CIRInstr { op: "mov_u8".into(), dest: Some("v0".into()),
+                srcs: vec![CIROperand::Var("a".into())], ty: "i64".into(), deopt_to: None },
+            CIRInstr { op: "mod_u8".into(), dest: Some("v1".into()),
+                srcs: vec![CIROperand::Var("v0".into()), CIROperand::Var("b".into())],
+                ty: "i64".into(), deopt_to: None },
+            CIRInstr { op: "ret_i64".into(), dest: None,
+                srcs: vec![CIROperand::Var("v1".into())], ty: "i64".into(), deopt_to: None },
+        ];
+        assert!(!compile(&ctx("f", &params, "i64"), &body).expect("mov+mod").is_empty());
+    }
+
+    /// P0 #24339 slice 2: globals fail closed on unknown names, non-Var
+    /// names, and slot indices past the 12-bit LDR/STR offset reach.
+    #[test]
+    fn globals_reject_bad_names_and_far_slots() {
+        let params0: [(String, String); 0] = [];
+        let empty: HashMap<String, usize> = HashMap::new();
+        // Unknown global on both sides.
+        let load_unknown = vec![CIRInstr { op: "global_load".into(), dest: Some("v0".into()),
+            srcs: vec![CIROperand::Var("nope".into())], ty: "i64".into(), deopt_to: None }];
+        assert!(compile_with_globals(&ctx("f", &params0, "void"), &load_unknown, &empty).is_err());
+        let store_unknown = vec![CIRInstr { op: "global_store".into(), dest: None,
+            srcs: vec![CIROperand::Var("nope".into()), CIROperand::Var("v".into())],
+            ty: "void".into(), deopt_to: None }];
+        assert!(compile_with_globals(&ctx("f", &params0, "void"), &store_unknown, &empty).is_err());
+        // Non-Var names and missing values.
+        let load_int = vec![CIRInstr { op: "global_load".into(), dest: Some("v0".into()),
+            srcs: vec![CIROperand::Int(0)], ty: "i64".into(), deopt_to: None }];
+        assert!(compile_with_globals(&ctx("f", &params0, "void"), &load_int, &empty).is_err());
+        let store_short = vec![CIRInstr { op: "global_store".into(), dest: None,
+            srcs: vec![CIROperand::Var("x".into())], ty: "void".into(), deopt_to: None }];
+        let mut slots: HashMap<String, usize> = HashMap::new();
+        slots.insert("x".into(), 0);
+        assert!(compile_with_globals(&ctx("f", &params0, "void"), &store_short, &slots).is_err());
+        // Slot 4096 needs byte offset 32768, past the 12-bit LDR/STR reach.
+        let mut far: HashMap<String, usize> = HashMap::new();
+        far.insert("g".into(), 4096);
+        let load_far = vec![CIRInstr { op: "global_load".into(), dest: Some("v0".into()),
+            srcs: vec![CIROperand::Var("g".into())], ty: "i64".into(), deopt_to: None }];
+        assert!(compile_with_globals(&ctx("f", &params0, "void"), &load_far, &far).is_err());
+        let store_far = vec![CIRInstr { op: "global_store".into(), dest: None,
+            srcs: vec![CIROperand::Var("g".into()), CIROperand::Var("v".into())],
+            ty: "void".into(), deopt_to: None }];
+        assert!(compile_with_globals(&ctx("f", &params0, "void"), &store_far, &far).is_err());
+    }
+
+    /// P0 #24339 slice 2: `i64_mod_floor` lowers through the same
+    /// MIN/−1-guarded path as `i64_div_floor` (remainder instead of quotient).
+    #[test]
+    fn mod_floor_lowers_guarded_remainder() {
+        let params = [("a".into(), "i64".into()), ("b".into(), "i64".into())];
+        let body = vec![
+            CIRInstr { op: "i64_mod_floor".into(), dest: Some("v0".into()),
+                srcs: vec![CIROperand::Var("a".into()), CIROperand::Var("b".into())],
+                ty: "i64".into(), deopt_to: None },
+            CIRInstr { op: "ret_i64".into(), dest: None,
+                srcs: vec![CIROperand::Var("v0".into())], ty: "i64".into(), deopt_to: None },
+        ];
+        let bytes = compile(&ctx("f", &params, "i64"), &body).expect("mod_floor");
+        let ws = words(&bytes);
+        let msub = word_of(|a| a.msub(Reg::X10, Reg::X2, Reg::X1, Reg::X0));
+        assert!(ws.contains(&msub), "mod_floor: msub remainder");
     }
 
     #[test]
