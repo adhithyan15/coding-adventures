@@ -264,12 +264,8 @@ impl JVMSimulator {
                     description: format!("jump to PC={}", target),
                 }
             }
-            OP_IF_ICMPEQ => {
-                self.do_if_icmp(pc, "if_icmpeq", stack_before, |a, b| a == b)
-            }
-            OP_IF_ICMPGT => {
-                self.do_if_icmp(pc, "if_icmpgt", stack_before, |a, b| a > b)
-            }
+            OP_IF_ICMPEQ => self.do_if_icmp(pc, "if_icmpeq", stack_before, |a, b| a == b),
+            OP_IF_ICMPGT => self.do_if_icmp(pc, "if_icmpgt", stack_before, |a, b| a > b),
             OP_IRETURN => {
                 assert!(!self.stack.is_empty(), "Stack underflow");
                 let val = self.stack.pop().unwrap();
@@ -477,6 +473,9 @@ pub fn assemble_jvm(instructions: &[Instr]) -> Vec<u8> {
 }
 
 // ===========================================================================
+/// Validating, recording, fault-injectable harness around the oracle.
+pub mod fake;
+
 // Tests
 // ===========================================================================
 
@@ -489,12 +488,30 @@ mod tests {
     fn jvm_basic_program() {
         let mut sim = JVMSimulator::new();
         let prog = assemble_jvm(&[
-            Instr { opcode: OP_ICONST_0 + 1, params: vec![] },  // iconst_1
-            Instr { opcode: OP_ICONST_0 + 2, params: vec![] },  // iconst_2
-            Instr { opcode: OP_IADD, params: vec![] },
-            Instr { opcode: OP_ISTORE_0, params: vec![] },
-            Instr { opcode: OP_ILOAD_0, params: vec![] },
-            Instr { opcode: OP_IRETURN, params: vec![] },
+            Instr {
+                opcode: OP_ICONST_0 + 1,
+                params: vec![],
+            }, // iconst_1
+            Instr {
+                opcode: OP_ICONST_0 + 2,
+                params: vec![],
+            }, // iconst_2
+            Instr {
+                opcode: OP_IADD,
+                params: vec![],
+            },
+            Instr {
+                opcode: OP_ISTORE_0,
+                params: vec![],
+            },
+            Instr {
+                opcode: OP_ILOAD_0,
+                params: vec![],
+            },
+            Instr {
+                opcode: OP_IRETURN,
+                params: vec![],
+            },
         ]);
         sim.load(&prog, &[], 16);
         let traces = sim.run(100);
@@ -507,10 +524,22 @@ mod tests {
     fn jvm_ldc_and_bipush() {
         let mut sim = JVMSimulator::new();
         let prog = assemble_jvm(&[
-            Instr { opcode: OP_BIPUSH, params: vec![-42i32] },
-            Instr { opcode: OP_LDC, params: vec![0] },
-            Instr { opcode: OP_ISUB, params: vec![] },
-            Instr { opcode: OP_IRETURN, params: vec![] },
+            Instr {
+                opcode: OP_BIPUSH,
+                params: vec![-42i32],
+            },
+            Instr {
+                opcode: OP_LDC,
+                params: vec![0],
+            },
+            Instr {
+                opcode: OP_ISUB,
+                params: vec![],
+            },
+            Instr {
+                opcode: OP_IRETURN,
+                params: vec![],
+            },
         ]);
         sim.load(&prog, &[100], 16);
         sim.run(100);
@@ -522,12 +551,30 @@ mod tests {
     fn jvm_icmp_goto() {
         let mut sim = JVMSimulator::new();
         let prog = assemble_jvm(&[
-            Instr { opcode: OP_ICONST_0 + 5, params: vec![] },  // push 5
-            Instr { opcode: OP_ICONST_0 + 5, params: vec![] },  // push 5
-            Instr { opcode: OP_IF_ICMPEQ, params: vec![4] },    // offset 4
-            Instr { opcode: OP_ICONST_0 + 1, params: vec![] },  // skipped
-            Instr { opcode: OP_ICONST_0 + 4, params: vec![] },  // target
-            Instr { opcode: OP_IRETURN, params: vec![] },
+            Instr {
+                opcode: OP_ICONST_0 + 5,
+                params: vec![],
+            }, // push 5
+            Instr {
+                opcode: OP_ICONST_0 + 5,
+                params: vec![],
+            }, // push 5
+            Instr {
+                opcode: OP_IF_ICMPEQ,
+                params: vec![4],
+            }, // offset 4
+            Instr {
+                opcode: OP_ICONST_0 + 1,
+                params: vec![],
+            }, // skipped
+            Instr {
+                opcode: OP_ICONST_0 + 4,
+                params: vec![],
+            }, // target
+            Instr {
+                opcode: OP_IRETURN,
+                params: vec![],
+            },
         ]);
         sim.load(&prog, &[], 16);
         sim.run(10);
@@ -547,9 +594,18 @@ mod tests {
     fn jvm_div_by_zero() {
         let mut sim = JVMSimulator::new();
         let prog = assemble_jvm(&[
-            Instr { opcode: OP_ICONST_0 + 5, params: vec![] },
-            Instr { opcode: OP_ICONST_0, params: vec![] },
-            Instr { opcode: OP_IDIV, params: vec![] },
+            Instr {
+                opcode: OP_ICONST_0 + 5,
+                params: vec![],
+            },
+            Instr {
+                opcode: OP_ICONST_0,
+                params: vec![],
+            },
+            Instr {
+                opcode: OP_IDIV,
+                params: vec![],
+            },
         ]);
         sim.load(&prog, &[], 16);
         sim.run(10);
