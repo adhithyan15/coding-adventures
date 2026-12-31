@@ -219,7 +219,7 @@ impl JITCore {
         for name in fully_typed_names {
             if let Some(fn_) = module.get_function(&name) {
                 let fn_ = fn_.clone();
-                self.compile_fn(vm, &fn_);
+                self.compile_fn(vm, module, &fn_);
             }
         }
 
@@ -256,7 +256,7 @@ impl JITCore {
             Some(f) => f.clone(),
             None => return Ok(false),
         };
-        Ok(self.compile_fn(vm, &fn_))
+        Ok(self.compile_fn(vm, module, &fn_))
     }
 
     /// Execute `fn_name` using the compiled binary or the interpreter.
@@ -408,7 +408,7 @@ impl JITCore {
             .collect();
 
         for fn_ in to_compile {
-            self.compile_fn(vm, &fn_);
+            self.compile_fn(vm, module, &fn_);
         }
     }
 
@@ -420,7 +420,7 @@ impl JITCore {
     ///    instructions bypass the interpreter.
     ///
     /// Returns `true` on success, `false` on any failure.
-    fn compile_fn(&mut self, vm: &mut VMCore, fn_: &IIRFunction) -> bool {
+    fn compile_fn(&mut self, vm: &mut VMCore, module: &IIRModule, fn_: &IIRFunction) -> bool {
         let t0 = Instant::now();
 
         // LANG83 PR5b (security review L2): a raw-byte literal is a string
@@ -439,6 +439,19 @@ impl JITCore {
 
         // Specialise: IIRFunction → Vec<CIRInstr>.
         let raw_cir = specialise(fn_, self.min_observations);
+
+        // Inline (P0 #24494, slice C1): leaf callees splice into the
+        // caller for backends without a calling convention, so
+        // `call`-containing functions compile there instead of
+        // silently running interpreted. Backends that lower `call`
+        // themselves keep their own path (never bypass a tested
+        // convention). Every refusal keeps the `call` — today's
+        // fallback, never a miscompile.
+        let raw_cir = if self.backend.supports_call() {
+            raw_cir
+        } else {
+            crate::inline::inline_leaf_calls(&raw_cir, module, self.min_observations)
+        };
 
         // Optimise: constant folding + DCE.
         let opt_cir = self.optimizer.run(raw_cir);
@@ -609,13 +622,34 @@ mod tests {
         }
         m.add_or_replace(IIRFunction::new(
             "caller",
-            vec![],
+            vec![("a".into(), "u8".into()), ("b".into(), "u8".into())],
             "u8",
             vec![
                 IIRInstr::new(
                     "call",
                     Some("r".into()),
-                    vec![Operand::Var("band".into())],
+                    vec![
+                        Operand::Var("band".into()),
+                        Operand::Var("a".into()),
+                        Operand::Var("b".into()),
+                    ],
+                    "u8",
+                ),
+                IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "u8"),
+            ],
+        ));
+        // P0 #24494: a directly recursive function is non-leaf, so no
+        // backend inlines it — the call stays and the function falls
+        // back, exactly as before.
+        m.add_or_replace(IIRFunction::new(
+            "rec",
+            vec![("n".into(), "u8".into())],
+            "u8",
+            vec![
+                IIRInstr::new(
+                    "call",
+                    Some("r".into()),
+                    vec![Operand::Var("rec".into()), Operand::Var("n".into())],
                     "u8",
                 ),
                 IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "u8"),
@@ -637,13 +671,89 @@ mod tests {
     }
 
     #[test]
-    fn user_call_still_falls_back() {
+    fn user_call_to_leaf_compiles_and_runs() {
+        // P0 #24494, slice C1: `caller` calls the leaf `band`, so the
+        // body inlines and the caller compiles (previously this exact
+        // shape fell back). The value proves the splice is faithful.
+        let mut vm = VMCore::new();
+        let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
+        let mut module = bitwise_module();
+        let ok = jit.compile(&mut vm, &module, "caller").unwrap();
+        assert!(ok, "leaf call inlines and compiles");
+        assert!(jit.is_compiled("caller"));
+        let result = jit
+            .execute_with_jit(
+                &mut vm,
+                &mut module,
+                "caller",
+                &[Value::Int(0xAB), Value::Int(0x0F)],
+            )
+            .unwrap();
+        assert_eq!(result, Some(Value::Int(0x0B)));
+    }
+
+    #[test]
+    fn param_mutation_does_not_alias_the_caller() {
+        // P0 #24494: `inc` assigns its parameter, but parameters bind
+        // by value — the caller's variable is untouched. `caller(5)`
+        // returns 6 + 5 = 11 only when the copy is real: `r` is the
+        // incremented copy, `v` the caller's own 5.
+        let mut m = IIRModule::new("test", "test");
+        m.add_or_replace(IIRFunction::new(
+            "inc",
+            vec![("x".into(), "u8".into())],
+            "u8",
+            vec![
+                IIRInstr::new("const", Some("one".into()), vec![Operand::Int(1)], "u8"),
+                IIRInstr::new(
+                    "add",
+                    Some("x".into()),
+                    vec![Operand::Var("x".into()), Operand::Var("one".into())],
+                    "u8",
+                ),
+                IIRInstr::new("ret", None, vec![Operand::Var("x".into())], "u8"),
+            ],
+        ));
+        m.add_or_replace(IIRFunction::new(
+            "caller",
+            vec![("v".into(), "u8".into())],
+            "u8",
+            vec![
+                IIRInstr::new(
+                    "call",
+                    Some("r".into()),
+                    vec![Operand::Var("inc".into()), Operand::Var("v".into())],
+                    "u8",
+                ),
+                IIRInstr::new(
+                    "add",
+                    Some("s".into()),
+                    vec![Operand::Var("r".into()), Operand::Var("v".into())],
+                    "u8",
+                ),
+                IIRInstr::new("ret", None, vec![Operand::Var("s".into())], "u8"),
+            ],
+        ));
+        let mut vm = VMCore::new();
+        let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
+        assert!(jit.compile(&mut vm, &m, "caller").unwrap());
+        let result = jit
+            .execute_with_jit(&mut vm, &mut m.clone(), "caller", &[Value::Int(5)])
+            .unwrap();
+        assert_eq!(result, Some(Value::Int(11)));
+    }
+
+    #[test]
+    fn recursive_call_still_falls_back() {
+        // `rec` calls itself: non-leaf, so no inlining, and the generic
+        // engine has no calling convention — the function stays on the
+        // interpreter tier, exactly as before.
         let mut vm = VMCore::new();
         let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
         let module = bitwise_module();
-        let ok = jit.compile(&mut vm, &module, "caller").unwrap();
-        assert!(!ok, "user-function call falls back");
-        assert!(!jit.is_compiled("caller"));
+        let ok = jit.compile(&mut vm, &module, "rec").unwrap();
+        assert!(!ok, "recursive call falls back");
+        assert!(!jit.is_compiled("rec"));
     }
 
     #[test]

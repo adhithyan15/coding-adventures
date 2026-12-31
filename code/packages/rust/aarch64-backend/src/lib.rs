@@ -120,6 +120,12 @@ impl Backend for AArch64Backend {
     fn compile_function(&self, ctx: &FunctionContext<'_>, ir: &[CIRInstr]) -> Option<Vec<u8>> {
         compile(ctx, ir).ok()
     }
+
+    /// AArch64 lowers `call` to `BL` under the AAPCS64 convention (see the
+    /// `call` arm); `JITCore` must not inline past it.
+    fn supports_call(&self) -> bool {
+        true
+    }
 }
 
 // ===========================================================================

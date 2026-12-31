@@ -241,6 +241,12 @@ impl Backend for X86_64Backend {
     fn compile_function(&self, ctx: &FunctionContext<'_>, ir: &[CIRInstr]) -> Option<Vec<u8>> {
         compile_function(ctx, ir, self.abi()).ok()
     }
+
+    /// x86_64 lowers `call` to real machine calls (return-address
+    /// handling in the frame setup); `JITCore` must not inline past it.
+    fn supports_call(&self) -> bool {
+        true
+    }
 }
 
 // ===========================================================================

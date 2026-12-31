@@ -126,6 +126,18 @@ pub trait Backend: Send + Sync {
     fn take_error(&self) -> Option<VMError> {
         None
     }
+
+    /// Whether this backend lowers user-function `call` itself (a real
+    /// calling convention: frames, `BL`, return-address slots).
+    ///
+    /// `JITCore` inlines leaf callees before `compile_function` for every
+    /// backend that answers `false` (the default), so `call`-containing
+    /// functions still compile there. Backends with a real convention
+    /// (x86_64, aarch64, riscv) answer `true` and keep their own path —
+    /// inlining must never bypass a tested call implementation.
+    fn supports_call(&self) -> bool {
+        false
+    }
 }
 
 /// Read-only view of an `IIRFunction`'s shape passed to
