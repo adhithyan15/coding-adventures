@@ -299,6 +299,24 @@ class BooksRequiredGateTests(unittest.TestCase):
         self.assertNotIn("continue-on-error:", self.detect)
         self.assertNotIn("${{", book_field(self.validator, "run", 8))
 
+    def test_detect_refuses_missing_pull_request_shas(self) -> None:
+        step = dict(self.detect_steps)["Detect relevant paths"]
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "output"
+            output.touch()
+            result = book_shell(
+                step,
+                {
+                    "EVENT_NAME": "pull_request",
+                    "PR_BASE_SHA": "",
+                    "PR_HEAD_SHA": "",
+                    "GITHUB_OUTPUT": str(output),
+                },
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Pull-request base or head SHA is invalid", result.stdout)
+            self.assertEqual(output.read_text(encoding="utf-8"), "")
+
     def test_exact_job_and_final_guard_contract(self) -> None:
         self.assertEqual(
             book_field(self.gate, "name", 4),

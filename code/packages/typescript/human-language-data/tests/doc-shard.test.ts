@@ -1605,14 +1605,14 @@ describe("the append-only deletion guard covers every plan", () => {
   // because a stale rendered file happened to be sitting there.
   //
   // What actually forbids a deletion is a `git diff --diff-filter=D` against a
-  // HARDCODED glob list in the detect job of `human-languages-books.yml`. That
+  // HARDCODED glob list in the metadata contracts job of `ci.yml`. That
   // list is maintained by hand and had already drifted: Hindi has 72 committed
   // shards and appeared in DOC_SHARD_PLANS, yet no glob covered it, so a PR
   // deleting its entire history would have passed.
   //
   // This pins the two together, so adding a plan without extending the guard
   // fails here instead of silently shipping unguarded history.
-  const WORKFLOW = ".github/workflows/human-languages-books.yml";
+  const WORKFLOW = ".github/workflows/ci.yml";
 
   /** The workflow with whole-line comments removed.
    *
@@ -1633,8 +1633,14 @@ describe("the append-only deletion guard covers every plan", () => {
       .join("\n");
   }
 
-  const workflow = () =>
-    code(readFileSync(join(defaultRepoRoot(), WORKFLOW), "utf8"));
+  function workflow(): string {
+    const source = code(readFileSync(join(defaultRepoRoot(), WORKFLOW), "utf8"));
+    const start = source.indexOf("\n      - name: Verify Markdown shard history and untracked aggregates\n");
+    expect(start).toBeGreaterThan(-1);
+    const end = source.indexOf("\n      - name: ", start + 1);
+    expect(end).toBeGreaterThan(start);
+    return source.slice(start, end);
+  }
 
   /** Does `value` appear as a WHOLE entry on some line, not as a substring?
    *
@@ -1663,7 +1669,7 @@ describe("the append-only deletion guard covers every plan", () => {
     expect(missing).toEqual([]);
   });
 
-  it("registers each Store path in both Books guards exactly once", () => {
+  it("registers each Store path in both shard guards exactly once", () => {
     const text = workflow();
     const storeGlob = "code/packages/go/storage-lsm-run-store/CHANGELOG.d/*.md";
     const storeAggregate = "code/packages/go/storage-lsm-run-store/CHANGELOG.md";
