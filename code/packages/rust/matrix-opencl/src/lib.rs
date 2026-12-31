@@ -6,7 +6,7 @@ pub mod native;
 mod affine;
 mod plan;
 
-pub use affine::{AffineDevice, ResidentAffineError, ResidentAffinePlan};
+pub use affine::{AffineDevice, AffineDeviceError, ResidentAffineError, ResidentAffinePlan};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};

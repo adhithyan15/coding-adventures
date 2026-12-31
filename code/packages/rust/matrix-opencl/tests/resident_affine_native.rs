@@ -6,7 +6,9 @@ use compute_ir::{
 use executor_protocol::{ExecutorRequest as Request, ExecutorResponse as Reply};
 use matrix_ir::{DType, Op, Shape, TensorId};
 use matrix_opencl::native::{NativeAffineDevice, NativeMulDevice, OpenClLibrary};
-use matrix_opencl::{DeviceError, OpenClExecutor, ResidentAffineError, ResidentAffinePlan};
+use matrix_opencl::{
+    AffineDeviceError, DeviceError, OpenClExecutor, ResidentAffineError, ResidentAffinePlan,
+};
 use matrix_runtime::Runtime;
 
 fn setup(device: NativeAffineDevice) -> OpenClExecutor<NativeAffineDevice> {
@@ -132,16 +134,16 @@ fn native_affine_checks_kernel_and_cleanup_events_without_changing_raw_binary_re
         let input = reserve(&executor, Some(7.0));
         let scale = reserve(&executor, Some(2.0));
         unsafe { set(1) };
-        assert!(matches!(
+        assert_eq!(
             executor.run_resident_affine(&plan),
-            Err(ResidentAffineError::Execution {
+            Err(ResidentAffineError::Execution(AffineDeviceError {
                 command: Some(DeviceError::Call {
                     operation: "bind tensor",
-                    ..
+                    code: -30
                 }),
-                cleanup: None
-            })
-        ));
+                cleanup: Vec::new(),
+            }))
+        );
         assert_eq!(unsafe { kernels() }, before);
         assert_eq!(unsafe { memory() }, 2);
         unsafe { set(0) };
@@ -157,52 +159,40 @@ fn native_affine_checks_kernel_and_cleanup_events_without_changing_raw_binary_re
         assert_eq!(raw_binary(&executor, [scaled, scale, output], false), 16.0);
     }
     assert_eq!(unsafe { memory() }, 0);
+    let wait_error = DeviceError::Call {
+        operation: "wait for OpenCL command",
+        code: -14,
+    };
+    let event_error = DeviceError::Call {
+        operation: "release OpenCL completion event",
+        code: -58,
+    };
+    let memory_error = DeviceError::Call {
+        operation: "release affine buffer",
+        code: -38,
+    };
     for mode in [2, 3, 4, 5, 6, 8, 9] {
         unsafe { set(mode) };
         let executor = setup(open().unwrap());
-        let failure = executor.run_resident_affine(&plan).unwrap_err();
-        match mode {
-            2 | 6 => assert!(matches!(
-                failure,
-                ResidentAffineError::Execution {
-                    command: Some(DeviceError::Call {
-                        operation: "wait for OpenCL command",
-                        code: -14
-                    }),
-                    cleanup: None
-                }
-            )),
-            3 | 8 => assert!(matches!(
-                failure,
-                ResidentAffineError::Execution {
-                    command: Some(DeviceError::Call {
-                        operation: "release OpenCL completion event",
-                        code: -58
-                    }),
-                    cleanup: None
-                }
-            )),
-            4 | 5 => assert!(matches!(
-                failure,
-                ResidentAffineError::Execution {
-                    command: None,
-                    cleanup: Some(DeviceError::Call {
-                        operation: "release affine buffer",
-                        code: -38
-                    })
-                }
-            )),
-            9 => assert!(matches!(
-                failure,
-                ResidentAffineError::Execution {
-                    command: Some(DeviceError::Unavailable(
-                        "driver returned no completion event"
-                    )),
-                    cleanup: None
-                }
-            )),
+        let (command, cleanup) = match mode {
+            2 | 6 => (Some(wait_error.clone()), vec![]),
+            3 | 8 => (None, vec![event_error.clone()]),
+            4 | 5 => (None, vec![memory_error.clone()]),
+            9 => (
+                Some(DeviceError::Unavailable(
+                    "driver returned no completion event",
+                )),
+                vec![],
+            ),
             _ => unreachable!(),
-        }
+        };
+        assert_eq!(
+            executor.run_resident_affine(&plan),
+            Err(ResidentAffineError::Execution(AffineDeviceError {
+                command,
+                cleanup
+            }))
+        );
         assert_eq!(unsafe { events() }, u32::from(mode == 8));
         assert_eq!(unsafe { memory() }, u32::from(mode == 5));
         unsafe { set(0) };
@@ -215,38 +205,45 @@ fn native_affine_checks_kernel_and_cleanup_events_without_changing_raw_binary_re
     }
     let event_releases = counter(b"mock_event_releases\0");
     let memory_releases = counter(b"mock_memory_releases\0");
-    for mode in [10, 11] {
+    for mode in 10..=15 {
         unsafe { set(mode) };
         let executor = setup(open().unwrap());
         let before_events = unsafe { event_releases() };
         let before_memory = unsafe { memory_releases() };
-        let failure = executor.run_resident_affine(&plan).unwrap_err();
-        assert!(
-            matches!(
-                failure,
-                ResidentAffineError::Execution {
-                    command: Some(DeviceError::Call {
-                        operation: "wait for OpenCL command",
-                        code: -14
-                    }),
-                    cleanup: Some(DeviceError::Call {
-                        operation: "release affine buffer",
-                        code: -38
-                    }),
-                }
-            ),
-            "affine fault mode {mode}: {failure:?}"
+        let cleanup = match mode {
+            10 | 11 => vec![memory_error.clone()],
+            12 | 13 => vec![event_error.clone(), memory_error.clone()],
+            _ => vec![event_error.clone()],
+        };
+        assert_eq!(
+            executor.run_resident_affine(&plan),
+            Err(ResidentAffineError::Execution(AffineDeviceError {
+                command: Some(wait_error.clone()),
+                cleanup,
+            })),
+            "affine fault mode {mode}"
         );
-        assert_eq!(unsafe { event_releases() }, before_events + 1);
-        assert_eq!(unsafe { memory_releases() }, before_memory + 1);
-        assert_eq!(unsafe { memory() }, u32::from(mode == 10));
+        let (released_events, released_memory) = if mode <= 13 { (1, 1) } else { (8, 4) };
+        assert_eq!(unsafe { event_releases() }, before_events + released_events);
+        assert_eq!(
+            unsafe { memory_releases() },
+            before_memory + released_memory
+        );
+        assert_eq!(unsafe { events() }, u32::from(matches!(mode, 12 | 14)));
+        assert_eq!(unsafe { memory() }, u32::from(matches!(mode, 10 | 12)));
         unsafe { set(0) };
         assert!(matches!(
             executor.handle(Request::AllocBuffer { bytes: 4 }),
             Reply::Error { .. }
         ));
-        assert_eq!(unsafe { memory_releases() }, before_memory + 1);
+        assert!(executor.run_resident_affine(&plan).is_err());
+        assert_eq!(unsafe { event_releases() }, before_events + released_events);
+        assert_eq!(
+            unsafe { memory_releases() },
+            before_memory + released_memory
+        );
         unsafe { recover() };
+        assert_eq!(unsafe { events() }, 0);
         assert_eq!(unsafe { memory() }, 0);
     }
 }

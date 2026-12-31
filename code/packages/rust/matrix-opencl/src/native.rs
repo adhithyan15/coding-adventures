@@ -8,7 +8,7 @@ use std::sync::Arc;
 pub use libloading::Library as OpenClLibrary;
 
 use crate::plan::BinaryKernel;
-use crate::{AddDevice, AffineDevice, DeviceError, MulDevice, MAX_BUFFER};
+use crate::{AddDevice, AffineDevice, AffineDeviceError, DeviceError, MulDevice, MAX_BUFFER};
 
 type Handle = *mut c_void;
 type Release = unsafe extern "system" fn(Handle) -> i32;
@@ -163,6 +163,12 @@ enum EventCleanup {
     Checked,
 }
 
+fn ordinary_device_error(failure: AffineDeviceError) -> DeviceError {
+    failure
+        .command
+        .expect("ordinary commands have no checked cleanup")
+}
+
 pub struct NativeBuffer {
     memory: Owned,
     owner: Arc<()>,
@@ -298,6 +304,7 @@ impl NativeDevice {
             alias_error,
             EventCleanup::Ordinary,
         )
+        .map_err(ordinary_device_error)
     }
 
     fn launch_kernel(
@@ -308,7 +315,7 @@ impl NativeDevice {
         operation: &'static str,
         alias_error: &'static str,
         cleanup: EventCleanup,
-    ) -> Result<(), DeviceError> {
+    ) -> Result<(), AffineDeviceError> {
         let bytes = elements
             .checked_mul(4)
             .ok_or(DeviceError::Unavailable("OpenCL element count overflow"))?;
@@ -320,7 +327,7 @@ impl NativeDevice {
             .iter()
             .any(|input| input.memory.raw() == output.memory.raw())
         {
-            return Err(DeviceError::Unavailable(alias_error));
+            return Err(DeviceError::Unavailable(alias_error).into());
         }
         if elements == 0 {
             return Ok(());
@@ -368,15 +375,13 @@ impl NativeDevice {
         operation: &'static str,
         cleanup: EventCleanup,
         enqueue: impl FnOnce(&Api, Handle, *mut Handle) -> i32,
-    ) -> Result<(), DeviceError> {
+    ) -> Result<(), AffineDeviceError> {
         self.ensure_usable()?;
         let mut raw = ptr::null_mut();
         check(enqueue(&self.api, self.queue.raw(), &mut raw), operation)?;
         let Some(raw) = NonNull::new(raw) else {
             self.usable = false;
-            return Err(DeviceError::Unavailable(
-                "driver returned no completion event",
-            ));
+            return Err(DeviceError::Unavailable("driver returned no completion event").into());
         };
         let event = Owned {
             raw: Some(raw),
@@ -394,19 +399,23 @@ impl NativeDevice {
             }
             EventCleanup::Checked => event.release_once("release OpenCL completion event"),
         };
-        if result.is_err() || released.is_err() {
-            self.usable = false;
+        if result.is_ok() && released.is_ok() {
+            return Ok(());
         }
-        result.and(released)
+        self.usable = false;
+        Err(AffineDeviceError {
+            command: result.err(),
+            cleanup: released.err().into_iter().collect(),
+        })
     }
 
     fn allocate_with_cleanup(
         &mut self,
         bytes: usize,
         cleanup: EventCleanup,
-    ) -> Result<NativeBuffer, DeviceError> {
+    ) -> Result<NativeBuffer, AffineDeviceError> {
         if !(1..=MAX_BUFFER).contains(&bytes) {
-            return Err(DeviceError::Unavailable("invalid OpenCL allocation size"));
+            return Err(DeviceError::Unavailable("invalid OpenCL allocation size").into());
         }
         self.ensure_usable()?;
         let memory = Owned::create(
@@ -438,11 +447,12 @@ impl NativeDevice {
                 event,
             )
         });
-        if let Err(error) = cleared {
-            if cleanup == EventCleanup::Checked
-                && memory.release_once("release affine buffer").is_err()
-            {
-                self.usable = false;
+        if let Err(mut error) = cleared {
+            if cleanup == EventCleanup::Checked {
+                if let Err(release) = memory.release_once("release affine buffer") {
+                    self.usable = false;
+                    error.cleanup.push(release);
+                }
             }
             return Err(error);
         }
@@ -459,7 +469,7 @@ impl NativeDevice {
         offset: usize,
         data: &[u8],
         cleanup: EventCleanup,
-    ) -> Result<(), DeviceError> {
+    ) -> Result<(), AffineDeviceError> {
         self.validate_range(buffer, offset, data.len())?;
         if data.is_empty() {
             return Ok(());
@@ -486,7 +496,7 @@ impl NativeDevice {
         offset: usize,
         data: &mut [u8],
         cleanup: EventCleanup,
-    ) -> Result<(), DeviceError> {
+    ) -> Result<(), AffineDeviceError> {
         self.validate_range(buffer, offset, data.len())?;
         if data.is_empty() {
             return Ok(());
@@ -512,6 +522,7 @@ impl AddDevice for NativeDevice {
 
     fn allocate(&mut self, bytes: usize) -> Result<NativeBuffer, DeviceError> {
         self.allocate_with_cleanup(bytes, EventCleanup::Ordinary)
+            .map_err(ordinary_device_error)
     }
 
     fn upload(
@@ -521,6 +532,7 @@ impl AddDevice for NativeDevice {
         data: &[u8],
     ) -> Result<(), DeviceError> {
         self.upload_with_cleanup(buffer, offset, data, EventCleanup::Ordinary)
+            .map_err(ordinary_device_error)
     }
 
     fn download(
@@ -530,6 +542,7 @@ impl AddDevice for NativeDevice {
         data: &mut [u8],
     ) -> Result<(), DeviceError> {
         self.download_with_cleanup(buffer, offset, data, EventCleanup::Ordinary)
+            .map_err(ordinary_device_error)
     }
 
     fn add(
@@ -742,7 +755,7 @@ impl MulDevice for NativeAffineDevice {
 }
 
 impl AffineDevice for NativeAffineDevice {
-    fn allocate_affine_buffer(&mut self, bytes: usize) -> Result<NativeBuffer, DeviceError> {
+    fn allocate_affine_buffer(&mut self, bytes: usize) -> Result<NativeBuffer, AffineDeviceError> {
         self.mul
             .add
             .allocate_with_cleanup(bytes, EventCleanup::Checked)
@@ -752,7 +765,7 @@ impl AffineDevice for NativeAffineDevice {
         &mut self,
         buffer: &NativeBuffer,
         data: &[u8],
-    ) -> Result<(), DeviceError> {
+    ) -> Result<(), AffineDeviceError> {
         self.mul
             .add
             .upload_with_cleanup(buffer, 0, data, EventCleanup::Checked)
@@ -762,7 +775,7 @@ impl AffineDevice for NativeAffineDevice {
         &mut self,
         buffer: &NativeBuffer,
         data: &mut [u8],
-    ) -> Result<(), DeviceError> {
+    ) -> Result<(), AffineDeviceError> {
         self.mul
             .add
             .download_with_cleanup(buffer, 0, data, EventCleanup::Checked)
@@ -775,7 +788,7 @@ impl AffineDevice for NativeAffineDevice {
         bias: &NativeBuffer,
         output: &NativeBuffer,
         elements: usize,
-    ) -> Result<(), DeviceError> {
+    ) -> Result<(), AffineDeviceError> {
         self.mul.add.launch_kernel(
             self.affine.raw(),
             &[input, scale, bias, output],

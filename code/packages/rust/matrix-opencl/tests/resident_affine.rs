@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use executor_protocol::{ExecutorRequest as Request, ExecutorResponse as Reply};
 use matrix_opencl::{
-    AddDevice, AffineDevice, DeviceError, MulDevice, OpenClExecutor, ResidentAffineError,
-    ResidentAffinePlan,
+    AddDevice, AffineDevice, AffineDeviceError, DeviceError, MulDevice, OpenClExecutor,
+    ResidentAffineError, ResidentAffinePlan,
 };
 use matrix_runtime::Runtime;
 
@@ -114,7 +114,7 @@ impl AffineDevice for Driver {
         bias: &Memory,
         output: &Memory,
         elements: usize,
-    ) -> Result<(), DeviceError> {
+    ) -> Result<(), AffineDeviceError> {
         let fault = self.0.lock().unwrap().call("affine");
         if fault != Some(false) {
             let [input, scale, bias] = [input, scale, bias].map(|buffer| buffer.bytes.borrow());
@@ -134,7 +134,7 @@ impl AffineDevice for Driver {
             }
             assert_eq!(output.bytes.borrow().len(), elements * 4);
         }
-        fault.map_or(Ok(()), |_| Err(refused("affine")))
+        fault.map_or(Ok(()), |_| Err(refused("affine").into()))
     }
 
     fn release_affine_buffer(&mut self, mut buffer: Memory) -> Result<(), DeviceError> {
@@ -208,10 +208,7 @@ fn allocation_upload_completion_and_download_refusals_unwind_known_buffers() {
             }
             assert!(matches!(
                 run(&executor),
-                Err(ResidentAffineError::Execution {
-                    command: Some(_),
-                    cleanup: None
-                })
+                Err(ResidentAffineError::Execution(AffineDeviceError { command: Some(_), cleanup })) if cleanup.is_empty()
             ));
             {
                 let mut witness = witness.lock().unwrap();
@@ -248,10 +245,7 @@ fn release_refusal_once_before_or_after_effect_withholds_output() {
         witness.lock().unwrap().fault = Some((10, after));
         assert!(matches!(
             run(&executor),
-            Err(ResidentAffineError::Execution {
-                command: None,
-                cleanup: Some(_)
-            })
+            Err(ResidentAffineError::Execution(AffineDeviceError { command: None, cleanup })) if cleanup == [refused("release")]
         ));
         let recorded = witness.lock().unwrap();
         assert_eq!(recorded.releases, [4, 3, 2, 1]);
@@ -283,10 +277,10 @@ fn command_and_cleanup_errors_are_both_returned() {
     }
     assert_eq!(
         run(&executor),
-        Err(ResidentAffineError::Execution {
+        Err(ResidentAffineError::Execution(AffineDeviceError {
             command: Some(refused("affine")),
-            cleanup: Some(refused("release")),
-        })
+            cleanup: vec![refused("release")],
+        }))
     );
     let witness = witness.lock().unwrap();
     assert_eq!(witness.releases, [4, 3, 2, 1]);
@@ -331,10 +325,7 @@ fn exact_word_extents_empty_calls_and_shared_capacity() {
     }
     assert!(matches!(
         executor.run_resident_affine(&plan),
-        Err(ResidentAffineError::Execution {
-            command: Some(_),
-            cleanup: None
-        })
+        Err(ResidentAffineError::Execution(AffineDeviceError { command: Some(_), cleanup })) if cleanup.is_empty()
     ));
     assert_eq!(witness.lock().unwrap().calls, ["allocate"]);
 }

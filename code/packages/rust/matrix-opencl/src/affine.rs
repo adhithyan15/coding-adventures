@@ -39,29 +39,58 @@ impl<'a> ResidentAffinePlan<'a> {
     }
 }
 
+/// A device command failure and any releases whose outcomes are unconfirmed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AffineDeviceError {
+    pub command: Option<DeviceError>,
+    /// Failed releases in the order they were attempted.
+    pub cleanup: Vec<DeviceError>,
+}
+
+impl From<DeviceError> for AffineDeviceError {
+    fn from(error: DeviceError) -> Self {
+        Self {
+            command: Some(error),
+            cleanup: Vec::new(),
+        }
+    }
+}
+
+impl fmt::Display for AffineDeviceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "affine command {:?}, unconfirmed releases {:?}",
+            self.command, self.cleanup
+        )
+    }
+}
+
+impl std::error::Error for AffineDeviceError {}
+
 /// An explicitly capable device with a non-fused binary32 affine kernel.
 /// Successful commands complete before returning. The kernel reads three
 /// inputs, writes only its separate output, and rounds the product before
 /// adding the bias.
 pub trait AffineDevice: AddDevice {
-    fn allocate_affine_buffer(&mut self, bytes: usize) -> Result<Self::Buffer, DeviceError> {
-        self.allocate(bytes)
+    fn allocate_affine_buffer(&mut self, bytes: usize) -> Result<Self::Buffer, AffineDeviceError> {
+        self.allocate(bytes).map_err(Into::into)
     }
 
     fn upload_affine_buffer(
         &mut self,
         buffer: &Self::Buffer,
         data: &[u8],
-    ) -> Result<(), DeviceError> {
-        self.upload(buffer, 0, data)
+    ) -> Result<(), AffineDeviceError> {
+        self.upload(buffer, 0, data).map_err(Into::into)
     }
 
     fn download_affine_buffer(
         &mut self,
         buffer: &Self::Buffer,
         data: &mut [u8],
-    ) -> Result<(), DeviceError> {
-        self.download(buffer, 0, data)
+    ) -> Result<(), AffineDeviceError> {
+        self.download(buffer, 0, data).map_err(Into::into)
     }
 
     fn affine(
@@ -71,7 +100,7 @@ pub trait AffineDevice: AddDevice {
         bias: &Self::Buffer,
         output: &Self::Buffer,
         elements: usize,
-    ) -> Result<(), DeviceError>;
+    ) -> Result<(), AffineDeviceError>;
 
     /// Attempt one release. An unconfirmed release must not be retried by Drop.
     fn release_affine_buffer(&mut self, buffer: Self::Buffer) -> Result<(), DeviceError>;
@@ -83,11 +112,7 @@ pub enum ResidentAffineError {
     InvalidExtent,
     ResourceLimit,
     Unavailable(&'static str),
-    /// First command failure and first unconfirmed temporary-buffer release.
-    Execution {
-        command: Option<DeviceError>,
-        cleanup: Option<DeviceError>,
-    },
+    Execution(AffineDeviceError),
 }
 
 impl fmt::Display for ResidentAffineError {
@@ -97,12 +122,7 @@ impl fmt::Display for ResidentAffineError {
             Self::InvalidExtent => f.write_str("affine vectors require whole binary32 words"),
             Self::ResourceLimit => f.write_str("resident affine resources exceed OpenCL limits"),
             Self::Unavailable(reason) => write!(f, "resident affine unavailable ({reason})"),
-            Self::Execution { command, cleanup } => {
-                write!(
-                    f,
-                    "resident affine failed (command {command:?}, cleanup {cleanup:?})"
-                )
-            }
+            Self::Execution(error) => error.fmt(f),
         }
     }
 }
@@ -155,19 +175,25 @@ impl<D: AffineDevice> OpenClExecutor<D> {
             device.download_affine_buffer(&buffers[3], &mut bytes)?;
             Ok(bytes)
         })();
-        let mut cleanup = None;
+        let (output, mut failure) = match result {
+            Ok(bytes) => (
+                Some(bytes),
+                AffineDeviceError {
+                    command: None,
+                    cleanup: Vec::new(),
+                },
+            ),
+            Err(failure) => (None, failure),
+        };
         for buffer in buffers.into_iter().rev() {
-            if let Err(failure) = device.release_affine_buffer(buffer) {
-                cleanup.get_or_insert(failure);
+            if let Err(error) = device.release_affine_buffer(buffer) {
+                failure.cleanup.push(error);
             }
         }
-        state.affine_ready = cleanup.is_none();
-        match result {
-            Ok(bytes) if cleanup.is_none() => Ok(bytes),
-            result => Err(Execution {
-                command: result.err(),
-                cleanup,
-            }),
+        state.affine_ready = failure.cleanup.is_empty();
+        if let Some(bytes) = output.filter(|_| state.affine_ready) {
+            return Ok(bytes);
         }
+        Err(Execution(failure))
     }
 }
