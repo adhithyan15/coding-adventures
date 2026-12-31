@@ -58,10 +58,19 @@ describe("static declaration grammar and work bound", () => {
   it("bounds actual inspections through both production callers", () => {
     const original = declarations.scanFontDeclarations;
     let inspections = 0;
-    let previous = -1;
+    let previous: number | bigint = -1;
+    let firstInvalidOffset: { previous: number | bigint; offset: number | bigint | string } | undefined;
     vi.spyOn(declarations, "scanFontDeclarations").mockImplementation((source) => original(source, (offset) => {
-      expect(offset).toBeGreaterThanOrEqual(previous);
-      previous = offset;
+      // The numeric matcher accepts numbers and bigints. Record its first
+      // failure without creating an assertion for every inspected character.
+      if (firstInvalidOffset === undefined) {
+        const numeric = typeof offset === "number" || typeof offset === "bigint";
+        if (!numeric || !(offset >= previous)) {
+          firstInvalidOffset = { previous, offset: numeric ? offset : typeof offset };
+        } else {
+          previous = offset;
+        }
+      }
       inspections += 1;
     }));
     for (const size of [1_000, 2_000, 4_000, 8_000]) {
@@ -73,9 +82,12 @@ describe("static declaration grammar and work bound", () => {
         { source: ("\\newfontfamily\\a{A.ttf}\n").repeat(size), malformed: false },
       ];
       for (const input of inputs) for (const caller of [scriptWrappers, throughLoader]) {
-        inspections = 0; previous = -1;
+        inspections = 0;
+        previous = -1;
+        firstInvalidOffset = undefined;
         if (input.malformed) expect(() => caller(input.source)).toThrow(/font declaration/);
         else expect(() => caller(input.source)).not.toThrow();
+        expect(firstInvalidOffset).toBeUndefined();
         expect(inspections).toBeGreaterThan(0);
         expect(inspections).toBeLessThanOrEqual(input.source.length * 12);
       }
