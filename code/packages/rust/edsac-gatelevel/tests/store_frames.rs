@@ -387,7 +387,7 @@ fn paired_direct_long_accessors_cover_all_512_word_pairs() {
 
 fn direct_long_initial_frame() -> EdsacState {
     let mut memory = Box::new([0_u32; 1024]);
-    for (k, pair) in memory.chunks_exact_mut(2).enumerate() {
+    for (k, pair) in memory.as_chunks_mut::<2>().0.iter_mut().enumerate() {
         // The even sentinel starts with bit 17 set on the pairs that clear it.
         pair[0] = 0x4000 + k as u32 + (k % 2) as u32 * 131_072;
         pair[1] = 0x1100 + (2 * k + 1) as u32;
