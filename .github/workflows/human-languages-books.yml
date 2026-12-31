@@ -194,6 +194,7 @@ jobs:
               'code/packages/rust/dom-core/CHANGELOG.d/*.md'
               'code/packages/rust/image-codec-gif/CHANGELOG.d/*.md'
               'code/packages/rust/image-codec-jpeg/CHANGELOG.d/*.md'
+              'code/packages/lua/graph/CHANGELOG.d/*.md'
               'code/packages/rust/wasm-execution/CHANGELOG.d/*.md'
               'code/packages/rust/wasm-validator/CHANGELOG.d/*.md'
               'code/packages/rust/wasm-wast-parser/CHANGELOG.d/*.md'
@@ -442,6 +443,7 @@ jobs:
             code/packages/rust/dom-core/CHANGELOG.md \
             code/packages/rust/image-codec-gif/CHANGELOG.md \
             code/packages/rust/image-codec-jpeg/CHANGELOG.md \
+            code/packages/lua/graph/CHANGELOG.md \
             code/packages/rust/wasm-execution/CHANGELOG.md \
             code/packages/rust/wasm-validator/CHANGELOG.md \
             code/packages/rust/wasm-wast-parser/CHANGELOG.md \

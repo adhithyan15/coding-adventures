@@ -490,6 +490,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    // Lua graph: two original version sections, split byte-for-byte before the bipartite query.
+    path: "code/packages/lua/graph/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // 107 `##` entries (105 `###` ride inside them).
     path: "code/packages/rust/wasm-wast-parser/CHANGELOG.md",
     headingLevel: 2,
