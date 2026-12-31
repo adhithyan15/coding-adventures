@@ -232,15 +232,15 @@ classification, declarations, or the ratchet. A later consumer must establish
 Rust source scope and bind the proof to the same target and compiler context
 before recognizing a standard-library operation.
 
-The analyzer's optional `--inspect-std-root FILE` command reads this receipt
-outside the checkout and checks the named manifest and `src/lib.rs` bytes. It
+The analyzer library can inspect lexical scope from this receipt outside the
+checkout. The inspection checks the named manifest and `src/lib.rs` bytes and
 reports ordinary module declarations under an explicit `extern crate std;`
 when the root structure is unambiguous and the extern graph contains no `std`
 dependency. Its output describes lexical scope. It does not establish proof
 origin or item resolution, and ordinary analysis keeps its full diagnostics.
 
-Add `--module NAME` to bind one conventional library module's exact source
-bytes in the same receipt. Root inspection can then describe structured
+Add `--module NAME` to `extern-context` to bind one conventional library
+module's exact source bytes in the same receipt. Root inspection can then describe structured
 OS-string type and constructor locations in that declared module, excluding
 macro arguments and unsupported lexical contexts. Unix native-byte
 construction requires the direct `cfg(all(test, unix))` test module. The
