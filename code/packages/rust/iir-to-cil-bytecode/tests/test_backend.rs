@@ -2104,3 +2104,100 @@ fn e8_failed_narrowing_raises_trap_conv_range() {
         assert!(trap < conv, "{op} {ty}: the check precedes the conversion:\n{il}");
     }
 }
+
+// ===========================================================================
+// P0 #24487 — both-branches-return (`if` with `return` in each arm)
+// ===========================================================================
+//
+// The frontend emits a dead `jmp` after the first `ret` plus a trailing
+// merge `label` with no successor. The backend used to emit the dead
+// `br` targeting the end of the method, which CoreCLR rejects
+// (`InvalidProgramException`). Now the dead branch is skipped and the
+// dead trailing label emits zero bytes, so the method verifies and
+// runs: `f()` returns 1 — the same shape as the JVM (#24486) and LLVM
+// (P0 #21475) hardenings. (A trailing `nop` would fall off the method,
+// which CoreCLR rejects just as loudly — verified by bisection.)
+#[test]
+fn both_branches_return_verifies_and_runs() {
+    use std::process::Command;
+    let Some(ilasm) = find_ilasm() else {
+        eprintln!("no ilasm — skipping");
+        return;
+    };
+    if Command::new("dotnet")
+        .arg("--version")
+        .output()
+        .map(|o| !o.status.success())
+        .unwrap_or(true)
+    {
+        eprintln!("no dotnet — skipping");
+        return;
+    }
+
+    // f(): if 1 { return 1; } else { return 2; } — the constant
+    // condition keeps the shape hand-built and type-trivial (i32).
+    let mut m = IIRModule::new("Main", "Main");
+    m.entry_point = Some("f".into());
+    m.add_or_replace(IIRFunction::new(
+        "f",
+        vec![],
+        "i32",
+        vec![
+            IIRInstr::new("const", Some("c".into()), vec![Operand::Int(1)], "i32"),
+            IIRInstr::new(
+                "jmp_if_false",
+                None,
+                vec![Operand::Var("c".into()), Operand::Var("L0".into())],
+                "void",
+            ),
+            IIRInstr::new("const", Some("a".into()), vec![Operand::Int(1)], "i32"),
+            IIRInstr::new("ret", None, vec![Operand::Var("a".into())], "i32"),
+            IIRInstr::new("jmp", None, vec![Operand::Var("L1".into())], "void"),
+            IIRInstr::new("label", None, vec![Operand::Var("L0".into())], "void"),
+            IIRInstr::new("const", Some("b".into()), vec![Operand::Int(2)], "i32"),
+            IIRInstr::new("ret", None, vec![Operand::Var("b".into())], "i32"),
+            IIRInstr::new("label", None, vec![Operand::Var("L1".into())], "void"),
+        ],
+    ));
+    let il = emit_il(&m, &default_cfg()).expect("emit_il");
+    // The dead branch is gone (branch names are quoted in the text);
+    // the trailing label stays bare (it emits zero bytes — a `nop`
+    // there would let control fall off the method).
+    assert!(
+        !il.contains("br 'L1'"),
+        "dead branch must be skipped:\\n{il}"
+    );
+
+    let dir = std::env::temp_dir().join(format!("clr_both_branches_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let il_path = dir.join("Main.il");
+    let dll = dir.join("Main.dll");
+    std::fs::write(&il_path, &il).expect("write .il");
+    let asm = Command::new(&ilasm)
+        .arg("-dll=false")
+        .arg("-exe")
+        .arg(format!("-output={}", dll.display()))
+        .arg(&il_path)
+        .output()
+        .expect("run ilasm");
+    assert!(
+        asm.status.success() && dll.exists(),
+        "ilasm failed:\n{}\n--- .il ---\n{il}",
+        String::from_utf8_lossy(&asm.stdout)
+    );
+    std::fs::write(dir.join("Main.runtimeconfig.json"),
+        r#"{ "runtimeOptions": { "tfm": "net9.0", "framework": { "name": "Microsoft.NETCore.App", "version": "9.0.0" } } }"#)
+        .expect("write runtimeconfig");
+    let out = Command::new("dotnet")
+        .arg(&dll)
+        .output()
+        .expect("run dotnet");
+    let stdout = clr_entry_result(&out);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        stdout,
+        "1",
+        "expected 1, got {stdout:?}; stderr: {:?}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
