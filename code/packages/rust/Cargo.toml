@@ -1525,6 +1525,7 @@ members = [
   "emu-host-stdio",
   "emu-dev-tape",
   "emu-host-tape",
+  "emu-dev-card",
   "openrisc1000-simulator",
   "openrisc1000-gatelevel",
   "pa-risc11-gatelevel",

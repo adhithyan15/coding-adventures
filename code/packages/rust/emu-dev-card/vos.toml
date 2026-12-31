@@ -1,0 +1,3 @@
+class = "C"
+kind = "production"
+coverage-floor = 95
