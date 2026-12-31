@@ -84,6 +84,11 @@
 
 pub const VERSION: &str = "0.1.0";
 
+#[cfg(any(target_vendor = "apple", test))]
+mod completion;
+#[cfg(target_vendor = "apple")]
+pub use completion::{MetalCompletion, MetalGpuInterval};
+
 // --------------------------------------------------------------------------
 // Error type
 // --------------------------------------------------------------------------
@@ -525,6 +530,24 @@ mod apple {
         /// On Apple Silicon this typically returns in microseconds to
         /// milliseconds depending on kernel complexity and data size.
         pub fn dispatch<F: FnOnce(&mut MetalComputeEncoder)>(&self, f: F) {
+            self.dispatch_inner(f, |_| ());
+        }
+
+        /// Record and wait as with [`Self::dispatch`], then observe the retained
+        /// command buffer. The result describes one command buffer's completion.
+        pub fn dispatch_with_completion<F: FnOnce(&mut MetalComputeEncoder)>(
+            &self,
+            f: F,
+        ) -> super::MetalCompletion {
+            self.dispatch_inner(f, |command| unsafe { super::completion::native::sample(command) })
+        }
+
+        // Only the opt-in completion callback makes status or timestamp calls.
+        fn dispatch_inner<F: FnOnce(&mut MetalComputeEncoder), R>(
+            &self,
+            f: F,
+            complete: impl FnOnce(Id) -> R,
+        ) -> R {
             unsafe {
                 // `commandBuffer` and `computeCommandEncoder` return autoreleased
                 // objects (no `new` prefix).  Retain them explicitly so they
@@ -548,6 +571,7 @@ mod apple {
                 msg!(encoder_obj, "endEncoding");
                 msg!(cmd_buf, "commit");
                 msg!(cmd_buf, "waitUntilCompleted");
+                complete(cmd_buf)
                 // _enc_guard drops → release(encoder_obj)
                 // _cmd_guard drops → release(cmd_buf)
             }

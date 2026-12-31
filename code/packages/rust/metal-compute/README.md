@@ -71,6 +71,18 @@ fn invert_pixels(pixels: &[u8], pixel_count: usize) -> Result<Vec<u8>, MetalErro
 | `MetalComputePipeline` | Compiled PSO ready for dispatch |
 | `MetalCommandQueue` | Serialised command queue — use `dispatch(|enc| { ... })` |
 
+## Observe GPU completion
+
+`queue.dispatch_with_completion(record)` waits for the same command as
+`queue.dispatch(record)` and returns a `MetalCompletion`. A `GpuInterval`
+contains Metal's host timestamps and elapsed GPU duration for the whole
+command buffer. The other variants report missing timestamps, invalid
+endpoints, or a native status other than successful completion. Read the
+status before interpreting a sample. Host-only work has no GPU interval.
+
+See [MX04 completion observation](../../../specs/MX04-metal-completion-observation.md)
+for the timing contract.
+
 ## Unified memory on Apple Silicon
 
 On M-series chips (M1, M2, M3, …) the CPU and GPU share one physical memory
