@@ -555,6 +555,90 @@ function emphasisedRuns(body: string): string {
   return runs.join("   ").toLowerCase();
 }
 
+function orderedContinuityTracks(lessons: ParsedLesson[]): Array<[string, ParsedLesson[]]> {
+  const byTrack = new Map<string, ParsedLesson[]>();
+  for (const lesson of lessons) {
+    let group = byTrack.get(lesson.language);
+    if (!group) byTrack.set(lesson.language, (group = []));
+    group.push(lesson);
+  }
+  return [...byTrack]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([language, group]) => [language, group.sort(readingOrder)]);
+}
+
+function measureTrackReinforcement(
+  language: string,
+  ordered: ParsedLesson[],
+  reinforcement: ReinforcementDefect[],
+): { atomsTaught: number; atomsNeverRevisited: number } {
+  const last = ordered.length - 1;
+  const firstTaught = new Map<string, { by: string; at: number }>();
+  ordered.forEach((lesson, index) => {
+    for (const atom of frontmatterList(lesson, "introduces.knowledge")) {
+      if (!firstTaught.has(atom)) {
+        firstTaught.set(atom, { by: lesson.realization.lessonId, at: index });
+      }
+    }
+    for (const block of lesson.blocks ?? []) {
+      for (const atom of block.knowledge?.introduces ?? []) {
+        if (!firstTaught.has(atom)) {
+          firstTaught.set(atom, { by: lesson.realization.lessonId, at: index });
+        }
+      }
+    }
+  });
+
+  const practisedAt = new Map<string, number[]>();
+  ordered.forEach((lesson, index) => {
+    for (const atom of practisedAtoms(lesson)) {
+      let positions = practisedAt.get(atom);
+      if (!positions) practisedAt.set(atom, (positions = []));
+      positions.push(index);
+    }
+  });
+
+  let atomsNeverRevisited = 0;
+  for (const [atom, { by, at }] of [...firstTaught].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const later = (practisedAt.get(atom) ?? []).filter((position) => position > at);
+    if (later.length === 0) atomsNeverRevisited += 1;
+
+    const missed: WindowName[] = [];
+    for (const window of REINFORCEMENT_WINDOWS) {
+      // Only judge a window the track was long enough to contain. A 25-lesson
+      // track missing R4 has not failed; it has not got there yet.
+      if (at + window.from > last) continue;
+      if (!later.some((position) => position - at >= window.from && position - at <= window.to)) {
+        missed.push(window.name);
+      }
+    }
+    if (missed.length > 0) {
+      reinforcement.push({
+        atom,
+        language,
+        introducedBy: by,
+        introducedAt: at,
+        missed,
+        revisits: later.length,
+      });
+    }
+  }
+  return { atomsTaught: firstTaught.size, atomsNeverRevisited };
+}
+
+function orderReinforcement(defects: ReinforcementDefect[]): ReinforcementDefect[] {
+  return defects.sort((a, b) => b.missed.length - a.missed.length || a.atom.localeCompare(b.atom));
+}
+
+/** Measure the same retrieval windows as the full report for callers of the level gate. */
+export function measureReinforcement(lessons: ParsedLesson[]): ReinforcementDefect[] {
+  const reinforcement: ReinforcementDefect[] = [];
+  for (const [language, ordered] of orderedContinuityTracks(lessons)) {
+    measureTrackReinforcement(language, ordered, reinforcement);
+  }
+  return orderReinforcement(reinforcement);
+}
+
 /** Measure order integrity, reinforcement windows, and forward references. */
 export function measureContinuity(lessons: ParsedLesson[]): ContinuityReport {
   const order: OrderDefect[] = [];
@@ -568,16 +652,7 @@ export function measureContinuity(lessons: ParsedLesson[]): ContinuityReport {
     REINFORCEMENT_WINDOWS.map((window) => [window.name, 0]),
   ) as Record<WindowName, number>;
 
-  const byTrack = new Map<string, ParsedLesson[]>();
-  for (const lesson of lessons) {
-    let group = byTrack.get(lesson.language);
-    if (!group) byTrack.set(lesson.language, (group = []));
-    group.push(lesson);
-  }
-
-  for (const [language, group] of [...byTrack].sort((a, b) => a[0].localeCompare(b[0]))) {
-    const ordered = [...group].sort(readingOrder);
-    const last = ordered.length - 1;
+  for (const [language, ordered] of orderedContinuityTracks(lessons)) {
     const positionOf = new Map<string, number>();
     ordered.forEach((lesson, index) => positionOf.set(lesson.realization.lessonId, index));
 
@@ -664,57 +739,7 @@ export function measureContinuity(lessons: ParsedLesson[]): ContinuityReport {
     });
 
     // ---- (b) reinforcement windows ----
-    const firstTaught = new Map<string, { by: string; at: number }>();
-    ordered.forEach((lesson, index) => {
-      for (const atom of frontmatterList(lesson, "introduces.knowledge")) {
-        if (!firstTaught.has(atom)) {
-          firstTaught.set(atom, { by: lesson.realization.lessonId, at: index });
-        }
-      }
-      for (const block of lesson.blocks ?? []) {
-        for (const atom of block.knowledge?.introduces ?? []) {
-          if (!firstTaught.has(atom)) {
-            firstTaught.set(atom, { by: lesson.realization.lessonId, at: index });
-          }
-        }
-      }
-    });
-
-    const practisedAt = new Map<string, number[]>();
-    ordered.forEach((lesson, index) => {
-      for (const atom of practisedAtoms(lesson)) {
-        let positions = practisedAt.get(atom);
-        if (!positions) practisedAt.set(atom, (positions = []));
-        positions.push(index);
-      }
-    });
-
-    track.atomsTaught = firstTaught.size;
-    for (const [atom, { by, at }] of [...firstTaught].sort((a, b) => a[0].localeCompare(b[0]))) {
-      const later = (practisedAt.get(atom) ?? []).filter((position) => position > at);
-      if (later.length === 0) track.atomsNeverRevisited += 1;
-
-      const missed: WindowName[] = [];
-      for (const window of REINFORCEMENT_WINDOWS) {
-        // Only judge a window the track was long enough to contain. A 25-lesson
-        // track missing R4 has not failed; it has not got there yet.
-        if (at + window.from > last) continue;
-        if (!later.some((position) => position - at >= window.from && position - at <= window.to)) {
-          missed.push(window.name);
-          missedByWindow[window.name] = (missedByWindow[window.name] ?? 0) + 1;
-        }
-      }
-      if (missed.length > 0) {
-        reinforcement.push({
-          atom,
-          language,
-          introducedBy: by,
-          introducedAt: at,
-          missed,
-          revisits: later.length,
-        });
-      }
-    }
+    Object.assign(track, measureTrackReinforcement(language, ordered, reinforcement));
 
     // ---- (c) forward references ----
     // Only words the course ITSELF teaches later are reported. That is provable
@@ -850,9 +875,10 @@ export function measureContinuity(lessons: ParsedLesson[]): ContinuityReport {
 
   // Worst first, so each list is a work queue rather than a set.
   order.sort((a, b) => a.language.localeCompare(b.language) || a.lessonId.localeCompare(b.lessonId));
-  reinforcement.sort(
-    (a, b) => b.missed.length - a.missed.length || a.atom.localeCompare(b.atom),
-  );
+  orderReinforcement(reinforcement);
+  for (const defect of reinforcement) {
+    for (const window of defect.missed) missedByWindow[window] += 1;
+  }
   forwardReferences.sort(
     (a, b) => b.lessonsEarly - a.lessonsEarly || a.lessonId.localeCompare(b.lessonId),
   );

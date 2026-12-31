@@ -208,6 +208,15 @@ function verbVocabularyOf(lessons: ParsedLesson[]): number {
 
 /** Run the HL09 §3.1 gate over every track. */
 export function runLevelGate(input: LevelGateInput): LevelGateReport {
+  return runLevelGateWithReinforcement(input);
+}
+
+type ReinforcementGateInput = Omit<LevelGateInput, "continuity"> & {
+  continuity: Pick<ContinuityReport, "reinforcement">;
+};
+
+/** Internal entry used when the caller only needs the level gate's retrieval evidence. */
+export function runLevelGateWithReinforcement(input: ReinforcementGateInput): LevelGateReport {
   const { lessons, levels, curricula, spine, ramp, continuity, writingStages } = input;
 
   // Spine nodes per level, and the segments that realize them.

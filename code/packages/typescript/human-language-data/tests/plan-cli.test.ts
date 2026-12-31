@@ -245,8 +245,8 @@ function committedInventorySummary(root = defaultCurriculumRoot()): {
 
 // What one full plan run over the whole corpus costs, per platform.
 //
-// The three cases below each run the complete plan (every lesson in every
-// track) at least once. On Linux and Windows that fits 120 s with room, and
+// The two clean-corpus cases run the complete plan (every lesson in every
+// track). On Linux and Windows that fits 120 s with room, and
 // it stays 120 s there so a real slowdown in the plan still fails fast.
 //
 // macOS gets 300 s. Its CI runner has 7 GB of RAM, so vitest.config.ts runs
@@ -376,7 +376,8 @@ describe("the plan CLI", () => {
     // off the list.
     const pruned = await cleanSharedRun();
     vi.restoreAllMocks();
-    const real = run(defaultCurriculumRoot(), 200);
+    // Both roots exercise the bounded source reads used by the shipped CLI.
+    const real = await runAsync(defaultCurriculumRoot(), 200);
     expect(pruned).toEqual(real);
   }, FULL_PLAN_BUDGET);
 
@@ -386,12 +387,32 @@ describe("the plan CLI", () => {
     // (so no `exam-inventory` item) and threw on load (so no `exam-point` item) —
     // the track vanished from both families while the report asserted its
     // inventory existed, silently, at exit 0.
-    const root = sharedRoot;
+    const root = inventoriesOnlyCorpus();
+    // The plan projects one inventory per level per realized track. Keep
+    // one authored lesson per track so the exact inventory counts still
+    // exercise that projection without reparsing the complete curriculum.
+    for (const { id } of loadLanguageRegistry(root).languages) {
+      const source = join(defaultCurriculumRoot(), id, "lessons");
+      const lesson = readdirSync(source, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+        .map((entry) => entry.name)
+        .sort()[0];
+      if (lesson === undefined) throw new Error(`inventory fixture: no authored lesson in ${id}`);
+      const target = join(root, id, "lessons");
+      mkdirSync(target);
+      cpSync(join(source, lesson), join(target, lesson));
+    }
     editInventory(root, "exam-inventory-french-a1.json", (doc) => {
       doc.points = [];
     });
-    // Use the normal CLI's bounded concurrent reads for the full corpus.
-    const { code, out, err } = await runAsync(root);
+    // The counts under test come from the inventories and the registry.
+    // The clean-corpus parity tests above exercise the lesson-dependent plan.
+    const asynchronous = await runAsync(root);
+    vi.restoreAllMocks();
+    // Keep the synchronous API in the parity check with real inventory and
+    // lesson inputs, including the diagnostics and exit status.
+    expect(run(root)).toEqual(asynchronous);
+    const { code, out, err } = asynchronous;
     expect(code).toBe(1);
     expect(err).toMatch(/french A1 inventory exists but could not be read/);
     // It comes BACK as an inventory to write, which is what the old comment

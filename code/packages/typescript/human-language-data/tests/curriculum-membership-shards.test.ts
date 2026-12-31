@@ -90,6 +90,11 @@ const realTracks = readdirSync(realRoot, { withFileTypes: true })
   .map((entry) => entry.name)
   .sort();
 
+// Both corpus assertions inspect the same committed authored shards. Share
+// that read-only fixture while keeping each track's repeated owner assembly
+// and the planted malformed-owner cases on their existing paths.
+const authoredRealCurricula = loadAuthoredLanguageCurricula(realRoot);
+
 describe("direct curriculum lesson owners", () => {
   // The canonical membership shards are already direct owners in git. A
   // tracked hash of their assembled graph is derived state, and every lesson
@@ -99,7 +104,7 @@ describe("direct curriculum lesson owners", () => {
   // below remain the authority for malformed ownership.
   it("covers every real authored track", () => {
     expect(realTracks.length).toBeGreaterThan(0);
-    expect(loadAuthoredLanguageCurricula(realRoot).map((track) => track.language))
+    expect(authoredRealCurricula.map((track) => track.language))
       .toEqual(realTracks);
   });
 
@@ -121,7 +126,7 @@ describe("direct curriculum lesson owners", () => {
   });
 
   it("keeps the canonical curriculum shards free of derived lesson arrays", () => {
-    for (const curriculum of loadAuthoredLanguageCurricula(defaultCurriculumRoot())) {
+    for (const curriculum of authoredRealCurricula) {
       expect(curriculum.path.every((path) => !Object.hasOwn(path, "lessons"))).toBe(true);
       expect(curriculum.extensions.every((extension) => !Object.hasOwn(extension, "lessons"))).toBe(true);
     }

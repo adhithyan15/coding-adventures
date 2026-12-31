@@ -78,7 +78,7 @@
 // tests drive each one with 50,000-character adversarial input.
 // ---------------------------------------------------------------------------
 import { stripControlCharacters } from "./constants.js";
-import type { ParsedLesson } from "./parse.js";
+import type { LessonSourceBody, ParsedLesson } from "./parse.js";
 
 /** Which of the three damage shapes a finding matched. */
 export type LostScriptRule = "run" | "glued" | "lone";
@@ -224,8 +224,13 @@ function scan(
   language: string,
   markdown: boolean,
 ): { line: number; rule: LostScriptRule; excerpt: string }[] {
+  // Every rule requires a literal question mark. Exemptions erase text
+  // and preserve newlines, so masking and line indexing only matter
+  // when a question mark survives the relevant input checks.
+  if (!original.includes("?")) return [];
   const text = blankExempt(original, markdown);
-  const starts = lineStarts(text);
+  if (!text.includes("?")) return [];
+  let starts: number[] | undefined;
   const rules: [LostScriptRule, RegExp][] = [
     ["run", RUN],
     ["glued", GLUED],
@@ -243,7 +248,7 @@ function scan(
       // actually on the page, and is bounded so a 50 KB line stays one line.
       const from = Math.max(0, index - 24);
       const excerpt = stripControlCharacters(original.slice(from, index + 24).replace(/\s+/g, " ")).trim();
-      hits.push({ line: lineOf(starts, index), rule, excerpt, index });
+      hits.push({ line: lineOf(starts ??= lineStarts(text), index), rule, excerpt, index });
     }
   }
   hits.sort((a, b) => a.index - b.index);
@@ -258,6 +263,14 @@ function scan(
  */
 export function measureLostScript(
   lessons: readonly ParsedLesson[],
+  renderedFiles: readonly { path: string; language: string; text: string }[] = [],
+): LostScriptReport {
+  return measureLostScriptBodies(lessons, renderedFiles);
+}
+
+/** Scan sources that have been admitted without materializing their full AST. */
+export function measureLostScriptBodies(
+  lessons: readonly LessonSourceBody[],
   renderedFiles: readonly { path: string; language: string; text: string }[] = [],
 ): LostScriptReport {
   const findings: LostScriptFinding[] = [];

@@ -568,6 +568,15 @@ export function generatedBookOutputs(
   const modality = summarizeModality(authored, {
     maxLinearisableTableColumns: policy.maxLinearisableTableColumns,
   });
+  // Each chapter renderer still validates and sorts its own lessons. Index the
+  // enriched corpus once so each chapter only scans lessons it could render.
+  const lessonsByChapter = new Map<string, ParsedLesson[]>();
+  for (const lesson of lessons) {
+    const key = `${lesson.language}#${lesson.realization.chapter}`;
+    const chapterLessons = lessonsByChapter.get(key);
+    if (chapterLessons === undefined) lessonsByChapter.set(key, [lesson]);
+    else chapterLessons.push(lesson);
+  }
   const outputs = new Map<string, string>();
   const manifests = new Map<string, GeneratedBookHashManifest>();
   for (const configuredTarget of config.targets) {
@@ -603,7 +612,8 @@ export function generatedBookOutputs(
     // HL09 §8: a chapter opens by saying what the reader will be able to do. The
     // capability is looked up rather than authored, so the intro cannot drift from
     // the ledger the gap report measures.
-    const generated = renderBookChapter(target, lessons, capability);
+    const chapterLessons = lessonsByChapter.get(`${target.language}#${target.chapter}`) ?? [];
+    const generated = renderBookChapter(target, chapterLessons, capability);
     safeOutput(root, target.output);
     outputs.set(target.output, generated.tex);
     let manifest = manifests.get(target.language);

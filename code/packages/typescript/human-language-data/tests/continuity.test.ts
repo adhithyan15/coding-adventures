@@ -55,6 +55,7 @@ import { loadEverything } from "../src/loader.js";
 import {
   diagnoseWholeWordSearch,
   measureContinuity,
+  measureReinforcement,
   REINFORCEMENT_WINDOWS,
 } from "../src/continuity.js";
 import { parseLesson } from "../src/parse.js";
@@ -713,6 +714,9 @@ const FORWARD_REFERENCE_CEILINGS: Readonly<Record<string, number>> = {
 describe("the real corpus", () => {
   // Exact corpus state is checked per language in tests/corpus/*.test.ts.
   // Keep this shared file for algorithm fixtures and cross-track invariants only.
+  it("gives the planner the full report's reinforcement defects in the same order", () => {
+    expect(measureReinforcement(REAL_LESSONS)).toEqual(REAL_CONTINUITY.reinforcement);
+  });
   it("keeps Spanish reading order explicit", () => {
     const spanish = REAL_CONTINUITY.tracks.find((track) => track.language === "spanish");
     expect(spanish).toMatchObject({
