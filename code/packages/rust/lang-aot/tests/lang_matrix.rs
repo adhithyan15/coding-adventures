@@ -2088,6 +2088,30 @@ const PROGRAMS: &[Prog] = &[
         release: None,
         case: None,
     },
+    // Nib — `if`/`else` with `return` in both branches (P0 #21475).
+    // Both branches end in `return`, so the code after the `if` is
+    // unreachable; the LLVM/JVM/CLR/BEAM backends used to emit invalid
+    // control flow for that shape. `f(50)` returns 1.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(a: u8) -> u8 { if a > 10 { return 1; } else { return 2; } } fn main() -> u8 { return f(50); }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — nested `if`/`else` with `return` in every leaf (#21475
+    // nested form). `f(50)` returns 1, `f(5)` would return 2.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(a: u8) -> u8 { if a > 100 { return 3; } else { if a > 10 { return 1; } else { return 2; } } } fn main() -> u8 { return f(50); }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
     // Nib — #21478: `bool`-returning calls as the operands of `&&` (each operand is copied
     // into the short-circuit's word-width result slot).
     Prog {

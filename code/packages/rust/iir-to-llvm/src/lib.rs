@@ -1905,7 +1905,14 @@ fn lower_function(
     // function's *last* instruction nothing follows, and that empty block
     // would have no terminator — invalid IR that `llc`/`clang` reject. Close
     // it with `unreachable` too: control can never reach it.
-    if state.block_open && func.instructions.last().is_some_and(|i| i.op == "trap") {
+    //
+    // The same holds for a trailing `label` (P0 #21475): a both-branches-
+    // return `if` as the last statement leaves the merge label with no
+    // successor instructions. Frontends omit the merge in that shape, but
+    // any IIR that still trails a label — reachable only by falling off a
+    // function whose type promises a return, which no valid program does
+    // (nib N10 "missing return") — is closed the same fail-closed way.
+    if state.block_open && func.instructions.last().is_some_and(|i| i.op == "trap" || i.op == "label") {
         out.push_str("  unreachable\n");
         state.block_open = false;
     }
@@ -2380,6 +2387,12 @@ fn lower_instr(
                     detail: "jmp requires srcs[0] = Operand::Var(name)".into(),
                 }),
             };
+            // A `jmp` after a terminator (`ret`, an earlier `jmp`) is dead:
+            // the block is already closed and LLVM rejects two terminators
+            // in one block. Skipping it is semantics-preserving —
+            // unreachable stays unreachable — and keeps any frontend's
+            // both-branches-return shape (P0 #21475) valid IR.
+            if !state.block_open { return Ok(()); }
             out.push_str(&format!("  br label %{target}\n"));
             state.block_open = false; // unconditional branch terminates the block.
             Ok(())

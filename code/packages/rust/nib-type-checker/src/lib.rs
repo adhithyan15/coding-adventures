@@ -1538,7 +1538,11 @@ fn first_name(node: &GrammarASTNode) -> Option<String> {
 /// with an `else` where both blocks definitely return.  A `for` loop never
 /// counts (its body might run zero times).  Statements after a definite
 /// return are dead code and do not matter.
-fn block_definitely_returns(block: &GrammarASTNode) -> bool {
+///
+/// Public so the IIR lowering can reuse the exact rule the checker
+/// enforces: an `if`/`else` whose blocks both definitely return needs no
+/// merge jump or merge label (P0 #21475).
+pub fn block_definitely_returns(block: &GrammarASTNode) -> bool {
     child_nodes(block).into_iter().any(|stmt| {
         let stmt = if stmt.rule_name == "stmt" {
             match child_nodes(stmt).first() {
