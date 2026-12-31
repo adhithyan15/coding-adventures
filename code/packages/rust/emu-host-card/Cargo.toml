@@ -1,0 +1,14 @@
+[package]
+name = "emu-host-card"
+version = "0.1.0"
+edition = "2021"
+description = "Host side of the VOS punched card (VOS-008): column-pair feed pump and byte drain pump over emu-dev-card"
+
+[lib]
+name = "emu_host_card"
+path = "src/lib.rs"
+
+[dependencies]
+emu-core = { path = "../emu-core" }
+emu-dev-card = { path = "../emu-dev-card" }
+emu-host-console = { path = "../emu-host-console" }
