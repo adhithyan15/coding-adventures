@@ -3707,6 +3707,12 @@ impl Backend for Riscv32Backend {
         compile(ctx, ir).ok()
     }
 
+    /// RISC-V lowers `call` to direct calls with a return-address slot;
+    /// `JITCore` must not inline past it.
+    fn supports_call(&self) -> bool {
+        true
+    }
+
     fn run(&self, binary: &[u8], args: &[Value]) -> Value {
         run_binary(binary, args)
             .map(|result| Value::Int(result.return_value as i64))

@@ -130,6 +130,26 @@ pub(crate) mod opcode {
     /// (`add_u8`, `mul_u4`, …) so the compiled tier wraps mod-2ⁿ the same way
     /// vm-core's `mask_result` does for the interpreter tier (LANG-FULL E2).
     pub const MASK_WIDTH:   u8 = 0x15;
+    /// `AND_I64 <dst> <a> <b>` — P0 #21482: bitwise and. A narrow result
+    /// is masked by the `MASK_WIDTH` the lowering emits after it.
+    pub const AND_I64:      u8 = 0x66;
+    /// `OR_I64 <dst> <a> <b>` — P0 #21482: bitwise or.
+    pub const OR_I64:       u8 = 0x67;
+    /// `XOR_I64 <dst> <a> <b>` — P0 #21482: bitwise xor. The lowering
+    /// also uses it for `not_bool` (xor with 1), the logical not of a
+    /// 0/1 boolean register.
+    pub const XOR_I64:      u8 = 0x68;
+    /// `NOT_I64 <dst> <a>` — P0 #21482: bitwise not, masked after.
+    pub const NOT_I64:      u8 = 0x69;
+    /// `SHL_I64 <dst> <a> <b>` — P0 #21482: `a << b` with the count
+    /// clamped to 0..63 exactly like vm-core's `handle_shl`, then masked.
+    /// The mask makes the NIB00 N4 rule (count at or above the width
+    /// yields 0) fall out for narrow widths the same way it does on the
+    /// interpreter tier.
+    pub const SHL_I64:      u8 = 0x6A;
+    /// `SHR_I64 <dst> <a> <b>` — P0 #21482: arithmetic `a >> b`, clamped
+    /// and masked like vm-core's `handle_shr`.
+    pub const SHR_I64:      u8 = 0x6B;
     pub const CMP_EQ_I64:   u8 = 0x20;
     pub const CMP_NE_I64:   u8 = 0x21;
     pub const CMP_LT_I64:   u8 = 0x22;
@@ -660,6 +680,53 @@ impl Backend for GenericCirJit {
                         _ => unreachable!(),
                     };
                     regs[dst] = r;
+                }
+                // P0 #21482: bitwise and/or/xor. No overflow is possible,
+                // so no wrapping; the lowering's MASK_WIDTH narrows.
+                opcode::AND_I64 | opcode::OR_I64 | opcode::XOR_I64 => {
+                    if pc + 3 > code.len() {
+                        self.set_error("malformed bytecode: truncated bitwise");
+                        return Value::Null;
+                    }
+                    let dst = code[pc] as usize;
+                    let a = regs[code[pc + 1] as usize];
+                    let b = regs[code[pc + 2] as usize];
+                    pc += 3;
+                    regs[dst] = match op {
+                        opcode::AND_I64 => a & b,
+                        opcode::OR_I64 => a | b,
+                        _ => a ^ b,
+                    };
+                }
+                // P0 #21482: bitwise not. The lowering's MASK_WIDTH narrows.
+                opcode::NOT_I64 => {
+                    if pc + 2 > code.len() {
+                        self.set_error("malformed bytecode: truncated NOT_I64");
+                        return Value::Null;
+                    }
+                    let dst = code[pc] as usize;
+                    let a = regs[code[pc + 1] as usize];
+                    pc += 2;
+                    regs[dst] = !a;
+                }
+                // P0 #21482: shifts. The count clamp (0..63) and the
+                // arithmetic right shift match vm-core's handle_shl/shr
+                // exactly; the lowering's MASK_WIDTH narrows.
+                opcode::SHL_I64 | opcode::SHR_I64 => {
+                    if pc + 3 > code.len() {
+                        self.set_error("malformed bytecode: truncated shift");
+                        return Value::Null;
+                    }
+                    let dst = code[pc] as usize;
+                    let a = regs[code[pc + 1] as usize];
+                    let b = regs[code[pc + 2] as usize];
+                    pc += 3;
+                    let shift = b.clamp(0, 63) as u32;
+                    regs[dst] = if op == opcode::SHL_I64 {
+                        a.wrapping_shl(shift)
+                    } else {
+                        a.wrapping_shr(shift)
+                    };
                 }
                 opcode::DIV_FLOOR_I64 | opcode::MOD_FLOOR_I64 => {
                     if pc + 3 > code.len() {
@@ -1574,6 +1641,60 @@ fn compile_to_bytecode(
             continue;
         }
 
+        // P0 #21482: bitwise and/or/xor/shifts — accept any integer-width
+        // suffix, like arithmetic above. Float suffixes are refused: we
+        // carry everything as i64.
+        if op.starts_with("and_") || op.starts_with("or_") || op.starts_with("xor_")
+            || op.starts_with("shl_") || op.starts_with("shr_")
+        {
+            if op.ends_with("_f32") || op.ends_with("_f64") {
+                return None;
+            }
+            let bin_opc = if op.starts_with("and_") {
+                opcode::AND_I64
+            } else if op.starts_with("or_") {
+                opcode::OR_I64
+            } else if op.starts_with("xor_") {
+                opcode::XOR_I64
+            } else if op.starts_with("shl_") {
+                opcode::SHL_I64
+            } else {
+                opcode::SHR_I64
+            };
+            let dest = instr.dest.as_deref()?;
+            let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
+            let a = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
+            let b = resolve_operand(instr.srcs.get(1)?, &mut reg_map, &mut next_reg, &mut code)?;
+            code.push(bin_opc);
+            code.push(didx);
+            code.push(a);
+            code.push(b);
+            emit_width_mask(&mut code, didx, op);
+            continue;
+        }
+
+        // P0 #21482: logical not of a 0/1 boolean (`not_bool`) is xor with
+        // 1; bitwise not of an integer (`not_` plus a width) is NOT plus
+        // the width mask.
+        if op == "not_bool" || (op.starts_with("not_") && !op.ends_with("_f32") && !op.ends_with("_f64")) {
+            let dest = instr.dest.as_deref()?;
+            let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
+            let a = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
+            if op == "not_bool" {
+                let one = resolve_operand(
+                    &CIROperand::Int(1),
+                    &mut reg_map,
+                    &mut next_reg,
+                    &mut code,
+                )?;
+                code.extend_from_slice(&[opcode::XOR_I64, didx, a, one]);
+            } else {
+                code.extend_from_slice(&[opcode::NOT_I64, didx, a]);
+                emit_width_mask(&mut code, didx, op);
+            }
+            continue;
+        }
+
         // LANG83 PR1b floor division. These names reach CIR unchanged
         // (`specialise` only type-suffixes the classic binary ops), and they
         // are deliberately type-first so the `div_` prefix arm above can
@@ -1926,6 +2047,57 @@ mod tests {
             Some(e) => Err(e),
             None => Ok(v.as_i64().expect("i64 result")),
         }
+    }
+
+    /// Compile `op a` (unary) at the given CIR width and run it.
+    fn run_unop(op: &str, a: CIROperand, hint: &str) -> i64 {
+        let cir = vec![
+            CIRInstr::new("const_i64", Some("x"), vec![a], "i64"),
+            CIRInstr::new(op, Some("c"), vec![CIROperand::Var("x".into())], hint),
+            CIRInstr::new("ret_i64", None::<&str>, vec![CIROperand::Var("c".into())], "i64"),
+        ];
+        let j = jit_no_builtins();
+        let bin = j.compile(&cir).expect("compiles");
+        j.run(&bin, &[]).as_i64().expect("i64 result")
+    }
+
+    #[test]
+    fn bitwise_ops_compile_and_match_the_interpreter() {
+        // P0 #21482: full-width operations first (no mask).
+        for (op, a, b, want) in [
+            ("and_i64", 12, 10, 8),
+            ("or_i64", 12, 10, 14),
+            ("xor_i64", 12, 10, 6),
+            ("and_i64", -1, 255, 255),
+            ("or_i64", -8, 7, -1),
+        ] {
+            assert_eq!(run_binop(op, a, b), want, "{op}({a}, {b})");
+        }
+        // Narrow widths mask exactly like the interpreter tier.
+        assert_eq!(run_binop("and_u8", 0xAB, 0x0F), 0x0B);
+        assert_eq!(run_binop("or_u8", 0xA0, 0x0B), 0xAB);
+        assert_eq!(run_binop("xor_u8", 0xFF, 0x0F), 0xF0);
+        assert_eq!(run_binop("and_u4", 0x1B, 0x0D), 0x09);
+        // Bitwise not, logical (bool) and arithmetic (int) alike.
+        assert_eq!(run_unop("not_bool", CIROperand::Bool(true), "bool"), 0);
+        assert_eq!(run_unop("not_bool", CIROperand::Bool(false), "bool"), 1);
+        assert_eq!(run_unop("not_u8", CIROperand::Int(1), "u8"), 254);
+        assert_eq!(run_unop("not_u4", CIROperand::Int(9), "u4"), 6);
+        assert_eq!(run_unop("not_i64", CIROperand::Int(0), "i64"), -1);
+    }
+
+    #[test]
+    fn shifts_compile_and_match_the_interpreter() {
+        // P0 #21482: B6's cases plus the N4 count rule (count at or
+        // above the width yields 0) and the 0..63 clamp.
+        assert_eq!(run_binop("shl_u8", 255, 4), 240);
+        assert_eq!(run_binop("shl_u4", 9, 1), 2);
+        assert_eq!(run_binop("shl_u8", 1, 8), 0);
+        assert_eq!(run_binop("shl_u8", 1, 70), 0);
+        assert_eq!(run_binop("shr_u8", 240, 4), 15);
+        assert_eq!(run_binop("shr_u8", 5, 8), 0);
+        assert_eq!(run_binop("shl_i64", 1, 62), 1 << 62);
+        assert_eq!(run_binop("shr_i64", 255, 4), 15);
     }
 
     #[test]

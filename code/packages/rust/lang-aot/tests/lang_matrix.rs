@@ -1474,6 +1474,19 @@ const PROGRAMS: &[Prog] = &[
         release: None,
         case: None,
     },
+    // Nib — bitwise `&` over variables (P0 #21482, first reproducer).
+    // The JIT backend used to fall back to the interpreter for every
+    // bitwise shape; the Jit cell now proves `f` compiled (see
+    // `JIT_MUST_COMPILE`) while the value still cross-checks the rest.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(a: u8, b: u8) -> u8 { return a & b; } fn main() -> u8 { return f(12, 10); }",
+        expect: Expect::Exit(8),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
     // Nib — a void helper writing a static, called as a statement
     // (P0 #21476, second reproducer). Same dest-less lowering; the
     // static write is observed through the return value.
@@ -1482,6 +1495,40 @@ const PROGRAMS: &[Prog] = &[
         ext: "nib",
         src: "static c: u8 = 0; fn inc() { c = c + 1; } fn main() -> u8 { inc(); return c + 41; }",
         expect: Expect::Exit(42),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — `<<` over variables (#21482 shift family; B6's rows cover
+    // the value, this one covers the compilation). `f(255, 4)` is 240.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(a: u8, b: u8) -> u8 { return a << b; } fn main() -> u8 { return f(255, 4); }",
+        expect: Expect::Exit(240),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — a void function called as a statement (#21482 void
+    // family). `g` compiles to `ret_void`; `main` still runs on the
+    // interpreter (user `call` is the documented fallback boundary).
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn g() { } fn main() -> u8 { g(); return 7; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — a counted loop (#21482 loop family). The whole `main`
+    // compiles; the value cross-checks the rest.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let c: u8 = 0; for i: u8 in 0 .. 3 { c = c + 1; } return c; }",
+        expect: Expect::Exit(3),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,
         case: None,
@@ -15056,6 +15103,32 @@ fn run_vm(p: &Prog) -> Option<RunResult> {
 /// path) and the `GenericCirJit` backend (the compiled path) so output is captured
 /// regardless of which tier a given function lands on. Each closure appends a bounded
 /// amount per call — no DoS vector.
+///
+/// P0 #21482: programs whose listed functions must compile on the JIT
+/// column. The cell explicitly compiles each listed function before
+/// running and fails when one falls back, so "JIT green" means compiled
+/// code ran — not the silent interpreter fallback this runner used to
+/// hide behind. Keyed by source; only listed programs are checked, every
+/// other row keeps the old value-only behaviour.
+const JIT_MUST_COMPILE: &[(&str, &[&str])] = &[
+    // P0 #24494, slice C1: leaf callees inline, so whole `main`s
+    // compile — the column no longer interprets any of these programs.
+    (
+        "fn f(a: u8, b: u8) -> u8 { return a & b; } fn main() -> u8 { return f(12, 10); }",
+        &["f", "main"],
+    ),
+    (
+        "fn f(a: u8, b: u8) -> u8 { return a << b; } fn main() -> u8 { return f(255, 4); }",
+        &["f", "main"],
+    ),
+    ("fn g() { } fn main() -> u8 { g(); return 7; }", &["g", "main"]),
+    ("fn g() { } fn main() -> u8 { g(); return 42; }", &["g", "main"]),
+    (
+        "fn main() -> u8 { let c: u8 = 0; for i: u8 in 0 .. 3 { c = c + 1; } return c; }",
+        &["main"],
+    ),
+];
+
 fn run_jit(p: &Prog) -> Option<RunResult> {
     use std::sync::{Arc, Mutex};
     use jit_core::core::JITCore;
@@ -15212,6 +15285,18 @@ fn run_jit(p: &Prog) -> Option<RunResult> {
     // `JITCore::new` takes `&mut vm` only to thread thresholds — it does not hold the
     // borrow, so `execute_with_jit` can re-borrow `vm` for the interpreter tier.
     let mut jit = JITCore::new(&mut vm, Box::new(backend));
+    // P0 #21482: programs in `JIT_MUST_COMPILE` prove their listed
+    // functions compiled — a fallback here fails the cell, so the JIT
+    // column can no longer silently run the interpreter.
+    if let Some((_, fns)) = JIT_MUST_COMPILE.iter().find(|(src, _)| *src == p.src) {
+        for f in fns.iter() {
+            match jit.compile(&mut vm, &module, f) {
+                Ok(true) if jit.is_compiled(f) => {}
+                Ok(_) => cell_failed("Jit", p, "compile", format!("{f} fell back to the interpreter")),
+                Err(e) => cell_failed("Jit", p, "compile", format!("{f}: {e:?}")),
+            }
+        }
+    }
     let result = match jit.execute_with_jit(&mut vm, &mut module, &entry, &[]) {
         Ok(result) => result,
         Err(_) if matches!(&p.expect, Expect::Trap) => return Some(RunResult::Trapped),

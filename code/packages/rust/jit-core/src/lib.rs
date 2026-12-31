@@ -73,6 +73,8 @@ pub mod cir;
 pub mod core;
 pub mod errors;
 pub mod generic_jit;
+/// Leaf-only inlining of user-function `call` (crate-private pass).
+mod inline;
 /// LANG83: which standard operations `GenericCirJit` compiles (see the module docs).
 pub mod op_support;
 pub mod optimizer;
