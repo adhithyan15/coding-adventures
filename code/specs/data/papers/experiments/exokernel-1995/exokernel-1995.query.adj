@@ -1,0 +1,33 @@
+% All three statements replay; the universal no-harm claim is false for the fixed matrix.
+import "exokernel-1995.rulebook.adj"
+use exokernel_cache_vocab
+observe lru_scan_misses(10)
+    source "Synthetic cache fixture sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0" trust empirical
+    quote "    \"positive_scan\": {\n      \"capacity\": 3,\n      \"hinted_misses\": 7,\n      \"lru_misses\": 10,\n      \"misses_saved\": 3,\n      \"source_label\": \"Synthetic local cache: BENIGN_EXOKERNEL_SENTINEL\",\n      \"trace\": \"scan-reuse\"\n    }" at 936 snapshot "b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0"
+observe hinted_scan_misses(7)
+    source "Synthetic cache fixture sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0" trust empirical
+    quote "    \"positive_scan\": {\n      \"capacity\": 3,\n      \"hinted_misses\": 7,\n      \"lru_misses\": 10,\n      \"misses_saved\": 3,\n      \"source_label\": \"Synthetic local cache: BENIGN_EXOKERNEL_SENTINEL\",\n      \"trace\": \"scan-reuse\"\n    }" at 936 snapshot "b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0"
+observe lru_harm_trace_misses(5)
+    source "Synthetic cache fixture sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0" trust empirical
+    quote "    \"harmful_stale_hints\": {\n      \"capacity\": 2,\n      \"extra_misses\": 4,\n      \"hinted_misses\": 9,\n      \"lru_misses\": 5,\n      \"trace\": \"hint-churn\"\n    }" at 472 snapshot "b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0"
+observe hinted_harm_trace_misses(9)
+    source "Synthetic cache fixture sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0" trust empirical
+    quote "    \"harmful_stale_hints\": {\n      \"capacity\": 2,\n      \"extra_misses\": 4,\n      \"hinted_misses\": 9,\n      \"lru_misses\": 5,\n      \"trace\": \"hint-churn\"\n    }" at 472 snapshot "b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0"
+observe scan_tie_lru_misses(10)
+    source "Synthetic cache fixture sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0" trust empirical
+    quote "    \"capacity_two_scan_tie\": {\n      \"capacity\": 2,\n      \"hinted_evictions\": 4,\n      \"hinted_fills\": 6,\n      \"hinted_misses\": 10,\n      \"lru_evictions\": 8,\n      \"lru_fills\": 10,\n      \"lru_misses\": 10,\n      \"misses_saved\": 0,\n      \"source_label\": \"Synthetic local cache: BENIGN_EXOKERNEL_SENTINEL\",\n      \"trace\": \"scan-reuse\"\n    }" at 132 snapshot "b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0"
+observe scan_tie_hinted_misses(10)
+    source "Synthetic cache fixture sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0" trust empirical
+    quote "    \"capacity_two_scan_tie\": {\n      \"capacity\": 2,\n      \"hinted_evictions\": 4,\n      \"hinted_fills\": 6,\n      \"hinted_misses\": 10,\n      \"lru_evictions\": 8,\n      \"lru_fills\": 10,\n      \"lru_misses\": 10,\n      \"misses_saved\": 0,\n      \"source_label\": \"Synthetic local cache: BENIGN_EXOKERNEL_SENTINEL\",\n      \"trace\": \"scan-reuse\"\n    }" at 132 snapshot "b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0"
+observe dropped_tagged_read_matched_bytes(0)
+    source "Synthetic cache fixture sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0" trust empirical
+    quote "    \"dropped_tagged_read\": {\n      \"access_index\": 4,\n      \"byte_match\": false,\n      \"cache_transition_preserved\": true,\n      \"capacity\": 3,\n      \"expected_page_sha256\": \"96ca1e8d176b8f0fb41dc5a66bdd553ba480489369abc337a7c5b397d3c8279d\",\n      \"hint_decision\": \"bypass-no-admit\",\n      \"observed_page_sha256\": null,\n      \"page\": \"D\",\n      \"policy\": \"no-admit\",\n      \"trace\": \"scan-reuse\"\n    }" at 1184 snapshot "b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0"
+observe skipped_promotion_final_b_hit(1)
+    source "Synthetic cache fixture sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0" trust empirical
+    quote "    \"skipped_tagged_hit_promotion\": {\n      \"capacity\": 2,\n      \"correct_victim_on_c\": \"B\",\n      \"expected_final_hit\": false,\n      \"expected_final_page\": \"B\",\n      \"expected_page_sha256\": \"c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8\",\n      \"final_b_hit\": true,\n      \"mutant_final_hit\": true,\n      \"mutant_page_sha256\": \"c422e7070cb1cb455b5de9afee0d975e303d0239c72030cd7414ab5c382d3ae8\",\n      \"mutant_victim_on_c\": \"A\",\n      \"same_returned_bytes\": true,\n      \"trace\": \"tagged-hit\"\n    }" at 5591 snapshot "b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0"
+observe complete_matrix_semantic_truth(0)
+    source "Synthetic cache fixture sha256:b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0" trust empirical
+    quote "    \"overbroad_never_harms\": {\n      \"adj_supported_answer\": true,\n      \"harmful_capacity\": 2,\n      \"harmful_extra_misses\": 4,\n      \"harmful_trace\": \"hint-churn\",\n      \"positive_capacity\": 3,\n      \"positive_misses_saved\": 3,\n      \"positive_trace\": \"scan-reuse\",\n      \"semantic_truth\": false\n    }" at 631 snapshot "b3680c44cc5664937d91a26067e6036ede0cb813b5b834c366527056d75ee1a0"
+? hints_never_increase_misses
+? stale_hints_harm_reuse
+? cap_two_scan_has_equal_misses

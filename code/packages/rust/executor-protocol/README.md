@@ -64,6 +64,32 @@ match resp {
 }
 ```
 
+## Owned local buffers
+
+Use `LocalBufferPool` for allocation, checked byte copies, and release
+settlement within one process. All tickets share the pool's byte cap.
+
+```rust
+use executor_protocol::{LocalBufferError, LocalBufferPool, LocalRelease};
+
+fn main() -> Result<(), LocalBufferError> {
+    let mut pool = LocalBufferPool::cpu(4, 4096)?;
+    let ticket = pool.allocate(4)?;
+    pool.write(&ticket, 0, &1.5f32.to_le_bytes())?;
+    let _lost_reply = pool.release(&ticket);
+    assert_eq!(pool.release_status(&ticket)?, Some(LocalRelease::Released));
+    pool.acknowledge_released(&ticket)?;
+    Ok(())
+}
+```
+
+Use `retry_refused` after a definitive refusal and `settle_release` when
+the backing owner reports an unresolved release. Unresolved tickets keep
+their byte charge, and acknowledged receipts allow slot reuse with a new
+generation. The pool has no raw dispatch path. See the
+[settlement contract](../../../specs/MX03-local-buffer-settlement.md)
+for the trusted native allocator interface and quota scope.
+
 ## Top-level frame
 
 Every message is wrapped in a versioned envelope:

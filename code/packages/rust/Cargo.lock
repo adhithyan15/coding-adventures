@@ -9120,6 +9120,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingotg1-lockstep"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
+ "ingotg1-isa",
+ "ingotg1-netlist",
+]
+
+[[package]]
 name = "ingotg1-netlist"
 version = "0.1.0"
 dependencies = [
@@ -9131,6 +9142,17 @@ dependencies = [
  "hnl-builder",
  "hw-proof",
  "ingotg1-isa",
+]
+
+[[package]]
+name = "ingotg1-render"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "ingotg1-isa",
+ "ingotg1-netlist",
+ "vcd-writer",
 ]
 
 [[package]]
@@ -11367,6 +11389,7 @@ name = "neural-framework"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_bounded_json",
+ "coding_adventures_sha256",
  "matrix",
 ]
 
@@ -11374,6 +11397,8 @@ dependencies = [
 name = "neural-graph-vm"
 version = "0.1.0"
 dependencies = [
+ "matrix-cpu",
+ "matrix-ir",
  "neural-network",
 ]
 

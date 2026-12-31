@@ -1,0 +1,50 @@
+{
+  "paper_id": "paper_engler_kaashoek_otoole_exokernel_1995",
+  "publication_records": [
+    {
+      "edition_id": "engler-kaashoek-otoole-sosp-1995",
+      "title": "Exokernel: An Operating System Architecture for Application-Level Resource Management",
+      "authors": [
+        "Dawson R. Engler",
+        "M. Frans Kaashoek",
+        "James O'Toole Jr."
+      ],
+      "venue": "ACM Symposium on Operating Systems Principles",
+      "date": "1995",
+      "pages": [251, 266],
+      "doi": "10.1145/224056.224076",
+      "proceedings_url": "https://doi.org/10.1145/224056.224076",
+      "verified_copy_url": "https://pdos.csail.mit.edu/6.828/2008/readings/engler95exokernel.pdf",
+      "verified_copy_identity": {
+        "bytes": 188342,
+        "sha256": "1f7d1ab466e0c7041b25083628637b61a65400a1b9834c82ab38d28ccbc8a0e9"
+      },
+      "locator": {
+        "section": "2.1",
+        "pdf_sheet": 2,
+        "use": "fixed LRU and application reference-pattern knowledge"
+      }
+    },
+    {
+      "edition_id": "cao-felten-li-osdi-1994",
+      "title": "Implementation and Performance of Application-Controlled File Caching",
+      "authors": ["Pei Cao", "Edward W. Felten", "Kai Li"],
+      "venue": "USENIX Symposium on Operating Systems Design and Implementation",
+      "date": "1994",
+      "venue_url": "https://www.usenix.org/conference/osdi-94/implementation-and-performance-application-controlled-file-caching",
+      "record_note": "Application-controlled file caching is prior art cited by the 1995 paper; no copy or source text is included."
+    },
+    {
+      "edition_id": "linux-posix-fadvise-noreuse-reference",
+      "title": "posix_fadvise(2)",
+      "organization": "Linux man-pages project",
+      "source_url": "https://man7.org/linux/man-pages/man2/posix_fadvise.2.html",
+      "record_note": "NOREUSE is a conceptual comparison only. The synthetic local admission hint is not claimed to conform to this API."
+    }
+  ],
+  "rights_status": "citation-only",
+  "full_text_included": false,
+  "access_note": "The verified paper copy is identified by public URL, byte count, SHA-256 and a navigational locator. No PDF, OCR, excerpt, paper-derived byte anchor or source text is stored.",
+  "locator_policy": "The section and PDF sheet are navigational metadata. Copy identity does not grant redistribution rights.",
+  "claims": []
+}

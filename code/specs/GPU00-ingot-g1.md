@@ -7,6 +7,9 @@ Ingot-G1; every cell count, flip-flop count and area figure below is an
 `tested` yet; section 7 says which rung each plan can reach and only that.
 **Issue:** #21023 (milestone M5 of epic #20816). Package follow-up: #21022
 shape (Tiny Tapeout), see section 5.
+**Source language:** [HED00](HED00-heddle.md) (Heddle) specifies the language
+and compiler that target this chip from IIR. It changes nothing in this
+hardware spec; the instruction set and validity rule here remain the contract.
 **Parents:** [ING00](ING00-ingot-cpu-family.md) section 2.1 (the GPU branch),
 [ING01](ING01-ingot-scaling-roadmap.md) sections 2.3, 4 and 4.5 (bricks).
 **Reuses:** [PF46](PF46-ingot-4-cpu.md) and [PF46d](PF46d-ingot-4-top-level.md)
@@ -1293,19 +1296,55 @@ ISA model), so it is an independent oracle for the ISA model and the netlist.
   so the harness must also compare the **pins** every clock, run a "dirty" netlist
   (random initial register contents, since registers are not cleared per group)
   and run past `END`.
+
+  *As built (G1-08, `ingotg1-lockstep`):* the harness lives in its own crate. The
+  kill rate is counted over **faults only**: an edit that leaves a cell
+  unchanged (stuck-at-its-own-constant on a `BUF` of a `CONST`) is a no-op, not
+  a mutant, and is listed separately. Measured: 5446 edits = 38 no-ops + 5408
+  faults; 5360 killed = 99.11% of the cell-output faults of this plan (98.42% if the
+  no-ops are counted; input-pin and multiple faults are not in the plan). The 48
+  faulty survivors are 32 on 8 dead cells (six `AND4` decoder terms of unconnected
+  lines in the front end, two unused top-carry `AND2` in the timing brick) and
+  16 identical to the healthy chip on every state of two probes (the timing probe is
+  exhaustive over the 420,000 beam positions at one tick, at three fixed variants;
+  the decode probe is tested), each with a hand argument in `tests/sweep.rs`. The
+  dead cells are a design finding for G1-06, not a harness gap. The four
+  descriptions are independent for lane state only; the beam, `ir`, strobes,
+  colour registers and pins have two (the mirror and the netlist), and the model
+  and interpreter share the one decode table.
 * **There is no historical oracle** for an original design (Ingot-4 had two 4004
   simulators). Independence comes from (a) the closed form, (d) a differently
   written interpreter, and the Verilator / Yosys votes of the Verilog slice (the
   same external votes ING00 section 4.1 plans for Ingot-4).
-* **The frame renderer** `code/programs/rust/ingotg1-render`: drives the top
+* **The frame renderer** `code/packages/rust/ingotg1-render` (a library with the
+  binary `ingotg1-render`; **divergence, G1-11:** this section first named
+  `code/programs/rust/`, and the crate is a workspace member next to its netlist
+  and ISA crates): drives the top
   netlist for `N` frames, samples `uo_out` each clock, **recovers the image
   from the pins** (find the vsync pulse, then each hsync pulse, then the active
-  window by the porches of 4.1), and writes PPM (and PNG if a PNG writer exists
+  window by the porches of 4.1, checking every clock of every line), and writes PPM (and PNG if a PNG writer exists
   in the repo; PPM needs none). The comparison against the closed-form image is
   pixel-exact for each golden shader at frames `f = 0, 1, 255, 256` (to see the
-  wrap). A capability declaration limits the program to writing under its
-  output directory (ING00 section 9.3(b)). It also writes a VCD of one group
-  (about 20 clocks around slot 0, and around the hsync pulse) via `vcd-writer`.
+  wrap). **Divergence, G1-11:** frame 0 is the natural run from reset; frames
+  `n >= 1` are reached with `TopGpu::seek` to the pre-roll (`h = 770`, `v = 524`,
+  counter `n - 1`), after a release from reset, and a seeked frame is checked to
+  equal the natural frame on the same chip (`full_frame_seek_matches_the_natural_run`).
+  **Divergence, G1-11 (capability):** this section first said a capability
+  declaration limits the program to writing under its output directory (ING00
+  section 9.3(b)). It does not. The declared `fs:write` target is `"*"`,
+  because the `--out` and `--vcd` paths are chosen by the caller and cannot be
+  named statically, and a declaration of `fs:write "*"` does **not** confine
+  writes to any directory: it only states that the binary writes files. What
+  limits the writes is the code, which the tests check: the program writes
+  only the two paths on its command line (refusing the same path twice), each
+  through a temporary file in the same directory and a rename, so a symlink
+  planted at the final path is replaced and not followed. Confining the binary
+  to a directory would need a runtime sandbox, which this slice does not
+  provide. The recovery checks every clock of all 525 lines (hsync low on
+  `656..752` of each line, vsync low on lines `490..492`, colour 0 outside the
+  640 x 480 window), not only the visible lines. It also writes a VCD of one
+  group (about 20 clocks around slot 0, and around the hsync pulse) via
+  `vcd-writer`; for `--frame 0` the VCD is traced from reset, like the picture.
 * **Cost.** One frame is 420,000 clocks of a ~2,000-cell netlist: about 0.8
   billion cell evaluations scalar, tens of seconds in `--release` (the same
   lesson: run the heavy suites in release, keep hostile tests in debug).

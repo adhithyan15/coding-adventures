@@ -41,6 +41,21 @@ class LiveRepositoryTests(unittest.TestCase):
         self.assertIn("./.github/actions/setup-chrome", actions)
         self.assertGreater(policy.check(workflows, document, actions), 0)
 
+    def test_release_workflows_install_flutter_with_our_script(self) -> None:
+        workflows = policy.load_workflows(policy.ROOT / ".github/workflows")
+        for name in ("release-engram.yml", "release-task-app.yml"):
+            with self.subTest(workflow=name):
+                uses = list(policy.uses_of(workflows[name]))
+                self.assertFalse([u for u in uses if u.startswith("subosito/")])
+                runs = [
+                    step.get("run", "")
+                    for job in workflows[name]["jobs"].values()
+                    for step in job.get("steps") or []
+                ]
+                self.assertTrue(
+                    any("-I code/scripts/ci/install_flutter.py" in run for run in runs)
+                )
+
     def test_script_runs_isolated_as_the_portfolio_runner_starts_it(self) -> None:
         # Importing the module above cannot catch this: this file has already
         # put the scripts directory on sys.path, and ``-I`` does not.
@@ -62,6 +77,21 @@ class LiveRepositoryTests(unittest.TestCase):
             with self.subTest(path=path.name):
                 self.assertNotIn(
                     "uses: softprops/", path.read_text(encoding="utf-8").lower()
+                )
+
+    def test_release_workflows_install_gradle_with_our_script(self) -> None:
+        workflows = policy.load_workflows(policy.ROOT / ".github/workflows")
+        for name in ("release-engram.yml", "release-journal.yml", "release-task-app.yml"):
+            with self.subTest(workflow=name):
+                uses = list(policy.uses_of(workflows[name]))
+                self.assertFalse([u for u in uses if u.startswith("gradle/")])
+                runs = [
+                    step.get("run", "")
+                    for job in workflows[name]["jobs"].values()
+                    for step in job.get("steps") or []
+                ]
+                self.assertTrue(
+                    any("-I code/scripts/ci/install_gradle.py" in run for run in runs)
                 )
 
     def test_release_write_jobs_do_not_persist_checkout_credentials(self) -> None:

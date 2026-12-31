@@ -7,6 +7,8 @@ on:
     branches: [main]
     paths:
       - .github/workflows/release-task-app.yml
+      - code/scripts/ci/install_gradle.py
+      - code/scripts/tests/test_install_gradle.py
       - code/scripts/taskapp_release.py
       - code/scripts/tests/test_taskapp_release.py
       # The generic half of the upgrade/corrupt-recovery gate lives here and
@@ -30,6 +32,8 @@ on:
       - code/packages/rust/mosaic-package-artifact-builder/**
       - code/packages/rust/mosaic-compile/**
       - code/packages/rust/mosaic-emit-*/**
+      - code/scripts/ci/install_flutter.py
+      - code/scripts/tests/test_install_flutter.py
   workflow_dispatch:
     inputs:
       version:
@@ -308,13 +312,16 @@ jobs:
           version: "6.8.3"
           cache: true
 
+      # Flutter from our own script, not a third-party action: an exact
+      # version, refused unless its SHA-256 matches. No cache is restored.
       - name: Set up Flutter
         if: matrix.backend == 'flutter'
-        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
-        with:
-          flutter-version: "3.44.0"
-          channel: stable
-          cache: true
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then python=python; else python=python3; fi
+          "$python" -I code/scripts/ci/install_flutter.py
 
       - name: Enable Flutter native assets
         if: matrix.backend == 'flutter'
@@ -328,9 +335,16 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      # Gradle from our own script, not a third-party action: an exact
+      # version, refused unless its SHA-256 matches. No cache is restored.
       - name: Set up Gradle
         if: matrix.backend == 'compose'
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        shell: bash
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then python=python; else python=python3; fi
+          "$python" -I code/scripts/ci/install_gradle.py
 
       - name: Install Linux Rust build dependencies
         if: runner.os == 'Linux'
