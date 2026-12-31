@@ -181,6 +181,7 @@ export function measureMetalanguage(
   inventory: MetalanguageInventory,
 ): MetalanguageReport {
   const terms = usableTerms(inventory);
+  const matchers = terms.map((term) => ({ term, pattern: termPattern(term.term) }));
   const byId: Record<string, MetalanguageTerm> = Object.create(null);
   for (const term of terms) byId[term.id] = term;
 
@@ -202,7 +203,9 @@ export function measureMetalanguage(
       if (hasOwn(byId, id) && !introducedAt.has(id)) introducedAt.set(id, index);
     }
     const id = lessonId(lesson);
-    for (const term of termsUsedIn(lesson, inventory)) {
+    const prose = teachingProse(lesson);
+    for (const { term, pattern } of matchers) {
+      if (!pattern.test(prose)) continue;
       const at = introducedAt.get(term.id);
       lessonsWithUses.add(id);
       uses.push({
