@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/emu-host",
+  "capabilities": [],
+  "justification": "Pure computation: pumps a console device until quiescence or a budget. No terminal, file, network, process, or environment access; the host binary (a follow-up) owns the real streams."
+}

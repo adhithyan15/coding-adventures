@@ -1,0 +1,16 @@
+[package]
+name = "emu-host"
+version = "0.1.0"
+edition = "2021"
+description = "Host side of the verified-OS console (VOS-006a): the pump-until-quiet session loop over the console device"
+
+[lib]
+name = "emu_host"
+path = "src/lib.rs"
+
+[dependencies]
+emu-core = { path = "../emu-core" }
+emu-dev-console = { path = "../emu-dev-console" }
+emu-host-console = { path = "../emu-host-console" }
+
+[dev-dependencies]
