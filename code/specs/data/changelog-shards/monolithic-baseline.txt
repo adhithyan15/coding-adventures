@@ -4217,7 +4217,6 @@ code/packages/rust/matrix-ir
 code/packages/rust/matrix-ir-json
 code/packages/rust/matrix-metal
 code/packages/rust/matrix-profile
-code/packages/rust/matrix-runtime
 code/packages/rust/matrix-rust-napi
 code/packages/rust/matrix-rust-python
 code/packages/rust/matrix-rust-ruby-native
