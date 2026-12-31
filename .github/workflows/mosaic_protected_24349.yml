@@ -1,0 +1,62 @@
+name: Protected Rust extern evidence for #24349
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_head:
+        description: Exact reviewed head of PR 24349
+        required: true
+        type: string
+      expected_tree:
+        description: Independently verified exact synthetic merge tree
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  issue:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'adhithyan15/coding-adventures' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.workflow_sha == github.sha &&
+      github.workflow_ref ==
+        'adhithyan15/coding-adventures/.github/workflows/mosaic_protected_24349.yml@refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Verify the merge and issue requested-context evidence
+        id: evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" ]]
+          stage=$(mktemp -d "$RUNNER_TEMP/mosaic-24349.XXXXXXXX")
+          git_data() {
+            env -i PATH=/bin:/usr/bin HOME="$stage" GIT_CONFIG_NOSYSTEM=1 \
+              GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1 GIT_TERMINAL_PROMPT=0 \
+              /usr/bin/git -c core.hooksPath=/dev/null "$@"
+          }
+          git_data init --quiet --template= "$stage/issuer"
+          git_data -C "$stage/issuer" remote add origin https://github.com/adhithyan15/coding-adventures.git
+          git_data -C "$stage/issuer" fetch --quiet --no-tags --no-recurse-submodules \
+            --depth=1 --filter=blob:none origin "$GITHUB_SHA"
+          git_data -C "$stage/issuer" cat-file blob \
+            "$GITHUB_SHA:code/scripts/mosaic_protected_24349_dispatch.py" > "$stage/dispatch.py"
+          env -i PATH=/bin:/usr/bin HOME="$stage" /usr/bin/python3 -IB "$stage/dispatch.py" \
+            "$stage" "$GITHUB_EVENT_PATH" "$GITHUB_SHA" "$GITHUB_WORKFLOW_SHA" \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            "$HOME/.cargo/bin/rustup"
+          printf 'file=%s/evidence.json\n' "$stage" >> "$GITHUB_OUTPUT"
+      - name: Upload immutable evidence for this run attempt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mosaic-24349-extern-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.evidence.outputs.file }}
+          retention-days: 3
+          if-no-files-found: error
+          overwrite: false

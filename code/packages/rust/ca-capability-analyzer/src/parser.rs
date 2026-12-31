@@ -687,6 +687,71 @@ fn parse_use_tree(
     true
 }
 
+/// Identify modules declared in a closed crate root with `extern crate std;`.
+/// This proves the written root scope only. The caller must establish Cargo's
+/// external `std` binding and the compiler context independently.
+///
+/// Accept ordinary out-of-line modules and explicit re-exports. Attributes,
+/// macros and other root items make this small recognizer decline the source.
+pub(crate) fn explicit_std_root_modules(content: &str, edition: Edition) -> Result<Option<Vec<String>>, String> {
+    if !matches!(edition, Edition::E2018 | Edition::E2021 | Edition::E2024) {
+        return Ok(None);
+    }
+    let (toks, notes) = lex(content, edition)?;
+    if !notes.is_empty()
+        || ident_at(&toks, 0) != Some(("extern", false))
+        || ident_at(&toks, 1) != Some(("crate", false))
+        || ident_at(&toks, 2) != Some(("std", false))
+        || !is_punct(&toks, 3, ';')
+        || toks.iter().any(|tok| matches!(tok.tok, Tok::Ident { raw: true, .. }))
+    {
+        return Ok(None);
+    }
+
+    let mut modules = Vec::new();
+    let mut names = HashSet::new();
+    let mut i = 4;
+    while i < toks.len() {
+        if ident_at(&toks, i) == Some(("pub", false)) {
+            i += 1;
+        }
+        match ident_at(&toks, i) {
+            Some(("mod", false)) => {
+                let Some((name, false)) = ident_at(&toks, i + 1) else {
+                    return Ok(None);
+                };
+                if name == "std" || !is_punct(&toks, i + 2, ';') || !names.insert(name.to_string()) {
+                    return Ok(None);
+                }
+                modules.push(name.to_string());
+                i += 3;
+            }
+            Some(("use", false)) => {
+                i += 1;
+                let mut leaves = Vec::new();
+                if !parse_use_tree(&toks, &mut i, &[], &mut leaves, 0) || !is_punct(&toks, i, ';') {
+                    return Ok(None);
+                }
+                for leaf in leaves {
+                    let Some(name) = leaf.path.last() else {
+                        return Ok(None);
+                    };
+                    if leaf.glob
+                        || leaf.alias.is_some()
+                        || leaf.path.iter().any(|seg| seg == "std")
+                        || !names.insert(name.clone())
+                    {
+                        return Ok(None);
+                    }
+                }
+                i += 1;
+            }
+            _ => return Ok(None),
+        }
+    }
+    Ok(Some(modules))
+}
+
 /// Index just past the `>` that closes the `<` at `open`, or `None` (also past 256 tokens).
 fn skip_angle(toks: &[Token], open: usize) -> Option<usize> {
     let mut depth = 0usize;
@@ -2935,6 +3000,154 @@ fn macro_arg_mask(toks: &[Token], br: &Brackets) -> Vec<bool> {
         *m = acc > 0;
     }
     mask
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum StdOsStringUse {
+    ValueType,
+    FromText,
+    FromUnixBytes,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct StdOsStringSite {
+    pub kind: StdOsStringUse,
+    pub line: usize,
+    pub col: usize,
+    pub start_char: usize,
+    pub end_char: usize,
+}
+
+fn std_path(toks: &[Token], index: usize, segments: &[&str]) -> bool {
+    segments.iter().enumerate().all(|(part, name)| {
+        is_pathsep(toks, index + 2 * part) && ident_at(toks, index + 2 * part + 1) == Some((*name, false))
+    })
+}
+
+fn std_unix_test_scope(toks: &[Token], br: &Brackets, in_macro: &[bool]) -> Option<Option<(usize, usize)>> {
+    let mut scope = None;
+    for i in 0..toks.len() {
+        if in_macro[i] || !is_punct(toks, i, '#') {
+            continue;
+        }
+        if i.checked_add(14).is_some_and(|end| end < toks.len())
+            && is_punct(toks, i + 1, '[')
+            && ident_at(toks, i + 2) == Some(("cfg", false))
+            && is_punct(toks, i + 3, '(')
+            && ident_at(toks, i + 4) == Some(("all", false))
+            && is_punct(toks, i + 5, '(')
+            && ident_at(toks, i + 6) == Some(("test", false))
+            && is_punct(toks, i + 7, ',')
+            && ident_at(toks, i + 8) == Some(("unix", false))
+            && is_punct(toks, i + 9, ')')
+            && is_punct(toks, i + 10, ')')
+            && is_punct(toks, i + 11, ']')
+            && ident_at(toks, i + 12) == Some(("mod", false))
+            && ident_at(toks, i + 13) == Some(("tests", false))
+            && is_punct(toks, i + 14, '{')
+        {
+            if scope.replace((i + 14, br.close(i + 14))).is_some() {
+                return None;
+            }
+        } else if !(scope.is_some_and(|(start, end)| start < i && i + 4 < end)
+            && is_punct(toks, i + 1, '[')
+            && ident_at(toks, i + 2) == Some(("test", false))
+            && is_punct(toks, i + 3, ']')
+            && ident_at(toks, i + 4) == Some(("fn", false)))
+        {
+            return None;
+        }
+    }
+    Some(scope)
+}
+
+/// Find only explicit absolute OS-string types and two exact UFCS operations.
+/// The caller establishes the selected module and its root/extern context.
+/// This emits lexical evidence and does not modify capability classification.
+pub(crate) fn explicit_std_os_string_sites(content: &str, edition: Edition) -> Result<Option<Vec<StdOsStringSite>>, String> {
+    // The shared lexer strips a BOM. Decline it so the reported character
+    // offsets always refer to the exact bytes covered by the receipt.
+    if content.starts_with('\u{feff}') || !matches!(edition, Edition::E2018 | Edition::E2021 | Edition::E2024) {
+        return Ok(None);
+    }
+    let (toks, notes) = lex(content, edition)?;
+    if !notes.is_empty() || toks.iter().enumerate().any(|(i, token)| {
+        matches!(token.tok, Tok::Ident { raw: true, .. })
+            || matches!(ident_at(&toks, i), Some(("macro_rules" | "macro", false)))
+            || (ident_at(&toks, i) == Some(("mod", false)) && ident_at(&toks, i + 1) == Some(("std", false)))
+            || (ident_at(&toks, i) == Some(("extern", false)) && ident_at(&toks, i + 1) == Some(("crate", false)))
+    }) {
+        return Ok(None);
+    }
+    let br = Brackets::build(&toks);
+    for (i, tok) in toks.iter().enumerate() {
+        let close = match tok.tok {
+            Tok::Punct('(') => ')',
+            Tok::Punct('[') => ']',
+            Tok::Punct('{') => '}',
+            Tok::Punct(')' | ']' | '}') if br.open_of[i] == usize::MAX => return Ok(None),
+            _ => continue,
+        };
+        if !is_punct(&toks, br.close(i), close) {
+            return Ok(None);
+        }
+    }
+    let facts = stage1_file(&toks, &br);
+    if !facts.use_errors.is_empty() || facts.leaves.iter().any(|leaf| leaf.glob || leaf.alias.is_some()) {
+        return Ok(None);
+    }
+    let in_macro = macro_arg_mask(&toks, &br);
+    let Some(unix_scope) = std_unix_test_scope(&toks, &br, &in_macro) else {
+        return Ok(None);
+    };
+    let mut sites = Vec::new();
+    let mut record = |kind, anchor: usize, first: usize, last: usize| {
+        sites.push(StdOsStringSite {
+            kind, line: toks[anchor].line, col: toks[anchor].col, start_char: toks[first].start, end_char: toks[last].end,
+        });
+    };
+    for i in 2..toks.len() {
+        if !std_path(&toks, i, &["std", "ffi", "OsString"]) || in_macro[i] {
+            continue;
+        }
+        let end = i + 6;
+        if ident_at(&toks, i - 2) == Some(("Item", false)) && is_punct(&toks, i - 1, '=') && is_punct(&toks, end, '>') {
+            record(StdOsStringUse::ValueType, i + 1, i, end - 1);
+            continue;
+        }
+        if !is_punct(&toks, i - 1, '<') || ident_at(&toks, end) != Some(("as", false)) {
+            continue;
+        }
+        let trait_start = end + 1;
+        let trait_end = trait_start + 6;
+        // The primitive's own absolute path is part of the method identity.
+        // A bare local type named `str` is insufficient evidence.
+        let (kind, method) = if std_path(&toks, trait_start, &["std", "convert", "From"])
+            && is_punct(&toks, trait_end, '<')
+            && is_punct(&toks, trait_end + 1, '&')
+            && std_path(&toks, trait_end + 2, &["std", "primitive", "str"])
+            && is_punct(&toks, trait_end + 8, '>')
+            && is_punct(&toks, trait_end + 9, '>')
+            && is_pathsep(&toks, trait_end + 10)
+            && ident_at(&toks, trait_end + 11) == Some(("from", false))
+        {
+            (StdOsStringUse::FromText, trait_end + 11)
+        } else if std_path(&toks, trait_start, &["std", "os", "unix", "ffi", "OsStringExt"])
+            && is_punct(&toks, trait_end + 4, '>')
+            && is_pathsep(&toks, trait_end + 5)
+            && ident_at(&toks, trait_end + 6) == Some(("from_vec", false))
+            && unix_scope.is_some_and(|(from, to)| from < i && trait_end + 6 < to)
+        {
+            (StdOsStringUse::FromUnixBytes, trait_end + 6)
+        } else {
+            continue;
+        };
+        if !in_macro[i - 1..=method].iter().any(|masked| *masked) && !is_pathsep(&toks, method + 1) {
+            record(StdOsStringUse::ValueType, i + 1, i, end - 1);
+            record(kind, method, i - 1, method);
+        }
+    }
+    Ok(Some(sites))
 }
 
 // ---------------------------------------------------------------------------

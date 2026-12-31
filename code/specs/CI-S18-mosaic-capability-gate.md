@@ -196,6 +196,85 @@ above. So:
 
 Each of these makes `select` answer `full` and `check` exit 2.
 
+## Named Rust extern context
+
+The optional `extern-context` command records evidence for one ordinary Rust
+library on the Linux metadata worker. It requires `--crate`, the exact clean
+checkout with `--head`, an approved installed pinned Rust toolchain with
+`--trusted-toolchain`, independently approved `--toolchain-fingerprints`, and a
+protected offline cache with `--trusted-cargo-home`. These inputs belong to the
+protected caller and must be outside the checkout. The command refuses inherited
+compiler overrides and unapproved Cargo config. The fingerprint JSON uses schema
+`mosaic-rust-toolchain-v1` and contains `version`, `host`, and `sha256` with
+`cargo`, `rustc`, `compiler_driver`, and `stdlib` digests. The command verifies
+these digests before running either tool and again before reporting evidence.
+
+Cargo resolves all features and all dependency target conditions with `--locked`
+and `--offline`. The evidence includes the actual library target, edition,
+effective extern names and their conditions, the exact checkout and tracked
+inputs, and fingerprints of Cargo, rustc, its driver and its native standard
+library. An unresolved, redirected or ambiguous context fails the command.
+An effective dependency named `std` remains in the output.
+
+Use `--resolve-from DIR --target TRIPLE` to resolve the named library while
+it is a dependency of a consuming package or program. The manifest path and
+library target identify the selected node. The target must be the approved
+native host. In addition to the complete all-feature graph, Cargo resolves a
+locked native graph with default features. The native graph must identify the
+same target and reach it through ordinary dependencies. The full graph still
+supplies the conservative union of effective extern bindings across all conditions.
+The output binds the consuming manifest and lockfile, native target and both
+graph digests. Custom targets, feature-only reach and missing evidence leave
+the context unavailable.
+
+This command provides evidence only. It does not alter selection, finding
+classification, declarations, or the ratchet. A later consumer must establish
+Rust source scope and bind the proof to the same target and compiler context
+before recognizing a standard-library operation.
+
+The analyzer's optional `--inspect-std-root FILE` command reads this receipt
+outside the checkout and checks the named manifest and `src/lib.rs` bytes. It
+reports ordinary module declarations under an explicit `extern crate std;`
+when the root structure is unambiguous and the extern graph contains no `std`
+dependency. Its output describes lexical scope. It does not establish proof
+origin or item resolution, and ordinary analysis keeps its full diagnostics.
+
+Add `--module NAME` to bind one conventional library module's exact source
+bytes in the same receipt. Root inspection can then describe structured
+OS-string type and constructor locations in that declared module, excluding
+macro arguments and unsupported lexical contexts. Unix native-byte
+construction requires the direct `cfg(all(test, unix))` test module. The
+reported character ranges refer to the bound source. The regular analyzer
+continues to report the full set of findings.
+
+## Protected extern evidence issuance
+
+`mosaic_protected_extern_issuer.py` can collect optional evidence on an
+isolated worker with separate issuer and subject checkouts. The worker
+supplies an authenticated issuer revision and the exact PR base, head,
+synthetic merge commit and tree. The launcher checks the ordered parents and
+tree against the local subject and verifies its own collector inputs against
+the issuer revision. It resolves only the named contexts with the approved
+compiler and offline locked cache. If any requested context fails, it emits
+no evidence. The result states exactly which contexts it covers.
+
+The protected worker must establish the issuer identity before launching any
+script. Use an independently controlled job, exclusive worktrees, an approved
+offline registry cache and fingerprints, and a system-only `PATH`. Invoke
+Python with `-I`. The required Git environment is `GIT_CONFIG_NOSYSTEM=1`,
+`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_NO_REPLACE_OBJECTS=1`,
+`GIT_NO_LAZY_FETCH=1` and `GIT_TERMINAL_PROMPT=0`. Any additional `GIT_`
+variable is refused. Use a Git version that honors offline object access and
+materialize the actual tracked inputs before launching the collector.
+
+The ordinary PR contracts job uses the PR's workflow and local action code.
+Its artifacts do not supply protected issuer provenance. A protected consumer
+needs an authenticated handoff, complete coverage of the actual build contexts
+and an independent match to the exact subject bytes before relying on this
+evidence. The existing Cargo lock check may populate the registry index, but
+it does not supply the offline crate sources needed by this collector. The
+launcher leaves existing required jobs and finding verdicts in force.
+
 ## What can change a finding
 
 Only a crate's own files, so a crate is checked when they change. The analyzer

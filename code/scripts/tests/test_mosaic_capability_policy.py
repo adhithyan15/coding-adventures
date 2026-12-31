@@ -21,6 +21,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from copy import deepcopy
 from pathlib import Path
 from typing import ClassVar
 
@@ -1782,6 +1783,154 @@ class TheRepository(unittest.TestCase):
             self.assertIsNotNone(text, name)
             self.assertEqual(policy.parse_declarations(name, text), data.crates[name].declared, name)
             self.assertEqual(policy.odd_source_paths(REPO, name), [], name)
+
+
+class ExternContextTests(unittest.TestCase):
+    def resolved_metadata(self, root: Path) -> dict:
+        crate = root / (R + "owner")
+        dependency = root / (R + "dependency")
+        return {
+            "workspace_root": str(crate),
+            "packages": [
+                {
+                    "id": "owner", "source": None, "manifest_path": str(crate / "Cargo.toml"), "edition": "2021",
+                    "targets": [{"kind": ["lib"], "crate_types": ["lib"], "edition": "2021", "name": "owner", "test": True,
+                                 "src_path": str(crate / "src/lib.rs")}],
+                },
+                {"id": "dep", "source": None, "manifest_path": str(dependency / "Cargo.toml")},
+            ],
+            "resolve": {"root": "owner", "nodes": [
+                {"id": "owner", "dependencies": ["dep"], "deps": [
+                    {"name": "effective_library_name", "pkg": "dep", "dep_kinds": [
+                        {"kind": None, "target": None}, {"kind": "dev", "target": "cfg(windows)"},
+                    ]},
+                ]},
+                {"id": "dep", "dependencies": [], "deps": []},
+            ]},
+        }
+
+    def test_cargo_effective_extern_names_and_target_are_bound(self) -> None:
+        root = Path("/repo")
+        target = policy.resolved_extern_target(root, R + "owner", self.resolved_metadata(root))
+        self.assertEqual(target.extern_names, ("effective_library_name",))
+        self.assertEqual(target.extern_bindings, (("effective_library_name", None, None),
+                                                  ("effective_library_name", "dev", "cfg(windows)")))
+        self.assertEqual(target.source, R + "owner/src/lib.rs")
+        self.assertEqual(target.workspace, R + "owner")
+        self.assertEqual(target.local_manifests, (R + "dependency/Cargo.toml", R + "owner/Cargo.toml"))
+
+    def test_absent_partial_or_duplicate_resolution_is_refused(self) -> None:
+        root = Path("/repo")
+        for kind in ("absent", "partial", "duplicate"):
+            with self.subTest(kind=kind):
+                metadata = self.resolved_metadata(root)
+                if kind == "absent":
+                    metadata["resolve"] = None
+                elif kind == "partial":
+                    metadata["resolve"]["nodes"][0]["deps"] = []
+                else:
+                    metadata["resolve"]["nodes"].append(metadata["resolve"]["nodes"][0])
+                with self.assertRaises(policy.PolicyError):
+                    policy.resolved_extern_target(root, R + "owner", metadata)
+
+    def test_external_paths_and_nonlibrary_targets_are_refused(self) -> None:
+        root = Path("/repo")
+        metadata = self.resolved_metadata(root)
+        metadata["packages"][1]["manifest_path"] = "/elsewhere/Cargo.toml"
+        with self.assertRaisesRegex(policy.PolicyError, "outside the checkout"):
+            policy.resolved_extern_target(root, R + "owner", metadata)
+        metadata = self.resolved_metadata(root)
+        metadata["packages"][0]["targets"].append({"kind": ["custom-build"]})
+        with self.assertRaisesRegex(policy.PolicyError, "one ordinary library"):
+            policy.resolved_extern_target(root, R + "owner", metadata)
+
+    def test_std_alias_is_preserved_as_an_external_binding(self) -> None:
+        root = Path("/repo")
+        metadata = self.resolved_metadata(root)
+        metadata["resolve"]["nodes"][0]["deps"][0]["name"] = "std"
+        target = policy.resolved_extern_target(root, R + "owner", metadata)
+        self.assertEqual(target.extern_names, ("std",))
+
+    def dependent_metadata(self, root: Path) -> tuple[str, dict]:
+        entry = "code/programs/rust/example"
+        metadata = self.resolved_metadata(root)
+        metadata["workspace_root"] = str(root / entry)
+        metadata["resolve"]["root"] = "program"
+        metadata["packages"][0]["name"] = "repeated_display_name"
+        metadata["packages"].extend([
+            {"id": "program", "source": None, "manifest_path": str(root / entry / "Cargo.toml")},
+            {"id": "another_library", "name": "repeated_display_name", "source": None,
+             "manifest_path": str(root / R / "different/Cargo.toml")},
+        ])
+        metadata["resolve"]["nodes"].extend([
+            {"id": "program", "dependencies": ["owner"], "deps": [
+                {"pkg": "owner", "name": "selected_library", "dep_kinds": [{"kind": None, "target": None}]},
+            ]},
+            {"id": "another_library", "dependencies": [], "deps": []},
+        ])
+        return entry, metadata
+
+    def test_dependent_selects_the_bound_manifest_instead_of_the_root_or_display_name(self) -> None:
+        root = Path("/repo")
+        entry, complete = self.dependent_metadata(root)
+        native = deepcopy(complete)
+        native["resolve"]["nodes"][0]["deps"][0]["dep_kinds"].pop()
+        target = policy.resolved_extern_target(root, R + "owner", complete, entry=entry, native_metadata=native)
+        self.assertEqual(target.manifest, R + "owner/Cargo.toml")
+        self.assertEqual(target.workspace, entry)
+        self.assertEqual(target.library_name, "owner")
+        self.assertEqual(target.extern_bindings, (("effective_library_name", None, None),
+                                                  ("effective_library_name", "dev", "cfg(windows)")))
+
+    def test_dependent_refuses_duplicate_manifest_identity(self) -> None:
+        root = Path("/repo")
+        entry, complete = self.dependent_metadata(root)
+        complete["packages"][-1]["manifest_path"] = complete["packages"][0]["manifest_path"]
+        with self.assertRaisesRegex(policy.PolicyError, "one exact named library manifest"):
+            policy.resolved_extern_target(root, R + "owner", complete, entry=entry, native_metadata=complete)
+
+    def test_dependent_requires_native_normal_reach_and_matching_target(self) -> None:
+        root = Path("/repo")
+        entry, complete = self.dependent_metadata(root)
+        for mismatch in ("missing native edge", "only dev edge", "different target", "additional extern binding"):
+            with self.subTest(mismatch=mismatch), self.assertRaises(policy.PolicyError):
+                native = deepcopy(complete)
+                if mismatch == "missing native edge":
+                    native["resolve"]["nodes"][-2].update(deps=[], dependencies=[])
+                elif mismatch == "only dev edge":
+                    native["resolve"]["nodes"][-2]["deps"][0]["dep_kinds"][0]["kind"] = "dev"
+                elif mismatch == "different target":
+                    native["packages"][0]["targets"][0]["name"] = "different"
+                else:
+                    native["resolve"]["nodes"][0]["deps"][0]["name"] = "additional"
+                policy.resolved_extern_target(root, R + "owner", complete, entry=entry, native_metadata=native)
+        with self.assertRaisesRegex(policy.PolicyError, "requires complete and native Cargo resolutions"):
+            policy.resolved_extern_target(root, R + "owner", complete, entry=entry)
+
+    def test_compiler_overrides_are_refused(self) -> None:
+        for key in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER",
+                    "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS"):
+            with self.subTest(key=key), self.assertRaisesRegex(policy.PolicyError, key):
+                policy._check_extern_environment({key: "unreviewed"})
+        policy._check_extern_environment({"RUSTFLAGS": "", "CARGO_HOME": "/protected/cache"})
+
+    def test_unchecked_environment_configuration_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            parent = Path(directory)
+            root = parent / "checkout"
+            cargo_home = parent / "cache"
+            root.mkdir()
+            cargo_home.mkdir()
+            (parent / ".cargo").mkdir()
+            config = parent / ".cargo/config.toml"
+            config.write_text("# a configuration outside the repository\n")
+            with self.assertRaisesRegex(policy.PolicyError, "unverified Cargo configuration"):
+                policy._extern_configs(root, root, cargo_home)
+            config.unlink()
+            (cargo_home / "config.toml").write_text("# an unreviewed cache configuration\n")
+            with self.assertRaisesRegex(policy.PolicyError, "unverified Cargo home input"):
+                policy._extern_configs(root, root, cargo_home)
+
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ fn main() {
     let mut check_module = false;
     let mut emit_cert_path: Option<PathBuf> = None;
     let mut verify_cert_path: Option<PathBuf> = None;
+    let mut inspect_std_root_path: Option<PathBuf> = None;
 
     let mut i = 1;
     while i < args.len() {
@@ -60,6 +61,14 @@ fn main() {
                 }
                 verify_cert_path = Some(PathBuf::from(&args[i]));
             }
+            "--inspect-std-root" => {
+                i += 1;
+                if i >= args.len() || inspect_std_root_path.is_some() {
+                    eprintln!("Error: --inspect-std-root requires exactly one extern receipt path");
+                    exit(2);
+                }
+                inspect_std_root_path = Some(PathBuf::from(&args[i]));
+            }
             "--help" | "-h" => {
                 print_help();
                 exit(0);
@@ -71,6 +80,37 @@ fn main() {
             }
         }
         i += 1;
+    }
+
+    if let Some(context) = inspect_std_root_path {
+        if generate_module || check_module || emit_cert_path.is_some() || verify_cert_path.is_some() {
+            eprintln!("Error: --inspect-std-root cannot be combined with another analyzer operation");
+            exit(2);
+        }
+        match coding_adventures_ca_capability_analyzer::std_context::inspect_std_root(&dir, &context) {
+            Ok(Some(inspection)) => {
+                println!("LEXICAL ONLY: {} {}", inspection.head, inspection.source_sha256);
+                for module in inspection.modules {
+                    println!("  module {module}");
+                }
+                if let Some(scope) = inspection.module {
+                    println!("  bound module {} {}", scope.source, scope.sha256);
+                    for site in scope.sites {
+                        println!("  candidate {} {}:{} chars {}..{}", site.operation, site.line, site.col,
+                                 site.start_char, site.end_char);
+                    }
+                }
+                exit(0);
+            }
+            Ok(None) => {
+                println!("NO LEXICAL STD ROOT PROOF");
+                exit(1);
+            }
+            Err(error) => {
+                eprintln!("Error: {error}");
+                exit(2);
+            }
+        }
     }
 
     if generate_module {
@@ -159,6 +199,7 @@ fn print_help() {
     println!("  --check-module        Verify on-disk src/capabilities.rs matches manifest");
     println!("  --emit-cert <FILE>    Emit canonical effect proof certificate to <FILE>");
     println!("  --verify-cert <FILE>  Verify effect certificate with small checker");
+    println!("  --inspect-std-root <FILE>  Inspect explicit Rust root scopes from an extern receipt");
     println!("  --help, -h            Display this help message");
     println!();
     println!("Exit codes:");

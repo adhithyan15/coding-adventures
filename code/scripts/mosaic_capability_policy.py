@@ -81,6 +81,9 @@ Usage::
     python3 code/scripts/mosaic_capability_policy.py check [--crate DIR ...] [--base-ref origin/main]
     python3 code/scripts/mosaic_capability_policy.py check --reconcile
     python3 code/scripts/mosaic_capability_policy.py inventory   # measured counts
+    python3 code/scripts/mosaic_capability_policy.py extern-context --crate DIR \
+        --head SHA --trusted-toolchain DIR --toolchain-fingerprints FILE --trusted-cargo-home DIR
+    # Add --resolve-from DIR --target TRIPLE for a consuming native program.
 
 Standard library only.
 """
@@ -89,6 +92,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import hashlib
 import json
 import os
 import re
@@ -1499,6 +1503,320 @@ def cargo_metadata(
     return parse_json(f"cargo metadata in {crate}", answer[0])
 
 
+@dataclass(frozen=True)
+class ExternTarget:
+    workspace: str
+    manifest: str
+    source: str
+    edition: str
+    library_name: str
+    unit_tests: bool
+    extern_names: tuple[str, ...]
+    extern_bindings: tuple[tuple[str, str | None, str | None], ...]
+    local_manifests: tuple[str, ...]
+
+
+def _extern_path(root: Path, reported: str) -> str:
+    path = Path(reported)
+    if not path.is_absolute() or path.resolve() != path or not path.is_relative_to(root):
+        raise PolicyError("Cargo reported a redirected path or a path outside the checkout")
+    return "" if path == root else path.relative_to(root).as_posix()
+
+
+@dataclass(frozen=True)
+class ExternResolution:
+    workspace: str
+    entry: str
+    packages: dict[str, dict]
+    nodes: dict[str, dict]
+
+
+def _extern_resolution(root: Path, entry: str, metadata: object) -> ExternResolution:
+    data = _table("Cargo metadata", metadata)
+    workspace = _extern_path(root, data["workspace_root"])
+    packages = {p["id"]: p for p in data["packages"]}
+    resolve = _table("Cargo metadata resolve", data["resolve"])
+    nodes = {node["id"]: node for node in resolve["nodes"]}
+    if len(nodes) != len(resolve["nodes"]) or len(packages) != len(data["packages"]):
+        raise PolicyError("Cargo package or resolution identities are ambiguous")
+    entry_id = resolve["root"]
+    identities = [pkg_id for pkg_id, pkg in packages.items()
+                  if pkg["source"] is None and _extern_path(root, pkg["manifest_path"]) == f"{entry}/Cargo.toml"]
+    if entry_id not in nodes or identities != [entry_id]:
+        raise PolicyError("Cargo resolved a different or ambiguous root package")
+    return ExternResolution(workspace, entry_id, packages, nodes)
+
+
+def _extern_edges(resolution: ExternResolution, package: str) -> list[dict]:
+    node = resolution.nodes[package]
+    edges = node["deps"]
+    if (not isinstance(edges, list) or not isinstance(node["dependencies"], list)
+            or {edge["pkg"] for edge in edges} != set(node["dependencies"])):
+        raise PolicyError("Cargo did not account for every direct extern dependency")
+    for edge in edges:
+        if (edge["pkg"] not in resolution.packages or edge["pkg"] not in resolution.nodes
+                or not isinstance(edge["dep_kinds"], list) or not edge["dep_kinds"]):
+            raise PolicyError("invalid or incomplete Cargo dependency graph")
+        for kind in edge["dep_kinds"]:
+            if kind["kind"] not in (None, "dev", "build") or not isinstance(kind["target"], (str, type(None))):
+                raise PolicyError("unknown Cargo dependency kind or target")
+    return edges
+
+
+def _extern_bindings_by_identity(resolution: ExternResolution, package: str) -> set[tuple]:
+    return {(edge["pkg"], edge["name"], kind["kind"], kind["target"])
+            for edge in _extern_edges(resolution, package) for kind in edge["dep_kinds"]}
+
+
+def _extern_normal_reaches(resolution: ExternResolution, wanted: str) -> bool:
+    pending = [resolution.entry]
+    visited = set()
+    while pending:
+        package = pending.pop()
+        if package not in visited:
+            if package == wanted:
+                return True
+            visited.add(package)
+            pending.extend(edge["pkg"] for edge in _extern_edges(resolution, package)
+                           if any(kind["kind"] is None for kind in edge["dep_kinds"]))
+    return False
+
+
+def resolved_extern_target(root: Path, crate: str, metadata: object, *, entry: str | None = None,
+                           native_metadata: object | None = None) -> ExternTarget:
+    """Use complete bindings and prove dependent reach in a separate native resolution."""
+    if (entry is None) != (native_metadata is None):
+        raise PolicyError("dependent extern context requires complete and native Cargo resolutions")
+    try:
+        manifest = f"{crate}/Cargo.toml"
+        resolution = _extern_resolution(root, entry or crate, metadata)
+        matches = [(pkg_id, pkg) for pkg_id, pkg in resolution.packages.items()
+                   if pkg["source"] is None and _extern_path(root, pkg["manifest_path"]) == manifest]
+        if len(matches) != 1:
+            raise PolicyError("Cargo did not identify one exact named library manifest")
+        package_id, selected = matches[0]
+        if entry is None and package_id != resolution.entry:
+            raise PolicyError("Cargo resolved a different named root package")
+        # A binary, build script or proc macro can have a different compiler context.
+        targets = selected["targets"]
+        if len(targets) != 1 or targets[0]["kind"] != ["lib"] or targets[0]["crate_types"] != ["lib"]:
+            raise PolicyError("extern context requires exactly one ordinary library target")
+        target = targets[0]
+        name, edition, unit_tests = target["name"], target["edition"], target["test"]
+        source = f"{crate}/src/lib.rs"
+        if (edition not in ("2018", "2021", "2024") or selected["edition"] != edition
+                or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) or not isinstance(unit_tests, bool)):
+            raise PolicyError("extern context requires one supported Rust library identity")
+        if _extern_path(root, target["src_path"]) != source:
+            raise PolicyError("extern context requires the conventional src/lib.rs target")
+        if entry is not None:
+            native = _extern_resolution(root, entry, native_metadata)
+            if (native.workspace != resolution.workspace or native.entry != resolution.entry
+                    or native.packages.get(package_id) != selected
+                    or not _extern_normal_reaches(resolution, package_id)
+                    or not _extern_normal_reaches(native, package_id)):
+                raise PolicyError("the named library is not proved in the program's native normal dependency graph")
+            if any(resolution.packages.get(pkg_id) != pkg for pkg_id, pkg in native.packages.items()):
+                raise PolicyError("native Cargo package identities differ from the complete graph")
+            for pkg_id in native.nodes:
+                if (pkg_id not in resolution.nodes or not _extern_bindings_by_identity(native, pkg_id)
+                        <= _extern_bindings_by_identity(resolution, pkg_id)):
+                    raise PolicyError("native Cargo bindings are outside the complete graph")
+        complete_edges = _extern_edges(resolution, package_id)
+        names: set[str] = set()
+        bindings = []
+        for edge in complete_edges:
+            name_in_externs = edge["name"]
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name_in_externs) or name_in_externs in names:
+                raise PolicyError("invalid or ambiguous Cargo extern dependency")
+            for kind in edge["dep_kinds"]:
+                bindings.append((name_in_externs, kind["kind"], kind["target"]))
+            names.add(name_in_externs)
+        local_manifests = {_extern_path(root, pkg["manifest_path"]) for pkg in resolution.packages.values()
+                           if pkg["source"] is None}
+        if len(bindings) != len(set(bindings)):
+            raise PolicyError("Cargo reported duplicate dependency conditions")
+        bindings.sort(key=lambda row: (row[0], row[1] or "", row[2] or ""))
+        return ExternTarget(resolution.workspace, manifest, source, edition, name, unit_tests, tuple(sorted(names)),
+                            tuple(bindings), tuple(sorted(local_manifests)))
+    except (AttributeError, IndexError, KeyError, TypeError) as error:
+        raise PolicyError("Cargo produced malformed extern context data") from error
+
+
+def _protected_directory(root: Path, path: Path) -> Path:
+    if not path.is_absolute() or path.resolve() != path or not path.is_dir() or path.is_relative_to(root):
+        raise PolicyError("trusted toolchain and Cargo home must be canonical directories outside the checkout")
+    return path
+
+
+def _extern_configs(root: Path, directory: Path, cargo_home: Path) -> dict[str, str]:
+    configs = {}
+    for location in (directory, *directory.parents):
+        settings = location / ".cargo"
+        if settings.is_symlink():
+            raise PolicyError(f"{settings}: linked Cargo configuration directory")
+        for name in ("config", "config.toml"):
+            config = settings / name
+            if config.is_symlink() or (config.exists() and (not config.is_file() or not location.is_relative_to(root))):
+                raise PolicyError(f"{config}: unverified Cargo configuration")
+            if config.is_file():
+                check_cargo_config(str(config), parse_toml(str(config), read_text(config)))
+                relative = config.relative_to(root).as_posix()
+                configs[relative] = _extern_input_digest(root, relative)
+    for name in ("config", "config.toml", "credentials", "credentials.toml"):
+        item = cargo_home / name
+        if item.exists() or item.is_symlink():
+            raise PolicyError(f"{item}: unverified Cargo home input")
+    return configs
+
+
+def _extern_input_digest(root: Path, relative: str) -> str:
+    path = root / relative
+    if path.resolve() != path or not path.is_file():
+        raise PolicyError(f"{relative}: missing or redirected extern context input")
+    actual = read_text(path)
+    if git(root, "cat-file", "blob", f"HEAD:{relative}") != actual:
+        raise PolicyError(f"{relative}: input differs from the verified checkout")
+    return hashlib.sha256(actual.encode()).hexdigest()
+
+
+def _check_extern_environment(environ: Mapping[str, str]) -> None:
+    overrides = {"RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "RUSTC_BOOTSTRAP", "RUSTFLAGS",
+                 "CARGO_ENCODED_RUSTFLAGS", "LD_PRELOAD", "LD_LIBRARY_PATH"}
+    unexpected = sorted(name for name, value in environ.items() if value and (
+        name in overrides or name.startswith(("CARGO_BUILD_", "CARGO_TARGET_", "CARGO_UNSTABLE_"))
+    ))
+    if unexpected:
+        raise PolicyError(f"unsupported compiler environment: {', '.join(unexpected)}")
+
+
+def extern_context(
+    root: Path, crate: str, head: str, toolchain: Path, toolchain_fingerprints: Path, cargo_home: Path, timeout: float,
+    environ: Mapping[str, str] = os.environ, *, resolve_from: str | None = None, target_host: str | None = None,
+    module: str | None = None,
+) -> dict:
+    """Emit evidence only. The protected caller supplies the approved tools and cache."""
+    if sys.platform != "linux":
+        raise PolicyError("extern context requires the Linux metadata worker")
+    _check_extern_environment(environ)
+    if not re.fullmatch(r"[0-9a-f]{40}", head) or git(root, "rev-parse", "HEAD^{commit}").strip() != head:
+        raise PolicyError("extern context requires the exact checkout commit")
+    if git(root, "rev-parse", "--show-toplevel").strip() != str(root) or any(tree_state(root)):
+        raise PolicyError("extern context requires a clean repository root")
+    if (resolve_from is None) != (target_host is None) or resolve_from == crate:
+        raise PolicyError("dependent extern context requires a distinct --resolve-from and a native --target")
+    entry = resolve_from or crate
+    for name in {crate, entry}:
+        if not _SAFE_PATH.fullmatch(name) or _join("", name) != name or not name.startswith(("code/packages/", "code/programs/")):
+            raise PolicyError("extern context requires named package or program directories")
+        _extern_input_digest(root, f"{name}/Cargo.toml")
+    module_source = None
+    if module is not None:
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", module):
+            raise PolicyError("extern context requires a conventional named Rust module")
+        module_source = f"{crate}/src/{module}.rs"
+        _extern_input_digest(root, module_source)
+    refuse_links(root)
+    directory = root / entry
+    toolchain = _protected_directory(root, toolchain)
+    cargo_home = _protected_directory(root, cargo_home)
+    def current_configs() -> dict[str, str]:
+        configs = _extern_configs(root, directory, cargo_home)
+        if resolve_from is not None:
+            configs.update(_extern_configs(root, root / crate, cargo_home))
+        return configs
+
+    configs = current_configs()
+    version = cargo_lockfiles.pinned_rust_version(root)
+    if not version:
+        raise PolicyError("extern context requires an exact repository Rust pin")
+    _extern_input_digest(root, "mise.toml")
+    if (not toolchain_fingerprints.is_absolute() or toolchain_fingerprints.resolve() != toolchain_fingerprints
+            or toolchain_fingerprints.is_relative_to(root) or not toolchain_fingerprints.is_file()):
+        raise PolicyError("the approved toolchain fingerprints must be a regular file outside the checkout")
+    pin_text = read_text(toolchain_fingerprints, MAX_LINE_BYTES)
+    pin = _table("approved toolchain fingerprints", parse_json("approved toolchain fingerprints", pin_text))
+    if (set(pin) != {"schema", "version", "host", "sha256"} or pin["schema"] != "mosaic-rust-toolchain-v1"
+            or pin["version"] != version or not isinstance(pin["host"], str) or not re.fullmatch(r"[a-z0-9_-]+", pin["host"])):
+        raise PolicyError("the approved toolchain fingerprints have an unsupported identity")
+    host = pin["host"]
+    if target_host is not None and target_host != host:
+        raise PolicyError("dependent extern context requires the approved native compiler target")
+    cargo, rustc = (toolchain / "bin" / name for name in ("cargo", "rustc"))
+    target_dir = toolchain / "lib/rustlib" / host / "lib"
+    std = sorted(target_dir.glob("libstd-*.rlib"))
+    driver = sorted((toolchain / "lib").glob("librustc_driver-*.so"))
+    if len(std) != 1 or len(driver) != 1:
+        raise PolicyError("the approved compiler driver or standard library is missing or ambiguous")
+    tools = {"cargo": cargo, "rustc": rustc, "compiler_driver": driver[0], "stdlib": std[0]}
+    fingerprints = _table("approved toolchain SHA-256", pin["sha256"])
+    if set(fingerprints) != set(tools):
+        raise PolicyError("the approved toolchain fingerprints are incomplete")
+
+    def check_fingerprints() -> None:
+        for name, path in tools.items():
+            if path.resolve() != path or not path.is_file():
+                raise PolicyError(f"the approved {name} input is missing or redirected")
+            with path.open("rb") as handle:
+                if hashlib.file_digest(handle, "sha256").hexdigest() != fingerprints[name]:
+                    raise PolicyError(f"the protected {name} differs from the approved fingerprint")
+
+    check_fingerprints()
+    env = {"HOME": str(cargo_home), "CARGO_HOME": str(cargo_home), "RUSTC": str(rustc)}
+    deadline = Deadline(timeout)
+
+    def checked(tool: Path, *args: str, limit: int = MAX_OUTPUT_BYTES) -> str:
+        code, out = run_bounded([str(tool), *args], directory, deadline.limit(timeout), limit=limit, env=env)
+        if code != 0:
+            raise PolicyError(f"{tool.name} {args[0]} could not verify locked offline extern context")
+        return out
+
+    rust_version = checked(rustc, "--version", "--verbose", limit=MAX_LINE_BYTES).splitlines()
+    if (
+        f"release: {version}" not in rust_version or f"host: {host}" not in rust_version
+        or not checked(cargo, "--version", limit=MAX_LINE_BYTES).startswith(f"cargo {version} ")
+        or checked(rustc, "--print", "sysroot", limit=MAX_LINE_BYTES).strip() != str(toolchain)
+        or checked(rustc, "--print", "target-libdir", limit=MAX_LINE_BYTES).strip() != str(target_dir)
+    ):
+        raise PolicyError("the protected toolchain differs from the repository pin")
+    arguments = ("metadata", "--format-version", "1", "--locked", "--offline",
+                 "--manifest-path", str(directory / "Cargo.toml"))
+    output = checked(cargo, *arguments, "--all-features", limit=64 * MAX_OUTPUT_BYTES)
+    complete = parse_json("Cargo extern context", output)
+    native_output = None
+    native = None
+    if resolve_from is not None:
+        # Use the platform filter only to prove native reach. The full graph
+        # remains the authority for the set of possible external bindings.
+        native_output = checked(cargo, *arguments, "--filter-platform", host, limit=64 * MAX_OUTPUT_BYTES)
+        native = parse_json("native Cargo extern context", native_output)
+    target = resolved_extern_target(root, crate, complete, entry=resolve_from, native_metadata=native)
+    paths = {*target.local_manifests, target.source, "mise.toml",
+             f"{target.workspace}/Cargo.toml" if target.workspace else "Cargo.toml",
+             f"{target.workspace}/Cargo.lock" if target.workspace else "Cargo.lock"}
+    if module_source is not None:
+        paths.add(module_source)
+    inputs = {**configs, **{path: _extern_input_digest(root, path) for path in sorted(paths)}}
+    if (configs != current_configs() or any(tree_state(root))
+            or git(root, "rev-parse", "HEAD^{commit}").strip() != head):
+        raise PolicyError("the checkout changed during extern resolution")
+    check_fingerprints()
+    if read_text(toolchain_fingerprints, MAX_LINE_BYTES) != pin_text:
+        raise PolicyError("the approved fingerprint file changed during extern resolution")
+    return {
+        "schema": "mosaic-rust-extern-context-v1", "head": head, "crate": crate, "workspace": target.workspace,
+        "manifest": target.manifest, "source": target.source, "edition": target.edition, "module_source": module_source,
+        "library_target": target.library_name, "unit_tests": target.unit_tests,
+        "resolution_manifest": f"{entry}/Cargo.toml", "resolution_target": target_host,
+        "native_metadata_sha256": hashlib.sha256(native_output.encode()).hexdigest() if native_output is not None else None,
+        "extern_names": list(target.extern_names), "host": host,
+        "extern_bindings": [{"name": name, "kind": kind, "target": cfg} for name, kind, cfg in target.extern_bindings],
+        "inputs_sha256": inputs, "toolchain_sha256": fingerprints,
+        "toolchain_pin_sha256": hashlib.sha256(pin_text.encode()).hexdigest(),
+        "cargo_metadata_sha256": hashlib.sha256(output.encode()).hexdigest(),
+    }
+
+
 def base_baseline(root: Path, ref: str) -> Baseline | None:
     """The data at ``ref``; ``None`` only if ``ref`` has no data directory."""
 
@@ -1533,7 +1851,7 @@ def main(
     environ: Mapping[str, str] = os.environ,
 ) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=("check", "inventory", "select"))
+    parser.add_argument("command", choices=("check", "inventory", "select", "extern-context"))
     parser.add_argument("--diff-base", default="", help="select: the ref the change is compared with")
     parser.add_argument("--reconcile", action="store_true", help="a full build of main: every crate, and history")
     parser.add_argument("--crate", action="append", default=[], help="check only this crate (repeatable)")
@@ -1544,8 +1862,30 @@ def main(
     parser.add_argument("--analyzer", type=Path, help="use this binary instead of building one")
     parser.add_argument("--timeout", type=float, default=RUN_TIMEOUT_SECONDS)
     parser.add_argument("--deadline", type=float, default=TOTAL_DEADLINE_SECONDS)
+    parser.add_argument("--head", help="extern-context: the exact clean checkout commit")
+    parser.add_argument("--trusted-toolchain", type=Path, help="extern-context: approved installed Rust toolchain")
+    parser.add_argument("--trusted-cargo-home", type=Path, help="extern-context: protected offline Cargo cache")
+    parser.add_argument("--toolchain-fingerprints", type=Path, help="extern-context: independently approved toolchain digests")
+    parser.add_argument("--resolve-from", help="extern-context: audited consuming package or program")
+    parser.add_argument("--target", help="extern-context: the approved native target for --resolve-from")
+    parser.add_argument("--module", help="extern-context: one conventional library module to bind")
     args = parser.parse_args(argv)
     root = args.root.resolve()
+    context_options = (args.head, args.trusted_toolchain, args.toolchain_fingerprints, args.trusted_cargo_home)
+    if args.command == "extern-context":
+        if (len(args.crate) != 1 or not all(context_options) or args.reconcile or args.setcheck
+                or args.crates is not None or args.diff_base or args.base_ref or args.analyzer):
+            parser.error("extern-context requires one --crate, --head, --trusted-toolchain, --toolchain-fingerprints and --trusted-cargo-home")
+        try:
+            proof = extern_context(root, args.crate[0], *context_options, min(args.timeout, args.deadline), environ,
+                                   resolve_from=args.resolve_from, target_host=args.target, module=args.module)
+        except (OSError, PolicyError, RecursionError, subprocess.TimeoutExpired) as error:
+            print(f"mosaic capability gate: FAIL: {log_safe(str(error))}", file=sys.stderr)
+            return 2
+        print(json.dumps(proof, sort_keys=True))
+        return 0
+    if any(value is not None for value in (*context_options, args.resolve_from, args.target, args.module)):
+        parser.error("extern-context arguments require the extern-context command")
     if args.command == "select":
         if args.reconcile:
             mode, crates, why = "reconcile", [], "full build of main: reconciliation"

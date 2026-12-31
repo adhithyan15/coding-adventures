@@ -22,6 +22,7 @@ pub mod parser;
 pub mod report;
 pub mod rules;
 pub mod scanner;
+pub mod std_context;
 pub mod sha256;
 
 use std::collections::BTreeSet;
