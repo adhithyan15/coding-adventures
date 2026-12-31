@@ -64,8 +64,20 @@ fn malformed_long_branches_refuse_without_mutation() {
             ));
         }
         if op != 0x38 {
+            // Short stacks refuse as typed errors (slice 1), with the same
+            // no-mutation guarantee the old "Missing stack operand" panic
+            // gave: the typed message names the operation and PC instead.
             for stack in [vec![], vec![None]] {
-                cases.push((code(op, 0), stack, "Missing stack operand"));
+                let mut s = CLRSimulator::new();
+                s.load(&code(op, 0), 1);
+                s.stack = stack.clone();
+                let locals = s.locals.clone();
+                let error = s.try_step().expect_err("short stack must refuse");
+                let text = error.to_string();
+                assert!(text.contains("PC=0"), "{text}");
+                assert_eq!(s.pc, 0);
+                assert_eq!(s.stack, stack);
+                assert_eq!(s.locals, locals);
             }
         }
         for (bytes, stack, message) in cases {
