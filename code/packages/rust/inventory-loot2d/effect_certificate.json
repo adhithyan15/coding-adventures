@@ -1,0 +1,182 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/inventory-loot2d",
+  "source_digest": "649f51a00991f4d9b71bba6f3fb04cf540ee0f3534f72a82aea815c9d2230574",
+  "manifest_digest": "8254ccf63dd68420ead3681057b73b33add9d31f2552869edb36b96f635a1cd4",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "from_u8",
+      "signature": "pub const fn from_u8(raw: u8) -> Option<Self>",
+      "effects": []
+    },
+    {
+      "name": "as_u8",
+      "signature": "pub const fn as_u8(self) -> u8",
+      "effects": []
+    },
+    {
+      "name": "index",
+      "signature": "pub const fn index(self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "validate_slot_index",
+      "signature": "pub const fn validate_slot_index(slot: usize) -> Result<bool, InventoryError>",
+      "effects": []
+    },
+    {
+      "name": "validate_equip_slot_index",
+      "signature": "pub const fn validate_equip_slot_index(slot: usize) -> Result<bool, InventoryError>",
+      "effects": []
+    },
+    {
+      "name": "validate_max_stack",
+      "signature": "pub const fn validate_max_stack(max_stack: u32) -> Result<bool, InventoryError>",
+      "effects": []
+    },
+    {
+      "name": "validate_qty",
+      "signature": "pub const fn validate_qty(qty: u32) -> Result<bool, InventoryError>",
+      "effects": []
+    },
+    {
+      "name": "validate_qty_range",
+      "signature": "pub const fn validate_qty_range(min_qty: u32, max_qty: u32) -> Result<bool, InventoryError>",
+      "effects": []
+    },
+    {
+      "name": "validate_loot_weight",
+      "signature": "pub const fn validate_loot_weight(weight: u64) -> Result<bool, InventoryError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new() -> Self",
+      "effects": []
+    },
+    {
+      "name": "clear",
+      "signature": "pub fn clear(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "def_count",
+      "signature": "pub const fn def_count(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "live_slot_count",
+      "signature": "pub fn live_slot_count(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "equip_count",
+      "signature": "pub fn equip_count(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "slot",
+      "signature": "pub fn slot(&self, slot: usize) -> Option<ItemStack>",
+      "effects": []
+    },
+    {
+      "name": "equipped",
+      "signature": "pub fn equipped(&self, equip_slot: EquipSlot) -> Option<u16>",
+      "effects": []
+    },
+    {
+      "name": "item_def",
+      "signature": "pub fn item_def(&self, item_id: u16) -> Option<ItemDef>",
+      "effects": []
+    },
+    {
+      "name": "register_item",
+      "signature": "pub fn register_item(&mut self, def: ItemDef) -> Result<(), InventoryError>",
+      "effects": []
+    },
+    {
+      "name": "add_item",
+      "signature": "pub fn add_item(&mut self, item_id: u16, qty: u16) -> Result<(), InventoryError>",
+      "effects": []
+    },
+    {
+      "name": "remove_item",
+      "signature": "pub fn remove_item(&mut self, item_id: u16, qty: u16) -> Result<(), InventoryError>",
+      "effects": []
+    },
+    {
+      "name": "split_or_move_slot",
+      "signature": "pub fn split_or_move_slot( &mut self, src_slot: usize, dst_slot: usize, qty: u16, ) -> Result<(), InventoryError>",
+      "effects": []
+    },
+    {
+      "name": "equip",
+      "signature": "pub fn equip(&mut self, bag_slot: usize) -> Result<(), InventoryError>",
+      "effects": []
+    },
+    {
+      "name": "unequip",
+      "signature": "pub fn unequip(&mut self, equip_slot: EquipSlot) -> Result<(), InventoryError>",
+      "effects": []
+    },
+    {
+      "name": "total_stat_bonuses",
+      "signature": "pub fn total_stat_bonuses(&self) -> Result<StatBonuses, InventoryError>",
+      "effects": []
+    },
+    {
+      "name": "inventory_digest",
+      "signature": "pub fn inventory_digest(&self) -> [u8; 32]",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new() -> Self",
+      "effects": []
+    },
+    {
+      "name": "from_entries",
+      "signature": "pub fn from_entries(entries: &[LootEntry]) -> Result<Self, InventoryError>",
+      "effects": []
+    },
+    {
+      "name": "entry_count",
+      "signature": "pub const fn entry_count(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "total_weight",
+      "signature": "pub const fn total_weight(&self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "add_entry",
+      "signature": "pub fn add_entry(&mut self, entry: LootEntry) -> Result<(), InventoryError>",
+      "effects": []
+    },
+    {
+      "name": "roll_loot",
+      "signature": "pub fn roll_loot(&self, seed: u64, roll_index: u64) -> Result<ItemStack, InventoryError>",
+      "effects": []
+    },
+    {
+      "name": "encode_inventory",
+      "signature": "pub fn encode_inventory(inv: &Inventory, out: &mut [u8]) -> Result<usize, InventoryError>",
+      "effects": []
+    },
+    {
+      "name": "decode_inventory",
+      "signature": "pub fn decode_inventory(bytes: &[u8], dst: &mut Inventory) -> Result<(), InventoryError>",
+      "effects": []
+    },
+    {
+      "name": "from_snapshot",
+      "signature": "pub fn from_snapshot(bytes: &[u8]) -> Result<Inventory, InventoryError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

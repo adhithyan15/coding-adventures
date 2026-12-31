@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "inventory-loot2d",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are bounded item IDs, stack quantities, equipment bonuses, deterministic SplitMix64 seeds, and unkeyed FIPS 180-4 SHA-256 state digests"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure deterministic inventory and loot transform with SHA-256 state digest: package implements fixed-capacity stack/equip state transitions, SplitMix64 weighted loot selection, and FIPS 180-4 SHA-256 via coding_adventures_sha256, with no legacy hash, cipher, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: bag capacity is capped at MAX_SLOTS (32), equipment slots at MAX_EQUIP_SLOTS (8), item definitions at MAX_ITEM_DEFS (64), loot entries at MAX_LOOT_ENTRIES (32), and snapshot bytes at MAX_SNAPSHOT_BYTES (930), with O(1) slot indexing and O(N) bounded scans"
+    }
+  }
+}

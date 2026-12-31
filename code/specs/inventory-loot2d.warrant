@@ -1,0 +1,156 @@
+-- ITEM-49 -- Pure-Integer Deterministic Fixed-Capacity Inventory & Weighted Loot Engine (`inventory-loot2d`).
+--
+-- Warrant document for inventory-loot2d (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded bag slots (MAX_SLOTS = 32),
+-- equipment slots (MAX_EQUIP_SLOTS = 8), item definition registry
+-- (MAX_ITEM_DEFS = 64), loot table entries (MAX_LOOT_ENTRIES = 32),
+-- positive stack/weight invariants, and bounded snapshot sizing
+-- (CWE-20 / CWE-190 / CWE-369 / CWE-400 / CWE-835).
+
+warrant inventory_loot2d v1
+  error InventoryError = InvalidSlot | InvalidEquipSlot | InvalidQuantity | InvalidQuantityRange | InvalidMaxStack | InvalidWeight | UnknownItem | DuplicateItem | ItemRegistryFull | InventoryFull | InsufficientItems | StackLimitExceeded | EmptySlot | SlotOccupied | NotEquippable | LootTableFull | EmptyLootTable | ArithmeticOverflow | BufferTooSmall | InvalidSnapshot
+
+  model Unit = Bool
+  variant EquipSlot = Weapon | Shield | Head | Chest | Legs | Feet | Ring | Amulet
+
+  -- Bag slot index bounded to [0, MAX_SLOTS - 1] where MAX_SLOTS = 32 (CWE-20 / CWE-400).
+  model valid_slot_index(slot: Nat) -> Bool = slot < 32
+  -- Equipment slot index bounded to [0, MAX_EQUIP_SLOTS - 1] where MAX_EQUIP_SLOTS = 8 (CWE-20 / CWE-400).
+  model valid_equip_slot_index(slot: Nat) -> Bool = slot < 8
+  -- Item definition count bounded to [0, MAX_ITEM_DEFS = 64] (CWE-400).
+  model valid_item_def_count(n: Nat) -> Bool = n <= 64
+  -- Loot entry count bounded to [0, MAX_LOOT_ENTRIES = 32] (CWE-400).
+  model valid_loot_entry_count(n: Nat) -> Bool = n <= 32
+  -- Maximum stack size bounded to [1, 65535] (CWE-20 / CWE-369).
+  model valid_max_stack(max_stack: Nat) -> Bool = max_stack >= 1 and max_stack <= 65535
+  -- Live stack quantity invariant: qty >= 1 and qty <= 65535 (CWE-20).
+  model valid_qty(qty: Nat) -> Bool = qty >= 1 and qty <= 65535
+  -- Loot quantity range requires 1 <= min_qty <= max_qty <= 65535 (CWE-20 / CWE-369).
+  model valid_qty_range(min_qty: Nat, max_qty: Nat) -> Bool = min_qty >= 1 and min_qty <= max_qty and max_qty <= 65535
+  -- Loot entry weight must be positive in [1, 4294967295] (CWE-369 / CWE-190).
+  model valid_loot_weight(weight: Nat) -> Bool = weight >= 1 and weight <= 4294967295
+  -- GIL1 snapshot length bounded to [42, 930] bytes (CWE-20 / CWE-400).
+  model valid_snapshot_len(n: Nat) -> Bool = n >= 42 and n <= 930
+
+  op validate_slot_index(slot: Nat) -> Result<Unit, InventoryError>
+  op validate_equip_slot_index(slot: Nat) -> Result<Unit, InventoryError>
+  op validate_max_stack(max_stack: Nat) -> Result<Unit, InventoryError>
+  op validate_qty(qty: Nat) -> Result<Unit, InventoryError>
+  op validate_qty_range(min_qty: Nat, max_qty: Nat) -> Result<Unit, InventoryError>
+  op validate_loot_weight(weight: Nat) -> Result<Unit, InventoryError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_slot_index:
+    slot public
+  labels validate_equip_slot_index:
+    slot public
+  labels validate_max_stack:
+    max_stack public
+  labels validate_qty:
+    qty public
+  labels validate_qty_range:
+    min_qty public
+    max_qty public
+  labels validate_loot_weight:
+    weight public
+
+  input validate_slot_index.slot:
+    hostile
+    ensures no_panic, terminates
+  input validate_equip_slot_index.slot:
+    hostile
+    ensures no_panic, terminates
+  input validate_max_stack.max_stack:
+    hostile
+    ensures no_panic, terminates
+  input validate_qty.qty:
+    hostile
+    ensures no_panic, terminates
+  input validate_qty_range.min_qty:
+    hostile
+    ensures no_panic, terminates
+  input validate_qty_range.max_qty:
+    hostile
+    ensures no_panic, terminates
+  input validate_loot_weight.weight:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_slot_index:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_equip_slot_index:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_max_stack:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_qty:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_qty_range:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_loot_weight:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example slot_min:
+    validate_slot_index(0) == Ok(true)
+  example slot_max:
+    validate_slot_index(31) == Ok(true)
+  example slot_oob:
+    validate_slot_index(32) == Err(InventoryError.InvalidSlot)
+  example equip_min:
+    validate_equip_slot_index(0) == Ok(true)
+  example equip_max:
+    validate_equip_slot_index(7) == Ok(true)
+  example equip_oob:
+    validate_equip_slot_index(8) == Err(InventoryError.InvalidEquipSlot)
+  example max_stack_min:
+    validate_max_stack(1) == Ok(true)
+  example max_stack_zero:
+    validate_max_stack(0) == Err(InventoryError.InvalidMaxStack)
+  example max_stack_over:
+    validate_max_stack(65536) == Err(InventoryError.InvalidMaxStack)
+  example qty_min:
+    validate_qty(1) == Ok(true)
+  example qty_zero:
+    validate_qty(0) == Err(InventoryError.InvalidQuantity)
+  example qty_over:
+    validate_qty(65536) == Err(InventoryError.InvalidQuantity)
+  example qty_range_ok:
+    validate_qty_range(1, 10) == Ok(true)
+  example qty_range_zero:
+    validate_qty_range(0, 10) == Err(InventoryError.InvalidQuantityRange)
+  example qty_range_inverted:
+    validate_qty_range(11, 10) == Err(InventoryError.InvalidQuantityRange)
+  example weight_min:
+    validate_loot_weight(1) == Ok(true)
+  example weight_zero:
+    validate_loot_weight(0) == Err(InventoryError.InvalidWeight)
+  example weight_over:
+    validate_loot_weight(4294967296) == Err(InventoryError.InvalidWeight)
+
+  claim validate_slot_index_agrees:
+    forall slot: Nat. validate_slot_index(slot) == (if valid_slot_index(slot) then Ok(true) else Err(InventoryError.InvalidSlot))
+  claim validate_equip_slot_index_agrees:
+    forall slot: Nat. validate_equip_slot_index(slot) == (if valid_equip_slot_index(slot) then Ok(true) else Err(InventoryError.InvalidEquipSlot))
+  claim validate_max_stack_agrees:
+    forall max_stack: Nat. validate_max_stack(max_stack) == (if valid_max_stack(max_stack) then Ok(true) else Err(InventoryError.InvalidMaxStack))
+  claim validate_qty_agrees:
+    forall qty: Nat. validate_qty(qty) == (if valid_qty(qty) then Ok(true) else Err(InventoryError.InvalidQuantity))
+  claim validate_qty_range_agrees:
+    forall min_qty: Nat, max_qty: Nat. validate_qty_range(min_qty, max_qty) == (if valid_qty_range(min_qty, max_qty) then Ok(true) else Err(InventoryError.InvalidQuantityRange))
+  claim validate_loot_weight_agrees:
+    forall weight: Nat. validate_loot_weight(weight) == (if valid_loot_weight(weight) then Ok(true) else Err(InventoryError.InvalidWeight))
