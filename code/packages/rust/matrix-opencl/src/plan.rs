@@ -82,21 +82,22 @@ impl<'a> DispatchPlan<'a> {
         {
             return Err(Failure::limit());
         }
-        for tensor in &graph.tensors {
-            if tensor.residency.executor != id || tensor.dtype != DType::F32 {
-                return Err(Failure::unsupported());
-            }
-            if tensor.shape.rank() > MAX_RANK
-                || tensor.shape.dims.iter().any(|&d| d > MAX_DIMENSION)
-            {
-                return Err(Failure::limit());
-            }
-            length(tensor)?;
-        }
+        // Mixed packets keep the full tensor table for stable IDs. Apply
+        // device limits to packet references before validating graph lifetimes.
         for tensor in graph.inputs.iter().chain(&graph.outputs) {
+            check_local_tensor(id, tensor)?;
             if graph.tensor(tensor.id) != Some(tensor) {
                 return Err(Failure::invalid("binding differs from OpenCL tensor table"));
             }
+        }
+        let check_reference = |tensor| {
+            let descriptor = graph
+                .tensor(tensor)
+                .ok_or_else(|| Failure::invalid("invalid placed OpenCL graph"))?;
+            check_local_tensor(id, descriptor)
+        };
+        for constant in &graph.constants {
+            check_reference(constant.tensor)?;
         }
         // Reject unsupported variants before the legacy validator walks
         // their variable-length operands.
@@ -104,8 +105,13 @@ impl<'a> DispatchPlan<'a> {
             match operation {
                 PlacedOp::Alloc { residency, .. } | PlacedOp::Free { residency }
                     if residency.executor == id => {}
-                PlacedOp::Compute { op, executor, .. }
-                    if *executor == id && BinaryKernel::admit(op, multiply).is_some() => {}
+                PlacedOp::Compute { op, executor, .. } if *executor == id => {
+                    let (_, tensors) =
+                        BinaryKernel::admit(op, multiply).ok_or_else(Failure::unsupported)?;
+                    for tensor in tensors {
+                        check_reference(tensor)?;
+                    }
+                }
                 _ => return Err(Failure::unsupported()),
             }
         }
@@ -274,6 +280,16 @@ impl<'a> Admission<'a> {
         });
         Ok(())
     }
+}
+
+fn check_local_tensor(executor: ExecutorId, tensor: &PlacedTensor) -> Result<(), Failure> {
+    if tensor.residency.executor != executor || tensor.dtype != DType::F32 {
+        return Err(Failure::unsupported());
+    }
+    if tensor.shape.rank() > MAX_RANK || tensor.shape.dims.iter().any(|&d| d > MAX_DIMENSION) {
+        return Err(Failure::limit());
+    }
+    length(tensor).map(|_| ())
 }
 
 fn length(tensor: &PlacedTensor) -> Result<usize, Failure> {

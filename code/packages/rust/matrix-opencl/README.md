@@ -20,8 +20,10 @@ describes direct binary32 rounding and subnormal handling.
 Upload the selected graph's input buffers, dispatch an admitted local
 placement, and download the outputs in the same order the artifact
 declares. The graph retains its original F32 constants and binding
-names. Model import, CPU fallback and inter-executor moves belong to
-the runtime caller.
+names. Mixed-runtime packets can retain unused descriptors from other
+devices. OpenCL's device limits apply to the bindings, constants and
+operation operands and results referenced by each packet. Model import,
+CPU fallback and inter-executor moves belong to the runtime caller.
 
 The [OpenCL F32 Add spec](../../../specs/MX-opencl-f32-add.md) describes
 the graph bounds, transactional buffer ownership, and signed-zero and
