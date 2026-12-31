@@ -150,6 +150,17 @@ Validation rejects a repetition that contains a predicate and can succeed
 repeatedly without consuming input.
 [Token-adjacency specification](../../../specs/F11-grammar-token-adjacency-predicates.md)
 
+### Bounded predicate lookahead
+
+Use `validateParserGrammar(grammar, tokenNames, { requireTokenProgress: true, maxPredicateLookahead: 2 })`
+when generating a parser whose predicates can inspect up to two indexed
+positions. The validator follows reachable rule references, including
+nested predicates and failed alternatives. It refuses recursive or repeated
+operands without a provable width. `@space_after_next` and its `no_` form
+inspect two positions. The parser backend supplies indexed trivia lookups
+and checks whether alternatives and repetition exits can choose a unique
+path at its declared lookahead width.
+
 ## Development
 
 ```bash

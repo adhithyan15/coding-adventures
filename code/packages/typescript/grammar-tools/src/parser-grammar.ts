@@ -61,7 +61,9 @@
  * descent parsers) were invented to solve.
  */
 
-import { validateAdjacencyRepetitions, validateParserProgress } from "./adjacency-validation.js";
+import {
+  validateAdjacencyRepetitions, validateParserProgress, validatePredicateLookahead,
+} from "./adjacency-validation.js";
 
 // ---------------------------------------------------------------------------
 // Exceptions
@@ -1132,14 +1134,17 @@ export function parseParserGrammar(source: string): ParserGrammar {
  * @param grammar - A parsed ParserGrammar to validate.
  * @param tokenNamesSet - Optional set of valid token names from a .tokens file.
  *     If provided, UPPERCASE references are checked against it.
- * @param options - Executable generators can require token progress on
- *     reachable call cycles and repetitions.
+ * @param options - Executable generators can check token progress and the
+ *     greatest number of indexed token positions reachable by predicates.
  * @returns A list of warning/error strings. An empty list means no issues.
  */
 export function validateParserGrammar(
   grammar: ParserGrammar,
   tokenNamesSet?: Set<string> | null,
-  { requireTokenProgress = false }: { readonly requireTokenProgress?: boolean } = {},
+  { requireTokenProgress = false, maxPredicateLookahead }: {
+    readonly requireTokenProgress?: boolean;
+    readonly maxPredicateLookahead?: number;
+  } = {},
 ): string[] {
   const issues: string[] = [];
   const defined = ruleNames(grammar);
@@ -1218,6 +1223,10 @@ export function validateParserGrammar(
     }
   }
 
-  const diagnostics = issues.concat(validateAdjacencyRepetitions(grammar));
-  return requireTokenProgress ? diagnostics.concat(validateParserProgress(grammar)) : diagnostics;
+  let diagnostics = issues.concat(validateAdjacencyRepetitions(grammar));
+  if (requireTokenProgress) diagnostics = diagnostics.concat(validateParserProgress(grammar));
+  if (maxPredicateLookahead !== undefined) {
+    diagnostics = diagnostics.concat(validatePredicateLookahead(grammar, maxPredicateLookahead));
+  }
+  return diagnostics;
 }

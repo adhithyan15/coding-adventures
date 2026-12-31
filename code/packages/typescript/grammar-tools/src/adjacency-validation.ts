@@ -192,24 +192,26 @@ function sameOffsetCycle(graph: ReadonlyMap<string, ReadonlySet<string>>): strin
   return undefined;
 }
 
-export function validateParserProgress(grammar: ParserGrammar): string[] {
+function reachableRules(grammar: ParserGrammar): Map<string, GrammarRule> {
   const start = grammar.rules[0];
-  if (start === undefined) return ["Parser progress check requires a start rule"];
-
+  if (start === undefined) return new Map();
   const byName = new Map(grammar.rules.map((rule) => [rule.name, rule]));
   const reachable = new Set([start.name]);
   for (const name of reachable) {
-    const rule = byName.get(name)!;
-    for (const node of nodes(rule.body)) {
+    for (const node of nodes(byName.get(name)!.body)) {
       if (node.type === "rule_reference" && byName.has(node.name)) reachable.add(node.name);
     }
   }
+  return new Map(grammar.rules.filter(({ name }) => reachable.has(name)).map((rule) => [rule.name, rule]));
+}
 
+export function validateParserProgress(grammar: ParserGrammar): string[] {
+  if (grammar.rules.length === 0) return ["Parser progress check requires a start rule"];
+  const reachable = reachableRules(grammar);
   const rules = ruleFacts(grammar);
   const edges = new Map<string, ReadonlySet<string>>();
   const issues: string[] = [];
-  for (const rule of grammar.rules) {
-    if (!reachable.has(rule.name)) continue;
+  for (const rule of reachable.values()) {
     edges.set(rule.name, callsBeforeToken(rule.body, rules));
     for (const node of nodes(rule.body)) {
       if (node.type !== "repetition" && node.type !== "one_or_more" && node.type !== "separated_repetition") continue;
@@ -223,6 +225,99 @@ export function validateParserProgress(grammar: ParserGrammar): string[] {
   const cycle = sameOffsetCycle(edges);
   if (cycle !== undefined) {
     issues.push("Rules can recurse at the same token offset: " + cycle.join(" -> "));
+  }
+  return issues;
+}
+
+interface Width {
+  /** Maximum tokens consumed on a successful match. */
+  readonly consumed: number;
+  /** Maximum distance inspected, including failed probes. */
+  readonly inspected: number;
+}
+
+function predicateWidth(
+  root: GrammarElement,
+  rules: ReadonlyMap<string, GrammarRule>,
+  overflow: Width,
+  memo: Map<GrammarElement, Width>,
+): Width {
+  type Frame = { readonly node: GrammarElement; readonly expanded: boolean };
+  const pending: Frame[] = [{ node: root, expanded: false }];
+  const active = new Set<GrammarElement>();
+  while (pending.length > 0) {
+    const { node, expanded } = pending.pop()!;
+    if (memo.has(node)) continue;
+    if (node.type === "repetition" || node.type === "one_or_more" || node.type === "separated_repetition") {
+      memo.set(node, overflow);
+      continue;
+    }
+    if (node.type === "literal" || node.type === "token_reference") {
+      memo.set(node, { consumed: 1, inspected: 1 });
+      continue;
+    }
+    if (node.type === "adjacency_predicate") {
+      const after = node.predicate === "space_after_next" || node.predicate === "no_space_after_next";
+      memo.set(node, { consumed: 0, inspected: after ? 2 : 1 });
+      continue;
+    }
+
+    const target = node.type === "rule_reference" ? rules.get(node.name) : undefined;
+    if (node.type === "rule_reference" && target === undefined) {
+      memo.set(node, overflow);
+      continue;
+    }
+    const parts = target === undefined ? children(node) : [target.body];
+    if (!expanded) {
+      if (active.has(node)) {
+        // A recursive operand has no statically certified width. Every
+        // open frame depends on it, even when other alternatives terminate.
+        for (const item of active) memo.set(item, overflow);
+        return overflow;
+      }
+      active.add(node);
+      pending.push({ node, expanded: true });
+      for (const child of parts) pending.push({ node: child, expanded: false });
+      continue;
+    }
+
+    active.delete(node);
+    let consumed = 0;
+    let inspected = 0;
+    for (const child of parts) {
+      const width = memo.get(child)!;
+      if (node.type === "sequence") {
+        inspected = Math.max(inspected, Math.min(overflow.inspected, consumed + width.inspected));
+        consumed = Math.min(overflow.consumed, consumed + width.consumed);
+      } else {
+        inspected = Math.max(inspected, width.inspected);
+        consumed = Math.max(consumed, width.consumed);
+      }
+    }
+    if (node.type === "positive_lookahead" || node.type === "negative_lookahead") consumed = 0;
+    memo.set(node, { consumed, inspected });
+  }
+  return memo.get(root)!;
+}
+
+/** Check explicit predicates before executable emission. Distances are
+ * measured in the backend's indexed token view. The backend must provide
+ * indexed trivia lookup for adjacency and separately prove LL(k) choices. */
+export function validatePredicateLookahead(grammar: ParserGrammar, maximum: number): string[] {
+  if (!Number.isSafeInteger(maximum) || maximum < 1) {
+    return ["Maximum predicate lookahead must be a positive safe integer"];
+  }
+  const rules = reachableRules(grammar);
+  const overflow = { consumed: maximum + 1, inspected: maximum + 1 };
+  const memo = new Map<GrammarElement, Width>();
+  const issues: string[] = [];
+  for (const rule of rules.values()) {
+    for (const node of nodes(rule.body)) {
+      if (node.type !== "positive_lookahead" && node.type !== "negative_lookahead" && node.type !== "adjacency_predicate") continue;
+      if (predicateWidth(node, rules, overflow, memo).inspected <= maximum) continue;
+      issues.push(`Line ${rule.lineNumber}: Rule '${rule.name}' has a predicate exceeding ${maximum} tokens of lookahead`);
+      break;
+    }
   }
   return issues;
 }

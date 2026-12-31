@@ -58,5 +58,5 @@ test("the canonical Warrant token and parser catalogues satisfy the progress che
   const root = new URL("../../../../grammars/warrant/", import.meta.url);
   const catalogue = parseTokenGrammar(readFileSync(new URL("warrant.tokens", root), "utf8"));
   const grammar = parseParserGrammar(readFileSync(new URL("warrant.grammar", root), "utf8"));
-  assert.deepEqual(validateParserGrammar(grammar, tokenNames(catalogue), { requireTokenProgress: true }), []);
+  assert.deepEqual(validateParserGrammar(grammar, tokenNames(catalogue), { requireTokenProgress: true, maxPredicateLookahead: 2 }), []);
 });
