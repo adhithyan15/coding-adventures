@@ -23,6 +23,31 @@ F32 values in [−32, 32]. It returns three little-endian byte vectors in graph
 input order. Direct graph consumers must enforce the same numeric and length
 bounds.
 
+## Opt-in probability output
+
+`build_batched_causal_attention_with_probabilities` exposes the
+normalized probabilities already used by the context contraction.
+The returned descriptor names the `probabilities` tensor alongside
+the existing forward graph and its query, key, value, and context
+bindings. Its output order is context followed by probabilities.
+The default builder continues to return context alone with the same
+graph and binding order.
+
+The probability output is row-major F32 `[B,T,T]`. Index
+`(batch*T + query)*T + key` identifies the weight used for that value.
+An eligible query has a nonnegative probability row whose weights
+sum to one within native F32 tolerance. Masked keys and wholly
+padded queries have bitwise positive-zero probabilities. Probability
+readback uses the existing validated input dimensions, finite value
+domain, causal mask, and stable normalization.
+
+The additional output aliases an existing tensor. It changes no
+operation or tensor descriptor and adds at most 32 KiB of graph
+readback. A caller requesting both outputs accepts them together
+after successful dispatch and both valid readbacks. The builder
+describes output bindings; the execution caller controls readback
+and error handling.
+
 ## Causal computation
 
 Reshape and broadcast both query and key inputs into
