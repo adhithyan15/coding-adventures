@@ -293,3 +293,27 @@ omitting even-cell sandwich bit 17 from R leaves the original all-one
 accumulator instead of the independently expected `2^53-1`. Each control
 changes only accumulator and must localize there. This is a finite software
 one-step conformance check, not a physical hardware claim.
+
+## Direct long-word accessor frames
+
+Exercise the public `read_long` and `write_long` APIs in both simulator
+engines independently of instruction decoding. For each even address `2*k`,
+`k=0..511`, define `junior=(1-(k mod 2))*131072+k+1`, `senior=65536+k`,
+and `W=senior*262144+junior`. Seed the even cell's bit 17 opposite the bit 17
+requested by `junior`, while preserving other legal sentinel bits. The complete
+literal input frame has distinct legal memory sentinels, nonzero registers and
+peripherals, and an explicit loaded extent. After writing W, the independent
+frame oracle expects only the aligned pair to become `memory[2*k]=junior` and
+`memory[2*k+1]=senior`; reading the even address returns exactly W.
+
+For odd addresses 1 through 1021, reading and zero-writing must return
+`MisalignedLongAddress` and preserve the entire committed frame. At address
+1023, both APIs report `InvalidAddress` because the bounds check precedes
+parity. Each engine and each public API therefore
+has 512 successful even accesses, 511 in-range odd alignment errors, and
+terminal address errors. This direct API contract is separate from instruction
+`1023D`, whose decoder folds the encoded address to the even/odd pair.
+
+Use the same full-frame comparator for two isolated controls: a typed rejection
+with a leaked zero into the even neighbor, and a write that omits requested bit
+17. The matrix is finite accessor conformance, not a physical-hardware claim.
