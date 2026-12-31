@@ -41,6 +41,8 @@
 
 #![warn(rust_2018_idioms)]
 
+mod contention_forecast;
+
 mod placement;
 mod graph;
 mod validate;
@@ -48,6 +50,10 @@ mod dump;
 mod wire;
 mod placement_score;
 
+pub use contention_forecast::{
+    ContentionForecast, ContentionForecastError, ContentionInputs, FloorComponent,
+    TransferCalibration, TransferGroupId, TransferGroupWork, TransferRoute,
+};
 pub use placement::{
     BufferId, ExecutorId, KernelId, OpTiming, PlacedConstant, PlacedOp, PlacedTensor, Residency,
     CPU_EXECUTOR,

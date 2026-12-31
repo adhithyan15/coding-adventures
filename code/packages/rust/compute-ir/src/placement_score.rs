@@ -121,9 +121,9 @@ struct Buffer {
 }
 
 #[derive(Clone, Copy)]
-struct TimingNode {
-    complete_ns: u64,
-    predecessor: Option<usize>,
+pub(crate) struct TimingNode {
+    pub(crate) complete_ns: u64,
+    pub(crate) predecessor: Option<usize>,
 }
 
 struct Analysis<'a> {
@@ -396,12 +396,12 @@ impl<'a> Analysis<'a> {
         estimate: u64,
         predecessor: Option<usize>,
     ) -> Result<(), PlacementScoreError> {
-        let ready_ns = predecessor.map_or(0, |p| self.timing_nodes[p].unwrap().complete_ns);
-        let complete_ns = sum(estimate, ready_ns, "critical path time", Some(index))?;
-        self.timing_nodes[index] = Some(TimingNode {
-            complete_ns,
+        self.timing_nodes[index] = Some(weighted_node(
+            &self.timing_nodes,
+            index,
+            estimate,
             predecessor,
-        });
+        )?);
         self.last_on_critical_path = self.longer(self.last_on_critical_path, Some(index));
         self.score.op_estimates_ns[index] = Some(estimate);
         let serial = self.score.serial_estimated_ns.unwrap_or_default();
@@ -410,13 +410,32 @@ impl<'a> Analysis<'a> {
     }
 
     fn longer(&self, first: Option<usize>, second: Option<usize>) -> Option<usize> {
-        first.into_iter().chain(second).max_by_key(|&index| {
-            (
-                self.timing_nodes[index].unwrap().complete_ns,
-                std::cmp::Reverse(index),
-            )
-        })
+        longer_path(&self.timing_nodes, first, second)
     }
+}
+
+pub(crate) fn weighted_node(
+    nodes: &[Option<TimingNode>],
+    index: usize,
+    duration: u64,
+    predecessor: Option<usize>,
+) -> Result<TimingNode, PlacementScoreError> {
+    let ready_ns = predecessor.map_or(0, |p| nodes[p].unwrap().complete_ns);
+    Ok(TimingNode {
+        complete_ns: sum(duration, ready_ns, "critical path time", Some(index))?,
+        predecessor,
+    })
+}
+
+pub(crate) fn longer_path(
+    nodes: &[Option<TimingNode>],
+    first: Option<usize>,
+    second: Option<usize>,
+) -> Option<usize> {
+    first
+        .into_iter()
+        .chain(second)
+        .max_by_key(|&index| (nodes[index].unwrap().complete_ns, std::cmp::Reverse(index)))
 }
 
 fn sum(

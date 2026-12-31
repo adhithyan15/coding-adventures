@@ -52,6 +52,18 @@ first-class:
 - Backends just execute what the placed IR says — no clever
   driver-level decisions about when to copy.
 
+## Measured contention forecast
+
+`graph.contention_forecast(&inputs)?` combines measured Compute durations
+with copy durations modeled from caller-supplied bandwidth and launch costs.
+It reports the dependency path, each executor's Compute work, and the total
+copy work in each caller-defined transfer group.
+
+The floor is the largest of these components, with ties preserved. The model
+assumes one serialized Compute stream per executor and one copy stream per
+group. Distinct streams can overlap. Keep the graph used for observation so
+the forecast can verify the exact event bindings.
+
 ## A worked example
 
 ```rust
