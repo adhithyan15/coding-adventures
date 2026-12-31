@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/behavior-tree2d",
-  "source_digest": "30fbfa08157ff1682d2041f21be834c463efb0a714adf0920dd28ffe5fee48ab",
+  "source_digest": "04aa8309c8da215e2cafbeb15d0a69be9455ca0ea28c0d777f665fd136b391d8",
   "manifest_digest": "c6f94a4d4751e9cf429f42c6c998d72f4602c00eefbac9645fb5f5eb0a8c7955",
   "declared_effects": [],
   "entry_points": [

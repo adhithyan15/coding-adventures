@@ -336,3 +336,21 @@ fn all_compare_ops_work() {
         assert_eq!(op.eval(lhs, rhs), expected);
     }
 }
+
+#[test]
+fn add_sequence_and_selector_atomic_at_max_nodes() {
+    let mut tree = BehaviorTree::new();
+    for i in 0..MAX_NODES {
+        tree.add_action(i as u32).unwrap();
+    }
+    let before = tree;
+    let before_digest = tree_digest(&tree);
+
+    assert_eq!(tree.add_sequence(&[0, 1]), Err(BtError::NodeLimitExceeded));
+    assert_eq!(tree, before);
+    assert_eq!(tree_digest(&tree), before_digest);
+
+    assert_eq!(tree.add_selector(&[0, 1]), Err(BtError::NodeLimitExceeded));
+    assert_eq!(tree, before);
+    assert_eq!(tree_digest(&tree), before_digest);
+}

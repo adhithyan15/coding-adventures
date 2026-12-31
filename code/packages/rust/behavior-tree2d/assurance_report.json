@@ -150,11 +150,85 @@
       "status": "excluded"
     },
     {
+      "cwe": 476,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "NULL Pointer Dereference",
+      "reason": "safe Rust: static analyzer proved no unsafe blocks and no FFI reachability; no raw pointer dereferences",
+      "status": "excluded"
+    },
+    {
+      "cwe": 190,
+      "evidence": [
+        "analyzer::no-unsafe-or-ffi",
+        "effect-certificate::proved"
+      ],
+      "name": "Integer Overflow to Buffer Boundary",
+      "reason": "safe Rust: checked/saturating arithmetic on cooldowns, bounds-checked array indexing, and fixed-capacity limits prevent overflow-driven memory corruption",
+      "status": "excluded"
+    },
+    {
+      "cwe": 78,
+      "evidence": [
+        "capability-audit::proc-empty"
+      ],
+      "name": "OS Command Injection",
+      "reason": "pure computation: package declares no process execution capability",
+      "status": "excluded"
+    },
+    {
+      "cwe": 89,
+      "evidence": [
+        "capability-audit::no-database-sinks"
+      ],
+      "name": "SQL Injection",
+      "reason": "pure computation: package has no database or SQL sinks",
+      "status": "excluded"
+    },
+    {
+      "cwe": 22,
+      "evidence": [
+        "capability-audit::fs-empty"
+      ],
+      "name": "Path Traversal",
+      "reason": "pure computation: package declares no filesystem capability",
+      "status": "excluded"
+    },
+    {
+      "cwe": 79,
+      "evidence": [
+        "capability-audit::ui-empty"
+      ],
+      "name": "Cross-Site Scripting (XSS)",
+      "reason": "pure computation: package produces no HTML/DOM or UI output",
+      "status": "excluded"
+    },
+    {
+      "cwe": 94,
+      "evidence": [
+        "capability-audit::banned-constructs-clean"
+      ],
+      "name": "Code Injection / Eval",
+      "reason": "pure computation: static analyzer verified zero dynamic code generation or eval constructs",
+      "status": "excluded"
+    },
+    {
+      "cwe": 116,
+      "evidence": [
+        "unverified::ast-audit::no-protocol-sinks"
+      ],
+      "name": "Improper Output Encoding",
+      "reason": "pure computation: package emits only fixed-format GBT1 binary snapshots and pure integer structs [attestation not machine-checked by any tool]",
+      "status": "excluded"
+    },
+    {
       "cwe": 117,
       "evidence": [
-        "capability-audit::no-log-sinks"
+        "capability-audit::stdout-empty"
       ],
-      "name": "Improper Output Neutralization for Logs",
+      "name": "Log Injection",
       "reason": "pure computation: package declares no stdout or logging capabilities; analyzer verified zero log sinks",
       "status": "excluded"
     },
@@ -207,6 +281,15 @@
       "name": "Observable Timing Discrepancy",
       "reason": "not applicable: no secret operands; non-cryptographic pure-integer 2D behavior tree engine and GBT1 snapshot codec. Recorded as an unapproved exemption because the registry defines no safe subset for CWE-208.",
       "status": "exemption"
+    },
+    {
+      "cwe": 330,
+      "evidence": [
+        "capability-audit::rand-empty"
+      ],
+      "name": "Use of Insufficiently Random Values",
+      "reason": "pure computation: package is 100% deterministic and declares no OS rand capability",
+      "status": "excluded"
     },
     {
       "cwe": 327,

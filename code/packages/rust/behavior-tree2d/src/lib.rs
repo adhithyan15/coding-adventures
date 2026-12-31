@@ -545,6 +545,9 @@ impl BehaviorTree {
 
     /// Appends a [`NodeKind::Sequence`] node and returns its index.
     pub fn add_sequence(&mut self, children: &[u8]) -> Result<u8, BtError> {
+        if self.node_count as usize >= MAX_NODES {
+            return Err(BtError::NodeLimitExceeded);
+        }
         let (first_child, child_count) = self.push_children(children)?;
         self.push_node(NodeKind::Sequence {
             first_child,
@@ -554,6 +557,9 @@ impl BehaviorTree {
 
     /// Appends a [`NodeKind::Selector`] node and returns its index.
     pub fn add_selector(&mut self, children: &[u8]) -> Result<u8, BtError> {
+        if self.node_count as usize >= MAX_NODES {
+            return Err(BtError::NodeLimitExceeded);
+        }
         let (first_child, child_count) = self.push_children(children)?;
         self.push_node(NodeKind::Selector {
             first_child,
