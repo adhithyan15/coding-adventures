@@ -238,6 +238,24 @@ it avoids the intermediate rounding. This matters for numerical stability
 in ML training (gradient computation).
 ```
 
+#### Two nonzero subnormal multiplicands in Rust FMA
+
+For a format with `m` explicit fraction bits and exponent bias `bias`,
+the least subnormal has value `q = 2^(1 - bias - m)`. Every nonzero
+subnormal has magnitude at most `(2^m - 1)q`. Therefore when both
+multiplicands are subnormal, `|a * b| / q < 2^(m + 1 - bias)`, which
+is below half a least-subnormal unit for FP32, FP16, and BF16.
+
+After the special-value checks, the direct and pipelined Rust FMA paths
+use this bound when both multiplicands are nonzero subnormals. A nonzero
+finite addend is already on a representable point whose nearest different
+point is at least one least-subnormal unit away. The tiny product cannot
+move it across a rounding boundary, so the output retains the addend's
+bits. A zero addend yields signed zero with the product's sign, regardless
+of the sign of that addend. An exact zero multiplicand follows the ordinary
+signed-zero special case. For example, FP32 `00000001 × 00000001 + 3f800000`
+yields `3f800000`.
+
 ## Dependencies
 
 - `coding-adventures-logic-gates` — AND, OR, XOR, NOT for all bit operations
