@@ -79,6 +79,16 @@ impl Device for ConsoleDevice {
 }
 
 impl ConsoleDevice {
+    /// Bytes currently waiting in the output FIFO.
+    pub const fn output_len(state: ConsoleState) -> u16 {
+        state.out_len
+    }
+
+    /// Bytes currently waiting in the input FIFO.
+    pub const fn input_len(state: ConsoleState) -> u16 {
+        state.in_len
+    }
+
     /// Store one byte: append to the output FIFO, or refuse when full.
     /// The caller still owns draining: a refusal is backpressure, never
     /// silent loss.
