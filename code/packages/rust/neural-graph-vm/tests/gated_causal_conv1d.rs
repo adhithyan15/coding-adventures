@@ -221,6 +221,52 @@ fn sigmoid_is_finite_at_extreme_logits_and_preserves_a_normal_tail() {
 }
 
 #[test]
+fn value_activation_is_guarded_on_both_sides() {
+    let p = GatedCausalConv1dParameters {
+        kernel_size: 1,
+        dilation: 1,
+        value_weights: &[2.0],
+        value_biases: &[0.0],
+        gate_weights: &[0.0],
+        gate_biases: &[0.0],
+        readout_gains: &[1.0],
+        readout_biases: &[0.0],
+        ..simple()
+    };
+    let model = build_gated_causal_conv1d_graph(2, 1, &p).unwrap();
+    let op_by_output = |id| model.graph.ops.iter().find(|op| op.output() == id).unwrap();
+    let literal_values = |id| {
+        let Op::Const { constant, .. } = op_by_output(id) else {
+            panic!("clamp operand must be a literal");
+        };
+        decode(&model.graph.constants[*constant as usize].bytes)
+    };
+    let tanh_input = model
+        .graph
+        .ops
+        .iter()
+        .find_map(|op| match op {
+            Op::Tanh { input, .. } => Some(*input),
+            _ => None,
+        })
+        .unwrap();
+    let Op::Min { lhs, rhs, .. } = op_by_output(tanh_input) else {
+        panic!("value Tanh must receive an upper-bounded argument");
+    };
+    assert_eq!(literal_values(*rhs), [10.0; 2]);
+    let Op::Max { rhs, .. } = op_by_output(*lhs) else {
+        panic!("value Tanh must receive a lower-bounded argument");
+    };
+    assert_eq!(literal_values(*rhs), [-10.0; 2]);
+
+    let x = f32::from_bits(0x41b30833);
+    let inputs = encode_causal_conv1d_inputs(2, 1, 1, &[x, -x]).unwrap();
+    let result = run_graph_on_cpu(&model.graph, &inputs).unwrap();
+    assert_eq!(decode(&result[0]), [0.5, -0.5]);
+    assert_eq!(decode(&result[1]), [0.5, 0.5]);
+}
+
+#[test]
 fn frozen_bytes_and_checked_preflight() {
     let original = simple();
     let mut weights = [-0.2, 0.7, 0.9];
@@ -342,7 +388,7 @@ fn exact_maximum_graph_resource_bounds() {
         readout_biases: &[-32.0; 8],
     };
     let model = build_gated_causal_conv1d_graph(256, 32, &p).unwrap();
-    assert_eq!(model.graph.ops.len(), 1286);
+    assert_eq!(model.graph.ops.len(), 1352);
     assert_eq!(
         model
             .graph
@@ -350,6 +396,6 @@ fn exact_maximum_graph_resource_bounds() {
             .iter()
             .map(|tensor| tensor.shape.byte_size(tensor.dtype).unwrap())
             .sum::<u64>(),
-        10_723_328
+        11_280_384
     );
 }
