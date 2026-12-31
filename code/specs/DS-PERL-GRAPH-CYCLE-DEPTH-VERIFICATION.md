@@ -1,0 +1,20 @@
+# DS Perl Graph cycle depth verification
+
+Issue: [#24458](https://github.com/adhithyan15/coding-adventures/issues/24458). Source parent: `warehouse/perl-graph-bipartite-main-84a0@4ca7a796e92e36b072ec10ec5ff76d4e3e0058e0`, tree `32cf61e6d077f47b1f7ff61e07ae8157cf20805c`; `Graph.pm@f60715511acfc27c84a6a7d3f2a8f491a96dbdb3`. This is a stacked follow-up to #24457, not a change to its bipartite query.
+
+## Source contract
+
+The public `has_cycle` query uses recursive `_visit_cycle` on an undirected graph. The issue's bounded old-source control builds an 8,192-edge zero-weight acyclic list path under Perl 5.40.1, a 64 KiB shell stack and `ulimit -c 0`. It returns the correct false result but emits `Deep recursion`; it did not crash or return a wrong result. Run one byte-identical driver on this exact parent and on the new source, recording output and exit codes.
+
+Replace recursive DFS with an explicit stack of frames containing node, parent, sorted-neighbor list and cursor. Color visited nodes when a frame is pushed. Resume each frame after a child completes so traversal order and parent-edge behavior match the old implementation. Keep `has_cycle` Boolean, read-only, and component-wise for both adjacency representations. An undirected self-loop or any odd or even cycle returns true; a path, tree, isolated node, or empty graph returns false. Zero-weight edges count as present. Perl string-key identity, including `""` and `"0"`, follows the existing graph contract. Unexpected lookup failures must propagate, not become false. Matrix neighbor lookup scans a row; do not assert unconditional linear time for both representations.
+
+## Independent verification
+
+- Extend the package tests in a separate cycle-focused file. Exercise empty, isolated, disconnected, self-loop, triangle, even cycle, zero-weight edges, false-looking labels, removal/re-addition and repeated read-only queries in both representations. Compare observable node, edge and property snapshots before and after.
+- Use a test-owned canonical undirected edge set and union-find oracle, independent of production DFS and neighbor traversal. Enumerate every undirected edge subset including loops on at most four vertices (1,099 subsets through sizes zero to four). Seeded add/remove replay maintains separate model state, prints seed/history/step/repr on failure, and sends both actual production and a fabricated wrong result through the same acceptance predicate.
+- Compare old warning and new absence of that warning on the same bounded deep-path driver, stack limit, Perl version and timeout; do not generalize to all possible depths or memory conditions. Run official package `prove`/MakeMaker tests and a copied installed-module consumer outside the source tree. Report package coverage only if instrumentation is available.
+- If practical, cross-check only the finite union-find model against an independent finite cycle-presence encoding. Such a result does not prove Perl source or unbounded graphs.
+
+## Documentation and release
+
+The parent already has a registered, byte-exact `CHANGELOG.d` migration with ranks 00010, 00020 and 00030. Add a free rank 00040 shard and narrow README update; audit main, open PRs and relevant warehouse refs before staging. Do not alter the registry, earlier ranks or generated monolith. Run compiled doc-shard/global policy, full guarded Vitest, CI-S20 and unit tests, boundary, corpus and validated normal plans on exact feature and receipt trees, with optional build-tool flags reported from executed plans. Simulate clean integration with the parent and the guard/corpus prerequisites where applicable. Obtain independent exact-tree, security, and CI-S19 scan/remote reviews. Publish via the documented warehouse push only after review. The designated parent `/root/ts_hashset_delivery` alone posts a formal queue request; CI-S19 stacked-child release policy requires the bipartite parent to merge and this child to restack before admission. Hosted CI and unexecuted platforms remain pending.
