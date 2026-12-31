@@ -611,3 +611,100 @@ fn c_collate_oracle_rejects_missed_carry_and_sandwich_bit_controls() {
         Some("accumulator")
     );
 }
+
+#[test]
+fn paired_signed_multiply_sequence_matches_literal_traces_and_frames() {
+    let program = [0x150c9, 0x1e0cd, 0x1f0cd, 0x160cd, 0x0d000];
+    let mut memory = Box::new([0; 1024]);
+    memory[..program.len()].copy_from_slice(&program);
+    // Long words use an 18-bit junior cell and a 17-bit senior cell.
+    memory[100..104].copy_from_slice(&[0, 512, 0, 130_560]);
+    let initial = EdsacState {
+        memory,
+        scr: 0,
+        order_tank: 0,
+        accumulator: [0; 5],
+        multiplier: [0; 3],
+        multiplicand: [0; 3],
+        multiplicand_length: Length::Short,
+        input: vec![],
+        input_cursor: 0,
+        output: vec![],
+        last_output: 0,
+        halted: false,
+        loaded_origin: 0,
+        loaded_words: program.len(),
+    };
+    let mut functional = EdsacSimulator::new();
+    let mut gate = EdsacGateLevel::new();
+    functional.restore(&initial).unwrap();
+    gate.restore(&initial).unwrap();
+    assert_eq!(first_difference(&functional.state(), &initial), None);
+    assert_eq!(first_difference(&gate.state(), &initial), None);
+
+    let h = [128, 0, 0];
+    let r = [32_640, 0, 0];
+    let collated = 1_u128 << 63;
+    let product_magnitude = 1_u128 << 56;
+    // C adds (H & R) << 36. V adds 4*H*R and N adds its opposite.
+    let checkpoints = [
+        (Opcode::H, "H", 100, 0, h),
+        (Opcode::C, "C", 102, collated, r),
+        (Opcode::V, "V", 102, collated - product_magnitude, h),
+        (Opcode::N, "N", 102, collated, h),
+    ];
+    for (pc, (opcode, mnemonic, address, accumulator, multiplicand)) in
+        checkpoints.into_iter().enumerate()
+    {
+        let expected_trace = StepTrace {
+            pc_before: pc,
+            pc_after: pc + 1,
+            instruction: program[pc],
+            opcode,
+            address,
+            length: Length::Long,
+            mnemonic: mnemonic.into(),
+            description: format!("{mnemonic} {address}D"),
+            io_code: None,
+        };
+        let mut expected = initial.clone();
+        expected.scr = pc + 1;
+        expected.order_tank = program[pc];
+        expected.accumulator = accumulator_digits(accumulator);
+        expected.multiplier = h;
+        expected.multiplicand = multiplicand;
+        expected.multiplicand_length = Length::Long;
+
+        assert_eq!(
+            functional.step().unwrap(),
+            expected_trace,
+            "functional {mnemonic} trace"
+        );
+        assert_eq!(
+            first_difference(&functional.state(), &expected),
+            None,
+            "functional {mnemonic} frame"
+        );
+        assert_eq!(
+            gate.step().unwrap(),
+            expected_trace,
+            "gate {mnemonic} trace"
+        );
+        assert_eq!(
+            first_difference(&gate.state(), &expected),
+            None,
+            "gate {mnemonic} frame"
+        );
+
+        if opcode == Opcode::V {
+            // Opposite sign errors in V and N can cancel, so reject the V frame itself.
+            let mut wrong_sign = expected.clone();
+            wrong_sign.accumulator = accumulator_digits(collated + product_magnitude);
+            assert_eq!(
+                first_difference(&wrong_sign, &expected).as_deref(),
+                Some("accumulator"),
+                "wrong-sign V frame"
+            );
+        }
+    }
+}
