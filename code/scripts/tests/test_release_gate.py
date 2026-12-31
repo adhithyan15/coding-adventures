@@ -575,6 +575,27 @@ class ArtifactTests(unittest.TestCase):
             self.assertEqual(rg.check_artifact(members, b"R2", b"A")["status"], "fail")
             self.assertEqual(rg.check_artifact(members, b"R", b"stale")["status"], "fail")
 
+    def test_inspection_preserves_explicit_package_directories(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            artifact = Path(tmp) / "package.tgz"
+            with tarfile.open(artifact, "w:gz") as tar:
+                for name in ("package", "package/empty", "package/dist"):
+                    entry = tarfile.TarInfo(name)
+                    entry.type = tarfile.DIRTYPE
+                    tar.addfile(entry)
+                for name, payload in (
+                    ("package/dist/index.js", b"export {};"),
+                    ("package/inferred/module.mjs", b"export {};"),
+                ):
+                    entry = tarfile.TarInfo(name)
+                    entry.size = len(payload)
+                    tar.addfile(entry, io.BytesIO(payload))
+
+            inspected = rg.inspect_artifact(artifact, expected_root="package")
+            self.assertEqual(inspected.directories, frozenset({"empty", "dist"}))
+            self.assertEqual(set(inspected.members), {"dist/index.js", "inferred/module.mjs"})
+            self.assertEqual(rg.artifact_members(artifact), inspected.members)
+
     def test_npm_rebuild_accepts_only_exact_packed_bytes(self) -> None:
         def archive(entries: list[tuple[str, bytes, int]]) -> bytes:
             stream = io.BytesIO()

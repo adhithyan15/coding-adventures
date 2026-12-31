@@ -932,6 +932,7 @@ class InspectedArtifact:
     sha256: str
     length: int
     modes: dict[str, int]
+    directories: frozenset[str] = frozenset()
 
 
 @contextmanager
@@ -1216,7 +1217,13 @@ def _inspect_archive_input(root, source) -> InspectedArtifact:
         if not out:
             raise GateError("ARTIFACT", "empty artifact")
         assert raw.digest is not None
-        return InspectedArtifact(out, raw.digest.hexdigest(), raw.length, modes)
+        # A downstream layout check must see explicit empty directories too.
+        # Inferred ancestors are already recoverable from the member paths.
+        directories = frozenset(
+            path[len(root) + 1:] for path, state in paths.items()
+            if state is True and path != root
+        )
+        return InspectedArtifact(out, raw.digest.hexdigest(), raw.length, modes, directories)
     except GateError:
         raise
     except (OSError, EOFError, ValueError, UnicodeError, tarfile.TarError, zlib.error):
