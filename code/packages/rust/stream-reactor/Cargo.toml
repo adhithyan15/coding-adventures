@@ -8,3 +8,7 @@ license = "MIT"
 [dependencies]
 transport-platform = { path = "../transport-platform" }
 
+# Tests only: a client that closes with a reset (zero linger time).
+[target.'cfg(unix)'.dev-dependencies]
+socket2 = "0.5"
+

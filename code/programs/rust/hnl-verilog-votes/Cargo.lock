@@ -64,9 +64,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-bricks-io"
+version = "0.3.0"
+dependencies = [
+ "hnl-bricks-comb",
+ "hnl-bricks-mem",
+ "hnl-builder",
+]
+
+[[package]]
 name = "hnl-bricks-mem"
 version = "0.1.1"
 dependencies = [
+ "coding_adventures_sha256",
  "hnl-bricks-comb",
  "hnl-builder",
 ]
@@ -99,6 +109,9 @@ version = "0.1.0"
 dependencies = [
  "bit-blaster",
  "hnl-aig",
+ "hnl-bricks-io",
+ "hnl-bricks-mem",
+ "hnl-builder",
  "hnl-flat",
  "hnl-verilog",
  "ingot4-netlist",

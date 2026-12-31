@@ -53,7 +53,8 @@
 //     direction is a coin toss (34% draw both flags upper-left to lower-right);
 //     ौ's most common form is three strokes in only 42%.
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, it } from "@coding-adventures/test-bootstrap";
+import { expect } from "../support/expect.ts";
 import {
   DUCTUS,
   ductusKey,

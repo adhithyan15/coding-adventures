@@ -1,12 +1,42 @@
 # `hnl-bricks-io`
 
-The timing and peripheral brick family for [`hnl-builder`](../hnl-builder).  It starts with one
-brick, **`vga-timing`**, the line and frame counters of a VGA signal (ING05 slice B14, see
-`code/specs/ING05-ingot-brick-kit-v1.md`).
+The timing and peripheral brick family for [`hnl-builder`](../hnl-builder) (ING05, see
+`code/specs/ING05-ingot-brick-kit-v1.md`): **`vga-timing`** (slice B14), the line and frame
+counters of a VGA signal, the port bricks of slice B4, **`port-latch`**, **`input-sync`** and
+**`gpio`**, and the reset synchroniser of slice B9, **`reset-sync`**.
 
 | block | what it is |
 |---|---|
 | `vga_timing*` (`VgaTimingCfg`, `VgaAxis`, `VgaTimingOut`) | `h` and `v` counters with `hsync`, `vsync`, `active`, `line_end`, `frame_end` |
+| `port_latch*` (`PortLatchCfg`) | output register: `clk rst we d -> q` (and `rd` when `readback`) |
+| `input_sync*` (`InputSyncCfg`) | two flops per pin: `clk rst pin_in -> q`, two clocks late |
+| `gpio*` (`GpioCfg`, `GpioIn`, `GpioOut`) | OUT / DIR / IN register map over the two above |
+| `reset_sync*` (`ResetSyncCfg`) | `clk rst_in -> rst_out`: asserted at once, released after `stages` edges |
+
+### Reset synchroniser
+
+`stages` is 2 to 8 (anything else is a typed error).  `stages` `DFF_R` flops in a chain, fed
+with 1 and reset by `rst_in`, and one inverter: `rst_out` is high in the clock `rst_in` is high
+and falls with the `stages`-th rising edge after it.  Metastability is assumed away
+(`gate.cdc.async-input-synchronised` (proposed)), never claimed, and so are the recovery and
+removal times of the reset pins (`gate.reset.recovery-removal-met` (proposed)).  Because `rst_out` comes from a flip-flop it
+may not drive another flop's reset pin **inside** a netlist checked or simulated with the kit's cut
+model (VER18 3.5): put the brick in a wrapper around the chip.
+If the netlist already holds a different module called `reset_sync_s<stages>`, the builder
+records `ModuleExists`; nothing is instantiated in its place.
+
+### Port bricks
+
+`width` is 1 to 16 (anything else is a typed error).  The `gpio` register map, by `reg_addr`:
+`0` OUT, `1` DIR (absent when `dir = false`), `2` IN (the synchronised pin, read only), `3`
+reserved (reads 0).  `rdata` follows `reg_addr`; `sel & we` writes.  `pin_oe[i] = 0` means pin `i`
+is an input, the state after reset.
+
+```text
+   pin_in ──► [flop] ──► [flop] ──► q        input-sync: the pin reaches logic only through two flops
+```
+
+The semantics is two-valued with ideal flip-flops: nothing here is a statement about metastability.
 
 Interface: `clk rst -> h, v, hsync, vsync, active, line_end, frame_end`.  The picture is generic in
 `h_visible/front/sync/back`, the same four lengths for `v`, and the polarity of each sync pulse.
@@ -26,11 +56,12 @@ a total above 4096) are typed errors, never panics.
 ## Where it fits
 
 ```text
-gate-netlist-format <- hnl-builder <- hnl-bricks-comb <- hnl-bricks-io <- chip crates
+gate-netlist-format <- hnl-builder <- hnl-bricks-comb <- hnl-bricks-mem <- hnl-bricks-io <- chip crates
 ```
 
-It depends on `hnl-builder` and `hnl-bricks-comb` (the incrementer and the constant compare).  The
-proofs live elsewhere: `brick-proofs` (the `vga-timing` brick, its contract and receipt) and the
+It depends on `hnl-builder`, `hnl-bricks-comb` (the incrementer and the constant compare) and
+`hnl-bricks-mem` (the `register` in `port-latch`).  The proofs live elsewhere: `brick-proofs` (each
+brick's contract and receipt) and the
 independent models in `brick-models`.  This crate never depends on either.
 
 ## Usage
@@ -48,6 +79,7 @@ b.output_sig("hsync", out.hsync);
 
 ## Tests
 
-`cargo test -p hnl-bricks-io`: small configurations for two frames against in-test arithmetic, in
+`cargo test -p hnl-bricks-io`: the port bricks against plain arithmetic in every small
+configuration, inline and instance form; small configurations for two frames against in-test arithmetic, in
 inline and instance form; a full 640x480 frame; a reset in the middle of a frame; injective module
 names; hostile parameters.

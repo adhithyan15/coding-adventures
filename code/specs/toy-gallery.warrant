@@ -1,0 +1,49 @@
+-- IC19 -- the upload flow of the program rust/toy-gallery.
+--
+-- CWE classes and their exploit tests: toy-gallery.hardening.json.
+-- Operation: `ingest` with the default GalleryLimits.
+-- No evidence bindings: this document is parsed and type-checked, and
+-- rust/toy-gallery/tests/warrant_claims.rs states each row below by hand.
+-- No Warrant harness has run it against the code.
+-- Recorded, not faked: name and caption are Rust `&str`, here their UTF-8
+-- bytes; control characters in them are also refused (tests/cwe.rs), which is
+-- not stated here; an accepted upload returns a Post, here `true`.
+warrant toy_gallery v1
+  error IngestError = BAD_NAME | BAD_CAPTION | TOO_LARGE | UNKNOWN_FORMAT
+
+  model named(name: Bytes) -> Bool = len(name) <= 255
+  model captioned(caption: Bytes) -> Bool = len(caption) <= 2000
+  model sized(file: Bytes) -> Bool = len(file) <= 16777216
+
+  op ingest(name: Bytes, caption: Bytes, file: Bytes) -> Result<Bool, IngestError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels ingest:
+    name public
+    caption public
+    file public
+
+  input ingest.name:
+    hostile
+    rejects not named(name) with IngestError.BAD_NAME
+    ensures no_panic, terminates
+
+  input ingest.caption:
+    hostile
+    rejects named(name) and not captioned(caption) with IngestError.BAD_CAPTION
+    ensures no_panic, terminates
+
+  input ingest.file:
+    hostile
+    rejects named(name) and captioned(caption) and not sized(file) with IngestError.TOO_LARGE
+    rejects named(name) and captioned(caption) and len(file) < 3 with IngestError.UNKNOWN_FORMAT
+    ensures no_panic, terminates
+
+  example an_empty_file:
+    ingest(b"", b"", b"") == Err(IngestError.UNKNOWN_FORMAT)
+  example a_png_is_not_accepted:
+    ingest(b"", b"", b"89504e470d0a1a0a") == Err(IngestError.UNKNOWN_FORMAT)

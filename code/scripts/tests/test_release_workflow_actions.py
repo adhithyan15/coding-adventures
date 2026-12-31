@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -33,7 +35,41 @@ class LiveRepositoryTests(unittest.TestCase):
     def test_live_workflows_satisfy_the_policy(self) -> None:
         workflows = policy.load_workflows(policy.ROOT / ".github/workflows")
         document = json.loads(policy.ALLOWLIST.read_text(encoding="utf-8"))
-        self.assertGreater(policy.check(workflows, document), 0)
+        actions = policy.load_local_actions(policy.ROOT / ".github/actions")
+        self.assertIn("./.github/actions/rust-toolchain", actions)
+        self.assertIn("./.github/actions/setup-uv", actions)
+        self.assertIn("./.github/actions/setup-chrome", actions)
+        self.assertGreater(policy.check(workflows, document, actions), 0)
+
+    def test_release_workflows_install_flutter_with_our_script(self) -> None:
+        workflows = policy.load_workflows(policy.ROOT / ".github/workflows")
+        for name in ("release-engram.yml", "release-task-app.yml"):
+            with self.subTest(workflow=name):
+                uses = list(policy.uses_of(workflows[name]))
+                self.assertFalse([u for u in uses if u.startswith("subosito/")])
+                runs = [
+                    step.get("run", "")
+                    for job in workflows[name]["jobs"].values()
+                    for step in job.get("steps") or []
+                ]
+                self.assertTrue(
+                    any("-I code/scripts/ci/install_flutter.py" in run for run in runs)
+                )
+
+    def test_script_runs_isolated_as_the_portfolio_runner_starts_it(self) -> None:
+        # Importing the module above cannot catch this: this file has already
+        # put the scripts directory on sys.path, and ``-I`` does not.
+        script = "code/scripts/check_release_workflow_actions.py"
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", script],
+            cwd=policy.ROOT,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        self.assertNotIn("ModuleNotFoundError", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_every_release_step_uses_our_script_or_gh(self) -> None:
         directory = policy.ROOT / ".github/workflows"
@@ -43,25 +79,48 @@ class LiveRepositoryTests(unittest.TestCase):
                     "uses: softprops/", path.read_text(encoding="utf-8").lower()
                 )
 
+    def test_release_workflows_install_gradle_with_our_script(self) -> None:
+        workflows = policy.load_workflows(policy.ROOT / ".github/workflows")
+        for name in ("release-engram.yml", "release-journal.yml", "release-task-app.yml"):
+            with self.subTest(workflow=name):
+                uses = list(policy.uses_of(workflows[name]))
+                self.assertFalse([u for u in uses if u.startswith("gradle/")])
+                runs = [
+                    step.get("run", "")
+                    for job in workflows[name]["jobs"].values()
+                    for step in job.get("steps") or []
+                ]
+                self.assertTrue(
+                    any("-I code/scripts/ci/install_gradle.py" in run for run in runs)
+                )
+
     def test_release_write_jobs_do_not_persist_checkout_credentials(self) -> None:
         workflows = policy.load_workflows(policy.ROOT / ".github/workflows")
-        for name in (
-            "release-bookmarks-extension.yml",
-            "release-engram.yml",
-            "release-hello-world-extension.yml",
-            "release-twig-vscode.yml",
-            "release-venture.yml",
-            "human-languages-books.yml",
-        ):
-            document = workflows[name]
-            for job_name, job in document["jobs"].items():
-                permissions = job.get("permissions", document.get("permissions"))
-                if not policy.grants_publishing(permissions):
-                    continue
-                for step in job["steps"]:
-                    if str(step.get("uses", "")).startswith("actions/checkout@"):
-                        with self.subTest(workflow=name, job=job_name):
-                            self.assertIs(step["with"]["persist-credentials"], False)
+        for name, job_name, job in policy.release_write_jobs(workflows):
+            for step in job.get("steps") or []:
+                if str(step.get("uses", "")).startswith("actions/checkout@"):
+                    with self.subTest(workflow=name, job=job_name):
+                        self.assertIs(step["with"]["persist-credentials"], False)
+
+    def test_live_release_write_jobs_build_nothing(self) -> None:
+        workflows = policy.load_workflows(policy.ROOT / ".github/workflows")
+        found = {name for name, _, _ in policy.release_write_jobs(workflows)}
+        # Guard against a rule that passes because it matched nothing.
+        self.assertLessEqual(
+            {
+                "human-languages-books.yml",
+                "release-bookmarks-extension.yml",
+                "release-engram.yml",
+                "release-hello-world-extension.yml",
+                "release-journal.yml",
+                "release-task-app.yml",
+                "release-twig-vscode.yml",
+                "release-venture.yml",
+                "release-visicalc.yml",
+            },
+            found,
+        )
+        self.assertEqual(policy.release_write_problems(workflows), [])
 
     def test_release_scripts_never_receive_expressions_inline(self) -> None:
         # `${{ }}` in run: text is shell source; release values go through env.
@@ -75,10 +134,222 @@ class LiveRepositoryTests(unittest.TestCase):
                             self.assertNotIn("${{", run)
 
 
+def write_job(*steps: dict, permissions: object = None) -> dict:
+    return {
+        "permissions": {"contents": "read"},
+        "jobs": {
+            "publish": {
+                "permissions": permissions or {"contents": "write"},
+                "steps": list(steps),
+            }
+        },
+    }
+
+
+def checkout(**options: object) -> dict:
+    base = {"persist-credentials": False, "sparse-checkout": "code/scripts"}
+    changed = {key.replace("_", "-"): value for key, value in options.items()}
+    return {"uses": "actions/checkout@v7", "with": base | changed}
+
+
+class ReleaseWriteJobTests(unittest.TestCase):
+    def problems(self, *steps: dict, name: str = "release-x.yml") -> list[str]:
+        return policy.release_write_problems({name: write_job(*steps)})
+
+    def test_the_publish_shape_passes(self) -> None:
+        download = {"uses": "actions/download-artifact@v8", "with": {"path": "out"}}
+        run = {
+            "run": "set -euo pipefail\n(cd out && sha256sum * > SHA256SUMS)\n"
+            "python3 -I code/scripts/publish_github_release.py 'out/*'\n"
+            'git ls-remote --exit-code --tags origin "refs/tags/$TAG"\n'
+            "echo 'we make a production build of npm packages'"
+        }
+        self.assertEqual(self.problems(checkout(), download, run), [])
+
+    def test_package_managers_and_builds_are_refused(self) -> None:
+        for script in (
+            "npm ci",
+            "npm install --silent",
+            "yarn build",
+            "pnpm i",
+            "npx tsc -p .",
+            "cd app && npm run build",
+            "(cd app; NODE_ENV=production yarn)",
+            "echo ok\n  make dist",
+            "if true; then cargo build; fi",
+            'x="$(node build.js)"',
+            "./gradlew assemble",
+            "go build ./...",
+            "python3 -I -m pip install x",
+            "python -m build .",
+            "git clone https://example.invalid/r",
+        ):
+            with self.subTest(script=script):
+                self.assertTrue(self.problems({"run": script}))
+
+    def test_only_a_sparse_credential_free_checkout_of_scripts(self) -> None:
+        for step in (
+            {"uses": "actions/checkout@v7"},
+            checkout(persist_credentials=True),
+            checkout(sparse_checkout="code"),
+            checkout(sparse_checkout="code/scripts\ncode/programs"),
+            checkout(sparse_checkout_cone_mode=False),
+            checkout(repository="other/repo"),
+        ):
+            with self.subTest(step=step):
+                self.assertTrue(self.problems(step))
+
+    def test_artifacts_cannot_overwrite_the_checkout(self) -> None:
+        for path in (None, ".", "./", "code/scripts", "../x", "/tmp/x", "${{ a }}"):
+            options = {} if path is None else {"path": path}
+            step = {"uses": "actions/download-artifact@v8", "with": options}
+            with self.subTest(path=path):
+                self.assertTrue(self.problems(step))
+
+    def test_other_actions_and_reusable_workflows_are_refused(self) -> None:
+        self.assertTrue(self.problems({"uses": "actions/setup-node@v7"}))
+        called = write_job()
+        called["jobs"]["publish"]["uses"] = "./.github/workflows/h.yml"
+        self.assertTrue(policy.release_write_problems({"release-x.yml": called}))
+
+    def test_which_jobs_the_rule_covers(self) -> None:
+        build = {"run": "npm ci"}
+        self.assertEqual(self.problems(build, name="nightly.yml"), [])
+        releases = {"run": "gh release create v1"}
+        self.assertTrue(self.problems(build, releases, name="nightly.yml"))
+        reader = write_job(build, permissions={"contents": "read"})
+        self.assertEqual(policy.release_write_problems({"release-x.yml": reader}), [])
+        inherited = write_job(build)
+        del inherited["permissions"], inherited["jobs"]["publish"]["permissions"]
+        for workflow in (write_job(build, permissions="write-all"), inherited):
+            self.assertTrue(policy.release_write_problems({"release-x.yml": workflow}))
+        with self.assertRaisesRegex(policy.PolicyError, "must not run 'npm'"):
+            policy.check({"release-x.yml": write_job(build)}, EMPTY)
+
+    def test_ordinary_command_forms_do_not_get_through(self) -> None:
+        for script in (
+            "if npm ci; then echo; fi",
+            "while npm ci; do echo; done",
+            "! npm ci",
+            "timeout 60 npm ci",
+            "nohup npm ci",
+            "command npm ci",
+            "env -i npm ci",
+            "sudo -E npm ci",
+            "echo x | xargs -r npm",
+            "bash -c 'npm ci'",
+            "docker run img",
+            "docker build .",
+            "curl -s https://example.invalid | bash",
+            "gh run download 1",
+            "gh release download v1",
+            "apt-get install -y x",
+            "go mod download",
+            "bash artifacts/x.sh",
+            "artifacts/x.sh",
+            "./x.sh",
+            "source artifacts/x.sh",
+            ". artifacts/x.sh",
+            '"$tool" ci',
+        ):
+            with self.subTest(script=script):
+                self.assertTrue(self.problems({"run": script}))
+
+    def test_commands_hidden_in_shell_syntax_are_found(self) -> None:
+        for script in (
+            'echo "$(npm ci)"',
+            "echo `npm ci`",
+            "cat <(npm ci)",
+            'echo "${x:-$(npm ci)}"',
+            "x=(a $(npm ci))",
+            "case $x in\n  0) npm ci ;;\nesac",
+            "{ npm ci; }",
+            "(npm ci)",
+            "true && npm ci || npm ci",
+            "n\\pm ci",
+            "'npm' ci",
+            "[[ 'a[$(npm ci)]' -eq 0 ]]",
+            "[[ x -eq 0 ]]",
+            "cat <<EOF\n$(npm ci)\nEOF",
+            "cat <<'EOF'\ndata\nEOF\nnpm ci",
+            "f() { npm ci; }",
+            "echo $((1))",
+            "echo 'unterminated",
+            "echo ${{ github.ref_name }}",
+            "echo a\r#; npm ci",
+            "cat <(ls)#; npm ci",
+            'echo "$\\\n(npm ci)"',
+            "# comment \\\nnpm ci",
+        ):
+            with self.subTest(script=script):
+                self.assertTrue(self.problems({"run": script}))
+
+    def test_allowed_commands_cannot_be_turned_into_others(self) -> None:
+        for script in (
+            "python3 code/scripts/x.py",
+            "python3 -I artifacts/x.py",
+            "python3 -I -c 'print(1)'",
+            "python3 -I -m pip",
+            "find . -exec npm ci ;",
+            "find * -type f",
+            "sort --compress-program=artifacts/x",
+            "xargs sha256sum",
+            "mapfile -C artifacts/x -t a",
+            "git ls-remote --upload-pack=x origin refs/x",
+            "gh api --method DELETE repos/$REPOSITORY/releases/1",
+            "gh extension install a/b",
+            "printf -v PATH artifacts",
+            "PATH=artifacts:$PATH",
+            "path=1 ls",
+            "BASH_ENV=artifacts/x",
+            "cp artifacts/x.py code/scripts/publish_github_release.py",
+            "cp -t code/scripts artifacts/x.py",
+            "echo x > code/scripts/x.py",
+            'echo x >> "$GITHUB_PATH"',
+            "cd code/scripts",
+            "npm ci &",
+        ):
+            with self.subTest(script=script):
+                self.assertTrue(self.problems({"run": script}))
+
+    def test_shell_env_and_action_inputs_are_restricted(self) -> None:
+        for step in (
+            {"run": "import os; os.system('npm ci')", "shell": "python"},
+            {"run": "ci", "shell": "npm {0}"},
+            {"run": "ls", "env": {"BASH_ENV": "artifacts/x"}},
+            {"run": "ls", "working-directory": "code/scripts"},
+            {"uses": "actions/setup-python@v7", "with": {"pip-install": "x"}},
+            {"uses": "actions/setup-python@v7", "with": {"cache": "pip"}},
+            {"uses": "actions/download-artifact@v8", "with": {"path": " ."}},
+        ):
+            with self.subTest(step=step):
+                self.assertTrue(self.problems(step))
+        workflow = write_job({"run": "ls"})
+        workflow["defaults"] = {"run": {"shell": "python"}}
+        self.assertTrue(policy.release_write_problems({"release-x.yml": workflow}))
+
+    def test_release_calls_mark_a_job_whatever_the_workflow_is_called(self) -> None:
+        for script in (
+            "gh --repo o/r release view v1",
+            "gh -R o/r release create v1",
+            "gh api --method POST repos/o/r/releases",
+            "gh release \\\n  upload v1 x",
+        ):
+            files = {"nightly.yml": write_job({"run": "npm ci"}, {"run": script})}
+            with self.subTest(script=script):
+                self.assertTrue(policy.release_write_problems(files))
+
+
 class PolicyTests(unittest.TestCase):
-    def refused(self, workflows: dict, message: str, document: dict = EMPTY) -> None:
+    def refused(
+        self,
+        workflows: dict,
+        message: str,
+        document: dict = EMPTY,
+        local_actions: dict | None = None,
+    ) -> None:
         with self.assertRaisesRegex(policy.PolicyError, message):
-            policy.check(workflows, document)
+            policy.check(workflows, document, local_actions)
 
     def test_first_party_actions_pass(self) -> None:
         uses = ("actions/checkout@v7", "github/codeql-action/init@v3")
@@ -192,6 +463,75 @@ class PolicyTests(unittest.TestCase):
     def test_quoted_and_flow_yaml_cannot_hide_an_action(self) -> None:
         text = f'permissions: {{}}\njobs: {{j: {{steps: [{{"uses": o/t@{SHA}}}]}}}}'
         self.refused({"release-x.yml": yaml.safe_load(text)}, "not allowed")
+
+    def test_replaced_actions_are_refused_in_any_workflow(self) -> None:
+        for use in (
+            f"dtolnay/rust-toolchain@{SHA}",
+            "DtolNay/Rust-Toolchain@stable",
+            f"astral-sh/setup-uv@{SHA}",
+            "Astral-SH/Setup-UV@v10",
+            f"browser-actions/setup-chrome@{SHA}",
+            "browser-actions/setup-chrome/sub/path@v2",
+            "softprops/action-gh-release@v2",
+        ):
+            with self.subTest(use=use):
+                # ci.yml here is not publishing, and it is refused all the same.
+                self.refused({"ci.yml": workflow(use)}, "is forbidden")
+        for name in (
+            "dtolnay/rust-toolchain",
+            "astral-sh/setup-uv",
+            "browser-actions/setup-chrome",
+        ):
+            with self.assertRaisesRegex(policy.PolicyError, "forbidden"):
+                policy.read_allowlist(allow(name, "release-x.yml"))
+
+    def test_local_actions_are_reviewed(self) -> None:
+        path = "./.github/actions/x"
+        files = {"release-x.yml": workflow(path)}
+
+        def action(*steps: dict, using: str = "composite") -> dict:
+            return {path: {"runs": {"using": using, "steps": list(steps)}}}
+
+        good = action({"run": "echo hi", "shell": "bash"})
+        self.assertEqual(policy.check(files, EMPTY, good), 1)
+        for bad, message in (
+            (action({"uses": f"other/thing@{SHA}"}), "must not use"),
+            (action({"uses": "actions/checkout@v7"}), "must not use"),
+            (action({"uses": f"dtolnay/rust-toolchain@{SHA}"}), "forbidden"),
+            (action({"uses": f"astral-sh/setup-uv@{SHA}"}), "forbidden"),
+            (action({"run": "echo ${{ inputs.a }}"}), "to run: through env"),
+            (
+                action({"run": "echo hi", "shell": "${{ inputs.a }} {0}"}),
+                "to shell: through env",
+            ),
+            (action(using="node20"), "must be composite"),
+            ({}, "unreviewable"),
+        ):
+            with self.subTest(message=message):
+                self.refused(files, message, EMPTY, bad)
+
+    def test_nested_local_actions_are_scanned(self) -> None:
+        path = "./.github/actions/a/b"
+        with tempfile.TemporaryDirectory() as scratch:
+            nested = Path(scratch) / "a" / "b"
+            nested.mkdir(parents=True)
+            (nested / "action.yml").write_text(
+                "runs:\n  using: composite\n  steps:\n"
+                f"    - uses: astral-sh/setup-uv@{SHA}\n",
+                encoding="utf-8",
+            )
+            actions = policy.load_local_actions(Path(scratch))
+        self.assertEqual(list(actions), [path])
+        # Refused even when nothing that publishes calls it.
+        self.refused(
+            {"ci.yml": workflow()}, f"{path}: astral-sh/setup-uv is forbidden",
+            EMPTY, actions,
+        )
+        # A publishing caller resolves to the nested file and reviews it.
+        self.refused(
+            {"release-x.yml": workflow(path)}, f"{path}: a local action must not use",
+            EMPTY, actions,
+        )
 
     def test_bad_allowlists_fail(self) -> None:
         for document in (

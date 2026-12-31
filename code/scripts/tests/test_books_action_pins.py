@@ -25,7 +25,7 @@ class BooksActionPins(unittest.TestCase):
     def test_live_workflow_has_every_reviewed_immutable_identity(self):
         found = check(self.text, self.document)
         self.assertEqual(sum(found.values()), 14)
-        self.assertEqual(len(found), 8)
+        self.assertEqual(len(found), 7)
 
     def test_mutable_short_changed_dynamic_and_unknown_actions_fail(self):
         for replacement in (
@@ -210,7 +210,7 @@ class BooksActionPins(unittest.TestCase):
             ["python3", str(MODULE)], capture_output=True, text=True, check=False
         )
         self.assertEqual(good.returncode, 0, good.stderr)
-        self.assertIn("14 invocations, 8", good.stdout)
+        self.assertIn("14 invocations, 7", good.stdout)
         with tempfile.TemporaryDirectory() as root:
             fixture = Path(root) / "empty.yml"
             fixture.write_text("jobs: {}\n")

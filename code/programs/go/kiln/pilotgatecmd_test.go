@@ -97,7 +97,8 @@ func TestPilotGateJudgesFromBase(t *testing.T) {
 	work := t.TempDir()
 	base := filepath.Join(work, "base")
 	copyFiles(t, base, "code/programs/go/kiln", "code/packages/go", "code/kiln", "code/packages/typescript/lz77",
-		"code/packages/typescript/test-bootstrap", "code/packages/typescript/tsconfig.base.json",
+		"code/packages/typescript/test-bootstrap", "code/packages/typescript/pbt",
+		"code/packages/typescript/fuzz", "code/specs/contracts/lz77", "code/packages/typescript/tsconfig.base.json",
 		".github/workflows/ci.yml", ".github/workflows/kiln-pilot.yml", ".gitattributes")
 	git(t, base, "init", "-q")
 	git(t, base, "add", "-A", "-f")

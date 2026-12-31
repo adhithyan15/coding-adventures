@@ -1,0 +1,6 @@
+{
+  "package": "python/medical-training-loop",
+  "capabilities": [],
+  "justification": "Pure bounded orchestration with explicit already-scoped application callbacks; no native services or backend discovery.",
+  "version": 1
+}

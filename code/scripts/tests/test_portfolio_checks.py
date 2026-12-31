@@ -304,9 +304,16 @@ print('required guard imports use declared stdlib/repository closure')
         ci = (pc.REPO_ROOT / ".github/workflows/ci.yml").read_text()
         metadata = workflow_step(ci, "Verify repo-wide metadata contracts")
         header, run = metadata.split("        run: |\n", 1)
-        # This required step has no optional header fields in its reviewed
-        # profile. Even valid YAML suppression/conditions require re-review.
-        self.assertEqual(header.strip(), "- name: Verify repo-wide metadata contracts")
+        # Only the exact package-local selector and benchmark base are
+        # admitted before the required fail-closed command list.
+        self.assertEqual(
+            header,
+            "      - name: Verify repo-wide metadata contracts\n"
+            "        id: metadata-contracts\n"
+            "        if: needs.detect.outputs.contracts_required == 'true'\n"
+            "        env:\n"
+            "          BENCHMARK_CONTENT_DIFF_BASE: ${{ needs.detect.outputs.metadata_diff_base }}\n",
+        )
         commands = [line.strip() for line in run.splitlines()]
         self.assertEqual(commands.count("python3 code/scripts/portfolio_checks.py"), 1)
         # The directly invoked pair pins each other's activation. This is

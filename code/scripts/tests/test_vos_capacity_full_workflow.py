@@ -16,7 +16,8 @@ rules of VOS30 section 9.12.2 live:
                   (`41 1 * * 0`) and changes this test back in the same PR
     permissions   top-level `contents: read`; every job its own; `issues: write`
                   only in `report`, and nothing else there; no `actions: read`
-    pins          every action on a four-name allowlist, by 40-hex commit SHA
+    pins          every remote action on a three-name allowlist, by 40-hex commit
+                  SHA; the only local action is our rust-toolchain wrapper
     injection     NO `${{ }}` expression inside any `run:` block: everything
                   reaches a script through the step's `env:`
     integrity     one binary shared by digest; the join is called with all five
@@ -58,13 +59,16 @@ REPO = Path(__file__).resolve().parents[3]
 WORKFLOW = REPO / ".github" / "workflows" / "vos-capacity-full.yml"
 CI = REPO / ".github" / "workflows" / "ci.yml"
 
-# The four actions the workflow may use, each pinned by the SHA ci.yml uses.
+# The three remote actions the workflow may use, each pinned by the SHA ci.yml uses.
 ALLOWED_ACTIONS = {
     "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
     "actions/upload-artifact": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
     "actions/download-artifact": "9000827ccba6bdab643e8b6fd33ac0654aef8333",
-    "dtolnay/rust-toolchain": "4360b52568e2003a75bf9bc1d59f33a8e3fc893c",
 }
+# The one local action: our own rustup wrapper.  It has no SHA because it comes
+# from the checked-out commit itself (check_release_workflow_actions.py keeps it
+# from calling any other action).
+RUST_ACTION = "./.github/actions/rust-toolchain"
 # The only job-level keys the workflow may use.  Anything else (`uses` and
 # `secrets` for a reusable workflow, `container`, `services`, `environment`,
 # `env`, `defaults`, `continue-on-error`, ...) widens what a job can reach.
@@ -492,7 +496,7 @@ def rule_uses_pinned(wf: Workflow) -> list[str]:
     problems = []
     for job, step in wf.all_steps():
         uses = step.uses
-        if uses is None:
+        if uses is None or uses == RUST_ACTION:
             continue
         m = re.fullmatch(r"([\w./-]+)@([0-9a-f]{40})", uses)
         if not m:
@@ -573,7 +577,7 @@ def rule_record_shard(wf: Workflow) -> list[str]:
         problems.append("record-shard must chmod +x and recheck the binary's digest")
     if " validate " not in body:
         problems.append("record-shard must validate its output")
-    if not any(s.uses and s.uses.startswith("dtolnay/rust-toolchain") for s in shard.steps):
+    if not any(s.uses and s.uses == RUST_ACTION for s in shard.steps):
         problems.append("record-shard must install the toolchain (meta::gather runs rustc)")
     uploads = [s for s in shard.steps if s.uses and s.uses.startswith("actions/upload-artifact")]
     if len(uploads) != 1 or uploads[0].with_keys().get("name") != (
@@ -745,7 +749,7 @@ def _verify_leg(wf: Workflow, name: str, tail: str) -> list[str]:
     for needle in ("test -x /usr/bin/time", '"$GITHUB_WORKSPACE" = "$BUILD_WORKSPACE"', "chmod +x", '"$BUILD_SHA256"'):
         if needle not in body:
             problems.append(f"{name} must keep record-shard's workspace and digest steps ({needle})")
-    if not any(st.uses and st.uses.startswith("dtolnay/rust-toolchain") for st in job.steps):
+    if not any(st.uses and st.uses == RUST_ACTION for st in job.steps):
         problems.append(f"{name} must install the toolchain")
     checkouts = [st for st in job.steps if st.uses and st.uses.startswith("actions/checkout")]
     if len(checkouts) != 1 or checkouts[0].with_keys().get("fetch-depth") != "0":
@@ -971,6 +975,8 @@ class VosCapacityFullWorkflowTests(unittest.TestCase):
     def test_every_uses_is_on_the_allowlist_by_sha(self) -> None:
         # Independent of the parser: a plain regex over the raw text.
         for m in re.finditer(r"^\s*(?:-\s+)?uses:\s*(\S+)", self.text, re.M):
+            if m.group(1) == RUST_ACTION:
+                continue
             name, _, ref = m.group(1).partition("@")
             self.assertIn(name, ALLOWED_ACTIONS, m.group(0))
             self.assertEqual(ref, ALLOWED_ACTIONS[name], m.group(0))
@@ -990,7 +996,7 @@ class VosCapacityFullWorkflowTests(unittest.TestCase):
         # be present, exact, and installed wherever the probe is built or run.
         for job in ("build", "record-shard", "verify-shard", "verify-retry"):
             steps = Workflow(self.text).jobs[job].steps
-            tool = [s for s in steps if (s.uses or "").startswith("dtolnay/rust-toolchain")]
+            tool = [s for s in steps if s.uses == RUST_ACTION]
             self.assertEqual(len(tool), 1, job)
             self.assertEqual(tool[0].with_keys().get("toolchain"), '"1.100.0"')
 

@@ -1,0 +1,23 @@
+[package]
+name = "barcode-decode-1d"
+version = "0.1.0"
+edition = "2021"
+description = "Pure, bounded 1D barcode decoder: Code 128, EAN-13/8, UPC-A, Code 39, ITF and Codabar from grayscale images"
+license = "MIT"
+repository = "https://github.com/adhithyan15/coding-adventures"
+readme = "README.md"
+
+# The library has no dependencies at all: it is `no_std + alloc` and takes
+# pixels, not files or cameras. Everything below is test-only.
+[dependencies]
+
+[dev-dependencies]
+codabar = { path = "../codabar" }
+code128 = { path = "../code128" }
+code39 = { path = "../code39" }
+ean-13 = { path = "../ean-13" }
+itf = { path = "../itf" }
+upc-a = { path = "../upc-a" }
+barcode-layout-1d = { path = "../barcode-layout-1d" }
+png = { path = "../png" }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }

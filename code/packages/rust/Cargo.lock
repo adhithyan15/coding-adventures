@@ -90,6 +90,7 @@ version = "0.37.0"
 dependencies = [
  "adj-constraint-solver",
  "adj-lang",
+ "bounded-source-file",
  "cli-builder",
  "coding_adventures_sha256",
  "logic-core",
@@ -104,6 +105,7 @@ name = "adj-provenance-graph"
 version = "0.1.0"
 dependencies = [
  "adjudication-ir",
+ "cli-builder",
  "coding_adventures_bounded_json",
  "coding_adventures_sha256",
 ]
@@ -848,6 +850,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "barcode-decode-1d"
+version = "0.1.0"
+dependencies = [
+ "barcode-layout-1d",
+ "codabar",
+ "code128",
+ "code39",
+ "coding_adventures_test_bootstrap",
+ "ean-13",
+ "itf",
+ "png",
+ "upc-a",
+]
+
+[[package]]
 name = "barcode-layout-1d"
 version = "0.1.0"
 dependencies = [
@@ -1237,6 +1254,23 @@ version = "0.1.0"
 dependencies = [
  "coding_adventures_sha256",
  "coding_adventures_test_bootstrap",
+]
+
+[[package]]
+name = "board-vm-qualification-lab"
+version = "0.1.0"
+dependencies = [
+ "board-vm-bluetooth",
+ "board-vm-client",
+ "board-vm-device",
+ "board-vm-esp32",
+ "board-vm-esp32-firmware",
+ "board-vm-host",
+ "board-vm-ir",
+ "board-vm-loopback",
+ "board-vm-protocol",
+ "board-vm-runtime",
+ "board-vm-serial",
 ]
 
 [[package]]
@@ -3336,6 +3370,7 @@ version = "0.1.0"
 dependencies = [
  "grammar-tools",
  "lexer",
+ "regex",
 ]
 
 [[package]]
@@ -6273,7 +6308,7 @@ version = "0.1.0"
 
 [[package]]
 name = "data-matrix"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "barcode-2d",
  "paint-instructions",
@@ -7285,6 +7320,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gallery-corpus"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "zip",
+]
+
+[[package]]
 name = "game-anim-tick"
 version = "0.1.0"
 dependencies = [
@@ -7501,6 +7544,66 @@ name = "gc-core-capi"
 version = "0.25.0"
 dependencies = [
  "gc-core",
+ "gc-core-capi-testkit",
+ "gc-native-abi-aarch64",
+ "gc-native-abi-x86-64-sysv",
+ "gc-native-abi-x86-64-win64",
+ "gc-native-contracts",
+ "gc-native-os-linux",
+ "gc-native-os-macos",
+ "gc-native-os-windows",
+]
+
+[[package]]
+name = "gc-core-capi-testkit"
+version = "0.1.0"
+
+[[package]]
+name = "gc-native-abi-aarch64"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+]
+
+[[package]]
+name = "gc-native-abi-x86-64-sysv"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+]
+
+[[package]]
+name = "gc-native-abi-x86-64-win64"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+]
+
+[[package]]
+name = "gc-native-contracts"
+version = "0.1.0"
+
+[[package]]
+name = "gc-native-os-linux"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+ "libc",
+]
+
+[[package]]
+name = "gc-native-os-macos"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
+ "libc",
+]
+
+[[package]]
+name = "gc-native-os-windows"
+version = "0.1.0"
+dependencies = [
+ "gc-native-contracts",
 ]
 
 [[package]]
@@ -7972,11 +8075,12 @@ dependencies = [
 
 [[package]]
 name = "hnl-bricks-io"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "gate-netlist-format",
  "hardware-vm",
  "hnl-bricks-comb",
+ "hnl-bricks-mem",
  "hnl-builder",
 ]
 
@@ -7984,6 +8088,7 @@ dependencies = [
 name = "hnl-bricks-mem"
 version = "0.1.1"
 dependencies = [
+ "coding_adventures_sha256",
  "gate-netlist-format",
  "hardware-vm",
  "hnl-bricks-comb",
@@ -8045,9 +8150,13 @@ dependencies = [
 name = "html-to-layout"
 version = "0.7.0"
 dependencies = [
+ "bit-blaster",
  "browser-form-controls",
+ "cdcl-sat",
+ "coding-adventures-css-lexer",
  "coding-adventures-css-parser",
  "coding-adventures-html-parser",
+ "drat-check",
  "layout-backgrounds",
  "layout-block",
  "layout-controls",
@@ -8541,7 +8650,9 @@ version = "0.1.0"
 dependencies = [
  "coding_adventures_aes",
  "coding_adventures_ct_compare",
+ "coding_adventures_zeroize",
  "ieee802154-core",
+ "ieee802154-security",
 ]
 
 [[package]]
@@ -8717,6 +8828,10 @@ dependencies = [
 name = "image-codec-jpeg"
 version = "0.1.0"
 dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
+ "coding_adventures_test_bootstrap",
+ "drat-check",
  "dsp-dct",
  "pixel-container",
 ]
@@ -8821,6 +8936,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "image-oracle"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "gallery-corpus",
+ "pixel-container",
+]
+
+[[package]]
+name = "image-oracle-process"
+version = "0.1.0"
+dependencies = [
+ "gallery-corpus",
+ "image-oracle",
+ "pixel-container",
+ "zip",
+]
+
+[[package]]
 name = "image-point-ops"
 version = "0.2.0"
 dependencies = [
@@ -8903,6 +9037,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingot4-isa-conformance"
+version = "0.1.0"
+dependencies = [
+ "cpu-lockstep",
+ "hw-proof",
+ "ingot4-isa",
+ "ingot4-netlist",
+ "ingot4-oracles",
+ "intel4004-gatelevel",
+ "intel4004-simulator",
+]
+
+[[package]]
 name = "ingot4-netlist"
 version = "0.2.0"
 dependencies = [
@@ -8925,6 +9072,24 @@ dependencies = [
  "hnl-builder",
  "ingot4-netlist",
  "intel4004-simulator",
+]
+
+[[package]]
+name = "ingot4m-sim"
+version = "0.1.0"
+dependencies = [
+ "cpu-lockstep",
+ "ingot4-isa",
+ "intel4004-simulator",
+]
+
+[[package]]
+name = "ingot8-isa"
+version = "0.1.0"
+dependencies = [
+ "coding-adventures-intel8008-gatelevel",
+ "coding-adventures-intel8008-simulator",
+ "ingot8-isa-table-check",
 ]
 
 [[package]]
@@ -8956,6 +9121,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingotg1-lockstep"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
+ "ingotg1-isa",
+ "ingotg1-netlist",
+]
+
+[[package]]
 name = "ingotg1-netlist"
 version = "0.1.0"
 dependencies = [
@@ -8967,6 +9143,17 @@ dependencies = [
  "hnl-builder",
  "hw-proof",
  "ingotg1-isa",
+]
+
+[[package]]
+name = "ingotg1-render"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "ingotg1-isa",
+ "ingotg1-netlist",
+ "vcd-writer",
 ]
 
 [[package]]
@@ -9321,6 +9508,13 @@ version = "0.1.0"
 dependencies = [
  "irc-net-reactor",
  "jni-bridge",
+]
+
+[[package]]
+name = "isolated-run"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
@@ -10882,6 +11076,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic-host-vectors"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_bounded_json",
+ "coding_adventures_test_bootstrap",
+ "mosaic-app-conformance",
+ "mosaic-app-runtime",
+]
+
+[[package]]
 name = "mosaic-ios-project"
 version = "0.1.0"
 
@@ -10954,6 +11158,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic-semantics"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "unicode-normalize",
+]
+
+[[package]]
 name = "mosaic-vm"
 version = "0.1.0"
 dependencies = [
@@ -10965,6 +11177,19 @@ dependencies = [
  "mosaic-parser",
  "parser",
  "state-machine",
+]
+
+[[package]]
+name = "mosaic-warrant-gate"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_bounded_json",
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_warrant_grammar",
+ "mosaic-package-manifest",
+ "moslayout-compiler",
+ "mosmodel-compiler",
+ "mosstyle-compiler",
 ]
 
 [[package]]
@@ -11165,6 +11390,7 @@ name = "neural-framework"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_bounded_json",
+ "coding_adventures_sha256",
  "matrix",
 ]
 
@@ -11172,6 +11398,8 @@ dependencies = [
 name = "neural-graph-vm"
 version = "0.1.0"
 dependencies = [
+ "matrix-cpu",
+ "matrix-ir",
  "neural-network",
 ]
 
@@ -13063,6 +13291,72 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "safex-lang"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "grammar-tools",
+ "lexer",
+ "parser",
+ "regex-syntax",
+ "safex-lang",
+ "safex-vm",
+ "serde_json",
+]
+
+[[package]]
+name = "safex-pomsky"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "grammar-tools",
+ "lexer",
+ "parser",
+ "regex",
+ "safex-vm",
+ "serde_json",
+]
+
+[[package]]
+name = "safex-regex"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "regex",
+ "safex-vm",
+]
+
+[[package]]
+name = "safex-rosie"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "grammar-tools",
+ "lexer",
+ "parser",
+ "safex-vm",
+ "serde_json",
+]
+
+[[package]]
+name = "safex-std"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "safex-lang",
+]
+
+[[package]]
+name = "safex-vm"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+ "regex",
+]
 
 [[package]]
 name = "scilab-to-semantic-ir"
@@ -15113,6 +15407,7 @@ dependencies = [
 name = "stream-reactor"
 version = "0.1.0"
 dependencies = [
+ "socket2 0.5.10",
  "transport-platform",
 ]
 
@@ -16950,9 +17245,11 @@ dependencies = [
  "browser-bookmarks-file",
  "html-to-layout",
  "html-to-paint",
+ "layout-ir",
  "layout-text-measure-native",
  "mosaic-package-artifact-builder",
  "paint-vm-direct2d",
+ "text-interfaces",
  "text-native",
  "venture-browser-core",
  "venture-browser-visual-fixtures",
@@ -17268,7 +17565,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-execution"
-version = "0.9.102"
+version = "0.9.103"
 dependencies = [
  "gc-core",
  "virtual-machine",
@@ -17290,7 +17587,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-module-encoder"
-version = "0.2.13"
+version = "0.2.14"
 dependencies = [
  "wasm-leb128",
  "wasm-module-parser",
@@ -17340,7 +17637,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-validator"
-version = "0.2.95"
+version = "0.2.96"
 dependencies = [
  "virtual-machine",
  "wasm-execution",
@@ -17353,7 +17650,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-wast-parser"
-version = "0.1.109"
+version = "0.1.110"
 dependencies = [
  "wasm-leb128",
  "wasm-module-parser",

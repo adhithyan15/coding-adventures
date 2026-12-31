@@ -49,7 +49,7 @@ impl RegisteredExecutor {
 /// V1 owns just `RegisteredExecutor` records; transport wiring lives
 /// at the runtime layer (see [`Runtime`](crate::Runtime)) so the
 /// planner can be tested without the async machinery.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Registry {
     executors: Vec<RegisteredExecutor>,
 }

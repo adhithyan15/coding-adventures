@@ -1,0 +1,15 @@
+% report_sha256: 66b83a2ba1631778305630c9920d16ad90c6a88c64fd15cb396388f8756db343; generated synthetic bytes only.
+dictionary lamport_parliament_vocab {
+    define per_slot_messages : finding
+    define shared_prepare_messages : finding
+    define saved_messages : finding
+    define high_turnover_baseline_messages : finding
+    define high_turnover_shared_messages : finding
+    define high_turnover_saved_messages : finding
+    define correct_recovery_choice_violations : finding
+    define faulty_recovery_choice_violations : finding
+    define shared_prepare_always_saves_messages : hypothesis
+    define zero_saving_high_turnover : hypothesis
+    define correct_recovery_preserves_x : hypothesis
+    define faulty_recovery_exposes_conflicting_chosen_values : hypothesis
+}

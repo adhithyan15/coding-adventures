@@ -25,9 +25,29 @@ Container images run code just the same, so ``container:``, ``services:`` and
 ``docker://`` images in a publishing workflow must be pinned by digest
 (``@sha256:...``) and listed under ``images`` in the same file.
 
+Local actions (``./.github/actions/<name>``) are our own code, but they could
+call somebody else's. So a publishing workflow may use one only if its
+``action.yml`` is a composite action made of ``run:`` steps alone: no ``uses:``
+and no ``${{ }}`` inside a script or its ``shell:``. They may be nested
+(``./.github/actions/a/b``); every ``action.yml`` below ``.github/actions`` is
+read.
+
+Some actions were replaced by first-party code and are *forbidden*: no workflow
+(publishing or not) and no local action may use them again.
+
 The list only shrinks in practice: an entry (or a workflow inside an entry)
 that is no longer used fails the check, so removing an action removes its
 permission to come back.
+
+Release write jobs build nothing
+================================
+
+In a release workflow (``release`` in its file name or ``name:``, or a job
+that creates, edits or uploads to a release), a job that may write repository
+contents holds a token that can replace what users download. What such a job
+may use and run is an allowlist, in ``release_write_jobs.py``; anything it
+cannot classify fails. Build in a ``contents: read`` job and hand the files
+over as artifacts.
 
 A workflow counts as publishing when any of these hold (all case-insensitive):
 
@@ -55,12 +75,30 @@ from pathlib import Path
 
 import yaml
 
+# The portfolio runner starts this script with ``python3 -I``, which leaves the
+# script's own directory off the import path, so the sibling module below would
+# not be found. Add it here, after ``yaml``, so a file in this directory cannot
+# stand in for that package. See lessons.d/standalone-isolated-python-entries-
+# must-stage-their-trusted-sibling-dependencies.md.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from release_write_jobs import job_problems
+
 ROOT = Path(__file__).resolve().parents[2]
 ALLOWLIST = ROOT / "code/scripts/config/release-third-party-actions.json"
 
 FIRST_PARTY_OWNERS = {"actions", "github"}
-#: Removed on purpose (replaced by publish_github_release.py); never re-listable.
-FORBIDDEN = {"softprops/action-gh-release"}
+#: Removed on purpose; never re-listable, and refused in every workflow.
+#: softprops is replaced by publish_github_release.py, peaceiris by
+#: deploy_gh_pages.py, and the others by the local
+#: ``.github/actions/rust-toolchain``, ``setup-uv`` and ``setup-chrome``.
+FORBIDDEN = {
+    "softprops/action-gh-release",
+    "peaceiris/actions-gh-pages",
+    "dtolnay/rust-toolchain",
+    "astral-sh/setup-uv",
+    "browser-actions/setup-chrome",
+}
 PUBLISH_SCOPES = {"contents", "packages", "id-token", "pages", "attestations"}
 PUBLISH_WORDS = ("release", "deploy", "publish")
 FULL_SHA = re.compile(r"[0-9a-fA-F]{40}")
@@ -69,6 +107,13 @@ EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
 #: ``secrets`` used in an expression, with the name when it is a plain ``.NAME``.
 SECRET = re.compile(r"\bsecrets\b(?:\s*\.\s*([A-Za-z0-9_-]+))?", re.IGNORECASE)
 LOCAL_WORKFLOW = "./.github/workflows/"
+LOCAL_ACTION = "./.github/actions/"
+MAKES_RELEASE = re.compile(
+    r"\bgh\b[^\n;|&]*?\brelease\s+(?:create|edit|upload|delete|delete-asset)\b"
+    r"|\bgh\b[^\n;|&]*?\bapi\b[^\n;|&]*?/releases\b"
+    r"|\bgh\b[^\n;|&]*?(?:--repo|-R)[\s=]+\S+\s+release\b"
+    r"|publish_github_release"
+)
 
 
 class PolicyError(Exception):
@@ -122,6 +167,49 @@ def is_publishing(name: str, workflow: dict) -> bool:
     return reads_other_secret(workflow)
 
 
+def may_write_contents(workflow: dict, job: dict) -> bool:
+    """With no permissions block the repository default applies: assume write."""
+    permissions = job.get("permissions", workflow.get("permissions"))
+    if permissions is None:
+        return True
+    if isinstance(permissions, str):
+        return permissions.lower() == "write-all"
+    return any(
+        str(scope).lower() == "contents" and str(level).lower() == "write"
+        for scope, level in permissions.items()
+    )
+
+
+def is_release(name: str, workflow: dict) -> bool:
+    if "release" in f"{name}\n{workflow.get('name', '')}".lower():
+        return True
+    return any(
+        MAKES_RELEASE.search(str(step.get("run", "")).replace("\\\n", " "))
+        for job in (workflow.get("jobs") or {}).values()
+        for step in job.get("steps") or []
+    )
+
+
+def release_write_jobs(
+    workflows: Mapping[str, dict],
+) -> Iterator[tuple[str, str, dict]]:
+    """Every job of a release workflow that may write repository contents."""
+    for name, workflow in sorted(workflows.items()):
+        if not is_release(name, workflow):
+            continue
+        for job_name, job in (workflow.get("jobs") or {}).items():
+            if may_write_contents(workflow, job):
+                yield name, job_name, job
+
+
+def release_write_problems(workflows: Mapping[str, dict]) -> list[str]:
+    return [
+        f"{name}: release write job {job_name!r} {problem}"
+        for name, job_name, job in release_write_jobs(workflows)
+        for problem in job_problems(workflows[name], job)
+    ]
+
+
 def uses_of(workflow: dict) -> Iterator[str]:
     """Every action or reusable workflow the file invokes."""
     for job in (workflow.get("jobs") or {}).values():
@@ -172,6 +260,46 @@ def publishing_uses(workflows: Mapping[str, dict]) -> dict[str, list[str]]:
     return found
 
 
+def forbidden_uses(
+    workflows: Mapping[str, dict], local_actions: Mapping[str, dict]
+) -> list[str]:
+    """Every use of a replaced action, anywhere in CI.
+
+    The allowlist rule looks only at publishing workflows. A removed action must
+    not creep back through an ordinary CI job or one of our own local actions.
+    """
+    everywhere = [(name, uses_of(w)) for name, w in workflows.items()]
+    for path, document in local_actions.items():
+        steps = (document.get("runs") or {}).get("steps") or []
+        everywhere.append((path, (str(s["uses"]) for s in steps if "uses" in s)))
+    problems = []
+    for name, uses in sorted(everywhere, key=lambda pair: pair[0]):
+        for use in uses:
+            # `owner/repo/sub/path@ref` still runs `owner/repo`.
+            action = "/".join(use.partition("@")[0].lower().split("/")[:2])
+            if action in FORBIDDEN:
+                problems.append(f"{name}: {action} is forbidden")
+    return problems
+
+
+def local_action_problems(path: str, document: dict) -> list[str]:
+    """Why a publishing workflow may not use this local action (empty: it may)."""
+    runs = document.get("runs") or {}
+    if runs.get("using") != "composite":
+        return [f"{path}: a local action must be composite"]
+    problems = []
+    for step in runs.get("steps") or []:
+        if "uses" in step:
+            problems.append(f"{path}: a local action must not use {step['uses']!r}")
+        # `shell:` is a command line too, so it gets the same rule as `run:`.
+        for key in ("run", "shell"):
+            if "${{" in str(step.get(key, "")):
+                problems.append(
+                    f"{path}: pass values to {key}: through env, not ${{{{ }}}}"
+                )
+    return problems
+
+
 def read_allowlist(document: object, kind: str = "action") -> dict[str, set[str]]:
     """The ``actions`` or ``images`` section as name -> allowed workflows."""
     if not isinstance(document, dict) or document.get("version") != 1:
@@ -201,18 +329,30 @@ def stale(allowed: Mapping[str, set[str]], used: Mapping[str, set[str]]) -> list
     ]
 
 
-def check(workflows: Mapping[str, dict], document: object) -> int:
-    """Return the number of publishing workflows, or raise with every problem."""
+def check(
+    workflows: Mapping[str, dict],
+    document: object,
+    local_actions: Mapping[str, dict] | None = None,
+) -> int:
+    """Return the number of publishing workflows, or raise with every problem.
+
+    ``local_actions`` maps ``./.github/actions/<name>`` to its parsed
+    ``action.yml``; a local action that is not in it cannot be reviewed.
+    """
+    local_actions = local_actions or {}
     allowed = read_allowlist(document)
     allowed_images = read_allowlist(document, "image")
     used: dict[str, set[str]] = {}
     used_images: dict[str, set[str]] = {}
-    problems = []
+    problems = forbidden_uses(workflows, local_actions)
     found = publishing_uses(workflows)
     for name, uses in sorted(found.items()):
         for use in uses:
             if local_workflow(use) is not None or use.lower().startswith("docker://"):
                 continue  # checked as its own workflow, or as an image below
+            if use.startswith(LOCAL_ACTION) and use in local_actions:
+                problems += local_action_problems(use, local_actions[use])
+                continue
             path, _, ref = use.partition("@")
             parts = path.lower().split("/")
             if use.startswith(".") or "${{" in use or len(parts) < 2:
@@ -235,6 +375,7 @@ def check(workflows: Mapping[str, dict], document: object) -> int:
             if name not in allowed_images.get(match[1], set()):
                 problems.append(f"{name}: image not allowed: {match[1]}")
     problems += stale(allowed, used) + stale(allowed_images, used_images)
+    problems += release_write_problems(workflows)
     if problems:
         raise PolicyError("\n".join(problems))
     return len(found)
@@ -249,15 +390,32 @@ def load_workflows(directory: Path) -> dict[str, dict]:
     return {p.name: yaml.safe_load(p.read_text(encoding="utf-8")) for p in paths}
 
 
+def load_local_actions(directory: Path) -> dict[str, dict]:
+    """``./.github/actions/<path>`` -> parsed metadata, for each local action.
+
+    A ``uses:`` may name a directory at any depth, so the key is the action's
+    whole path below ``directory``, not just its last folder.
+    """
+    return {
+        LOCAL_ACTION
+        + p.parent.relative_to(directory).as_posix(): yaml.safe_load(
+            p.read_text(encoding="utf-8")
+        )
+        for p in sorted(directory.rglob("action.y*ml"))
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--workflows", type=Path, default=ROOT / ".github/workflows")
+    parser.add_argument("--actions", type=Path, default=ROOT / ".github/actions")
     parser.add_argument("--allowlist", type=Path, default=ALLOWLIST)
     args = parser.parse_args(argv)
     try:
         count = check(
             load_workflows(args.workflows),
             json.loads(args.allowlist.read_text(encoding="utf-8")),
+            load_local_actions(args.actions),
         )
     except (PolicyError, OSError, ValueError, AttributeError, yaml.YAMLError) as error:
         print(f"Release workflow action policy failed:\n{error}", file=sys.stderr)

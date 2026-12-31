@@ -19,6 +19,7 @@ use paint_instructions::{
     ImageSrc, PaintBase, PaintClip, PaintImage, PaintInstruction, PaintRect, PaintScene, PaintText,
     TextAlign,
 };
+use std::collections::HashMap;
 use text_interfaces::{FontMetrics, FontResolver, TextShaper};
 
 pub const VERSION: &str = "0.6.0";
@@ -716,7 +717,9 @@ fn extract_interactive_regions(root: &PositionedNode) -> InteractiveRegions {
     let mut disclosures = Vec::new();
     let mut focus_regions = Vec::new();
     let mut top_layers = Vec::new();
-    let mut control_targets = Vec::new();
+    // The first control region with each id, for the labels that name one. A
+    // map, because every control and every label asks.
+    let mut control_targets: HashMap<String, ControlRegion> = HashMap::new();
     let mut labels = Vec::new();
     let mut stack = vec![(
         root,
@@ -994,12 +997,9 @@ fn extract_interactive_regions(root: &PositionedNode) -> InteractiveRegions {
                     clips: inherited_clips.clone(),
                 };
                 if let Some(id) = node.id.as_deref() {
-                    if !control_targets
-                        .iter()
-                        .any(|(candidate, _): &(String, ControlRegion)| candidate == id)
-                    {
-                        control_targets.push((id.to_string(), region.clone()));
-                    }
+                    control_targets
+                        .entry(id.to_string())
+                        .or_insert_with(|| region.clone());
                 }
                 controls.push(region);
             }
@@ -1007,7 +1007,10 @@ fn extract_interactive_regions(root: &PositionedNode) -> InteractiveRegions {
         if positioned_html_string(node, "role") == Some("label") {
             let target = positioned_html_string(node, "labelFor")
                 .map(|id| LabelTarget::Explicit(id.to_string()))
-                .or_else(|| first_descendant_control_region(node).map(LabelTarget::Implicit));
+                .or_else(|| {
+                    first_descendant_control_region(node, current_top_layer)
+                        .map(LabelTarget::Implicit)
+                });
             let region = clipped_box(
                 transformed_box((absolute_x, absolute_y, node.width, node.height), transform),
                 inherited_clip,
@@ -1078,10 +1081,7 @@ fn extract_interactive_regions(root: &PositionedNode) -> InteractiveRegions {
         .into_iter()
         .filter_map(|label| {
             let target = match label.target {
-                LabelTarget::Explicit(id) => control_targets
-                    .iter()
-                    .find(|(candidate, _)| candidate == &id)
-                    .map(|(_, region)| region.clone()),
+                LabelTarget::Explicit(id) => control_targets.get(&id).cloned(),
                 LabelTarget::Implicit(region) => Some(region),
             }?;
             Some(ControlRegion {
@@ -1257,8 +1257,8 @@ fn image_map_shape(
             ],
             inverse_transform,
         }),
-        "circle" | "circ" if coords.len() >= 3 && coords[2] > 0.0 => {
-            Some(LinkRegionShape::Ellipse {
+        "circle" | "circ" => {
+            (coords.len() >= 3 && coords[2] > 0.0).then(|| LinkRegionShape::Ellipse {
                 center_x: image_x + coords[0] * scale_x,
                 center_y: image_y + coords[1] * scale_y,
                 radius_x: coords[2] * scale_x.abs(),
@@ -1266,19 +1266,21 @@ fn image_map_shape(
                 inverse_transform,
             })
         }
-        "poly" | "polygon" if coords.len() >= 6 => {
+        "poly" | "polygon" => (coords.len() >= 6).then(|| {
             let points = coords
                 .as_chunks::<2>()
                 .0
                 .iter()
                 .map(|pair| point(pair[0], pair[1]))
                 .collect();
-            Some(LinkRegionShape::Polygon {
+            LinkRegionShape::Polygon {
                 points,
                 inverse_transform,
-            })
-        }
-        "rect" | "rectangle" | "" if coords.len() >= 4 => {
+            }
+        }),
+        // HTML: the rectangle state is both the missing and the invalid value
+        // default of `shape`, so every other keyword lands here.
+        _ if coords.len() >= 4 => {
             let left = coords[0].min(coords[2]);
             let right = coords[0].max(coords[2]);
             let top = coords[1].min(coords[3]);
@@ -1299,7 +1301,9 @@ fn image_map_shape(
 
 fn parse_image_map_coords(value: &str) -> Vec<f64> {
     value
-        .split(|character: char| character == ',' || character.is_ascii_whitespace())
+        // HTML "rules for parsing a list of floating-point numbers" separate
+        // entries with ASCII whitespace, commas or semicolons.
+        .split(|character: char| matches!(character, ',' | ';') || character.is_ascii_whitespace())
         .filter(|part| !part.is_empty())
         .filter_map(|part| part.parse::<f64>().ok().filter(|value| value.is_finite()))
         .collect()
@@ -1443,7 +1447,13 @@ struct LabelRegion {
     clips: Vec<LinkClip>,
 }
 
-fn first_descendant_control_region(node: &PositionedNode) -> Option<ControlRegion> {
+/// The semantics of the control a wrapping label names, read from the control
+/// itself so that it matches what `for` would have found. The label supplies
+/// the geometry; only the top layer is inherited from above.
+fn first_descendant_control_region(
+    node: &PositionedNode,
+    inherited_top_layer: Option<usize>,
+) -> Option<ControlRegion> {
     for child in &node.children {
         if let Some(control) = positioned_control_state(child) {
             return Some(ControlRegion {
@@ -1452,13 +1462,16 @@ fn first_descendant_control_region(node: &PositionedNode) -> Option<ControlRegio
                 width: 0.0,
                 height: 0.0,
                 key: control.key,
-                accessible_name: positioned_html_string(node, "accessibleName")
+                accessible_name: positioned_html_string(child, "accessibleName")
                     .map(ToOwned::to_owned),
                 access_keys: Vec::new(),
                 access_order: None,
-                focus_order: None,
-                tab_index: 0,
-                top_layer_index: None,
+                focus_order: positioned_html_int(child, "focusOrder")
+                    .and_then(|value| usize::try_from(value).ok()),
+                tab_index: positioned_html_int(child, "tabIndex")
+                    .and_then(|value| i32::try_from(value).ok())
+                    .unwrap_or_default(),
+                top_layer_index: inherited_top_layer,
                 kind: control.kind,
                 disabled: control.disabled,
                 label_activation: false,
@@ -1466,7 +1479,7 @@ fn first_descendant_control_region(node: &PositionedNode) -> Option<ControlRegio
                 clips: Vec::new(),
             });
         }
-        if let Some(control) = first_descendant_control_region(child) {
+        if let Some(control) = first_descendant_control_region(child, inherited_top_layer) {
             return Some(control);
         }
     }
@@ -2079,1069 +2092,4 @@ fn detect_image_format(uri: &str, fetched: &FetchedImage) -> Option<SupportedIma
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use coding_adventures_html_parser::parse_browser_render_tree;
-    use html_to_layout::mosaic_html_theme;
-    use layout_ir::{Color, FontSpec, MeasureResult};
-    use paint_instructions::PixelContainer;
-    use text_interfaces::{
-        Direction, FontQuery, FontResolutionError, Glyph, ShapeOptions, ShapedRun, ShapedText,
-        ShapingError,
-    };
-
-    struct PendingImageResolver;
-
-    impl HtmlImageResolver for PendingImageResolver {
-        fn resolve(&self, _uri: &str) -> HtmlImageResource {
-            HtmlImageResource::Pending
-        }
-    }
-
-    struct MonoMeasurer;
-
-    impl TextMeasurer for MonoMeasurer {
-        fn measure(&self, text: &str, font: &FontSpec, max_width: Option<f64>) -> MeasureResult {
-            let char_width = font.size * 0.5;
-            let full_width = text.chars().count() as f64 * char_width;
-            let width_limit = max_width.unwrap_or(full_width).max(char_width);
-            let line_count = (full_width / width_limit).ceil().max(1.0);
-            MeasureResult {
-                width: full_width.min(width_limit),
-                height: line_count * font.size * font.line_height,
-                baseline: font.size * 0.8,
-                line_count: line_count as u32,
-            }
-        }
-    }
-
-    #[derive(Clone)]
-    struct FakeHandle;
-
-    struct FakeResolver;
-
-    impl FontResolver for FakeResolver {
-        type Handle = FakeHandle;
-
-        fn resolve(&self, query: &FontQuery) -> Result<Self::Handle, FontResolutionError> {
-            if query.family_names.is_empty() {
-                Err(FontResolutionError::EmptyQuery)
-            } else {
-                Ok(FakeHandle)
-            }
-        }
-    }
-
-    struct FakeMetrics;
-
-    impl FontMetrics for FakeMetrics {
-        type Handle = FakeHandle;
-
-        fn units_per_em(&self, _: &Self::Handle) -> u32 {
-            1000
-        }
-
-        fn ascent(&self, _: &Self::Handle) -> i32 {
-            800
-        }
-
-        fn descent(&self, _: &Self::Handle) -> i32 {
-            200
-        }
-
-        fn line_gap(&self, _: &Self::Handle) -> i32 {
-            0
-        }
-
-        fn x_height(&self, _: &Self::Handle) -> Option<i32> {
-            Some(500)
-        }
-
-        fn cap_height(&self, _: &Self::Handle) -> Option<i32> {
-            Some(700)
-        }
-
-        fn family_name(&self, _: &Self::Handle) -> String {
-            "Fake".into()
-        }
-    }
-
-    struct FakeShaper;
-
-    impl TextShaper for FakeShaper {
-        type Handle = FakeHandle;
-
-        fn shape(
-            &self,
-            text: &str,
-            _: &Self::Handle,
-            size: f32,
-            options: &ShapeOptions,
-        ) -> Result<ShapedText, ShapingError> {
-            if options.direction != Direction::Ltr {
-                return Err(ShapingError::UnsupportedDirection(options.direction));
-            }
-            let advance = size / 2.0;
-            let glyphs: Vec<_> = text
-                .char_indices()
-                .map(|(cluster, character)| Glyph {
-                    glyph_id: character as u32,
-                    cluster: cluster as u32,
-                    x_advance: advance,
-                    y_advance: 0.0,
-                    x_offset: 0.0,
-                    y_offset: 0.0,
-                })
-                .collect();
-            Ok(ShapedText::single(ShapedRun {
-                x_advance_total: glyphs.len() as f32 * advance,
-                glyphs,
-                font_ref: "fake:mosaic".into(),
-            }))
-        }
-
-        fn font_ref(&self, _: &Self::Handle) -> String {
-            "fake:mosaic".into()
-        }
-    }
-
-    #[test]
-    fn normalizes_invalid_viewport_dimensions() {
-        let render = parse_browser_render_tree("<p>Hello</p>").unwrap();
-        let output = html_render_tree_to_paint(
-            &render,
-            &mosaic_html_theme(),
-            HtmlPaintViewport::new(f64::NAN, f64::NEG_INFINITY, 1.0),
-            &MonoMeasurer,
-            &FakeShaper,
-            &FakeMetrics,
-            &FakeResolver,
-        );
-
-        assert_eq!(output.scene.width, 0.0);
-        assert!(output.scene.height >= 0.0);
-    }
-
-    #[test]
-    fn extracts_visible_details_summary_regions() {
-        let render = parse_browser_render_tree(
-            "<details id='shipping'><summary>Shipping</summary><p>Hidden</p></details>\
-             <details open><summary>Billing</summary><p>Shown</p></details>",
-        )
-        .unwrap();
-        let output = html_render_tree_to_paint(
-            &render,
-            &mosaic_html_theme(),
-            HtmlPaintViewport::new(320.0, 200.0, 1.0),
-            &MonoMeasurer,
-            &FakeShaper,
-            &FakeMetrics,
-            &FakeResolver,
-        );
-
-        assert_eq!(output.disclosures.len(), 2);
-        assert_eq!(output.disclosures[0].key, "disclosure:id:shipping");
-        assert!(!output.disclosures[0].open);
-        assert!(output.disclosures[1].open);
-        assert!(hit_test_disclosure(
-            &output.disclosures,
-            output.disclosures[0].x + 1.0,
-            output.disclosures[0].y + 1.0,
-            0.0,
-        )
-        .is_some());
-    }
-
-    #[test]
-    fn canned_html_reaches_a_drawable_paint_scene() {
-        let render = parse_browser_render_tree(
-            "<base href='https://example.test/assets/' target='reports'><h1>Mosaic lives</h1>\
-             <p>The browser pipeline is <a href='../status' rel='noopener' download='status.html'>connected</a>.</p>\
-             <img src='logo.gif' width='32' height='24'>",
-        )
-        .unwrap();
-        let theme = mosaic_html_theme();
-        let output = html_render_tree_to_paint(
-            &render,
-            &theme,
-            HtmlPaintViewport::new(240.0, 40.0, 1.0),
-            &MonoMeasurer,
-            &FakeShaper,
-            &FakeMetrics,
-            &FakeResolver,
-        );
-
-        assert_eq!(output.scene.width, 240.0);
-        assert!(output.scene.height >= output.positioned.height);
-        assert!(output.scene.height > 40.0);
-        assert_eq!(output.scene.background, "rgb(192, 192, 192)");
-
-        let glyph_runs: Vec<_> = output
-            .scene
-            .instructions
-            .iter()
-            .filter_map(|instruction| match instruction {
-                PaintInstruction::GlyphRun(run) => Some(run),
-                _ => None,
-            })
-            .collect();
-        assert!(!glyph_runs.is_empty());
-        assert!(glyph_runs
-            .iter()
-            .any(|run| run.fill == Some(color_css(theme.link_color))));
-        assert!(output.scene.instructions.iter().any(|instruction| matches!(
-            instruction,
-            PaintInstruction::Image(image)
-                if image.src == ImageSrc::Uri("https://example.test/assets/logo.gif".into())
-                    && image.width == 32.0
-                    && image.height == 24.0
-        )));
-        let link = find_positioned_by_html_role(&output.positioned, "link").unwrap();
-        assert_eq!(
-            positioned_html_string(link, "href"),
-            Some("https://example.test/status")
-        );
-        assert_eq!(output.links.len(), 1);
-        assert_eq!(output.links[0].url, "https://example.test/status");
-        assert_eq!(output.links[0].effective_target.as_deref(), Some("reports"));
-        assert_eq!(output.links[0].download.as_deref(), Some("status.html"));
-        assert!(output.links[0].rel_noopener);
-        assert_eq!(
-            hit_test_link(
-                &output.links,
-                output.links[0].x + output.links[0].width / 2.0,
-                output.links[0].y + output.links[0].height / 2.0,
-                0.0,
-            ),
-            Some(&output.links[0])
-        );
-        assert!(positioned_texts(&output.positioned).contains(&"connected"));
-    }
-
-    #[test]
-    fn visited_link_state_reaches_glyphs_and_underlines() {
-        let render = parse_browser_render_tree(
-            "<base href='https://example.test/'><p>\
-             <a href='seen'>seen link</a> <a href='new'>new link</a></p>",
-        )
-        .unwrap();
-        let theme = mosaic_html_theme();
-        let output = html_render_tree_to_paint_with_link_state(
-            &render,
-            &theme,
-            &|url| url == "https://example.test/seen",
-            HtmlPaintViewport::new(240.0, 40.0, 1.0),
-            &MonoMeasurer,
-            &FakeShaper,
-            &FakeMetrics,
-            &FakeResolver,
-        );
-        let visited = color_css(theme.visited_link_color);
-        let unvisited = color_css(theme.link_color);
-
-        assert!(output.scene.instructions.iter().any(|instruction| matches!(
-            instruction,
-            PaintInstruction::GlyphRun(run) if run.fill.as_deref() == Some(visited.as_str())
-        )));
-        assert!(output.scene.instructions.iter().any(|instruction| matches!(
-            instruction,
-            PaintInstruction::GlyphRun(run) if run.fill.as_deref() == Some(unvisited.as_str())
-        )));
-        assert!(output.scene.instructions.iter().any(|instruction| matches!(
-            instruction,
-            PaintInstruction::Rect(rect)
-                if rect.fill.as_deref() == Some(visited.as_str()) && rect.height > 0.0
-        )));
-        assert!(output.scene.instructions.iter().any(|instruction| matches!(
-            instruction,
-            PaintInstruction::Rect(rect)
-                if rect.fill.as_deref() == Some(unvisited.as_str()) && rect.height > 0.0
-        )));
-    }
-
-    #[test]
-    fn wrapped_link_exposes_one_tight_hit_region_per_line() {
-        let render = parse_browser_render_tree(
-            "<p><a href='https://example.test/long'>one two three four five six</a></p>",
-        )
-        .unwrap();
-        let output = html_render_tree_to_paint(
-            &render,
-            &mosaic_html_theme(),
-            HtmlPaintViewport::new(90.0, 40.0, 1.0),
-            &MonoMeasurer,
-            &FakeShaper,
-            &FakeMetrics,
-            &FakeResolver,
-        );
-
-        assert!(output.links.len() >= 3, "regions: {:?}", output.links);
-        assert!(output.links.windows(2).all(|pair| pair[0].y < pair[1].y));
-        assert!(output
-            .links
-            .iter()
-            .all(|region| region.width > 0.0 && region.width < 90.0));
-        for region in &output.links {
-            assert_eq!(region.url, "https://example.test/long");
-            assert_eq!(
-                hit_test_link(
-                    &output.links,
-                    region.x + region.width / 2.0,
-                    region.y + region.height / 2.0,
-                    0.0,
-                ),
-                Some(region)
-            );
-        }
-    }
-
-    #[test]
-    fn preformatted_text_preserves_spaces_and_hard_line_geometry() {
-        let render = parse_browser_render_tree("<pre>one  two\n\nthree</pre>").unwrap();
-        let output = html_render_tree_to_paint(
-            &render,
-            &mosaic_html_theme(),
-            HtmlPaintViewport::new(200.0, 40.0, 1.0),
-            &MonoMeasurer,
-            &FakeShaper,
-            &FakeMetrics,
-            &FakeResolver,
-        );
-
-        let first = find_positioned_text(&output.positioned, "one  two").unwrap();
-        let second = find_positioned_text(&output.positioned, "three").unwrap();
-        assert_eq!(first.x, second.x);
-        assert!(second.y >= first.y + first.height * 2.0);
-        assert!(positioned_texts(&output.positioned).contains(&"one  two"));
-    }
-
-    #[test]
-    fn extraction_accumulates_parent_coordinates_and_skips_empty_boxes() {
-        let visible = positioned_link(5.0, 7.0, 20.0, 10.0, "https://example.test/visible");
-        let empty = positioned_link(30.0, 7.0, 0.0, 10.0, "https://example.test/empty");
-        let root = PositionedNode {
-            x: 10.0,
-            y: 20.0,
-            width: 100.0,
-            height: 100.0,
-            id: None,
-            content: None,
-            children: vec![visible, empty],
-            ext: Default::default(),
-        };
-
-        assert_eq!(
-            extract_link_regions(&root),
-            vec![LinkRegion {
-                x: 15.0,
-                y: 27.0,
-                width: 20.0,
-                height: 10.0,
-                key: None,
-                accessible_name: None,
-                access_keys: Vec::new(),
-                access_order: None,
-                focus_order: None,
-                tab_index: 0,
-                top_layer_index: None,
-                image_map_order: None,
-                url: "https://example.test/visible".into(),
-                target: None,
-                effective_target: None,
-                download: None,
-                rel_opener: false,
-                rel_noopener: false,
-                rel_noreferrer: false,
-                shape: None,
-                fixed: false,
-                clips: Vec::new(),
-            }]
-        );
-    }
-
-    #[test]
-    fn extraction_transforms_link_regions_with_their_visual_boxes() {
-        let mut link = positioned_link(5.0, 7.0, 20.0, 10.0, "https://example.test/moved");
-        let effects = layout_effects::EffectStyle {
-            transform: layout_effects::translation(12.0, 4.0),
-            transform_origin: layout_effects::TransformOrigin {
-                x: layout_effects::OriginComponent::percent(0.0),
-                y: layout_effects::OriginComponent::percent(0.0),
-            },
-            ..layout_effects::EffectStyle::default()
-        };
-        link.ext.insert("effects".into(), effects.to_ext());
-
-        assert_eq!(
-            extract_link_regions(&link),
-            vec![LinkRegion {
-                x: 17.0,
-                y: 11.0,
-                width: 20.0,
-                height: 10.0,
-                key: None,
-                accessible_name: None,
-                access_keys: Vec::new(),
-                access_order: None,
-                focus_order: None,
-                tab_index: 0,
-                top_layer_index: None,
-                image_map_order: None,
-                url: "https://example.test/moved".into(),
-                target: None,
-                effective_target: None,
-                download: None,
-                rel_opener: false,
-                rel_noopener: false,
-                rel_noreferrer: false,
-                shape: None,
-                fixed: false,
-                clips: Vec::new(),
-            }]
-        );
-    }
-
-    #[test]
-    fn hit_testing_applies_scroll_and_uses_half_open_edges() {
-        let region = LinkRegion {
-            x: 10.0,
-            y: 80.0,
-            width: 30.0,
-            height: 12.0,
-            key: None,
-            accessible_name: None,
-            access_keys: Vec::new(),
-            access_order: None,
-            focus_order: None,
-            tab_index: 0,
-            top_layer_index: None,
-            image_map_order: None,
-            url: "https://example.test/next".into(),
-            target: None,
-            effective_target: None,
-            download: None,
-            rel_opener: false,
-            rel_noopener: false,
-            rel_noreferrer: false,
-            shape: None,
-            fixed: false,
-            clips: Vec::new(),
-        };
-
-        assert_eq!(
-            hit_test_link(std::slice::from_ref(&region), 10.0, 20.0, 60.0),
-            Some(&region)
-        );
-        assert_eq!(
-            hit_test_link(std::slice::from_ref(&region), 40.0, 20.0, 60.0),
-            None
-        );
-        assert_eq!(
-            hit_test_link(std::slice::from_ref(&region), 10.0, 32.0, 60.0),
-            None
-        );
-        assert_eq!(
-            hit_test_link(std::slice::from_ref(&region), f64::NAN, 20.0, 60.0),
-            None
-        );
-    }
-
-    #[test]
-    fn rounded_overflow_clip_excludes_link_corner_hits() {
-        let link = positioned_link(0.0, 0.0, 100.0, 80.0, "https://example.test/rounded");
-        let mut root = PositionedNode {
-            x: 10.0,
-            y: 20.0,
-            width: 100.0,
-            height: 80.0,
-            id: None,
-            content: None,
-            children: vec![link],
-            ext: Default::default(),
-        };
-        root.ext.insert(
-            "positioned".into(),
-            layout_positioned::PositionedStyle {
-                overflow_x: layout_positioned::Overflow::Hidden,
-                overflow_y: layout_positioned::Overflow::Hidden,
-                ..Default::default()
-            }
-            .to_ext(),
-        );
-        let backgrounds = layout_backgrounds::BackgroundStyle {
-            corners: [layout_backgrounds::CornerRadius {
-                x: layout_backgrounds::LengthPercent::length(20.0),
-                y: layout_backgrounds::LengthPercent::length(20.0),
-            }; 4],
-            ..Default::default()
-        };
-        root.ext.insert("backgrounds".into(), backgrounds.to_ext());
-
-        let regions = extract_link_regions(&root);
-        assert_eq!(regions.len(), 1);
-        assert!(!regions[0].contains(10.0, 20.0));
-        assert!(regions[0].contains(30.0, 40.0));
-    }
-
-    fn paint_cairo_fixture(
-        render: &BrowserRenderTree,
-        viewport: HtmlPaintViewport,
-    ) -> HtmlPaintOutput {
-        // Keep the fixture's deterministic layout while giving Linux Cairo
-        // glyph IDs from the same font recipe its renderer will bind.
-        #[cfg(target_os = "linux")]
-        let (shaper, metrics, resolver) = (
-            text_native_cairo::CairoTextShaper,
-            text_native_cairo::CairoFontMetrics,
-            text_native_cairo::CairoFontResolver,
-        );
-        #[cfg(not(target_os = "linux"))]
-        let (shaper, metrics, resolver) = (FakeShaper, FakeMetrics, FakeResolver);
-        html_render_tree_to_paint(
-            render,
-            &mosaic_html_theme(),
-            viewport,
-            &MonoMeasurer,
-            &shaper,
-            &metrics,
-            &resolver,
-        )
-    }
-
-    #[test]
-    fn canned_html_rasterizes_to_rgba_pixels_with_cairo() {
-        let render = parse_browser_render_tree(
-            "<h1>Mosaic</h1><p>Hello <a href='https://example.test/'>world</a>.</p>",
-        )
-        .unwrap();
-        let output = paint_cairo_fixture(&render, HtmlPaintViewport::new(200.0, 96.0, 1.0));
-
-        let pixels = paint_vm_cairo::render(&output.scene)
-            .expect("canned HTML paint scene should rasterize");
-        assert_eq!(pixels.width, 200);
-        assert_eq!(pixels.height, output.scene.height.ceil() as u32);
-        assert_eq!(
-            pixels.data.len(),
-            pixels.width as usize * pixels.height as usize * 4
-        );
-        assert!(pixels
-            .data
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .any(|pixel| pixel != &[192, 192, 192, 255]));
-    }
-
-    #[test]
-    fn canned_html_image_fetches_decodes_and_rasterizes_with_cairo() {
-        let render = parse_browser_render_tree(
-            "<base href='https://example.test/assets/'><p>Inline image:</p>\
-             <img src='logo.gif' width='32' height='24'>",
-        )
-        .unwrap();
-        let output = paint_cairo_fixture(&render, HtmlPaintViewport::new(160.0, 96.0, 1.0));
-
-        let mut source = PixelContainer::new(2, 2);
-        source.fill(255, 0, 255, 255);
-        let gif = image_codec_gif::encode_gif(&source);
-        let resolved = resolve_scene_image_resources(&output.scene, &|uri: &str| {
-            assert_eq!(uri, "https://example.test/assets/logo.gif");
-            Ok(FetchedImage::new(gif.clone(), Some("image/gif".into())))
-        })
-        .expect("canned image should resolve");
-
-        let image = first_image(&resolved.instructions).expect("resolved image instruction");
-        assert!(matches!(
-            &image.src,
-            ImageSrc::Pixels(pixels)
-                if pixels.width == 2
-                    && pixels.height == 2
-                    && pixels.pixel_at(0, 0) == (255, 0, 255, 255)
-        ));
-
-        let pixels =
-            paint_vm_cairo::render(&resolved).expect("resolved canned HTML image should rasterize");
-        let sample_x = (image.x + image.width / 2.0).floor() as u32;
-        let sample_y = (image.y + image.height / 2.0).floor() as u32;
-        let (red, green, blue, alpha) = pixels.pixel_at(sample_x, sample_y);
-        assert!(red > 200 && green < 50 && blue > 200 && alpha == 255);
-    }
-
-    #[test]
-    fn jpeg_resources_are_detected_from_bytes_and_decoded() {
-        let mut source = PixelContainer::new(2, 2);
-        source.fill(20, 100, 180, 255);
-        let jpeg = image_codec_jpeg::encode_jpeg(&source);
-        let scene = scene_with_uri_image("https://example.test/photo.bin");
-
-        let resolved = resolve_scene_image_resources(&scene, &|_: &str| {
-            Ok(FetchedImage::new(
-                jpeg.clone(),
-                Some("application/octet-stream".into()),
-            ))
-        })
-        .expect("JPEG signature should select the JPEG decoder");
-
-        let image = first_image(&resolved.instructions).unwrap();
-        assert!(matches!(
-            &image.src,
-            ImageSrc::Pixels(pixels) if pixels.width == 2 && pixels.height == 2
-        ));
-    }
-
-    #[test]
-    fn image_resolution_failure_leaves_the_input_scene_unchanged() {
-        let scene = scene_with_uri_image("https://example.test/missing.gif");
-        let original = scene.clone();
-
-        let error = resolve_scene_image_resources(&scene, &|_: &str| Err("offline".to_string()))
-            .unwrap_err();
-
-        assert_eq!(
-            error,
-            HtmlImageResourceError::Fetch {
-                uri: "https://example.test/missing.gif".into(),
-                message: "offline".into(),
-            }
-        );
-        assert_eq!(scene, original);
-    }
-
-    #[test]
-    fn incremental_resolution_deduplicates_pending_urls_without_failures() {
-        let render = parse_browser_render_tree(
-            "<base href='https://example.test/assets/'>\
-             <img src='logo.gif' alt='first' width='20' height='10'>\
-             <img src='other.gif' alt='second' width='20' height='10'>\
-             <img src='logo.gif' alt='third' width='20' height='10'>",
-        )
-        .unwrap();
-        let output = html_render_tree_to_paint(
-            &render,
-            &mosaic_html_theme(),
-            HtmlPaintViewport::new(100.0, 40.0, 1.0),
-            &MonoMeasurer,
-            &FakeShaper,
-            &FakeMetrics,
-            &FakeResolver,
-        );
-
-        assert_eq!(
-            scene_image_resource_uris(&output.scene),
-            vec![
-                "https://example.test/assets/logo.gif",
-                "https://example.test/assets/other.gif"
-            ]
-        );
-        let resolution =
-            resolve_scene_image_resources_incrementally(&output.scene, &PendingImageResolver);
-        assert_eq!(
-            resolution.pending,
-            vec![
-                "https://example.test/assets/logo.gif",
-                "https://example.test/assets/other.gif"
-            ]
-        );
-        assert!(resolution.failures.is_empty());
-        assert!(first_image(&resolution.scene.instructions).is_none());
-    }
-
-    #[test]
-    fn failed_html_image_rasterizes_mosaic_alt_text_fallback() {
-        let render = parse_browser_render_tree(
-            "<base href='https://example.test/assets/'>\
-             <p>Image follows:</p><img src='missing.gif' alt='Mosaic logo' width='80' height='24'>",
-        )
-        .unwrap();
-        let output = paint_cairo_fixture(&render, HtmlPaintViewport::new(180.0, 96.0, 1.0));
-
-        let image = first_image(&output.scene.instructions).expect("HTML image instruction");
-        assert_eq!(
-            image
-                .base
-                .metadata
-                .as_ref()
-                .and_then(|metadata| metadata.get(HTML_IMAGE_ALT_METADATA))
-                .map(String::as_str),
-            Some("Mosaic logo")
-        );
-        let fallback_x = image.x.floor() as u32;
-        let fallback_y = image.y.floor() as u32;
-        let fallback_width = image.width.ceil().max(1.0) as u32;
-        let fallback_height = image.height.ceil().max(1.0) as u32;
-
-        let resolution =
-            resolve_scene_image_resources_with_mosaic_fallback(&output.scene, &|_: &str| {
-                Err("offline".into())
-            });
-        assert_eq!(
-            resolution.failures,
-            vec![HtmlImageResourceError::Fetch {
-                uri: "https://example.test/assets/missing.gif".into(),
-                message: "offline".into(),
-            }]
-        );
-        assert!(!contains_uri_image(&resolution.scene.instructions));
-        assert!(contains_text(&resolution.scene.instructions, "Mosaic logo"));
-
-        let pixels = paint_vm_cairo::render(&resolution.scene)
-            .expect("broken-image fallback should rasterize");
-        let contains_dark_fallback_pixel = (fallback_y
-            ..fallback_y
-                .saturating_add(fallback_height)
-                .min(pixels.height))
-            .any(|y| {
-                (fallback_x..fallback_x.saturating_add(fallback_width).min(pixels.width)).any(|x| {
-                    let (red, green, blue, alpha) = pixels.pixel_at(x, y);
-                    red < 192 && green < 192 && blue < 192 && alpha == 255
-                })
-            });
-        assert!(contains_dark_fallback_pixel);
-    }
-
-    fn color_css(color: Color) -> String {
-        format!("rgb({}, {}, {})", color.r, color.g, color.b)
-    }
-
-    fn positioned_texts(node: &PositionedNode) -> Vec<&str> {
-        let mut texts = Vec::new();
-        if let Some(Content::Text(text)) = &node.content {
-            texts.push(text.value.as_str());
-        }
-        for child in &node.children {
-            texts.extend(positioned_texts(child));
-        }
-        texts
-    }
-
-    fn find_positioned_text<'a>(
-        node: &'a PositionedNode,
-        value: &str,
-    ) -> Option<&'a PositionedNode> {
-        if matches!(&node.content, Some(Content::Text(text)) if text.value == value) {
-            return Some(node);
-        }
-        node.children
-            .iter()
-            .find_map(|child| find_positioned_text(child, value))
-    }
-
-    fn find_positioned_by_html_role<'a>(
-        node: &'a PositionedNode,
-        role: &str,
-    ) -> Option<&'a PositionedNode> {
-        if positioned_html_string(node, "role") == Some(role) {
-            return Some(node);
-        }
-        node.children
-            .iter()
-            .find_map(|child| find_positioned_by_html_role(child, role))
-    }
-
-    fn positioned_html_string<'a>(node: &'a PositionedNode, key: &str) -> Option<&'a str> {
-        super::positioned_html_string(node, key)
-    }
-
-    #[test]
-    fn form_controls_emit_clipped_hit_regions_and_ignore_disabled_activation() {
-        let render = parse_browser_render_tree(
-            "<div style='overflow:hidden;width:260px'>\
-             <input id='query' value='hello'><button disabled>Save</button></div>",
-        )
-        .unwrap();
-        let output = html_render_tree_to_paint(
-            &render,
-            &mosaic_html_theme(),
-            HtmlPaintViewport::new(300.0, 120.0, 1.0),
-            &MonoMeasurer,
-            &FakeShaper,
-            &FakeMetrics,
-            &FakeResolver,
-        );
-
-        assert_eq!(output.controls.len(), 2);
-        assert_eq!(output.controls[0].key, "control:0:id:query");
-        assert!(!output.controls[0].disabled);
-        assert!(output.controls[1].disabled);
-        let first = &output.controls[0];
-        assert_eq!(
-            hit_test_control(&output.controls, first.x + 1.0, first.y + 1.0, 0.0)
-                .map(|region| region.key.as_str()),
-            Some("control:0:id:query")
-        );
-    }
-
-    #[test]
-    fn top_layer_surfaces_emit_transformed_hit_regions() {
-        let render = parse_browser_render_tree(
-            "<dialog id='confirm' open aria-modal='true' style='transform:translate(8px, 6px)'>Confirm</dialog>\
-             <div id='menu' popover='manual'>Menu</div>",
-        )
-        .unwrap();
-        let output = html_render_tree_to_paint(
-            &render,
-            &mosaic_html_theme(),
-            HtmlPaintViewport::new(320.0, 180.0, 1.0),
-            &MonoMeasurer,
-            &FakeShaper,
-            &FakeMetrics,
-            &FakeResolver,
-        );
-
-        assert_eq!(output.top_layers.len(), 1);
-        let dialog = &output.top_layers[0];
-        assert_eq!(dialog.key, "top-layer:id:confirm");
-        assert_eq!(dialog.kind, "dialog");
-        assert!(dialog.modal && dialog.fixed);
-        assert_eq!(
-            hit_test_top_layer(&output.top_layers, dialog.x + 1.0, dialog.y + 1.0, 0.0)
-                .map(|region| region.key.as_str()),
-            Some("top-layer:id:confirm")
-        );
-    }
-
-    #[test]
-    fn explicit_and_implicit_labels_share_control_hit_regions() {
-        let render = parse_browser_render_tree(
-            "<label for='query'>Search</label><input id='query' value='hello'>\
-             <label>Accept<input id='accept' type='checkbox'></label>\
-             <label for='missing'>Missing</label>",
-        )
-        .unwrap();
-        let output = html_render_tree_to_paint(
-            &render,
-            &mosaic_html_theme(),
-            HtmlPaintViewport::new(420.0, 160.0, 1.0),
-            &MonoMeasurer,
-            &FakeShaper,
-            &FakeMetrics,
-            &FakeResolver,
-        );
-
-        let labels = output
-            .controls
-            .iter()
-            .filter(|region| region.label_activation)
-            .collect::<Vec<_>>();
-        assert_eq!(labels.len(), 2);
-        assert_eq!(labels[0].key, "control:0:id:query");
-        assert_eq!(labels[1].key, "control:1:id:accept");
-        for label in labels {
-            assert!(label.width > 0.0 && label.height > 0.0);
-            assert_eq!(
-                hit_test_control(&output.controls, label.x + 1.0, label.y + 1.0, 0.0,)
-                    .map(|region| (region.key.as_str(), region.label_activation)),
-                Some((label.key.as_str(), true))
-            );
-        }
-        let direct_checkbox = output
-            .controls
-            .iter()
-            .find(|region| region.key == "control:1:id:accept" && !region.label_activation)
-            .unwrap();
-        assert_eq!(
-            hit_test_control(
-                &output.controls,
-                direct_checkbox.x + direct_checkbox.width / 2.0,
-                direct_checkbox.y + direct_checkbox.height / 2.0,
-                0.0,
-            )
-            .map(|region| region.label_activation),
-            Some(false),
-            "a nested control remains topmost inside its wrapping label"
-        );
-    }
-
-    fn positioned_link(x: f64, y: f64, width: f64, height: f64, url: &str) -> PositionedNode {
-        PositionedNode {
-            x,
-            y,
-            width,
-            height,
-            id: None,
-            content: None,
-            children: Vec::new(),
-            ext: std::collections::HashMap::from([(
-                "html".into(),
-                ExtValue::Map(std::collections::HashMap::from([
-                    ("role".into(), ExtValue::Str("link".into())),
-                    ("href".into(), ExtValue::Str(url.into())),
-                ])),
-            )]),
-        }
-    }
-
-    fn scene_with_uri_image(uri: &str) -> PaintScene {
-        let mut scene = PaintScene::new(8.0, 8.0);
-        scene.instructions.push(PaintInstruction::Image(PaintImage {
-            base: PaintBase::default(),
-            x: 0.0,
-            y: 0.0,
-            width: 8.0,
-            height: 8.0,
-            src: ImageSrc::Uri(uri.into()),
-            opacity: None,
-        }));
-        scene
-    }
-
-    fn first_image(instructions: &[PaintInstruction]) -> Option<&PaintImage> {
-        for instruction in instructions {
-            match instruction {
-                PaintInstruction::Image(image) => return Some(image),
-                PaintInstruction::Group(group) => {
-                    if let Some(image) = first_image(&group.children) {
-                        return Some(image);
-                    }
-                }
-                PaintInstruction::Layer(layer) => {
-                    if let Some(image) = first_image(&layer.children) {
-                        return Some(image);
-                    }
-                }
-                PaintInstruction::Clip(clip) => {
-                    if let Some(image) = first_image(&clip.children) {
-                        return Some(image);
-                    }
-                }
-                _ => {}
-            }
-        }
-        None
-    }
-
-    fn contains_uri_image(instructions: &[PaintInstruction]) -> bool {
-        instructions.iter().any(|instruction| match instruction {
-            PaintInstruction::Image(image) => matches!(image.src, ImageSrc::Uri(_)),
-            PaintInstruction::Group(group) => contains_uri_image(&group.children),
-            PaintInstruction::Layer(layer) => contains_uri_image(&layer.children),
-            PaintInstruction::Clip(clip) => contains_uri_image(&clip.children),
-            _ => false,
-        })
-    }
-
-    fn contains_text(instructions: &[PaintInstruction], expected: &str) -> bool {
-        instructions.iter().any(|instruction| match instruction {
-            PaintInstruction::Text(text) => text.text == expected,
-            PaintInstruction::Group(group) => contains_text(&group.children, expected),
-            PaintInstruction::Layer(layer) => contains_text(&layer.children, expected),
-            PaintInstruction::Clip(clip) => contains_text(&clip.children, expected),
-            _ => false,
-        })
-    }
-
-    #[test]
-    fn image_map_shapes_scale_transform_and_keep_first_match_precedence() {
-        let render = parse_browser_render_tree(
-            "<img src='plan.gif' width='200' height='100' usemap='#zones' \
-             style='width:400px;height:200px;transform:translate(10px, 5px)'>\
-             <map name='zones'>\
-               <area id='circle' shape='circle' coords='50,50,25' href='circle.html' alt='Circle'>\
-               <area id='overlap' shape='rect' coords='0,0,100,100' href='rect.html' alt='Rectangle'>\
-               <area id='triangle' shape='poly' coords='120,10,190,50,120,90' href='poly.html' alt='Triangle'>\
-               <area id='fallback' shape='default' href='fallback.html' alt='Fallback'>\
-             </map>",
-        )
-        .unwrap();
-        let output = html_render_tree_to_paint(
-            &render,
-            &mosaic_html_theme(),
-            HtmlPaintViewport::new(500.0, 260.0, 1.0),
-            &MonoMeasurer,
-            &FakeShaper,
-            &FakeMetrics,
-            &FakeResolver,
-        );
-        let circle = output
-            .links
-            .iter()
-            .find(|link| link.key.as_deref() == Some("image-map:index:0:map:zones:id:circle"))
-            .unwrap();
-        assert_eq!(circle.focus_order, Some(0));
-        assert_eq!(circle.tab_index, 0);
-        assert_eq!(circle.accessible_name.as_deref(), Some("Circle"));
-        assert!(circle.contains(
-            circle.x + circle.width / 2.0,
-            circle.y + circle.height / 2.0
-        ));
-        assert!(!circle.contains(circle.x, circle.y));
-
-        let hit = hit_test_link(
-            &output.links,
-            circle.x + circle.width / 2.0,
-            circle.y + circle.height / 2.0,
-            0.0,
-        )
-        .unwrap();
-        assert_eq!(hit.url, "circle.html", "the first overlapping area wins");
-        let triangle = output
-            .links
-            .iter()
-            .find(|link| link.key.as_deref() == Some("image-map:index:0:map:zones:id:triangle"))
-            .unwrap();
-        assert!(triangle.contains(
-            triangle.x + triangle.width / 2.0,
-            triangle.y + triangle.height / 2.0
-        ));
-        assert!(!triangle.contains(triangle.x, triangle.y));
-        let fallback = output
-            .links
-            .iter()
-            .find(|link| link.key.as_deref() == Some("image-map:index:0:map:zones:id:fallback"))
-            .unwrap();
-        let fallback_hit = hit_test_link(
-            &output.links,
-            fallback.x + fallback.width * 0.55,
-            fallback.y + fallback.height * 0.5,
-            0.0,
-        )
-        .unwrap();
-        assert_eq!(fallback_hit.url, "fallback.html");
-    }
-
-    #[test]
-    fn generic_focus_regions_keep_authored_semantics_and_transformed_geometry() {
-        let render = parse_browser_render_tree(
-            "<div id='action' role='button' tabindex='2' aria-label='Run report' \
-             style='width:80px;height:30px;transform:translate(12px, 7px)'>Run</div>\
-             <section id='editor' contenteditable aria-label='Notes'>Draft</section>\
-             <a id='anchor' tabindex='0'>Anchor target</a>\
-             <div id='skipped' tabindex='-1'>Skip</div>",
-        )
-        .unwrap();
-        let output = html_render_tree_to_paint(
-            &render,
-            &mosaic_html_theme(),
-            HtmlPaintViewport::new(300.0, 180.0, 1.0),
-            &MonoMeasurer,
-            &FakeShaper,
-            &FakeMetrics,
-            &FakeResolver,
-        );
-        assert_eq!(output.focus_regions.len(), 3);
-        let action = output
-            .focus_regions
-            .iter()
-            .find(|region| region.key == "focus:id:action")
-            .unwrap();
-        assert_eq!(action.role, "button");
-        assert_eq!(action.accessible_name.as_deref(), Some("Run report"));
-        assert_eq!(action.tab_index, 2);
-        assert!(action.x >= 12.0);
-        let editor = output
-            .focus_regions
-            .iter()
-            .find(|region| region.key == "focus:id:editor")
-            .unwrap();
-        assert_eq!(editor.role, "textbox");
-        assert_eq!(editor.accessible_name.as_deref(), Some("Notes"));
-        assert!(output
-            .focus_regions
-            .iter()
-            .any(|region| region.key == "focus:id:anchor"));
-        assert!(!output
-            .focus_regions
-            .iter()
-            .any(|region| region.key == "focus:id:skipped"));
-    }
-}
+mod tests;

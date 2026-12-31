@@ -1,6 +1,6 @@
-// dom.test.ts — vanilla-DOM binding helpers (jsdom).
+// dom.test.ts — vanilla-DOM binding helpers, against in-memory fake elements.
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { MosaicStore } from "../src/store.js";
 import type { MosaicAction } from "../src/action.js";
 import {
@@ -10,6 +10,7 @@ import {
   bindStyle,
   bindText,
 } from "../src/dom.js";
+import { fakeElement } from "./fake-dom.ts";
 
 interface S {
   text: string;
@@ -76,14 +77,14 @@ const makeStore = (over?: Partial<S>): MosaicStore<S> =>
 
 describe("bindText", () => {
   it("sets initial textContent from selector", () => {
-    const el = document.createElement("span");
+    const el = fakeElement();
     const store = makeStore();
     bindText(el, store, (s) => s.text);
     expect(el.textContent).toBe("hello");
   });
 
   it("updates textContent on store change", () => {
-    const el = document.createElement("span");
+    const el = fakeElement();
     const store = makeStore();
     bindText(el, store, (s) => s.text);
     store.dispatch(new SetText("world"));
@@ -91,7 +92,7 @@ describe("bindText", () => {
   });
 
   it("unsubscribe stops updates", () => {
-    const el = document.createElement("span");
+    const el = fakeElement();
     const store = makeStore();
     const unsub = bindText(el, store, (s) => s.text);
     unsub();
@@ -102,14 +103,14 @@ describe("bindText", () => {
 
 describe("bindAttr", () => {
   it("sets attribute when value is a string", () => {
-    const el = document.createElement("button");
+    const el = fakeElement();
     const store = makeStore({ disabled: true });
     bindAttr(el, "disabled", store, (s) => (s.disabled ? "true" : null));
     expect(el.getAttribute("disabled")).toBe("true");
   });
 
   it("removes attribute when value is null", () => {
-    const el = document.createElement("button");
+    const el = fakeElement();
     el.setAttribute("disabled", "true");
     const store = makeStore({ disabled: false });
     bindAttr(el, "disabled", store, (s) => (s.disabled ? "true" : null));
@@ -117,7 +118,7 @@ describe("bindAttr", () => {
   });
 
   it("toggles in response to dispatch", () => {
-    const el = document.createElement("button");
+    const el = fakeElement();
     const store = makeStore();
     bindAttr(el, "disabled", store, (s) => (s.disabled ? "true" : null));
     expect(el.hasAttribute("disabled")).toBe(false);
@@ -130,14 +131,14 @@ describe("bindAttr", () => {
 
 describe("bindClass", () => {
   it("adds class when predicate is true", () => {
-    const el = document.createElement("div");
+    const el = fakeElement();
     const store = makeStore({ highlight: true });
     bindClass(el, "highlighted", store, (s) => s.highlight);
     expect(el.classList.contains("highlighted")).toBe(true);
   });
 
   it("removes class when predicate becomes false", () => {
-    const el = document.createElement("div");
+    const el = fakeElement();
     const store = makeStore({ highlight: true });
     bindClass(el, "highlighted", store, (s) => s.highlight);
     store.dispatch(new ToggleHighlight());
@@ -145,7 +146,7 @@ describe("bindClass", () => {
   });
 
   it("supports multiple class names separated by space", () => {
-    const el = document.createElement("div");
+    const el = fakeElement();
     const store = makeStore({ highlight: true });
     bindClass(el, "a b c", store, (s) => s.highlight);
     expect(el.classList.contains("a")).toBe(true);
@@ -160,28 +161,28 @@ describe("bindClass", () => {
 
 describe("bindStyle", () => {
   it("sets style property", () => {
-    const el = document.createElement("div");
+    const el = fakeElement();
     const store = makeStore();
     bindStyle(el, "color", store, (s) => s.color);
-    expect(el.style.color).toBe("red");
+    expect(el.style.getPropertyValue("color")).toBe("red");
     store.dispatch(new SetColor("blue"));
-    expect(el.style.color).toBe("blue");
+    expect(el.style.getPropertyValue("color")).toBe("blue");
   });
 
   it("removes property when selector returns null", () => {
-    const el = document.createElement("div");
+    const el = fakeElement();
     el.style.setProperty("color", "red");
     const store = makeStore();
     bindStyle(el, "color", store, (s) => (s.color === "" ? null : s.color));
-    expect(el.style.color).toBe("red");
+    expect(el.style.getPropertyValue("color")).toBe("red");
     store.dispatch(new ClearColor());
-    expect(el.style.color).toBe("");
+    expect(el.style.getPropertyValue("color")).toBe("");
   });
 });
 
 describe("bindList", () => {
   it("renders initial list", () => {
-    const container = document.createElement("ul");
+    const container = fakeElement();
     const store = makeStore();
     bindList(
       container,
@@ -189,7 +190,7 @@ describe("bindList", () => {
       (s) => s.items,
       (item) => item.id,
       (item) => {
-        const li = document.createElement("li");
+        const li = fakeElement();
         li.textContent = item.label;
         return li;
       },
@@ -200,7 +201,7 @@ describe("bindList", () => {
   });
 
   it("preserves DOM identity on stable keys", () => {
-    const container = document.createElement("ul");
+    const container = fakeElement();
     const store = makeStore();
     bindList(
       container,
@@ -208,7 +209,7 @@ describe("bindList", () => {
       (s) => s.items,
       (item) => item.id,
       (item) => {
-        const li = document.createElement("li");
+        const li = fakeElement();
         li.textContent = item.label;
         return li;
       },
@@ -227,7 +228,7 @@ describe("bindList", () => {
   });
 
   it("inserts new items", () => {
-    const container = document.createElement("ul");
+    const container = fakeElement();
     const store = makeStore();
     bindList(
       container,
@@ -235,7 +236,7 @@ describe("bindList", () => {
       (s) => s.items,
       (item) => item.id,
       (item) => {
-        const li = document.createElement("li");
+        const li = fakeElement();
         li.textContent = item.label;
         return li;
       },
@@ -252,7 +253,7 @@ describe("bindList", () => {
   });
 
   it("removes items whose keys are gone", () => {
-    const container = document.createElement("ul");
+    const container = fakeElement();
     const store = makeStore();
     bindList(
       container,
@@ -260,7 +261,7 @@ describe("bindList", () => {
       (s) => s.items,
       (item) => item.id,
       (item) => {
-        const li = document.createElement("li");
+        const li = fakeElement();
         li.textContent = item.label;
         return li;
       },
@@ -271,7 +272,7 @@ describe("bindList", () => {
   });
 
   it("reorders items on key shuffle", () => {
-    const container = document.createElement("ul");
+    const container = fakeElement();
     const store = makeStore();
     bindList(
       container,
@@ -279,7 +280,7 @@ describe("bindList", () => {
       (s) => s.items,
       (item) => item.id,
       (item) => {
-        const li = document.createElement("li");
+        const li = fakeElement();
         li.textContent = item.label;
         return li;
       },

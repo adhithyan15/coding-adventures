@@ -9,7 +9,7 @@
  *   - Edge cases: null affected_packages, empty arrays, etc.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "@coding-adventures/test-bootstrap";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
@@ -273,8 +273,12 @@ describe("real CLI plan emission", () => {
       // The fixture's 5 s limit bounds the portable contract, not a cold
       // `tsx` start on a loaded Windows runner (which hit ETIMEDOUT at ~5.2 s).
       // Use the 30 s CLI-spawn allowance already used in resolver.test.ts.
+      // NODE_V8_COVERAGE "" keeps the child out of this run's coverage report:
+      // tsx compiles the same src files to different offsets, and merging the
+      // two corrupts the figures.
       {
         encoding: "utf-8",
+        env: { ...process.env, NODE_V8_COVERAGE: "" },
         timeout: Math.max(fixture.limits.wall_time_ms, 30_000),
       },
     );

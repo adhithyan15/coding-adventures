@@ -29,14 +29,38 @@ mod imp {
     const EPOLLET: u32 = 1u32 << 31;
     const EPOLLONESHOT: u32 = 1u32 << 30;
 
-    // Linux declares `struct epoll_event` as packed, so our raw FFI mirror
-    // must match that layout exactly or multi-event waits can decode garbage.
-    #[repr(C, packed)]
+    // The layout of `struct epoll_event` depends on the architecture. The
+    // kernel headers pack it **only on x86-64** (so that it matches the 32-bit
+    // layout):
+    //
+    // | architecture      | size | offset of `data` |
+    // |-------------------|------|------------------|
+    // | x86-64            |  12  |        4         |
+    // | aarch64 and others|  16  |        8 (or 4)  |
+    //
+    // Getting this wrong is memory corruption, not a wrong number: with a
+    // packed 12-byte element on aarch64, `epoll_wait` writes 16 bytes per
+    // event past the end of the buffer and `epoll_ctl` reads the token from
+    // the wrong offset.
+    #[cfg_attr(target_arch = "x86_64", repr(C, packed))]
+    #[cfg_attr(not(target_arch = "x86_64"), repr(C))]
     #[derive(Clone, Copy, Debug, Default)]
     struct RawEpollEvent {
         events: u32,
         data: u64,
     }
+
+    // Checked by every build for a target, including cross builds that cannot
+    // run tests: a mismatch with the kernel's ABI does not compile.
+    const _: () = {
+        let (size, offset) = if cfg!(target_arch = "x86_64") {
+            (12, 4)
+        } else {
+            (8 + std::mem::align_of::<u64>(), std::mem::align_of::<u64>())
+        };
+        assert!(std::mem::size_of::<RawEpollEvent>() == size);
+        assert!(std::mem::offset_of!(RawEpollEvent, data) == offset);
+    };
 
     unsafe extern "C" {
         fn epoll_create1(flags: c_int) -> c_int;
