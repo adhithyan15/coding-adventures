@@ -776,3 +776,125 @@ pub fn machine_step<C: Cpu>(m: Machine<C>) -> (Machine<C>, StepOutcome) {
 // until it halts or its own budget runs out (VOS-005 PR#3 or the first
 // board). What this crate guarantees is that every step is total and the
 // tick never wraps, so any outer loop is fail-closed by construction.
+
+// ## Recording bus (VOS-005 PR#3)
+//
+// An access log for evidence: every access appends one event, and the
+// log saturates instead of growing — the machine never stops for the
+// observer, and a saturated log reads as truncated, never as complete.
+// Fixed capacity, no heap, everything by value like the rest of the
+// crate.
+
+/// Bus events kept per log. Sized for a short evidence window, not a
+/// whole run: long traces sample by draining the log and starting a new
+/// one (the board harness owns that policy).
+pub const MAX_EVENTS: usize = 256;
+
+/// One recorded access: when it happened, what was asked, what answered.
+/// Fields are private (VOS02 rule 2, like every other state here); the
+/// getters below read them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BusEvent {
+    tick: u64,
+    req: BusRequest,
+    reply: BusReply,
+}
+
+impl BusEvent {
+    /// The machine tick of the access.
+    pub const fn tick(self) -> u64 {
+        self.tick
+    }
+
+    /// The request as issued.
+    pub const fn req(self) -> BusRequest {
+        self.req
+    }
+
+    /// The reply as returned.
+    pub const fn reply(self) -> BusReply {
+        self.reply
+    }
+}
+
+/// A fixed-capacity access log. `saturated` latches on the first dropped
+/// event and never clears: a log that saw more than it kept says so.
+#[derive(Clone, Copy)]
+pub struct BusLog {
+    events: [BusEvent; MAX_EVENTS as usize],
+    len: u16,
+    saturated: bool,
+}
+
+impl BusLog {
+    /// The blank log: nothing recorded, nothing dropped.
+    pub const fn new() -> BusLog {
+        BusLog {
+            events: [BusEvent {
+                tick: 0,
+                req: BusRequest::new(0, Access::Load, 0, Width(1), 0),
+                reply: BusReply::Fault(BusFault::Unmapped),
+            }; MAX_EVENTS as usize],
+            len: 0,
+            saturated: false,
+        }
+    }
+
+    /// Events recorded so far.
+    pub const fn len(self) -> u16 {
+        self.len
+    }
+
+    /// Whether the log holds nothing.
+    pub const fn is_empty(self) -> bool {
+        self.len == 0
+    }
+
+    /// Whether any access was dropped for lack of room. Latches.
+    pub const fn saturated(self) -> bool {
+        self.saturated
+    }
+
+    /// The `i`-th event. `None` past the recorded prefix: the padding is
+    /// not an event.
+    pub fn event(self, i: u16) -> Option<BusEvent> {
+        if i < self.len {
+            self.events.get(i as usize).copied()
+        } else {
+            None
+        }
+    }
+}
+
+/// One recorded access: run it, then append the event. A full log still
+/// executes the access and reports saturation instead of recording.
+/// The append loop is `for k in 0..MAX_EVENTS`, the only loop shape the
+/// crate admits (SH6), and the write indexes by its variable (SH8).
+pub fn recording_bus_access<D: Device + Copy>(
+    bus: Bus<D>,
+    log: BusLog,
+    req: BusRequest,
+    tick: u64,
+) -> (Bus<D>, BusLog, BusReply) {
+    let (bus, reply) = bus_access(bus, req, tick);
+    let event = BusEvent { tick, req, reply };
+    if log.len as usize >= MAX_EVENTS {
+        let log = BusLog {
+            saturated: true,
+            ..log
+        };
+        return (bus, log, reply);
+    }
+    let mut events = log.events;
+    for k in 0..MAX_EVENTS {
+        if k == log.len as usize {
+            events[k] = event;
+        }
+    }
+    let log = BusLog {
+        events,
+        len: log.len.saturating_add(1),
+        saturated: log.saturated,
+    };
+    (bus, log, reply)
+}
