@@ -39,3 +39,39 @@ trees. Independently review staged spec, source, results, security and exact
 CI-S19 head before remote push. Use one formal queue request through the
 designated parent poster only after exact remote preflight; preserve the
 withdrawn warehouse heads for restack after this prerequisite lands.
+
+## Executed local verification
+
+The source commit `81518c5d8c030f543ea08c24ed809f39cfe5f546`
+adds only seven per-path floors and the matching seven Books shard globs and
+seven tracked-monolith arguments. Independent review passed at tree
+`ca6a6a259f3b25299c65e04b4386efd2ff0f0365`. Python YAML parsing and
+`bash -n` passed for the Books detection step, with each of the 14 graph paths
+occurring exactly once. The guard-only main-rooted tree passed complete
+doc-shard Vitest 1,037/1,037 (log SHA-256 `d3964a0706888f02f1050e3486453ea554a5a85d0d3287a851fb86cffdd9b047`),
+compiled doc-shard global `--check`, CI-S20 with no new violations plus its
+44 policy unit tests, sync-boundary, and corpus validation 210/328. The exact
+receipt-tree normal plan (JSON SHA-256 `dc3fe09161e053d96d6ba897fb8574e93b9f4483172b86ea61649a74cf4351fb`)
+has eight affected packages, force false, and only human-language-corpus among
+33 special flags; all optional build-tool ports are false. The separate Books
+workflow path filter also selects its own workflow change. An earlier
+staged-source diagnostic plan did not include the committed test delta and is
+not evidence for the release head.
+
+A disposable seven-head integration merged the six withdrawn, unchanged graph
+warehouse heads and the held Elixir feature with this guard in both orders.
+Guard-first commit `2d8ea28598d51ea0e918969369a8f3865303caf4` and
+guard-last commit `eab015b4d36855814e2a5baee2ecd2e0717d250d` have the
+same conflict-free tree `b698c0c3bdc5bb3d6e0cd0c2fea1a41fb42d64a6`.
+It retains all seven registered graph plans and their ranked shard counts
+3/3/3/2/3/2/1, matching strict floors 2/2/2/1/2/1/0; every corresponding
+Books glob and tracked-monolith argument is present. Complete doc-shard Vitest
+passed 1,065/1,065 (log SHA-256 `ce381bad99d2e69b069beaf89956c29371159db0976cb347cadf8cd397f87b4c`);
+compiled global `--check`, CI-S20 with no new violations, sync-boundary and
+corpus 210/328 also passed. The ancestor-valid guard-last normal plan against
+synthetic seven-head base `fba37cc60127a71e8dfd0c73c3389a2d4b6c1ffe`
+(JSON SHA-256 `c3b4bad6c143de3437bc979528f3710a116ada60f7056af001f92569fd1e3a80`)
+has eight affected packages, only human-language-corpus selected among 33
+special flags, and all optional build-tool ports false. These are local
+simulations, not hosted CI or a published combined branch. Exact current-main
+review, CI-S19 remote preflight and coordinator admission remain pending.
