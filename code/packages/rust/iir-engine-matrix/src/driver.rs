@@ -22,7 +22,7 @@ pub trait Driver {
 
 /// Every driver the matrix checks, in order.
 pub fn all() -> Vec<Box<dyn Driver>> {
-    vec![Box::new(Aarch64), Box::new(Jit)]
+    vec![Box::new(Aarch64), Box::new(Jit), Box::new(Riscv)]
 }
 
 /// `aarch64`: `twig-aot` compiles the module to a Mach-O executable which
@@ -102,6 +102,40 @@ impl Driver for Aarch64 {
     #[cfg(not(unix))]
     fn run(&self, _module: &IIRModule) -> Outcome {
         Outcome::Crashed("aarch64 driver needs a Unix host".to_string())
+    }
+}
+
+/// `riscv`: the same module through `riscv-backend` into the in-tree
+/// RV32I simulator. Like the JIT column, compilation is eager and the
+/// observation is the simulated value — `i32`, so every matrix value
+/// fits with room. Whatever the backend does on overflow (trap service,
+/// wrap, halt) is what the matrix pins.
+pub struct Riscv;
+
+impl Driver for Riscv {
+    fn name(&self) -> &'static str {
+        "riscv"
+    }
+
+    fn run(&self, module: &IIRModule) -> Outcome {
+        let Some(func) = module.get_function("main") else {
+            return Outcome::Crashed("riscv driver: no main".to_string());
+        };
+        let inferred = aot_core::infer::infer_types(func);
+        let cir = aot_core::specialise::aot_specialise(func, Some(&inferred));
+        let ctx = jit_core::backend::FunctionContext {
+            name: func.name.as_str(),
+            params: func.params.as_slice(),
+            return_type: func.return_type.as_str(),
+        };
+        let bytes = match riscv_backend::compile(&ctx, &cir) {
+            Ok(bytes) => bytes,
+            Err(e) => return Outcome::Crashed(format!("riscv refused: {e:?}")),
+        };
+        match riscv_backend::run_binary(&bytes, &[]) {
+            Ok(run) => Outcome::Value(i64::from(run.return_value)),
+            Err(e) => Outcome::Crashed(format!("riscv error: {e:?}")),
+        }
     }
 }
 

@@ -18,6 +18,10 @@ const RATCHET: &[(&str, &str, u32)] = &[
     // Executed proof of #24434: the folder maps negative amounts to 63
     // (`as u32` then `min`) while vm-core clamps them to 0.
     ("jit", "_-1", 24434),
+    // riscv reads raw RV32 amounts (low 5 bits, no clamp, no fold):
+    // 64 behaves as 0, -1 as 31. Same boundary as #24335, third reading.
+    ("riscv", "_64", 24335),
+    ("riscv", "_-1", 24335),
 ];
 
 #[test]
@@ -61,22 +65,35 @@ fn every_driver_agrees_with_the_oracle_on_shifts() {
     );
 }
 
-/// The overflow ratchet: permitted divergences, same rules as above.
-/// Starts empty: the first run discovers what the engines do, and every
-/// entry added here names the issue that owns the reconciliation.
-const OVERFLOW_RATCHET: &[(&str, &str, u32)] = &[];
+/// The overflow ratchet: permitted divergences. Entries match by
+/// containment (op fragment), because case names end in operands, and
+/// name the issue that owns the reconciliation.
+const OVERFLOW_RATCHET: &[(&str, &str, u32)] = &[
+    // riscv-backend has no lowering for the trapping int ops at all
+    // (`UnsupportedOp` at compile time): #24454 owns the gap.
+    ("riscv", "add_ovf", 24454),
+    ("riscv", "sub_ovf", 24454),
+    ("riscv", "mul_ovf", 24454),
+    ("riscv", "neg_ovf", 24454),
+];
 
 #[test]
 fn every_driver_agrees_with_the_oracle_on_int_overflow() {
     let drivers = driver::all();
     let mut failures = Vec::new();
+    // The ratchet must pin something: an empty table means the boundary
+    // evaporated and this test silently became an agreement check.
+    assert!(
+        !OVERFLOW_RATCHET.is_empty(),
+        "overflow ratchet is empty; the boundary needs re-deriving"
+    );
     for case in cases::int_overflow() {
         let want = oracle::run(&case.module);
         for d in &drivers {
             let got = d.run(&case.module);
             let pinned = OVERFLOW_RATCHET
                 .iter()
-                .find(|(engine, suffix, _)| *engine == d.name() && case.name.ends_with(suffix));
+                .find(|(engine, fragment, _)| *engine == d.name() && case.name.contains(fragment));
             match (want.agrees(&got), pinned) {
                 (true, None) | (false, Some(_)) => {}
                 (false, None) => failures.push(format!(

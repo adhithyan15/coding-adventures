@@ -10,6 +10,8 @@ interpreter-ir = { path = "../interpreter-ir" }
 vm-core = { path = "../vm-core" }
 jit-core = { path = "../jit-core" }
 iir-builtin-lowering = { path = "../iir-builtin-lowering" }
+aot-core = { path = "../aot-core" }
+riscv-backend = { path = "../riscv-backend" }
 
 [target.'cfg(unix)'.dependencies]
 twig-aot = { path = "../twig-aot" }
