@@ -264,6 +264,37 @@ uses it under the whole-input scan-work, UTF-8, and layout rules in §3 and
 document scanner must account for any replay after that checkpoint before
 the generated front end replaces either reference.
 
+### 5.4 Generated raw layout capture
+
+The default definitions in `warrant.tokens` remain the syntax catalogue.
+The `layout_capture` group supplies the raw layout catalogue's word, number,
+quoted, and two additional punctuation shapes. It is selected only by the
+layout generator. The generated capture order is the shared skip patterns,
+the raw group, and the default literal definitions. Both catalogues are
+generated at build time from the same `.tokens` file.
+
+Raw capture preserves the malformed literal extents observed by VER04b:
+an opened byte or text spelling can extend to a physical line end, and a
+lowercase `0x` opener groups the following ASCII alphanumerics. A dotted
+name is captured as words and punctuation. There is no syntax acceptance
+implied by these spans. The strict syntax catalogue and protected validation
+provide the eventual refusal kinds and locations. Unmatched raw bytes form
+one symbol per admitted UTF-8 scalar.
+
+For capture, the generator calculates the longest non-accepting transition
+path after a checkpoint. It refuses any reachable non-accepting cycle after
+an acceptance. A generated replay bound counts successfully examined bytes
+beyond the last checkpoint. In this raw catalogue, replay starts only on an
+`i` or `u` after an accepted number. The next raw word consumes the entire
+replayed prefix, including any suffix digit. Tests check this property on
+the emitted transitions. Every replay byte is charged at most once, and
+the first input byte cannot be replayed. For nonempty input of length `n`,
+layout charges `n` for finding physical lines, at most `n + 1` for line and
+token dispatch, and at most `n - 1` for replay. The `3n` ceiling therefore
+covers raw capture without widening the limit. The raw capture result is
+verified against every authored `warrant-layout-v1` outcome, including
+malformed spellings and original-byte origins.
+
 ## 6. Acceptance
 
 - **Same verdicts.** Compare every `.warrant` file in the repository and every
