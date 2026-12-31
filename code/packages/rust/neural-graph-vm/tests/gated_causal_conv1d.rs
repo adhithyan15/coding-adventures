@@ -6,10 +6,9 @@ use neural_graph_vm::causal_conv1d::{
 };
 
 fn decode(bytes: &[u8]) -> Vec<f32> {
-    bytes
-        .chunks_exact(4)
-        .map(|word| f32::from_le_bytes(word.try_into().unwrap()))
-        .collect()
+    let (words, remainder) = bytes.as_chunks::<4>();
+    assert!(remainder.is_empty());
+    words.iter().copied().map(f32::from_le_bytes).collect()
 }
 
 fn compare(actual: f32, expected: f64) {
