@@ -1460,6 +1460,32 @@ const PROGRAMS: &[Prog] = &[
         release: None,
         case: None,
     },
+    // Nib — a void function called as a statement (P0 #21476). The call
+    // lowers dest-less (`call g`, no `-> dest`), the same shape as
+    // `call_builtin`/`ret_void`. Before the fix the frontend emitted a
+    // dest, and LLVM/WASM/CLR rejected the program (a named void
+    // instruction is invalid IR). Exits 42 on all eight columns.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn g() { } fn main() -> u8 { g(); return 42; }",
+        expect: Expect::Exit(42),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — a void helper writing a static, called as a statement
+    // (P0 #21476, second reproducer). Same dest-less lowering; the
+    // static write is observed through the return value.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "static c: u8 = 0; fn inc() { c = c + 1; } fn main() -> u8 { inc(); return c + 41; }",
+        expect: Expect::Exit(42),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
     // Nib — a literal sum typed from the `-> u8` return context. (This row was
     // `6 * 7`, LANG-FULL N1; NIB00 N13 removed `*`, `/`, `%` from Nib v1,
     // `nib.E25-not-in-v1`, #21481, so the row is the sum 6 + 36.)
