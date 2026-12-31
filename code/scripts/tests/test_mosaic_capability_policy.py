@@ -1844,6 +1844,51 @@ class ExternContextTests(unittest.TestCase):
         with self.assertRaisesRegex(policy.PolicyError, "one ordinary library"):
             policy.resolved_extern_target(root, R + "owner", metadata)
 
+    def integration_target(self, root: Path) -> dict:
+        return {"kind": ["test"], "crate_types": ["bin"], "edition": "2021", "name": "integration",
+                "test": True, "doctest": False, "src_path": str(root / R / "owner/tests/integration.rs")}
+
+    def test_integration_targets_do_not_replace_the_named_library(self) -> None:
+        root = Path("/repo")
+        entry, metadata = self.dependent_metadata(root)
+        metadata["packages"][0]["targets"].insert(0, self.integration_target(root))
+        target = policy.resolved_extern_target(root, R + "owner", metadata, entry=entry, native_metadata=metadata)
+        self.assertEqual(target.source, R + "owner/src/lib.rs")
+        self.assertEqual(target.library_name, "owner")
+        self.assertEqual(target.auxiliary_tests, (R + "owner/tests/integration.rs",))
+        self.assertEqual(target.extern_names, ("effective_library_name",))
+        native = deepcopy(metadata)
+        native["packages"][0]["targets"].pop(0)
+        with self.assertRaisesRegex(policy.PolicyError, "native normal dependency graph"):
+            policy.resolved_extern_target(root, R + "owner", metadata, entry=entry, native_metadata=native)
+
+    def test_additional_targets_must_be_distinct_conventional_integration_tests(self) -> None:
+        root = Path("/repo")
+        test = self.integration_target(root)
+        for changes in (
+            {"kind": ["lib"], "crate_types": ["lib"]},
+            {"kind": ["proc-macro"], "crate_types": ["proc-macro"]},
+            {"kind": ["custom-build"]},
+            {"kind": ["example"]},
+            {"kind": ["bin"]},
+            {"crate_types": ["lib"]},
+            {"test": False},
+            {"doctest": True},
+            {"edition": "2018"},
+            {"name": "owner"},
+            {"src_path": str(root / R / "owner/src/lib.rs")},
+            {"src_path": str(root / R / "owner/tests/subfolder/integration.rs")},
+        ):
+            with self.subTest(changes=changes):
+                metadata = self.resolved_metadata(root)
+                metadata["packages"][0]["targets"].append({**test, **changes})
+                with self.assertRaises(policy.PolicyError):
+                    policy.resolved_extern_target(root, R + "owner", metadata)
+        metadata = self.resolved_metadata(root)
+        metadata["packages"][0]["targets"].extend((test, deepcopy(test)))
+        with self.assertRaisesRegex(policy.PolicyError, "distinct conventional"):
+            policy.resolved_extern_target(root, R + "owner", metadata)
+
     def test_std_alias_is_preserved_as_an_external_binding(self) -> None:
         root = Path("/repo")
         metadata = self.resolved_metadata(root)

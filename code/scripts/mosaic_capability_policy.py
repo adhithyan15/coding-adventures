@@ -1514,6 +1514,7 @@ class ExternTarget:
     extern_names: tuple[str, ...]
     extern_bindings: tuple[tuple[str, str | None, str | None], ...]
     local_manifests: tuple[str, ...]
+    auxiliary_tests: tuple[str, ...]
 
 
 def _extern_path(root: Path, reported: str) -> str:
@@ -1597,11 +1598,11 @@ def resolved_extern_target(root: Path, crate: str, metadata: object, *, entry: s
         package_id, selected = matches[0]
         if entry is None and package_id != resolution.entry:
             raise PolicyError("Cargo resolved a different named root package")
-        # A binary, build script or proc macro can have a different compiler context.
         targets = selected["targets"]
-        if len(targets) != 1 or targets[0]["kind"] != ["lib"] or targets[0]["crate_types"] != ["lib"]:
+        libraries = [target for target in targets if target["kind"] == ["lib"]]
+        if len(libraries) != 1 or libraries[0]["crate_types"] != ["lib"]:
             raise PolicyError("extern context requires exactly one ordinary library target")
-        target = targets[0]
+        target = libraries[0]
         name, edition, unit_tests = target["name"], target["edition"], target["test"]
         source = f"{crate}/src/lib.rs"
         if (edition not in ("2018", "2021", "2024") or selected["edition"] != edition
@@ -1609,6 +1610,22 @@ def resolved_extern_target(root: Path, crate: str, metadata: object, *, entry: s
             raise PolicyError("extern context requires one supported Rust library identity")
         if _extern_path(root, target["src_path"]) != source:
             raise PolicyError("extern context requires the conventional src/lib.rs target")
+        # Conventional integration tests are separate crate targets. Bind their
+        # tracked sources below without using them as the selected library.
+        auxiliary_tests: set[str] = set()
+        for auxiliary in targets:
+            if auxiliary is target:
+                continue
+            test_name = auxiliary.get("name")
+            if (auxiliary["kind"] != ["test"] or auxiliary.get("crate_types") != ["bin"]
+                    or auxiliary.get("edition") != edition or auxiliary.get("test") is not True
+                    or auxiliary.get("doctest") is not False or test_name == name
+                    or not isinstance(test_name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", test_name)):
+                raise PolicyError("extern context requires one ordinary library and only conventional integration tests")
+            test_source = _extern_path(root, auxiliary["src_path"])
+            if test_source != f"{crate}/tests/{test_name}.rs" or test_source in auxiliary_tests:
+                raise PolicyError("extern context requires distinct conventional integration test sources")
+            auxiliary_tests.add(test_source)
         if entry is not None:
             native = _extern_resolution(root, entry, native_metadata)
             if (native.workspace != resolution.workspace or native.entry != resolution.entry
@@ -1638,7 +1655,7 @@ def resolved_extern_target(root: Path, crate: str, metadata: object, *, entry: s
             raise PolicyError("Cargo reported duplicate dependency conditions")
         bindings.sort(key=lambda row: (row[0], row[1] or "", row[2] or ""))
         return ExternTarget(resolution.workspace, manifest, source, edition, name, unit_tests, tuple(sorted(names)),
-                            tuple(bindings), tuple(sorted(local_manifests)))
+                            tuple(bindings), tuple(sorted(local_manifests)), tuple(sorted(auxiliary_tests)))
     except (AttributeError, IndexError, KeyError, TypeError) as error:
         raise PolicyError("Cargo produced malformed extern context data") from error
 
@@ -1791,7 +1808,7 @@ def extern_context(
         native_output = checked(cargo, *arguments, "--filter-platform", host, limit=64 * MAX_OUTPUT_BYTES)
         native = parse_json("native Cargo extern context", native_output)
     target = resolved_extern_target(root, crate, complete, entry=resolve_from, native_metadata=native)
-    paths = {*target.local_manifests, target.source, "mise.toml",
+    paths = {*target.local_manifests, target.source, *target.auxiliary_tests, "mise.toml",
              f"{target.workspace}/Cargo.toml" if target.workspace else "Cargo.toml",
              f"{target.workspace}/Cargo.lock" if target.workspace else "Cargo.lock"}
     if module_source is not None:
