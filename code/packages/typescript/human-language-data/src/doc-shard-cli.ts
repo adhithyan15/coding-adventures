@@ -136,6 +136,13 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
   {
+    // Kotlin graph has an Unreleased section followed by the 0.1.0 release.
+    // Keep both existing sections byte-exact when the first new query lands.
+    path: "code/packages/kotlin/graph/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     path: "code/packages/rust/aarch64-backend/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,

@@ -2114,7 +2114,6 @@ code/packages/kotlin/fenwick-tree
 code/packages/kotlin/gf256
 code/packages/kotlin/gradient-descent
 code/packages/kotlin/grammar-tools
-code/packages/kotlin/graph
 code/packages/kotlin/hamurabi
 code/packages/kotlin/hash-map
 code/packages/kotlin/hash-set
