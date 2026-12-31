@@ -3903,7 +3903,6 @@ code/packages/rust/form-urlencoded
 code/packages/rust/format-doc
 code/packages/rust/format-doc-std
 code/packages/rust/forme-plugin-runner-rs
-code/packages/rust/fp-arithmetic
 code/packages/rust/fpga
 code/packages/rust/fpga-bitstream
 code/packages/rust/fpga-place-route-bridge
