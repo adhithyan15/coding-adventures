@@ -51,7 +51,7 @@ import {
   narrationLessonIdentityIndex,
   narrationLessonIdentityIndexBatch,
 } from "./generated-hash-shards.js";
-import { buildCurriculumGapReport, type CurriculumGapReportInput } from "./report.js";
+import { buildGentleRampReport, type CurriculumGapReportInput } from "./report.js";
 import { buildDataset, parseLesson, readLessonSource, type LessonSourceBody, type ParsedLesson } from "./parse.js";
 import { lessonCacheFor, type LessonCache } from "./lesson-cache.js";
 import {
@@ -1081,8 +1081,8 @@ export function loadGentleRampSnapshotTracks(
  * The source-derived part of the retired-snapshot compatibility contract.
  *
  * A caller that already loaded the same canonical inputs can reuse those
- * arrays rather than traverse 63,000 source files again. This is still a fresh
- * full report computation, and the retired artifact path is checked on every
+ * arrays rather than traverse 63,000 source files again. The ramp is computed from these inputs,
+ * and the retired artifact path is checked on every
  * call. The historical loader above does not accept caller-supplied data: it
  * continues to open every canonical owner itself.
  */
@@ -1091,7 +1091,7 @@ export function deriveGentleRampSnapshotTracks(
   input: CurriculumGapReportInput,
 ): TrackGentleRamp[] {
   assertGentleRampSnapshotsRetired(root);
-  const report = buildCurriculumGapReport(input).gentleRamp;
+  const report = buildGentleRampReport(input);
   if (report === undefined) {
     throw new Error("chapter policy was not loaded; cannot derive the gentle ramp");
   }

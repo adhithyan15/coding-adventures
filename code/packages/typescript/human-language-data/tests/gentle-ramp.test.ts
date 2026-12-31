@@ -6,8 +6,12 @@ import { runGentleRampReport } from "../src/gentle-ramp-cli.js";
 import {
   defaultCurriculumRoot,
   deriveGentleRampSnapshotTracks,
+  loadBookCorpus,
   loadChapterPolicy,
-  loadEverythingAsync,
+  loadCurriculumSpine,
+  loadLanguageCurriculaAsync,
+  loadLanguageRegistry,
+  loadLessonsAsync,
   loadTrackChapters,
 } from "../src/loader.js";
 import type { BookCorpus, ChapterPolicy, LanguageRegistry } from "../src/types.js";
@@ -96,20 +100,32 @@ describe("the corpus-wide super-gentle ramp", () => {
     expect(error).toContain("--root requires a value");
   });
 
+  it("reports a missing policy through the snapshot API", () => {
+    const source = { registry, lessons: [], books };
+    for (const input of [source, { ...source, chapterPolicy: null as unknown as ChapterPolicy }]) {
+      expect(() => deriveGentleRampSnapshotTracks(defaultCurriculumRoot(), input))
+        .toThrow("chapter policy was not loaded");
+    }
+  });
+
   it("derives the real corpus as debt rather than mistaking unmeasured tracks for gentle ones", async () => {
-    const { registry, lessons, books, curricula, spine } = await loadEverythingAsync();
+    const root = defaultCurriculumRoot();
+    const [lessons, curricula] = await Promise.all([
+      loadLessonsAsync(root),
+      loadLanguageCurriculaAsync(root),
+    ]);
     const inputs = {
-      registry,
+      registry: loadLanguageRegistry(root),
       lessons,
-      books,
+      books: loadBookCorpus(root),
       curricula,
-      spine,
-      chapterPolicy: loadChapterPolicy(),
-      trackChapters: loadTrackChapters(),
+      spine: loadCurriculumSpine(root),
+      chapterPolicy: loadChapterPolicy(root),
+      trackChapters: loadTrackChapters(root),
     };
     const report = buildCurriculumGapReport(inputs).gentleRamp!;
 
-    const derivedTracks = deriveGentleRampSnapshotTracks(defaultCurriculumRoot(), inputs);
+    const derivedTracks = deriveGentleRampSnapshotTracks(root, inputs);
     const priority = new Map(GENTLE_RAMP_PRIORITIES.map((kind, index) => [kind, index]));
     const derivedQueue = derivedTracks.flatMap((track) => track.findings).sort(
       (a, b) =>

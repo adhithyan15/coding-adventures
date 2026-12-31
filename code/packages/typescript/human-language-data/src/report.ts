@@ -4,7 +4,7 @@ import { CEFR_LEVELS, summarizeLevels, type LevelSummary } from "./levels.js";
 import { measureRamp, type RampReport } from "./ramp.js";
 import { measureContinuity, measureReinforcement, type ContinuityReport } from "./continuity.js";
 import { measureScriptClosure, type ScriptClosureReport } from "./script-closure.js";
-import { summarizeGentleRamp, type GentleRampReport } from "./gentle-ramp.js";
+import { summarizeGentleRampSources, type GentleRampReport } from "./gentle-ramp.js";
 import { runLevelGateWithReinforcement, type LevelGateReport } from "./level-gate.js";
 import type { AssessmentPolicy } from "./assessment.js";
 import { measureWritingStages, type WritingStageReport } from "./writing-stages.js";
@@ -663,14 +663,18 @@ function buildLevelGateSectionsWithReinforcement(
   return { levels, ramp, scriptClosure, writingStages, levelGate };
 }
 
-/** Build a deterministic, machine-readable snapshot of known migration gaps. */
-export function buildCurriculumGapReport(input: CurriculumGapReportInput): CurriculumGapReport {
-  const { registry, lessons, books } = input;
-  const lessonIds = new Set(lessons.map((lesson) => lesson.realization.lessonId));
-  const durationViolations = lessons
+function durationViolationsFor(lessons: ParsedLesson[]): DurationEstimate[] {
+  return lessons
     .map(estimateLessonDuration)
     .filter((estimate) => estimate.effectiveSeconds > DURATION_THRESHOLD_SECONDS)
     .sort((a, b) => a.language.localeCompare(b.language) || a.lessonId.localeCompare(b.lessonId));
+}
+
+function prerequisiteFindings(lessons: ParsedLesson[]): {
+  unknown: UnknownPrerequisite[];
+  roots: PrerequisiteRoot[];
+} {
+  const lessonIds = new Set(lessons.map((lesson) => lesson.realization.lessonId));
 
   const unknown: UnknownPrerequisite[] = [];
   const roots: PrerequisiteRoot[] = [];
@@ -690,6 +694,45 @@ export function buildCurriculumGapReport(input: CurriculumGapReportInput): Curri
   }
   roots.sort((a, b) => a.language.localeCompare(b.language) || a.lessonId.localeCompare(b.lessonId));
   unknown.sort((a, b) => a.language.localeCompare(b.language) || a.lessonId.localeCompare(b.lessonId));
+  return { unknown, roots };
+}
+
+function measureChapterGates(input: CurriculumGapReportInput): ChapterGateReport | undefined {
+  const { books, lessons } = input;
+  // HL05 chapter gates. Only run when the caller supplied both the ledgers and the
+  // policy: the representativeness rule is meaningless without its threshold, and a
+  // silent default would publish a number measured at a floor nobody chose.
+  return input.trackChapters && input.chapterPolicy
+      ? runChapterGates({
+          books,
+          lessons,
+          trackChapters: input.trackChapters,
+          policy: input.chapterPolicy,
+        })
+      : undefined;
+}
+
+/** Compute the gentle ramp directly from the same inputs as the gap report. */
+export function buildGentleRampReport(input: CurriculumGapReportInput): GentleRampReport | undefined {
+  const { registry, lessons, chapterPolicy } = input;
+  if (!chapterPolicy) return undefined;
+  return summarizeGentleRampSources({
+    languages: registry.languages.map((language) => language.id),
+    lessons,
+    durationViolations: durationViolationsFor(lessons),
+    unknownPrerequisites: prerequisiteFindings(lessons).unknown,
+    ramp: measureRamp(lessons, chapterPolicy),
+    continuity: measureContinuity(lessons),
+    scriptClosure: measureScriptClosure(lessons),
+    chapters: measureChapterGates(input),
+  });
+}
+
+/** Build a deterministic, machine-readable snapshot of known migration gaps. */
+export function buildCurriculumGapReport(input: CurriculumGapReportInput): CurriculumGapReport {
+  const { registry, lessons, books } = input;
+  const durationViolations = durationViolationsFor(lessons);
+  const { unknown, roots } = prerequisiteFindings(lessons);
   const laterChapterWithoutPrerequisites = roots.filter((root) => (root.chapter ?? 0) > 1);
 
   const coverage = registry.languages.map((language) => bookCoverage(language.id, lessons, books));
@@ -720,20 +763,9 @@ export function buildCurriculumGapReport(input: CurriculumGapReportInput): Curri
     summary: etymologyMeasured.summary,
   };
 
-  // HL05 chapter gates. Only run when the caller supplied both the ledgers and the
-  // policy: the representativeness rule is meaningless without its threshold, and a
-  // silent default would publish a number measured at a floor nobody chose.
-  const chapterGates =
-    input.trackChapters && input.chapterPolicy
-      ? runChapterGates({
-          books,
-          lessons,
-          trackChapters: input.trackChapters,
-          policy: input.chapterPolicy,
-        })
-      : undefined;
+  const chapterGates = measureChapterGates(input);
   const gentleRamp = ramp
-    ? summarizeGentleRamp({
+    ? summarizeGentleRampSources({
         languages: registry.languages.map((language) => language.id),
         lessons,
         durationViolations,
@@ -741,7 +773,6 @@ export function buildCurriculumGapReport(input: CurriculumGapReportInput): Curri
         ramp,
         continuity,
         scriptClosure,
-        modality,
         chapters: chapterGates,
       })
     : undefined;

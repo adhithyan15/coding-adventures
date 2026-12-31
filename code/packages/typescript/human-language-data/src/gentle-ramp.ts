@@ -143,6 +143,13 @@ function byLanguage<T extends { language: string }>(entries: readonly T[]): Map<
 
 /** Join the existing gates without changing or averaging their units. */
 export function summarizeGentleRamp(input: GentleRampInput): GentleRampReport {
+  return summarizeGentleRampSources(input);
+}
+
+type GentleRampSources = Omit<GentleRampInput, "modality">;
+
+/** Shared implementation for reports that already supply the ramp's inputs. */
+export function summarizeGentleRampSources(input: GentleRampSources): GentleRampReport {
   const lessons = byLanguage(input.lessons);
   const durations = byLanguage(input.durationViolations);
   const unknownPrerequisites = byLanguage(input.unknownPrerequisites);
