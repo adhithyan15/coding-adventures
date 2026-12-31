@@ -290,80 +290,154 @@ fn independent_oracle_rejects_three_specific_wrong_frames() {
 
 #[test]
 fn paired_direct_long_accessors_cover_all_512_word_pairs() {
-    for k in 0..512_usize {
+    use edsac_simulator::EdsacError;
+
+    let mut expected = direct_long_initial_frame();
+    let mut functional = EdsacSimulator::new();
+    let mut gate = EdsacGateLevel::new();
+    functional.restore(&expected).unwrap();
+    gate.restore(&expected).unwrap();
+    assert_eq!(first_difference(&functional.state(), &expected), None);
+    assert_eq!(first_difference(&gate.state(), &expected), None);
+
+    for k in 0..512 {
         let even = 2 * k;
         let odd = even + 1;
-        let junior = u32::from(k % 2 == 0) * 131_072 + k as u32 + 1;
+        let junior = (1 - (k % 2) as u32) * 131_072 + k as u32 + 1;
         let senior = 65_536 + k as u32;
         let word = u64::from(senior) * 262_144 + u64::from(junior);
-        let seed = Case {
-            opcode: Opcode::U,
-            code: 7,
-            length: Length::Long,
-            length_bit: 1,
-            address: even,
-            accumulator: (1_u128 << 71) - 1,
-        };
-        let mut initial = initial_frame(seed);
-        let desired_bit = junior & 131_072;
-        let old_bit = if desired_bit == 0 { 131_072 } else { 0 };
-        initial.memory[even] = 0x10000 | old_bit | (k as u32 & 0x1ffff);
-        initial.memory[odd] = 0x10000 | senior;
-        let mut expected = initial.clone();
+
+        // Advance the oracle only for the selected pair. All other cells and
+        // the rest of the frame retain their prior expected values.
         expected.memory[even] = junior;
         expected.memory[odd] = senior;
-
-        let mut functional = EdsacSimulator::new();
-        let mut gate = EdsacGateLevel::new();
-        functional.restore(&initial).unwrap();
-        gate.restore(&initial).unwrap();
         assert_eq!(
             functional.write_long(even, word),
             Ok(()),
-            "write even {even}"
+            "functional write {even}"
         );
-        assert_eq!(
-            gate.write_long(even, word),
-            Ok(()),
-            "gate write even {even}"
-        );
-        assert_eq!(functional.read_long(even), Ok(word), "read even {even}");
-        assert_eq!(gate.read_long(even), Ok(word), "gate read even {even}");
         assert_eq!(
             first_difference(&functional.state(), &expected),
             None,
-            "functional frame {even}"
+            "functional frame after write {even}"
         );
+        assert_eq!(gate.write_long(even, word), Ok(()), "gate write {even}");
         assert_eq!(
             first_difference(&gate.state(), &expected),
             None,
-            "gate frame {even}"
+            "gate frame after write {even}"
+        );
+        assert_eq!(
+            functional.read_long(even),
+            Ok(word),
+            "functional read {even}"
+        );
+        assert_eq!(
+            first_difference(&functional.state(), &expected),
+            None,
+            "functional frame after read {even}"
+        );
+        assert_eq!(gate.read_long(even), Ok(word), "gate read {even}");
+        assert_eq!(
+            first_difference(&gate.state(), &expected),
+            None,
+            "gate frame after read {even}"
         );
 
-        for address in [odd, 1023] {
-            let want = if address == 1023 {
-                edsac_simulator::EdsacError::InvalidAddress { address }
-            } else {
-                edsac_simulator::EdsacError::MisalignedLongAddress { address }
-            };
-            let before_functional = functional.state();
-            let before_gate = gate.state();
-            assert_eq!(functional.read_long(address), Err(want.clone()));
-            assert_eq!(gate.read_long(address), Err(want.clone()));
-            assert_eq!(
-                first_difference(&functional.state(), &before_functional),
-                None
-            );
-            assert_eq!(first_difference(&gate.state(), &before_gate), None);
-            assert_eq!(functional.write_long(address, 0), Err(want.clone()));
-            assert_eq!(gate.write_long(address, 0), Err(want));
-            assert_eq!(
-                first_difference(&functional.state(), &before_functional),
-                None
-            );
-            assert_eq!(first_difference(&gate.state(), &before_gate), None);
-        }
+        // The terminal odd cell has no following cell, so bounds wins over parity.
+        let error = if odd == 1023 {
+            EdsacError::InvalidAddress { address: odd }
+        } else {
+            EdsacError::MisalignedLongAddress { address: odd }
+        };
+        assert_eq!(
+            functional.read_long(odd),
+            Err(error.clone()),
+            "functional read {odd}"
+        );
+        assert_eq!(
+            first_difference(&functional.state(), &expected),
+            None,
+            "functional frame after rejected read {odd}"
+        );
+        assert_eq!(gate.read_long(odd), Err(error.clone()), "gate read {odd}");
+        assert_eq!(
+            first_difference(&gate.state(), &expected),
+            None,
+            "gate frame after rejected read {odd}"
+        );
+        assert_eq!(
+            functional.write_long(odd, 0),
+            Err(error.clone()),
+            "functional write {odd}"
+        );
+        assert_eq!(
+            first_difference(&functional.state(), &expected),
+            None,
+            "functional frame after rejected write {odd}"
+        );
+        assert_eq!(gate.write_long(odd, 0), Err(error), "gate write {odd}");
+        assert_eq!(
+            first_difference(&gate.state(), &expected),
+            None,
+            "gate frame after rejected write {odd}"
+        );
     }
+}
+
+fn direct_long_initial_frame() -> EdsacState {
+    let mut memory = Box::new([0_u32; 1024]);
+    for (k, pair) in memory.chunks_exact_mut(2).enumerate() {
+        // The even sentinel starts with bit 17 set on the pairs that clear it.
+        pair[0] = 0x4000 + k as u32 + (k % 2) as u32 * 131_072;
+        pair[1] = 0x1100 + (2 * k + 1) as u32;
+    }
+    EdsacState {
+        memory,
+        scr: ORIGIN,
+        order_tank: 0x2aaa,
+        accumulator: [0x1234, 0x2345, 0x3456, 0x4567, 0x5670],
+        multiplier: [0x1234, 0x2345, 0x3400],
+        multiplicand: [0x4567, 0x1234, 0x2400],
+        multiplicand_length: Length::Long,
+        input: vec![0x11, 0x12, 0x13],
+        input_cursor: 1,
+        output: vec![0x1a, 0x1b],
+        last_output: 0x1b,
+        halted: true,
+        loaded_origin: ORIGIN,
+        loaded_words: 2,
+    }
+}
+
+#[test]
+fn direct_long_frame_comparator_detects_rejected_write_leak_and_omitted_bit17() {
+    let mut expected = direct_long_initial_frame();
+    expected.memory[0] = 131_073;
+    expected.memory[1] = 65_536;
+
+    let mut functional = EdsacSimulator::new();
+    functional.restore(&expected).unwrap();
+    assert_eq!(
+        functional.write_long(1, 0),
+        Err(edsac_simulator::EdsacError::MisalignedLongAddress { address: 1 })
+    );
+    let mut leaked_zero = functional.state();
+    assert_eq!(first_difference(&leaked_zero, &expected), None);
+    // Keep the typed rejection and simulate a write leaking into the even cell.
+    leaked_zero.memory[0] = 0;
+    assert_eq!(
+        first_difference(&leaked_zero, &expected).as_deref(),
+        Some("memory[0]")
+    );
+
+    // Start again from pair zero's committed frame and drop just bit 17.
+    let mut omitted_bit17 = expected.clone();
+    omitted_bit17.memory[0] &= !(1 << 17);
+    assert_eq!(
+        first_difference(&omitted_bit17, &expected).as_deref(),
+        Some("memory[0]")
+    );
 }
 
 #[derive(Clone, Copy, Debug)]
