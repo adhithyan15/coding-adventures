@@ -137,7 +137,7 @@ fn failed_limits_fall_back_to_cpu_without_changing_registry() {
 }
 
 #[test]
-fn replan_considers_other_healthy_accelerators_and_cpu_egress() {
+fn replan_considers_other_healthy_accelerators_and_preserves_cpu_ingress() {
     let graph = neg_chain(16, 2);
     let mut runtime = Runtime::new(profile("cpu", 1));
     let preferred = runtime.register("heddle", profile("heddle", 1_000));
@@ -270,6 +270,28 @@ fn tensor_byte_and_live_sum_overflow_are_typed() {
         Err(MemoryPlanError::LiveBytesOverflow {
             executor: CPU_EXECUTOR
         })
+    ));
+}
+
+#[test]
+fn mismatched_ingress_metadata_cannot_describe_a_smaller_allocation() {
+    let runtime = Runtime::new(profile("cpu", 1));
+    let mut graph = neg_chain(16, 1);
+    graph.inputs[0].shape = Shape::from(&[0]);
+    graph.validate().unwrap();
+    assert!(matches!(
+        runtime.plan_with_memory_budget(&graph, &HashMap::from([(CPU_EXECUTOR, 64)])),
+        Err(MemoryPlanError::IngressMetadataMismatch { tensor }) if tensor == graph.inputs[0].id
+    ));
+
+    let mut builder = GraphBuilder::new();
+    let constant = builder.constant(DType::F32, Shape::from(&[1]), 7.0f32.to_le_bytes().to_vec());
+    builder.output(&constant);
+    let mut graph = builder.build().unwrap();
+    graph.constants[0].tensor.id = matrix_ir::TensorId(u32::MAX);
+    assert!(matches!(
+        runtime.plan_with_memory_budget(&graph, &HashMap::from([(CPU_EXECUTOR, 8)])),
+        Err(MemoryPlanError::IngressMetadataMismatch { tensor }) if tensor.0 == u32::MAX
     ));
 }
 

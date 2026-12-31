@@ -34,10 +34,12 @@ Each candidate is measured using the emitted allocation schedule:
 - Remove a charge only on `Free`. Outstanding output and other live
   buffers remain charged through the end of the graph. The declared
   output bindings themselves cause no additional allocation.
-- The budget is inclusive. Validate tensor byte arithmetic and use checked
-  live-byte sums. Overflow and inconsistent allocation events have typed
+- The budget is inclusive. Check ingress metadata against the tensor table,
+  validate tensor byte arithmetic and use checked live-byte sums. Overflow,
+  inconsistent metadata and inconsistent allocation events have typed
   failures. The caller's registry, graph, device state, and wire format
-  are unaffected by the planning call.
+  are unaffected by the planning call. An empty snapshot delegates directly
+  to ordinary planning.
 
 The measurement is a lower bound on execution memory. It models the logical
 buffers in the serial ComputeIR plan and assumes the executor honors their
