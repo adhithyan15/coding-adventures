@@ -1,0 +1,1 @@
+- Use the canonical `go/journal-coverage-gate` capability-manifest identity in both production and test manifests.
