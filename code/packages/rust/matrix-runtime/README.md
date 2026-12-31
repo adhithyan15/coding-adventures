@@ -158,6 +158,20 @@ matrix-runtime v0.1.0
 
 Only the upstream matrix-execution-layer crates as path deps.
 
+### Quiescent placement preferences
+
+Use `PlacementPreference` to compare the caller's current feasible placements
+between requests. The controller can retain a feasible incumbent until a
+strictly cheaper challenger wins by a configured margin for enough admitted
+boundaries. An unavailable incumbent is replaced immediately when a new
+request can be admitted.
+
+Admission pins the chosen ID with an opaque ticket. Report a definitive
+inference completion or compute abort to release the pin. Successful
+optimizer compute holds the pin until the caller reports a definitive
+optimizer commit or abort. The application supplies comparable observations
+and owns the execution and transaction lifecycle.
+
 ### Live buffer budgets
 
 Use `runtime.plan_with_memory_budget(&graph, &available_bytes)` when the

@@ -45,8 +45,14 @@ mod cost;
 mod planner;
 mod registry;
 mod runtime;
+mod placement_preference;
 
 pub use cost::{compute_cost, estimate_flops, transfer_cost_ns};
+pub use placement_preference::{
+    FeasiblePlacement, PlacementChallenge, PlacementEvent, PlacementId, PlacementPhase,
+    PlacementPin, PlacementPreference, PlacementTicket, PlacementWork, PreferenceError,
+    PreferencePolicy, PreferenceReason, PreferenceStatus,
+};
 pub use planner::{plan, PlanError};
 pub use registry::{RegisteredExecutor, Registry};
 pub use runtime::{Runtime, RuntimeError};
