@@ -547,3 +547,9 @@ example labeled_edges_keep_each_label:
 
 example labeled_predecessors_filtered:
   labeled_predecessors(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"62", b"63"], [LEdge(b"61", b"63", b"78"), LEdge(b"62", b"63", b"79")]), b"63", b"79") == Ok([b"62"])
+
+example affected_names_at_limit:
+  affected_nodes(Graph(false, Limits(2, 1, 4, 4, 1, 4, 16), [], [], []), [b"7a", b"7a"]) == Ok([])
+
+example affected_names_above_limit:
+  affected_nodes(Graph(false, Limits(2, 1, 4, 4, 1, 4, 16), [], [], []), [b"7a", b"7a", b"7a"]) == Err(GraphError.NODE_LIMIT_EXCEEDED)
