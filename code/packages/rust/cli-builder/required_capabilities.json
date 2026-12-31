@@ -8,6 +8,12 @@
       "action": "read",
       "target": "*",
       "justification": "Reads CLI spec files for command-line argument parsing configuration."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "*",
+      "justification": "Receives raw OsString argv and inspects non-UTF-8 bytes via std::ffi::OsString and std::os::unix::ffi::OsStringExt, so an argument the OS does not guarantee to be text becomes an invalid_utf8 parse error instead of a panic."
     }
   ],
   "justification": "CLI builder framework. Reads specification files to configure argument parsing. Process exit is shown only in doc examples."
