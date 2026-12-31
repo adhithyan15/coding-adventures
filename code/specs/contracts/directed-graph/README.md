@@ -187,11 +187,11 @@ reads this file.
 [The staged v2 interface](../../fixtures/directed-graph-v2-interface/directed-graph-v2.warrant) defines the pilot ports,
 factory and explicit error rows. Use the v1 contract as the behavioral
 baseline when porting examples, claims and refusal witnesses.
-The fixture ports all 85 v1 examples that call graph operations. Six success
+The fixture ports all 98 v1 examples. The 13 pure model examples run without
+an implementation. The other 85 call graph operations. Six of their success
 expectations use `Ok` because v2 adds a declared argument error to those
-operations. The v1 contract keeps the 13 pure model examples. Run the
-generated examples, properties, fault controls and declared error rows
-against the selected implementation before release.
+operations. Run the generated operation examples, properties, fault controls
+and declared error rows against the selected implementation before release.
 
 The `profile interface` migration adds the fieldless
 `GraphError.INVALID_ARGUMENT = 15` (DG-015). It preserves the names and ordinals

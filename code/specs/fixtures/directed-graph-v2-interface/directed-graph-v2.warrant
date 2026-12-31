@@ -466,3 +466,52 @@ example find_cycle_self_loop:
 
 example underlying_collapses_labels:
   underlying(LabeledGraph(Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [b"61", b"62"], [LEdge(b"61", b"62", b"78"), LEdge(b"61", b"62", b"79")])) == Ok(Graph(true, Limits(65536, 262144, 1024, 256, 64, 4096, 16777216), [], [Node(b"61", []), Node(b"62", [])], [Edge(b"61", b"62", b"3ff0000000000000", [])]))
+
+-- Pure models and examples from the v1 contract.
+
+model std() -> Limits = Limits(65536, 262144, 1024, 256, 64, 4096, 16777216)
+model tiny() -> Limits = Limits(2, 1, 4, 4, 1, 4, 16)
+model finite(bits: Bytes<8>) -> Bool = from_be<U64>(bits) < 9218868437227405312u64 or (from_be<U64>(bits) >= 9223372036854775808u64 and from_be<U64>(bits) < 18442240474082181120u64)
+model control_byte(b: U8) -> Bool = b < 32u8 or b == 127u8
+model length_ok(n: Nat, max: Nat) -> Bool = n >= 1 and n <= max
+model admit_limits(l: Limits) -> Result<Bool, GraphError> = if l.max_nodes > 1048576 or l.max_edges > 4194304 or l.max_name_bytes == 0 or l.max_name_bytes > 4096 or l.max_label_bytes == 0 or l.max_label_bytes > 4096 or l.max_properties > 1024 or l.max_value_bytes > 65536 or l.max_property_bytes > 67108864 then Err(GraphError.INVALID_LIMIT) else Ok(true)
+model admit_edge(names_ok: Bool, weight_ok: Bool, props_ok: Bool, loop_refused: Bool, nodes_after: Nat, edges_after: Nat, property_bytes_after: Nat, l: Limits) -> Result<Bool, GraphError> = if not names_ok then Err(GraphError.INVALID_NAME) else (if not weight_ok then Err(GraphError.INVALID_WEIGHT) else (if not props_ok then Err(GraphError.INVALID_PROPERTY) else (if loop_refused then Err(GraphError.SELF_LOOP) else (if nodes_after > l.max_nodes then Err(GraphError.NODE_LIMIT_EXCEEDED) else (if edges_after > l.max_edges then Err(GraphError.EDGE_LIMIT_EXCEEDED) else (if property_bytes_after > l.max_property_bytes then Err(GraphError.PROPERTY_LIMIT_EXCEEDED) else Ok(true)))))))
+
+example finite_one:
+  finite(b"3ff0000000000000") == true
+
+example finite_negative_zero:
+  finite(b"8000000000000000") == true
+
+example finite_rejects_nan:
+  finite(b"7ff8000000000000") == false
+
+example finite_rejects_negative_infinity:
+  finite(b"fff0000000000000") == false
+
+example control_nul:
+  control_byte(0u8) == true
+
+example control_space:
+  control_byte(32u8) == false
+
+example length_zero:
+  length_ok(0, 4) == false
+
+example limits_default_admitted:
+  admit_limits(std()) == Ok(true)
+
+example limits_zero_name:
+  admit_limits(Limits(1, 1, 0, 1, 1, 1, 1)) == Err(GraphError.INVALID_LIMIT)
+
+example edge_name_before_weight:
+  admit_edge(false, false, true, true, 9, 9, 9, tiny()) == Err(GraphError.INVALID_NAME)
+
+example edge_loop_before_limits:
+  admit_edge(true, true, true, true, 9, 9, 9, tiny()) == Err(GraphError.SELF_LOOP)
+
+example edge_node_limit_before_edge_limit:
+  admit_edge(true, true, true, false, 3, 2, 0, tiny()) == Err(GraphError.NODE_LIMIT_EXCEEDED)
+
+example edge_at_the_limits:
+  admit_edge(true, true, true, false, 2, 1, 16, tiny()) == Ok(true)
