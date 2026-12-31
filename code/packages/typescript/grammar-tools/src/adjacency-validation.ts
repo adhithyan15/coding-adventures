@@ -127,3 +127,102 @@ export function validateAdjacencyRepetitions(grammar: ParserGrammar): string[] {
   }
   return issues;
 }
+
+/** A sequence can call its next child at the same input offset only if every
+ * child before it can succeed at that offset. Predicate bodies also start at
+ * the current offset, even though their speculative token reads are hidden
+ * from the enclosing sequence. */
+function callsBeforeToken(
+  root: GrammarElement,
+  rules: ReadonlyMap<string, Facts>,
+): ReadonlySet<string> {
+  const pending = [root];
+  const calls = new Set<string>();
+  while (pending.length > 0) {
+    const node = pending.pop()!;
+    switch (node.type) {
+      case "rule_reference":
+        calls.add(node.name);
+        break;
+      case "sequence":
+        for (const child of node.elements) {
+          pending.push(child);
+          if (!facts(child, rules).nullable) break;
+        }
+        break;
+      case "separated_repetition":
+        pending.push(node.element);
+        if (facts(node.element, rules).nullable) pending.push(node.separator);
+        break;
+      default:
+        for (const child of children(node)) pending.push(child);
+    }
+  }
+  return calls;
+}
+
+/** The explicit depth-first stack supplies the rule names along a cycle
+ * when an edge points to an active rule. */
+function sameOffsetCycle(graph: ReadonlyMap<string, ReadonlySet<string>>): string[] | undefined {
+  const done = new Set<string>();
+  for (const start of graph.keys()) {
+    if (done.has(start)) continue;
+    const stack = [{ name: start, children: graph.get(start)!.values() }];
+    const active = new Map([[start, 0]]);
+    while (stack.length > 0) {
+      const frame = stack.at(-1)!;
+      const next = frame.children.next();
+      if (next.done) {
+        done.add(frame.name);
+        active.delete(frame.name);
+        stack.pop();
+        continue;
+      }
+      const repeated = active.get(next.value);
+      if (repeated !== undefined) {
+        return [...stack.slice(repeated).map((step) => step.name), next.value];
+      }
+      const edges = graph.get(next.value);
+      if (edges !== undefined && !done.has(next.value)) {
+        active.set(next.value, stack.length);
+        stack.push({ name: next.value, children: edges.values() });
+      }
+    }
+  }
+  return undefined;
+}
+
+export function validateParserProgress(grammar: ParserGrammar): string[] {
+  const start = grammar.rules[0];
+  if (start === undefined) return ["Parser progress check requires a start rule"];
+
+  const byName = new Map(grammar.rules.map((rule) => [rule.name, rule]));
+  const reachable = new Set([start.name]);
+  for (const name of reachable) {
+    const rule = byName.get(name)!;
+    for (const node of nodes(rule.body)) {
+      if (node.type === "rule_reference" && byName.has(node.name)) reachable.add(node.name);
+    }
+  }
+
+  const rules = ruleFacts(grammar);
+  const edges = new Map<string, ReadonlySet<string>>();
+  const issues: string[] = [];
+  for (const rule of grammar.rules) {
+    if (!reachable.has(rule.name)) continue;
+    edges.set(rule.name, callsBeforeToken(rule.body, rules));
+    for (const node of nodes(rule.body)) {
+      if (node.type !== "repetition" && node.type !== "one_or_more" && node.type !== "separated_repetition") continue;
+      if (!facts(node.element, rules).nullable) continue;
+      if (node.type === "separated_repetition" && !facts(node.separator, rules).nullable) continue;
+      issues.push(`Line ${rule.lineNumber}: Rule '${rule.name}' can repeat without consuming a token`);
+      break;
+    }
+  }
+
+  const cycle = sameOffsetCycle(edges);
+  if (cycle !== undefined) {
+    issues.push("Rules can recurse at the same token offset: " + cycle.join(" -> "));
+  }
+  return issues;
+}

@@ -61,7 +61,7 @@
  * descent parsers) were invented to solve.
  */
 
-import { validateAdjacencyRepetitions } from "./adjacency-validation.js";
+import { validateAdjacencyRepetitions, validateParserProgress } from "./adjacency-validation.js";
 
 // ---------------------------------------------------------------------------
 // Exceptions
@@ -1132,11 +1132,14 @@ export function parseParserGrammar(source: string): ParserGrammar {
  * @param grammar - A parsed ParserGrammar to validate.
  * @param tokenNamesSet - Optional set of valid token names from a .tokens file.
  *     If provided, UPPERCASE references are checked against it.
+ * @param options - Executable generators can require token progress on
+ *     reachable call cycles and repetitions.
  * @returns A list of warning/error strings. An empty list means no issues.
  */
 export function validateParserGrammar(
   grammar: ParserGrammar,
-  tokenNamesSet?: Set<string> | null
+  tokenNamesSet?: Set<string> | null,
+  { requireTokenProgress = false }: { readonly requireTokenProgress?: boolean } = {},
 ): string[] {
   const issues: string[] = [];
   const defined = ruleNames(grammar);
@@ -1215,5 +1218,6 @@ export function validateParserGrammar(
     }
   }
 
-  return issues.concat(validateAdjacencyRepetitions(grammar));
+  const diagnostics = issues.concat(validateAdjacencyRepetitions(grammar));
+  return requireTokenProgress ? diagnostics.concat(validateParserProgress(grammar)) : diagnostics;
 }
