@@ -10,12 +10,17 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 GIT_OBJECT_ID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
+FIRST_PARTY_SCOPE = b"coding-adventures/"
 FIRST_PARTY_NAME = re.compile(r"@coding-adventures/[a-z0-9][a-z0-9._-]*")
 TYPESCRIPT_PACKAGE = re.compile(r"code/packages/typescript/([a-z0-9][a-z0-9-]*)")
 
 
 class InlineRecordError(ValueError):
     """The inlining record or its trusted inputs fail VER31f F8d."""
+
+
+class InlineScopeError(ValueError):
+    """An npm artifact fails the VER31f F8f raw scope check."""
 
 
 @dataclass(frozen=True)
@@ -127,3 +132,62 @@ def verify_inline_record(
             "F8d: package/inlined.json differs from the judge-generated record"
         )
     return expected
+
+
+def _manifest_without_root_name(manifest: bytes, verified_name: str) -> bytes:
+    """Mask the generated root name and verify the affected JSON field."""
+    encoded_name = json.dumps(verified_name).encode("ascii")
+    if manifest.count(encoded_name) != 1:
+        raise InlineScopeError("F8f: package.json has no unique generated name value")
+    masked = manifest.replace(encoded_name, b'""', 1)
+    try:
+        original = json.loads(manifest)
+        edited = json.loads(masked)
+    except (ValueError, RecursionError):
+        raise InlineScopeError("F8f: malformed generated package.json") from None
+    if (
+        not isinstance(original, dict)
+        or original.get("name") != verified_name
+        or edited.get("name") != ""
+    ):
+        raise InlineScopeError("F8f: package.json lacks the verified root name value")
+    return masked
+
+
+def verify_inline_scope(
+    uploaded_members: Mapping[str, bytes],
+    *,
+    verified_name: str,
+    generated_manifest: bytes,
+    generated_record: bytes,
+    generated_disclosures: Mapping[str, bytes],
+) -> None:
+    """Refuse first-party scope bytes outside the exact generated exemptions.
+
+    The protected judge supplies the manifest from F8b, the record from
+    F8d, and the disclosure files it generated. Member keys are relative
+    to the package/ root. This raw byte scan complements the F8e parser.
+    """
+    if FIRST_PARTY_NAME.fullmatch(verified_name) is None:
+        raise InlineScopeError("F8f: invalid verified package identity")
+    generated = {"package.json": generated_manifest, "inlined.json": generated_record}
+    if generated.keys() & generated_disclosures.keys():
+        raise InlineScopeError(
+            "F8f: generated disclosure overlaps another generated file"
+        )
+    generated.update(generated_disclosures)
+    for path, expected in generated.items():
+        if uploaded_members.get(path) != expected:
+            raise InlineScopeError(
+                f"F8f: generated file is missing or differs: {path!r}"
+            )
+
+    masked_manifest = _manifest_without_root_name(generated_manifest, verified_name)
+    if FIRST_PARTY_SCOPE in masked_manifest.lower():
+        raise InlineScopeError(
+            "F8f: package.json contains a first-party scope outside its name value"
+        )
+
+    for path, payload in uploaded_members.items():
+        if path not in generated and FIRST_PARTY_SCOPE in payload.lower():
+            raise InlineScopeError(f"F8f: first-party scope in {path!r}")

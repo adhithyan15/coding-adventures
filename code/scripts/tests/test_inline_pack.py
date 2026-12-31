@@ -10,8 +10,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from inline_pack import (
     InlineMember,
     InlineRecordError,
+    InlineScopeError,
     build_inline_record,
     verify_inline_record,
+    verify_inline_scope,
 )
 
 COMMIT = "1" * 40
@@ -126,6 +128,97 @@ class InlineRecordTests(unittest.TestCase):
                 build_inline_record(COMMIT, members, REBUILT)
         with self.assertRaisesRegex(InlineRecordError, "verified commit"):
             build_inline_record("HEAD", [ALPHA], REBUILT)
+
+
+class InlineScopeTests(unittest.TestCase):
+    def setUp(self):
+        self.manifest = b'{\n  "name": "@coding-adventures/alpha",\n  "main": "./dist/index.js"\n}\n'
+        self.record = b'{"packages":[{"name":"@coding-adventures/zeta"}]}'
+        self.disclosures = {"RELEASE.md": b"Includes @coding-adventures/zeta."}
+        self.files = {
+            "package.json": self.manifest,
+            "inlined.json": self.record,
+            "dist/index.js": b'import "./internal.js";',
+            **self.disclosures,
+        }
+
+    def check_scope(self, files, *, manifest=None, disclosures=None):
+        verify_inline_scope(
+            files,
+            verified_name=ALPHA.name,
+            generated_manifest=self.manifest if manifest is None else manifest,
+            generated_record=self.record,
+            generated_disclosures=self.disclosures
+            if disclosures is None
+            else disclosures,
+        )
+
+    def test_all_exact_generated_files_may_carry_their_declared_scope_values(self):
+        self.check_scope(self.files)
+
+    def test_raw_scope_token_fails_case_insensitively_in_every_ordinary_member(self):
+        for path, payload in (
+            ("dist/index.js", b"// @coding-adventures/zeta"),
+            ("dist/entry.d.ts", b'import("@Coding-Adventures/ZETA")'),
+            ("dist/payload.json", b'{"data":["coding-adventures/zeta"]}'),
+            ("README.md", b"text \xff CODING-ADVENTURES/zeta"),
+        ):
+            with (
+                self.subTest(path=path),
+                self.assertRaisesRegex(InlineScopeError, path),
+            ):
+                self.check_scope({**self.files, path: payload})
+
+    def test_generated_files_must_exist_and_match_exactly(self):
+        for path in ("package.json", "inlined.json", "RELEASE.md"):
+            for variant in (None, self.files[path] + b"\n"):
+                with (
+                    self.subTest(path=path, variant=variant),
+                    self.assertRaisesRegex(InlineScopeError, path),
+                ):
+                    changed = dict(self.files)
+                    if variant is None:
+                        del changed[path]
+                    else:
+                        changed[path] = variant
+                    self.check_scope(changed)
+
+    def test_trusted_manifest_allows_only_the_root_name_value(self):
+        for manifest in (
+            b'{"name":"@coding-adventures/alpha","description":"@coding-adventures/alpha"}',
+            b'{"name":"@coding-adventures/alpha","description":"@CODING-ADVENTURES/zeta"}',
+            b'{"name":"@coding-adventures/alpha","coding-adventures/key":null}',
+            b'{"name":"@coding-adventures/zeta","nested":{"name":"@coding-adventures/alpha"}}',
+            b'{"name":"","nested":{"name":"@coding-adventures/alpha"}}',
+            b'{"name":"@coding-adventures/alpha","name":"@coding-adventures/zeta"}',
+            b'{"name":"@coding-adventures/alpha","broken":}',
+            b'["@coding-adventures/alpha"]',
+        ):
+            with (
+                self.subTest(manifest=manifest),
+                self.assertRaisesRegex(InlineScopeError, "package.json"),
+            ):
+                self.check_scope(
+                    {**self.files, "package.json": manifest}, manifest=manifest
+                )
+
+    def test_disclosure_cannot_override_other_generated_files(self):
+        for name in ("package.json", "inlined.json"):
+            with (
+                self.subTest(name=name),
+                self.assertRaisesRegex(InlineScopeError, "overlaps"),
+            ):
+                self.check_scope(self.files, disclosures={name: self.files[name]})
+
+    def test_check_expects_the_protected_package_identity(self):
+        with self.assertRaisesRegex(InlineScopeError, "identity"):
+            verify_inline_scope(
+                self.files,
+                verified_name="npm:somewhere",
+                generated_manifest=self.manifest,
+                generated_record=self.record,
+                generated_disclosures=self.disclosures,
+            )
 
 
 if __name__ == "__main__":
